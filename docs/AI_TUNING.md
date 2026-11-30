@@ -41,7 +41,7 @@ Evolution is gradient-free, tolerant of noisy and discontinuous objectives (a sp
 
 ## Results on the current track
 
-The native pipeline found an Alien setup lapping 57.9–58.3 s (30 verification laps on 10 seeds, no spins or off-tracks); the same tune driven in Godot laps 58.25 s. The GDScript tuner's best was 59.4–59.6 s. In races the fastest car is held to 99% of the limit so it survives traffic. Calibrated reference laps: Rookie 66.95, Amateur 64.04, Pro 61.71, Expert 59.96, Alien 58.22 s.
+The installed tune comes from the native pipeline at 3× generations (`GEN_SCALE=3`, about 4 minutes): the Alien laps 57.1–57.5 s in Godot with no spins or off-tracks, against 58.0–58.3 s at 1× generations and 59.4–59.6 s from the old GDScript tuner. At the same budget CMA-ES beat the cross-entropy method by about 2 s (58.08 s against 60.14 s mean). A 25-race Godot batch with this tune averaged 0.5 contacts, 0.04 spins, 8.2 overtakes (3.5 lasting passes after lap 1) and 53% of the time within a second of the car ahead. In races the fastest car is held to 99% of the limit so it survives traffic. Calibrated reference laps: Rookie 66.11, Amateur 63.23, Pro 60.93, Expert 59.21, Alien 57.48 s.
 
 ## Validation
 

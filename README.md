@@ -164,4 +164,4 @@ The skill levels are calibrated automatically against the track's AI-optimal lap
 
 Every lap you drive is saved to `logs/laps/` (position along the track, lateral offset, speed, surface, inputs), which is how the AI's pace was compared with a human's.
 
-Per-track AI tuning is automatic and needs no LLM: `tools/tune_track.sh` seeds a minimum-curvature line, evolves the racing line, per-corner speed and braking, and driving gains with ghost cars driving real laps in the native simulation (about 70 seconds on an M1 Max), calibrates the levels, and installs `game/ai/track_tune.tres`. Details in [docs/AI_TUNING.md](docs/AI_TUNING.md).
+Per-track AI tuning is automatic and needs no LLM: `tools/tune_track.sh` seeds a minimum-curvature line, evolves the racing line, per-corner speed and braking, and driving gains with ghost cars driving real laps in the native simulation (about 70 seconds on an M1 Max, or about 4 minutes with `GEN_SCALE=3` for a few tenths more), calibrates the levels, and installs `game/ai/track_tune.tres`. Details in [docs/AI_TUNING.md](docs/AI_TUNING.md).
