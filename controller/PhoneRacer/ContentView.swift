@@ -93,6 +93,13 @@ struct ContentView: View {
                     Image(systemName: "qrcode.viewfinder")
                 }
                 .buttonStyle(.bordered)
+                Menu {
+                    Button("Start race") { tuning.go(to: "race") }
+                    Button("Free drive") { tuning.go(to: "track") }
+                } label: {
+                    Image(systemName: "flag.checkered")
+                }
+                .buttonStyle(.bordered)
                 Button("Center") { link.recenter() }
                     .buttonStyle(.bordered)
                 Button("Reset") { link.pressReset() }

@@ -2,7 +2,7 @@
 
 A racing game for the Mac, driven by an iPhone held like a steering wheel. See [PLAN.md](docs/PLAN.md) for decisions and build order.
 
-Current stage: **driving sandbox**. A grey-box raycast car on a proving ground, driven by the phone (or keyboard), with live tuning.
+Current stage: **racing against AI**. A grey-box raycast car on a proving ground and race track, driven by the phone (or keyboard), with live tuning, sound, haptics, and AI opponents at five skill levels.
 
 ## Layout
 
@@ -15,8 +15,10 @@ One repository holds both halves of the game and the tools that connect them.
   - `scripts/pairing/` draws the pairing QR code.
   - `scripts/tuning/` lists the tunable values (`tuning_schema.gd`) and answers tuning commands from the phone.
   - `scripts/world/` builds the test ground and the race track.
+  - `scripts/ai/` holds the AI drivers: the racing line (`racing_line.gd`, cached in `ai/racing_line.tres`), the car's grip and power limits, the skill levels, and the driver itself (`ai_driver.gd`).
+  - `scripts/race/` runs a race: grid, start lights, laps, positions and results.
   - `tuning/` holds saved tuning (written by the in-game panel).
-  - `tests/handling_test.gd` runs scripted handling tests headless.
+  - `tests/handling_test.gd` runs scripted handling tests headless; `tests/ai_test.gd` runs AI races headless and prints lap times, contacts, overtakes and more.
 - `controller/` Swift controller app. `project.yml` is the XcodeGen spec; the `.xcodeproj` is generated from it (`cd controller && xcodegen generate`) and is not checked in.
 - `docs/PLAN.md` holds decisions and build order.
 - `tools/fake_phone.py` sends fake controller packets and reports round-trip time.
@@ -34,6 +36,8 @@ While no phone is connected, the game shows a pairing QR code. Scan it with the 
 
 The car starts on the race track. Keys: WASD or arrows drive, R resets the car where it is, T goes to the track start, G goes to the open test ground, C changes camera, M switches the minimap between the car-centered view and the whole-track overview, Tab opens the tuning panel, F1 toggles the wheel diagnostics.
 
+Racing: press L (or the flag button in the phone app) to start a race from a grid with start lights. Esc ends it. The Race tuning group sets the AI level (1 Rookie, 2 Amateur, 3 Pro, 4 Expert, 5 Alien), the number of opponents (0–11) and the laps. After a practice lap the lap panel shows which AI level matches your pace. In a race, R puts your car back on the track where it is.
+
 Tuning from the phone: tap Tune in the app. Sliders and +/− apply live; swipe a row for its default; Save writes to `game/tuning/`. The teleport menu jumps to the track or the test ground. From a terminal, `python3 tools/tune_cli.py` lists values and `--set NAME VALUE` changes one.
 
 Tuning panel: ↑↓ select, ←→ adjust (Shift ×10, Option ×0.1), Backspace restores the default, Enter saves to `game/tuning/`.
@@ -42,6 +46,18 @@ Handling test (prints 0–100, braking distance, cornering grip and more):
 
 ```bash
 godot --headless --fixed-fps 120 --path game --script res://tests/handling_test.gd
+```
+
+AI races (headless, much faster than real time). `MODE=solo` runs one car; `BOT=<level>` adds a stand-in player that brakes for traffic but otherwise ignores the AI; `HITS=1` prints every contact and off-track:
+
+```bash
+cd game && LEVEL=3 CARS=7 LAPS=3 godot --headless --fixed-fps 120 --path . --script res://tests/ai_test.gd
+```
+
+Rebuild the cached racing line after changing the track:
+
+```bash
+godot --headless --path game --script res://tests/ai_line_build.gd
 ```
 
 Link-quality screen:
@@ -119,3 +135,27 @@ Mac → phone, 24 bytes, one per input packet:
 | 20 | u32 | reserved |
 
 The Mac keeps only the newest packet by sequence number and drops older ones. A gap of more than 250 ms, a new sender address, or a large backwards jump in sequence starts a new session.
+
+## AI opponents
+
+Every AI car is the same car as yours, driven only through steering, throttle and brake, with the same assists and grip. Levels change how close to the limit it drives, braking strength, consistency, mistakes, reaction and racecraft, not the car.
+
+- **Racing line:** computed once per track by searching for the fastest line under the car's grip and power limits, then stored with speed profiles for nearby parallel lanes.
+- **Planner (5–10 times a second):** picks a path through a grid of lanes ahead (about 11 m between rows, 2 m between lanes). It weighs time lost against the racing line, predicted collisions with other cars, and defending the inside before a corner, and commits to its previous choice so it does not weave.
+- **Overtaking:** a car stuck behind a slower one switches to attack mode: it drives about 2% harder (never past the grip limit), pulls out of the slipstream on straights, and aims for the inside into the next braking zone. Cars within 30 m behind another get a slipstream (less drag); you get it too.
+- **Racecraft rules:** the car behind is responsible for avoiding the car ahead; a car alongside keeps its lane, so nobody squeezes it; a defender picks one side once per straight; a pass is only taken if the speed plan can make the corner. The AI gives the player extra room.
+- **Driving:** steering measures the car against its own planned path in world space (robust in tight hairpins) and combines path curvature, lateral and heading correction, and yaw-rate feedback, never asking the front tires for more than their peak slip angle. Throttle and brake follow the speed plan within a grip budget, back off when the rear slides, follow the car ahead using its upcoming braking, and evade a car closing in from the side.
+
+Solo lap times on the race track, which the level suggestion uses (levels can be fractional, such as 3.5, which blends Pro and Expert):
+
+| Level | Lap |
+| --- | --- |
+| Rookie | 70.4 s |
+| Amateur | 67.3 s |
+| Pro | 65.1 s |
+| Expert | 63.0 s |
+| Alien | 61.9 s |
+
+Every lap you drive is saved to `logs/laps/` (position along the track, lateral offset, speed, surface, inputs), which is how the AI's pace was compared with a human's.
+
+The racing line is chosen by real driving rather than the speed model alone: candidate lines are built with different edge and kerb margins, an Alien AI drives each for several laps on two seeds, and the fastest one with no spins or grass becomes `game/ai/racing_line.tres`.

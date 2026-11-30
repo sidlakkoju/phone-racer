@@ -1,0 +1,6 @@
+class_name RaceSettings
+extends Resource
+
+@export var ai_level := 3.0
+@export var opponents := 7.0
+@export var laps := 3.0

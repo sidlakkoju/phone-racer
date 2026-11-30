@@ -51,6 +51,7 @@ var _on_grass_before := false
 var _edge_cooldown := 0.0
 var _air_time := 0.0
 var _vertical_speed := 0.0
+var _contacts_seen := 0
 
 
 func _ready() -> void:
@@ -138,6 +139,11 @@ func _physics_process(delta: float) -> void:
 			strongest = maxf(strongest, absf(w.compression_rate))
 	bump = clampf((strongest - BUMP_THRESHOLD) / 2.0, 0.0, 1.0)
 	if bump > 0.0 and _bump_cooldown <= 0.0:
+		bump_count += 1
+		_bump_cooldown = BUMP_COOLDOWN
+	if car.contact_count != _contacts_seen:
+		_contacts_seen = car.contact_count
+		bump = clampf(0.35 + car.contact_speed / 8.0, 0.35, 1.0)
 		bump_count += 1
 		_bump_cooldown = BUMP_COOLDOWN
 

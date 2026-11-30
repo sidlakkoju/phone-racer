@@ -18,6 +18,7 @@ var remote: TuningRemote
 var feedback: CarFeedback
 var audio: CarAudio
 var haptics: HapticsLink
+var race: RaceDirector
 
 var lap_time := -1.0
 var last_lap := -1.0
@@ -49,7 +50,18 @@ func _ready() -> void:
 	haptics.receiver = receiver
 	haptics.feedback = feedback
 	add_child(haptics)
+	race = RaceDirector.new()
+	race.name = "RaceDirector"
+	race.track = track
+	add_child(race)
+	race.build_line(car.tuning)
+	var recorder := LapRecorder.new()
+	recorder.name = "LapRecorder"
+	recorder.car = car
+	recorder.line = race.line
+	add_child(recorder)
 	schema = TuningSchema.new(car, shaper)
+	schema.register("race", race.settings, RaceDirector.SETTINGS_PATH, RaceDirector.ROWS)
 	schema.register("haptics", haptics.tuning, HapticsLink.TUNING_PATH, HapticsLink.ROWS)
 	if audio.get("tuning") != null:
 		schema.register("audio", audio.tuning, audio.TUNING_PATH, audio.ROWS)
@@ -64,6 +76,13 @@ func _ready() -> void:
 
 
 func goto(place: String) -> void:
+	if place == "race":
+		race.start_race(car)
+		camera.snap()
+		_lap_start = -1.0
+		_track_index = -1
+		return
+	race.end_race()
 	car.reset_to(track.start_transform() if place == "track" else GROUND_SPAWN)
 	camera.snap()
 	_lap_start = -1.0
@@ -142,6 +161,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				_reset_car()
 		KEY_T:
 			goto("track")
+		KEY_L:
+			goto("race")
+		KEY_ESCAPE:
+			if race.in_race():
+				goto("track")
 		KEY_G:
 			goto("ground")
 		KEY_C:
@@ -158,9 +182,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _reset_car() -> void:
+	var held := car.hold
+	if race.in_race() and race.player != null and not held:
+		race.rescue(race.player)
+		camera.snap()
+		return
 	var xf := car.global_transform
 	var heading := Vector3(-xf.basis.z.x, 0, -xf.basis.z.z)
 	var basis := Basis.looking_at(heading.normalized(), Vector3.UP) if heading.length() > 0.1 else Basis()
 	car.reset_to(Transform3D(basis, Vector3(xf.origin.x, 0.7, xf.origin.z)))
+	car.hold = held
 	camera.snap()
 	_lap_start = -1.0

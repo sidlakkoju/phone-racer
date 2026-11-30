@@ -1,0 +1,6 @@
+[gd_resource type="Resource" script_class="SteeringShaper" format=3]
+
+[ext_resource type="Script" path="res://scripts/input/steering_shaper.gd" id="1_kymqb"]
+
+[resource]
+script = ExtResource("1_kymqb")

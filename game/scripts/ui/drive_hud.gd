@@ -38,14 +38,19 @@ func _draw() -> void:
 	_draw_speedo(Vector2(size.x * 0.5, size.y - 40))
 	_draw_inputs(Vector2(24, size.y - 190))
 	_draw_link(Vector2(size.x - 300, size.y - 120))
-	if show_details:
-		_draw_wheels(Vector2(24, 24))
-	_draw_lap(Vector2(size.x * 0.5 - 170, 20))
+	var racing := drive != null and drive.race != null and drive.race.in_race()
+	if racing:
+		_draw_race(drive.race)
+	else:
+		if show_details:
+			_draw_wheels(Vector2(24, 24))
+		_draw_lap(Vector2(size.x * 0.5 - 170, 20))
 	if minimap_overview:
 		_draw_minimap(Rect2(Vector2(size.x - 24 - 340, size.y - 120 - 14 - 250), Vector2(340, 250)))
 	else:
 		_draw_minimap(Rect2(Vector2(size.x - 24 - 290, size.y - 120 - 14 - 290), Vector2(290, 290)))
-	_text(Vector2(24, size.y - 14), "R reset · T track · G test ground · C camera (%s) · M map · Tab tuning · F1 details · WASD/arrows drive" % ChaseCamera.MODES[camera.mode if camera else 0], 14, DIM)
+	var race_keys := "Esc end race · L restart race" if racing else "L race"
+	_text(Vector2(24, size.y - 14), "R reset · T track · G test ground · %s · C camera (%s) · M map · Tab tuning · F1 details · WASD/arrows drive" % [race_keys, ChaseCamera.MODES[camera.mode if camera else 0]], 14, DIM)
 
 
 func _draw_minimap(r: Rect2) -> void:
@@ -93,6 +98,15 @@ func _draw_minimap(r: Rect2) -> void:
 	var s1: Vector2 = to_screen.call(Vector2(start.x - start_side.x, start.z - start_side.z))
 	if Geometry2D.is_point_in_polygon(s0, clip_shape) and Geometry2D.is_point_in_polygon(s1, clip_shape):
 		draw_line(s0, s1, Color.WHITE, 3.0, true)
+	if drive.race != null and drive.race.in_race():
+		for c: Competitor in drive.race.competitors:
+			if c.is_player:
+				continue
+			var cp := c.car.get_global_transform_interpolated().origin
+			var dot_pos: Vector2 = to_screen.call(Vector2(cp.x, cp.z))
+			if minimap_overview or Geometry2D.is_point_in_polygon(dot_pos, clip_shape):
+				draw_circle(dot_pos, 6.0, c.color)
+				draw_arc(dot_pos, 6.0, 0, TAU, 16, Color(0, 0, 0, 0.6), 1.5, true)
 	var car_screen: Vector2 = to_screen.call(car_pos)
 	var dir := Vector2.UP
 	if minimap_overview:
@@ -124,6 +138,88 @@ func _draw_lap(pos: Vector2) -> void:
 	_text(pos + Vector2(200, 52), "best " + _lap_text(drive.best_lap), 15, GOOD if drive.best_lap > 0.0 else DIM)
 	if car.wheels.any(func(w): return w.grounded and w.surface < 0.8):
 		_text(pos + Vector2(16, 66), "OFF TRACK", 13, WARN)
+	elif drive.best_lap > 0.0:
+		var lvl := AiSkill.suggest(drive.best_lap)
+		_text(pos + Vector2(16, 66), "Your pace ≈ AI level %.2f (%s) · L to race" % [lvl, AiSkill.level_name(roundf(lvl))], 13, ACCENT)
+
+
+func _draw_race(race: RaceDirector) -> void:
+	var me := race.player
+	var total := race.competitors.size()
+	var top := Rect2(Vector2(size.x * 0.5 - 230, 20), Vector2(460, 84))
+	draw_rect(top, PANEL)
+	if me != null:
+		_text(top.position + Vector2(18, 56), "P%d" % me.position, 46, TEXT)
+		_text(top.position + Vector2(18 + 26 * str(me.position).length() + 34, 56), "/ %d" % total, 22, DIM)
+		var lap := clampi(me.crossings, 1, race.laps)
+		_text(top.position + Vector2(170, 34), "LAP %d / %d" % [lap, race.laps] if not me.finished else "FINISHED", 20, ACCENT if not me.finished else GOOD)
+		var current := race.race_clock - me.lap_start if me.lap_start >= 0.0 and not me.finished else -1.0
+		_text(top.position + Vector2(170, 64), _lap_text(current), 22, TEXT)
+		_text(top.position + Vector2(318, 34), "last " + _lap_text(me.last_lap), 14, DIM)
+		_text(top.position + Vector2(318, 56), "best " + _lap_text(me.best_lap), 14, GOOD if me.best_lap > 0.0 else DIM)
+	_text(top.position + Vector2(318, 76), "AI %s" % AiSkill.level_name(race.level), 14, WARN)
+	_draw_tower(race, Vector2(24, 24))
+	if race.state == RaceDirector.State.COUNTDOWN or (race.state == RaceDirector.State.RACING and race.race_clock < 1.2):
+		_draw_lights(race)
+	if me != null and me.finished:
+		_draw_results(race)
+
+
+func _draw_tower(race: RaceDirector, pos: Vector2) -> void:
+	var order := race.standings()
+	var row_h := 30.0
+	var r := Rect2(pos, Vector2(250, 16 + row_h * order.size()))
+	draw_rect(r, PANEL)
+	var leader: Competitor = order[0] if order.size() > 0 else null
+	for i in order.size():
+		var c: Competitor = order[i]
+		var y := pos.y + 8 + row_h * i
+		if c.is_player:
+			draw_rect(Rect2(Vector2(pos.x, y), Vector2(r.size.x, row_h)), Color(1, 1, 1, 0.12))
+		_text(Vector2(pos.x + 12, y + 21), "%d" % c.position, 16, TEXT)
+		draw_rect(Rect2(Vector2(pos.x + 40, y + 7), Vector2(6, 16)), c.color)
+		_text(Vector2(pos.x + 54, y + 21), c.name, 16, TEXT if not c.is_player else ACCENT)
+		var gap := ""
+		if i == 0:
+			gap = "Leader" if not c.finished else _lap_text(c.finish_time)
+		elif c.finished and leader != null and leader.finished:
+			gap = "+%.1f" % (c.finish_time - leader.finish_time)
+		else:
+			var ahead: Competitor = order[i - 1]
+			var laps_down := int(floorf((leader.progress - c.progress) / race.line.length)) if leader != null else 0
+			gap = "+%d lap" % laps_down if laps_down >= 1 else "+%.1f" % race.gap_seconds(ahead, c)
+		_text(Vector2(pos.x + 160, y + 21), gap, 15, DIM)
+
+
+func _draw_lights(race: RaceDirector) -> void:
+	var center := Vector2(size.x * 0.5, size.y * 0.3)
+	var r := Rect2(center - Vector2(150, 45), Vector2(300, 90))
+	draw_rect(r, PANEL)
+	for i in 3:
+		var p := center + Vector2((i - 1) * 90, 0)
+		var on := race.lights > i and race.state == RaceDirector.State.COUNTDOWN
+		var go := race.state == RaceDirector.State.RACING
+		var col := GOOD if go else (BAD if on else Color(0.2, 0.2, 0.22))
+		draw_circle(p, 30.0, col)
+	if race.state == RaceDirector.State.RACING:
+		_text_c(center + Vector2(0, 90), "GO", 48, GOOD)
+
+
+func _draw_results(race: RaceDirector) -> void:
+	var order := race.standings()
+	var r := Rect2(Vector2(size.x * 0.5 - 260, size.y * 0.22), Vector2(520, 90 + 34 * order.size()))
+	draw_rect(r, Color(0.03, 0.04, 0.06, 0.88))
+	_text(r.position + Vector2(24, 44), "Results  ·  AI %s" % AiSkill.level_name(race.level), 26, TEXT)
+	for i in order.size():
+		var c: Competitor = order[i]
+		var y := r.position.y + 84 + 34 * i
+		var col := ACCENT if c.is_player else TEXT
+		_text(Vector2(r.position.x + 24, y), "%d" % c.position, 20, col)
+		draw_rect(Rect2(Vector2(r.position.x + 60, y - 16), Vector2(6, 18)), c.color)
+		_text(Vector2(r.position.x + 76, y), c.name, 20, col)
+		_text(Vector2(r.position.x + 230, y), _lap_text(c.finish_time) if c.finished else "running", 18, col if c.finished else DIM)
+		_text(Vector2(r.position.x + 380, y), "best " + _lap_text(c.best_lap), 16, DIM)
+	_text(r.position + Vector2(24, r.size.y - 16), "L race again  ·  Esc free drive", 15, DIM)
 
 
 static func _lap_text(seconds: float) -> String:

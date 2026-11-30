@@ -12,6 +12,8 @@ const BODY_SIZE := Vector3(1.8, 0.4, 4.2)
 const AIR_DENSITY := 1.225
 const NOMINAL_LOAD := 3500.0
 const TUNING_PATH := "res://tuning/car_tuning.tres"
+const GROUND_LAYER := 1
+const CAR_LAYER := 2
 
 class Wheel:
 	var mount: Vector3
@@ -50,6 +52,12 @@ var track: RaceTrack
 var input_steer := 0.0
 var input_throttle := 0.0
 var input_brake := 0.0
+var hold := false
+var draft := 0.0
+
+var contact_count := 0
+var contact_speed := 0.0
+var contact_log: Array = []
 
 var wheels: Array[Wheel] = []
 var gear := 1
@@ -74,6 +82,8 @@ func _ready() -> void:
 		tuning = load(TUNING_PATH) if ResourceLoader.exists(TUNING_PATH) else CarTuning.new()
 	can_sleep = false
 	continuous_cd = true
+	collision_layer = CAR_LAYER
+	collision_mask = GROUND_LAYER | CAR_LAYER
 	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
 	linear_damp = 0.0
 	angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
@@ -81,6 +91,9 @@ func _ready() -> void:
 	var material := PhysicsMaterial.new()
 	material.friction = 0.4
 	physics_material_override = material
+	contact_monitor = true
+	max_contacts_reported = 4
+	body_entered.connect(_on_body_entered)
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = BODY_SIZE
@@ -96,6 +109,14 @@ func _ready() -> void:
 		_build_wheel_visual(w)
 		wheels.append(w)
 	apply_tuning()
+
+
+func _on_body_entered(body: Node) -> void:
+	if body is Car:
+		contact_count += 1
+		contact_speed = (linear_velocity - (body as Car).linear_velocity).length()
+		if contact_log.size() < 64:
+			contact_log.append(body)
 
 
 func apply_tuning() -> void:
@@ -117,6 +138,7 @@ func reset_to(xform: Transform3D) -> void:
 	gear = 1
 	steer_angle = 0.0
 	shifting = 0.0
+	hold = false
 	reset_physics_interpolation()
 
 
@@ -132,7 +154,7 @@ func _physics_process(delta: float) -> void:
 	_update_suspension(delta, up)
 	_update_drivetrain()
 	_update_tires(delta, up, fwd, vel)
-	var drag := -vel * vel.length() * 0.5 * AIR_DENSITY * t.drag_area
+	var drag := -vel * vel.length() * 0.5 * AIR_DENSITY * t.drag_area * (1.0 - draft)
 	var downforce := -up * 0.5 * AIR_DENSITY * t.downforce_area * speed * speed
 	apply_central_force(drag + downforce)
 	_update_wheel_visuals(delta)
@@ -175,6 +197,10 @@ func _update_gearbox(delta: float) -> void:
 	shifting = maxf(shifting - delta, 0.0)
 	_since_shift += delta
 	var stopped := absf(speed) * 3.6 < t.reverse_engage_kmh
+	if hold:
+		gear = 1
+		_reverse_timer = 0.0
+		return
 	if gear >= 1 and stopped and input_brake > 0.3 and input_throttle < 0.05:
 		_reverse_timer += delta
 		if _reverse_timer > 0.35:
@@ -210,7 +236,10 @@ func _update_gearbox(delta: float) -> void:
 
 
 func _torque_curve(rpm: float) -> float:
-	var t := tuning
+	return torque_at(tuning, rpm)
+
+
+static func torque_at(t: CarTuning, rpm: float) -> float:
 	var f: float
 	if rpm <= t.peak_torque_rpm:
 		f = lerpf(0.55, 1.0, smoothstep(t.idle_rpm, t.peak_torque_rpm, rpm))
@@ -226,7 +255,7 @@ func _update_suspension(delta: float, up: Vector3) -> void:
 	for w in wheels:
 		var origin := global_transform * w.mount
 		var query := PhysicsRayQueryParameters3D.create(origin, origin - up * reach)
-		query.exclude = [get_rid()]
+		query.collision_mask = GROUND_LAYER
 		var hit := space.intersect_ray(query)
 		w.prev_compression = w.compression
 		if hit.is_empty():
@@ -261,12 +290,16 @@ func _update_drivetrain() -> void:
 	var pedals := _pedals()
 	var throttle := pedals.x
 	var brake := pedals.y
+	if hold:
+		brake = 1.0
 	var wheel_rpm := absf(_wheel_rpm())
 	var clutch_rpm := lerpf(t.idle_rpm, t.launch_rpm, throttle)
 	engine_rpm = minf(maxf(wheel_rpm, clutch_rpm), t.redline_rpm * 1.02)
 	limiter = wheel_rpm >= t.redline_rpm
 	var torque := 0.0
-	if shifting <= 0.0 and not limiter:
+	if hold:
+		limiter = false
+	elif shifting <= 0.0 and not limiter:
 		if throttle > 0.01:
 			torque = _torque_curve(engine_rpm) * throttle
 		elif wheel_rpm > t.idle_rpm:

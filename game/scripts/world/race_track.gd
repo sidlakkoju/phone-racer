@@ -7,7 +7,7 @@ const CONTROL_POINTS := [
 	Vector2(135, -235), Vector2(110, -270), Vector2(40, -280), Vector2(-20, -255),
 	Vector2(-60, -200), Vector2(-120, -190), Vector2(-170, -230), Vector2(-215, -240),
 	Vector2(-245, -210), Vector2(-235, -170), Vector2(-200, -150), Vector2(-180, -110),
-	Vector2(-230, -60), Vector2(-250, -20),
+	Vector2(-230, -60), Vector2(-258, -24), Vector2(-250, -2),
 ]
 const SAMPLE_SPACING := 2.0
 const HALF_WIDTH := 6.5
@@ -17,12 +17,15 @@ const CURB_CURVATURE := 1.0 / 90.0
 const ROAD_GRIP := 1.0
 const CURB_GRIP := 0.92
 const GRASS_GRIP := 0.62
+const START_SHIFT := 150.0
+const CURB_EXTEND := 6
 
 @export var origin_offset := Vector3(0, 0, 520)
 
 var points := PackedVector3Array()
 var tangents := PackedVector3Array()
 var curvature := PackedFloat32Array()
+var curbed := PackedByteArray()
 var length := 0.0
 var bounds := Rect2()
 
@@ -74,7 +77,7 @@ func surface_kind(p: Vector3, index: int) -> Surface:
 	var off := absf(lateral_offset(p, index))
 	if off <= HALF_WIDTH:
 		return Surface.ROAD
-	if off <= HALF_WIDTH + CURB_WIDTH and absf(curvature[index]) > CURB_CURVATURE:
+	if off <= HALF_WIDTH + CURB_WIDTH and curbed[index] == 1:
 		return Surface.CURB
 	if bounds.has_point(Vector2(p.x, p.z)):
 		return Surface.GRASS
@@ -85,7 +88,7 @@ func surface_grip(p: Vector3, index: int) -> float:
 	var off := absf(lateral_offset(p, index))
 	if off <= HALF_WIDTH:
 		return ROAD_GRIP
-	if off <= HALF_WIDTH + CURB_WIDTH and absf(curvature[index]) > CURB_CURVATURE:
+	if off <= HALF_WIDTH + CURB_WIDTH and curbed[index] == 1:
 		return CURB_GRIP
 	if bounds.has_point(Vector2(p.x, p.z)):
 		return GRASS_GRIP
@@ -122,6 +125,14 @@ func _sample() -> void:
 		if acc >= SAMPLE_SPACING:
 			points.append(dense[i])
 			acc = 0.0
+	var shift := 0
+	var run := 0.0
+	while run < START_SHIFT and shift < points.size() - 1:
+		run += points[shift].distance_to(points[shift + 1])
+		shift += 1
+	var rotated := points.slice(shift)
+	rotated.append_array(points.slice(0, shift))
+	points = rotated
 	var count := points.size()
 	tangents.resize(count)
 	curvature.resize(count)
@@ -139,6 +150,14 @@ func _sample() -> void:
 		var a := tangents[wrapi(i - 2, 0, count)]
 		var b := tangents[wrapi(i + 2, 0, count)]
 		curvature[i] = a.signed_angle_to(b, Vector3.UP) / (SAMPLE_SPACING * 4.0)
+	curbed.resize(count)
+	for i in count:
+		var near := 0
+		for k in range(-CURB_EXTEND, CURB_EXTEND + 1):
+			if absf(curvature[wrapi(i + k, 0, count)]) > CURB_CURVATURE:
+				near = 1
+				break
+		curbed[i] = near
 
 
 static func _catmull_rom(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: float) -> Vector3:
@@ -165,8 +184,8 @@ func _build_meshes() -> void:
 	for side in [-1.0, 1.0]:
 		var inner: float = HALF_WIDTH if side > 0 else -HALF_WIDTH - CURB_WIDTH
 		var outer: float = HALF_WIDTH + CURB_WIDTH if side > 0 else -HALF_WIDTH
-		_add_ribbon(inner, outer, 0.016, red, func(i): return absf(curvature[i]) > CURB_CURVATURE and (i / 2) % 2 == 0)
-		_add_ribbon(inner, outer, 0.016, white, func(i): return absf(curvature[i]) > CURB_CURVATURE and (i / 2) % 2 == 1)
+		_add_ribbon(inner, outer, 0.016, red, func(i): return curbed[i] == 1 and (i / 2) % 2 == 0)
+		_add_ribbon(inner, outer, 0.016, white, func(i): return curbed[i] == 1 and (i / 2) % 2 == 1)
 	var checker := _mat(Color(0.95, 0.95, 0.95), 0.6)
 	var start := points[0]
 	var side := tangents[0].cross(Vector3.UP).normalized()
