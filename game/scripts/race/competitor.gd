@@ -1,6 +1,7 @@
 class_name Competitor
 extends RefCounted
 
+var id := -1
 var car: Car
 var driver: AiDriver
 var name := ""
@@ -30,6 +31,7 @@ var rescue_wait := 0.0
 var last_off_end := -100.0
 var grid_slot := 0
 var lap_times := PackedFloat32Array()
+var spins := 0
 
 
 func lap_number(total: int) -> int:

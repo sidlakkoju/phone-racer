@@ -28,10 +28,17 @@ var curvature := PackedFloat32Array()
 var curbed := PackedByteArray()
 var length := 0.0
 var bounds := Rect2()
+var native: NativeTrack
 
 
 func _ready() -> void:
 	_sample()
+	native = NativeTrack.new()
+	var cps := PackedVector2Array()
+	for c: Vector2 in CONTROL_POINTS:
+		cps.append(c)
+	if native.build(cps, origin_offset) != points.size():
+		push_error("native track sampling differs from RaceTrack")
 	_build_meshes()
 
 

@@ -1,0 +1,10 @@
+[package]
+name = "racer_core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+glam = { workspace = true }
+
+[dev-dependencies]
+flate2 = "1"

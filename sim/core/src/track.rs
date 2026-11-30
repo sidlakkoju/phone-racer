@@ -1,0 +1,249 @@
+use glam::{DVec3, Vec3};
+
+pub const SAMPLE_SPACING: f64 = 2.0;
+pub const HALF_WIDTH: f64 = 6.5;
+pub const CURB_WIDTH: f64 = 1.4;
+pub const VERGE_WIDTH: f64 = 45.0;
+pub const CURB_CURVATURE: f64 = 1.0 / 90.0;
+pub const ROAD_GRIP: f64 = 1.0;
+pub const CURB_GRIP: f64 = 0.92;
+pub const GRASS_GRIP: f64 = 0.62;
+pub const START_SHIFT: f64 = 150.0;
+pub const CURB_EXTEND: i64 = 6;
+
+pub const DEFAULT_CONTROL_POINTS: [(f64, f64); 23] = [
+    (-200.0, 0.0), (150.0, 0.0), (230.0, -15.0), (260.0, -70.0),
+    (255.0, -130.0), (215.0, -165.0), (150.0, -170.0), (120.0, -200.0),
+    (135.0, -235.0), (110.0, -270.0), (40.0, -280.0), (-20.0, -255.0),
+    (-60.0, -200.0), (-120.0, -190.0), (-170.0, -230.0), (-215.0, -240.0),
+    (-245.0, -210.0), (-235.0, -170.0), (-200.0, -150.0), (-180.0, -110.0),
+    (-230.0, -60.0), (-258.0, -24.0), (-250.0, -2.0),
+];
+pub const DEFAULT_ORIGIN_OFFSET: (f64, f64, f64) = (0.0, 0.0, 520.0);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Surface {
+    Road,
+    Curb,
+    Grass,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Rect2 {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Rect2 {
+    fn expand(self, px: f64, py: f64) -> Rect2 {
+        let x0 = self.x.min(px);
+        let y0 = self.y.min(py);
+        let x1 = (self.x + self.w).max(px);
+        let y1 = (self.y + self.h).max(py);
+        Rect2 { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+    }
+
+    fn grow(self, by: f64) -> Rect2 {
+        Rect2 { x: self.x - by, y: self.y - by, w: self.w + 2.0 * by, h: self.h + 2.0 * by }
+    }
+
+    pub fn has_point(&self, px: f64, py: f64) -> bool {
+        px >= self.x && py >= self.y && px < self.x + self.w && py < self.y + self.h
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Track {
+    pub points: Vec<DVec3>,
+    pub tangents: Vec<DVec3>,
+    pub sides: Vec<DVec3>,
+    pub curvature: Vec<f64>,
+    pub curbed: Vec<u8>,
+    pub length: f64,
+    pub bounds: Rect2,
+}
+
+fn wrapi(v: i64, n: usize) -> usize {
+    v.rem_euclid(n as i64) as usize
+}
+
+fn catmull_rom(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: f64) -> Vec3 {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    0.5 * ((2.0 * p1) + (-p0 + p2) * t as f32 + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 as f32 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3 as f32)
+}
+
+fn gd_normalized(v: Vec3) -> Vec3 {
+    let lsq = v.length_squared();
+    if lsq == 0.0 {
+        return Vec3::ZERO;
+    }
+    let l = lsq.sqrt();
+    Vec3::new(v.x / l, v.y / l, v.z / l)
+}
+
+fn signed_angle_to(a: Vec3, b: Vec3, axis: Vec3) -> f32 {
+    let c = a.cross(b);
+    let unsigned = c.length().atan2(a.dot(b));
+    if c.dot(axis) < 0.0 {
+        -unsigned
+    } else {
+        unsigned
+    }
+}
+
+impl Default for Track {
+    fn default() -> Self {
+        Track::new(&DEFAULT_CONTROL_POINTS, DEFAULT_ORIGIN_OFFSET)
+    }
+}
+
+impl Track {
+    pub fn new(control_points: &[(f64, f64)], origin_offset: (f64, f64, f64)) -> Track {
+        let off = Vec3::new(origin_offset.0 as f32, origin_offset.1 as f32, origin_offset.2 as f32);
+        let cps: Vec<Vec3> = control_points.iter().map(|c| Vec3::new(c.0 as f32, 0.0, c.1 as f32) + off).collect();
+        let n = cps.len();
+        let mut dense: Vec<Vec3> = Vec::new();
+        for i in 0..n {
+            let p0 = cps[wrapi(i as i64 - 1, n)];
+            let p1 = cps[i];
+            let p2 = cps[wrapi(i as i64 + 1, n)];
+            let p3 = cps[wrapi(i as i64 + 2, n)];
+            let steps = 8.max((p1.distance(p2) as f64 / 0.5) as i64);
+            for s in 0..steps {
+                dense.push(catmull_rom(p0, p1, p2, p3, s as f64 / steps as f64));
+            }
+        }
+        let mut points: Vec<Vec3> = vec![dense[0]];
+        let mut acc = 0.0f64;
+        for i in 1..dense.len() {
+            acc += dense[i].distance(dense[i - 1]) as f64;
+            if acc >= SAMPLE_SPACING {
+                points.push(dense[i]);
+                acc = 0.0;
+            }
+        }
+        let mut shift = 0usize;
+        let mut run = 0.0f64;
+        while run < START_SHIFT && shift < points.len() - 1 {
+            run += points[shift].distance(points[shift + 1]) as f64;
+            shift += 1;
+        }
+        points.rotate_left(shift);
+        let count = points.len();
+        let mut tangents32 = vec![Vec3::ZERO; count];
+        let mut length = 0.0f64;
+        for i in 0..count {
+            let prev = points[wrapi(i as i64 - 1, count)];
+            let next = points[wrapi(i as i64 + 1, count)];
+            tangents32[i] = gd_normalized(next - prev);
+            length += points[i].distance(next) as f64;
+        }
+        let mut bounds = Rect2 { x: points[0].x as f64, y: points[0].z as f64, w: 0.0, h: 0.0 };
+        for p in &points {
+            bounds = bounds.expand(p.x as f64, p.z as f64);
+        }
+        bounds = bounds.grow(VERGE_WIDTH);
+        let mut curvature = vec![0.0f64; count];
+        for i in 0..count {
+            let a = tangents32[wrapi(i as i64 - 2, count)];
+            let b = tangents32[wrapi(i as i64 + 2, count)];
+            curvature[i] = (signed_angle_to(a, b, Vec3::Y) / (SAMPLE_SPACING as f32 * 4.0)) as f64;
+        }
+        let mut curbed = vec![0u8; count];
+        for i in 0..count {
+            for k in -CURB_EXTEND..=CURB_EXTEND {
+                if curvature[wrapi(i as i64 + k, count)].abs() > CURB_CURVATURE {
+                    curbed[i] = 1;
+                    break;
+                }
+            }
+        }
+        let sides = tangents32.iter().map(|t| gd_normalized(t.cross(Vec3::Y)).as_dvec3()).collect();
+        Track {
+            points: points.iter().map(|p| p.as_dvec3()).collect(),
+            tangents: tangents32.iter().map(|t| t.as_dvec3()).collect(),
+            sides,
+            curvature,
+            curbed,
+            length,
+            bounds,
+        }
+    }
+
+    pub fn n(&self) -> usize {
+        self.points.len()
+    }
+
+    fn flat_dist2(a: DVec3, b: DVec3) -> f64 {
+        (a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z)
+    }
+
+    pub fn nearest(&self, p: DVec3, hint: i64) -> i64 {
+        let n = self.points.len();
+        let mut best = if hint >= 0 && (hint as usize) < n { hint as usize } else { 0 };
+        let mut best_d = Self::flat_dist2(self.points[best], p);
+        if hint < 0 || best_d > 900.0 {
+            let mut i = 0;
+            while i < n {
+                let d = Self::flat_dist2(self.points[i], p);
+                if d < best_d {
+                    best_d = d;
+                    best = i;
+                }
+                i += 4;
+            }
+        }
+        let mut improved = true;
+        while improved {
+            improved = false;
+            for step in [-1i64, 1] {
+                let j = wrapi(best as i64 + step, n);
+                let d = Self::flat_dist2(self.points[j], p);
+                if d < best_d {
+                    best_d = d;
+                    best = j;
+                    improved = true;
+                }
+            }
+        }
+        best as i64
+    }
+
+    pub fn lateral_offset(&self, p: DVec3, index: usize) -> f64 {
+        (p - self.points[index]).dot(self.sides[index])
+    }
+
+    pub fn surface_kind(&self, p: DVec3, index: usize) -> Surface {
+        let off = self.lateral_offset(p, index).abs();
+        if off <= HALF_WIDTH {
+            return Surface::Road;
+        }
+        if off <= HALF_WIDTH + CURB_WIDTH && self.curbed[index] == 1 {
+            return Surface::Curb;
+        }
+        if self.bounds.has_point(p.x, p.z) {
+            return Surface::Grass;
+        }
+        Surface::Road
+    }
+
+    pub fn surface_grip(&self, p: DVec3, index: usize) -> f64 {
+        match self.surface_kind(p, index) {
+            Surface::Road => ROAD_GRIP,
+            Surface::Curb => CURB_GRIP,
+            Surface::Grass => GRASS_GRIP,
+        }
+    }
+
+    pub fn progress(&self, index: usize) -> f64 {
+        index as f64 / self.points.len() as f64
+    }
+
+    pub fn start_position(&self) -> (DVec3, DVec3) {
+        let i = self.points.len() - 15;
+        (self.points[i] + DVec3::new(0.0, 0.7, 0.0), self.tangents[i])
+    }
+}

@@ -1,0 +1,210 @@
+use godot::classes::Resource;
+use godot::prelude::*;
+use racer_core::car::Car;
+use racer_core::track::{Surface, Track};
+use racer_core::tuning::CarTuning;
+use std::sync::Arc;
+
+mod convert;
+mod race_bind;
+use convert::{dquat_from_basis, dvec};
+
+struct RacerExtension;
+
+#[gdextension]
+unsafe impl ExtensionLibrary for RacerExtension {}
+
+#[derive(GodotClass)]
+#[class(base=RefCounted, init)]
+pub struct NativeTrack {
+    pub track: Option<Arc<Track>>,
+}
+
+#[godot_api]
+impl NativeTrack {
+    #[func]
+    fn build(&mut self, control_points: PackedVector2Array, origin_offset: Vector3) -> i64 {
+        let cps: Vec<(f64, f64)> = control_points.as_slice().iter().map(|p| (p.x as f64, p.y as f64)).collect();
+        let t = Track::new(&cps, (origin_offset.x as f64, origin_offset.y as f64, origin_offset.z as f64));
+        let n = t.n() as i64;
+        self.track = Some(Arc::new(t));
+        n
+    }
+
+    #[func]
+    fn length(&self) -> f64 {
+        self.track.as_ref().map(|t| t.length).unwrap_or(0.0)
+    }
+}
+
+pub fn read_tuning(res: &Gd<Resource>) -> CarTuning {
+    let mut t = CarTuning::default();
+    let f = |name: &str| -> f64 { res.get(name).try_to::<f64>().unwrap_or(f64::NAN) };
+    macro_rules! load {
+        ($($field:ident),*) => {
+            $(
+                let v = f(stringify!($field));
+                if v.is_finite() {
+                    t.$field = v;
+                }
+            )*
+        };
+    }
+    load!(
+        mass, com_height, com_forward, drag_area, downforce_area, rolling_resistance, spring_front, spring_rear,
+        damper_bump, damper_rebound, rest_length, max_compression, anti_roll_front, anti_roll_rear, tire_grip,
+        rear_grip_scale, peak_slip_ratio, peak_slip_angle_deg, tire_falloff, load_sensitivity, low_speed_slip_floor,
+        max_steer_deg, high_speed_steer_deg, steer_speed_ref, steer_smoothing, countersteer_assist, keyboard_steer_rate,
+        idle_rpm, redline_rpm, peak_torque, peak_torque_rpm, engine_braking, launch_rpm, final_drive, reverse_ratio,
+        drivetrain_efficiency, shift_time, shift_up_rpm, shift_down_rpm, lsd_stiffness, lsd_preload, reverse_engage_kmh,
+        brake_torque, brake_bias_front, abs_enabled, tc_enabled, tc_slip_limit, tc_min_speed
+    );
+    if let Ok(g) = res.get("gear_ratios").try_to::<PackedFloat32Array>() {
+        if !g.is_empty() {
+            t.gear_ratios = g.as_slice().iter().map(|v| *v as f64).collect();
+        }
+    }
+    t
+}
+
+pub const OUT_HEADER: usize = 20;
+pub const OUT_WHEEL: usize = 24;
+
+#[derive(GodotClass)]
+#[class(base=RefCounted)]
+pub struct NativeCar {
+    car: Car,
+    track: Option<Arc<Track>>,
+    out: PackedFloat64Array,
+}
+
+#[godot_api]
+impl IRefCounted for NativeCar {
+    fn init(_base: Base<RefCounted>) -> Self {
+        let mut out = PackedFloat64Array::new();
+        out.resize(OUT_HEADER + 4 * OUT_WHEEL);
+        NativeCar { car: Car::new(CarTuning::default()), track: None, out }
+    }
+}
+
+#[godot_api]
+impl NativeCar {
+    #[func]
+    fn set_tuning(&mut self, tuning: Gd<Resource>) {
+        self.car.tuning = read_tuning(&tuning);
+    }
+
+    #[func]
+    fn set_track(&mut self, track: Option<Gd<NativeTrack>>) {
+        self.track = track.and_then(|t| t.bind().track.clone());
+    }
+
+    #[func]
+    fn reset(&mut self) {
+        let p = self.car.position;
+        let r = self.car.rotation;
+        self.car.reset_to(p, r);
+    }
+
+    #[func]
+    fn step(
+        &mut self,
+        delta: f64,
+        xform: Transform3D,
+        linear_velocity: Vector3,
+        angular_velocity: Vector3,
+        center_of_mass: Vector3,
+        inputs: PackedFloat64Array,
+        hits: PackedFloat64Array,
+    ) -> PackedFloat64Array {
+        let c = &mut self.car;
+        c.position = dvec(xform.origin);
+        c.rotation = dquat_from_basis(&xform.basis);
+        c.linear_velocity = dvec(linear_velocity);
+        c.angular_velocity = dvec(angular_velocity);
+        c.center_of_mass = dvec(center_of_mass);
+        let i = inputs.as_slice();
+        c.input_steer = i[0];
+        c.input_throttle = i[1];
+        c.input_brake = i[2];
+        c.hold = i[3] > 0.5;
+        c.draft = i[4];
+        c.gear = i[5] as i32;
+        for k in 0..4 {
+            c.wheels[k].spin = i[6 + k];
+        }
+        let h = hits.as_slice();
+        let mut ground = [None; 4];
+        for k in 0..4 {
+            let b = k * 7;
+            if h[b] > 0.5 {
+                ground[k] = Some((
+                    glam::DVec3::new(h[b + 1], h[b + 2], h[b + 3]),
+                    glam::DVec3::new(h[b + 4], h[b + 5], h[b + 6]),
+                ));
+            }
+        }
+        c.ground_hits = Some(ground);
+        c.physics_process(delta, self.track.as_deref());
+        let (force, torque) = c.take_force_torque();
+        let o = self.out.as_mut_slice();
+        o[0] = force.x;
+        o[1] = force.y;
+        o[2] = force.z;
+        o[3] = torque.x;
+        o[4] = torque.y;
+        o[5] = torque.z;
+        o[6] = c.gear as f64;
+        o[7] = c.engine_rpm;
+        o[8] = c.speed;
+        o[9] = c.steer_angle;
+        o[10] = c.body_slip;
+        o[11] = c.tc_active as i32 as f64;
+        o[12] = c.abs_active as i32 as f64;
+        o[13] = c.limiter as i32 as f64;
+        o[14] = c.shifting;
+        o[15] = c.engine_load;
+        o[16] = c.shift_count as f64;
+        o[17] = c.last_shift_up as i32 as f64;
+        o[18] = c.since_shift;
+        o[19] = c.reverse_timer;
+        for k in 0..4 {
+            let w = &c.wheels[k];
+            let b = OUT_HEADER + k * OUT_WHEEL;
+            o[b] = w.grounded as i32 as f64;
+            o[b + 1] = w.compression;
+            o[b + 2] = w.prev_compression;
+            o[b + 3] = w.compression_rate;
+            o[b + 4] = w.load;
+            o[b + 5] = w.spin;
+            o[b + 6] = w.slip_ratio;
+            o[b + 7] = w.slip_angle;
+            o[b + 8] = w.grip_usage;
+            o[b + 9] = w.fx;
+            o[b + 10] = w.fy;
+            o[b + 11] = w.drive_torque;
+            o[b + 12] = w.brake_torque;
+            o[b + 13] = w.tc_cut;
+            o[b + 14] = w.abs_cut;
+            o[b + 15] = w.surface;
+            o[b + 16] = match w.surface_kind {
+                Surface::Road => 0.0,
+                Surface::Curb => 1.0,
+                Surface::Grass => 2.0,
+            };
+            o[b + 17] = w.track_hint as f64;
+            o[b + 18] = w.contact.x;
+            o[b + 19] = w.contact.y;
+            o[b + 20] = w.contact.z;
+            o[b + 21] = w.normal.x;
+            o[b + 22] = w.normal.y;
+            o[b + 23] = w.normal.z;
+        }
+        self.out.clone()
+    }
+
+    #[func]
+    fn torque_at(&self, rpm: f64) -> f64 {
+        racer_core::tuning::torque_at(&self.car.tuning, rpm)
+    }
+}

@@ -1,0 +1,8 @@
+[package]
+name = "racer_tune"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+racer_core = { path = "../core" }
+glam = { workspace = true }

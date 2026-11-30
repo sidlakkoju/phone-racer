@@ -99,7 +99,7 @@ func _physics_process(delta: float) -> bool:
 				for o in director.competitors:
 					if o != c and absf(director.line.ds(c.s, o.s)) < 15.0:
 						near += " %s(gap %.1f d %.1f)" % [o.name, director.line.ds(c.s, o.s), o.d]
-				print("OFF t=%.1f %s s=%.0f d=%.1f v=%.0f tgt=%.0f lane=%d mistake=%s defend=%d near:%s" % [director.race_clock, c.name, c.s, c.d, c.car.speed * 3.6, c.driver.target_speed * 3.6, c.driver.plan_lane, str(c.driver._mistake_zone == director.line.zone_of[c.idx]), c.driver.defend_side, near])
+				print("OFF t=%.1f %s s=%.0f d=%.1f v=%.0f tgt=%.0f lane=%d mistake=%s defend=%d near:%s" % [director.race_clock, c.name, c.s, c.d, c.car.speed * 3.6, c.driver.target_speed * 3.6, c.driver.plan_lane, str(c.driver.mistake_zone == director.line.zone_of[c.idx]), c.driver.defend_side, near])
 			off_seen[c] = c.off_track
 			if not c.finished:
 				for o in director.competitors:
@@ -192,7 +192,7 @@ func _physics_process(delta: float) -> bool:
 			var dr := c0.driver
 			var rear := maxf(absf(rad_to_deg(car.wheels[2].slip_angle)), absf(rad_to_deg(car.wheels[3].slip_angle)))
 			var front := maxf(absf(rad_to_deg(car.wheels[0].slip_angle)), absf(rad_to_deg(car.wheels[1].slip_angle)))
-			print("lane=%d ld=%.2f s=%.0f d=%.2f pd=%.2f v=%.1f tgt=%.1f thr=%.2f brk=%.2f st=%.2f ang=%.1f slip=%.1f yaw=%.2f k=%.4f lk=%.4f fa=%.1f ra=%.1f g=%d" % [dr.plan_lane, director.line.sample(director.line.line_d, c0.s), c0.s, c0.d, dr._plan_value(dr.plan_d, c0.s, 0.0), car.speed * 3.6, dr.target_speed * 3.6, car.input_throttle, car.input_brake, car.input_steer, rad_to_deg(car.steer_angle), rad_to_deg(car.body_slip), car.angular_velocity.y, dr._plan_value(dr.plan_k, c0.s, 0.0), director.line.sample(director.line.line_kappa, c0.s), front, rear, car.gear])
+			print("lane=%d ld=%.2f s=%.0f d=%.2f pd=%.2f v=%.1f tgt=%.1f thr=%.2f brk=%.2f st=%.2f ang=%.1f slip=%.1f yaw=%.2f k=%.4f lk=%.4f fa=%.1f ra=%.1f g=%d" % [dr.plan_lane, director.line.sample(director.line.line_d, c0.s), c0.s, c0.d, dr.plan_at(AiDriver.Plan.D, c0.s, 0.0), car.speed * 3.6, dr.target_speed * 3.6, car.input_throttle, car.input_brake, car.input_steer, rad_to_deg(car.steer_angle), rad_to_deg(car.body_slip), car.angular_velocity.y, dr.plan_at(AiDriver.Plan.K, c0.s, 0.0), director.line.sample(director.line.line_kappa, c0.s), front, rear, car.gear])
 	if _env("ATTACK", "0") == "1" and director.racing and int(sim_time * 120.0) % 60 == 0:
 		for c in director.competitors:
 			var dr := c.driver

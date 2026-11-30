@@ -10,21 +10,31 @@ One repository holds both halves of the game and the tools that connect them.
 
 - `game/` Godot 4.7 project: the Mac game.
   - `scenes/drive.tscn` is the main scene; `scenes/telemetry.tscn` is the link-quality screen.
-  - `scripts/car/` holds the car physics (`car.gd`), its tunable values (`car_tuning.gd`) and the chase camera.
+  - `scripts/car/` holds the car node (`car.gd`, which does the wheel raycasts and gets its forces from the Rust car model), its tunable values (`car_tuning.gd`) and the chase camera.
   - `scripts/input/` receives controller packets and shapes phone tilt into steering.
   - `scripts/pairing/` draws the pairing QR code.
   - `scripts/tuning/` lists the tunable values (`tuning_schema.gd`) and answers tuning commands from the phone.
   - `scripts/world/` builds the test ground and the race track.
-  - `scripts/ai/` holds the AI drivers: the racing line (`racing_line.gd`, cached in `ai/racing_line.tres`), the car's grip and power limits, the skill levels, and the driver itself (`ai_driver.gd`).
-  - `scripts/race/` runs a race: grid, start lights, laps, positions and results.
+  - `scripts/ai/` holds the racing line (`racing_line.gd`, cached in `ai/racing_line.tres`), the car's grip and power limits, the skill levels, and `ai_driver.gd`, a read-only view of a native AI driver.
+  - `scripts/race/` wraps the native race director: grid, start lights, laps, positions and results.
   - `tuning/` holds saved tuning (written by the in-game panel).
   - `tests/handling_test.gd` runs scripted handling tests headless; `tests/ai_test.gd` runs AI races headless and prints lap times, contacts, overtakes and more.
+- `sim/` Rust simulation core shared by the game and the tuner.
+  - `core/` the car model, track, racing line, skill levels, AI driver and race director, with parity tests against Godot (`cargo test --release`).
+  - `godot/` the GDExtension the game loads (`NativeCar`, `NativeTrack`, `NativeRace`).
+  - `tune/` the native per-track AI tuner (`racer_tune`).
 - `controller/` Swift controller app. `project.yml` is the XcodeGen spec; the `.xcodeproj` is generated from it (`cd controller && xcodegen generate`) and is not checked in.
 - `docs/PLAN.md` holds decisions and build order.
 - `tools/fake_phone.py` sends fake controller packets and reports round-trip time.
 - `tools/install_phone.sh` builds, installs and launches the app on a connected iPhone.
 
 ## Running
+
+Build the native library once, and again after changing anything in `sim/` (needs Rust; the first build takes a few minutes):
+
+```bash
+tools/build_native.sh
+```
 
 Mac:
 
@@ -152,4 +162,4 @@ The skill levels are calibrated automatically against the track's AI-optimal lap
 
 Every lap you drive is saved to `logs/laps/` (position along the track, lateral offset, speed, surface, inputs), which is how the AI's pace was compared with a human's.
 
-Per-track AI tuning is automatic and needs no LLM: `tools/tune_track.sh` seeds a minimum-curvature line, evolves the racing line, per-corner speed and braking, and driving gains with ghost cars driving real laps, calibrates the levels, and installs `game/ai/track_tune.tres`. Details in [docs/AI_TUNING.md](docs/AI_TUNING.md).
+Per-track AI tuning is automatic and needs no LLM: `tools/tune_track.sh` seeds a minimum-curvature line, evolves the racing line, per-corner speed and braking, and driving gains with ghost cars driving real laps in the native simulation (about 70 seconds on an M1 Max), calibrates the levels, and installs `game/ai/track_tune.tres`. Details in [docs/AI_TUNING.md](docs/AI_TUNING.md).

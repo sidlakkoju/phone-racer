@@ -13,16 +13,16 @@ const COLORS := [
 	Color(0.95, 0.45, 0.1), Color(0.1, 0.75, 0.85), Color(0.9, 0.9, 0.92), Color(0.2, 0.2, 0.25),
 	Color(0.85, 0.3, 0.55), Color(0.55, 0.7, 0.15), Color(0.45, 0.3, 0.2),
 ]
+const BOT_COLOR := Color(0.85, 0.2, 0.15)
+const GHOST_BACK := 70.0
 const COUNTDOWN := 3.5
-const GRID_FIRST := 8.0
-const GRID_STEP := 7.5
-const GRID_SIDE := 2.8
-const PACE_SPREAD := 0.06
 const COOLDOWN_TIME := 40.0
-const DRAFT := 0.45
-const DRAFT_RANGE := 40.0
 
 enum State { PRACTICE, COUNTDOWN, RACING, DONE }
+
+signal race_started
+signal race_finished
+signal competitor_finished(c: Competitor)
 
 var track: RaceTrack
 var line: RacingLine
@@ -43,9 +43,10 @@ var finished_at := -1.0
 var bot_level := 0
 var draft_enabled := true
 var tune: TrackTune
+var native := NativeRace.new()
 
 var _ai_cars: Array[Car] = []
-var _prev_s := {}
+var _in := PackedFloat64Array()
 
 
 func _ready() -> void:
@@ -67,6 +68,8 @@ func build_line(tuning: CarTuning) -> void:
 	else:
 		line.limits = limits
 		line.refresh()
+	if not native.build(track.native, tuning, line.line_d, line.edge_margin, line.curb_reach, tune):
+		push_error("NativeRace.build failed")
 
 
 func start_race(player_target: Car) -> void:
@@ -76,117 +79,97 @@ func start_race(player_target: Car) -> void:
 	build_line(base_tuning)
 	laps = int(settings.laps)
 	level = settings.ai_level
-	var count := int(settings.opponents)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
-	var ai: Array[Competitor] = []
-	for i in count:
-		var c := Competitor.new()
-		c.name = NAMES[i % NAMES.size()]
-		c.color = COLORS[i % COLORS.size()]
-		var car := Car.new()
-		car.tuning = base_tuning.duplicate()
-		car.body_color = c.color
-		car.track = track
-		car.name = "AI_%s" % c.name
-		add_child(car)
-		_ai_cars.append(car)
-		c.car = car
-		var spread := PACE_SPREAD if count <= 1 else (float(i) / (count - 1) - 0.5) * 2.0 * PACE_SPREAD
-		var driver := AiDriver.new()
-		driver.name = "Driver_%s" % c.name
-		add_child(driver)
-		driver.setup(c, self, AiSkill.make(level, spread, tune), rng.randi())
-		c.driver = driver
-		ai.append(c)
-	for i in range(ai.size() - 1, 0, -1):
-		var j := rng.randi_range(0, i)
-		var tmp := ai[i]
-		ai[i] = ai[j]
-		ai[j] = tmp
-	var grid: Array[Competitor] = ai.duplicate()
-	if player_car == null and bot_level > 0:
-		var b := Competitor.new()
-		b.name = "Bot"
-		b.color = Color(0.85, 0.2, 0.15)
-		b.is_player = true
-		var bot_car := Car.new()
-		bot_car.tuning = base_tuning.duplicate()
-		bot_car.body_color = b.color
-		bot_car.track = track
-		add_child(bot_car)
-		_ai_cars.append(bot_car)
-		b.car = bot_car
-		var bot_driver := AiDriver.new()
-		add_child(bot_driver)
-		var bot_skill := AiSkill.make(bot_level, 0.0, tune)
-		bot_skill.racecraft = false
-		bot_driver.setup(b, self, bot_skill, rng.randi())
-		b.driver = bot_driver
-		grid.insert(mini(grid.size(), (grid.size() + 1) / 2), b)
-	if player_car != null:
-		player = Competitor.new()
-		player.name = "You"
-		player.color = player_car.body_color
-		player.car = player_car
-		player.is_player = true
-		var slot := mini(grid.size(), (grid.size() + 1) / 2)
-		grid.insert(slot, player)
-	competitors = grid
-	for k in grid.size():
-		_place(grid[k], k)
-		grid[k].grid_slot = k
-	state = State.COUNTDOWN
-	race_clock = -COUNTDOWN
-	racing = false
-	lights = 0
+	native.start_race(seed_value, settings.laps, settings.ai_level, settings.opponents, bot_level, player_car != null, draft_enabled)
+	_spawn(base_tuning, false)
+	race_started.emit()
+
+
+func start_time_trial(tuning: CarTuning = null) -> Competitor:
+	end_race()
+	var base_tuning: CarTuning = tuning if tuning != null else CarTuning.new()
+	build_line(base_tuning)
+	laps = 99
+	level = 5.0
+	native.start_ghost(seed_value, GHOST_BACK)
+	_spawn(base_tuning, true)
+	return competitors[0] if competitors.size() > 0 else null
+
+
+func _spawn(base_tuning: CarTuning, ghost: bool) -> void:
+	competitors.clear()
 	finish_order.clear()
-	finished_at = -1.0
-	for c in competitors:
-		c.car.hold = true
+	player = null
+	for i in native.count():
+		var c := Competitor.new()
+		c.id = i
+		c.name = native.name(i)
+		c.is_player = native.is_player(i)
+		var has_driver := native.has_driver(i)
+		if c.is_player and not has_driver:
+			player = c
+			c.car = player_car
+			c.color = player_car.body_color
+		else:
+			var created := native.creation_index(i)
+			c.color = BOT_COLOR if c.is_player else COLORS[maxi(created, 0) % COLORS.size()]
+			var car := Car.new()
+			car.tuning = base_tuning.duplicate()
+			car.body_color = c.color
+			car.track = track
+			car.name = "AI_%s" % c.name
+			add_child(car)
+			if ghost:
+				car.collision_mask = Car.GROUND_LAYER
+				car.collision_layer = 0
+			_ai_cars.append(car)
+			c.car = car
+		if has_driver:
+			var dr := AiDriver.new()
+			dr.setup(c, self, _skill_of(i))
+			c.driver = dr
+		competitors.append(c)
+	_in.resize(competitors.size() * NativeRace.IN_STRIDE)
+	_apply(native.snapshot())
 
 
-func _place(c: Competitor, slot: int) -> void:
-	var dist := GRID_FIRST + slot * GRID_STEP
-	var s := wrapf(line.length - dist, 0.0, line.length)
-	var idx := line.index_at(s)
-	var lateral := -GRID_SIDE if slot % 2 == 0 else GRID_SIDE
-	var p2 := line.point(idx, lateral)
-	var t2 := line.tan2[idx]
-	var basis := Basis.looking_at(Vector3(t2.x, 0, t2.y), Vector3.UP)
-	c.car.reset_to(Transform3D(basis, Vector3(p2.x, 0.7, p2.y)))
-	c.car.hold = true
-	c.idx = idx
-	c.s = line.s_of(c.car.global_position, idx)
-	c.d = lateral
-	c.crossings = 0
-	c.progress = c.s - line.length
-	c.finished = false
-	c.lap_start = -1.0
-	c.last_lap = -1.0
-	c.best_lap = -1.0
-	c.lap_times = PackedFloat32Array()
-	c.off_track_count = 0
-	c.resets = 0
-	c.pace = 0.0
-	c.rescue_pending = false
-	_prev_s[c] = c.s
+func _skill_of(i: int) -> AiSkill:
+	var a := native.skill(i)
+	var s := AiSkill.new()
+	if a.size() < 18:
+		return s
+	s.level = int(a[0])
+	s.level_value = a[1]
+	s.mu = a[2]
+	s.brake = a[3]
+	s.accel = a[4]
+	s.noise = a[5]
+	s.mistakes = a[6]
+	s.steer_rate = a[7]
+	s.omega = a[8]
+	s.aggression = a[9]
+	s.defend = a[10]
+	s.replan = a[11]
+	s.slip_ok = a[12]
+	s.racecraft = a[13] > 0.5
+	s.kr = a[14]
+	s.front_alpha = a[15]
+	s.edge_grip = a[16]
+	s.follows = a[17] > 0.5
+	return s
 
 
 func end_race() -> void:
 	for car in _ai_cars:
 		car.queue_free()
 	_ai_cars.clear()
-	for c in competitors:
-		if c.driver != null:
-			c.driver.queue_free()
 	if player_car != null:
 		player_car.hold = false
 	competitors.clear()
+	finish_order.clear()
 	player = null
 	state = State.PRACTICE
 	racing = false
-	_prev_s.clear()
+	native.end_race()
 
 
 func in_race() -> bool:
@@ -195,103 +178,148 @@ func in_race() -> bool:
 
 func _physics_process(delta: float) -> void:
 	clock += delta
-	if state == State.PRACTICE:
+	if state == State.PRACTICE or competitors.is_empty():
 		return
-	race_clock += delta
-	if state == State.COUNTDOWN:
-		lights = clampi(int((race_clock + COUNTDOWN) / 1.0), 0, 3)
-		if race_clock >= 0.0:
-			state = State.RACING
-			racing = true
-			lights = 4
-			for c in competitors:
-				c.car.hold = false
+	_pack()
+	_apply(native.update(delta, _in))
+
+
+func _pack() -> void:
+	var stride: int = NativeRace.IN_STRIDE
 	for c in competitors:
-		_track_state(c, delta)
-		if c.rescue_pending:
-			c.rescue_wait += delta
-			_try_rescue(c)
-	_rank()
-	_update_draft()
-	if state == State.RACING and finish_order.size() == competitors.size():
-		state = State.DONE
-	var waiting_for_player := player != null and not player.finished
-	if finished_at >= 0.0 and race_clock - finished_at > COOLDOWN_TIME and not waiting_for_player:
-		state = State.DONE
+		var car := c.car
+		var b := c.id * stride
+		var xf := car.global_transform
+		var bx := xf.basis.x
+		var by := xf.basis.y
+		var bz := xf.basis.z
+		var lv := car.linear_velocity
+		var av := car.angular_velocity
+		_in[b] = xf.origin.x
+		_in[b + 1] = xf.origin.y
+		_in[b + 2] = xf.origin.z
+		_in[b + 3] = bx.x
+		_in[b + 4] = bx.y
+		_in[b + 5] = bx.z
+		_in[b + 6] = by.x
+		_in[b + 7] = by.y
+		_in[b + 8] = by.z
+		_in[b + 9] = bz.x
+		_in[b + 10] = bz.y
+		_in[b + 11] = bz.z
+		_in[b + 12] = lv.x
+		_in[b + 13] = lv.y
+		_in[b + 14] = lv.z
+		_in[b + 15] = av.x
+		_in[b + 16] = av.y
+		_in[b + 17] = av.z
+		_in[b + 18] = car.speed
+		_in[b + 19] = car.body_slip
+		_in[b + 20] = car.engine_rpm
+		_in[b + 21] = car.gear
+		_in[b + 22] = 1.0 if car.hold else 0.0
+		_in[b + 23] = car.input_steer
+		_in[b + 24] = car.input_throttle
+		_in[b + 25] = car.input_brake
+		for k in 4:
+			var w: Car.Wheel = car.wheels[k]
+			var o := b + 26 + k * 4
+			_in[o] = 1.0 if w.grounded else 0.0
+			_in[o + 1] = w.surface
+			_in[o + 2] = w.slip_ratio
+			_in[o + 3] = w.slip_angle
 
 
-func _update_draft() -> void:
+func _apply(o: PackedFloat64Array) -> void:
+	var was := state
+	state = int(o[0]) as State
+	race_clock = o[1]
+	lights = int(o[3])
+	racing = o[4] > 0.5
+	finished_at = o[5]
+	var finished_count := int(o[6])
+	var header: int = NativeRace.OUT_HEADER
+	var stride: int = NativeRace.OUT_STRIDE
 	for c in competitors:
-		var best := 0.0
-		if state == State.RACING and draft_enabled:
-			for o in competitors:
-				if o == c:
-					continue
-				var gap := line.ds(c.s, o.s)
-				if gap > 4.5 and gap < DRAFT_RANGE and absf(o.d - c.d) < 1.8:
-					best = maxf(best, DRAFT * (1.0 - (gap - 4.5) / (DRAFT_RANGE - 4.5)))
-		c.car.draft = best
+		var b := header + c.id * stride
+		if b + stride > o.size():
+			continue
+		var car := c.car
+		if o[b + 5] > 0.5:
+			_teleport(c)
+		if c.driver != null:
+			car.input_steer = o[b]
+			car.input_throttle = o[b + 1]
+			car.input_brake = o[b + 2]
+		car.hold = o[b + 3] > 0.5
+		car.draft = o[b + 4]
+		c.idx = int(o[b + 6])
+		c.s = o[b + 7]
+		c.d = o[b + 8]
+		c.v_s = o[b + 9]
+		c.v_d = o[b + 10]
+		c.pace = o[b + 11]
+		c.crossings = int(o[b + 12])
+		c.progress = o[b + 13]
+		c.position = int(o[b + 14])
+		c.finished = o[b + 15] > 0.5
+		c.finish_time = o[b + 16]
+		c.lap_start = o[b + 17]
+		c.last_lap = o[b + 18]
+		c.best_lap = o[b + 19]
+		c.off_track = o[b + 20] > 0.5
+		c.off_track_count = int(o[b + 21])
+		c.resets = int(o[b + 22])
+		c.heading_error = o[b + 23]
+		c.rescue_pending = o[b + 24] > 0.5
+		var lap_count := int(o[b + 25])
+		while c.lap_times.size() < lap_count:
+			c.lap_times.append(native.lap_time(c.id, c.lap_times.size()))
+		c.grid_slot = int(o[b + 26])
+		c.spins = int(o[b + 43])
+		var dr := c.driver
+		if dr != null:
+			dr.lateral_error = o[b + 28]
+			dr.target_speed = o[b + 29]
+			dr.plan_lane = int(o[b + 30])
+			dr.mistake_zone = int(o[b + 31])
+			dr.defend_side = int(o[b + 32])
+			dr.evading = o[b + 33]
+			dr.attack_target = _at(int(o[b + 34]))
+			dr.pass_side = int(o[b + 35])
+			dr.free_pace = o[b + 36]
+			dr.passes_tried = int(o[b + 37])
+			dr.passes_done = int(o[b + 38])
+			dr.passes_aborted = int(o[b + 39])
+			dr.mistakes_made = int(o[b + 40])
+			dr.following = _at(int(o[b + 41]))
+			dr.mode = "cooldown" if o[b + 42] > 0.5 else "race"
+	while finish_order.size() < finished_count:
+		var c := _at(native.finish_order_at(finish_order.size()))
+		finish_order.append(c)
+		if c != null:
+			competitor_finished.emit(c)
+	if state == State.DONE and was != State.DONE:
+		race_finished.emit()
 
 
-func _track_state(c: Competitor, delta: float) -> void:
+func _at(i: int) -> Competitor:
+	return competitors[i] if i >= 0 and i < competitors.size() else null
+
+
+func _teleport(c: Competitor) -> void:
+	var t := native.teleport_state(c.id)
+	if t.size() < 24:
+		return
+	var basis := Basis(Vector3(t[0], t[1], t[2]), Vector3(t[3], t[4], t[5]), Vector3(t[6], t[7], t[8]))
 	var car := c.car
-	var pos := car.global_position
-	c.idx = line.locate(pos, c.idx)
-	var s := line.s_of(pos, c.idx)
-	c.d = line.d_of(pos, c.idx)
-	var v2 := Vector2(car.linear_velocity.x, car.linear_velocity.z)
-	c.v_s = v2.dot(line.tan2[c.idx])
-	c.v_d = v2.dot(line.side2[c.idx])
-	if v2.length() > 2.0:
-		c.heading_error = atan2(c.v_d, c.v_s)
-	else:
-		var f := Vector2(-car.global_transform.basis.z.x, -car.global_transform.basis.z.z)
-		c.heading_error = atan2(f.dot(line.side2[c.idx]), f.dot(line.tan2[c.idx]))
-	var ref := maxf(line.sample(line.line_v, s), 1.0)
-	c.pace = lerpf(c.pace, c.v_s / ref, 1.0 - exp(-delta / 0.6))
-	var prev: float = _prev_s.get(c, s)
-	if prev > line.length * 0.8 and s < line.length * 0.2:
-		c.crossings += 1
-		if c.crossings >= 2 and c.lap_start >= 0.0 and not c.finished:
-			c.last_lap = race_clock - c.lap_start
-			c.lap_times.append(c.last_lap)
-			c.best_lap = c.last_lap if c.best_lap < 0.0 else minf(c.best_lap, c.last_lap)
-		c.lap_start = race_clock
-		if (c.crossings > laps or not finish_order.is_empty()) and c.crossings >= 2 and not c.finished and state != State.COUNTDOWN:
-			c.finished = true
-			c.finish_time = race_clock
-			finish_order.append(c)
-			if finished_at < 0.0:
-				finished_at = race_clock
-			if c.driver != null:
-				c.driver.mode = "cooldown"
-	elif prev < line.length * 0.2 and s > line.length * 0.8:
-		c.crossings -= 1
-	_prev_s[c] = s
-	c.s = s
-	c.progress = (c.crossings - 1) * line.length + s
-	var grass := 0
-	for w in car.wheels:
-		if w.grounded and w.surface < 0.7:
-			grass += 1
-	var off := grass >= 2
-	if off and not c.off_track and not c.finished and race_clock - c.last_off_end > 1.5:
-		c.off_track_count += 1
-	if c.off_track and not off:
-		c.last_off_end = race_clock
-	c.off_track = off
-
-
-func _rank() -> void:
-	var order := competitors.duplicate()
-	order.sort_custom(func(a: Competitor, b: Competitor) -> bool:
-		if a.finished != b.finished:
-			return a.finished
-		if a.finished:
-			return a.finish_time < b.finish_time
-		return a.progress > b.progress)
-	for i in order.size():
-		order[i].position = i + 1
+	car.reset_to(Transform3D(basis, Vector3(t[9], t[10], t[11])))
+	car.linear_velocity = Vector3(t[12], t[13], t[14])
+	car.angular_velocity = Vector3(t[15], t[16], t[17])
+	car.gear = int(t[18])
+	for k in 4:
+		car.wheels[k].spin = t[19 + k]
+	car.hold = t[23] > 0.5
 
 
 func standings() -> Array[Competitor]:
@@ -301,46 +329,11 @@ func standings() -> Array[Competitor]:
 
 
 func gap_seconds(ahead: Competitor, behind: Competitor) -> float:
-	if ahead.finished and behind.finished:
-		return behind.finish_time - ahead.finish_time
-	var dist := ahead.progress - behind.progress
-	var laps_down := floorf(dist / line.length)
-	var t := laps_down * line.lap_time
-	var t_ahead := line.time_at(ahead.s)
-	var t_behind := line.time_at(behind.s)
-	var dt := t_ahead - t_behind
-	if dt < 0.0 and dist - laps_down * line.length > 0.0:
-		dt += line.lap_time
-	return (t + dt) / maxf(behind.pace, 0.6)
+	return native.gap_seconds(ahead.id, behind.id)
 
 
 func rescue(c: Competitor) -> void:
-	if not c.rescue_pending:
-		c.rescue_wait = 0.0
-	c.rescue_pending = true
-	_try_rescue(c)
-
-
-func _try_rescue(c: Competitor) -> void:
-	var s := c.s
-	var relax := clampf(1.0 - c.rescue_wait / 6.0, 0.35, 1.0)
-	for o in competitors:
-		if o == c:
-			continue
-		var gap := line.ds(o.s, s)
-		if absf(gap) < 14.0 * relax or (gap > 0.0 and gap / maxf(o.v_s, 5.0) < 2.5 * relax):
-			return
-	c.rescue_pending = false
-	var idx := line.index_at(s)
-	var lateral: float = line.line_d[idx]
-	var p2 := line.point(idx, lateral)
-	var t2 := line.tan2[idx]
-	var crossings := c.crossings
-	var held := c.car.hold
-	c.car.reset_to(Transform3D(Basis.looking_at(Vector3(t2.x, 0, t2.y), Vector3.UP), Vector3(p2.x, 0.7, p2.y)))
-	c.car.hold = held
-	c.crossings = crossings
-	c.idx = idx
-	c.s = line.s_of(c.car.global_position, idx)
-	_prev_s[c] = c.s
-	c.resets += 1
+	if c == null or c.id < 0:
+		return
+	native.rescue(c.id)
+	_apply(native.snapshot())
