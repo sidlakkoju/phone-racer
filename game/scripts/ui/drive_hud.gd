@@ -139,7 +139,8 @@ func _draw_lap(pos: Vector2) -> void:
 	if car.wheels.any(func(w): return w.grounded and w.surface < 0.8):
 		_text(pos + Vector2(16, 66), "OFF TRACK", 13, WARN)
 	elif drive.best_lap > 0.0:
-		var lvl := AiSkill.suggest(drive.best_lap)
+		var refs := drive.race.tune.reference_laps if drive.race != null and drive.race.tune != null else PackedFloat32Array()
+		var lvl := AiSkill.suggest(drive.best_lap, refs)
 		_text(pos + Vector2(16, 66), "Your pace ≈ AI level %.2f (%s) · L to race" % [lvl, AiSkill.level_name(roundf(lvl))], 13, ACCENT)
 
 

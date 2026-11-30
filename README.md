@@ -142,20 +142,14 @@ Every AI car is the same car as yours, driven only through steering, throttle an
 
 - **Racing line:** computed once per track by searching for the fastest line under the car's grip and power limits, then stored with speed profiles for nearby parallel lanes.
 - **Planner (5–10 times a second):** picks a path through a grid of lanes ahead (about 11 m between rows, 2 m between lanes). It weighs time lost against the racing line, predicted collisions with other cars, and defending the inside before a corner, and commits to its previous choice so it does not weave.
-- **Overtaking:** a car stuck behind a slower one switches to attack mode: it drives about 2% harder (never past the grip limit), pulls out of the slipstream on straights, and aims for the inside into the next braking zone. Cars within 30 m behind another get a slipstream (less drag); you get it too.
+- **Overtaking:** a car with a run on the one ahead commits to a side (usually the inside of the next corner), sits in the tow until shortly before the braking point, then pulls out. It aborts and tucks back in if it is not overlapping by the braking point. Cars within 40 m behind another get a slipstream (less drag and a tow); you get it too.
+- **Defending:** at most one move per corner, only against a car that is closing, never under braking, released at turn-in, and always leaving a car's width.
+- **Lap 1:** cars hold their grid lane through turn 1 and do not attack or defend until the field has spread out.
 - **Racecraft rules:** the car behind is responsible for avoiding the car ahead; a car alongside keeps its lane, so nobody squeezes it; a defender picks one side once per straight; a pass is only taken if the speed plan can make the corner. The AI gives the player extra room.
 - **Driving:** steering measures the car against its own planned path in world space (robust in tight hairpins) and combines path curvature, lateral and heading correction, and yaw-rate feedback, never asking the front tires for more than their peak slip angle. Throttle and brake follow the speed plan within a grip budget, back off when the rear slides, follow the car ahead using its upcoming braking, and evade a car closing in from the side.
 
-Solo lap times on the race track, which the level suggestion uses (levels can be fractional, such as 3.5, which blends Pro and Expert):
-
-| Level | Lap |
-| --- | --- |
-| Rookie | 70.4 s |
-| Amateur | 67.3 s |
-| Pro | 65.1 s |
-| Expert | 63.0 s |
-| Alien | 61.9 s |
+The skill levels are calibrated automatically against the track's AI-optimal lap (Rookie 15%, Amateur 10%, Pro 6%, Expert 3% off; Alien at the optimum), and can be fractional, such as 3.5. Within a race each car's pace varies a little below its level's limit so that there is a field to race. See [docs/AI_TUNING.md](docs/AI_TUNING.md) for how a track is tuned.
 
 Every lap you drive is saved to `logs/laps/` (position along the track, lateral offset, speed, surface, inputs), which is how the AI's pace was compared with a human's.
 
-The racing line is chosen by real driving rather than the speed model alone: candidate lines are built with different edge and kerb margins, an Alien AI drives each for several laps on two seeds, and the fastest one with no spins or grass becomes `game/ai/racing_line.tres`.
+Per-track AI tuning is automatic and needs no LLM: `tools/tune_track.sh` seeds a minimum-curvature line, evolves the racing line, per-corner speed and braking, and driving gains with ghost cars driving real laps, calibrates the levels, and installs `game/ai/track_tune.tres`. Details in [docs/AI_TUNING.md](docs/AI_TUNING.md).

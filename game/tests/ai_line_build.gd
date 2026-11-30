@@ -9,6 +9,14 @@ func _run() -> void:
 	var track := RaceTrack.new()
 	get_root().add_child(track)
 	await process_frame
+	var tightest := 0.0
+	var tight_at := 0
+	for i in track.curvature.size():
+		if absf(track.curvature[i]) > tightest:
+			tightest = absf(track.curvature[i])
+			tight_at = i
+	var radius := 1.0 / maxf(tightest, 1e-4)
+	print("tightest centre-line radius %.1f m at sample %d%s" % [radius, tight_at, "  WARNING: tighter than 1.5x the half-width, the road folds over itself" if radius < RaceTrack.HALF_WIDTH * 1.5 else ""])
 	var limits := CarLimits.new(CarTuning.new())
 	var line := RacingLine.new(track, limits)
 	print("track length %.1f m, %d samples, top speed %.1f km/h" % [line.length, line.n, limits.top_speed * 3.6])

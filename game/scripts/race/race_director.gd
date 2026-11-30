@@ -17,9 +17,10 @@ const COUNTDOWN := 3.5
 const GRID_FIRST := 8.0
 const GRID_STEP := 7.5
 const GRID_SIDE := 2.8
-const PACE_SPREAD := 0.03
+const PACE_SPREAD := 0.06
 const COOLDOWN_TIME := 40.0
-const DRAFT := 0.35
+const DRAFT := 0.45
+const DRAFT_RANGE := 40.0
 
 enum State { PRACTICE, COUNTDOWN, RACING, DONE }
 
@@ -40,6 +41,8 @@ var lights := 0
 var seed_value := 1
 var finished_at := -1.0
 var bot_level := 0
+var draft_enabled := true
+var tune: TrackTune
 
 var _ai_cars: Array[Car] = []
 var _prev_s := {}
@@ -56,6 +59,11 @@ func build_line(tuning: CarTuning) -> void:
 	if line == null:
 		line = RacingLine.new(track, limits)
 		line.build()
+		tune = TrackTune.load_for(line)
+		if tune != null:
+			line.set_margins(tune.edge_margin, tune.curb_reach)
+			line.line_d = tune.line_offsets
+			line.refresh()
 	else:
 		line.limits = limits
 		line.refresh()
@@ -84,11 +92,11 @@ func start_race(player_target: Car) -> void:
 		add_child(car)
 		_ai_cars.append(car)
 		c.car = car
-		var spread := 0.0 if count <= 1 else (float(i) / (count - 1) - 0.5) * 2.0 * PACE_SPREAD
+		var spread := PACE_SPREAD if count <= 1 else (float(i) / (count - 1) - 0.5) * 2.0 * PACE_SPREAD
 		var driver := AiDriver.new()
 		driver.name = "Driver_%s" % c.name
 		add_child(driver)
-		driver.setup(c, self, AiSkill.make(level, spread), rng.randi())
+		driver.setup(c, self, AiSkill.make(level, spread, tune), rng.randi())
 		c.driver = driver
 		ai.append(c)
 	for i in range(ai.size() - 1, 0, -1):
@@ -111,7 +119,7 @@ func start_race(player_target: Car) -> void:
 		b.car = bot_car
 		var bot_driver := AiDriver.new()
 		add_child(bot_driver)
-		var bot_skill := AiSkill.make(bot_level)
+		var bot_skill := AiSkill.make(bot_level, 0.0, tune)
 		bot_skill.racecraft = false
 		bot_driver.setup(b, self, bot_skill, rng.randi())
 		b.driver = bot_driver
@@ -201,6 +209,7 @@ func _physics_process(delta: float) -> void:
 	for c in competitors:
 		_track_state(c, delta)
 		if c.rescue_pending:
+			c.rescue_wait += delta
 			_try_rescue(c)
 	_rank()
 	_update_draft()
@@ -214,13 +223,13 @@ func _physics_process(delta: float) -> void:
 func _update_draft() -> void:
 	for c in competitors:
 		var best := 0.0
-		if state == State.RACING:
+		if state == State.RACING and draft_enabled:
 			for o in competitors:
 				if o == c:
 					continue
 				var gap := line.ds(c.s, o.s)
-				if gap > 4.5 and gap < 30.0 and absf(o.d - c.d) < 1.6:
-					best = maxf(best, DRAFT * (1.0 - (gap - 4.5) / 25.5))
+				if gap > 4.5 and gap < DRAFT_RANGE and absf(o.d - c.d) < 1.8:
+					best = maxf(best, DRAFT * (1.0 - (gap - 4.5) / (DRAFT_RANGE - 4.5)))
 		c.car.draft = best
 
 
@@ -304,17 +313,20 @@ func gap_seconds(ahead: Competitor, behind: Competitor) -> float:
 
 
 func rescue(c: Competitor) -> void:
+	if not c.rescue_pending:
+		c.rescue_wait = 0.0
 	c.rescue_pending = true
 	_try_rescue(c)
 
 
 func _try_rescue(c: Competitor) -> void:
 	var s := c.s
+	var relax := clampf(1.0 - c.rescue_wait / 6.0, 0.35, 1.0)
 	for o in competitors:
 		if o == c:
 			continue
 		var gap := line.ds(o.s, s)
-		if absf(gap) < 14.0 or (gap > 0.0 and gap / maxf(o.v_s, 5.0) < 2.5):
+		if absf(gap) < 14.0 * relax or (gap > 0.0 and gap / maxf(o.v_s, 5.0) < 2.5 * relax):
 			return
 	c.rescue_pending = false
 	var idx := line.index_at(s)

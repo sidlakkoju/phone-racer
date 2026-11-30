@@ -14,6 +14,8 @@ const NOMINAL_LOAD := 3500.0
 const TUNING_PATH := "res://tuning/car_tuning.tres"
 const GROUND_LAYER := 1
 const CAR_LAYER := 2
+const TOW_ACCEL := 2.2
+const TOW_FULL_SPEED := 50.0
 
 class Wheel:
 	var mount: Vector3
@@ -115,7 +117,7 @@ func _on_body_entered(body: Node) -> void:
 	if body is Car:
 		contact_count += 1
 		contact_speed = (linear_velocity - (body as Car).linear_velocity).length()
-		if contact_log.size() < 64:
+		if contact_log.size() < 2048:
 			contact_log.append(body)
 
 
@@ -156,7 +158,8 @@ func _physics_process(delta: float) -> void:
 	_update_tires(delta, up, fwd, vel)
 	var drag := -vel * vel.length() * 0.5 * AIR_DENSITY * t.drag_area * (1.0 - draft)
 	var downforce := -up * 0.5 * AIR_DENSITY * t.downforce_area * speed * speed
-	apply_central_force(drag + downforce)
+	var tow := TOW_ACCEL * draft * clampf(speed * speed / (TOW_FULL_SPEED * TOW_FULL_SPEED), 0.0, 1.0)
+	apply_central_force(drag + downforce + (-basis.z) * mass * tow)
 	_update_wheel_visuals(delta)
 
 

@@ -3,6 +3,7 @@ extends RefCounted
 
 const LEVEL_NAMES := ["Rookie", "Amateur", "Pro", "Expert", "Alien"]
 const MU_CAP := 0.995
+const SPREAD_RANGE := 0.06
 const BRAKE_CAP := 1.0
 const REFERENCE_LAPS := [70.4, 67.3, 65.1, 63.0, 61.9]
 const LEVELS := [
@@ -27,6 +28,11 @@ var defend := 0.6
 var replan := 0.13
 var slip_ok := 1.1
 var racecraft := true
+var kr := 0.12
+var front_alpha := 1.05
+var edge_grip := 0.95
+var corner_speed := PackedFloat32Array()
+var corner_brake := PackedFloat32Array()
 var follows := true
 
 
@@ -43,7 +49,7 @@ static func blend(lvl: float) -> Dictionary:
 	return out
 
 
-static func make(lvl: float, spread := 0.0) -> AiSkill:
+static func make(lvl: float, spread := 0.0, tune: TrackTune = null) -> AiSkill:
 	var s := AiSkill.new()
 	s.level = clampi(roundi(lvl), 1, LEVELS.size())
 	s.level_value = clampf(lvl, 1.0, float(LEVELS.size()))
@@ -59,8 +65,24 @@ static func make(lvl: float, spread := 0.0) -> AiSkill:
 	s.defend = p["defend"]
 	s.replan = p["replan"]
 	s.slip_ok = p["slip_ok"]
-	s.mu = minf(s.mu, MU_CAP)
-	s.brake = minf(s.brake, BRAKE_CAP)
+	if tune != null:
+		var f := tune.level_factor(lvl)
+		var top := f * (1.0 + SPREAD_RANGE)
+		var shift := minf(1.0 - top, 0.0)
+		s.mu = tune.mu * (f * (1.0 + spread) + shift)
+		s.brake = tune.brake * (f * (1.0 + spread) + shift)
+		s.omega = tune.omega
+		s.kr = tune.kr
+		s.slip_ok = minf(s.slip_ok, tune.slip_ok)
+		s.corner_speed = tune.corner_speed
+		s.corner_brake = tune.corner_brake
+		s.front_alpha = tune.front_alpha
+		s.edge_grip = tune.edge_grip
+		s.mu = minf(s.mu, tune.mu)
+		s.brake = minf(s.brake, tune.brake)
+	else:
+		s.mu = minf(s.mu, MU_CAP)
+		s.brake = minf(s.brake, BRAKE_CAP)
 	var mu_env := OS.get_environment("AI_MU")
 	if mu_env != "":
 		s.mu = float(mu_env) * (1.0 + spread)
@@ -84,12 +106,13 @@ static func reference_lap(lvl: float) -> float:
 	return lerpf(REFERENCE_LAPS[lo], REFERENCE_LAPS[hi], x - lo)
 
 
-static func suggest(best_lap: float) -> float:
-	if best_lap >= REFERENCE_LAPS[0]:
+static func suggest(best_lap: float, refs: PackedFloat32Array = PackedFloat32Array()) -> float:
+	var r := refs if refs.size() == LEVELS.size() else PackedFloat32Array(REFERENCE_LAPS)
+	if best_lap >= r[0]:
 		return 1.0
-	for i in REFERENCE_LAPS.size() - 1:
-		var a: float = REFERENCE_LAPS[i]
-		var b: float = REFERENCE_LAPS[i + 1]
+	for i in r.size() - 1:
+		var a: float = r[i]
+		var b: float = r[i + 1]
 		if best_lap <= a and best_lap >= b:
 			return snappedf(i + 1 + (a - best_lap) / (a - b), 0.25)
-	return float(REFERENCE_LAPS.size())
+	return float(r.size())

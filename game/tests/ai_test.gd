@@ -20,6 +20,10 @@ var ai_fault := 0
 var bot_fault := 0
 var side_hits := 0
 var off_seen := {}
+var pair_seen := {}
+var last_steer := {}
+var last_dir := {}
+var reversals := 0
 var rec_lap := -1
 var rec_rows := PackedStringArray()
 var rec_t0 := 0.0
@@ -111,12 +115,19 @@ func _physics_process(delta: float) -> bool:
 				var o := _competitor_of(other_car)
 				if o == null or o.get_instance_id() < c.get_instance_id():
 					continue
+				var pair := "%d-%d" % [c.get_instance_id(), o.get_instance_id()]
+				if director.race_clock - float(pair_seen.get(pair, -10.0)) < 1.5:
+					pair_seen[pair] = director.race_clock
+					continue
+				pair_seen[pair] = director.race_clock
 				var gap := director.line.ds(c.s, o.s)
 				var kind := "side"
 				var at_fault := c
 				if absf(gap) > 3.2:
 					kind = "rear"
-					at_fault = c if gap > 0.0 else o
+					var behind := c if gap > 0.0 else o
+					var ahead := o if gap > 0.0 else c
+					at_fault = behind if behind.v_s > ahead.v_s - 0.5 else ahead
 				if kind == "side":
 					side_hits += 1
 					if _env("HITS", "0") == "1":
@@ -128,9 +139,22 @@ func _physics_process(delta: float) -> bool:
 					if verbose or _env("HITS", "0") == "1":
 						print("AI rear contact t=%.1f %s hit %s s=%.0f v=%.0f/%.0f" % [director.race_clock, at_fault.name, (o if at_fault == c else c).name, c.s, at_fault.car.speed * 3.6, (o if at_fault == c else c).car.speed * 3.6])
 			last_contacts[c] = seen
+			var st := c.car.input_steer
+			var prev_st: float = last_steer.get(c, st)
+			var dir := signf(st - prev_st) if absf(st - prev_st) > 0.002 else float(last_dir.get(c, 0.0))
+			if dir != 0.0 and float(last_dir.get(c, 0.0)) != 0.0 and dir != float(last_dir.get(c, 0.0)) and absf(st) > 0.04:
+				reversals += 1
+			last_dir[c] = dir
+			last_steer[c] = st
 			var slipping := absf(c.car.body_slip) > deg_to_rad(20.0) and c.car.linear_velocity.length() > 8.0
 			if slipping and not spinning.get(c, false):
 				spins += 1
+				if _env("HITS", "0") == "1":
+					var near := ""
+					for o in director.competitors:
+						if o != c and absf(director.line.ds(c.s, o.s)) < 20.0:
+							near += " %s(gap %.1f d %.1f)" % [o.name, director.line.ds(c.s, o.s), o.d]
+					print("SPIN t=%.1f %s s=%.0f d=%.1f v=%.0f tgt=%.0f draft=%.2f pass=%d evade=%.0f atk=%s near:%s" % [director.race_clock, c.name, c.s, c.d, c.car.speed * 3.6, c.driver.target_speed * 3.6 if c.driver else 0.0, c.car.draft, c.driver.pass_side if c.driver else 0, c.driver.evading if c.driver else 0.0, str(c.driver.attack_target != null) if c.driver else "-", near])
 			spinning[c] = slipping
 			if c.is_player and not c.finished:
 				bot_time += delta
@@ -169,12 +193,12 @@ func _physics_process(delta: float) -> bool:
 			var rear := maxf(absf(rad_to_deg(car.wheels[2].slip_angle)), absf(rad_to_deg(car.wheels[3].slip_angle)))
 			var front := maxf(absf(rad_to_deg(car.wheels[0].slip_angle)), absf(rad_to_deg(car.wheels[1].slip_angle)))
 			print("lane=%d ld=%.2f s=%.0f d=%.2f pd=%.2f v=%.1f tgt=%.1f thr=%.2f brk=%.2f st=%.2f ang=%.1f slip=%.1f yaw=%.2f k=%.4f lk=%.4f fa=%.1f ra=%.1f g=%d" % [dr.plan_lane, director.line.sample(director.line.line_d, c0.s), c0.s, c0.d, dr._plan_value(dr.plan_d, c0.s, 0.0), car.speed * 3.6, dr.target_speed * 3.6, car.input_throttle, car.input_brake, car.input_steer, rad_to_deg(car.steer_angle), rad_to_deg(car.body_slip), car.angular_velocity.y, dr._plan_value(dr.plan_k, c0.s, 0.0), director.line.sample(director.line.line_kappa, c0.s), front, rear, car.gear])
-	if _env("ATTACK", "0") == "1" and director.racing and int(sim_time * 120.0) % 240 == 0:
+	if _env("ATTACK", "0") == "1" and director.racing and int(sim_time * 120.0) % 60 == 0:
 		for c in director.competitors:
 			var dr := c.driver
 			if dr and dr.attack_target:
 				var o: Competitor = dr.attack_target
-				print("ATK t=%.0f %s->%s gap=%.1f s=%.0f d=%.1f od=%.1f lane=%d pace=%.3f/%.3f v=%.0f/%.0f draft=%.2f" % [director.race_clock, c.name, o.name, director.line.ds(c.s, o.s), c.s, c.d, o.d, dr.plan_lane, dr.free_pace, o.pace, c.car.speed * 3.6, o.car.speed * 3.6, c.car.draft])
+				print("ATK side=%d t=%.0f %s->%s gap=%.1f s=%.0f d=%.1f od=%.1f lane=%d pace=%.3f/%.3f v=%.0f/%.0f draft=%.2f" % [dr.pass_side, director.race_clock, c.name, o.name, director.line.ds(c.s, o.s), c.s, c.d, o.d, dr.plan_lane, dr.free_pace, o.pace, c.car.speed * 3.6, o.car.speed * 3.6, c.car.draft])
 	if verbose and int(sim_time * 120.0) % 600 == 0:
 		var parts := []
 		for c in director.standings():
@@ -230,5 +254,24 @@ func _report() -> void:
 	for c in order:
 		dsq += pow(c.grid_slot + 1 - c.position, 2)
 	var corr := 1.0 - 6.0 * dsq / (n * (n * n - 1)) if n > 2 else 0.0
-	print("EXTRA late_passes=%d corr=%.2f spins=%d bot_company=%.0f%%" % [late_passes, corr, spins, bot_company / maxf(bot_time, 0.01) * 100.0])
+	var tried := 0
+	var done_p := 0
+	var aborted := 0
+	for c in director.competitors:
+		if c.driver:
+			tried += c.driver.passes_tried
+			done_p += c.driver.passes_done
+			aborted += c.driver.passes_aborted
+	var by_pace := director.competitors.duplicate()
+	by_pace.sort_custom(func(a: Competitor, b: Competitor) -> bool: return (a.driver.skill.mu if a.driver else 0.0) > (b.driver.skill.mu if b.driver else 0.0))
+	var dp := 0.0
+	for i in by_pace.size():
+		dp += pow(i + 1 - by_pace[i].position, 2)
+	var pace_corr := 1.0 - 6.0 * dp / (n * (n * n - 1)) if n > 2 else 0.0
+	var laps_driven := 0
+	for c in director.competitors:
+		laps_driven += c.lap_times.size()
+	print("METRICS pace_corr=%.2f reversals_per_lap=%.0f" % [pace_corr, reversals / maxf(laps_driven, 1)])
+	print("EXTRA late_passes=%d corr=%.2f spins=%d bot_company=%.0f%% pass_tried=%d done=%d aborted=%d" % [late_passes, corr, spins, bot_company / maxf(bot_time, 0.01) * 100.0, tried, done_p, aborted])
+	contacts = (ai_fault + bot_fault + side_hits) * 2
 	print("SUMMARY level=%s seed=%d contacts=%d ai_rear=%d bot_rear=%d side=%d overtakes=%d late=%d corr=%.2f spins=%d offs=%d resets=%d mistakes=%d battle=%.0f%% spread=%.1f" % [AiSkill.level_name(director.level), director.seed_value, contacts / 2, ai_fault, bot_fault, side_hits, overtakes, late_passes, corr, spins, offs, resets, mistakes, battle * 100.0, spread])

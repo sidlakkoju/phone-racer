@@ -18,6 +18,10 @@ const ATTACK_BONUS := 0.05
 const YIELD_COST := 0.06
 const BLEND_TIME := 0.3
 const PUSH := 1.02
+const PASS_BONUS := 0.25
+const TRAFFIC_MARGIN := 0.97
+const FIRST_LAP_GRIP := 0.97
+const FIRST_LAP_BRAKE := 1.0
 
 var me: Competitor
 var race: RaceDirector
@@ -74,12 +78,18 @@ var _wref := 14.0
 var _kr := 0.12
 var _vcap := 0.0
 var free_pace := 1.0
+var pass_side := 0
+var pass_apex := -1
+var passes_tried := 0
+var passes_done := 0
+var passes_aborted := 0
+var _pass_cooldown := 0.0
 
 
-func setup(competitor: Competitor, director: RaceDirector, ai_skill: AiSkill, seed_value: int) -> void:
+func setup(competitor: Competitor, director: RaceDirector, ai_skill: AiSkill, seed_value: int, own_line: RacingLine = null) -> void:
 	me = competitor
 	race = director
-	line = director.line
+	line = own_line if own_line != null else director.line
 	skill = ai_skill
 	rng.seed = seed_value
 	_limits = line.limits
@@ -89,7 +99,7 @@ func setup(competitor: Competitor, director: RaceDirector, ai_skill: AiSkill, se
 	_replan_timer = rng.randf() * skill.replan
 	free_pace = sqrt(skill.mu)
 	_wref = float(OS.get_environment("AI_WREF")) if OS.get_environment("AI_WREF") != "" else 14.0
-	_kr = float(OS.get_environment("AI_KR")) if OS.get_environment("AI_KR") != "" else 0.12
+	_kr = float(OS.get_environment("AI_KR")) if OS.get_environment("AI_KR") != "" else skill.kr
 	_vcap = float(OS.get_environment("AI_VCAP")) / 3.6 if OS.get_environment("AI_VCAP") != "" else 0.0
 	_last_resets = me.resets
 	_last_crossings = me.crossings
@@ -97,7 +107,8 @@ func setup(competitor: Competitor, director: RaceDirector, ai_skill: AiSkill, se
 
 func reroll_corners() -> void:
 	for a in _corner_mod.size():
-		_corner_mod[a] = 1.0 + rng.randfn(0.0, skill.noise)
+		var base := skill.corner_speed[a] if a < skill.corner_speed.size() else 1.0
+		_corner_mod[a] = base * (1.0 + rng.randfn(0.0, skill.noise))
 	_mistake_zone = -1
 
 
@@ -117,6 +128,7 @@ func _physics_process(delta: float) -> void:
 		_last_crossings = me.crossings
 		reroll_corners()
 	_blend = minf(_blend + delta / BLEND_TIME, 1.0)
+	_track_free_pace(delta)
 	_replan_timer -= delta
 	if _replan_timer <= 0.0 or plan_i0 < 0:
 		_replan_timer += skill.replan
@@ -251,7 +263,7 @@ func _plan() -> void:
 	for k in count:
 		var idx := _st_idx[k]
 		for j in lanes:
-			var raw: float = line.line_d[idx] + RacingLine.DELTAS[j]
+			var raw: float = line.lane_d[j][idx]
 			_node_d[k * lanes + j] = raw
 			_node_ok[k * lanes + j] = line.lane_ok[j][idx]
 	var node_cost := PackedFloat32Array()
@@ -259,7 +271,8 @@ func _plan() -> void:
 	for k in count:
 		var station := (_st_idx[k] / RacingLine.STATION) % line.stations
 		for j in lanes:
-			node_cost[k * lanes + j] = maxf(line.station_loss[j][station], 0.0) + absf(RacingLine.DELTAS[j]) * 0.004 + (absf(RacingLine.DELTAS[j]) * 0.02 if k == count - 1 else 0.0)
+			var xo := absf(_node_d[k * lanes + j] - line.line_d[_st_idx[k]])
+			node_cost[k * lanes + j] = maxf(line.station_loss[j][station], 0.0) + xo * 0.004 + (xo * 0.02 if k == count - 1 else 0.0)
 	var rho_now := v / maxf(line.sample(line.line_v, s_car), 1.0)
 	var rho_self := clampf(lerpf(rho_now, free_pace, 0.5), 0.25, 1.2)
 	if attack_target != null:
@@ -279,16 +292,17 @@ func _plan() -> void:
 		if dist < 0.0:
 			dist += line.length
 		var reach := v * v - 2.0 * b_now * dist
+		var v_line: float = line.lane_v[RacingLine.ZERO_LANE][_st_idx[k]]
 		for j in lanes:
 			var vn: float = line.lane_v[j][_st_idx[k]] * free_pace
-			if reach > vn * vn:
+			if vn < v_line * free_pace and reach > vn * vn:
 				node_cost[k * lanes + j] += 1.5 * minf((reach - vn * vn) / maxf(vn * vn, 1.0), 1.0)
 	if skill.racecraft:
 		_opponent_costs(node_cost, count, lanes, arrival, v)
 		_attack_costs(node_cost, count, lanes)
 		_yield_costs(node_cost, count, lanes)
 	_defend_costs(node_cost, count, lanes, v)
-	var slope := clampf(3.2 / maxf(v, 1.0), 0.06, 0.35)
+	var slope := clampf(3.2 / maxf(v, 1.0), 0.06, 0.35) * (0.5 if _first_corner() else 1.0)
 	var prev_ok := plan_i0 >= 0
 	for k in count:
 		var dist := line.ds(s_car, _st_s[k]) if k == 0 else line.ds(_st_s[k - 1], _st_s[k])
@@ -304,9 +318,9 @@ func _plan() -> void:
 			var keep := 0.0
 			if prev_ok:
 				var old := _plan_value(plan_d, _st_s[k], dj)
-				keep = KEEP_COST * (10.0 if braking_zone else 1.0) * absf(dj - old) * (1.0 - float(k) / count)
+				keep = KEEP_COST * (10.0 if braking_zone or _first_corner() else 1.0) * absf(dj - old) * (1.0 - float(k) / count)
 			var base := node_cost[id] + keep
-			var xj: float = RacingLine.DELTAS[j]
+			var xj: float = dj - line.line_d[_st_idx[k]]
 			if k == 0:
 				var step := absf(xj - (d_car - line.sample(line.line_d, s_car)))
 				if step <= max_step or j == _closest_lane(0, d_car, lanes):
@@ -319,7 +333,7 @@ func _plan() -> void:
 				var pc := _cost[pid]
 				if pc == INF:
 					continue
-				var step := absf(xj - float(RacingLine.DELTAS[i]))
+				var step := absf(xj - (_node_d[pid] - line.line_d[_st_idx[k - 1]]))
 				if step > max_step:
 					continue
 				var c := pc + LAT_COST * step
@@ -355,6 +369,14 @@ func _plan() -> void:
 	_build_path(i_car, s_car, d_car, chosen, count, end_j, v)
 
 
+func _first_corner() -> bool:
+	if me.crossings > 1 or race.race_clock > 40.0 or line.apexes.is_empty():
+		return false
+	if me.crossings < 1:
+		return true
+	return me.s < line.s_at[line.apexes[0]] + 40.0
+
+
 func _in_braking_zone(v: float) -> bool:
 	if plan_i0 < 0:
 		return false
@@ -362,7 +384,22 @@ func _in_braking_zone(v: float) -> bool:
 	return ahead < v - 3.0
 
 
+func _track_free_pace(delta: float) -> void:
+	if race.race_clock < 20.0 or me.pace <= 0.0:
+		return
+	for o: Competitor in race.competitors:
+		if o != me and o.idx >= 0:
+			var gap := line.ds(me.s, o.s)
+			if gap > 0.0 and gap < 45.0:
+				return
+	free_pace = lerpf(free_pace, me.pace, 1.0 - exp(-delta / 8.0))
+
+
 func _update_attack(dt: float) -> void:
+	if race.race_clock < 20.0 or _first_corner():
+		attack_target = null
+		_behind_time = 0.0
+		return
 	var v := _speed_now()
 	var nearest: Competitor = null
 	var nearest_gap := INF
@@ -392,34 +429,68 @@ func _update_attack(dt: float) -> void:
 
 func _attack_costs(node_cost: PackedFloat32Array, count: int, lanes: int) -> void:
 	if attack_target == null or line.apexes.is_empty():
+		pass_side = 0
 		return
 	var o := attack_target
-	var apex := line.apexes[line.zone_of[o.idx]]
-	var to_apex := line.ds(me.s, line.s_at[apex])
-	if to_apex < 30.0:
-		apex = line.apexes[(line.zone_of[o.idx] + 1) % line.apexes.size()]
-	var inside := -1.0 if line.line_kappa[apex] > 0.0 else 1.0
+	var v := _speed_now()
 	var gap := line.ds(me.s, o.s)
-	var straight := line.ds(me.s, line.s_at[apex]) > 110.0 or line.ds(me.s, line.s_at[apex]) < 0.0
-	if gap > 0.0 and gap < 28.0 and straight:
-		for k in mini(count, 7):
-			for j in lanes:
-				var id := k * lanes + j
-				var dd := absf(_node_d[id] - o.d)
-				if dd < CAR_WIDTH + 0.6:
-					node_cost[id] += ATTACK_BONUS * 1.5 * skill.aggression
-				elif dd < CAR_WIDTH + 3.5:
-					node_cost[id] -= ATTACK_BONUS * skill.aggression
+	var zone := line.zone_of[o.idx]
+	var apex := line.apexes[zone]
+	if line.ds(o.s, line.s_at[apex]) < 10.0:
+		apex = line.apexes[(zone + 1) % line.apexes.size()]
+	var to_apex := line.ds(me.s, line.s_at[apex])
+	if to_apex < 0.0:
+		to_apex += line.length
+	var inside := -1.0 if line.line_kappa[apex] > 0.0 else 1.0
+	_pass_cooldown = maxf(_pass_cooldown - skill.replan, 0.0)
+	var closing := me.v_s - o.v_s
+	var run := closing > 0.5 or gap < maxf(v * 0.3, 7.0)
+	if pass_side == 0 and _pass_cooldown <= 0.0 and race.race_clock > 25.0 and gap > 0.0 and gap < maxf(v * 0.45, 9.0) and to_apex > 60.0 and run:
+		var room_inside := line.wmax - o.d * inside
+		pass_side = int(inside) if room_inside > CAR_WIDTH + 1.4 else -int(inside)
+		pass_apex = apex
+		passes_tried += 1
+		if OS.has_environment("PASSLOG"):
+			print("COMMIT %s->%s gap=%.1f v=%.0f closing=%.1f to_apex=%.0f t=%.0f s=%.0f" % [me.name, o.name, gap, v * 3.6, closing, to_apex, race.race_clock, me.s])
+	if pass_side == 0:
+		return
+	var braking_point := to_apex < 45.0 + v * 0.9
+	if gap < -CAR_LENGTH - 1.0:
+		pass_side = 0
+		passes_done += 1
+		return
+	if gap > maxf(v * 1.2, 25.0) or (braking_point and gap > CAR_LENGTH * 0.9) or pass_apex != apex:
+		if OS.has_environment("PASSLOG"):
+			print("ABORT %s->%s gap=%.1f v=%.0f closing=%.1f braking=%s apexchg=%s t=%.0f s=%.0f" % [me.name, o.name, gap, v * 3.6, me.v_s - o.v_s, str(braking_point), str(pass_apex != apex), race.race_clock, me.s])
+		pass_side = 0
+		_pass_cooldown = 2.5
+		passes_aborted += 1
+		return
+	var side := float(pass_side)
+	var to_brake := to_apex - (45.0 + v * 0.9)
+	var pull_out := to_brake < maxf(v * 1.2, 40.0) or gap - CAR_LENGTH < maxf(closing, 0.0) * 1.2 + 1.5
+	if gap > CAR_LENGTH:
+		var room_inside := line.wmax - o.d * inside
+		var room_other := line.wmax + o.d * inside
+		var want_side := int(inside) if room_inside > CAR_WIDTH + 1.4 else -int(inside)
+		if room_inside > CAR_WIDTH + 1.4 and room_other > room_inside + 2.0:
+			want_side = -int(inside)
+		pass_side = want_side
 	for k in count:
-		var to_corner := line.ds(_st_s[k], line.s_at[apex])
-		var near_target := absf(line.ds(o.s, _st_s[k])) < 40.0
+		var dss := line.ds(o.s, _st_s[k])
+		if dss > 80.0:
+			break
 		for j in lanes:
 			var id := k * lanes + j
-			var off := (_node_d[id] - o.d) * inside
-			if to_corner > 15.0 and to_corner < 170.0 and off > CAR_WIDTH + 0.8:
-				node_cost[id] -= ATTACK_BONUS * skill.aggression
-			elif near_target and absf(_node_d[id] - o.d) > CAR_WIDTH + 0.8:
-				node_cost[id] -= ATTACK_BONUS * 0.4 * skill.aggression
+			var off := (_node_d[id] - o.d) * side
+			if not pull_out:
+				if absf(_node_d[id] - o.d) < 1.2 and dss < 0.0:
+					node_cost[id] -= PASS_BONUS * 0.4 * skill.aggression
+				continue
+			if off > CAR_WIDTH + 0.9:
+				node_cost[id] -= PASS_BONUS * skill.aggression
+			elif absf(_node_d[id] - o.d) < CAR_WIDTH + 0.6 and dss > -CAR_LENGTH:
+				node_cost[id] += PASS_BONUS * 0.6 * skill.aggression
 
 
 func _yield_costs(node_cost: PackedFloat32Array, count: int, lanes: int) -> void:
@@ -431,7 +502,7 @@ func _yield_costs(node_cost: PackedFloat32Array, count: int, lanes: int) -> void
 			continue
 		for k in mini(count, 8):
 			for j in lanes:
-				if absf(RacingLine.DELTAS[j]) < 2.5:
+				if absf(_node_d[k * lanes + j] - line.line_d[_st_idx[k]]) < 2.5:
 					node_cost[k * lanes + j] += YIELD_COST
 
 
@@ -464,7 +535,7 @@ func _opponent_costs(node_cost: PackedFloat32Array, count: int, lanes: int, arri
 		if behind:
 			continue
 		var rho := clampf(o.pace, 0.0, 1.3)
-		var respect := 1.25 if o.is_player else 1.0
+		var respect := (1.25 if o.is_player else 1.0) * (1.2 if race.race_clock < 20.0 else 1.0)
 		for k in count:
 			var t := arrival[k]
 			var s_pred := line.s_after(o.s, rho * t) if rho > 0.02 else o.s
@@ -500,7 +571,7 @@ func _predict_d(o: Competitor, s_pred: float, t: float, overlapping: bool) -> fl
 
 
 func _defend_costs(node_cost: PackedFloat32Array, count: int, lanes: int, v: float) -> void:
-	if skill.defend <= 0.0 or not skill.racecraft or line.apexes.is_empty():
+	if skill.defend <= 0.0 or not skill.racecraft or line.apexes.is_empty() or race.race_clock < 30.0 or _first_corner():
 		defend_side = 0
 		return
 	var zone := line.zone_of[me.idx]
@@ -521,19 +592,21 @@ func _defend_costs(node_cost: PackedFloat32Array, count: int, lanes: int, v: flo
 			continue
 		var gap := line.ds(me.s, o.s)
 		var lapping := o.progress - me.progress > line.length * 0.5
-		if gap < -2.0 and gap > -8.0 and o.v_s > me.v_s + 0.3 and not lapping:
+		if gap < -CAR_LENGTH and gap > -10.0 and o.v_s > me.v_s + 0.3 and not lapping:
 			threat = true
-	if defend_side == 0 and threat and _defend_rolled != apex and to_apex < 200.0 and to_apex > 60.0 and not _in_braking_zone(v):
+	if defend_side == 0 and threat and _defend_rolled != apex and to_apex < 200.0 and to_apex > 60.0 and not _in_braking_zone(v) and me.car.input_brake < 0.1:
 		_defend_rolled = apex
 		if rng.randf() < skill.defend:
 			defend_side = -1 if line.line_kappa[apex] > 0.0 else 1
 			defend_apex = apex
 	if defend_side == 0:
 		return
-	var inside_edge := line.wmax * defend_side
+	if to_apex < 30.0 + v * 0.5:
+		return
+	var inside_edge := (line.wmax - CAR_WIDTH * 0.5 - 0.6) * defend_side
 	for k in count:
 		var dist := line.ds(_st_s[k], line.s_at[apex])
-		if dist < 15.0:
+		if dist < 30.0 + v * 0.5:
 			continue
 		for j in lanes:
 			var id := k * lanes + j
@@ -655,15 +728,18 @@ func _build_path(i_car: int, s_car: float, d_car: float, chosen: PackedFloat32Ar
 			mod = maxf(mod, 1.06 / skill.mu)
 		elif zone == _mistake_zone and _mistake_kind == 2:
 			mod *= 0.86
-		var caution := 0.97 if race.race_clock < 20.0 else (minf(PUSH, maxf(0.995 / skill.mu, 1.0)) if attack_target != null else 1.0)
-		var edge := 0.95 if absf(plan_d[k]) > RaceTrack.HALF_WIDTH - 0.3 else 1.0
+		var caution := FIRST_LAP_GRIP if race.race_clock < 20.0 else (minf(PUSH, maxf(0.995 / skill.mu, 1.0)) if attack_target != null else 1.0)
+		var edge := skill.edge_grip if absf(plan_d[k]) > RaceTrack.HALF_WIDTH - 0.3 else 1.0
+		if absf(xs[k]) > 1.0:
+			edge *= TRAFFIC_MARGIN
 		var grip := skill.mu * mod * caution * edge * (off_grip if k < 15 else 1.0) * (0.55 if mode == "cooldown" else 1.0)
 		plan_v[k] = _limits.corner_speed(plan_k[k], grip)
 	plan_v[total - 1] = minf(plan_v[total - 1], v_end)
 	for back in range(1, total):
 		var k := total - 1 - back
 		var idx := (i_car + k) % n
-		var b := _limits.braking(plan_v[k]) * skill.brake
+		var bz := line.zone_of[idx]
+		var b := _limits.braking(plan_v[k]) * skill.brake * (skill.corner_brake[bz] if bz < skill.corner_brake.size() else 1.0) * (FIRST_LAP_BRAKE if race.race_clock < 20.0 else 1.0)
 		var lat := _limits.lateral(plan_v[k]) * skill.mu
 		var u := clampf(plan_v[k] * plan_v[k] * absf(plan_k[k]) / lat, 0.0, 1.0)
 		b *= sqrt(1.0 - u * u) * 0.9 + 0.1
@@ -712,10 +788,12 @@ func _drive(delta: float, car: Car) -> void:
 		var path_d_ahead := _pv(plan_d, _old_d, s + 2.0, path_d)
 		e = me.d - path_d
 		psi = me.heading_error - atan((path_d_ahead - path_d) / 2.0)
+	var corner_load := clampf(absf(car.angular_velocity.y * v) / _limits.lateral(maxf(v, 1.0)), 0.0, 1.0)
 	if evading != 0.0:
-		var target_d := clampf(me.d + evading * 0.5, -line.wmax - 0.5, line.wmax + 0.5)
-		e = me.d - target_d
-		psi = me.heading_error
+		var shift := lerpf(0.5, 0.2, clampf((corner_load - 0.4) / 0.4, 0.0, 1.0))
+		var target_d := clampf(me.d + evading * shift, -line.wmax - 0.5, line.wmax + 0.5)
+		e = lerpf(e, me.d - target_d, 1.0 - 0.6 * clampf((corner_load - 0.4) / 0.4, 0.0, 1.0))
+		psi = lerpf(psi, me.heading_error, 0.5)
 	lateral_error = e
 	var preview := s + clampf(v * 0.12, 0.5, 8.0)
 	var kappa := _pv(plan_k, _old_k, preview, line.sample(line.line_kappa, preview))
@@ -732,7 +810,7 @@ func _drive(delta: float, car: Car) -> void:
 		var front_pos := car.global_transform * Vector3(0, 0, Car.AXLE_FRONT)
 		var v_front := vel + car.angular_velocity.cross(front_pos - com)
 		var theta_f := atan2(v_front.dot(right), maxf(v_front.dot(fwd), 0.5))
-		var alpha := deg_to_rad(t.peak_slip_angle_deg) * 1.05
+		var alpha := deg_to_rad(t.peak_slip_angle_deg) * skill.front_alpha
 		steer = clampf(steer, theta_f - alpha, theta_f + alpha)
 	var spd := v
 	var lock := deg_to_rad(lerpf(t.max_steer_deg, t.high_speed_steer_deg, clampf(spd / t.steer_speed_ref, 0.0, 1.0)))
@@ -752,14 +830,16 @@ func _drive(delta: float, car: Car) -> void:
 		v_ahead = minf(v_ahead, _vcap)
 	var a_req := (v_ahead * v_ahead - v * v) / (2.0 * look) + 1.2 * (v_t - v)
 	following = null
+	car_yaw_rate = yaw
 	if skill.follows:
 		a_req = minf(a_req, _follow_accel(v, s))
 	if _evade_lift and v > 8.0:
-		a_req = minf(a_req, -2.5)
+		a_req = minf(a_req, -2.5 * (1.0 - clampf((corner_load - 0.5) / 0.4, 0.0, 0.8)))
 	target_speed = v_t
 	var res := _limits.drag_k * v * v + _limits.rolling
 	var throttle := 0.0
 	var brake := 0.0
+	var lat_demand := minf(absf(yaw * v), v * v * absf(kappa) + 2.0)
 	var lat_load := clampf(absf(yaw * v) / _limits.lateral(v), 0.0, 1.0)
 	var brake_gate := 0.9 + 3.0 * clampf((lat_load - 0.45) / 0.4, 0.0, 1.0)
 	_braking = a_req < -res - (0.2 if _braking else brake_gate)
@@ -771,9 +851,11 @@ func _drive(delta: float, car: Car) -> void:
 		throttle = clampf(minf(a_req + res, budget) / maxf(force / car.mass, 0.5), 0.0, 1.0) * skill.accel
 	else:
 		brake = clampf((-a_req - res) / _limits.brake_full, 0.0, 1.0)
-		var lat_use := clampf(absf(yaw * v) / _limits.lateral(v), 0.0, 1.0)
+		var lat_use := clampf(lat_demand / _limits.lateral(v), 0.0, 1.0)
 		var cap := _limits.braking(v) * maxf(1.0 - lat_use * lat_use, 0.0) * (1.0 - 0.3 * lat_use) / _limits.brake_full * 1.05
 		brake = minf(brake, cap)
+		if lat_load > 0.55:
+			brake = minf(brake, 0.12 + (1.0 - lat_load) * 0.6)
 	var peak_tan := tan(deg_to_rad(t.peak_slip_angle_deg))
 	var rear := 0.0
 	for i in [2, 3]:
@@ -799,6 +881,9 @@ func _drive(delta: float, car: Car) -> void:
 		brake = 0.0
 	car.input_throttle = throttle
 	car.input_brake = brake
+
+
+var car_yaw_rate := 0.0
 
 
 func _follow_accel(v: float, s: float) -> float:
@@ -829,10 +914,14 @@ func _follow_accel(v: float, s: float) -> float:
 		var early := race.race_clock < 20.0
 		var headway := (0.34 if o.is_player else 0.26) + (0.12 if early else 0.0)
 		if o == attack_target and not early and not _in_braking_zone(v):
-			headway = 0.16 if o.is_player else 0.12
+			headway = 0.14 if o.is_player else 0.08
+		var cornering := clampf(absf(car_yaw_rate) * v / _limits.lateral(v), 0.0, 1.0)
+		headway += (0.05 if o == attack_target else 0.18) * cornering
 		var want_gap := 1.8 + v * headway
 		if o.v_s < 2.0:
 			want_gap = maxf(want_gap, 6.0)
+			var v_cap := clampf((clear - 6.0) * 0.7, 0.0, 8.0 + maxf(clear - 20.0, 0.0) * 0.5)
+			best = minf(best, 2.0 * (v_cap - v))
 		var a := 1.2 * (clear - want_gap) + 1.6 * (v_o - v)
 		var b := _limits.braking(v) * minf(skill.brake, 1.0) * 0.8
 		v_o = v_o_future
@@ -859,7 +948,7 @@ func _evade(car: Car) -> float:
 		if room > 3.0:
 			continue
 		var mine := -me.v_d * signf(lat)
-		if (closing > 0.3 and room / closing < 0.7 and mine > 0.0) or room < 0.35:
+		if (closing > 0.3 and room / closing < 1.0 and mine > 0.0) or room < 0.5:
 			_evade_lift = gap > 0.5
 			return -signf(lat)
 	_evade_lift = false

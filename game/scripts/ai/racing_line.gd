@@ -29,6 +29,7 @@ var lap_time := 0.0
 var lane_v: Array[PackedFloat32Array] = []
 var lane_t: Array[PackedFloat32Array] = []
 var lane_ok: Array[PackedByteArray] = []
+var lane_d: Array[PackedFloat32Array] = []
 var lambda_used := DEFAULT_LAMBDA
 var edge_margin := EDGE_MARGIN
 var curb_reach := CURB_REACH
@@ -50,14 +51,7 @@ func _init(target: RaceTrack, car_limits: CarLimits) -> void:
 		curb_reach = float(OS.get_environment("LINE_CURB"))
 	if OS.get_environment("LINE_FILE") != "":
 		cache_path = OS.get_environment("LINE_FILE")
-	wmax_at.resize(n)
-	for i in n:
-		var curbed := track.curbed[i] == 1 and track.curbed[(i + 3) % n] == 1 and track.curbed[(i - 3 + n) % n] == 1
-		wmax_at[i] = RaceTrack.HALF_WIDTH + (curb_reach if curbed else -edge_margin)
-	for pass_i in 6:
-		var copy := wmax_at.duplicate()
-		for i in n:
-			wmax_at[i] = minf(copy[i], minf(copy[(i - 1 + n) % n], copy[(i + 1) % n]) + 0.15)
+	_compute_wmax()
 	pts.resize(n)
 	tan2.resize(n)
 	side2.resize(n)
@@ -77,6 +71,23 @@ func _init(target: RaceTrack, car_limits: CarLimits) -> void:
 		acc += seg[i]
 	s_at[n] = acc
 	length = acc
+
+
+func set_margins(edge: float, curb: float) -> void:
+	edge_margin = edge
+	curb_reach = curb
+	_compute_wmax()
+
+
+func _compute_wmax() -> void:
+	wmax_at.resize(n)
+	for i in n:
+		var curbed := track.curbed[i] == 1 and track.curbed[(i + 3) % n] == 1 and track.curbed[(i - 3 + n) % n] == 1
+		wmax_at[i] = RaceTrack.HALF_WIDTH + (curb_reach if curbed else -edge_margin)
+	for pass_i in 6:
+		var copy := wmax_at.duplicate()
+		for i in n:
+			wmax_at[i] = minf(copy[i], minf(copy[(i - 1 + n) % n], copy[(i + 1) % n]) + 0.15)
 
 
 func signature() -> String:
@@ -114,15 +125,19 @@ func refresh() -> void:
 	lane_v.clear()
 	lane_t.clear()
 	lane_ok.clear()
+	lane_d.clear()
 	for delta: float in DELTAS:
 		var d := PackedFloat32Array()
 		d.resize(n)
 		var ok := PackedByteArray()
 		ok.resize(n)
 		for i in n:
-			var raw := line_d[i] + delta
-			ok[i] = 1 if absf(raw) <= wmax_at[i] + 0.01 else 0
+			var room := wmax_at[i] - line_d[i] * signf(delta) if delta != 0.0 else 0.0
+			var reach: float = absf(delta) / float(DELTAS[DELTAS.size() - 1])
+			var raw: float = line_d[i] + signf(delta) * maxf(room, 0.0) * reach
+			ok[i] = 1 if delta == 0.0 or room > 1.6 else 0
 			d[i] = clampf(raw, -wmax_at[i], wmax_at[i])
+		lane_d.append(d)
 		var v := speed_profile(curvature_of(d), 1.0, 1.0, 1.0)
 		lane_v.append(v)
 		lane_t.append(times_of(v))
