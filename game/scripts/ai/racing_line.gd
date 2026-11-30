@@ -5,6 +5,7 @@ const DEFAULT_CACHE := "res://ai/racing_line.tres"
 const LINE_MARGIN := 0.9
 const EDGE_MARGIN := 1.2
 const CURB_REACH := 0.2
+const LANE_EDGE := 0.3
 const STATION := 5
 const DELTAS := [-10.0, -8.0, -6.0, -4.0, -2.0, 0.0, 2.0, 4.0, 6.0, 8.0, 10.0]
 const ZERO_LANE := 5
@@ -132,7 +133,7 @@ func refresh() -> void:
 		var ok := PackedByteArray()
 		ok.resize(n)
 		for i in n:
-			var room := wmax_at[i] - line_d[i] * signf(delta) if delta != 0.0 else 0.0
+			var room := (wmax_at[i] - LANE_EDGE) - line_d[i] * signf(delta) if delta != 0.0 else 0.0
 			var reach: float = absf(delta) / float(DELTAS[DELTAS.size() - 1])
 			var raw: float = line_d[i] + signf(delta) * maxf(room, 0.0) * reach
 			ok[i] = 1 if delta == 0.0 or room > 1.6 else 0

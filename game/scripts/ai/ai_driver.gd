@@ -444,8 +444,8 @@ func _attack_costs(node_cost: PackedFloat32Array, count: int, lanes: int) -> voi
 	var inside := -1.0 if line.line_kappa[apex] > 0.0 else 1.0
 	_pass_cooldown = maxf(_pass_cooldown - skill.replan, 0.0)
 	var closing := me.v_s - o.v_s
-	var run := closing > 0.5 or gap < maxf(v * 0.3, 7.0)
-	if pass_side == 0 and _pass_cooldown <= 0.0 and race.race_clock > 25.0 and gap > 0.0 and gap < maxf(v * 0.45, 9.0) and to_apex > 60.0 and run:
+	var run := closing > 0.5 and gap < 3.0 + 0.35 * v
+	if pass_side == 0 and _pass_cooldown <= 0.0 and race.race_clock > 25.0 and gap > 0.0 and to_apex > 60.0 and run:
 		var room_inside := line.wmax - o.d * inside
 		pass_side = int(inside) if room_inside > CAR_WIDTH + 1.4 else -int(inside)
 		pass_apex = apex
@@ -592,7 +592,9 @@ func _defend_costs(node_cost: PackedFloat32Array, count: int, lanes: int, v: flo
 			continue
 		var gap := line.ds(me.s, o.s)
 		var lapping := o.progress - me.progress > line.length * 0.5
-		if gap < -CAR_LENGTH and gap > -10.0 and o.v_s > me.v_s + 0.3 and not lapping:
+		var attacking := o.driver != null and o.driver.active and o.driver.attack_target == me and o.driver.pass_side != 0
+		var human_run := (o.driver == null or not o.driver.skill.racecraft) and o.v_s > me.v_s + 0.8 and gap > -8.0
+		if gap < -CAR_LENGTH and gap > -12.0 and (attacking or human_run) and not lapping:
 			threat = true
 	if defend_side == 0 and threat and _defend_rolled != apex and to_apex < 200.0 and to_apex > 60.0 and not _in_braking_zone(v) and me.car.input_brake < 0.1:
 		_defend_rolled = apex
@@ -728,18 +730,17 @@ func _build_path(i_car: int, s_car: float, d_car: float, chosen: PackedFloat32Ar
 			mod = maxf(mod, 1.06 / skill.mu)
 		elif zone == _mistake_zone and _mistake_kind == 2:
 			mod *= 0.86
-		var caution := FIRST_LAP_GRIP if race.race_clock < 20.0 else (minf(PUSH, maxf(0.995 / skill.mu, 1.0)) if attack_target != null else 1.0)
+		var caution := minf(FIRST_LAP_GRIP, 0.90 / skill.mu) if race.race_clock < 20.0 else (minf(PUSH, maxf(0.995 / skill.mu, 1.0)) if attack_target != null else 1.0)
 		var edge := skill.edge_grip if absf(plan_d[k]) > RaceTrack.HALF_WIDTH - 0.3 else 1.0
-		if absf(xs[k]) > 1.0:
-			edge *= TRAFFIC_MARGIN
-		var grip := skill.mu * mod * caution * edge * (off_grip if k < 15 else 1.0) * (0.55 if mode == "cooldown" else 1.0)
+		edge *= lerpf(1.0, TRAFFIC_MARGIN, clampf((absf(xs[k]) - 0.2) / 0.8, 0.0, 1.0))
+		var grip := skill.mu * mod * caution * edge * (off_grip if k < 15 else 1.0) * (lerpf(1.0, 0.55, clampf((race.race_clock - me.finish_time - 7.0) / 6.0, 0.0, 1.0)) if mode == "cooldown" else 1.0)
 		plan_v[k] = _limits.corner_speed(plan_k[k], grip)
 	plan_v[total - 1] = minf(plan_v[total - 1], v_end)
 	for back in range(1, total):
 		var k := total - 1 - back
 		var idx := (i_car + k) % n
 		var bz := line.zone_of[idx]
-		var b := _limits.braking(plan_v[k]) * skill.brake * (skill.corner_brake[bz] if bz < skill.corner_brake.size() else 1.0) * (FIRST_LAP_BRAKE if race.race_clock < 20.0 else 1.0)
+		var b := _limits.braking(plan_v[k]) * skill.brake * (skill.corner_brake[bz] if bz < skill.corner_brake.size() else 1.0) * (minf(FIRST_LAP_BRAKE, 0.90 / skill.brake) if race.race_clock < 20.0 else 1.0)
 		var lat := _limits.lateral(plan_v[k]) * skill.mu
 		var u := clampf(plan_v[k] * plan_v[k] * absf(plan_k[k]) / lat, 0.0, 1.0)
 		b *= sqrt(1.0 - u * u) * 0.9 + 0.1
@@ -908,11 +909,11 @@ func _follow_accel(v: float, s: float) -> float:
 		var v_o := maxf(o.v_s, 0.0)
 		var v_o_future := v_o
 		if o.driver != null and o.driver.active:
-			v_o_future = minf(v_o, o.driver.target_speed)
+			v_o_future = minf(v_o, minf(o.driver.target_speed, o.driver._plan_value(o.driver.plan_v, o.s + v * 0.5, o.driver.target_speed)))
 		else:
 			v_o_future = minf(v_o, line.sample(line.line_v, o.s + v_o * 0.8) * maxf(o.pace, 0.5))
 		var early := race.race_clock < 20.0
-		var headway := (0.34 if o.is_player else 0.26) + (0.12 if early else 0.0)
+		var headway := (0.34 if o.is_player else 0.26) + (0.22 if early else 0.0)
 		if o == attack_target and not early and not _in_braking_zone(v):
 			headway = 0.14 if o.is_player else 0.08
 		var cornering := clampf(absf(car_yaw_rate) * v / _limits.lateral(v), 0.0, 1.0)

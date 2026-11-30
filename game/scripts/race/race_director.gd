@@ -275,8 +275,10 @@ func _track_state(c: Competitor, delta: float) -> void:
 		if w.grounded and w.surface < 0.7:
 			grass += 1
 	var off := grass >= 2
-	if off and not c.off_track and not c.finished:
+	if off and not c.off_track and not c.finished and race_clock - c.last_off_end > 1.5:
 		c.off_track_count += 1
+	if c.off_track and not off:
+		c.last_off_end = race_clock
 	c.off_track = off
 
 

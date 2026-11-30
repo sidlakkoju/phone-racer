@@ -27,6 +27,7 @@ var resets := 0
 var heading_error := 0.0
 var rescue_pending := false
 var rescue_wait := 0.0
+var last_off_end := -100.0
 var grid_slot := 0
 var lap_times := PackedFloat32Array()
 

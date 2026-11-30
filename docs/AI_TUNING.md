@@ -29,9 +29,13 @@ An LLM was useful for building the AI and for diagnosing new kinds of failure, s
 
 It is gradient-free, tolerant of noisy and discontinuous objectives (a spin is a cliff), simple to implement in the engine, and parallel by nature: one generation is one shared lap of ghost cars. CMA-ES would converge faster in high dimensions and is the natural upgrade. Reinforcement learning is worth trying only as a residual on top of the controller, for example learned corrections to steering and throttle at the limit, once the classic stack plateaus. Training a racer from scratch would cost far more compute and lose the interpretable racecraft rules.
 
+## Results on the current track
+
+The pipeline's robust stage found an Alien setup lapping 59.4–59.6 s (30 verified laps, no spins or off-tracks); in races the fastest car is held to 99% of that limit (about 59.6–59.8 s) so it survives traffic. Calibrated reference laps: Rookie 68.9, Amateur 65.9, Pro 63.5, Expert 61.7, Alien 59.9 s.
+
 ## Validation
 
-After tuning, run a race batch (25 races across levels and seeds) and check: contacts per race, spins, off-tracks, lasting overtakes after lap 1, the grid/finish correlation, and battle time. `tests/ai_test.gd` prints all of these.
+After tuning, run a race batch (25 races across levels and seeds) and check: contacts per race, spins, off-tracks, lasting overtakes after lap 1, the grid/finish and pace/finish correlations, steering reversals, and battle time. `tests/ai_test.gd` prints all of these. On the current track the last batch (8 cars, 4 laps) averaged 1.4 contacts, 0.3 spins, 10 overtakes (3.3 lasting passes after lap 1) and 45% of the time within a second of the car ahead.
 
 ## Geometry check
 

@@ -4,8 +4,9 @@ extends RefCounted
 const LEVEL_NAMES := ["Rookie", "Amateur", "Pro", "Expert", "Alien"]
 const MU_CAP := 0.995
 const SPREAD_RANGE := 0.06
+const TOP_MARGIN := 0.99
 const BRAKE_CAP := 1.0
-const REFERENCE_LAPS := [70.4, 67.3, 65.1, 63.0, 61.9]
+const REFERENCE_LAPS := [68.9, 65.9, 63.5, 61.7, 59.9]
 const LEVELS := [
 	{"mu": 0.74, "brake": 0.66, "accel": 0.95, "noise": 0.030, "mistakes": 0.9, "steer_rate": 3.0, "omega": 1.8, "aggression": 0.30, "defend": 0.0, "replan": 0.20, "slip_ok": 0.80},
 	{"mu": 0.82, "brake": 0.78, "accel": 0.97, "noise": 0.022, "mistakes": 0.6, "steer_rate": 3.5, "omega": 2.0, "aggression": 0.45, "defend": 0.3, "replan": 0.16, "slip_ok": 0.85},
@@ -68,7 +69,7 @@ static func make(lvl: float, spread := 0.0, tune: TrackTune = null) -> AiSkill:
 	if tune != null:
 		var f := tune.level_factor(lvl)
 		var top := f * (1.0 + SPREAD_RANGE)
-		var shift := minf(1.0 - top, 0.0)
+		var shift := minf(TOP_MARGIN - top, 0.0)
 		s.mu = tune.mu * (f * (1.0 + spread) + shift)
 		s.brake = tune.brake * (f * (1.0 + spread) + shift)
 		s.omega = tune.omega

@@ -113,7 +113,7 @@ func _physics_process(delta: float) -> bool:
 				var other_car: Car = c.car.contact_log[seen]
 				seen += 1
 				var o := _competitor_of(other_car)
-				if o == null or o.get_instance_id() < c.get_instance_id():
+				if o == null or o.get_instance_id() < c.get_instance_id() or c.finished or o.finished:
 					continue
 				var pair := "%d-%d" % [c.get_instance_id(), o.get_instance_id()]
 				if director.race_clock - float(pair_seen.get(pair, -10.0)) < 1.5:
@@ -146,7 +146,7 @@ func _physics_process(delta: float) -> bool:
 				reversals += 1
 			last_dir[c] = dir
 			last_steer[c] = st
-			var slipping := absf(c.car.body_slip) > deg_to_rad(20.0) and c.car.linear_velocity.length() > 8.0
+			var slipping := absf(c.car.body_slip) > deg_to_rad(20.0) and c.car.linear_velocity.length() > 8.0 and not c.finished
 			if slipping and not spinning.get(c, false):
 				spins += 1
 				if _env("HITS", "0") == "1":
