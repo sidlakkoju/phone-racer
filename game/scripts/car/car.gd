@@ -85,6 +85,7 @@ var _core := NativeCar.new()
 var _bound_track: RaceTrack
 var _inputs := PackedFloat64Array()
 var _hits := PackedFloat64Array()
+var _last_out := PackedFloat64Array()
 var _ray := PhysicsRayQueryParameters3D.new()
 
 
@@ -174,6 +175,13 @@ func _physics_process(delta: float) -> void:
 	var o := _core.step(delta, global_transform, linear_velocity, angular_velocity, center_of_mass, _inputs, _hits)
 	apply_central_force(Vector3(o[0], o[1], o[2]))
 	apply_torque(Vector3(o[3], o[4], o[5]))
+	_last_out = o
+	_mirror(o)
+	if visuals:
+		_update_wheel_visuals(delta)
+
+
+func _mirror(o: PackedFloat64Array) -> void:
 	gear = int(o[6])
 	engine_rpm = o[7]
 	speed = o[8]
@@ -211,8 +219,42 @@ func _physics_process(delta: float) -> void:
 		w.track_hint = int(o[b + 17])
 		w.contact = Vector3(o[b + 18], o[b + 19], o[b + 20])
 		w.normal = Vector3(o[b + 21], o[b + 22], o[b + 23])
+
+
+func capture_state() -> Array:
+	return [global_transform, linear_velocity, angular_velocity, input_steer, input_throttle, input_brake, hold, draft, _last_out.duplicate()]
+
+
+func save_state(frame: int, capacity: int) -> void:
+	_core.save_state(frame, capacity)
+
+
+func restore_state(frame: int, s: Array) -> void:
+	_core.load_state(frame)
+	global_transform = s[0]
+	linear_velocity = s[1]
+	angular_velocity = s[2]
+	input_steer = s[3]
+	input_throttle = s[4]
+	input_brake = s[5]
+	hold = s[6]
+	draft = s[7]
+	_last_out = s[8]
+	if _last_out.size() > 0:
+		_mirror(_last_out)
+	reset_physics_interpolation()
 	if visuals:
-		_update_wheel_visuals(delta)
+		_update_wheel_visuals(0.0)
+
+
+func show_state(xform: Transform3D, s: Array) -> void:
+	global_transform = xform
+	var o: PackedFloat64Array = s[8]
+	if o.size() > 0:
+		_mirror(o)
+	reset_physics_interpolation()
+	if visuals:
+		_update_wheel_visuals(0.0)
 
 
 func _cast_wheels() -> void:

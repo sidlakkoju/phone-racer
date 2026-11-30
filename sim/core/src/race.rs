@@ -116,6 +116,7 @@ impl Competitor {
     }
 }
 
+#[derive(Clone)]
 pub struct Race {
     pub track: Arc<Track>,
     pub line: Arc<RacingLine>,

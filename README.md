@@ -46,6 +46,8 @@ While no phone is connected, the game shows a pairing QR code. Scan it with the 
 
 The car starts on the race track. Keys: WASD or arrows drive, R resets the car where it is, T goes to the track start, G goes to the open test ground, C changes camera, M switches the minimap between the car-centered view and the whole-track overview, Tab opens the tuning panel, F1 toggles the wheel diagnostics.
 
+Pause and rewind: P pauses and resumes. Hold Backspace to rewind up to 30 seconds (it speeds up after two seconds); when you let go the game stays frozen at that moment until you press the throttle, so you can retake a corner. The phone app has the same controls: a Pause button and a "Hold to rewind" pad, plus a pause menu with Resume, Restart race, Free drive and Tune. Rewind restores the whole simulation, AI included, so the replay from a rewind point is identical until you drive differently.
+
 Racing: press L (or the flag button in the phone app) to start a race from a grid with start lights. Esc ends it. The Race tuning group sets the AI level (1 Rookie, 2 Amateur, 3 Pro, 4 Expert, 5 Alien), the number of opponents (0–11) and the laps. After a practice lap the lap panel shows which AI level matches your pace. In a race, R puts your car back on the track where it is.
 
 Tuning from the phone: tap Tune in the app. Sliders and +/− apply live; swipe a row for its default; Save writes to `game/tuning/`. The teleport menu jumps to the track or the test ground. From a terminal, `python3 tools/tune_cli.py` lists values and `--set NAME VALUE` changes one.

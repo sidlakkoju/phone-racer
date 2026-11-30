@@ -50,7 +50,35 @@ func _draw() -> void:
 	else:
 		_draw_minimap(Rect2(Vector2(size.x - 24 - 290, size.y - 120 - 14 - 290), Vector2(290, 290)))
 	var race_keys := "Esc end race · L restart race" if racing else "L race"
-	_text(Vector2(24, size.y - 14), "R reset · T track · G test ground · %s · C camera (%s) · M map · Tab tuning · F1 details · WASD/arrows drive" % [race_keys, ChaseCamera.MODES[camera.mode if camera else 0]], 14, DIM)
+	_text(Vector2(24, size.y - 14), "R reset · T track · G test ground · %s · P pause · hold Backspace rewind · C camera (%s) · M map · Tab tuning · F1 details · WASD/arrows drive" % [race_keys, ChaseCamera.MODES[camera.mode if camera else 0]], 14, DIM)
+	if drive != null and drive.time != null:
+		_draw_time(drive.time)
+
+
+func _draw_time(time: TimeControl) -> void:
+	if not time.paused:
+		return
+	var cx := size.x * 0.5
+	if time.rewinding or time.frozen:
+		var r := Rect2(Vector2(cx - 230, size.y * 0.18), Vector2(460, 96))
+		draw_rect(r, PANEL)
+		var title := "◀◀  REWIND" if time.rewinding else "REWOUND"
+		_text_c(Vector2(cx, r.position.y + 34), title, 26, WARN if time.rewinding else TEXT)
+		_text_c(Vector2(cx, r.position.y + 58), "−%.1f s · %.1f s more available" % [time.rewind_offset(), time.history_seconds()], 15, DIM)
+		var bar := Rect2(r.position + Vector2(20, 70), Vector2(r.size.x - 40, 8))
+		draw_rect(bar, Color(1, 1, 1, 0.1))
+		var total := maxf(time.history_seconds() + time.rewind_offset(), 0.01)
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * time.history_seconds() / total, bar.size.y)), WARN)
+		if time.frozen:
+			_text_c(Vector2(cx, r.end.y + 28), "Press throttle to resume · P resume · hold Backspace to rewind further", 16, TEXT)
+		return
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.35))
+	var p := Rect2(Vector2(cx - 260, size.y * 0.3), Vector2(520, 150))
+	draw_rect(p, PANEL)
+	_text_c(Vector2(cx, p.position.y + 52), "PAUSED", 40, TEXT)
+	_text_c(Vector2(cx, p.position.y + 90), "P or phone Resume to continue", 16, DIM)
+	_text_c(Vector2(cx, p.position.y + 114), "hold Backspace or phone Rewind to rewind (%.0f s available)" % time.history_seconds(), 16, DIM)
+	_text_c(Vector2(cx, p.position.y + 138), "L restart race · T free drive · Tab tuning", 16, DIM)
 
 
 func _draw_minimap(r: Rect2) -> void:

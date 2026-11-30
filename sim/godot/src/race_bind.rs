@@ -11,6 +11,7 @@ use racer_core::race::{ghost_skill, Race, State};
 use racer_core::rng::Rng;
 use racer_core::track_tune::TrackTune;
 use racer_core::tuning::CarTuning;
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 pub const IN_STRIDE: usize = 42;
@@ -77,6 +78,8 @@ pub struct NativeRace {
     seen_resets: Vec<u32>,
     teleport: Vec<bool>,
     out: PackedFloat64Array,
+    history: VecDeque<(i64, Option<Race>, Vec<u32>)>,
+    history_capacity: usize,
 }
 
 impl NativeRace {
@@ -225,6 +228,50 @@ impl NativeRace {
 
 #[godot_api]
 impl NativeRace {
+    #[func]
+    fn set_history_capacity(&mut self, capacity: i64) {
+        self.history_capacity = capacity.max(1) as usize;
+        while self.history.len() > self.history_capacity {
+            self.history.pop_front();
+        }
+    }
+
+    #[func]
+    fn save_state(&mut self, frame: i64) {
+        while self.history.back().is_some_and(|h| h.0 >= frame) {
+            self.history.pop_back();
+        }
+        self.history.push_back((frame, self.race.clone(), self.seen_resets.clone()));
+        let cap = if self.history_capacity == 0 { 900 } else { self.history_capacity };
+        while self.history.len() > cap {
+            self.history.pop_front();
+        }
+    }
+
+    #[func]
+    fn load_state(&mut self, frame: i64) -> bool {
+        while self.history.back().is_some_and(|h| h.0 > frame) {
+            self.history.pop_back();
+        }
+        let Some((f, race, seen)) = self.history.back() else {
+            return false;
+        };
+        if *f != frame {
+            return false;
+        }
+        self.race = race.clone();
+        self.seen_resets = seen.clone();
+        let n = self.seen_resets.len();
+        self.teleport.clear();
+        self.teleport.resize(n, false);
+        true
+    }
+
+    #[func]
+    fn clear_states(&mut self) {
+        self.history.clear();
+    }
+
     #[constant]
     const IN_STRIDE: i64 = IN_STRIDE as i64;
     #[constant]

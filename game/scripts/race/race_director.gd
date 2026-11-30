@@ -51,6 +51,7 @@ var _in := PackedFloat64Array()
 
 func _ready() -> void:
 	process_physics_priority = -8
+	native.set_history_capacity(TimeControl.CAPACITY)
 	if settings == null:
 		settings = load(SETTINGS_PATH) if ResourceLoader.exists(SETTINGS_PATH) else RaceSettings.new()
 
@@ -320,6 +321,39 @@ func _teleport(c: Competitor) -> void:
 	for k in 4:
 		car.wheels[k].spin = t[19 + k]
 	car.hold = t[23] > 0.5
+
+
+func ai_cars() -> Array[Car]:
+	return _ai_cars
+
+
+func capture_state() -> Array:
+	return [clock]
+
+
+func save_state(frame: int) -> void:
+	if in_race():
+		native.save_state(frame)
+
+
+func restore_state(frame: int, s: Array) -> void:
+	clock = s[0]
+	if not in_race() or not native.load_state(frame):
+		return
+	var o := native.snapshot()
+	var header: int = NativeRace.OUT_HEADER
+	var stride: int = NativeRace.OUT_STRIDE
+	for c in competitors:
+		var b := header + c.id * stride
+		if b + stride <= o.size() and c.lap_times.size() > int(o[b + 25]):
+			c.lap_times.resize(int(o[b + 25]))
+	if finish_order.size() > int(o[6]):
+		finish_order.resize(int(o[6]))
+	_apply(o)
+
+
+func clear_states() -> void:
+	native.clear_states()
 
 
 func standings() -> Array[Competitor]:

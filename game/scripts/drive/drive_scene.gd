@@ -19,6 +19,8 @@ var feedback: CarFeedback
 var audio: CarAudio
 var haptics: HapticsLink
 var race: RaceDirector
+var recorder: LapRecorder
+var time: TimeControl
 
 var lap_time := -1.0
 var last_lap := -1.0
@@ -35,31 +37,42 @@ func _ready() -> void:
 	shaper = load(TuningSchema.SHAPER_PATH) if ResourceLoader.exists(TuningSchema.SHAPER_PATH) else SteeringShaper.new()
 	receiver.process_physics_priority = -20
 	process_physics_priority = -10
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	car.process_mode = Node.PROCESS_MODE_PAUSABLE
 	car.track = track
 	feedback = CarFeedback.new()
 	feedback.name = "CarFeedback"
 	feedback.car = car
+	feedback.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(feedback)
 	audio = CarAudio.new()
 	audio.name = "CarAudio"
 	audio.car = car
 	audio.feedback = feedback
+	audio.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(audio)
 	haptics = HapticsLink.new()
 	haptics.name = "HapticsLink"
 	haptics.receiver = receiver
 	haptics.feedback = feedback
+	haptics.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(haptics)
 	race = RaceDirector.new()
 	race.name = "RaceDirector"
 	race.track = track
+	race.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(race)
 	race.build_line(car.tuning)
-	var recorder := LapRecorder.new()
+	recorder = LapRecorder.new()
 	recorder.name = "LapRecorder"
 	recorder.car = car
 	recorder.line = race.line
+	recorder.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(recorder)
+	time = TimeControl.new()
+	time.name = "TimeControl"
+	time.drive = self
+	add_child(time)
 	schema = TuningSchema.new(car, shaper)
 	schema.register("race", race.settings, RaceDirector.SETTINGS_PATH, RaceDirector.ROWS)
 	schema.register("haptics", haptics.tuning, HapticsLink.TUNING_PATH, HapticsLink.ROWS)
@@ -76,6 +89,7 @@ func _ready() -> void:
 
 
 func goto(place: String) -> void:
+	time.clear()
 	if place == "race":
 		race.start_race(car)
 		camera.snap()
@@ -90,6 +104,9 @@ func goto(place: String) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if get_tree().paused:
+		_last_buttons = receiver.buttons
+		return
 	_clock += delta
 	var arrows := not tuning_panel.visible
 	var left := Input.is_physical_key_pressed(KEY_A) or (arrows and Input.is_physical_key_pressed(KEY_LEFT))
@@ -142,6 +159,18 @@ func _update_lap() -> void:
 	lap_time = _clock - _lap_start if _lap_start >= 0.0 else -1.0
 
 
+func capture_state() -> Array:
+	return [_clock, _lap_start, _track_index, lap_time, last_lap]
+
+
+func restore_state(s: Array) -> void:
+	_clock = s[0]
+	_lap_start = s[1]
+	_track_index = s[2]
+	lap_time = s[3]
+	last_lap = s[4]
+
+
 func _process(_delta: float) -> void:
 	remote.process()
 	var age := receiver.last_packet_age_usec
@@ -163,8 +192,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			goto("track")
 		KEY_L:
 			goto("race")
+		KEY_P:
+			time.toggle_pause()
 		KEY_ESCAPE:
-			if race.in_race():
+			if time.paused and not time.rewinding:
+				time.resume()
+			elif race.in_race():
 				goto("track")
 		KEY_G:
 			goto("ground")

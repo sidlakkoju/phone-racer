@@ -16,6 +16,14 @@ struct LinkSnapshot {
     var motionAvailable = false
 }
 
+struct GameState: Equatable {
+    var paused = false
+    var rewinding = false
+    var history: Double?
+    var race = false
+    var frozenAfterRewind = false
+}
+
 struct PairingPayload {
     let hosts: [String]
     let port: UInt16
@@ -42,6 +50,9 @@ final class ControllerLink: @unchecked Sendable {
     static let defaultPort: UInt16 = 47800
     static let rateHz = 100.0
     static let buttonReset: UInt32 = 1
+    static let buttonPause: UInt32 = 2
+    static let buttonRewind: UInt32 = 4
+    static let stateTimeout: UInt64 = 1_500_000
 
     private enum Wire {
         static let magic: UInt16 = 0x5052
@@ -51,6 +62,7 @@ final class ControllerLink: @unchecked Sendable {
         static let typeTuning: UInt8 = 3
         static let typeCommand: UInt8 = 4
         static let typeHaptics: UInt8 = 5
+        static let typeState: UInt8 = 6
         static let inputSize = 32
         static let echoSize = 24
     }
@@ -81,6 +93,10 @@ final class ControllerLink: @unchecked Sendable {
     private var throttle: Float = 0
     private var brake: Float = 0
     private var resetUntil: UInt64 = 0
+    private var pauseUntil: UInt64 = 0
+    private var rewind = false
+    private var game = GameState()
+    private var gameAt: UInt64 = 0
     private var rawAngle = 0.0
     private var center: Double?
     private var steer = 0.0
@@ -154,6 +170,28 @@ final class ControllerLink: @unchecked Sendable {
         lock.lock()
         resetUntil = Self.nowMicros() + 300_000
         lock.unlock()
+    }
+
+    func pressPause() {
+        lock.lock()
+        let now = Self.nowMicros()
+        if now >= pauseUntil + 50_000 {
+            pauseUntil = now + 200_000
+        }
+        lock.unlock()
+    }
+
+    func setRewind(_ on: Bool) {
+        lock.lock()
+        rewind = on
+        lock.unlock()
+    }
+
+    func gameState() -> GameState {
+        lock.lock()
+        defer { lock.unlock() }
+        guard gameAt > 0, Self.nowMicros() - gameAt < Self.stateTimeout else { return GameState() }
+        return game
     }
 
     func currentSteer() -> Double {
@@ -250,7 +288,10 @@ final class ControllerLink: @unchecked Sendable {
         let steerValue = Float(steer)
         let t = throttle
         let b = brake
-        let buttons: UInt32 = now < resetUntil ? Self.buttonReset : 0
+        var buttons: UInt32 = 0
+        if now < resetUntil { buttons |= Self.buttonReset }
+        if now < pauseUntil { buttons |= Self.buttonPause }
+        if rewind { buttons |= Self.buttonRewind }
         let conn = connection
         if conn != nil { sentCount += 1 }
         lock.unlock()
@@ -302,9 +343,26 @@ final class ControllerLink: @unchecked Sendable {
             onHaptics?(data.subdata(in: data.startIndex + 4 ..< data.endIndex))
         } else if header.1 == Wire.typeTuning {
             onTuning?(data.subdata(in: data.startIndex + 4 ..< data.endIndex))
+        } else if header.1 == Wire.typeState {
+            handleState(data.subdata(in: data.startIndex + 4 ..< data.endIndex))
         } else {
             handleEcho(data)
         }
+    }
+
+    private func handleState(_ data: Data) {
+        guard let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        let next = GameState(
+            paused: message["paused"] as? Bool ?? false,
+            rewinding: message["rewinding"] as? Bool ?? false,
+            history: (message["history"] as? NSNumber)?.doubleValue,
+            race: message["race"] as? Bool ?? false,
+            frozenAfterRewind: message["frozen_after_rewind"] as? Bool ?? false
+        )
+        lock.lock()
+        game = next
+        gameAt = Self.nowMicros()
+        lock.unlock()
     }
 
     private func handleEcho(_ data: Data) {

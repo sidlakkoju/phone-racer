@@ -3,6 +3,7 @@ use godot::prelude::*;
 use racer_core::car::Car;
 use racer_core::track::{Surface, Track};
 use racer_core::tuning::CarTuning;
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 mod convert;
@@ -76,6 +77,7 @@ pub struct NativeCar {
     car: Car,
     track: Option<Arc<Track>>,
     out: PackedFloat64Array,
+    history: VecDeque<(i64, Car)>,
 }
 
 #[godot_api]
@@ -83,7 +85,7 @@ impl IRefCounted for NativeCar {
     fn init(_base: Base<RefCounted>) -> Self {
         let mut out = PackedFloat64Array::new();
         out.resize(OUT_HEADER + 4 * OUT_WHEEL);
-        NativeCar { car: Car::new(CarTuning::default()), track: None, out }
+        NativeCar { car: Car::new(CarTuning::default()), track: None, out, history: VecDeque::new() }
     }
 }
 
@@ -97,6 +99,36 @@ impl NativeCar {
     #[func]
     fn set_track(&mut self, track: Option<Gd<NativeTrack>>) {
         self.track = track.and_then(|t| t.bind().track.clone());
+    }
+
+    #[func]
+    fn save_state(&mut self, frame: i64, capacity: i64) {
+        while self.history.back().is_some_and(|h| h.0 >= frame) {
+            self.history.pop_back();
+        }
+        self.history.push_back((frame, self.car.clone()));
+        while self.history.len() > capacity.max(1) as usize {
+            self.history.pop_front();
+        }
+    }
+
+    #[func]
+    fn load_state(&mut self, frame: i64) -> bool {
+        while self.history.back().is_some_and(|h| h.0 > frame) {
+            self.history.pop_back();
+        }
+        match self.history.back() {
+            Some((f, car)) if *f == frame => {
+                self.car = car.clone();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    #[func]
+    fn clear_states(&mut self) {
+        self.history.clear();
     }
 
     #[func]

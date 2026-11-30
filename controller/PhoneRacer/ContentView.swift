@@ -10,6 +10,8 @@ struct ContentView: View {
     @State private var scanning = false
     @State private var enteringHost = false
     @State private var manualHost = ""
+    @State private var rewindHeld = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         GeometryReader { geo in
@@ -31,6 +33,9 @@ struct ContentView: View {
             } else {
                 scanning = true
             }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { setRewinding(false) }
         }
         .onOpenURL { url in
             if let payload = PairingPayload(string: url.absoluteString) {
@@ -76,16 +81,98 @@ struct ContentView: View {
     }
 
     private var centerPanel: some View {
-        VStack(spacing: 12) {
-            TimelineView(.animation) { _ in
-                let angle = link.currentSteer()
-                VStack(spacing: 8) {
-                    SteeringGauge(angle: angle)
-                        .frame(width: 120, height: 120)
-                    Text(String(format: "Tilt %+.1f°", angle * 180 / .pi))
-                        .font(.system(.headline, design: .monospaced))
+        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+            let game = link.gameState()
+            VStack(spacing: 10) {
+                topRow(game)
+                if game.paused {
+                    pausePanel(game)
+                } else {
+                    drivePanel(game)
                 }
             }
+            .padding(10)
+            .background {
+                if game.paused {
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .fill(Color.white.opacity(0.07))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.2), lineWidth: 1)
+                        }
+                }
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.vertical, 6)
+    }
+
+    private func topRow(_ game: GameState) -> some View {
+        let rewindOn = rewindHeld || game.rewinding
+        return HStack(spacing: 12) {
+            Button {
+                link.pressPause()
+                haptics.tap()
+            } label: {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(game.paused ? Color.green.opacity(0.85) : Color.white.opacity(0.1))
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Color.white.opacity(game.paused ? 0 : 0.35), lineWidth: 2)
+                    VStack(spacing: 6) {
+                        Image(systemName: game.paused ? "play.fill" : "pause.fill")
+                            .font(.title2.bold())
+                        Text(game.paused ? "Resume" : "Pause")
+                            .font(.headline)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .frame(width: 120)
+            Group {
+                if game.paused {
+                    Text("Paused")
+                        .font(.system(size: 30, weight: .heavy, design: .rounded))
+                } else {
+                    TimelineView(.animation) { _ in
+                        let angle = link.currentSteer()
+                        VStack(spacing: 6) {
+                            SteeringGauge(angle: angle)
+                                .frame(width: 86, height: 86)
+                                .padding(.top, 16)
+                            Text(String(format: "Tilt %+.1f°", angle * 180 / .pi))
+                                .font(.system(.subheadline, design: .monospaced).bold())
+                        }
+                    }
+                }
+            }
+            .frame(width: 130)
+            ZStack {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(rewindOn ? Color.orange.opacity(0.85) : Color.white.opacity(0.1))
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Color.orange.opacity(0.7), lineWidth: 2)
+                VStack(spacing: 4) {
+                    Image(systemName: "backward.fill")
+                        .font(.title2.bold())
+                    Text(rewindOn ? "Rewinding" : "Rewind")
+                        .font(.headline)
+                    Text("hold")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .opacity(rewindOn ? 0 : 1)
+                }
+            }
+            .frame(width: 120)
+            .overlay {
+                HoldPad { setRewinding($0) }
+            }
+        }
+        .frame(height: 124)
+    }
+
+    private func drivePanel(_ game: GameState) -> some View {
+        VStack(spacing: 10) {
             HStack(spacing: 8) {
                 Button {
                     scanning = true
@@ -138,8 +225,67 @@ struct ContentView: View {
                 }
             }
         }
-        .foregroundStyle(.white)
-        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) {
+            if game.rewinding || game.frozenAfterRewind {
+                rewindStatus(game)
+                    .font(.headline)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.black.opacity(0.8), in: Capsule())
+            }
+        }
+    }
+
+    private func pausePanel(_ game: GameState) -> some View {
+        VStack(spacing: 12) {
+            rewindStatus(game)
+                .font(.headline)
+            if let history = game.history {
+                Text(String(format: "%.1f s of rewind available", history))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+                Button {
+                    tuning.go(to: "race")
+                } label: {
+                    Label(game.race ? "Restart race" : "Start race", systemImage: "flag.checkered")
+                }
+                Button {
+                    tuning.go(to: "track")
+                } label: {
+                    Label("Free drive", systemImage: "car")
+                }
+                Button {
+                    showingTuning = true
+                } label: {
+                    Label("Tune", systemImage: "slider.horizontal.3")
+                }
+            }
+            .buttonStyle(.bordered)
+            .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private func rewindStatus(_ game: GameState) -> some View {
+        if game.rewinding {
+            Label("Rewinding", systemImage: "backward.fill")
+                .foregroundStyle(.orange)
+                .symbolEffect(.pulse)
+        } else if game.frozenAfterRewind {
+            Label("Press throttle to resume", systemImage: "pedal.accelerator")
+                .foregroundStyle(.green)
+        }
+    }
+
+    private func setRewinding(_ held: Bool) {
+        let started = held && !rewindHeld
+        rewindHeld = held
+        link.setRewind(held)
+        if started { haptics.tap() }
     }
 
     private func stat(_ name: String, _ value: String) -> some View {
@@ -154,17 +300,38 @@ struct SteeringGauge: View {
     let angle: Double
 
     var body: some View {
-        ZStack {
-            Circle().stroke(Color.white.opacity(0.35), lineWidth: 8)
-            Rectangle()
-                .fill(Color.white.opacity(0.35))
-                .frame(height: 5)
-            Capsule()
-                .fill(Color.blue)
-                .frame(width: 6, height: 58)
-                .offset(y: -29)
-            Circle().fill(Color.blue).frame(width: 14, height: 14)
+        GeometryReader { geo in
+            let r = min(geo.size.width, geo.size.height) / 2
+            ZStack {
+                ZStack {
+                    Circle().stroke(Color.white.opacity(0.35), lineWidth: 8)
+                    Rectangle()
+                        .fill(Color.white.opacity(0.35))
+                        .frame(height: 5)
+                    Capsule()
+                        .fill(Color.blue)
+                        .frame(width: 6, height: r * 1.07)
+                        .offset(y: -r * 0.54)
+                    Circle().fill(Color.blue).frame(width: 14, height: 14)
+                }
+                .rotationEffect(.radians(-angle))
+                Triangle()
+                    .fill(Color.orange)
+                    .frame(width: 14, height: 11)
+                    .offset(y: -r - 9)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
         }
-        .rotationEffect(.radians(angle))
+    }
+}
+
+struct Triangle: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        p.closeSubpath()
+        return p
     }
 }

@@ -41,6 +41,22 @@ func _physics_process(delta: float) -> void:
 		_rows.append("%.3f,%.2f,%.3f,%.2f,%.2f,%.3f,%.2f,%.2f,%.2f" % [_clock - _lap_start, s, d, car.speed * 3.6, surface, car.input_steer, car.input_throttle, car.input_brake, rad_to_deg(car.body_slip)])
 
 
+func capture_state() -> Array:
+	return [_idx, _prev_s, _rows.size(), _clock, _lap_start]
+
+
+func restore_state(s: Array) -> void:
+	_idx = s[0]
+	_prev_s = s[1]
+	_clock = s[3]
+	_lap_start = s[4]
+	if _rows.size() >= s[2]:
+		_rows.resize(s[2])
+	else:
+		_rows.clear()
+		_lap_start = -1.0
+
+
 func _finish_lap() -> void:
 	if _lap_start >= 0.0 and _rows.size() > 100:
 		var lap := _clock - _lap_start
