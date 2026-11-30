@@ -1,0 +1,31 @@
+name: PhoneRacer
+options:
+  bundleIdPrefix: com.phoneracer
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: P3X24UJSH2
+targets:
+  PhoneRacer:
+    type: application
+    platform: iOS
+    sources:
+      - PhoneRacer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.phoneracer.controller.p3x24ujsh2
+        PRODUCT_NAME: Phone Racer
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Config/Info.plist
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIStatusBarHidden: YES
+        INFOPLIST_KEY_UIRequiresFullScreen: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_CFBundleDisplayName: Phone Racer

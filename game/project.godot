@@ -1,0 +1,21 @@
+config_version=5
+
+[application]
+
+config/name="Phone Racer"
+run/main_scene="res://scenes/drive.tscn"
+config/features=PackedStringArray("4.7", "Forward Plus")
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/size/resizable=true
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[physics]
+
+common/physics_ticks_per_second=120
+common/physics_interpolation=true
+3d/physics_engine="Jolt Physics"

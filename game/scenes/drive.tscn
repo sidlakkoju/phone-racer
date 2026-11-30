@@ -1,0 +1,56 @@
+[gd_scene load_steps=10 format=3]
+
+[ext_resource type="Script" path="res://scripts/drive/drive_scene.gd" id="1_drive"]
+[ext_resource type="Script" path="res://scripts/world/proving_ground.gd" id="2_ground"]
+[ext_resource type="Script" path="res://scripts/car/car.gd" id="3_car"]
+[ext_resource type="Script" path="res://scripts/input/phone_receiver.gd" id="4_recv"]
+[ext_resource type="Script" path="res://scripts/car/chase_camera.gd" id="5_cam"]
+[ext_resource type="Script" path="res://scripts/ui/drive_hud.gd" id="6_hud"]
+[ext_resource type="Script" path="res://scripts/pairing/pairing_panel.gd" id="7_pair"]
+[ext_resource type="Script" path="res://scripts/ui/tuning_panel.gd" id="8_tune"]
+[ext_resource type="Script" path="res://scripts/world/race_track.gd" id="9_track"]
+
+[node name="Drive" type="Node3D"]
+script = ExtResource("1_drive")
+
+[node name="ProvingGround" type="Node3D" parent="."]
+script = ExtResource("2_ground")
+
+[node name="RaceTrack" type="Node3D" parent="."]
+script = ExtResource("9_track")
+
+[node name="Car" type="RigidBody3D" parent="."]
+script = ExtResource("3_car")
+
+[node name="PhoneReceiver" type="Node" parent="."]
+script = ExtResource("4_recv")
+
+[node name="ChaseCamera" type="Camera3D" parent="."]
+current = true
+script = ExtResource("5_cam")
+
+[node name="UI" type="CanvasLayer" parent="."]
+
+[node name="Hud" type="Control" parent="UI"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("6_hud")
+
+[node name="Pairing" type="Control" parent="UI"]
+layout_mode = 3
+anchors_preset = 0
+script = ExtResource("7_pair")
+qr_pixels = 240.0
+
+[node name="TuningPanel" type="Control" parent="UI"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("8_tune")

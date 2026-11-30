@@ -1,0 +1,121 @@
+# Phone Racer
+
+A racing game for the Mac, driven by an iPhone held like a steering wheel. See [PLAN.md](docs/PLAN.md) for decisions and build order.
+
+Current stage: **driving sandbox**. A grey-box raycast car on a proving ground, driven by the phone (or keyboard), with live tuning.
+
+## Layout
+
+One repository holds both halves of the game and the tools that connect them.
+
+- `game/` Godot 4.7 project: the Mac game.
+  - `scenes/drive.tscn` is the main scene; `scenes/telemetry.tscn` is the link-quality screen.
+  - `scripts/car/` holds the car physics (`car.gd`), its tunable values (`car_tuning.gd`) and the chase camera.
+  - `scripts/input/` receives controller packets and shapes phone tilt into steering.
+  - `scripts/pairing/` draws the pairing QR code.
+  - `scripts/tuning/` lists the tunable values (`tuning_schema.gd`) and answers tuning commands from the phone.
+  - `scripts/world/` builds the test ground and the race track.
+  - `tuning/` holds saved tuning (written by the in-game panel).
+  - `tests/handling_test.gd` runs scripted handling tests headless.
+- `controller/` Swift controller app. `project.yml` is the XcodeGen spec; the `.xcodeproj` is generated from it (`cd controller && xcodegen generate`) and is not checked in.
+- `docs/PLAN.md` holds decisions and build order.
+- `tools/fake_phone.py` sends fake controller packets and reports round-trip time.
+- `tools/install_phone.sh` builds, installs and launches the app on a connected iPhone.
+
+## Running
+
+Mac:
+
+```bash
+godot --path game
+```
+
+While no phone is connected, the game shows a pairing QR code. Scan it with the app's Pair button or the iPhone Camera app.
+
+The car starts on the race track. Keys: WASD or arrows drive, R resets the car where it is, T goes to the track start, G goes to the open test ground, C changes camera, M switches the minimap between the car-centered view and the whole-track overview, Tab opens the tuning panel, F1 toggles the wheel diagnostics.
+
+Tuning from the phone: tap Tune in the app. Sliders and +/− apply live; swipe a row for its default; Save writes to `game/tuning/`. The teleport menu jumps to the track or the test ground. From a terminal, `python3 tools/tune_cli.py` lists values and `--set NAME VALUE` changes one.
+
+Tuning panel: ↑↓ select, ←→ adjust (Shift ×10, Option ×0.1), Backspace restores the default, Enter saves to `game/tuning/`.
+
+Handling test (prints 0–100, braking distance, cornering grip and more):
+
+```bash
+godot --headless --fixed-fps 120 --path game --script res://tests/handling_test.gd
+```
+
+Link-quality screen:
+
+```bash
+godot --path game scenes/telemetry.tscn
+```
+
+iPhone (first time):
+
+1. Plug the iPhone into the Mac and tap Trust on the phone.
+2. On the iPhone, turn on Settings → Privacy & Security → Developer Mode (it restarts).
+3. Run `tools/install_phone.sh`.
+4. On the iPhone, trust the developer: Settings → General → VPN & Device Management.
+5. Open Phone Racer, allow Local Network and Camera access, and scan the QR code on the Mac. Long-press the status line to type an IP instead.
+
+Free signing expires after 7 days; rerun the install script to refresh it.
+
+Holding the phone in landscape snaps the steering center to the nearest 90°. Tap Center to set the current tilt as straight ahead.
+
+To record every packet for analysis, launch with a log path and summarize it afterwards:
+
+```bash
+PHONE_RACER_LOG=$PWD/logs/packets.csv godot --path game
+```
+
+```bash
+python3 tools/analyze_log.py --last 60
+```
+
+Only one phone drives at a time: while a sender is active, packets from any other address are ignored and counted on screen.
+
+Without a phone:
+
+```bash
+python3 tools/fake_phone.py --seconds 10
+```
+
+## Protocol (v1, UDP, little-endian)
+
+Phone → Mac, 32 bytes, about 100 per second:
+
+| Offset | Type | Field |
+| --- | --- | --- |
+| 0 | u16 | magic `0x5052` |
+| 2 | u8 | version `1` |
+| 3 | u8 | type `1` (input) |
+| 4 | u32 | sequence number |
+| 8 | u64 | phone time, µs |
+| 16 | f32 | steering tilt, radians (clockwise positive) |
+| 20 | f32 | throttle 0–1 |
+| 24 | f32 | brake 0–1 |
+| 28 | u32 | buttons (bit 0: reset car) |
+
+Sound is synthesized by the game itself (`game/scripts/audio/`): engine and effect loops are rendered at startup on background threads, then pitched and crossfaded from the same cues the haptics use. The Sound and Engine sound tuning groups adjust levels and engine character (changing the engine re-renders it in under a second). Offline renders of test scenarios go to `logs/audio/`:
+
+```bash
+godot --headless --fixed-fps 120 --path game --script res://tests/audio_render.gd
+```
+
+Haptics: the Mac sends a type `5` message about 60 times a second to the active phone: a 4-byte header, then an 92-byte payload of cues already scaled by the Haptics tuning group (steering weight, understeer, front/rear slip, wheelspin, lock, curb and curb frequency, grass, road, rpm, engine, bump/landing/shift counters and amounts, flags). The cues come from `game/scripts/car/car_feedback.gd`, which the sound uses too. `python3 tools/haptics_probe.py` drives a game and prints them (run a second headless game with `PHONE_RACER_PORT=47801 godot --headless --path game` to avoid disturbing the real one).
+
+Tuning messages share the 4-byte header (magic, version, type) followed by UTF-8 JSON. The phone sends type `4` commands (`schema`, `values`, `set` with `i` and `v`, `default`, `defaults`, `save`, `goto` with `to`), and the Mac answers each with a type `3` message holding the values (and the full row list for `schema`).
+
+Mac → phone, 24 bytes, one per input packet:
+
+| Offset | Type | Field |
+| --- | --- | --- |
+| 0 | u16 | magic `0x5052` |
+| 2 | u8 | version `1` |
+| 3 | u8 | type `2` (echo) |
+| 4 | u32 | echoed sequence number |
+| 8 | u64 | echoed phone time, µs |
+| 16 | u32 | time the Mac held the packet, µs |
+| 20 | u32 | reserved |
+
+The Mac keeps only the newest packet by sequence number and drops older ones. A gap of more than 250 ms, a new sender address, or a large backwards jump in sequence starts a new session.

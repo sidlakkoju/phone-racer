@@ -1,0 +1,166 @@
+class_name DriveScene
+extends Node3D
+
+const PAIRING_DELAY_USEC := 2000000
+const GROUND_SPAWN := Transform3D(Basis(), Vector3(0, 0.7, 0))
+
+@onready var car: Car = $Car
+@onready var track: RaceTrack = $RaceTrack
+@onready var receiver: PhoneReceiver = $PhoneReceiver
+@onready var camera: ChaseCamera = $ChaseCamera
+@onready var hud: DriveHud = $UI/Hud
+@onready var pairing: PairingPanel = $UI/Pairing
+@onready var tuning_panel: TuningPanel = $UI/TuningPanel
+
+var shaper: SteeringShaper
+var schema: TuningSchema
+var remote: TuningRemote
+var feedback: CarFeedback
+var audio: CarAudio
+var haptics: HapticsLink
+
+var lap_time := -1.0
+var last_lap := -1.0
+var best_lap := -1.0
+
+var _keyboard_steer := 0.0
+var _last_buttons := 0
+var _clock := 0.0
+var _lap_start := -1.0
+var _track_index := -1
+
+
+func _ready() -> void:
+	shaper = load(TuningSchema.SHAPER_PATH) if ResourceLoader.exists(TuningSchema.SHAPER_PATH) else SteeringShaper.new()
+	receiver.process_physics_priority = -20
+	process_physics_priority = -10
+	car.track = track
+	feedback = CarFeedback.new()
+	feedback.name = "CarFeedback"
+	feedback.car = car
+	add_child(feedback)
+	audio = CarAudio.new()
+	audio.name = "CarAudio"
+	audio.car = car
+	audio.feedback = feedback
+	add_child(audio)
+	haptics = HapticsLink.new()
+	haptics.name = "HapticsLink"
+	haptics.receiver = receiver
+	haptics.feedback = feedback
+	add_child(haptics)
+	schema = TuningSchema.new(car, shaper)
+	schema.register("haptics", haptics.tuning, HapticsLink.TUNING_PATH, HapticsLink.ROWS)
+	if audio.get("tuning") != null:
+		schema.register("audio", audio.tuning, audio.TUNING_PATH, audio.ROWS)
+	remote = TuningRemote.new(receiver, schema, goto)
+	camera.target = car
+	hud.car = car
+	hud.receiver = receiver
+	hud.camera = camera
+	hud.drive = self
+	tuning_panel.schema = schema
+	goto("track")
+
+
+func goto(place: String) -> void:
+	car.reset_to(track.start_transform() if place == "track" else GROUND_SPAWN)
+	camera.snap()
+	_lap_start = -1.0
+	_track_index = -1
+
+
+func _physics_process(delta: float) -> void:
+	_clock += delta
+	var arrows := not tuning_panel.visible
+	var left := Input.is_physical_key_pressed(KEY_A) or (arrows and Input.is_physical_key_pressed(KEY_LEFT))
+	var right := Input.is_physical_key_pressed(KEY_D) or (arrows and Input.is_physical_key_pressed(KEY_RIGHT))
+	var up := Input.is_physical_key_pressed(KEY_W) or (arrows and Input.is_physical_key_pressed(KEY_UP))
+	var down := Input.is_physical_key_pressed(KEY_S) or (arrows and Input.is_physical_key_pressed(KEY_DOWN))
+	var key_target := float(right) - float(left)
+	var rate := car.tuning.keyboard_steer_rate * (2.0 if signf(key_target) != signf(_keyboard_steer) else 1.0)
+	_keyboard_steer = move_toward(_keyboard_steer, key_target, rate * delta)
+	var keyboard_active := left or right or up or down
+
+	var steer := 0.0
+	var throttle := 0.0
+	var brake := 0.0
+	if receiver.connected and not keyboard_active:
+		steer = shaper.shape(receiver.steer_rad)
+		throttle = receiver.throttle
+		brake = receiver.brake
+		hud.input_source = "Phone"
+	else:
+		steer = _keyboard_steer
+		throttle = 1.0 if up else 0.0
+		brake = 1.0 if down else 0.0
+		hud.input_source = "Keyboard"
+	car.input_steer = steer
+	car.input_throttle = throttle
+	car.input_brake = brake
+	hud.steer_input = steer
+
+	var pressed := receiver.buttons & ~_last_buttons
+	_last_buttons = receiver.buttons
+	if pressed & 1:
+		_reset_car()
+	_update_lap()
+
+
+func _update_lap() -> void:
+	var idx := track.nearest(car.global_position, _track_index)
+	var n := track.points.size()
+	var near_track := absf(track.lateral_offset(car.global_position, idx)) < RaceTrack.HALF_WIDTH + 20.0
+	if _track_index >= 0 and near_track:
+		if _track_index > n * 0.9 and idx < n * 0.1:
+			if _lap_start >= 0.0:
+				last_lap = _clock - _lap_start
+				best_lap = last_lap if best_lap < 0.0 else minf(best_lap, last_lap)
+			_lap_start = _clock
+		elif _track_index < n * 0.1 and idx > n * 0.9:
+			_lap_start = -1.0
+	_track_index = idx
+	lap_time = _clock - _lap_start if _lap_start >= 0.0 else -1.0
+
+
+func _process(_delta: float) -> void:
+	remote.process()
+	var age := receiver.last_packet_age_usec
+	pairing.visible = (age < 0 or age > PAIRING_DELAY_USEC) and not tuning_panel.visible
+	pairing.position = Vector2(get_viewport().get_visible_rect().size.x - pairing.size.x - 24, 24)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event.is_pressed() or event.is_echo():
+		return
+	var key := event as InputEventKey
+	match key.physical_keycode:
+		KEY_R:
+			if key.shift_pressed:
+				goto("track")
+			else:
+				_reset_car()
+		KEY_T:
+			goto("track")
+		KEY_G:
+			goto("ground")
+		KEY_C:
+			camera.cycle_mode()
+		KEY_TAB:
+			tuning_panel.visible = not tuning_panel.visible
+		KEY_F1:
+			hud.show_details = not hud.show_details
+		KEY_M:
+			hud.minimap_overview = not hud.minimap_overview
+		_:
+			return
+	get_viewport().set_input_as_handled()
+
+
+func _reset_car() -> void:
+	var xf := car.global_transform
+	var heading := Vector3(-xf.basis.z.x, 0, -xf.basis.z.z)
+	var basis := Basis.looking_at(heading.normalized(), Vector3.UP) if heading.length() > 0.1 else Basis()
+	car.reset_to(Transform3D(basis, Vector3(xf.origin.x, 0.7, xf.origin.z)))
+	camera.snap()
+	_lap_start = -1.0

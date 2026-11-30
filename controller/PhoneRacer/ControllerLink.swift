@@ -1,0 +1,354 @@
+import CoreMotion
+import Foundation
+import Network
+
+struct LinkSnapshot {
+    var steerRad: Double = 0
+    var throttle: Double = 0
+    var brake: Double = 0
+    var sendRate: Double = 0
+    var echoRate: Double = 0
+    var rttP50Ms: Double = 0
+    var rttP95Ms: Double = 0
+    var rttMaxMs: Double = 0
+    var state = "Not paired"
+    var linked = false
+    var motionAvailable = false
+}
+
+struct PairingPayload {
+    let hosts: [String]
+    let port: UInt16
+
+    init(hosts: [String], port: UInt16) {
+        self.hosts = hosts
+        self.port = port
+    }
+
+    init?(string: String) {
+        guard let c = URLComponents(string: string), c.scheme == "phoneracer", c.host == "pair" else { return nil }
+        let items = c.queryItems ?? []
+        let hosts = (items.first { $0.name == "hosts" }?.value ?? "")
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard !hosts.isEmpty else { return nil }
+        self.hosts = hosts
+        self.port = items.first { $0.name == "port" }?.value.flatMap(UInt16.init) ?? ControllerLink.defaultPort
+    }
+}
+
+final class ControllerLink: @unchecked Sendable {
+    static let defaultPort: UInt16 = 47800
+    static let rateHz = 100.0
+    static let buttonReset: UInt32 = 1
+
+    private enum Wire {
+        static let magic: UInt16 = 0x5052
+        static let version: UInt8 = 1
+        static let typeInput: UInt8 = 1
+        static let typeEcho: UInt8 = 2
+        static let typeTuning: UInt8 = 3
+        static let typeCommand: UInt8 = 4
+        static let typeHaptics: UInt8 = 5
+        static let inputSize = 32
+        static let echoSize = 24
+    }
+
+    var onTuning: ((Data) -> Void)?
+    var onHaptics: ((Data) -> Void)?
+
+    private let lock = NSLock()
+    private let motion = CMMotionManager()
+    private let motionQueue: OperationQueue = {
+        let q = OperationQueue()
+        q.maxConcurrentOperationCount = 1
+        q.qualityOfService = .userInteractive
+        return q
+    }()
+    private let netQueue = DispatchQueue(label: "controller.net", qos: .userInteractive)
+
+    private var connection: NWConnection?
+    private var fallbackTimer: DispatchSourceTimer?
+    private var watchdog: DispatchSourceTimer?
+    private var started = false
+    private var hosts: [String] = []
+    private var hostIndex = 0
+    private var port = ControllerLink.defaultPort
+    private var attemptStarted: UInt64 = 0
+    private var lastEcho: UInt64 = 0
+    private var seq: UInt32 = 0
+    private var throttle: Float = 0
+    private var brake: Float = 0
+    private var resetUntil: UInt64 = 0
+    private var rawAngle = 0.0
+    private var center: Double?
+    private var steer = 0.0
+    private var state = "Not paired"
+    private var sentCount = 0
+    private var echoCount = 0
+    private var rtts = [Double](repeating: 0, count: 256)
+    private var rttIndex = 0
+    private var rttFilled = 0
+    private var lastSnapshotTime = ControllerLink.nowMicros()
+    private var lastSnapshotSent = 0
+    private var lastSnapshotEcho = 0
+    private var lastSendRate = 0.0
+    private var lastEchoRate = 0.0
+
+    func start() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !started else { return }
+        started = true
+        if motion.isDeviceMotionAvailable {
+            motion.deviceMotionUpdateInterval = 1.0 / Self.rateHz
+            motion.startDeviceMotionUpdates(to: motionQueue) { [weak self] data, _ in
+                guard let self, let g = data?.gravity else { return }
+                self.tick(angle: atan2(g.x, -g.y))
+            }
+        } else {
+            let timer = DispatchSource.makeTimerSource(queue: netQueue)
+            timer.schedule(deadline: .now(), repeating: 1.0 / Self.rateHz, leeway: .microseconds(500))
+            timer.setEventHandler { [weak self] in self?.tick(angle: nil) }
+            timer.resume()
+            fallbackTimer = timer
+        }
+        let dog = DispatchSource.makeTimerSource(queue: netQueue)
+        dog.schedule(deadline: .now() + 0.5, repeating: 0.5)
+        dog.setEventHandler { [weak self] in self?.checkLink() }
+        dog.resume()
+        watchdog = dog
+    }
+
+    func pair(_ payload: PairingPayload) {
+        lock.lock()
+        hosts = payload.hosts
+        hostIndex = 0
+        port = payload.port
+        lastEcho = 0
+        rttFilled = 0
+        lock.unlock()
+        openCurrentHost()
+    }
+
+    func setThrottle(_ value: Float) {
+        lock.lock()
+        throttle = value
+        lock.unlock()
+    }
+
+    func setBrake(_ value: Float) {
+        lock.lock()
+        brake = value
+        lock.unlock()
+    }
+
+    func recenter() {
+        lock.lock()
+        center = rawAngle
+        lock.unlock()
+    }
+
+    func pressReset() {
+        lock.lock()
+        resetUntil = Self.nowMicros() + 300_000
+        lock.unlock()
+    }
+
+    func currentSteer() -> Double {
+        lock.lock()
+        defer { lock.unlock() }
+        return steer
+    }
+
+    func snapshot() -> LinkSnapshot {
+        lock.lock()
+        defer { lock.unlock() }
+        let now = Self.nowMicros()
+        let elapsed = Double(now - lastSnapshotTime) / 1e6
+        if elapsed >= 0.5 {
+            lastSendRate = Double(sentCount - lastSnapshotSent) / elapsed
+            lastEchoRate = Double(echoCount - lastSnapshotEcho) / elapsed
+            lastSnapshotTime = now
+            lastSnapshotSent = sentCount
+            lastSnapshotEcho = echoCount
+        }
+        let sorted = rtts.prefix(rttFilled).sorted()
+        func pct(_ p: Double) -> Double {
+            guard !sorted.isEmpty else { return 0 }
+            return sorted[min(sorted.count - 1, Int((p * Double(sorted.count - 1)).rounded()))]
+        }
+        let linked = lastEcho > 0 && now - lastEcho < 1_000_000
+        let host = hosts.isEmpty ? "" : hosts[hostIndex]
+        return LinkSnapshot(
+            steerRad: steer,
+            throttle: Double(throttle),
+            brake: Double(brake),
+            sendRate: lastSendRate,
+            echoRate: lastEchoRate,
+            rttP50Ms: pct(0.5),
+            rttP95Ms: pct(0.95),
+            rttMaxMs: sorted.last ?? 0,
+            state: linked ? "Connected to \(host)" : (hosts.isEmpty ? "Not paired" : state),
+            linked: linked,
+            motionAvailable: fallbackTimer == nil
+        )
+    }
+
+    private func openCurrentHost() {
+        lock.lock()
+        guard !hosts.isEmpty, let nwPort = NWEndpoint.Port(rawValue: port) else {
+            lock.unlock()
+            return
+        }
+        let host = hosts[hostIndex]
+        attemptStarted = Self.nowMicros()
+        state = "Looking for Mac at \(host)…"
+        lock.unlock()
+
+        let params = NWParameters.udp
+        params.serviceClass = .interactiveVoice
+        let next = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
+        next.stateUpdateHandler = { [weak self] newState in
+            if let text = Self.describe(newState) { self?.setState(text) }
+        }
+        lock.lock()
+        let previous = connection
+        connection = next
+        lock.unlock()
+        previous?.cancel()
+        next.start(queue: netQueue)
+        receive(on: next)
+    }
+
+    private func checkLink() {
+        lock.lock()
+        let now = Self.nowMicros()
+        let lastHeard = max(lastEcho, attemptStarted)
+        let shouldAdvance = !hosts.isEmpty && attemptStarted > 0 && now - lastHeard > 1_500_000
+        if shouldAdvance {
+            hostIndex = (hostIndex + 1) % hosts.count
+        }
+        lock.unlock()
+        if shouldAdvance { openCurrentHost() }
+    }
+
+    private func tick(angle: Double?) {
+        var packet = Data(count: Wire.inputSize)
+        let now = Self.nowMicros()
+        lock.lock()
+        if let angle {
+            rawAngle = angle
+            if center == nil {
+                center = (angle / (Double.pi / 2)).rounded() * (Double.pi / 2)
+            }
+            steer = Self.wrap(angle - (center ?? 0))
+        }
+        seq &+= 1
+        let s = seq
+        let steerValue = Float(steer)
+        let t = throttle
+        let b = brake
+        let buttons: UInt32 = now < resetUntil ? Self.buttonReset : 0
+        let conn = connection
+        if conn != nil { sentCount += 1 }
+        lock.unlock()
+        guard let conn else { return }
+        packet.withUnsafeMutableBytes { p in
+            p.storeBytes(of: Wire.magic.littleEndian, toByteOffset: 0, as: UInt16.self)
+            p.storeBytes(of: Wire.version, toByteOffset: 2, as: UInt8.self)
+            p.storeBytes(of: Wire.typeInput, toByteOffset: 3, as: UInt8.self)
+            p.storeBytes(of: s.littleEndian, toByteOffset: 4, as: UInt32.self)
+            p.storeBytes(of: now.littleEndian, toByteOffset: 8, as: UInt64.self)
+            p.storeBytes(of: steerValue.bitPattern.littleEndian, toByteOffset: 16, as: UInt32.self)
+            p.storeBytes(of: t.bitPattern.littleEndian, toByteOffset: 20, as: UInt32.self)
+            p.storeBytes(of: b.bitPattern.littleEndian, toByteOffset: 24, as: UInt32.self)
+            p.storeBytes(of: buttons.littleEndian, toByteOffset: 28, as: UInt32.self)
+        }
+        conn.send(content: packet, completion: .idempotent)
+    }
+
+    private func receive(on conn: NWConnection) {
+        conn.receiveMessage { [weak self, weak conn] data, _, _, error in
+            guard let self, let conn else { return }
+            if let data { self.handleIncoming(data) }
+            if error == nil, conn.state != .cancelled { self.receive(on: conn) }
+        }
+    }
+
+    func sendCommand(_ message: [String: Any]) {
+        guard let body = try? JSONSerialization.data(withJSONObject: message) else { return }
+        var packet = Data(count: 4)
+        packet.withUnsafeMutableBytes { p in
+            p.storeBytes(of: Wire.magic.littleEndian, toByteOffset: 0, as: UInt16.self)
+            p.storeBytes(of: Wire.version, toByteOffset: 2, as: UInt8.self)
+            p.storeBytes(of: Wire.typeCommand, toByteOffset: 3, as: UInt8.self)
+        }
+        packet.append(body)
+        lock.lock()
+        let conn = connection
+        lock.unlock()
+        conn?.send(content: packet, completion: .idempotent)
+    }
+
+    private func handleIncoming(_ data: Data) {
+        guard data.count > 4 else { return }
+        let header = data.withUnsafeBytes { p in
+            (UInt16(littleEndian: p.loadUnaligned(fromByteOffset: 0, as: UInt16.self)), p.load(fromByteOffset: 3, as: UInt8.self))
+        }
+        guard header.0 == Wire.magic else { return }
+        if header.1 == Wire.typeHaptics {
+            onHaptics?(data.subdata(in: data.startIndex + 4 ..< data.endIndex))
+        } else if header.1 == Wire.typeTuning {
+            onTuning?(data.subdata(in: data.startIndex + 4 ..< data.endIndex))
+        } else {
+            handleEcho(data)
+        }
+    }
+
+    private func handleEcho(_ data: Data) {
+        guard data.count >= Wire.echoSize else { return }
+        let now = Self.nowMicros()
+        let (magic, type, sentAt) = data.withUnsafeBytes { p in
+            (
+                UInt16(littleEndian: p.loadUnaligned(fromByteOffset: 0, as: UInt16.self)),
+                p.load(fromByteOffset: 3, as: UInt8.self),
+                UInt64(littleEndian: p.loadUnaligned(fromByteOffset: 8, as: UInt64.self))
+            )
+        }
+        guard magic == Wire.magic, type == Wire.typeEcho, now >= sentAt else { return }
+        lock.lock()
+        lastEcho = now
+        rtts[rttIndex] = Double(now - sentAt) / 1000
+        rttIndex = (rttIndex + 1) % rtts.count
+        rttFilled = min(rttFilled + 1, rtts.count)
+        echoCount += 1
+        lock.unlock()
+    }
+
+    private func setState(_ value: String) {
+        lock.lock()
+        state = value
+        lock.unlock()
+    }
+
+    private static func nowMicros() -> UInt64 {
+        DispatchTime.now().uptimeNanoseconds / 1000
+    }
+
+    private static func wrap(_ angle: Double) -> Double {
+        var a = angle.truncatingRemainder(dividingBy: 2 * .pi)
+        if a > .pi { a -= 2 * .pi }
+        if a < -.pi { a += 2 * .pi }
+        return a
+    }
+
+    private static func describe(_ state: NWConnection.State) -> String? {
+        switch state {
+        case .waiting(let error): return "Waiting: \(error.localizedDescription)"
+        case .failed(let error): return "Failed: \(error.localizedDescription)"
+        default: return nil
+        }
+    }
+}

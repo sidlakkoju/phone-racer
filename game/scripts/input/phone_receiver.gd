@@ -1,0 +1,234 @@
+class_name PhoneReceiver
+extends Node
+
+const MAGIC := 0x5052
+const VERSION := 1
+const TYPE_INPUT := 1
+const TYPE_ECHO := 2
+const TYPE_TUNING := 3
+const TYPE_COMMAND := 4
+const INPUT_SIZE := 32
+const ECHO_SIZE := 24
+const SEQ_MOD := 0x100000000
+const SEQ_HALF := 0x80000000
+const SESSION_RESET_BACKSTEP := 512
+const MAX_PENDING_SAMPLES := 4096
+
+@export var port := 47800
+@export var timeout_usec := 500000
+
+var steer_rad := 0.0
+var throttle := 0.0
+var brake := 0.0
+var buttons := 0
+var connected := false
+var peer_address := ""
+var peer_ip := ""
+var peer_port := 0
+var received := 0
+var lost := 0
+var out_of_order := 0
+var ignored := 0
+var last_packet_age_usec := -1
+
+var _udp := PacketPeerUDP.new()
+var _thread := Thread.new()
+var _mutex := Mutex.new()
+var _running := false
+
+var _seq := -1
+var _steer := 0.0
+var _throttle := 0.0
+var _brake := 0.0
+var _buttons := 0
+var _peer := ""
+var _peer_ip := ""
+var _peer_port := 0
+var _last_arrival := 0
+var _received := 0
+var _lost := 0
+var _out_of_order := 0
+var _ignored := 0
+var _pending_samples := PackedInt64Array()
+var _log: FileAccess
+var _outbox := []
+var _commands := []
+
+
+func _ready() -> void:
+	var log_path := OS.get_environment("PHONE_RACER_LOG")
+	if not log_path.is_empty():
+		_log = FileAccess.open(log_path, FileAccess.WRITE)
+		if _log:
+			_log.store_line("arrival_us,seq,phone_us,peer")
+	var port_override := OS.get_environment("PHONE_RACER_PORT")
+	if port_override.is_valid_int():
+		port = port_override.to_int()
+	var err := _udp.bind(port, "*")
+	if err != OK:
+		push_error("PhoneReceiver could not bind UDP port %d (error %d)" % [port, err])
+		return
+	_running = true
+	_thread.start(_receive_loop)
+
+
+func _exit_tree() -> void:
+	_running = false
+	if _thread.is_started():
+		_thread.wait_to_finish()
+	_udp.close()
+	if _log:
+		_log.close()
+
+
+func _physics_process(_delta: float) -> void:
+	var now := Time.get_ticks_usec()
+	_mutex.lock()
+	steer_rad = _steer
+	throttle = _throttle
+	brake = _brake
+	buttons = _buttons
+	peer_address = _peer
+	peer_ip = _peer_ip
+	peer_port = _peer_port
+	received = _received
+	lost = _lost
+	out_of_order = _out_of_order
+	ignored = _ignored
+	last_packet_age_usec = now - _last_arrival if _last_arrival > 0 else -1
+	_mutex.unlock()
+	connected = last_packet_age_usec >= 0 and last_packet_age_usec < timeout_usec
+	if not connected:
+		throttle = 0.0
+		brake = 0.0
+
+
+func drain_samples() -> PackedInt64Array:
+	_mutex.lock()
+	var samples := _pending_samples
+	_pending_samples = PackedInt64Array()
+	_mutex.unlock()
+	return samples
+
+
+func send_message(ip: String, to_port: int, type: int, payload: PackedByteArray) -> void:
+	var packet := PackedByteArray()
+	packet.resize(4)
+	packet.encode_u16(0, MAGIC)
+	packet[2] = VERSION
+	packet[3] = type
+	packet.append_array(payload)
+	_mutex.lock()
+	_outbox.append([ip, to_port, packet])
+	_mutex.unlock()
+
+
+func take_commands() -> Array:
+	_mutex.lock()
+	var commands := _commands
+	_commands = []
+	_mutex.unlock()
+	return commands
+
+
+func _receive_loop() -> void:
+	var echo := PackedByteArray()
+	echo.resize(ECHO_SIZE)
+	echo.encode_u16(0, MAGIC)
+	echo[2] = VERSION
+	echo[3] = TYPE_ECHO
+	var dest_ip := ""
+	var dest_port := 0
+	while _running:
+		_mutex.lock()
+		var outgoing := _outbox
+		_outbox = []
+		_mutex.unlock()
+		for item: Array in outgoing:
+			_udp.set_dest_address(item[0], item[1])
+			_udp.put_packet(item[2])
+			dest_ip = ""
+		if _udp.get_available_packet_count() == 0:
+			OS.delay_usec(250)
+			continue
+		while _udp.get_available_packet_count() > 0:
+			var packet := _udp.get_packet()
+			var arrival := Time.get_ticks_usec()
+			var ip := _udp.get_packet_ip()
+			var from_port := _udp.get_packet_port()
+			if _is_command_packet(packet):
+				_mutex.lock()
+				_commands.append({"ip": ip, "port": from_port, "body": packet.slice(4).get_string_from_utf8()})
+				_mutex.unlock()
+				continue
+			if not _is_input_packet(packet):
+				continue
+			var seq := packet.decode_u32(4)
+			var phone_time := packet.decode_u64(8)
+			if ip != dest_ip or from_port != dest_port:
+				dest_ip = ip
+				dest_port = from_port
+				_udp.set_dest_address(dest_ip, dest_port)
+			echo.encode_u32(4, seq)
+			echo.encode_u64(8, phone_time)
+			echo.encode_u32(16, Time.get_ticks_usec() - arrival)
+			_udp.put_packet(echo)
+			var peer := "%s:%d" % [ip, from_port]
+			if _log:
+				_log.store_line("%d,%d,%d,%s" % [arrival, seq, phone_time, peer])
+			_mutex.lock()
+			if _ingest(packet, seq, phone_time, arrival, peer):
+				_peer_ip = ip
+				_peer_port = from_port
+			_mutex.unlock()
+
+
+func _is_command_packet(packet: PackedByteArray) -> bool:
+	return packet.size() > 4 \
+		and packet.decode_u16(0) == MAGIC \
+		and packet[2] == VERSION \
+		and packet[3] == TYPE_COMMAND
+
+
+func _is_input_packet(packet: PackedByteArray) -> bool:
+	return packet.size() >= INPUT_SIZE \
+		and packet.decode_u16(0) == MAGIC \
+		and packet[2] == VERSION \
+		and packet[3] == TYPE_INPUT
+
+
+func _ingest(packet: PackedByteArray, seq: int, phone_time: int, arrival: int, peer: String) -> bool:
+	var peer_alive := _seq >= 0 and arrival - _last_arrival <= timeout_usec
+	if peer_alive and peer != _peer:
+		_ignored += 1
+		return false
+	var new_session := not peer_alive
+	if not new_session:
+		var ahead := posmod(seq - _seq, SEQ_MOD)
+		if ahead == 0:
+			return false
+		if ahead >= SEQ_HALF:
+			if SEQ_MOD - ahead > SESSION_RESET_BACKSTEP:
+				new_session = true
+			else:
+				_out_of_order += 1
+				return false
+		else:
+			_lost += ahead - 1
+	if new_session:
+		_lost = 0
+		_out_of_order = 0
+		_ignored = 0
+		_received = 0
+	_seq = seq
+	_peer = peer
+	_last_arrival = arrival
+	_received += 1
+	_steer = packet.decode_float(16)
+	_throttle = clampf(packet.decode_float(20), 0.0, 1.0)
+	_brake = clampf(packet.decode_float(24), 0.0, 1.0)
+	_buttons = packet.decode_u32(28)
+	if _pending_samples.size() < MAX_PENDING_SAMPLES * 2:
+		_pending_samples.append(arrival)
+		_pending_samples.append(phone_time)
+	return true

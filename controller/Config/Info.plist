@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Phone Racer sends your steering and pedal input to the game running on your Mac.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Phone Racer uses the phone's tilt as the steering wheel.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Phone Racer scans the pairing QR code shown on your Mac.</string>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.phoneracer.pair</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>phoneracer</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>
