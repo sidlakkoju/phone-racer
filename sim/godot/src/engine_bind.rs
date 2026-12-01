@@ -147,9 +147,10 @@ impl NativeEngineSynth {
     }
 
     #[func]
-    fn set_control(&mut self, rpm: f64, load: f64, throttle: f64, limit: f64, gain: f64, interior: f64) {
+    #[allow(clippy::too_many_arguments)]
+    fn set_control(&mut self, rpm: f64, load: f64, throttle: f64, limit: f64, gain: f64, interior: f64, cabin: f64) {
         let mut shared = self.shared.lock().unwrap();
-        shared.control = EngineControl { rpm: rpm as f32, load: load as f32, throttle: throttle as f32, limit: limit as f32, gain: gain as f32, interior: interior as f32 };
+        shared.control = EngineControl { rpm: rpm as f32, load: load as f32, throttle: throttle as f32, limit: limit as f32, gain: gain as f32, interior: interior as f32, cabin: cabin as f32 };
     }
 
     #[func]

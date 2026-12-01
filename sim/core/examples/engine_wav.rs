@@ -62,7 +62,7 @@ fn main() {
         } else {
             limit *= (-dt / 0.09).exp();
         }
-        let ctl = EngineControl { rpm: r[crpm], load, throttle: r[cthr], limit, gain: 0.85, interior: 0.0 };
+        let ctl = EngineControl { rpm: r[crpm], load, throttle: r[cthr], limit, gain: 0.85, interior: 0.0, cabin: 0.0 };
         voice.render_stereo(&ctl, chunk);
     }
     let render_ms = started.elapsed().as_secs_f64() * 1e3;

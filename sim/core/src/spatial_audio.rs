@@ -307,7 +307,7 @@ impl SpatialMixer {
                 if need > v.feed.len() {
                     let extra = need - v.feed.len();
                     self.scratch.resize(extra, 0.0);
-                    let ctl = EngineControl { rpm: v.rpm, load: v.load, throttle: t.throttle, limit: v.limit, gain: 1.0, interior: 0.0 };
+                    let ctl = EngineControl { rpm: v.rpm, load: v.load, throttle: t.throttle, limit: v.limit, gain: 1.0, interior: 0.0, cabin: 0.0 };
                     v.engine.as_mut().unwrap().render_mono(&ctl, &mut self.scratch);
                     v.feed.extend_from_slice(&self.scratch);
                 }

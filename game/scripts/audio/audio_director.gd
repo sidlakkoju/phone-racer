@@ -43,6 +43,8 @@ var events: Array = []
 var surface_pan := 0.0
 var tire_cutoff := 7000.0
 var hood := 0.0
+var cabin := 0.0
+var bumper := 0.0
 var redline := 7200.0
 var engine_gain := 0.0
 var engine_throttle := 0.0
@@ -236,7 +238,7 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 	var calm := 1.0 - 0.25 * settle
 	var scrub_g := pow(scrub_level, 0.8) * speed_gain * calm
 	var squeal_g := pow(squeal_level, 0.8) * speed_gain * calm
-	var tire_cut := 1.0 - 0.2 * hood
+	var tire_cut := (1.0 - 0.2 * hood) * (1.0 + 0.15 * cabin + 0.25 * bumper)
 	var s_l := _follow(SCRUB_L, scrub_g * sqrt(2.0 * (1.0 - right_front)) * SCRUB_LEVEL * tire_cut, dt, 0.02, 0.09)
 	var s_r := _follow(SCRUB_R, scrub_g * sqrt(2.0 * right_front) * SCRUB_LEVEL * tire_cut, dt, 0.02, 0.09)
 	var q_l := _follow(SQUEAL_L, squeal_g * sqrt(2.0 * (1.0 - right_rear)) * SQUEAL_LEVEL * tire_cut, dt, 0.02, 0.09)
@@ -301,14 +303,14 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 	_air += (float(f.airborne) - _air) * (1.0 - exp(-dt / 0.06))
 	slide += (clampf(maxf(maxf(s_l, s_r) / SCRUB_LEVEL, maxf(maxf(q_l, q_r) / SQUEAL_LEVEL, maxf(skid_g / SKID_LEVEL, spin_g / SPIN_LEVEL * 0.8))), 0.0, 1.0) - slide) * (1.0 - exp(-dt / 0.06))
 	var ambience_duck := 1.0 - 0.5 * ducking * slide
-	_follow(WIND_LOW, pow(sn, 1.4) * (1.0 + 0.25 * hood) * WIND_LOW_LEVEL * ambience_duck, dt, 0.1, 0.1)
+	_follow(WIND_LOW, pow(sn, 1.4) * (1.0 + 0.25 * hood) * (1.0 - 0.45 * cabin) * WIND_LOW_LEVEL * ambience_duck, dt, 0.1, 0.1)
 	pitch[WIND_LOW] = 0.8 + 0.55 * sn
-	_follow(WIND_HIGH, pow(sn, 2.1) * (1.0 + 0.25 * hood) * WIND_HIGH_LEVEL * ambience_duck, dt, 0.1, 0.1)
+	_follow(WIND_HIGH, pow(sn, 2.1) * (1.0 + 0.25 * hood) * (1.0 - 0.6 * cabin) * WIND_HIGH_LEVEL * ambience_duck, dt, 0.1, 0.1)
 	pitch[WIND_HIGH] = 0.75 + 0.6 * sn
-	_follow(ROAD, pow(f.road_texture, 0.75) * (1.0 - _air) * (1.0 - 0.7 * f.grass) * (1.0 + 0.2 * hood) * ROAD_LEVEL * ambience_duck, dt, 0.05, 0.05)
+	_follow(ROAD, pow(f.road_texture, 0.75) * (1.0 - _air) * (1.0 - 0.7 * f.grass) * (1.0 + 0.2 * hood + 0.35 * cabin + 0.15 * bumper) * ROAD_LEVEL * ambience_duck, dt, 0.05, 0.05)
 	pitch[ROAD] = 0.55 + 1.2 * f.road_texture
 
-	engine_gain = ENGINE_LEVEL * (1.0 - ducking * slide) * (1.0 + 0.12 * hood)
+	engine_gain = ENGINE_LEVEL * (1.0 - ducking * slide) * (1.0 + 0.12 * hood + 0.08 * cabin)
 	engine_throttle = f.throttle
 
 	if f.bump_count != _bump_count:

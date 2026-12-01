@@ -306,8 +306,10 @@ func _process(delta: float) -> void:
 		return
 	_watch_tuning(delta)
 	var camera := get_viewport().get_camera_3d() as ChaseCamera
-	var hood_target := 1.0 if camera != null and camera.mode == 2 else 0.0
-	director.hood = move_toward(director.hood, hood_target, delta * 4.0)
+	var view := camera.mode if camera != null and not camera.orbiting else ChaseCamera.CHASE
+	director.hood = move_toward(director.hood, float(view == ChaseCamera.HOOD), delta * 4.0)
+	director.cabin = move_toward(director.cabin, float(view == ChaseCamera.COCKPIT), delta * 4.0)
+	director.bumper = move_toward(director.bumper, float(view == ChaseCamera.BUMPER), delta * 4.0)
 	var gain := director.gain
 	var pitch := director.pitch
 	for i in AudioDirector.COUNT:
@@ -320,7 +322,7 @@ func _process(delta: float) -> void:
 			_last_pitch[i] = p
 			_players[i].pitch_scale = p
 	_surface_panner.pan = director.surface_pan
-	_engine_synth.set_control(director.rpm, director.load_mix, director.engine_throttle, director.limit, director.engine_gain, director.hood)
+	_engine_synth.set_control(director.rpm, director.load_mix, director.engine_throttle, director.limit, director.engine_gain, maxf(director.hood, 0.45 * director.bumper), director.cabin)
 	_update_opponents(delta)
 	if absf(_tire_filter.cutoff_hz - director.tire_cutoff) > 20.0:
 		_tire_filter.cutoff_hz = director.tire_cutoff

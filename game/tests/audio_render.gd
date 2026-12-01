@@ -124,6 +124,9 @@ func _next() -> void:
 	audio.director.tuning = audio.tuning
 	audio.director.engine = audio.engine
 	audio.director.redline = car.tuning.redline_rpm
+	audio.director.hood = float(OS.get_environment("AUDIO_VIEW") == "hood")
+	audio.director.cabin = float(OS.get_environment("AUDIO_VIEW") == "cockpit")
+	audio.director.bumper = float(OS.get_environment("AUDIO_VIEW") == "bumper")
 	audio.feedback = fake if scripted else feedback
 	audio.car = null if scripted else car
 	audio.timeline = null
@@ -539,8 +542,8 @@ func _finish(name: String) -> void:
 		var n1 := mini(int(ceil((k + 1) * per_tick)), total)
 		if n1 <= n0:
 			continue
-		var c := k * 6
-		synth.set_control(tl.engine[c], tl.engine[c + 1], tl.engine[c + 2], tl.engine[c + 3], tl.engine[c + 4], tl.engine[c + 5])
+		var c := k * 7
+		synth.set_control(tl.engine[c], tl.engine[c + 1], tl.engine[c + 2], tl.engine[c + 3], tl.engine[c + 4], tl.engine[c + 5], tl.engine[c + 6])
 		var block := synth.render(n1 - n0)
 		for i in block.size():
 			engine_l[n0 + i] += block[i].x

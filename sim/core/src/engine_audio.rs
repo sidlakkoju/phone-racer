@@ -17,6 +17,8 @@ const COMB_FB: [f32; 2] = [1.3, 0.7];
 const INTAKE_F: [f32; NI] = [330.0, 610.0, 1000.0];
 const INTAKE_Q: [f32; NI] = [3.0, 4.0, 4.0];
 const INTAKE_G: [f32; NI] = [2.0, 1.5, 0.9];
+const DIFFUSION: f32 = 0.55;
+const DIFFUSION_S: [f32; 3] = [0.0031, 0.0053, 0.0089];
 const PULSE_NORM: f32 = 9.481;
 const INTAKE_NORM: f32 = 6.75;
 
@@ -48,11 +50,12 @@ pub struct EngineControl {
     pub limit: f32,
     pub gain: f32,
     pub interior: f32,
+    pub cabin: f32,
 }
 
 impl Default for EngineControl {
     fn default() -> Self {
-        EngineControl { rpm: 900.0, load: 0.0, throttle: 0.0, limit: 0.0, gain: 1.0, interior: 0.0 }
+        EngineControl { rpm: 900.0, load: 0.0, throttle: 0.0, limit: 0.0, gain: 1.0, interior: 0.0, cabin: 0.0 }
     }
 }
 
@@ -96,6 +99,29 @@ impl Biquad {
         let y = self.b0 * x + self.z1;
         self.z1 = self.b1 * x - self.a1 * y + self.z2;
         self.z2 = self.b2 * x - self.a2 * y;
+        y
+    }
+}
+
+struct Allpass {
+    buf: Vec<f32>,
+    at: usize,
+}
+
+impl Allpass {
+    fn new(seconds: f32, rate: f32) -> Allpass {
+        Allpass { buf: vec![0.0; ((seconds * rate).round() as usize).max(2)], at: 0 }
+    }
+
+    #[inline(always)]
+    fn run(&mut self, x: f32) -> f32 {
+        let d = self.buf[self.at];
+        let y = d - DIFFUSION * x;
+        self.buf[self.at] = x + DIFFUSION * y + 1e-18;
+        self.at += 1;
+        if self.at >= self.buf.len() {
+            self.at = 0;
+        }
         y
     }
 }
@@ -235,7 +261,7 @@ impl EngineModel {
                     let mut done = 0;
                     while done < total {
                         let t = done as f32 / total as f32;
-                        let ctl = EngineControl { rpm: rpm * lerp(0.94, 1.06, t), load, throttle: load, limit: 0.0, gain: 1.0, interior: 0.0 };
+                        let ctl = EngineControl { rpm: rpm * lerp(0.94, 1.06, t), load, throttle: load, limit: 0.0, gain: 1.0, interior: 0.0, cabin: 0.0 };
                         voice.render_mono(&ctl, &mut buf);
                         done += buf.len();
                         if done <= skip {
@@ -293,7 +319,7 @@ impl EngineModel {
 pub fn level_target(load: f32, norm: f32, lin: f32) -> f32 {
     let low = (1.0 - norm / 0.28).clamp(0.0, 1.0);
     let on = 0.2 * lerp(0.42, 1.0, lin.clamp(0.0, 1.0).powf(1.1));
-    let off = 0.2 * lerp(0.30, 0.56, norm) * (1.0 + 0.25 * low);
+    let off = 0.2 * lerp(0.28, 0.56, norm) * (1.0 + 0.1 * low);
     (on * on * load.powf(1.2) + off * off * (1.0 - load).powf(2.8)).sqrt()
 }
 
@@ -309,6 +335,12 @@ pub struct EngineVoice {
     limit: f32,
     gain: f32,
     interior: f32,
+    cabin: f32,
+    diffuse: [[Allpass; 3]; 2],
+    soft: [f32; 2],
+    soft_k: f32,
+    cabin_lp: [Biquad; 2],
+    boom: [Biquad; 2],
     wander_slow: f32,
     wander_fast: f32,
     drift: [f32; 4],
@@ -414,6 +446,12 @@ impl EngineVoice {
             limit: 0.0,
             gain: 0.0,
             interior: 0.0,
+            cabin: 0.0,
+            diffuse: [DIFFUSION_S.map(|t| Allpass::new(t, rate)), DIFFUSION_S.map(|t| Allpass::new(t, rate))],
+            soft: [0.0; 2],
+            soft_k: 1.0,
+            cabin_lp: [Biquad::lowpass(900.0, 0.6, rate); 2],
+            boom: [Biquad::bandpass(58.0, 2.2, rate), Biquad::bandpass(118.0, 2.0, rate)],
             wander_slow: 0.0,
             wander_fast: 0.0,
             drift: [0.0; 4],
@@ -433,7 +471,7 @@ impl EngineVoice {
             comb_lp: [0.0; 2],
             comb_k: 1.0 - (-TAU * 2600.0 / rate).exp(),
             comb_mix: if model.two_banks { [COMB_FB[0], lerp(COMB_FB[0], COMB_FB[1], contrast)] } else { [1.0, 1.0] },
-            direct: [Biquad::highpass(55.0, 0.7, rate); 2],
+            direct: [Biquad::highpass(35.0, 0.7, rate); 2],
             formants,
             intake_direct: Biquad::highpass(70.0, 0.7, rate),
             intake_bp,
@@ -497,6 +535,7 @@ impl EngineVoice {
             self.limit = ctl.limit.clamp(0.0, 1.0);
             self.gain = ctl.gain;
             self.interior = ctl.interior;
+            self.cabin = ctl.cabin;
             self.inc = self.rpm / (120.0 * rate);
         }
         let k = 1.0 - (-dt / 0.008).exp();
@@ -506,6 +545,7 @@ impl EngineVoice {
         self.limit += (ctl.limit.clamp(0.0, 1.0) - self.limit) * k;
         self.gain += (ctl.gain - self.gain) * (1.0 - (-dt / 0.012).exp());
         self.interior += (ctl.interior - self.interior) * k;
+        self.cabin += (ctl.cabin.clamp(0.0, 1.0) - self.cabin) * k;
 
         let rpm = self.rpm;
         let cycle = 120.0 / rpm;
@@ -526,7 +566,7 @@ impl EngineVoice {
 
         let sharp = (0.6 + 0.8 * p.rasp) * (0.8 + 0.85 * p.scream * lin * lin);
         let t_on = (0.00030 + 0.020 * cycle.min(0.04) + 0.004 * (cycle - 0.04).max(0.0)) / sharp;
-        let t_off = (0.00070 + 0.002 * cycle) * 1.3 / (0.6 + 0.5 * p.rasp + 0.3 * p.scream);
+        let t_off = (0.00070 + 0.002 * cycle + 0.0004 * low) * 1.3 / (0.6 + 0.5 * p.rasp + 0.3 * p.scream);
         let kd = (dt / 0.045).min(1.0);
         for d in self.drift.iter_mut() {
             *d += (self.rng.bipolar() * 1.732 * (2.0 / kd).sqrt() - *d) * kd;
@@ -539,12 +579,12 @@ impl EngineVoice {
         self.width_inv = 1.0 / self.width;
         self.spike_width = self.width * 0.28;
         self.spike_inv = 1.0 / self.spike_width;
-        self.spike = on * (0.25 + 0.75 * p.rasp) * 0.9 * lerp(1.0, lin.powf(2.2) * 1.2, 0.5 + 0.5 * p.scream) + 0.6 * low * off;
+        self.spike = on * (0.25 + 0.75 * p.rasp) * 0.9 * lerp(1.0, lin.powf(2.2) * 1.2, 0.5 + 0.5 * p.scream) + 0.1 * low * off;
         self.intake_width = lerp(0.30, 0.24, lin);
         self.intake_inv = 1.0 / self.intake_width;
-        self.amp_sigma = lerp(lerp(0.20, 0.07, low), 0.05, on);
-        self.time_sigma = lerp(lerp(0.0030, 0.0012, low), 0.0006, on) * lerp(1.0, 0.45, lin);
-        self.imbalance = lerp(lerp(0.26, 0.12, low), 0.20, on);
+        self.amp_sigma = lerp(lerp(0.20, 0.045, low), 0.05, on);
+        self.time_sigma = lerp(lerp(0.0030, 0.0008, low), 0.0006, on) * lerp(1.0, 0.45, lin);
+        self.imbalance = lerp(lerp(0.26, 0.07, low), 0.20, on);
         self.misfire = off * 0.05 * (1.0 - low);
         self.pop = off * p.crackle * 0.012 * norm;
         self.exhaust_amp = lerp(0.3, 1.0, on) * (1.0 + 0.03 * depth * self.drift[0]);
@@ -552,6 +592,7 @@ impl EngineVoice {
             self.offs[i] = m.offs[i] + m.delay[i] / cycle;
         }
 
+        let calm = (1.0 - norm / 0.5).clamp(0.0, 1.0) * off;
         let top = 1.0 - 0.3 * norm * (1.0 - p.scream) + 4.6 * p.scream * lin.powf(3.0) * on;
         for k in 0..NF {
             let f = EXHAUST_F[k];
@@ -560,6 +601,15 @@ impl EngineVoice {
                 g *= top * lerp(0.45, 1.0, on);
             } else if f > 500.0 {
                 g *= 1.0 + 0.55 * p.scream * lin.powf(3.0) * on;
+            }
+            if f > 500.0 {
+                g *= 1.0 - 0.1 * calm;
+            } else if f > 240.0 {
+                g *= 1.0 - 0.35 * calm;
+            } else if f > 150.0 {
+                g *= 1.0 + 0.5 * calm;
+            } else {
+                g *= 1.0 + 1.2 * calm;
             }
             let split = self.split * BANK_SPLIT[k] * (1.0 - 0.7 * low);
             self.formant_gain[0][k] = g * (1.0 + split);
@@ -576,18 +626,20 @@ impl EngineVoice {
         let d = lerp(0.5 + 0.3 * low, 1.0, on);
         self.drive = d / (3.0 * pre);
         let sat = (d / 3.0) / (1.0 + (d / 3.0) * (d / 3.0)).sqrt();
-        let flow_rel = (0.045 + 0.10 * norm * norm) * (0.4 + 1.2 * p.rasp) * lerp(0.9, 1.0, on) * (1.0 - 0.6 * low);
-        let intake_rel = p.intake * (0.22 + (0.3 + 0.28 * p.scream) * lin.powf(1.5) + 0.3 * flap) * on * (1.0 + 0.5 * self.interior) + 0.05 * off;
-        let mech_rel = lerp(0.07 + 0.05 * norm, 0.025 + 0.02 * norm, on) * (1.0 - 0.4 * low) * (1.0 + 0.8 * self.interior);
+        let flow_rel = (0.045 + 0.10 * norm * norm) * (0.4 + 1.2 * p.rasp) * lerp(0.9, 1.0, on) * (1.0 - 0.92 * low);
+        let intake_rel = p.intake * (0.22 + (0.3 + 0.28 * p.scream) * lin.powf(1.5) + 0.3 * flap) * on * (1.0 + 0.5 * self.interior + 0.7 * self.cabin) + 0.05 * off * (1.0 + 1.5 * self.cabin);
+        let mech_rel = lerp(0.07 + 0.05 * norm, 0.025 + 0.02 * norm, on) * (1.0 - 0.8 * low) * (1.0 + 0.8 * self.interior + 1.0 * self.cabin);
         let whine_rel = (0.006 + 0.012 * norm) * (1.0 - low);
         self.exhaust_mix = 1.0 - 0.25 * self.interior;
+        let soft_hz = 16000.0 * (4800.0f32 / 16000.0).powf(calm);
+        self.soft_k = 1.0 - (-TAU * soft_hz / rate).exp();
         if m.calibrated {
             self.noise_gain = flow_rel * pre / m.table(&m.noise, norm, load);
             self.intake_level = intake_rel * sat / m.table(&m.intake, norm, load) * (1.0 + 0.12 * self.drift[3]);
             self.mech_level = mech_rel * sat / m.table(&m.mech, norm, load);
             self.whine_level = whine_rel * sat;
             let lim = smooth(0.1, 0.6, self.limit);
-            self.out_gain = m.table(&m.out, norm, load) * self.gain * lerp(1.0, 0.5 + 0.5 * self.throttle, lim);
+            self.out_gain = m.table(&m.out, norm, load) * self.gain * (1.0 - 0.45 * self.cabin) * lerp(1.0, 0.5 + 0.5 * self.throttle, lim);
         } else {
             self.noise_gain = 0.0;
             self.intake_level = 0.0;
@@ -734,8 +786,23 @@ impl EngineVoice {
                 let whine = fast_sin(p * 23.0) + 0.5 * fast_sin(p * 37.0);
                 let mid = intake * self.intake_level + mech * self.mech_level + whine * self.whine_level;
                 let ex = self.exhaust_mix;
-                let l = self.tone_lp[0].run((xa * 0.8 + xb * 0.5) * ex + mid);
-                let r = self.tone_lp[1].run((xa * 0.5 + xb * 0.8) * ex + mid);
+                let mut el = (xa * 0.8 + xb * 0.5) * ex;
+                let mut er = (xa * 0.5 + xb * 0.8) * ex;
+                if self.cabin > 0.002 {
+                    let boom = self.boom[0].run(el + er) * 0.9 + self.boom[1].run(el + er) * 0.5;
+                    el += (self.cabin_lp[0].run(el) * 0.8 + boom - el) * self.cabin;
+                    er += (self.cabin_lp[1].run(er) * 0.8 + boom - er) * self.cabin;
+                }
+                let mut l = self.tone_lp[0].run(el + mid);
+                let mut r = self.tone_lp[1].run(er + mid);
+                for k in 0..3 {
+                    l = self.diffuse[0][k].run(l);
+                    r = self.diffuse[1][k].run(r);
+                }
+                self.soft[0] += (l - self.soft[0]) * self.soft_k;
+                self.soft[1] += (r - self.soft[1]) * self.soft_k;
+                let l = self.soft[0];
+                let r = self.soft[1];
                 let ol = l - self.dc_prev[0] + self.dc_k * self.dc[0];
                 self.dc_prev[0] = l;
                 self.dc[0] = ol;
