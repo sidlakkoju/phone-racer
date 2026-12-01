@@ -23,7 +23,7 @@ func _process(_d: float) -> bool:
 	race.build_line(tuning)
 	print("build_line total %s" % _ms(t0))
 	t0 = Time.get_ticks_usec()
-	var tune := TrackTune.load_for_grip(race.line, tuning.tire_grip)
+	var tune := TrackTune.load_for_grip(race.line, tuning.tire_grip, tuning.car_id)
 	print("  load_for_grip %s" % _ms(t0))
 	t0 = Time.get_ticks_usec()
 	race.line.refresh()

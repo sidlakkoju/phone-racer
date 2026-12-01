@@ -185,7 +185,7 @@ func _run() -> void:
 	tuned_line.line_d = tune.line_offsets.duplicate()
 	tuned_line.refresh()
 	var tuned := _dump_line(tuned_line)
-	tuned["load_for_ok"] = TrackTune.load_for(tuned_line) != null
+	tuned["load_for_ok"] = TrackTune.load_for(tuned_line, "classic") != null
 	_write("line_tuned.json", tuned)
 
 	var sk := {}

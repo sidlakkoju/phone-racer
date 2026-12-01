@@ -4,3 +4,5 @@ extends Resource
 @export var ai_level := 3.0
 @export var opponents := 7.0
 @export var laps := 3.0
+@export var car := 0.0
+@export var paint := 0.0

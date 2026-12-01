@@ -3,7 +3,9 @@ set -euo pipefail
 
 root=${0:A:h:h}
 grips=(${=GRIPS:-0.8 1.0 1.35 1.55 1.7})
-base=${BASE:-$root/game/ai/track_tune.tres}
+car=${CAR:-gt3rs}
+export CAR=$car
+base=${BASE:-$root/game/ai/$car/track_tune.tres}
 seed_for() {
   local g=$1 best=$base best_d=99 f
   for f in $out/track_tune_g*.tres(N); do
@@ -16,7 +18,7 @@ seed_for() {
   echo $best
 }
 work=${WORK:-$root/logs/tune_grip}
-out=$root/game/ai/grip
+out=$root/game/ai/$car/grip
 mkdir -p "$work" "$out"
 cd "$root/sim"
 cargo build --release -p racer_tune
@@ -38,4 +40,4 @@ for g in $grips; do
   fi
   GRIP=$g WORK=$work START=$work/g${g}.tres OUT=$out/track_tune_g${g}.tres $tuner levels | grep -E "CALIBRATED"
 done
-echo "grip table in game/ai/grip (the base tune game/ai/track_tune.tres covers its own grip)"
+echo "grip table in game/ai/$car/grip (the base tune game/ai/$car/track_tune.tres covers its own grip)"

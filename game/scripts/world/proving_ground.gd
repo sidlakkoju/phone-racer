@@ -18,32 +18,58 @@ func _ready() -> void:
 
 
 func _build_environment() -> void:
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color(0.32, 0.5, 0.78)
-	sky_material.sky_horizon_color = Color(0.72, 0.78, 0.86)
-	sky_material.ground_horizon_color = Color(0.72, 0.78, 0.86)
-	sky_material.ground_bottom_color = Color(0.25, 0.26, 0.28)
+	var sky_material := PhysicalSkyMaterial.new()
+	sky_material.rayleigh_coefficient = 2.0
+	sky_material.mie_coefficient = 0.004
+	sky_material.mie_eccentricity = 0.78
+	sky_material.turbidity = 5.0
+	sky_material.sun_disk_scale = 1.2
+	sky_material.ground_color = Color(0.22, 0.27, 0.2)
+	sky_material.energy_multiplier = 2.2
 	var sky := Sky.new()
 	sky.sky_material = sky_material
+	sky.radiance_size = Sky.RADIANCE_SIZE_256
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 1.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.35
 	env.ssao_enabled = true
+	env.ssao_radius = 1.2
+	env.ssao_intensity = 1.6
+	env.ssao_detail = 0.6
+	env.ssil_enabled = true
+	env.ssil_radius = 4.0
+	env.ssil_intensity = 0.8
+	env.glow_enabled = true
+	env.glow_intensity = 0.5
+	env.glow_bloom = 0.02
+	env.glow_hdr_threshold = 1.4
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.7, 0.76, 0.84)
-	env.fog_density = 0.0012
-	env.fog_aerial_perspective = 0.6
+	env.fog_light_color = Color(0.68, 0.75, 0.84)
+	env.fog_density = 0.0009
+	env.fog_aerial_perspective = 0.7
+	env.fog_sky_affect = 0.0
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-48, -35, 0)
-	sun.light_energy = 1.2
+	sun.rotation_degrees = Vector3(-42, -35, 0)
+	sun.light_energy = 2.2
+	sun.light_color = Color(1.0, 0.96, 0.9)
+	sun.light_angular_distance = 0.6
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 160.0
+	sun.shadow_blur = 1.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_split_1 = 0.06
+	sun.directional_shadow_split_2 = 0.18
+	sun.directional_shadow_split_3 = 0.45
+	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_max_distance = 260.0
 	add_child(sun)
 
 

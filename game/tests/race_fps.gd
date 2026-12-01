@@ -1,0 +1,95 @@
+extends SceneTree
+
+const SETTLE := 4.0
+
+var drive: DriveScene
+var t := 0.0
+var phase := "settle"
+var samples := PackedFloat32Array()
+var last_usec := 0
+var phase_t := 0.0
+var measure := 40.0
+var shots_dir := ""
+
+
+func _initialize() -> void:
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	if OS.get_environment("WINDOWED") == "":
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	measure = float(OS.get_environment("SECONDS")) if OS.get_environment("SECONDS") != "" else 40.0
+	shots_dir = OS.get_environment("SHOTS")
+	drive = load("res://scenes/drive.tscn").instantiate()
+	get_root().add_child(drive)
+
+
+func _physics_process(_delta: float) -> bool:
+	if drive == null or drive.line_view == null or drive.line_view._pos.is_empty():
+		return false
+	drive.set_physics_process(false)
+	var lv := drive.line_view
+	var car := drive.car
+	var n: int = lv._pos.size()
+	var idx: int = maxi(lv._idx, 0)
+	var target: Vector3 = lv._pos[(idx + 14) % n]
+	var to := target - car.global_position
+	var fwd := -car.global_transform.basis.z
+	var err := atan2(fwd.cross(to).y, fwd.dot(to))
+	car.input_steer = clampf(-err * 2.0, -1.0, 1.0)
+	var shown: Color = lv.blended(0)
+	var braking := shown.r > 0.9 and shown.g < 0.62
+	car.input_throttle = 0.0 if braking else 0.85
+	car.input_brake = 0.8 if braking else 0.0
+	return false
+
+
+func _process(delta: float) -> bool:
+	t += delta
+	var now := Time.get_ticks_usec()
+	var frame_ms := (now - last_usec) / 1000.0 if last_usec > 0 else 0.0
+	last_usec = now
+	phase_t += delta
+	match phase:
+		"settle":
+			if t > SETTLE:
+				drive.race.settings.opponents = 11.0
+				drive.race.settings.laps = 5.0
+				drive.race.settings.ai_level = 3.0
+				drive.line_view.visible = true
+				drive.goto("race")
+				phase = "start"
+				phase_t = 0.0
+		"start":
+			if phase_t > 14.0:
+				var size := get_root().get_visible_rect().size
+				print("render %dx%d window %s screen %s scale %.2f mode %d" % [size.x, size.y, DisplayServer.window_get_size(), DisplayServer.screen_get_size(), get_root().scaling_3d_scale, get_root().scaling_3d_mode])
+				phase = "measure"
+				phase_t = 0.0
+		"measure":
+			samples.append(frame_ms)
+			if shots_dir != "" and absf(phase_t - 10.0) < delta * 0.5:
+				get_root().get_texture().get_image().save_png(shots_dir + "/race_mid.png")
+			if phase_t > measure:
+				_report()
+				quit()
+	return false
+
+
+func _report() -> void:
+	var sorted := samples.duplicate()
+	sorted.sort()
+	var total := 0.0
+	for v in samples:
+		total += v
+	var mean := total / samples.size()
+	var p99 := sorted[int(sorted.size() * 0.99)]
+	var worst := sorted[sorted.size() - 1]
+	var under100 := 0
+	var under120 := 0
+	for v in samples:
+		if v > 10.0:
+			under100 += 1
+		if v > 1000.0 / 120.0:
+			under120 += 1
+	var cars := drive.race.competitors.size()
+	print("RACEFPS cars %d frames %d  avg %.1f fps  1%%-low %.1f fps  worst %.1f fps  under100 %d  under120 %d (%.1f%%)" % [cars, samples.size(), 1000.0 / mean, 1000.0 / p99, 1000.0 / worst, under100, under120, 100.0 * under120 / samples.size()])

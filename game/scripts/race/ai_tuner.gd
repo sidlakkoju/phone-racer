@@ -52,7 +52,10 @@ static func cached_tune(line: RacingLine, t: CarTuning) -> TrackTune:
 
 
 static func covered(t: CarTuning, line: RacingLine = null) -> bool:
-	var defaults := CarTuning.new()
+	var def := CarCatalog.find(t.car_id)
+	if def == null:
+		return false
+	var defaults: CarTuning = def.factory_tuning.duplicate()
 	var grip := t.tire_grip
 	defaults.tire_grip = grip
 	if tuning_key(defaults) != tuning_key(t):
@@ -60,7 +63,7 @@ static func covered(t: CarTuning, line: RacingLine = null) -> bool:
 	if absf(grip - 1.15) < 0.001:
 		return true
 	if line != null:
-		for tune in TrackTune.grip_table(line):
+		for tune in TrackTune.grip_table(line, t.car_id):
 			if absf(tune.tire_grip - grip) < 0.001:
 				return true
 	return false

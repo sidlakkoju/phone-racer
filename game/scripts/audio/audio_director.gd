@@ -223,7 +223,7 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 			shares[i / 2] += clampf(1.0 - sx * sx / maxf(wheel.grip_usage * wheel.grip_usage, 0.01), 0.0, 1.0) * 0.5
 		lateral_front = shares[0]
 		lateral = shares[1]
-		slip_speed = maxf((w[2].spin + w[3].spin) * 0.5 * Car.WHEEL_RADIUS - car.speed, 0.0)
+		slip_speed = maxf((w[2].spin + w[3].spin) * 0.5 * car.tuning.wheel_radius_rear - car.speed, 0.0)
 		if off_left + off_right > 0.0:
 			side = (off_right - off_left) / (off_left + off_right)
 	surface_pan += (side * 0.6 - surface_pan) * (1.0 - exp(-dt / 0.05))

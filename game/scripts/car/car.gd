@@ -1,17 +1,9 @@
 class_name Car
 extends RigidBody3D
 
-const WHEEL_RADIUS := 0.33
-const WHEEL_WIDTH := 0.24
 const WHEEL_INERTIA := 1.2
-const HALF_TRACK := 0.80
-const AXLE_FRONT := -1.35
-const AXLE_REAR := 1.35
-const MOUNT_Y := 0.12
-const BODY_SIZE := Vector3(1.8, 0.4, 4.2)
 const AIR_DENSITY := 1.225
 const NOMINAL_LOAD := 3500.0
-const TUNING_PATH := "res://tuning/car_tuning.tres"
 const GROUND_LAYER := 1
 const CAR_LAYER := 2
 const TOW_ACCEL := 2.2
@@ -21,6 +13,8 @@ const OUT_WHEEL := 24
 
 class Wheel:
 	var mount: Vector3
+	var radius := 0.33
+	var width := 0.24
 	var front: bool
 	var left: bool
 	var driven: bool
@@ -47,9 +41,11 @@ class Wheel:
 	var compression_rate := 0.0
 	var pivot: Node3D
 	var spinner: Node3D
+	var steered: Node3D
 
+@export var definition: CarDefinition
 @export var tuning: CarTuning
-@export var body_color := Color(0.85, 0.2, 0.15)
+@export var body_color := Color(0.72, 0.73, 0.74)
 
 var track: RaceTrack
 
@@ -87,11 +83,17 @@ var _inputs := PackedFloat64Array()
 var _hits := PackedFloat64Array()
 var _last_out := PackedFloat64Array()
 var _ray := PhysicsRayQueryParameters3D.new()
+var _shape: CollisionShape3D
+var _visual_root: Node3D
+var _paint_materials: Array[BaseMaterial3D] = []
+var _model: CarModel
 
 
 func _ready() -> void:
+	if definition == null:
+		definition = CarCatalog.find(tuning.car_id) if tuning != null else CarCatalog.get_car(0)
 	if tuning == null:
-		tuning = load(TUNING_PATH) if ResourceLoader.exists(TUNING_PATH) else CarTuning.new()
+		tuning = definition.load_tuning() if definition != null else CarTuning.new()
 	can_sleep = false
 	continuous_cd = true
 	collision_layer = CAR_LAYER
@@ -109,20 +111,16 @@ func _ready() -> void:
 	_inputs.resize(10)
 	_hits.resize(28)
 	_ray.collision_mask = GROUND_LAYER
-	var shape := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = BODY_SIZE
-	shape.shape = box
-	add_child(shape)
-	_build_body_visuals()
+	_shape = CollisionShape3D.new()
+	_shape.shape = BoxShape3D.new()
+	add_child(_shape)
 	for i in 4:
 		var w := Wheel.new()
 		w.front = i < 2
 		w.left = i % 2 == 0
 		w.driven = not w.front
-		w.mount = Vector3(-HALF_TRACK if w.left else HALF_TRACK, MOUNT_Y, AXLE_FRONT if w.front else AXLE_REAR)
-		_build_wheel_visual(w)
 		wheels.append(w)
+	_build_visuals()
 	apply_tuning()
 
 
@@ -139,6 +137,34 @@ func apply_tuning() -> void:
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0, tuning.com_height, -tuning.com_forward)
 	_core.set_tuning(tuning)
+	inertia = _core.inertia()
+	var box := _shape.shape as BoxShape3D
+	box.size = Vector3(tuning.body_width, tuning.body_height, tuning.body_length)
+	_shape.position = Vector3(0, tuning.body_center_y, 0)
+	var rebuild := false
+	for w in wheels:
+		var mount := tuning.wheel_mount(w.front, w.left)
+		rebuild = rebuild or not mount.is_equal_approx(w.mount) or not is_equal_approx(w.radius, tuning.wheel_radius(w.front))
+		w.mount = mount
+		w.radius = tuning.wheel_radius(w.front)
+		w.width = tuning.wheel_width(w.front)
+	if rebuild and _visual_root != null:
+		_build_visuals()
+
+
+func set_definition(def: CarDefinition) -> void:
+	definition = def
+	tuning = def.load_tuning()
+	_build_visuals()
+	apply_tuning()
+
+
+func set_paint(color: Color) -> void:
+	body_color = color
+	for m in _paint_materials:
+		m.albedo_color = color
+	if _model != null:
+		_model.set_paint(color)
 
 
 func downforce_kg() -> Vector2:
@@ -265,8 +291,8 @@ func _cast_wheels() -> void:
 	var space := get_world_3d().direct_space_state
 	var xform := global_transform
 	var up := xform.basis.y
-	var reach := tuning.rest_length + WHEEL_RADIUS
 	for i in 4:
+		var reach := tuning.rest_length + wheels[i].radius
 		var origin := xform * wheels[i].mount
 		_ray.from = origin
 		_ray.to = origin - up * reach
@@ -295,17 +321,47 @@ static func torque_at(t: CarTuning, rpm: float) -> float:
 	return t.peak_torque * f
 
 
-func _build_body_visuals() -> void:
+func _build_visuals() -> void:
+	if _visual_root != null:
+		_visual_root.free()
+	_visual_root = Node3D.new()
+	_visual_root.name = "Visuals"
+	add_child(_visual_root)
+	_paint_materials.clear()
+	_model = null
+	for w in wheels:
+		w.mount = tuning.wheel_mount(w.front, w.left)
+		w.radius = tuning.wheel_radius(w.front)
+		w.width = tuning.wheel_width(w.front)
+		w.pivot = Node3D.new()
+		w.pivot.position = w.mount - Vector3(0, tuning.rest_length, 0)
+		_visual_root.add_child(w.pivot)
+		w.steered = Node3D.new()
+		w.pivot.add_child(w.steered)
+		w.spinner = Node3D.new()
+		w.steered.add_child(w.spinner)
+	if not visuals:
+		return
+	if definition != null and definition.model != null:
+		_model = CarModel.new()
+		_model.name = "Model"
+		_visual_root.add_child(_model)
+		_model.build(definition, tuning, wheels, body_color)
+		return
 	var paint := StandardMaterial3D.new()
 	paint.albedo_color = body_color
 	paint.metallic = 0.3
 	paint.roughness = 0.35
+	_paint_materials.append(paint)
 	var dark := StandardMaterial3D.new()
 	dark.albedo_color = Color(0.08, 0.09, 0.1)
 	dark.roughness = 0.2
-	_add_box(BODY_SIZE, Vector3.ZERO, paint)
-	_add_box(Vector3(1.5, 0.42, 2.0), Vector3(0, 0.41, 0.25), dark)
-	_add_box(Vector3(1.6, 0.05, 0.3), Vector3(0, 0.22, -1.95), dark)
+	var size := Vector3(tuning.body_width - 0.1, 0.4, tuning.body_length - 0.1)
+	_add_box(size, Vector3(0, 0, 0), paint)
+	_add_box(Vector3(size.x * 0.83, 0.42, size.z * 0.48), Vector3(0, 0.41, 0.25), dark)
+	_add_box(Vector3(size.x * 0.89, 0.05, 0.3), Vector3(0, 0.22, -size.z * 0.46), dark)
+	for w in wheels:
+		_build_wheel_visual(w)
 
 
 func _add_box(box_size: Vector3, pos: Vector3, material: Material) -> void:
@@ -315,7 +371,7 @@ func _add_box(box_size: Vector3, pos: Vector3, material: Material) -> void:
 	box.material = material
 	mesh.mesh = box
 	mesh.position = pos
-	add_child(mesh)
+	_visual_root.add_child(mesh)
 
 
 func _build_wheel_visual(w: Wheel) -> void:
@@ -326,23 +382,18 @@ func _build_wheel_visual(w: Wheel) -> void:
 	rim.albedo_color = Color(0.75, 0.76, 0.78)
 	rim.metallic = 0.8
 	rim.roughness = 0.3
-	w.pivot = Node3D.new()
-	w.pivot.position = w.mount - Vector3(0, tuning.rest_length if tuning else 0.3, 0)
-	add_child(w.pivot)
-	w.spinner = Node3D.new()
-	w.pivot.add_child(w.spinner)
 	var tire_mesh := MeshInstance3D.new()
 	var cylinder := CylinderMesh.new()
-	cylinder.top_radius = WHEEL_RADIUS
-	cylinder.bottom_radius = WHEEL_RADIUS
-	cylinder.height = WHEEL_WIDTH
+	cylinder.top_radius = w.radius
+	cylinder.bottom_radius = w.radius
+	cylinder.height = w.width
 	cylinder.material = tire
 	tire_mesh.mesh = cylinder
 	tire_mesh.rotation.z = PI / 2
 	w.spinner.add_child(tire_mesh)
 	var spoke := MeshInstance3D.new()
 	var spoke_box := BoxMesh.new()
-	spoke_box.size = Vector3(WHEEL_WIDTH + 0.02, WHEEL_RADIUS * 1.5, 0.08)
+	spoke_box.size = Vector3(w.width + 0.02, w.radius * 1.5, 0.08)
 	spoke_box.material = rim
 	spoke.mesh = spoke_box
 	w.spinner.add_child(spoke)
@@ -352,5 +403,7 @@ func _update_wheel_visuals(delta: float) -> void:
 	for w in wheels:
 		w.spin_angle = wrapf(w.spin_angle + w.spin * delta, -PI, PI)
 		w.pivot.position = w.mount - Vector3(0, tuning.rest_length - w.compression, 0)
-		w.pivot.rotation.y = -steer_angle if w.front else 0.0
+		w.steered.rotation.y = -steer_angle if w.front else 0.0
 		w.spinner.rotation.x = -w.spin_angle
+	if _model != null:
+		_model.update(self, delta)

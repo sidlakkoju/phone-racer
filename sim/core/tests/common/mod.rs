@@ -28,7 +28,7 @@ static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize:
 #[allow(dead_code)]
 pub fn legacy_tuning() -> racer_core::tuning::CarTuning {
     use racer_core::tuning::{CarTuning, WING_LD_FRONT, WING_LD_REAR};
-    let mut t = CarTuning::default();
+    let mut t = CarTuning::classic();
     t.aero_ride_sensitivity = 0.0;
     let per_kg = t.front_area() / t.downforce_front;
     let wf = t.front_weight();

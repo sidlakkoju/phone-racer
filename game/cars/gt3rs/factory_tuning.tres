@@ -1,0 +1,7 @@
+[gd_resource type="Resource" script_class="CarTuning" format=3]
+
+[ext_resource type="Script" path="res://scripts/car/car_tuning.gd" id="1_tune"]
+
+[resource]
+script = ExtResource("1_tune")
+car_id = "gt3rs"

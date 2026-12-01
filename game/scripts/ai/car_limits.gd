@@ -26,17 +26,17 @@ func _init(t: CarTuning) -> void:
 	downforce_k = 0.5 * Car.AIR_DENSITY * t.downforce_area() / t.mass
 	drag_k = 0.5 * Car.AIR_DENSITY * t.total_drag_area() / t.mass
 	rolling = t.rolling_resistance * G
-	brake_full = t.brake_torque / Car.WHEEL_RADIUS / t.mass
+	brake_full = t.brake_torque / (0.5 * (t.wheel_radius_front + t.wheel_radius_rear)) / t.mass
 	_accel_table.resize(121)
 	top_speed = 0.0
 	for i in _accel_table.size():
 		var v := i * TABLE_STEP
 		var best := 0.0
 		for ratio: float in t.gear_ratios:
-			var rpm := v / Car.WHEEL_RADIUS * ratio * t.final_drive * 60.0 / TAU
+			var rpm := v / t.wheel_radius_rear * ratio * t.final_drive * 60.0 / TAU
 			if rpm > t.shift_up_rpm + 150.0:
 				continue
-			var force := Car.torque_at(t, maxf(rpm, t.launch_rpm)) * ratio * t.final_drive * t.drivetrain_efficiency / Car.WHEEL_RADIUS
+			var force := Car.torque_at(t, maxf(rpm, t.launch_rpm)) * ratio * t.final_drive * t.drivetrain_efficiency / t.wheel_radius_rear
 			best = maxf(best, force)
 		var traction := t.tire_grip * TRACTION_FACTOR * (G + downforce_k * v * v)
 		var a := minf(best / t.mass, traction) - drag_k * v * v - rolling

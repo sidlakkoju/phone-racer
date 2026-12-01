@@ -6,6 +6,8 @@ const ROWS := [
 	["Race", "race", "ai_level", 0.25, 1.0, 5.0],
 	["Race", "race", "opponents", 1.0, 0.0, 11.0],
 	["Race", "race", "laps", 1.0, 1.0, 20.0],
+	["Car", "race", "car", 1.0, 0.0, 1.0],
+	["Car", "race", "paint", 1.0, 0.0, 11.0],
 ]
 const NAMES := ["Vega", "Kato", "Reyes", "Novak", "Lind", "Okafor", "Moreau", "Sato", "Brandt", "Ilic", "Costa"]
 const COLORS := [
@@ -68,7 +70,7 @@ func build_line(tuning: CarTuning) -> void:
 		line.limits = limits
 	tune = AiTuner.cached_tune(line, tuning)
 	if tune == null:
-		tune = TrackTune.load_for_grip(line, tuning.tire_grip)
+		tune = TrackTune.load_for_grip(line, tuning.tire_grip, tuning.car_id)
 	if tune != null:
 		line.set_margins(tune.edge_margin, tune.curb_reach)
 		line.line_d = tune.line_offsets
@@ -121,8 +123,14 @@ func _spawn(base_tuning: CarTuning, ghost: bool) -> void:
 			c.color = player_car.body_color
 		else:
 			var created := native.creation_index(i)
-			c.color = BOT_COLOR if c.is_player else COLORS[maxi(created, 0) % COLORS.size()]
+			var def := _definition(base_tuning)
+			var p := int(roundf(settings.paint))
+			if def != null:
+				c.color = def.paint(p) if c.is_player else def.paint(p + 1 + maxi(created, 0))
+			else:
+				c.color = BOT_COLOR if c.is_player else COLORS[maxi(created, 0) % COLORS.size()]
 			var car := Car.new()
+			car.definition = def
 			car.tuning = base_tuning.duplicate()
 			car.body_color = c.color
 			car.track = track
@@ -380,3 +388,9 @@ func rescue(c: Competitor) -> void:
 		return
 	native.rescue(c.id)
 	_apply(native.snapshot())
+
+
+func _definition(base_tuning: CarTuning) -> CarDefinition:
+	if player_car != null and player_car.definition != null:
+		return player_car.definition
+	return CarCatalog.find(base_tuning.car_id)

@@ -130,12 +130,12 @@ func _next() -> void:
 func _speed(v: float, gear := 0) -> void:
 	if gear == 0:
 		gear = 1
-		while gear < 6 and v / Car.WHEEL_RADIUS * car.tuning.gear_ratios[gear - 1] * car.tuning.final_drive * 60.0 / TAU > 5800.0:
+		while gear < 6 and v / car.tuning.wheel_radius_rear * car.tuning.gear_ratios[gear - 1] * car.tuning.final_drive * 60.0 / TAU > 5800.0:
 			gear += 1
 	car.gear = gear
 	car.linear_velocity = -car.global_transform.basis.z * v
 	for w in car.wheels:
-		w.spin = v / Car.WHEEL_RADIUS
+		w.spin = v / w.radius
 
 
 func _hold(target: float) -> float:

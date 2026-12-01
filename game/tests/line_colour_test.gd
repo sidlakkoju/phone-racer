@@ -41,7 +41,7 @@ func _physics_process(delta: float) -> bool:
 			var v0 := float(OS.get_environment("V0")) if OS.get_environment("V0") != "" else 20.0
 			drive.car.linear_velocity = tan * v0
 			for w in drive.car.wheels:
-				w.spin = v0 / Car.WHEEL_RADIUS
+				w.spin = v0 / w.radius
 			drive.car.gear = 3
 			phase = "drive"
 			t = 0.0

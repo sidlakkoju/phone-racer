@@ -1,11 +1,11 @@
 use glam::DVec3;
-use racer_core::car::{looking_at, Car, WHEEL_RADIUS};
+use racer_core::car::{looking_at, Car};
 use racer_core::tuning::{CarTuning, WING_LD_FRONT, WING_LD_REAR};
 
 const DT: f64 = 1.0 / 120.0;
 
 fn legacy() -> CarTuning {
-    let mut t = CarTuning::default();
+    let mut t = CarTuning::classic();
     t.aero_ride_sensitivity = 0.0;
     let per_kg = t.front_area() / t.downforce_front;
     let wf = t.front_weight();
@@ -20,9 +20,9 @@ fn launch(t: &CarTuning, v0: f64) -> Car {
     car.reset_to(DVec3::new(0.0, 0.55, 0.0), looking_at(DVec3::NEG_Z, DVec3::Y));
     car.linear_velocity = DVec3::new(0.0, 0.0, -v0);
     for w in car.wheels.iter_mut() {
-        w.spin = v0 / WHEEL_RADIUS;
+        w.spin = v0 / w.radius;
     }
-    let ratio_speed = |g: usize| t.redline_rpm * 0.8 / 60.0 * std::f64::consts::TAU * WHEEL_RADIUS / (t.gear_ratios[g] * t.final_drive);
+    let ratio_speed = |g: usize| t.redline_rpm * 0.8 / 60.0 * std::f64::consts::TAU * t.wheel_radius_rear / (t.gear_ratios[g] * t.final_drive);
     car.gear = 1 + (0..t.gear_ratios.len()).filter(|&g| ratio_speed(g) < v0).count().min(t.gear_ratios.len() - 1) as i32;
     for _ in 0..60 {
         car.input_throttle = 0.0;
@@ -64,11 +64,12 @@ fn hold(t: &CarTuning, kmh: f64) -> Car {
     car
 }
 
-fn skidpad(t: &CarTuning, kmh: f64) -> (f64, f64) {
+fn skidpad(t: &CarTuning, kmh: f64) -> (f64, f64, &'static str) {
     let v = kmh / 3.6;
     let mut car = launch(t, v);
     let mut best: f64 = 0.0;
     let mut steer_at = 0.0;
+    let mut end = "front";
     for k in 0..(120 * 25) {
         let err = v - car.speed;
         car.input_throttle = (err * 0.6 + 0.3).clamp(0.0, 1.0);
@@ -76,6 +77,7 @@ fn skidpad(t: &CarTuning, kmh: f64) -> (f64, f64) {
         car.input_steer = (k as f64 / (120.0 * 25.0)).min(1.0);
         car.step(DT, None);
         if car.body_slip.abs() > 8f64.to_radians() || car.up().y < 0.7 {
+            end = "rear";
             break;
         }
         if (car.speed - v).abs() < 1.5 {
@@ -86,7 +88,7 @@ fn skidpad(t: &CarTuning, kmh: f64) -> (f64, f64) {
             }
         }
     }
-    (best / 9.81, steer_at)
+    (best / 9.81, steer_at, end)
 }
 
 fn rollover(t: &CarTuning, v0: f64) -> (f64, bool) {
@@ -102,59 +104,47 @@ fn rollover(t: &CarTuning, v0: f64) -> (f64, bool) {
 }
 
 fn main() {
-    let new = CarTuning::default();
-    let old = legacy();
-    println!("total drag area: old {:.3}  new {:.3} m2   downforce area old {:.3}  new {:.3} m2", old.total_drag_area(), new.total_drag_area(), old.downforce_area(), new.downforce_area());
-    for kmh in [100.0, 200.0, 250.0, 285.0] {
-        let car = hold(&new, kmh);
-        let (mf, mr) = car.ride_multipliers();
-        let c = &car.wheels;
-        println!(
-            "steady {:3.0} km/h: downforce {:4.0} kg ({:3.0}% front)  front {:4.0} rear {:4.0} kg  ride mult {:.3}/{:.3}  compression F {:.3} R {:.3} m",
-            car.speed * 3.6,
-            (car.aero_front + car.aero_rear) / 9.81,
-            100.0 * car.aero_front / (car.aero_front + car.aero_rear),
-            car.aero_front / 9.81,
-            car.aero_rear / 9.81,
-            mf,
-            mr,
-            (c[0].compression + c[1].compression) * 0.5,
-            (c[2].compression + c[3].compression) * 0.5
-        );
+    let cars = [("old", legacy()), ("classic", CarTuning::classic()), ("gt3rs", CarTuning::default())];
+    for (name, t) in &cars {
+        println!("{name}: total drag area {:.3} m2  downforce area {:.3} m2  front weight {:.1}%", t.total_drag_area(), t.downforce_area(), 100.0 * t.front_weight());
     }
-    for (name, t) in [("old", &old), ("new", &new)] {
-        let (t200, top, dist) = straight(t);
-        println!("{name}: 0-200 {t200:.1} s  top speed {top:.0} km/h  braking 250->100 {dist:.0} m");
-    }
-    let mut brake = launch(&new, 250.0 / 3.6);
-    for k in 0..90 {
-        brake.input_brake = 1.0;
-        brake.step(DT, None);
-        if k % 15 == 14 {
-            let (mf, mr) = brake.ride_multipliers();
+    for (name, t) in &cars[1..] {
+        for kmh in [100.0, 200.0, 285.0] {
+            let car = hold(t, kmh);
+            let (mf, mr) = car.ride_multipliers();
+            let c = &car.wheels;
             println!(
-                "  braking t={:.2}s {:3.0} km/h: front {:3.0} kg rear {:3.0} kg  ({:2.0}% front) ride mult {:.3}/{:.3}",
-                (k + 1) as f64 * DT,
-                brake.speed * 3.6,
-                brake.aero_front / 9.81,
-                brake.aero_rear / 9.81,
-                100.0 * brake.aero_front / (brake.aero_front + brake.aero_rear),
+                "{name} steady {:3.0} km/h: downforce {:4.0} kg ({:3.0}% front)  ride mult {:.3}/{:.3}  compression F {:.3} R {:.3} m  loads F {:.0} R {:.0} N",
+                car.speed * 3.6,
+                (car.aero_front + car.aero_rear) / 9.81,
+                100.0 * car.aero_front / (car.aero_front + car.aero_rear).max(1e-9),
                 mf,
-                mr
+                mr,
+                (c[0].compression + c[1].compression) * 0.5,
+                (c[2].compression + c[3].compression) * 0.5,
+                c[0].load + c[1].load,
+                c[2].load + c[3].load
             );
         }
     }
+    for (name, t) in &cars {
+        let (t200, top, dist) = straight(t);
+        println!("{name}: 0-200 {t200:.1} s  top speed {top:.0} km/h  braking 250->100 {dist:.0} m");
+    }
     for kmh in [60.0, 100.0, 140.0, 180.0, 220.0, 250.0] {
-        let (go, so) = skidpad(&old, kmh);
-        let (gn, sn) = skidpad(&new, kmh);
-        println!("skidpad {kmh:3.0} km/h: old {go:.2} g (steer {so:.2})  new {gn:.2} g (steer {sn:.2})  {:+.0}%", 100.0 * (gn / go - 1.0));
+        let mut line = format!("skidpad {kmh:3.0} km/h:");
+        for (name, t) in &cars {
+            let (g, s, end) = skidpad(t, kmh);
+            line += &format!("  {name} {g:.2} g steer {s:.2} ({end})");
+        }
+        println!("{line}");
     }
     for grip in [1.15, 1.7] {
         for v in [30.0, 40.0, 60.0] {
-            let mut t = new.clone();
+            let mut t = CarTuning::default();
             t.tire_grip = grip;
             let (roll, flipped) = rollover(&t, v);
-            println!("rollover grip {grip:.2} {v:.0} m/s full lock: max roll {roll:5.1} deg {}", if flipped { "FLIPPED" } else { "upright" });
+            println!("gt3rs rollover grip {grip:.2} {v:.0} m/s full lock: max roll {roll:5.1} deg {}", if flipped { "FLIPPED" } else { "upright" });
         }
     }
 }

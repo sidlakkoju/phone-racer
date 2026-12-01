@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="CarTuning" format=3]
+
+[ext_resource type="Script" path="res://scripts/car/car_tuning.gd" id="1_tune"]
+
+[resource]
+script = ExtResource("1_tune")
+car_id = "classic"
+wheelbase = 2.7
+track_front = 1.6
+track_rear = 1.6
+wheel_radius_front = 0.33
+wheel_radius_rear = 0.33
+wheel_width_front = 0.24
+wheel_width_rear = 0.24
+mount_height = 0.12
+body_length = 4.2
+body_width = 1.8
+body_height = 0.4
+body_center_y = 0.0
+inertia_length = 0.0
+inertia_width = 0.0
+inertia_height = 0.0
+com_height = 0.08
+com_forward = 0.05
+spring_rear = 38000.0
+downforce_front = 185.0
+downforce_rear = 225.0

@@ -4,13 +4,7 @@ use crate::tuning::{lerp, move_toward, torque_at, CarTuning};
 use glam::{DMat3, DQuat, DVec3};
 use std::f64::consts::{PI, TAU};
 
-pub const WHEEL_RADIUS: f64 = 0.33;
 pub const WHEEL_INERTIA: f64 = 1.2;
-pub const HALF_TRACK: f64 = 0.80;
-pub const AXLE_FRONT: f64 = -1.35;
-pub const AXLE_REAR: f64 = 1.35;
-pub const MOUNT_Y: f64 = 0.12;
-pub const BODY_SIZE: DVec3 = DVec3::new(1.8, 0.4, 4.2);
 pub const AIR_DENSITY: f64 = 1.225;
 pub const NOMINAL_LOAD: f64 = 3500.0;
 pub const TOW_ACCEL: f64 = 2.2;
@@ -28,6 +22,7 @@ pub const WAKE_REAR_LOSS: f64 = 0.1;
 #[derive(Clone, Debug)]
 pub struct Wheel {
     pub mount: DVec3,
+    pub radius: f64,
     pub front: bool,
     pub left: bool,
     pub driven: bool,
@@ -54,11 +49,12 @@ pub struct Wheel {
 }
 
 impl Wheel {
-    fn new(i: usize) -> Wheel {
+    fn new(i: usize, t: &CarTuning) -> Wheel {
         let front = i < 2;
         let left = i % 2 == 0;
         Wheel {
-            mount: DVec3::new(if left { -HALF_TRACK } else { HALF_TRACK }, MOUNT_Y, if front { AXLE_FRONT } else { AXLE_REAR }),
+            mount: t.wheel_mount(front, left),
+            radius: t.wheel_radius(front),
             front,
             left,
             driven: !front,
@@ -104,6 +100,21 @@ pub fn box_inverse_inertia(mass: f64, size: DVec3, com: DVec3) -> DMat3 {
     (diag + shift * mass).inverse()
 }
 
+pub fn mass_properties(t: &CarTuning) -> (DVec3, DMat3) {
+    let com = DVec3::new(0.0, t.com_height, -t.com_forward);
+    if t.inertia_length > 0.0 {
+        (com, box_inverse_inertia(t.mass, DVec3::new(t.inertia_width, t.inertia_height, t.inertia_length), DVec3::ZERO))
+    } else {
+        (com, box_inverse_inertia(t.mass, t.body_size(), com - DVec3::new(0.0, t.body_center_y, 0.0)))
+    }
+}
+
+pub fn inertia_diagonal(t: &CarTuning) -> DVec3 {
+    let k = t.mass / 12.0;
+    let (w, h, l) = (t.inertia_width, t.inertia_height, t.inertia_length);
+    DVec3::new(k * (h * h + l * l), k * (w * w + l * l), k * (w * w + h * h))
+}
+
 #[derive(Clone, Debug)]
 pub struct Car {
     pub tuning: CarTuning,
@@ -142,8 +153,8 @@ pub struct Car {
 
 impl Car {
     pub fn new(tuning: CarTuning) -> Car {
-        let center_of_mass = DVec3::new(0.0, tuning.com_height, -tuning.com_forward);
-        let inverse_inertia = box_inverse_inertia(tuning.mass, BODY_SIZE, center_of_mass);
+        let (center_of_mass, inverse_inertia) = mass_properties(&tuning);
+        let wheels = [Wheel::new(0, &tuning), Wheel::new(1, &tuning), Wheel::new(2, &tuning), Wheel::new(3, &tuning)];
         Car {
             tuning,
             position: DVec3::ZERO,
@@ -157,7 +168,7 @@ impl Car {
             input_brake: 0.0,
             hold: false,
             draft: 0.0,
-            wheels: [Wheel::new(0), Wheel::new(1), Wheel::new(2), Wheel::new(3)],
+            wheels,
             gear: 1,
             engine_rpm: 900.0,
             speed: 0.0,
@@ -178,6 +189,18 @@ impl Car {
             force: DVec3::ZERO,
             torque: DVec3::ZERO,
         }
+    }
+
+    pub fn set_tuning(&mut self, tuning: CarTuning) {
+        let (com, inv) = mass_properties(&tuning);
+        self.center_of_mass = com;
+        self.inverse_inertia = inv;
+        for (i, w) in self.wheels.iter_mut().enumerate() {
+            let fresh = Wheel::new(i, &tuning);
+            w.mount = fresh.mount;
+            w.radius = fresh.radius;
+        }
+        self.tuning = tuning;
     }
 
     pub fn basis(&self) -> DMat3 {
@@ -263,8 +286,8 @@ impl Car {
         let drag = -vel * vel.length() * 0.5 * AIR_DENSITY * t.total_drag_area() * (1.0 - self.draft);
         let tow = TOW_ACCEL * self.draft * (self.speed * self.speed / (TOW_FULL_SPEED * TOW_FULL_SPEED)).clamp(0.0, 1.0);
         let mass = t.mass;
-        let front_at = self.to_global(DVec3::new(0.0, MOUNT_Y, AXLE_FRONT));
-        let rear_at = self.to_global(DVec3::new(0.0, MOUNT_Y, AXLE_REAR));
+        let front_at = self.to_global(DVec3::new(0.0, t.mount_height, t.axle_front()));
+        let rear_at = self.to_global(DVec3::new(0.0, t.mount_height, t.axle_rear()));
         self.apply_force(-up * self.aero_front, front_at);
         self.apply_force(-up * self.aero_rear, rear_at);
         self.apply_central_force(drag + fwd * mass * tow);
@@ -379,7 +402,7 @@ impl Car {
             return;
         }
         let t = &self.tuning;
-        let road_rpm = self.speed.abs() / WHEEL_RADIUS * self.ratio() * t.final_drive * 60.0 / TAU;
+        let road_rpm = self.speed.abs() / t.wheel_radius_rear * self.ratio() * t.final_drive * 60.0 / TAU;
         let rpm = self.wheel_rpm().min(road_rpm * 1.08);
         let n = t.gear_ratios.len() as i32;
         if rpm > t.shift_up_rpm && self.gear < n {
@@ -403,9 +426,9 @@ impl Car {
     }
 
     fn update_suspension(&mut self, delta: f64, up: DVec3, track: Option<&Track>) {
-        let reach = self.tuning.rest_length + WHEEL_RADIUS;
         let max_c = self.tuning.max_compression;
         for i in 0..4 {
+            let reach = self.tuning.rest_length + self.wheels[i].radius;
             let origin = self.to_global(self.wheels[i].mount);
             let external = self.ground_hits.map(|h| h[i]);
             let w = &mut self.wheels[i];
@@ -527,7 +550,8 @@ impl Car {
         let steer_angle = self.steer_angle;
         for i in 0..4 {
             let (grounded, load) = (self.wheels[i].grounded, self.wheels[i].load);
-            let resist = self.wheels[i].brake_torque + t.rolling_resistance * load * WHEEL_RADIUS;
+            let radius = self.wheels[i].radius;
+            let resist = self.wheels[i].brake_torque + t.rolling_resistance * load * radius;
             {
                 let w = &mut self.wheels[i];
                 w.fx = 0.0;
@@ -561,15 +585,15 @@ impl Car {
             grip *= (w.load.max(100.0) / NOMINAL_LOAD).powf(t.load_sensitivity - 1.0);
             let fmax = grip * w.load;
             let sy = (vy / floor_v) / peak_angle_tan;
-            let sx_prev = ((w.spin * WHEEL_RADIUS - vx) / floor_v) / t.peak_slip_ratio;
+            let sx_prev = ((w.spin * radius - vx) / floor_v) / t.peak_slip_ratio;
             let gain_prev = tire_gain(t.tire_falloff, (sx_prev * sx_prev + sy * sy).sqrt());
             let stiffness = fmax * gain_prev / t.peak_slip_ratio;
-            let c = stiffness * WHEEL_RADIUS / floor_v;
-            let denom = 1.0 + a * c * WHEEL_RADIUS;
+            let c = stiffness * radius / floor_v;
+            let denom = 1.0 + a * c * radius;
             let unresisted = (w.spin + a * (w.drive_torque + c * vx)) / denom;
             let resisted = (w.spin + a * (w.drive_torque - unresisted.signum_or_zero() * resist + c * vx)) / denom;
             w.spin = resisted_spin(unresisted, resisted);
-            let sx = ((w.spin * WHEEL_RADIUS - vx) / floor_v) / t.peak_slip_ratio;
+            let sx = ((w.spin * radius - vx) / floor_v) / t.peak_slip_ratio;
             let s = (sx * sx + sy * sy).sqrt();
             let gain = fmax * tire_gain(t.tire_falloff, s);
             w.fx = gain * sx;

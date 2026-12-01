@@ -1,8 +1,7 @@
 class_name TrackTune
 extends Resource
 
-const PATH := "res://ai/track_tune.tres"
-const GRIP_DIR := "res://ai/grip"
+const DIR := "res://ai/%s"
 
 @export var signature := ""
 @export var line_offsets := PackedFloat32Array()
@@ -39,10 +38,19 @@ func reference_lap(lvl: float) -> float:
 	return lerpf(reference_laps[lo], reference_laps[hi], x - lo)
 
 
-static func load_for(line: RacingLine) -> TrackTune:
-	if not ResourceLoader.exists(PATH):
+static func base_path(car_id: String) -> String:
+	return (DIR % car_id) + "/track_tune.tres"
+
+
+static func grip_dir(car_id: String) -> String:
+	return (DIR % car_id) + "/grip"
+
+
+static func load_for(line: RacingLine, car_id := "gt3rs") -> TrackTune:
+	var path := base_path(car_id)
+	if not ResourceLoader.exists(path):
 		return null
-	var t: TrackTune = load(PATH)
+	var t: TrackTune = load(path)
 	if t == null or t.signature != line.signature() or t.line_offsets.size() != line.n:
 		return null
 	return t
@@ -51,28 +59,30 @@ static func load_for(line: RacingLine) -> TrackTune:
 static var _tables := {}
 
 
-static func grip_table(line: RacingLine) -> Array[TrackTune]:
+static func grip_table(line: RacingLine, car_id := "gt3rs") -> Array[TrackTune]:
 	var sig := line.signature()
-	if _tables.has(sig):
-		return _tables[sig]
+	var key := car_id + "|" + sig
+	if _tables.has(key):
+		return _tables[key]
 	var table: Array[TrackTune] = []
-	var base := load_for(line)
+	var base := load_for(line, car_id)
 	if base != null:
 		table.append(base)
-	if DirAccess.dir_exists_absolute(GRIP_DIR):
-		for f in DirAccess.get_files_at(GRIP_DIR):
+	var dir := grip_dir(car_id)
+	if DirAccess.dir_exists_absolute(dir):
+		for f in DirAccess.get_files_at(dir):
 			if not f.ends_with(".tres"):
 				continue
-			var t: TrackTune = load(GRIP_DIR + "/" + f)
+			var t: TrackTune = load(dir + "/" + f)
 			if t != null and t.signature == sig and t.line_offsets.size() == line.n:
 				table.append(t)
 	table.sort_custom(func(a: TrackTune, b: TrackTune) -> bool: return a.tire_grip < b.tire_grip)
-	_tables[sig] = table
+	_tables[key] = table
 	return table
 
 
-static func load_for_grip(line: RacingLine, grip: float) -> TrackTune:
-	var table := grip_table(line)
+static func load_for_grip(line: RacingLine, grip: float, car_id := "gt3rs") -> TrackTune:
+	var table := grip_table(line, car_id)
 	if table.is_empty():
 		return null
 	if grip <= table[0].tire_grip:

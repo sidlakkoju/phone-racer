@@ -34,7 +34,7 @@ func _place(index: int, speed: float) -> void:
 	drive.car.reset_to(Transform3D(Basis.looking_at(tan, Vector3.UP), Vector3(p.x, t.surface_height(p.x, p.z) + 0.55, p.z)))
 	drive.car.linear_velocity = tan * speed
 	for w in drive.car.wheels:
-		w.spin = speed / Car.WHEEL_RADIUS
+		w.spin = speed / w.radius
 	drive.car.gear = 6 if speed > 40 else 2
 	drive.camera.snap()
 

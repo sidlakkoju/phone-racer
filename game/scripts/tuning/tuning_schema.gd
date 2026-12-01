@@ -55,7 +55,7 @@ var _defaults := {}
 
 func _init(target_car: Car, target_shaper: SteeringShaper) -> void:
 	car = target_car
-	register("car", car.tuning, Car.TUNING_PATH)
+	register("car", car.tuning, car.definition.tuning_path())
 	register("shaper", target_shaper, SHAPER_PATH)
 
 
@@ -63,6 +63,10 @@ func register(key: String, resource: Resource, path: String, extra_rows: Array =
 	_targets[key] = resource
 	_paths[key] = path
 	_defaults[key] = resource.get_script().new()
+	if resource is CarTuning:
+		var def := CarCatalog.find((resource as CarTuning).car_id)
+		if def != null:
+			_defaults[key] = def.factory_tuning
 	rows.append_array(extra_rows)
 
 

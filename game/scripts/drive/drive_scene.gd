@@ -35,9 +35,12 @@ var _lap_start := -1.0
 var _track_index := -1
 var _grip_seen := -1.0
 var _grip_steady := 0.0
+var _car_index := -1
+var _paint_index := -1
 
 
 func _ready() -> void:
+	Graphics.apply(get_viewport())
 	shaper = load(TuningSchema.SHAPER_PATH) if ResourceLoader.exists(TuningSchema.SHAPER_PATH) else SteeringShaper.new()
 	receiver.process_physics_priority = -20
 	process_physics_priority = -10
@@ -66,6 +69,7 @@ func _ready() -> void:
 	race.track = track
 	race.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(race)
+	_apply_car_choice()
 	race.build_line(car.tuning)
 	recorder = LapRecorder.new()
 	recorder.name = "LapRecorder"
@@ -180,6 +184,22 @@ func toggle_racing_line() -> void:
 	line_view.visible = not line_view.visible
 
 
+func _apply_car_choice() -> bool:
+	var ci := clampi(int(roundf(race.settings.car)), 0, CarCatalog.count() - 1)
+	var pi := int(roundf(race.settings.paint))
+	var changed := false
+	if ci != _car_index:
+		_car_index = ci
+		var def := CarCatalog.get_car(ci)
+		if car.definition != def:
+			car.set_definition(def)
+			changed = true
+	if changed or pi != _paint_index:
+		_paint_index = pi
+		car.set_paint(car.definition.paint(pi))
+	return changed
+
+
 func _watch_grip(delta: float) -> void:
 	var grip := car.tuning.tire_grip
 	if absf(grip - _grip_seen) > 0.0001:
@@ -205,6 +225,10 @@ func restore_state(s: Array) -> void:
 
 func _process(delta: float) -> void:
 	remote.process()
+	if not race.in_race() and _apply_car_choice():
+		schema.register("car", car.tuning, car.definition.tuning_path())
+		race.build_line(car.tuning)
+		goto("track")
 	_watch_grip(delta)
 	var age := receiver.last_packet_age_usec
 	pairing.visible = (age < 0 or age > PAIRING_DELAY_USEC) and not tuning_panel.visible

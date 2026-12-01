@@ -1,4 +1,4 @@
-use crate::car::{Car, AXLE_FRONT, WAKE_FRONT_LOSS, WAKE_REAR_LOSS, WHEEL_RADIUS};
+use crate::car::{Car, WAKE_FRONT_LOSS, WAKE_REAR_LOSS};
 use crate::line::{wrapf, RacingLine, DELTAS, STATION, ZERO_LANE};
 use crate::race::{Competitor, DRAFT};
 use crate::rng::Rng;
@@ -9,8 +9,7 @@ use glam::{DVec2, DVec3};
 use std::f64::consts::PI;
 use std::sync::Arc;
 
-pub const WHEELBASE: f64 = 2.7;
-pub const CAR_LENGTH: f64 = 4.4;
+pub const CAR_LENGTH: f64 = 4.6;
 pub const CAR_WIDTH: f64 = 1.9;
 pub const HORIZON_TIME: f64 = 3.0;
 pub const MIN_HORIZON: f64 = 70.0;
@@ -1143,11 +1142,11 @@ impl AiDriver {
         let k_psi = 2.0 * 1.0 * w / v_eff;
         let kappa_des = kappa + clampf(k_e * e, -0.15, 0.15) + clampf(k_psi * psi, -0.25, 0.25);
         let yaw = ang.y;
-        let delta_left = (WHEELBASE * kappa_des).atan() + 0.0012 * v * v * kappa_des + self.kr * (v * kappa_des - yaw);
+        let delta_left = (t.wheelbase * kappa_des).atan() + 0.0012 * v * v * kappa_des + self.kr * (v * kappa_des - yaw);
         let mut steer = -delta_left;
         if v > 6.0 && vf > 0.0 {
             let com = car.com_global();
-            let front_pos = car.to_global(DVec3::new(0.0, 0.0, AXLE_FRONT));
+            let front_pos = car.to_global(DVec3::new(0.0, 0.0, t.axle_front()));
             let v_front = vel + ang.cross(front_pos - com);
             let theta_f = v_front.dot(right).atan2(v_front.dot(fwd).max(0.5));
             let alpha = t.peak_slip_angle_deg.to_radians() * self.skill.front_alpha;
@@ -1192,7 +1191,7 @@ impl AiDriver {
         if !self.braking {
             let gr = &t.gear_ratios;
             let gear_ratio = gr[(car.gear - 1).clamp(0, gr.len() as i32 - 1) as usize];
-            let force = torque_at(t, car.engine_rpm) * gear_ratio * t.final_drive * t.drivetrain_efficiency / WHEEL_RADIUS;
+            let force = torque_at(t, car.engine_rpm) * gear_ratio * t.final_drive * t.drivetrain_efficiency / t.wheel_radius_rear;
             let lat_now = clampf((yaw * v).abs() / (limits.lateral(v) * self.skill.mu), 0.0, 1.0);
             let budget = limits.accel(v) * (1.0 - lat_now * lat_now).max(0.0).sqrt() + res + 0.4;
             throttle = clampf((a_req + res).min(budget) / (force / t.mass).max(0.5), 0.0, 1.0) * self.skill.accel;

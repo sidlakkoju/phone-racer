@@ -1,4 +1,5 @@
-use crate::car::{AIR_DENSITY, AXLE_FRONT, AXLE_REAR, GRAVITY};
+use crate::car::{AIR_DENSITY, GRAVITY};
+use glam::DVec3;
 
 pub const AERO_REF_SPEED: f64 = 200.0 / 3.6;
 pub const AERO_KGF: f64 = 9.81;
@@ -7,6 +8,21 @@ pub const WING_LD_REAR: f64 = 5.0;
 
 #[derive(Clone, Debug)]
 pub struct CarTuning {
+    pub wheelbase: f64,
+    pub track_front: f64,
+    pub track_rear: f64,
+    pub wheel_radius_front: f64,
+    pub wheel_radius_rear: f64,
+    pub wheel_width_front: f64,
+    pub wheel_width_rear: f64,
+    pub mount_height: f64,
+    pub body_length: f64,
+    pub body_width: f64,
+    pub body_height: f64,
+    pub body_center_y: f64,
+    pub inertia_length: f64,
+    pub inertia_width: f64,
+    pub inertia_height: f64,
     pub mass: f64,
     pub com_height: f64,
     pub com_forward: f64,
@@ -63,16 +79,31 @@ pub struct CarTuning {
 impl Default for CarTuning {
     fn default() -> Self {
         CarTuning {
+            wheelbase: 2.457,
+            track_front: 1.63,
+            track_rear: 1.582,
+            wheel_radius_front: 0.35,
+            wheel_radius_rear: 0.367,
+            wheel_width_front: 0.275,
+            wheel_width_rear: 0.335,
+            mount_height: 0.12,
+            body_length: 4.572,
+            body_width: 1.9,
+            body_height: 1.16,
+            body_center_y: 0.28,
+            inertia_length: 3.85,
+            inertia_width: 1.7,
+            inertia_height: 0.55,
             mass: 1450.0,
-            com_height: 0.08,
-            com_forward: 0.05,
+            com_height: -0.02,
+            com_forward: -0.2703,
             drag_area: 0.52,
-            downforce_front: 185.0,
-            downforce_rear: 225.0,
+            downforce_front: 135.0,
+            downforce_rear: 275.0,
             aero_ride_sensitivity: 1.0,
             rolling_resistance: 0.012,
             spring_front: 42000.0,
-            spring_rear: 38000.0,
+            spring_rear: 65000.0,
             damper_bump: 3000.0,
             damper_rebound: 4200.0,
             rest_length: 0.30,
@@ -135,8 +166,59 @@ impl CarTuning {
         self.drag_area + self.front_area() / WING_LD_FRONT + self.rear_area() / WING_LD_REAR
     }
 
+    pub fn axle_front(&self) -> f64 {
+        -self.wheelbase * 0.5
+    }
+
+    pub fn axle_rear(&self) -> f64 {
+        self.wheelbase * 0.5
+    }
+
     pub fn front_weight(&self) -> f64 {
-        (AXLE_REAR + self.com_forward) / (AXLE_REAR - AXLE_FRONT)
+        (self.axle_rear() + self.com_forward) / self.wheelbase
+    }
+
+    pub fn body_size(&self) -> DVec3 {
+        DVec3::new(self.body_width, self.body_height, self.body_length)
+    }
+
+    pub fn wheel_mount(&self, front: bool, left: bool) -> DVec3 {
+        let half = if front { self.track_front } else { self.track_rear } * 0.5;
+        DVec3::new(if left { -half } else { half }, self.mount_height, if front { self.axle_front() } else { self.axle_rear() })
+    }
+
+    pub fn wheel_radius(&self, front: bool) -> f64 {
+        if front {
+            self.wheel_radius_front
+        } else {
+            self.wheel_radius_rear
+        }
+    }
+
+    pub fn classic() -> CarTuning {
+        CarTuning {
+            wheelbase: 2.7,
+            track_front: 1.6,
+            track_rear: 1.6,
+            wheel_radius_front: 0.33,
+            wheel_radius_rear: 0.33,
+            wheel_width_front: 0.24,
+            wheel_width_rear: 0.24,
+            mount_height: 0.12,
+            body_length: 4.2,
+            body_width: 1.8,
+            body_height: 0.4,
+            body_center_y: 0.0,
+            inertia_length: 0.0,
+            inertia_width: 0.0,
+            inertia_height: 0.0,
+            com_height: 0.08,
+            com_forward: 0.05,
+            spring_rear: 38000.0,
+            downforce_front: 185.0,
+            downforce_rear: 225.0,
+            ..CarTuning::default()
+        }
     }
 
     pub fn ride_reference(&self) -> (f64, f64) {
@@ -177,6 +259,7 @@ impl CarTuning {
                 };
             }
             set!(
+                wheelbase, track_front, track_rear, wheel_radius_front, wheel_radius_rear, wheel_width_front, wheel_width_rear, mount_height, body_length, body_width, body_height, body_center_y, inertia_length, inertia_width, inertia_height,
                 mass, com_height, com_forward, drag_area, downforce_front, downforce_rear, aero_ride_sensitivity, rolling_resistance, spring_front, spring_rear,
                 damper_bump, damper_rebound, rest_length, max_compression, anti_roll_front, anti_roll_rear, tire_grip,
                 rear_grip_scale, peak_slip_ratio, peak_slip_angle_deg, tire_falloff, load_sensitivity, low_speed_slip_floor,

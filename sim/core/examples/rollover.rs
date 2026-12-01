@@ -1,5 +1,5 @@
 use glam::DVec3;
-use racer_core::car::{looking_at, Car, WHEEL_RADIUS};
+use racer_core::car::{looking_at, Car};
 use racer_core::tuning::CarTuning;
 
 fn run(grip: f64, v0: f64, steer: f64) -> (f64, bool) {
@@ -9,7 +9,7 @@ fn run(grip: f64, v0: f64, steer: f64) -> (f64, bool) {
     car.reset_to(DVec3::new(0.0, 0.55, 0.0), looking_at(DVec3::NEG_Z, DVec3::Y));
     car.linear_velocity = DVec3::new(0.0, 0.0, -v0);
     for w in car.wheels.iter_mut() {
-        w.spin = v0 / WHEEL_RADIUS;
+        w.spin = v0 / w.radius;
     }
     car.gear = 4;
     let mut max_roll: f64 = 0.0;

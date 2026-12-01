@@ -1,4 +1,4 @@
-use crate::car::{looking_at, Car, BODY_SIZE, WHEEL_RADIUS};
+use crate::car::{looking_at, Car};
 use crate::driver::{AiDriver, Mode, RaceView};
 use crate::limits::CarLimits;
 use crate::line::RacingLine;
@@ -162,8 +162,8 @@ fn randi_range(rng: &mut Rng, from: i64, to: i64) -> i64 {
 }
 
 fn boxes_overlap(a: &Car, b: &Car) -> bool {
-    let hw = BODY_SIZE.x * 0.5;
-    let hl = BODY_SIZE.z * 0.5;
+    let hw = a.tuning.body_width.max(b.tuning.body_width) * 0.5;
+    let hl = a.tuning.body_length.max(b.tuning.body_length) * 0.5;
     let ca = DVec2::new(a.position.x, a.position.z);
     let cb = DVec2::new(b.position.x, b.position.z);
     if ca.distance_squared(cb) > (2.0 * (hw * hw + hl * hl).sqrt()).powi(2) {
@@ -302,7 +302,7 @@ impl Race {
         let v0 = line.line_v[idx] * 0.85;
         car.linear_velocity = (rot * DVec3::NEG_Z) * v0;
         for w in car.wheels.iter_mut() {
-            w.spin = v0 / WHEEL_RADIUS;
+            w.spin = v0 / w.radius;
         }
         car.gear = 4;
         let mut c = Competitor::new(name);

@@ -6,19 +6,38 @@ const AERO_KGF := 9.81
 const WING_LD_FRONT := 12.0
 const WING_LD_REAR := 5.0
 
+@export var car_id := "gt3rs"
+
+@export_group("Geometry")
+@export var wheelbase := 2.457
+@export var track_front := 1.630
+@export var track_rear := 1.582
+@export var wheel_radius_front := 0.350
+@export var wheel_radius_rear := 0.367
+@export var wheel_width_front := 0.275
+@export var wheel_width_rear := 0.335
+@export var mount_height := 0.12
+@export var body_length := 4.572
+@export var body_width := 1.90
+@export var body_height := 1.16
+@export var body_center_y := 0.28
+@export var inertia_length := 3.85
+@export var inertia_width := 1.70
+@export var inertia_height := 0.55
+
 @export_group("Body")
 @export var mass := 1450.0
-@export var com_height := 0.08
-@export var com_forward := 0.05
+@export var com_height := -0.02
+@export var com_forward := -0.2703
 @export var drag_area := 0.52
-@export var downforce_front := 185.0
-@export var downforce_rear := 225.0
+@export var downforce_front := 135.0
+@export var downforce_rear := 275.0
 @export var aero_ride_sensitivity := 1.0
 @export var rolling_resistance := 0.012
 
 @export_group("Suspension")
 @export var spring_front := 42000.0
-@export var spring_rear := 38000.0
+@export var spring_rear := 65000.0
 @export var damper_bump := 3000.0
 @export var damper_rebound := 4200.0
 @export var rest_length := 0.30
@@ -79,3 +98,28 @@ func downforce_area() -> float:
 func total_drag_area() -> float:
 	var per_kg := AERO_KGF / (0.5 * Car.AIR_DENSITY * AERO_REF_SPEED * AERO_REF_SPEED)
 	return drag_area + downforce_front * per_kg / WING_LD_FRONT + downforce_rear * per_kg / WING_LD_REAR
+
+
+func wheel_mount(front: bool, left: bool) -> Vector3:
+	var half := (track_front if front else track_rear) * 0.5
+	return Vector3(-half if left else half, mount_height, -wheelbase * 0.5 if front else wheelbase * 0.5)
+
+
+func wheel_radius(front: bool) -> float:
+	return wheel_radius_front if front else wheel_radius_rear
+
+
+func wheel_width(front: bool) -> float:
+	return wheel_width_front if front else wheel_width_rear
+
+
+func static_compression(front: bool) -> float:
+	var wf := (wheelbase * 0.5 + com_forward) / wheelbase
+	var share := wf if front else 1.0 - wf
+	return mass * 9.8 * share * 0.5 / (spring_front if front else spring_rear)
+
+
+func ground_offset() -> float:
+	var f := mount_height - rest_length + static_compression(true) - wheel_radius_front
+	var r := mount_height - rest_length + static_compression(false) - wheel_radius_rear
+	return (f + r) * 0.5

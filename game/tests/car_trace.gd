@@ -217,7 +217,7 @@ func _run_tick() -> void:
 		car.linear_velocity = -start_xform.basis.z * v0
 		car.angular_velocity = Vector3.ZERO
 		for w in car.wheels:
-			w.spin = v0 / Car.WHEEL_RADIUS
+			w.spin = v0 / w.radius
 		car.gear = GEAR[scenario]
 		car.set_physics_process(true)
 		_begin_rows(v0)
@@ -240,7 +240,7 @@ func _begin_rows(v0: float) -> void:
 	rows.append("# row k: body and car internal state at the start of tick k (after the physics step of tick k-1 and the car update of tick k-1), plus the inputs set for tick k; t = k / 120 exactly")
 	rows.append("# values are String.num_scientific (shortest round-trip of the double value), at least as precise as %.9g")
 	rows.append("# start origin=%s,%s,%s basis_x=%s,%s,%s basis_y=%s,%s,%s basis_z=%s,%s,%s" % [_f(o.x), _f(o.y), _f(o.z), _f(b.x.x), _f(b.x.y), _f(b.x.z), _f(b.y.x), _f(b.y.y), _f(b.y.z), _f(b.z.x), _f(b.z.y), _f(b.z.z)])
-	rows.append("# start linear_velocity=-basis_z*%s angular_velocity=0 wheel_spin=%s gear=%d all other car state fresh (Car.new + reset_to); car.track=RaceTrack; tuning=CarTuning.new()" % [_f(v0), _f(v0 / Car.WHEEL_RADIUS), GEAR[scenario]])
+	rows.append("# start linear_velocity=-basis_z*%s angular_velocity=0 wheel_spin=%s gear=%d all other car state fresh (Car.new + reset_to); car.track=RaceTrack; tuning=CarTuning.new()" % [_f(v0), _f(v0 / 0.33), GEAR[scenario]])
 	if scenario == "grass":
 		rows.append("# " + start_note)
 	elif scenario != "launch":
@@ -344,7 +344,7 @@ func _write_body() -> void:
 		"car_linear_damp": probe_car.linear_damp,
 		"car_angular_damp_mode_replace": probe_car.angular_damp_mode == RigidBody3D.DAMP_MODE_REPLACE,
 		"car_angular_damp": probe_car.angular_damp,
-		"body_size": _v(Car.BODY_SIZE),
+		"body_size": _v(Vector3(1.8, 0.4, 4.2)),
 		"friction": probe_car.physics_material_override.friction,
 		"continuous_cd": probe_car.continuous_cd,
 		"physics_settings": physics,

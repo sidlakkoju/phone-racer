@@ -1,4 +1,4 @@
-use crate::car::{AIR_DENSITY, WHEEL_RADIUS};
+use crate::car::AIR_DENSITY;
 use crate::tuning::{torque_at, CarTuning};
 use std::f64::consts::TAU;
 
@@ -41,11 +41,11 @@ impl CarLimits {
             let mut best = 0.0f64;
             for &r in &t.gear_ratios {
                 let ratio = r as f32 as f64;
-                let rpm = v / WHEEL_RADIUS * ratio * t.final_drive * 60.0 / TAU;
+                let rpm = v / t.wheel_radius_rear * ratio * t.final_drive * 60.0 / TAU;
                 if rpm > t.shift_up_rpm + 150.0 {
                     continue;
                 }
-                let force = torque_at(t, maxf(rpm, t.launch_rpm)) * ratio * t.final_drive * t.drivetrain_efficiency / WHEEL_RADIUS;
+                let force = torque_at(t, maxf(rpm, t.launch_rpm)) * ratio * t.final_drive * t.drivetrain_efficiency / t.wheel_radius_rear;
                 best = maxf(best, force);
             }
             let traction = t.tire_grip * TRACTION_FACTOR * (G + traction_df_k * v * v);
@@ -64,7 +64,7 @@ impl CarLimits {
             front_weight,
             drag_k,
             rolling,
-            brake_full: t.brake_torque / WHEEL_RADIUS / t.mass,
+            brake_full: t.brake_torque / (0.5 * (t.wheel_radius_front + t.wheel_radius_rear)) / t.mass,
             top_speed,
             mass: t.mass,
             accel_table: table,

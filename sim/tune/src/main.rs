@@ -31,8 +31,12 @@ fn stage(name: &str, edge: Option<f64>, curb: Option<f64>, knots: usize, gens: u
     }
 }
 
+fn car_id() -> String {
+    env_or("CAR", "gt3rs".to_string())
+}
+
 fn car_tuning(game: &Path) -> CarTuning {
-    let mut t = CarTuning::read_tres(&game.join("tuning/car_tuning.tres")).unwrap_or_default();
+    let mut t = CarTuning::read_tres(&game.join(format!("cars/{}/factory_tuning.tres", car_id()))).unwrap_or_default();
     if let Some(g) = std::env::var("GRIP").ok().and_then(|v| v.parse().ok()) {
         t.tire_grip = g;
     }
@@ -86,7 +90,7 @@ fn main() {
             t.write_tres(&out).unwrap();
             log.line(&format!("wrote {}", out.display()));
             if env_or("INSTALL", 0) == 1 {
-                let dest = game.join("ai/track_tune.tres");
+                let dest = game.join(format!("ai/{}/track_tune.tres", car_id()));
                 if dest.exists() {
                     std::fs::copy(&dest, work.join("previous_track_tune.tres")).unwrap();
                 }
@@ -114,7 +118,7 @@ fn main() {
             log.line(&format!("done fitness {:.3} lap {:.3} -> {}", fit, t.best_lap, out.display()));
         }
         "verify" => {
-            let path = env_or("START", game.join("ai/track_tune.tres").display().to_string());
+            let path = env_or("START", game.join(format!("ai/{}/track_tune.tres", car_id())).display().to_string());
             let t = TrackTune::read_tres(Path::new(&path)).unwrap();
             let started = Instant::now();
             let checks = verify(&ctx, &t, env_or("SEEDS", 5), env_or("LAPS", 3), env_or("NOISE", 0.0), env_or("FACTOR", 1.0)).unwrap();
@@ -124,7 +128,7 @@ fn main() {
             log.line(&format!("verify took {:.2}s", started.elapsed().as_secs_f64()));
         }
         "levels" => {
-            let path = env_or("START", game.join("ai/track_tune.tres").display().to_string());
+            let path = env_or("START", game.join(format!("ai/{}/track_tune.tres", car_id())).display().to_string());
             let mut t = TrackTune::read_tres(Path::new(&path)).unwrap();
             if calibrate_levels(&ctx, &mut t, &mut log) == Some(true) {
                 t.write_tres(Path::new(&env_or("OUT", path.clone()))).unwrap();

@@ -39,7 +39,7 @@ func _next() -> void:
 func _launch_speed(v: float) -> void:
 	car.linear_velocity = -car.global_transform.basis.z * v
 	for w in car.wheels:
-		w.spin = v / Car.WHEEL_RADIUS
+		w.spin = v / w.radius
 
 
 func _hold_speed(target: float) -> float:
