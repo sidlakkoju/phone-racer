@@ -17,6 +17,10 @@ const BUTTON_CAMERA_RESET := 16
 const BUTTON_ORBIT := 32
 const BUTTON_GLANCE := 64
 const BUTTON_NEXT_VIEW := 128
+const BUTTON_LOOK_BACK := 256
+const BACKUP_HEIGHT := 0.85
+const BACKUP_PITCH := -0.1
+const BACKUP_FOV := 78.0
 
 const ORBIT_PIVOT := 0.7
 const ORBIT_PITCH_MIN := -0.1
@@ -73,6 +77,9 @@ var looking := false
 var head_yaw := 0.0
 var head_pitch := 0.0
 var zoom := 1.0
+var looking_back := false
+var _key_back := false
+var _phone_back := false
 
 var _dir := Vector3.FORWARD
 var _chase_pos := Vector3.ZERO
@@ -272,13 +279,19 @@ func _process(delta: float) -> void:
 	_head_pitch_s = lerpf(_head_pitch_s, head_pitch, k)
 	_zoom_s *= pow(zoom / _zoom_s, k)
 	var desired := _desired(xf, 1.0 - exp(-delta * 18.0))
-	if _blend < 1.0:
+	looking_back = _key_back or _phone_back
+	if looking_back:
+		desired = _look_back_transform(xf)
+	elif _blend < 1.0:
 		_blend = minf(_blend + delta / BLEND_TIME, 1.0)
 		var from := _car_frame(xf) * _blend_from
 		desired = from.interpolate_with(desired, smoothstep(0.0, 1.0, _blend))
 	global_transform = desired
 	_update_lens(spd, 1.0 - exp(-delta * 3.0))
-	_set_cabin(mode == COCKPIT)
+	if looking_back and _in_place(mode):
+		fov = BACKUP_FOV
+		near = DEFAULT_NEAR
+	_set_cabin(mode == COCKPIT and not looking_back)
 
 
 func _set_cabin(on: bool) -> void:
@@ -336,6 +349,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			orbit_by(motion.relative.x * MOUSE_RADIANS, motion.relative.y * MOUSE_RADIANS)
 		return
 	var key := event as InputEventKey
+	if key != null and key.physical_keycode == KEY_Q and not key.echo:
+		_key_back = key.pressed
+		get_viewport().set_input_as_handled()
+		return
 	if key == null or not key.pressed or key.echo:
 		return
 	match key.physical_keycode:
@@ -354,6 +371,7 @@ func _read_phone() -> void:
 	var buttons := receiver.buttons if receiver.connected else 0
 	var pressed := buttons & ~_last_buttons
 	_last_buttons = buttons
+	_phone_back = (buttons & BUTTON_LOOK_BACK) != 0
 	if pressed & BUTTON_REAR_VIEW:
 		rear_view()
 	if pressed & BUTTON_CAMERA_RESET:
@@ -471,6 +489,26 @@ func _desired(xf: Transform3D, follow: float) -> Transform3D:
 	_chase_pos = _chase_pos.lerp(_chase_target(xf.origin), follow)
 	var ahead := OVERHEAD_LOOK if mode == OVERHEAD else 3.0
 	return Transform3D(Basis.looking_at(xf.origin + Vector3.UP * 0.8 + _dir * ahead - _chase_pos, Vector3.UP), _chase_pos)
+
+
+func _look_back_transform(xf: Transform3D) -> Transform3D:
+	if _in_place(mode):
+		var tail := Vector3(0, target.tuning.ground_offset() + BACKUP_HEIGHT, target.tuning.body_length * 0.5 + 0.08)
+		var behind := _mounted_basis(xf) * Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, BACKUP_PITCH)
+		return Transform3D(behind, xf * tail)
+	var car_pos := xf.origin
+	var pos: Vector3
+	var look_at := car_pos + Vector3.UP * 0.8
+	if mode == OVERHEAD:
+		pos = car_pos + _dir * OVERHEAD_BACK + Vector3.UP * OVERHEAD_UP
+		look_at -= _dir * OVERHEAD_LOOK
+	else:
+		var far := mode == FAR_CHASE
+		pos = car_pos + _dir * distance * (1.6 if far else 1.0) + Vector3.UP * height * (1.4 if far else 1.0)
+		look_at -= _dir * 3.0
+	if target.track != null:
+		pos.y = maxf(pos.y, target.track.surface_height(pos.x, pos.z) + ORBIT_GROUND_CLEARANCE)
+	return Transform3D(Basis.looking_at(look_at - pos, Vector3.UP), pos)
 
 
 func _chase_target(car_pos: Vector3) -> Vector3:

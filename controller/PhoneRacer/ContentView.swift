@@ -6,6 +6,9 @@ struct ContentView: View {
     let haptics: HapticsPlayer
     @State private var showingTuning = false
     @AppStorage("macHosts") private var savedHosts = ""
+    @State private var game = GameState()
+    @State private var lookingBack = false
+    private let stateTimer = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
     @AppStorage("macPort") private var savedPort = Int(ControllerLink.defaultPort)
     @State private var scanning = false
     @State private var enteringHost = false
@@ -35,6 +38,12 @@ struct ContentView: View {
             }
             .overlay {
                 OrbitSurface(pad: pad, lockTarget: target, viewArea: lookArea) { setOrbit($0) }
+            }
+            .overlay(alignment: .topLeading) {
+                let back = lookBackFrame(geo.size, pad: pad)
+                lookBackButton(compact: compact)
+                    .frame(width: back.width, height: back.height)
+                    .offset(x: back.minX, y: back.minY)
             }
             .coordinateSpace(name: "screen")
             .onPreferenceChange(LookAreaFrameKey.self) { lookArea = $0 }
@@ -96,8 +105,7 @@ struct ContentView: View {
     }
 
     private func centerPanel(compact: Bool) -> some View {
-        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
-            let game = link.gameState()
+        Group {
             VStack(spacing: compact ? 8 : 10) {
                 topRow(game, compact: compact)
                 Group {
@@ -127,6 +135,15 @@ struct ContentView: View {
         }
         .foregroundStyle(.white)
         .padding(.vertical, 6)
+        .onReceive(stateTimer) { _ in
+            var next = link.gameState()
+            if !next.paused {
+                next.history = nil
+            }
+            if next != game {
+                game = next
+            }
+        }
     }
 
     private func topRow(_ game: GameState, compact: Bool) -> some View {
@@ -386,6 +403,49 @@ struct ContentView: View {
         let x = size.width * 0.73 + 14
         let height = min(64, max(48, size.height * (1 - PedalStripView.fullTravel) - 30))
         return CGRect(x: x, y: 14, width: max(size.width - 30 - x, 120), height: height)
+    }
+
+    private func lookBackFrame(_ size: CGSize, pad: CGRect) -> CGRect {
+        CGRect(x: size.width - pad.maxX, y: pad.minY, width: pad.width, height: pad.height)
+    }
+
+    private func lookBackButton(compact: Bool) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(lookingBack ? Color.orange.opacity(0.85) : Color.white.opacity(0.1))
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.orange.opacity(lookingBack ? 1 : 0.7), lineWidth: 2)
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(.title3.bold())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(lookingBack ? "Looking back" : "Look back")
+                        .font(.subheadline.bold())
+                    Text("hold")
+                        .font(.caption2)
+                        .foregroundStyle(lookingBack ? .white : .secondary)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            }
+            .padding(.horizontal, 8)
+        }
+        .foregroundStyle(.white)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in
+                    if !lookingBack {
+                        lookingBack = true
+                        link.setLookBack(true)
+                        haptics.tap()
+                    }
+                }
+                .onEnded { _ in
+                    lookingBack = false
+                    link.setLookBack(false)
+                }
+        )
     }
 
     private func lockTargetFrame(_ pad: CGRect) -> CGRect {

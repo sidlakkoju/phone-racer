@@ -87,7 +87,7 @@ func _draw() -> void:
 	var race_keys := "Esc end race · L restart race · H AI hot lap" if racing else "L race · H AI hot lap"
 	if racing and drive.race.hot_lap:
 		race_keys = "Esc end hot lap · H next level · L race"
-	var hint := "R reset · T track · G test ground · %s · P pause · hold Backspace rewind · V racing line · O planner · [ ] watch car · \\ own car · C camera (%s) · B rear view · drag look around · wheel zoom · X reset view · M map · Tab tuning · F1 details · WASD/arrows drive" % [race_keys, camera.mode_name() if camera else ChaseCamera.MODES[0]]
+	var hint := "R reset · T track · G test ground · %s · P pause · hold Backspace rewind · V racing line · O planner · [ ] watch car · \\ own car · C camera (%s) · B rear view · hold Q look back · drag look around · wheel zoom · X reset view · M map · Tab tuning · F1 details · WASD/arrows drive" % [race_keys, camera.mode_name() if camera else ChaseCamera.MODES[0]]
 	var hint_w := link_pos.x - 16.0 - 24.0
 	_text(Vector2(24, size.y - 14), hint, _fit_size(hint, 14, hint_w, 11), DIM, hint_w)
 	if drive != null and drive.time != null:

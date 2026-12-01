@@ -61,6 +61,7 @@ final class ControllerLink: @unchecked Sendable {
     static let buttonOrbit: UInt32 = 32
     static let buttonGlance: UInt32 = 64
     static let buttonNextView: UInt32 = 128
+    static let buttonLookBack: UInt32 = 256
     static let stateTimeout: UInt64 = 1_500_000
 
     private enum Wire {
@@ -107,6 +108,7 @@ final class ControllerLink: @unchecked Sendable {
     private var cameraResetUntil: UInt64 = 0
     private var nextViewUntil: UInt64 = 0
     private var orbitHeld = false
+    private var lookBack = false
     private var orbitGlance = false
     private var orbitYaw: Float = 0
     private var orbitPitch: Float = 0
@@ -206,6 +208,12 @@ final class ControllerLink: @unchecked Sendable {
     func pressNextView() {
         lock.lock()
         nextViewUntil = Self.pulse(nextViewUntil)
+        lock.unlock()
+    }
+
+    func setLookBack(_ on: Bool) {
+        lock.lock()
+        lookBack = on
         lock.unlock()
     }
 
@@ -333,6 +341,7 @@ final class ControllerLink: @unchecked Sendable {
         if now < cameraResetUntil { buttons |= Self.buttonCameraReset }
         if now < nextViewUntil { buttons |= Self.buttonNextView }
         if orbitHeld { buttons |= Self.buttonOrbit }
+        if lookBack { buttons |= Self.buttonLookBack }
         if orbitGlance { buttons |= Self.buttonGlance }
         let yaw = orbitYaw
         let pitch = orbitPitch
