@@ -313,6 +313,21 @@ func _cast_wheels() -> void:
 
 
 static func torque_at(t: CarTuning, rpm: float) -> float:
+	var c := t.torque_curve
+	if c.size() >= 4:
+		var n := c.size() / 2
+		var peak := 1.0
+		for k in n:
+			peak = maxf(peak, c[2 * k + 1])
+		var v := c[2 * n - 1]
+		if rpm <= c[0]:
+			v = c[1]
+		else:
+			for k in range(1, n):
+				if rpm <= c[2 * k]:
+					v = lerpf(c[2 * k - 1], c[2 * k + 1], (rpm - c[2 * k - 2]) / maxf(c[2 * k] - c[2 * k - 2], 1.0))
+					break
+		return v * t.peak_torque / peak
 	var f: float
 	if rpm <= t.peak_torque_rpm:
 		f = lerpf(0.55, 1.0, smoothstep(t.idle_rpm, t.peak_torque_rpm, rpm))
@@ -403,7 +418,7 @@ func _update_wheel_visuals(delta: float) -> void:
 	for w in wheels:
 		w.spin_angle = wrapf(w.spin_angle + w.spin * delta, -PI, PI)
 		w.pivot.position = w.mount - Vector3(0, tuning.rest_length - w.compression, 0)
-		w.steered.rotation.y = -steer_angle if w.front else 0.0
+		w.steered.rotation.y = -steer_angle if w.front else -tuning.rear_steer(steer_angle, speed)
 		w.spinner.rotation.x = -w.spin_angle
 	if _model != null:
 		_model.update(self, delta)

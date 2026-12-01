@@ -69,6 +69,7 @@ func _ready() -> void:
 	race.track = track
 	race.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(race)
+	audio.race = race
 	_apply_car_choice()
 	race.build_line(car.tuning)
 	recorder = LapRecorder.new()
@@ -98,6 +99,7 @@ func _ready() -> void:
 	schema.register("haptics", haptics.tuning, HapticsLink.TUNING_PATH, HapticsLink.ROWS)
 	if audio.get("tuning") != null:
 		schema.register("audio", audio.tuning, audio.TUNING_PATH, audio.ROWS)
+		schema.register("engine", _engine_sound(), car.definition.engine_sound_path(), audio.ENGINE_ROWS)
 	remote = TuningRemote.new(receiver, schema, goto)
 	remote.on_racing_line = toggle_racing_line
 	camera.target = car
@@ -184,6 +186,11 @@ func toggle_racing_line() -> void:
 	line_view.visible = not line_view.visible
 
 
+func _engine_sound() -> EngineSound:
+	audio._resolve_engine()
+	return audio.engine
+
+
 func _apply_car_choice() -> bool:
 	var ci := clampi(int(roundf(race.settings.car)), 0, CarCatalog.count() - 1)
 	var pi := int(roundf(race.settings.paint))
@@ -227,6 +234,7 @@ func _process(delta: float) -> void:
 	remote.process()
 	if not race.in_race() and _apply_car_choice():
 		schema.register("car", car.tuning, car.definition.tuning_path())
+		schema.register("engine", _engine_sound(), car.definition.engine_sound_path())
 		race.build_line(car.tuning)
 		goto("track")
 	_watch_grip(delta)

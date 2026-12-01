@@ -15,16 +15,18 @@ var _done := 0
 var _started := 0
 
 
-static func engine_params(tuning: AudioTuning, idle: float, redline: float) -> Dictionary:
+static func engine_params(sound: EngineSound, idle: float, redline: float) -> Dictionary:
 	return {
 		"idle": idle,
 		"redline": redline,
-		"cylinders": clampi(int(round(tuning.cylinders)), 3, 12),
-		"burble": clampf(tuning.engine_burble, 0.0, 1.0),
-		"tone": clampf(tuning.exhaust_tone, 0.5, 2.0),
-		"rasp": clampf(tuning.engine_rasp, 0.0, 1.0),
-		"intake": maxf(tuning.intake_roar, 0.0),
-		"crackle": maxf(tuning.overrun_crackle, 0.0),
+		"cylinders": clampi(int(round(sound.cylinders)), 3, 12),
+		"flat": sound.flat > 0.5,
+		"burble": clampf(sound.engine_burble, 0.0, 1.0),
+		"tone": clampf(sound.exhaust_tone, 0.5, 2.0),
+		"rasp": clampf(sound.engine_rasp, 0.0, 1.0),
+		"intake": maxf(sound.intake_roar, 0.0),
+		"crackle": maxf(sound.overrun_crackle, 0.0),
+		"scream": clampf(sound.scream, 0.0, 1.0),
 	}
 
 

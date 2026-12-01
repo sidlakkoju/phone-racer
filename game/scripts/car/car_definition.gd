@@ -5,6 +5,7 @@ extends Resource
 @export var display_name := ""
 @export var plain_name := ""
 @export var factory_tuning: CarTuning
+@export var engine_sound: EngineSound
 @export var model: PackedScene
 @export var detailed_model_path := ""
 @export var show_branding := true
@@ -26,6 +27,23 @@ func name_shown() -> String:
 
 func tuning_path() -> String:
 	return "res://tuning/%s.tres" % id
+
+
+func engine_sound_path() -> String:
+	return "res://tuning/engine_%s.tres" % id
+
+
+func load_engine_sound() -> EngineSound:
+	var path := engine_sound_path()
+	if ResourceLoader.exists(path):
+		var saved := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as EngineSound
+		if saved != null and saved.car_id == id:
+			return saved
+	if engine_sound != null:
+		return engine_sound.duplicate()
+	var fallback := EngineSound.new()
+	fallback.car_id = id
+	return fallback
 
 
 func load_tuning() -> CarTuning:

@@ -2,7 +2,7 @@ class_name CarModel
 extends Node3D
 
 const WHEEL_KEYS := ["fl", "fr", "rl", "rr"]
-const STEERING_RATIO := 9.5
+const STEERING_RATIO := 13.0
 const BRAKE_ON := 0.05
 
 var scene: Node3D

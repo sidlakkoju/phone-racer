@@ -6,6 +6,7 @@ pub mod line;
 pub mod race;
 pub mod rng;
 pub mod skill;
+pub mod spatial_audio;
 pub mod track;
 pub mod track_tune;
 pub mod tuning;

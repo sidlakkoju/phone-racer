@@ -54,10 +54,13 @@ func _initialize() -> void:
 	audio.car = car
 	audio.feedback = feedback
 	audio.tuning = AudioTuning.new()
-	for key in ["cylinders", "engine_burble", "exhaust_tone", "engine_rasp", "intake_roar", "overrun_crackle"]:
+	var car_id := OS.get_environment("AUDIO_CAR") if OS.get_environment("AUDIO_CAR") != "" else "gt3rs"
+	car.tuning = CarCatalog.find(car_id).factory_tuning.duplicate()
+	audio.engine = CarCatalog.find(car_id).engine_sound.duplicate()
+	for key in ["cylinders", "flat", "engine_burble", "exhaust_tone", "engine_rasp", "intake_roar", "overrun_crackle", "scream"]:
 		var value := OS.get_environment("AUDIO_" + key.to_upper())
 		if value != "":
-			audio.tuning.set(key, float(value))
+			audio.engine.set(key, float(value))
 	world.add_child(audio)
 	get_root().add_child(world)
 
@@ -119,6 +122,7 @@ func _next() -> void:
 	fake = CarFeedback.new()
 	audio.director = AudioDirector.new()
 	audio.director.tuning = audio.tuning
+	audio.director.engine = audio.engine
 	audio.director.redline = car.tuning.redline_rpm
 	audio.director.set_anchors(audio.bank)
 	audio.feedback = fake if scripted else feedback

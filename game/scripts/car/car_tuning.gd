@@ -46,7 +46,7 @@ const WING_LD_REAR := 5.0
 @export var anti_roll_rear := 12000.0
 
 @export_group("Tires")
-@export var tire_grip := 1.15
+@export var tire_grip := 1.3
 @export var rear_grip_scale := 1.0
 @export var peak_slip_ratio := 0.10
 @export var peak_slip_angle_deg := 7.0
@@ -55,27 +55,31 @@ const WING_LD_REAR := 5.0
 @export var low_speed_slip_floor := 3.0
 
 @export_group("Steering")
-@export var max_steer_deg := 34.0
+@export var max_steer_deg := 31.0
 @export var high_speed_steer_deg := 8.0
 @export var steer_speed_ref := 45.0
 @export var steer_smoothing := 0.035
 @export var countersteer_assist := 0.6
 @export var keyboard_steer_rate := 3.5
+@export var rear_steer_low := -0.113
+@export var rear_steer_high := 0.169
+@export var rear_steer_max_deg := 2.0
 
 @export_group("Engine")
-@export var idle_rpm := 900.0
-@export var redline_rpm := 7200.0
-@export var peak_torque := 520.0
-@export var peak_torque_rpm := 4800.0
-@export var engine_braking := 70.0
-@export var launch_rpm := 2800.0
-@export var final_drive := 3.7
-@export var gear_ratios := PackedFloat32Array([3.3, 2.2, 1.6, 1.25, 1.02, 0.84])
-@export var reverse_ratio := 3.2
+@export var idle_rpm := 950.0
+@export var redline_rpm := 9000.0
+@export var peak_torque := 465.0
+@export var peak_torque_rpm := 6300.0
+@export var engine_braking := 90.0
+@export var launch_rpm := 5500.0
+@export var final_drive := 4.27
+@export var gear_ratios := PackedFloat32Array([3.75, 2.38, 1.72, 1.34, 1.11, 0.96, 0.84])
+@export var torque_curve := PackedFloat32Array([1000, 300, 2000, 345, 3000, 385, 4000, 415, 5000, 440, 6300, 465, 7000, 462, 7500, 455, 8000, 446, 8500, 434, 9000, 410])
+@export var reverse_ratio := 3.42
 @export var drivetrain_efficiency := 0.88
-@export var shift_time := 0.16
-@export var shift_up_rpm := 6900.0
-@export var shift_down_rpm := 3000.0
+@export var shift_time := 0.06
+@export var shift_up_rpm := 8850.0
+@export var shift_down_rpm := 4800.0
 @export var lsd_stiffness := 45.0
 @export var lsd_preload := 120.0
 @export var reverse_engage_kmh := 3.0
@@ -88,7 +92,7 @@ const WING_LD_REAR := 5.0
 @export var abs_enabled := 1.0
 @export var tc_enabled := 1.0
 @export var tc_slip_limit := 1.5
-@export var tc_min_speed := 40.0
+@export var tc_min_speed := 0.0
 
 
 func downforce_area() -> float:
@@ -103,6 +107,12 @@ func total_drag_area() -> float:
 func wheel_mount(front: bool, left: bool) -> Vector3:
 	var half := (track_front if front else track_rear) * 0.5
 	return Vector3(-half if left else half, mount_height, -wheelbase * 0.5 if front else wheelbase * 0.5)
+
+
+func rear_steer(front_angle: float, speed: float) -> float:
+	var ratio := lerpf(rear_steer_low, rear_steer_high, smoothstep(50.0, 80.0, absf(speed) * 3.6))
+	var limit := deg_to_rad(rear_steer_max_deg)
+	return clampf(front_angle * ratio, -limit, limit)
 
 
 func wheel_radius(front: bool) -> float:

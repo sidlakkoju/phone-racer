@@ -36,6 +36,7 @@ const TIRE_BRIGHT_HZ := 7000.0
 const TIRE_DARK_HZ := 2300.0
 
 var tuning: AudioTuning
+var engine: EngineSound
 var clip_names: PackedStringArray = []
 var bus_names: PackedStringArray = []
 var offsets := PackedFloat32Array()
@@ -136,7 +137,7 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 	_time += dt
 	var sn := f.speed_norm
 	var ducking := tuning.slide_ducking if tuning else 0.4
-	var crackle := tuning.overrun_crackle if tuning else 0.5
+	var crackle := engine.overrun_crackle if engine else 0.5
 	if not _synced:
 		_synced = true
 		_shift_count = f.shift_count

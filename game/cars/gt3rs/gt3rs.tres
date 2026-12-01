@@ -1,8 +1,9 @@
-[gd_resource type="Resource" script_class="CarDefinition" load_steps=4 format=3]
+[gd_resource type="Resource" script_class="CarDefinition" load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scripts/car/car_definition.gd" id="1_def"]
 [ext_resource type="Resource" path="res://cars/gt3rs/factory_tuning.tres" id="2_tune"]
 [ext_resource type="PackedScene" path="res://cars/gt3rs/gt3rs.glb" id="3_model"]
+[ext_resource type="Resource" path="res://cars/gt3rs/engine_sound.tres" id="9_eng"]
 
 [resource]
 script = ExtResource("1_def")
@@ -10,6 +11,7 @@ id = "gt3rs"
 display_name = "Porsche 911 GT3 RS"
 plain_name = "RS Coupe"
 factory_tuning = ExtResource("2_tune")
+engine_sound = ExtResource("9_eng")
 model = ExtResource("3_model")
 detailed_model_path = "res://cars/gt3rs/hd/gt3rs_hd.glb"
 show_branding = true

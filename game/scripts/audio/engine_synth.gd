@@ -9,6 +9,7 @@ const MODE_LIMITER := 2
 const EXHAUST_FORMANTS := [[95.0, 4.0, 2.2], [185.0, 4.5, 1.6], [345.0, 5.0, 1.8], [610.0, 5.0, 1.3], [1080.0, 5.0, 1.0], [1900.0, 4.0, 0.7], [3100.0, 3.0, 0.45]]
 const INTAKE_FORMANTS := [[170.0, 3.0, 1.5], [420.0, 4.0, 2.4], [760.0, 5.0, 2.0], [1350.0, 4.0, 1.2], [2400.0, 3.0, 0.5]]
 const CROSS_BANKS := [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0]
+const SCREAM_FORMANTS := [[2600.0, 6.0, 1.4], [4300.0, 6.0, 0.9]]
 
 
 static func anchor_rpms(idle: float, redline: float) -> PackedFloat32Array:
@@ -66,7 +67,7 @@ static func pulse(n: int, rise: float, decay: float, spike := 0.0) -> PackedFloa
 	return p
 
 
-static func shaped(p: PackedFloat32Array, formants: Array, tone: float, direct: float, top_scale: float, low := 0.0) -> PackedFloat32Array:
+static func shaped(p: PackedFloat32Array, formants: Array, tone: float, direct: float, top_scale: float, low := 0.0, scream := 0.0) -> PackedFloat32Array:
 	var n := p.size()
 	var w := PackedFloat32Array()
 	w.resize(n)
@@ -80,6 +81,9 @@ static func shaped(p: PackedFloat32Array, formants: Array, tone: float, direct: 
 		else:
 			gain *= 1.0 + 0.9 * low
 		AudioDsp.filter_add(p, w, AudioDsp.bandpass(f[0] * tone, f[1], RATE), gain)
+	if scream > 0.0:
+		for f in SCREAM_FORMANTS:
+			AudioDsp.filter_add(p, w, AudioDsp.bandpass(f[0] * lerpf(1.0, tone, 0.3), f[1], RATE), f[2] * scream * (1.0 - low))
 	AudioDsp.fade_tail(w, 0.3)
 	return w
 
@@ -136,6 +140,7 @@ static func render_loop(spec: Dictionary) -> AudioClip:
 	var rasp: float = spec["rasp"]
 	var intake_level: float = spec["intake"]
 	var crackle: float = spec["crackle"]
+	var scream: float = spec.get("scream", 0.0)
 	var on_load := mode != MODE_OFF
 	var low := clampf(1.0 - norm / 0.28, 0.0, 1.0)
 	var rng := RandomNumberGenerator.new()
@@ -156,7 +161,9 @@ static func render_loop(spec: Dictionary) -> AudioClip:
 
 	var rise := lerpf(0.00030, 0.00013, norm) / (0.6 + 0.8 * rasp)
 	var decay := clampf(0.035 * cycle_s, 0.00045, 0.0045)
-	var top_scale := 1.0 - 0.35 * norm
+	var top_scale := 1.0 - 0.35 * norm * (1.0 - scream) + 0.6 * scream * pow(norm, 1.5)
+	rise /= 1.0 + 0.6 * scream * norm
+	var scream_here := scream * pow(norm, 1.2) * (1.0 if on_load else 0.4)
 	if not on_load:
 		rise *= 2.5
 		decay *= 1.5
@@ -164,9 +171,9 @@ static func render_loop(spec: Dictionary) -> AudioClip:
 	rise *= 1.0 + (2.0 if on_load else 4.0) * low
 	var wavelet_n := int(clampf(0.5 * cycle_s + 0.025, 0.03, 0.07) * RATE)
 	var p := pulse(wavelet_n, rise, decay, (0.9 + 1.2 * rasp) if on_load else 0.3)
-	var bank_wavelets := [shaped(p, EXHAUST_FORMANTS, tone, 1.0, top_scale, low)]
+	var bank_wavelets := [shaped(p, EXHAUST_FORMANTS, tone, 1.0, top_scale, low, scream_here)]
 	if two_banks:
-		bank_wavelets.append(shaped(p, EXHAUST_FORMANTS, tone * 1.11, 1.0, top_scale, low))
+		bank_wavelets.append(shaped(p, EXHAUST_FORMANTS, tone * 1.11, 1.0, top_scale, low, scream_here))
 	var flow := noise_bursts(12, int(clampf(decay * 5.0, 0.004, 0.02) * RATE), decay * 1.5, 1700.0 * tone, voice_rng)
 	var intake_width := clampf(0.08 * cycle_s, 0.0005, 0.005)
 	var intake_n := int(clampf(0.4 * cycle_s + 0.02, 0.025, 0.05) * RATE)
@@ -275,7 +282,7 @@ static func render_loop(spec: Dictionary) -> AudioClip:
 	var flow_rel := (0.035 + 0.11 * norm * norm) * (0.4 + 1.2 * rasp) * (1.0 if on_load else 0.4) * (1.0 - 0.92 * low)
 	var noise_gain := flow_rel * exhaust_rms / maxf(AudioDsp.rms(noise_buf), 1e-9)
 	var drive := (1.1 if on_load else 0.35 + 0.55 * low) / (exhaust_rms * 3.0)
-	var intake_rel := intake_level * (0.25 + 0.55 * pow(norm, 1.5)) if on_load else 0.05
+	var intake_rel := intake_level * (0.25 + (0.55 + 0.35 * scream) * pow(norm, 1.5)) if on_load else 0.05
 	var mech_rel := ((0.04 + 0.04 * norm) if on_load else (0.10 + 0.06 * norm)) * (1.0 - 0.9 * low)
 	var whine_rel := (0.012 + 0.025 * norm) * (1.0 - low)
 	var sat_level := drive * exhaust_rms / sqrt(1.0 + drive * drive * exhaust_rms * exhaust_rms)

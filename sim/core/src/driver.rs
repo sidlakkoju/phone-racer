@@ -1142,7 +1142,7 @@ impl AiDriver {
         let k_psi = 2.0 * 1.0 * w / v_eff;
         let kappa_des = kappa + clampf(k_e * e, -0.15, 0.15) + clampf(k_psi * psi, -0.25, 0.25);
         let yaw = ang.y;
-        let delta_left = (t.wheelbase * kappa_des).atan() + 0.0012 * v * v * kappa_des + self.kr * (v * kappa_des - yaw);
+        let delta_left = (t.effective_wheelbase(v) * kappa_des).atan() + 0.0012 * v * v * kappa_des + self.kr * (v * kappa_des - yaw);
         let mut steer = -delta_left;
         if v > 6.0 && vf > 0.0 {
             let com = car.com_global();

@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="EngineSound" format=3]
+
+[ext_resource type="Script" path="res://scripts/audio/engine_sound.gd" id="1_eng"]
+
+[resource]
+script = ExtResource("1_eng")
+car_id = "classic"
+cylinders = 8.0
+flat = 0.0
+engine_burble = 1.0
+exhaust_tone = 1.0
+engine_rasp = 0.5
+intake_roar = 0.6
+overrun_crackle = 0.5
+scream = 0.0

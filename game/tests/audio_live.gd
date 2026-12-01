@@ -61,8 +61,8 @@ func _process(delta: float) -> bool:
 	_key(KEY_S, t > 10.0 and t < 13.0)
 	if t > 13.5 and not keys.has("retune"):
 		keys["retune"] = true
-		audio.tuning.cylinders = 6.0
-		audio.tuning.engine_burble = 0.0
+		audio.engine.cylinders = 8.0
+		audio.engine.flat = 0.0
 	var available := capture.get_frames_available()
 	if available > 0:
 		var buffer := capture.get_buffer(available)
@@ -91,7 +91,7 @@ func _finish() -> void:
 	for row in schema.rows:
 		if row[1] == "audio":
 			sound_rows += 1
-	print("tuning rows registered for audio: %d; live engine re-render after changing cylinders to 6: %s (%.0f ms)" % [sound_rows, "swapped" if audio.get("_pending") == null and audio.get("_engine_params")["cylinders"] == 6 else "NOT swapped", audio.bank.render_msec])
+	print("tuning rows registered for audio: %d; live engine re-render after changing cylinders to 8: %s (%.0f ms)" % [sound_rows, "swapped" if audio.get("_pending") == null and audio.get("_engine_params")["cylinders"] == 8 else "NOT swapped", audio.bank.render_msec])
 	var names: PackedStringArray = []
 	for i in AudioServer.bus_count:
 		names.append("%s->%s(%d fx)" % [AudioServer.get_bus_name(i), AudioServer.get_bus_send(i), AudioServer.get_bus_effect_count(i)])

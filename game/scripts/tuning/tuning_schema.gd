@@ -12,6 +12,8 @@ const ROWS := [
 	["Steering", "car", "steer_speed_ref", 1.0, 10.0, 90.0],
 	["Steering", "car", "steer_smoothing", 0.005, 0.0, 0.2],
 	["Steering", "car", "countersteer_assist", 0.05, 0.0, 1.5],
+	["Steering", "car", "rear_steer_low", 0.01, -0.3, 0.0],
+	["Steering", "car", "rear_steer_high", 0.01, 0.0, 0.4],
 	["Assists", "car", "tc_enabled", 1.0, 0.0, 1.0],
 	["Assists", "car", "tc_min_speed", 5.0, 0.0, 200.0],
 	["Assists", "car", "tc_slip_limit", 0.1, 1.0, 4.0],
@@ -30,8 +32,8 @@ const ROWS := [
 	["Suspension", "car", "anti_roll_rear", 1000.0, 0.0, 80000.0],
 	["Engine", "car", "peak_torque", 10.0, 100.0, 1500.0],
 	["Engine", "car", "final_drive", 0.05, 2.0, 6.0],
-	["Engine", "car", "shift_up_rpm", 100.0, 4000.0, 7200.0],
-	["Engine", "car", "shift_down_rpm", 100.0, 1500.0, 5000.0],
+	["Engine", "car", "shift_up_rpm", 100.0, 4000.0, 9500.0],
+	["Engine", "car", "shift_down_rpm", 100.0, 1500.0, 8000.0],
 	["Engine", "car", "lsd_stiffness", 5.0, 0.0, 200.0],
 	["Engine", "car", "lsd_preload", 10.0, 0.0, 1000.0],
 	["Engine", "car", "reverse_engage_kmh", 0.5, 0.5, 20.0],
@@ -67,6 +69,10 @@ func register(key: String, resource: Resource, path: String, extra_rows: Array =
 		var def := CarCatalog.find((resource as CarTuning).car_id)
 		if def != null:
 			_defaults[key] = def.factory_tuning
+	if resource is EngineSound:
+		var def := CarCatalog.find((resource as EngineSound).car_id)
+		if def != null and def.engine_sound != null:
+			_defaults[key] = def.engine_sound
 	rows.append_array(extra_rows)
 
 

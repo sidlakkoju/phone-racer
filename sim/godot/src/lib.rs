@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 mod convert;
 mod race_bind;
+mod spatial_bind;
 mod tuner_bind;
 use convert::{dquat_from_basis, dvec, vec3};
 use racer_core::elevation::ElevationParams;
@@ -142,8 +143,12 @@ pub fn read_tuning(res: &Gd<Resource>) -> CarTuning {
         max_steer_deg, high_speed_steer_deg, steer_speed_ref, steer_smoothing, countersteer_assist, keyboard_steer_rate,
         idle_rpm, redline_rpm, peak_torque, peak_torque_rpm, engine_braking, launch_rpm, final_drive, reverse_ratio,
         drivetrain_efficiency, shift_time, shift_up_rpm, shift_down_rpm, lsd_stiffness, lsd_preload, reverse_engage_kmh,
-        brake_torque, brake_bias_front, abs_enabled, tc_enabled, tc_slip_limit, tc_min_speed
+        brake_torque, brake_bias_front, abs_enabled, tc_enabled, tc_slip_limit, tc_min_speed, rear_steer_low, rear_steer_high,
+        rear_steer_max_deg
     );
+    if let Ok(c) = res.get("torque_curve").try_to::<PackedFloat32Array>() {
+        t.torque_curve = c.as_slice().iter().map(|v| *v as f64).collect();
+    }
     if let Ok(g) = res.get("gear_ratios").try_to::<PackedFloat32Array>() {
         if !g.is_empty() {
             t.gear_ratios = g.as_slice().iter().map(|v| *v as f64).collect();

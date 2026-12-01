@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root=${0:A:h:h}
-grips=(${=GRIPS:-0.8 1.0 1.35 1.55 1.7})
+grips=(${=GRIPS:-0.8 1.0 1.15 1.55 1.7})
 car=${CAR:-gt3rs}
 export CAR=$car
 base=${BASE:-$root/game/ai/$car/track_tune.tres}
@@ -13,7 +13,8 @@ seed_for() {
     local d=$(( fg > g ? fg - g : g - fg ))
     if (( d < best_d )); then best_d=$d; best=$f; fi
   done
-  local d0=$(( g > 1.15 ? g - 1.15 : 1.15 - g ))
+  local bg=${BASE_GRIP:-1.3}
+  local d0=$(( g > bg ? g - bg : bg - g ))
   (( d0 <= best_d )) && best=$base
   echo $best
 }

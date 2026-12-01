@@ -548,6 +548,7 @@ impl Car {
         let a = delta / WHEEL_INERTIA;
         let ang = self.angular_velocity;
         let steer_angle = self.steer_angle;
+        let rear_steer = t.rear_steer(steer_angle, self.speed);
         for i in 0..4 {
             let (grounded, load) = (self.wheels[i].grounded, self.wheels[i].load);
             let radius = self.wheels[i].radius;
@@ -565,7 +566,7 @@ impl Car {
                     continue;
                 }
             }
-            let steer = if self.wheels[i].front { steer_angle } else { 0.0 };
+            let steer = if self.wheels[i].front { steer_angle } else { rear_steer };
             let heading = DQuat::from_axis_angle(up, -steer) * fwd_body;
             let w = &mut self.wheels[i];
             let n = w.normal;
