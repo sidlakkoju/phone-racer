@@ -9,6 +9,7 @@ const TYPE_TUNING := 3
 const TYPE_COMMAND := 4
 const INPUT_SIZE := 32
 const INPUT_ORBIT_SIZE := 40
+const INPUT_ZOOM_SIZE := 44
 const ECHO_SIZE := 24
 const SEQ_MOD := 0x100000000
 const SEQ_HALF := 0x80000000
@@ -24,6 +25,7 @@ var brake := 0.0
 var buttons := 0
 var orbit_yaw := 0.0
 var orbit_pitch := 0.0
+var orbit_zoom := 1.0
 var connected := false
 var peer_address := ""
 var peer_ip := ""
@@ -46,6 +48,7 @@ var _brake := 0.0
 var _buttons := 0
 var _orbit_yaw := 0.0
 var _orbit_pitch := 0.0
+var _orbit_zoom := 1.0
 var _peer := ""
 var _peer_ip := ""
 var _peer_port := 0
@@ -95,6 +98,7 @@ func _physics_process(_delta: float) -> void:
 	buttons = _buttons
 	orbit_yaw = _orbit_yaw
 	orbit_pitch = _orbit_pitch
+	orbit_zoom = _orbit_zoom
 	peer_address = _peer
 	peer_ip = _peer_ip
 	peer_port = _peer_port
@@ -241,6 +245,9 @@ func _ingest(packet: PackedByteArray, seq: int, phone_time: int, arrival: int, p
 	if not (is_finite(_orbit_yaw) and is_finite(_orbit_pitch)):
 		_orbit_yaw = 0.0
 		_orbit_pitch = 0.0
+	_orbit_zoom = packet.decode_float(40) if packet.size() >= INPUT_ZOOM_SIZE else 1.0
+	if not (is_finite(_orbit_zoom) and _orbit_zoom > 0.0):
+		_orbit_zoom = 1.0
 	if _pending_samples.size() < MAX_PENDING_SAMPLES * 2:
 		_pending_samples.append(arrival)
 		_pending_samples.append(phone_time)

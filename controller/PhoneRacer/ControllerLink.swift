@@ -72,7 +72,7 @@ final class ControllerLink: @unchecked Sendable {
         static let typeCommand: UInt8 = 4
         static let typeHaptics: UInt8 = 5
         static let typeState: UInt8 = 6
-        static let inputSize = 40
+        static let inputSize = 44
         static let echoSize = 24
     }
 
@@ -110,6 +110,7 @@ final class ControllerLink: @unchecked Sendable {
     private var orbitGlance = false
     private var orbitYaw: Float = 0
     private var orbitPitch: Float = 0
+    private var orbitZoom: Float = 1
     private var game = GameState()
     private var gameAt: UInt64 = 0
     private var rawAngle = 0.0
@@ -208,12 +209,13 @@ final class ControllerLink: @unchecked Sendable {
         lock.unlock()
     }
 
-    func setOrbit(held: Bool, glance: Bool, yaw: Float, pitch: Float) {
+    func setOrbit(held: Bool, glance: Bool, yaw: Float, pitch: Float, zoom: Float) {
         lock.lock()
         orbitHeld = held
         orbitGlance = held && glance
         orbitYaw = held ? yaw : 0
         orbitPitch = held ? pitch : 0
+        orbitZoom = held && zoom.isFinite && zoom > 0 ? zoom : 1
         lock.unlock()
     }
 
@@ -334,6 +336,7 @@ final class ControllerLink: @unchecked Sendable {
         if orbitGlance { buttons |= Self.buttonGlance }
         let yaw = orbitYaw
         let pitch = orbitPitch
+        let zoom = orbitZoom
         let conn = connection
         if conn != nil { sentCount += 1 }
         lock.unlock()
@@ -350,6 +353,7 @@ final class ControllerLink: @unchecked Sendable {
             p.storeBytes(of: buttons.littleEndian, toByteOffset: 28, as: UInt32.self)
             p.storeBytes(of: yaw.bitPattern.littleEndian, toByteOffset: 32, as: UInt32.self)
             p.storeBytes(of: pitch.bitPattern.littleEndian, toByteOffset: 36, as: UInt32.self)
+            p.storeBytes(of: zoom.bitPattern.littleEndian, toByteOffset: 40, as: UInt32.self)
         }
         conn.send(content: packet, completion: .idempotent)
     }

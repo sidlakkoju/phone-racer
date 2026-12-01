@@ -132,6 +132,14 @@ final class HapticsPlayer: @unchecked Sendable {
         }
     }
 
+    func lockClick() {
+        queue.async { [self] in
+            guard engineReady else { return }
+            transient(0.85, 0.9)
+            transient(0.55, 0.6, delay: 0.07)
+        }
+    }
+
     func receive(payload: Data) {
         guard let next = HapticFrame(payload: payload) else { return }
         queue.async { [self] in

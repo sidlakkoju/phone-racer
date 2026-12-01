@@ -8,7 +8,7 @@ MAGIC = 0x5052
 VERSION = 1
 TYPE_INPUT = 1
 TYPE_ECHO = 2
-INPUT = struct.Struct("<HBBIQfffIff")
+INPUT = struct.Struct("<HBBIQfffIfff")
 BUTTON_REAR_VIEW = 8
 BUTTON_CAMERA_RESET = 16
 BUTTON_NEXT_VIEW = 128
@@ -30,7 +30,11 @@ def main():
     parser.add_argument("--still", action="store_true", help="send no steering, throttle or brake")
     parser.add_argument("--orbit", type=float, default=0.0, metavar="DEG", help="hold the orbit button and swing the camera this many degrees over the run")
     parser.add_argument("--orbit-pitch", type=float, default=0.0, metavar="DEG", help="pitch change over the run while orbiting")
+    parser.add_argument("--zoom", type=float, default=1.0, metavar="FACTOR", help="pinch to this zoom factor over the run while orbiting (above 1 zooms in)")
     parser.add_argument("--glance", action="store_true", help="mark the orbit as a glance, so the view springs back on release")
+    parser.add_argument("--lock", action="store_true", help="act like the locked Look around button: hold orbit (no glance) until the end of the run or --unlock-at")
+    parser.add_argument("--unlock-at", type=float, default=-1.0, metavar="S", help="with --lock, unlock at this time")
+    parser.add_argument("--short", action="store_true", help="send the older 40-byte packet without the zoom field")
     parser.add_argument("--rear-view-at", type=float, default=-1.0, metavar="S", help="tap the rear-view button at this time")
     parser.add_argument("--reset-view-at", type=float, default=-1.0, metavar="S", help="tap the reset-view button at this time")
     parser.add_argument("--next-view-at", type=float, nargs="*", default=[], metavar="S", help="tap the next-view button at these times")
@@ -54,19 +58,26 @@ def main():
                 steer = throttle = brake = 0.0
             buttons = 0
             yaw = pitch = 0.0
-            hold = args.orbit != 0.0 or args.orbit_pitch != 0.0
-            if hold and t < args.seconds - 0.3:
-                k = min(t / max(args.seconds - 0.8, 0.1), 1.0)
-                buttons |= BUTTON_ORBIT | (BUTTON_GLANCE if args.glance else 0)
+            zoom = 1.0
+            hold = args.lock or args.orbit != 0.0 or args.orbit_pitch != 0.0 or args.zoom != 1.0
+            if args.lock:
+                end = args.unlock_at if args.unlock_at >= 0.0 else args.seconds + 1.0
+            else:
+                end = args.seconds - 0.3
+            if hold and t < end:
+                k = min(t / max(min(end, args.seconds) - 0.8, 0.1), 1.0)
+                buttons |= BUTTON_ORBIT | (BUTTON_GLANCE if args.glance and not args.lock else 0)
                 yaw = math.radians(args.orbit) * k
                 pitch = math.radians(args.orbit_pitch) * k
+                zoom = args.zoom ** k
             if 0.0 <= args.rear_view_at <= t < args.rear_view_at + 0.2:
                 buttons |= BUTTON_REAR_VIEW
             if 0.0 <= args.reset_view_at <= t < args.reset_view_at + 0.2:
                 buttons |= BUTTON_CAMERA_RESET
             if any(0.0 <= at <= t < at + 0.2 for at in args.next_view_at):
                 buttons |= BUTTON_NEXT_VIEW
-            sock.sendto(INPUT.pack(MAGIC, VERSION, TYPE_INPUT, seq, now_us(), steer, throttle, brake, buttons, yaw, pitch), (args.host, args.port))
+            packet = INPUT.pack(MAGIC, VERSION, TYPE_INPUT, seq, now_us(), steer, throttle, brake, buttons, yaw, pitch, zoom)
+            sock.sendto(packet[:40] if args.short else packet, (args.host, args.port))
             next_send += period
         try:
             while True:

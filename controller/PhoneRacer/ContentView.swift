@@ -11,13 +11,15 @@ struct ContentView: View {
     @State private var enteringHost = false
     @State private var manualHost = ""
     @State private var rewindHeld = false
-    @State private var orbitPad: CGRect = .zero
-    @State private var orbitHeld = false
+    @State private var lookArea: CGRect = .zero
+    @State private var look = LookUI()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         GeometryReader { geo in
             let compact = geo.size.height < 400 || geo.size.width * 0.46 < 380
+            let pad = lookPadFrame(geo.size)
+            let target = lockTargetFrame(pad)
             HStack(spacing: 0) {
                 PedalStrip(kind: .brake) { link.setBrake($0) }
                     .frame(width: geo.size.width * 0.27)
@@ -27,6 +29,15 @@ struct ContentView: View {
                 PedalStrip(kind: .throttle) { link.setThrottle($0) }
                     .frame(width: geo.size.width * 0.27)
             }
+            .overlay(alignment: .topLeading) {
+                lookOverlay(pad: pad, target: target, compact: compact)
+                    .allowsHitTesting(false)
+            }
+            .overlay {
+                OrbitSurface(pad: pad, lockTarget: target, viewArea: lookArea) { setOrbit($0) }
+            }
+            .coordinateSpace(name: "screen")
+            .onPreferenceChange(LookAreaFrameKey.self) { lookArea = $0 }
         }
         .ignoresSafeArea()
         .background(Color(red: 0.06, green: 0.07, blue: 0.09))
@@ -89,10 +100,17 @@ struct ContentView: View {
             let game = link.gameState()
             VStack(spacing: compact ? 8 : 10) {
                 topRow(game, compact: compact)
-                if game.paused {
-                    pausePanel(game, compact: compact)
-                } else {
-                    drivePanel(game, compact: compact)
+                Group {
+                    if game.paused {
+                        pausePanel(game, compact: compact)
+                    } else {
+                        drivePanel(game, compact: compact)
+                    }
+                }
+                .background {
+                    GeometryReader { g in
+                        Color.clear.preference(key: LookAreaFrameKey.self, value: g.frame(in: .named("screen")))
+                    }
                 }
             }
             .padding(10)
@@ -106,12 +124,7 @@ struct ContentView: View {
                         }
                 }
             }
-            .overlay {
-                OrbitSurface(pad: orbitPad) { setOrbit($0) }
-            }
-            .coordinateSpace(name: "center")
         }
-        .onPreferenceChange(OrbitPadFrameKey.self) { orbitPad = $0 }
         .foregroundStyle(.white)
         .padding(.vertical, 6)
     }
@@ -198,7 +211,6 @@ struct ContentView: View {
                     pairButton
                     raceMenu
                     lineButton(game, compact: true)
-                    watchMenu(game)
                     centerButton
                     resetButton
                     tuneButton
@@ -207,7 +219,6 @@ struct ContentView: View {
                     pairButton
                     raceMenu
                     lineButton(game, compact: true)
-                    watchMenu(game)
                     centerButton
                     resetButton
                     tuneButton
@@ -218,7 +229,6 @@ struct ContentView: View {
                         pairButton
                         raceMenu
                         lineButton(game, compact: true)
-                        watchMenu(game)
                         tuneButton
                     }
                     HStack(spacing: 6) {
@@ -228,7 +238,7 @@ struct ContentView: View {
                 }
                 .controlSize(.small)
             }
-            cameraRow(compact: compact)
+            cameraRow(game, compact: compact)
             TimelineView(.periodic(from: .now, by: 0.2)) { _ in
                 let s = link.snapshot()
                 VStack(spacing: compact ? 5 : 8) {
@@ -329,22 +339,37 @@ struct ContentView: View {
             }
             .buttonStyle(.bordered)
             .lineLimit(1)
-            cameraRow(compact: compact)
+            cameraRow(game, compact: compact)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func cameraRow(compact: Bool) -> some View {
+    private func cameraRow(_ game: GameState, compact: Bool) -> some View {
         HStack(spacing: compact ? 6 : 8) {
             cameraButton(title: "View", symbol: "camera.rotate", compact: compact) {
                 link.pressNextView()
             }
-            orbitPadView(compact: compact)
+            watchMenu(game, compact: compact)
             cameraButton(title: "Reset view", symbol: "arrow.counterclockwise", compact: compact) {
                 link.pressCameraReset()
             }
         }
-        .frame(height: compact ? 48 : 56)
+        .frame(height: compact ? 44 : 52)
+    }
+
+    private func cameraTile(title: String, symbol: String, tint: Color? = nil) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.headline)
+            Text(title)
+                .font(.subheadline.bold())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .foregroundStyle(tint ?? .white)
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background((tint ?? .white).opacity(tint == nil ? 0.1 : 0.22), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func cameraButton(title: String, symbol: String, compact: Bool, action: @escaping () -> Void) -> some View {
@@ -352,53 +377,144 @@ struct ContentView: View {
             action()
             haptics.tap()
         } label: {
-            VStack(spacing: 2) {
-                Image(systemName: symbol)
-                    .font(.headline)
-                Text(title)
-                    .font(.caption.bold())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            cameraTile(title: title, symbol: symbol)
         }
         .buttonStyle(.plain)
-        .frame(width: compact ? 64 : 76)
     }
 
-    private func orbitPadView(compact: Bool) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(orbitHeld ? Color.cyan.opacity(0.35) : Color.white.opacity(0.1))
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.cyan.opacity(0.7), lineWidth: 2)
+    private func lookPadFrame(_ size: CGSize) -> CGRect {
+        let x = size.width * 0.73 + 14
+        let height = min(64, max(48, size.height * (1 - PedalStripView.fullTravel) - 30))
+        return CGRect(x: x, y: 14, width: max(size.width - 30 - x, 120), height: height)
+    }
+
+    private func lockTargetFrame(_ pad: CGRect) -> CGRect {
+        let size: CGFloat = 58
+        return CGRect(x: pad.midX - size / 2, y: pad.maxY + 50, width: size, height: size)
+    }
+
+    private func lookOverlay(pad: CGRect, target: CGRect, compact: Bool) -> some View {
+        ZStack(alignment: .topLeading) {
+            if look.locked && lookArea != .zero {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(Color.cyan, lineWidth: 3)
+                    .frame(width: lookArea.width + 10, height: lookArea.height + 10)
+                    .offset(x: lookArea.minX - 5, y: lookArea.minY - 5)
+                Label("Drag to look · pinch to zoom", systemImage: "lock.fill")
+                    .font(.caption.bold())
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color.cyan, in: Capsule())
+                    .fixedSize()
+                    .frame(width: lookArea.width, alignment: .center)
+                    .offset(x: lookArea.minX, y: lookArea.maxY - 6)
+            }
+            if look.holding && !look.locked {
+                lockTrack(pad: pad, target: target)
+            }
+            lookPad(compact: compact)
+                .frame(width: pad.width, height: pad.height)
+                .offset(x: pad.minX, y: pad.minY)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .animation(.easeOut(duration: 0.15), value: look.locked)
+        .animation(.easeOut(duration: 0.15), value: look.holding)
+    }
+
+    private func lockTrack(pad: CGRect, target: CGRect) -> some View {
+        let top = pad.maxY + 4
+        let bottom = target.midY
+        let puck: CGFloat = 30
+        let travel = bottom - pad.midY
+        let active = look.lockSliding
+        return ZStack(alignment: .topLeading) {
+            Capsule()
+                .fill(Color.white.opacity(active ? 0.35 : 0.18))
+                .frame(width: 6, height: max(bottom - top, 0))
+                .offset(x: pad.midX - 3, y: top)
+            Circle()
+                .fill(active ? Color.cyan.opacity(0.35 + 0.5 * look.lockProgress) : Color.black.opacity(0.75))
+                .overlay { Circle().strokeBorder(Color.cyan, lineWidth: 2) }
+                .overlay {
+                    Image(systemName: look.lockProgress > 0.85 ? "lock.fill" : "lock.open.fill")
+                        .font(.title3.bold())
+                        .foregroundStyle(active ? Color.black : Color.cyan)
+                }
+                .frame(width: target.width, height: target.height)
+                .offset(x: target.minX, y: target.minY)
+            if active {
+                Circle()
+                    .fill(Color.cyan)
+                    .overlay {
+                        Image(systemName: "rotate.3d")
+                            .font(.footnote.bold())
+                            .foregroundStyle(.black)
+                    }
+                    .frame(width: puck, height: puck)
+                    .offset(x: pad.midX - puck / 2, y: pad.midY + travel * look.lockProgress - puck / 2)
+            }
+            Text("Slide to lock")
+                .font(.caption2.bold())
+                .foregroundStyle(.cyan)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(.black.opacity(0.6), in: Capsule())
+                .fixedSize()
+                .frame(width: 120)
+                .offset(x: target.midX - 60, y: target.maxY + 4)
+        }
+    }
+
+    private func lookPad(compact: Bool) -> some View {
+        let locked = look.locked
+        let title: String
+        let subtitle: String
+        if locked {
+            title = "Locked"
+            subtitle = "tap to unlock"
+        } else if look.lockSliding {
+            title = "Slide to lock"
+            subtitle = "lift to cancel"
+        } else if look.glancing {
+            title = "Glancing"
+            subtitle = "lift to spring back"
+        } else if look.holding {
+            title = "Drag to look"
+            subtitle = "2nd finger · slide ↓ to lock"
+        } else {
+            title = "Look around"
+            subtitle = "hold · slide ↓ to lock"
+        }
+        return ZStack {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(locked ? Color.cyan : (look.holding ? Color.cyan.opacity(0.35) : Color.white.opacity(0.1)))
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.cyan.opacity(locked ? 1 : 0.7), lineWidth: 2)
             HStack(spacing: 8) {
-                Image(systemName: "rotate.3d")
+                Image(systemName: locked ? "lock.fill" : "rotate.3d")
                     .font(.title3.bold())
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(orbitHeld ? "Drag to orbit" : "Look around")
+                    Text(title)
                         .font(.subheadline.bold())
-                    Text(orbitHeld ? "2nd finger keeps the view · slide this one to glance" : "hold, then drag with another finger")
+                    Text(subtitle)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .opacity(0.75)
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             }
+            .foregroundStyle(locked ? Color.black : Color.white)
             .padding(.horizontal, 8)
-        }
-        .background {
-            GeometryReader { g in
-                Color.clear.preference(key: OrbitPadFrameKey.self, value: g.frame(in: .named("center")))
-            }
         }
     }
 
     private func setOrbit(_ g: OrbitGesture) {
-        if g.held && !orbitHeld { haptics.tap() }
-        if orbitHeld != g.held { orbitHeld = g.held }
-        link.setOrbit(held: g.held, glance: g.glance, yaw: g.yaw, pitch: g.pitch)
+        if g.ui.holding && !look.holding { haptics.tap() }
+        if g.ui.locked && !look.locked { haptics.lockClick() }
+        if !g.ui.locked && look.locked { haptics.tap() }
+        if look != g.ui { look = g.ui }
+        link.setOrbit(held: g.held, glance: g.glance, yaw: g.yaw, pitch: g.pitch, zoom: g.zoom)
     }
 
     private var pairButton: some View {
@@ -422,7 +538,7 @@ struct ContentView: View {
         .buttonStyle(.bordered)
     }
 
-    private func watchMenu(_ game: GameState) -> some View {
+    private func watchMenu(_ game: GameState, compact: Bool) -> some View {
         Menu {
             Button("Next car", systemImage: "chevron.right") { link.sendCommand(["op": "watch", "dir": 1]) }
             Button("Previous car", systemImage: "chevron.left") { link.sendCommand(["op": "watch", "dir": -1]) }
@@ -432,13 +548,12 @@ struct ContentView: View {
                 link.sendCommand(["op": "overlay"])
             }
         } label: {
-            Image(systemName: "binoculars")
+            cameraTile(title: "Watch", symbol: "binoculars", tint: game.watching.isEmpty && !game.overlay ? nil : .cyan)
         } primaryAction: {
             link.sendCommand(["op": "watch", "dir": 1])
             haptics.tap()
         }
-        .buttonStyle(.bordered)
-        .tint(game.watching.isEmpty && !game.overlay ? nil : .cyan)
+        .buttonStyle(.plain)
     }
 
     private var centerButton: some View {

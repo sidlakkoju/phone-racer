@@ -23,7 +23,20 @@ const ORBIT_PITCH_MIN := -0.1
 const ORBIT_PITCH_MAX := 1.3
 const ORBIT_RATE := 12.0
 const ORBIT_GROUND_CLEARANCE := 0.3
+const ORBIT_MIN_DISTANCE := 3.2
+const ORBIT_MAX_DISTANCE := 30.0
+const ORBIT_ZOOM_OUT := 0.4
+const LOOK_ZOOM_MAX := 4.0
+const WHEEL_ZOOM := 1.12
+const PAN_ZOOM := 0.03
 const MOUSE_RADIANS := 0.006
+const COCKPIT_YAW_LIMIT := 2.88
+const COCKPIT_LOOK_UP := 0.5
+const COCKPIT_LOOK_DOWN := 0.79
+const MOUNT_LOOK_UP := 0.9
+const MOUNT_LOOK_DOWN := 0.9
+const NECK_EYE := Vector3(0.0, 0.1, -0.06)
+const LOOK_BACK_LEAN := Vector3(0.16, -0.02, -0.16)
 const BLEND_TIME := 0.35
 
 const DEFAULT_NEAR := 0.05
@@ -56,18 +69,26 @@ var receiver: PhoneReceiver
 var orbiting := false
 var orbit_yaw := 0.0
 var orbit_pitch := 0.0
+var looking := false
+var head_yaw := 0.0
+var head_pitch := 0.0
+var zoom := 1.0
 
 var _dir := Vector3.FORWARD
 var _chase_pos := Vector3.ZERO
 var _yaw_s := 0.0
 var _pitch_s := 0.0
-var _orbit_from := CHASE
+var _head_yaw_s := 0.0
+var _head_pitch_s := 0.0
+var _zoom_s := 1.0
+var _lens_fov := 0.0
 var _rear_return := {}
 var _glance_return := {}
 var _phone_held := false
 var _phone_glance := false
 var _phone_yaw := 0.0
 var _phone_pitch := 0.0
+var _phone_zoom := 1.0
 var _last_buttons := 0
 var _mouse_button := 0
 var _blend := 1.0
@@ -85,6 +106,7 @@ func _ready() -> void:
 	top_level = true
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	orbit_pitch = _default_pitch()
+	_lens_fov = fov
 	snap()
 
 
@@ -120,6 +142,7 @@ func cycle_mode() -> void:
 func set_mode(next: int) -> void:
 	_rear_return = {}
 	orbiting = false
+	_clear_look()
 	mode = next
 	snap()
 
@@ -139,20 +162,26 @@ func rear_view() -> void:
 func reset_view() -> void:
 	_rear_return = {}
 	if orbiting:
-		_change(_orbit_from, false)
+		_change(mode, false)
+	elif looking or zoom != 1.0:
+		_clear_look()
 	elif mode != CHASE:
 		_change(CHASE, false)
 
 
 func orbit_by(yaw: float, pitch: float) -> void:
+	if _in_place(mode):
+		_look_by(yaw, pitch)
+		return
 	if not orbiting:
-		_orbit_from = mode
 		orbit_yaw = 0.0
 		orbit_pitch = _default_pitch()
 		_yaw_s = orbit_yaw
 		_pitch_s = orbit_pitch
+		zoom = 1.0
+		_zoom_s = 1.0
 		_rear_return = {}
-		_change(FAR_CHASE if mode == FAR_CHASE else CHASE, true)
+		_change(mode, true)
 	orbit_yaw += yaw
 	orbit_pitch = clampf(orbit_pitch + pitch, ORBIT_PITCH_MIN, ORBIT_PITCH_MAX)
 	if absf(orbit_yaw) > TAU:
@@ -161,10 +190,52 @@ func orbit_by(yaw: float, pitch: float) -> void:
 		_yaw_s -= wrap
 
 
+func zoom_by(factor: float) -> void:
+	if not (is_finite(factor) and factor > 0.0) or target == null:
+		return
+	if not orbiting and not looking:
+		orbit_by(0.0, 0.0)
+	var limits := _zoom_limits()
+	zoom = clampf(zoom * factor, limits.x, limits.y)
+
+
+func _look_by(yaw: float, pitch: float) -> void:
+	if not looking:
+		looking = true
+		_rear_return = {}
+	head_yaw += yaw
+	if mode == COCKPIT:
+		head_yaw = clampf(head_yaw, -COCKPIT_YAW_LIMIT, COCKPIT_YAW_LIMIT)
+		head_pitch = clampf(head_pitch + pitch, -COCKPIT_LOOK_UP, COCKPIT_LOOK_DOWN)
+	else:
+		head_pitch = clampf(head_pitch + pitch, -MOUNT_LOOK_UP, MOUNT_LOOK_DOWN)
+		if absf(head_yaw) > PI:
+			var wrap := TAU * signf(head_yaw)
+			head_yaw -= wrap
+			_head_yaw_s -= wrap
+
+
+func _clear_look() -> void:
+	looking = false
+	head_yaw = 0.0
+	head_pitch = 0.0
+	zoom = 1.0
+
+
+func _zoom_limits() -> Vector2:
+	if _in_place(mode):
+		return Vector2(1.0, LOOK_ZOOM_MAX)
+	var base := _orbit_distance()
+	return Vector2(maxf(base / ORBIT_MAX_DISTANCE, ORBIT_ZOOM_OUT), maxf(base / ORBIT_MIN_DISTANCE, 1.0))
+
+
 func snap() -> void:
 	_blend = 1.0
 	_yaw_s = orbit_yaw
 	_pitch_s = orbit_pitch
+	_head_yaw_s = head_yaw
+	_head_pitch_s = head_pitch
+	_zoom_s = zoom
 	if target == null:
 		return
 	var xf := target.get_global_transform_interpolated()
@@ -197,6 +268,9 @@ func _process(delta: float) -> void:
 	var k := 1.0 - exp(-delta * ORBIT_RATE)
 	_yaw_s = lerpf(_yaw_s, orbit_yaw, k)
 	_pitch_s = lerpf(_pitch_s, orbit_pitch, k)
+	_head_yaw_s = lerpf(_head_yaw_s, head_yaw, k)
+	_head_pitch_s = lerpf(_head_pitch_s, head_pitch, k)
+	_zoom_s *= pow(zoom / _zoom_s, k)
 	var desired := _desired(xf, 1.0 - exp(-delta * 18.0))
 	if _blend < 1.0:
 		_blend = minf(_blend + delta / BLEND_TIME, 1.0)
@@ -232,6 +306,21 @@ func _find_sun() -> DirectionalLight3D:
 
 func _unhandled_input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
+	if mb != null and mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+		var steps := mb.factor if mb.factor > 0.0 else 1.0
+		zoom_by(pow(WHEEL_ZOOM, steps if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -steps))
+		get_viewport().set_input_as_handled()
+		return
+	var magnify := event as InputEventMagnifyGesture
+	if magnify != null:
+		zoom_by(magnify.factor)
+		get_viewport().set_input_as_handled()
+		return
+	var pan := event as InputEventPanGesture
+	if pan != null:
+		zoom_by(exp(-pan.delta.y * PAN_ZOOM))
+		get_viewport().set_input_as_handled()
+		return
 	if mb != null and (mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT):
 		if mb.pressed and _mouse_button == 0:
 			_mouse_button = mb.button_index
@@ -277,6 +366,7 @@ func _read_phone() -> void:
 			_glance_return = _state()
 			_phone_yaw = 0.0
 			_phone_pitch = 0.0
+			_phone_zoom = 1.0
 		_phone_glance = (buttons & BUTTON_GLANCE) != 0
 		var dyaw := receiver.orbit_yaw - _phone_yaw
 		var dpitch := receiver.orbit_pitch - _phone_pitch
@@ -284,6 +374,10 @@ func _read_phone() -> void:
 		_phone_pitch = receiver.orbit_pitch
 		if dyaw != 0.0 or dpitch != 0.0:
 			orbit_by(dyaw, dpitch)
+		var dzoom := receiver.orbit_zoom / _phone_zoom
+		_phone_zoom = receiver.orbit_zoom
+		if dzoom != 1.0:
+			zoom_by(dzoom)
 	elif _phone_held:
 		_phone_held = false
 		if _phone_glance:
@@ -291,18 +385,20 @@ func _read_phone() -> void:
 
 
 func _state() -> Dictionary:
-	return {"mode": mode, "orbiting": orbiting, "from": _orbit_from, "yaw": orbit_yaw, "pitch": orbit_pitch}
+	return {"mode": mode, "orbiting": orbiting, "looking": looking, "yaw": orbit_yaw, "pitch": orbit_pitch, "head_yaw": head_yaw, "head_pitch": head_pitch, "zoom": zoom}
 
 
 func _restore(s: Dictionary) -> void:
 	if s.is_empty():
 		return
-	if s["mode"] == mode and s["orbiting"] == orbiting and (not orbiting or (s["yaw"] == orbit_yaw and s["pitch"] == orbit_pitch)):
-		return
-	_orbit_from = s["from"]
 	orbit_yaw = s["yaw"]
 	orbit_pitch = s["pitch"]
-	_change(s["mode"], s["orbiting"])
+	looking = s["looking"]
+	head_yaw = s["head_yaw"]
+	head_pitch = s["head_pitch"]
+	zoom = s["zoom"]
+	if s["mode"] != mode or s["orbiting"] != orbiting:
+		_change(s["mode"], s["orbiting"])
 
 
 func _change(next_mode: int, next_orbit: bool) -> void:
@@ -312,6 +408,12 @@ func _change(next_mode: int, next_orbit: bool) -> void:
 		_blend_from = _car_frame(xf).affine_inverse() * global_transform
 	mode = next_mode
 	orbiting = next_orbit
+	if not _in_place(mode):
+		looking = false
+		head_yaw = 0.0
+		head_pitch = 0.0
+		if not orbiting:
+			zoom = 1.0
 	if blend:
 		_blend = 0.0
 		_chase_pos = global_position
@@ -323,25 +425,47 @@ func _external(m: int) -> bool:
 	return m == CHASE or m == FAR_CHASE or m == OVERHEAD
 
 
+func _in_place(m: int) -> bool:
+	return m == HOOD or m == COCKPIT or m == BUMPER
+
+
 func _car_frame(xf: Transform3D) -> Transform3D:
 	return Transform3D(Basis.looking_at(_dir, Vector3.UP), xf.origin)
 
 
 func _default_pitch() -> float:
+	if mode == OVERHEAD:
+		return atan2(OVERHEAD_UP - ORBIT_PIVOT, OVERHEAD_BACK)
 	return atan2(height - ORBIT_PIVOT, distance)
+
+
+func _orbit_distance() -> float:
+	if mode == OVERHEAD:
+		return Vector2(OVERHEAD_BACK, OVERHEAD_UP - ORBIT_PIVOT).length()
+	return distance * (1.6 if mode == FAR_CHASE else 1.0)
+
+
+func _head_turn() -> Basis:
+	return Basis(Vector3.UP, -_head_yaw_s) * Basis(Vector3.RIGHT, -_head_pitch_s)
+
+
+func _neck_offset(turn: Basis) -> Vector3:
+	var back := smoothstep(1.6, 2.6, absf(_head_yaw_s))
+	var lean := LOOK_BACK_LEAN * Vector3(-signf(target.definition.driver_eye.x), 1.0, 1.0) * back
+	return turn * NECK_EYE - NECK_EYE + lean
 
 
 func _desired(xf: Transform3D, follow: float) -> Transform3D:
 	match mode:
 		HOOD:
-			return xf * Transform3D(Basis(), Vector3(0, 0.78, -0.2))
+			return Transform3D(xf.basis * _head_turn(), xf * Vector3(0, 0.78, -0.2))
 		COCKPIT:
-			var eye := target.definition.driver_eye + Vector3(0, target.tuning.ground_offset(), 0) + _head
-			var look := Basis(Vector3.UP, _look_yaw) * Basis(Vector3.RIGHT, COCKPIT_PITCH)
+			var eye := target.definition.driver_eye + Vector3(0, target.tuning.ground_offset(), 0) + _head + _neck_offset(_head_turn())
+			var look := Basis(Vector3.UP, _look_yaw - _head_yaw_s) * Basis(Vector3.RIGHT, COCKPIT_PITCH - _head_pitch_s)
 			return Transform3D(_mounted_basis(xf) * look, xf * eye)
 		BUMPER:
 			var nose := Vector3(0, target.tuning.ground_offset() + BUMPER_HEIGHT, -target.tuning.body_length * 0.5 - 0.03)
-			return Transform3D(_mounted_basis(xf), xf * nose)
+			return Transform3D(_mounted_basis(xf) * _head_turn(), xf * nose)
 	if orbiting:
 		return _orbit_transform(xf.origin)
 	_chase_pos = _chase_pos.lerp(_chase_target(xf.origin), follow)
@@ -358,7 +482,7 @@ func _chase_target(car_pos: Vector3) -> Vector3:
 
 func _orbit_transform(car_pos: Vector3) -> Transform3D:
 	var pivot := car_pos + Vector3.UP * ORBIT_PIVOT
-	var dist := distance * (1.6 if mode == FAR_CHASE else 1.0)
+	var dist := _orbit_distance() / _zoom_s
 	var back := (-_dir).rotated(Vector3.UP, -_yaw_s)
 	var pos := pivot + (back * cos(_pitch_s) + Vector3.UP * sin(_pitch_s)) * dist
 	if target.track != null:
@@ -393,7 +517,10 @@ func _update_lens(spd: float, k: float) -> void:
 		want = COCKPIT_FOV
 	elif mode == BUMPER:
 		want = lerpf(BUMPER_FOV, BUMPER_FOV + 10.0, clampf(spd / 70.0, 0.0, 1.0))
-	fov = lerpf(fov, want, k)
+	_lens_fov = lerpf(_lens_fov, want, k)
+	fov = _lens_fov
+	if _in_place(mode):
+		fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(_lens_fov) * 0.5) / _zoom_s))
 
 
 static func _flat(v: Vector3, fallback: Vector3) -> Vector3:
