@@ -41,9 +41,6 @@ func _build_environment() -> void:
 	env.ssao_radius = 1.2
 	env.ssao_intensity = 1.6
 	env.ssao_detail = 0.6
-	env.ssil_enabled = true
-	env.ssil_radius = 4.0
-	env.ssil_intensity = 0.8
 	env.glow_enabled = true
 	env.glow_intensity = 0.5
 	env.glow_bloom = 0.02
@@ -71,6 +68,7 @@ func _build_environment() -> void:
 	sun.directional_shadow_blend_splits = true
 	sun.directional_shadow_max_distance = 260.0
 	add_child(sun)
+	Graphics.tweak(env, sun)
 
 
 func _build_ground() -> void:

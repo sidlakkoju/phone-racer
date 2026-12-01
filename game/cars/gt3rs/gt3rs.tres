@@ -1,7 +1,8 @@
-[gd_resource type="Resource" script_class="CarDefinition" format=3]
+[gd_resource type="Resource" script_class="CarDefinition" load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://scripts/car/car_definition.gd" id="1_def"]
 [ext_resource type="Resource" path="res://cars/gt3rs/factory_tuning.tres" id="2_tune"]
+[ext_resource type="PackedScene" path="res://cars/gt3rs/gt3rs.glb" id="3_model"]
 
 [resource]
 script = ExtResource("1_def")
@@ -9,6 +10,7 @@ id = "gt3rs"
 display_name = "Porsche 911 GT3 RS"
 plain_name = "RS Coupe"
 factory_tuning = ExtResource("2_tune")
+model = ExtResource("3_model")
 show_branding = true
 paints = Array[Color]([Color(0.72, 0.73, 0.74, 1), Color(0.72, 0.03, 0.03, 1), Color(0.18, 0.62, 0.12, 1), Color(0.05, 0.3, 0.75, 1), Color(0.02, 0.02, 0.022, 1), Color(0.88, 0.88, 0.86, 1), Color(0.9, 0.3, 0.04, 1), Color(0.92, 0.72, 0.04, 1), Color(0.05, 0.1, 0.35, 1), Color(0.55, 0.57, 0.58, 1), Color(0.8, 0.12, 0.38, 1), Color(0.04, 0.55, 0.72, 1)])
 paint_names = PackedStringArray("GT Silver", "Guards Red", "Python Green", "Shark Blue", "Black", "White", "Lava Orange", "Racing Yellow", "Gentian Blue", "Arctic Grey", "Ruby Star", "Miami Blue")
