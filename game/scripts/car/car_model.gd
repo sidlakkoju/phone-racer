@@ -19,7 +19,7 @@ var _reverse_lit := -1
 
 
 func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -> void:
-	scene = def.model.instantiate() as Node3D
+	scene = def.model_scene().instantiate() as Node3D
 	add_child(scene)
 	position = Vector3(0, tuning.ground_offset(), 0)
 	for i in 4:

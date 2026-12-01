@@ -342,7 +342,7 @@ func _build_visuals() -> void:
 		w.steered.add_child(w.spinner)
 	if not visuals:
 		return
-	if definition != null and definition.model != null:
+	if definition != null and definition.model_scene() != null:
 		_model = CarModel.new()
 		_model.name = "Model"
 		_visual_root.add_child(_model)

@@ -6,9 +6,18 @@ extends Resource
 @export var plain_name := ""
 @export var factory_tuning: CarTuning
 @export var model: PackedScene
+@export var detailed_model_path := ""
 @export var show_branding := true
 @export var paints: Array[Color] = []
 @export var paint_names: PackedStringArray = []
+
+
+func model_scene() -> PackedScene:
+	if detailed_model_path != "" and ResourceLoader.exists(detailed_model_path):
+		var detailed := load(detailed_model_path) as PackedScene
+		if detailed != null:
+			return detailed
+	return model
 
 
 func name_shown() -> String:

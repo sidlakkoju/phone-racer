@@ -29,3 +29,10 @@ environment/ssao/quality=2
 environment/ssil/quality=1
 anti_aliasing/quality/msaa_3d=0
 textures/default_filters/anisotropic_filtering_level=4
+
+[importer_defaults]
+
+scene={
+"nodes/use_name_suffixes": false,
+"nodes/use_node_type_suffixes": false
+}
