@@ -54,7 +54,6 @@ final class ControllerLink: @unchecked Sendable {
     static let buttonReset: UInt32 = 1
     static let buttonPause: UInt32 = 2
     static let buttonRewind: UInt32 = 4
-    static let buttonRearView: UInt32 = 8
     static let buttonCameraReset: UInt32 = 16
     static let buttonOrbit: UInt32 = 32
     static let buttonGlance: UInt32 = 64
@@ -102,7 +101,6 @@ final class ControllerLink: @unchecked Sendable {
     private var resetUntil: UInt64 = 0
     private var pauseUntil: UInt64 = 0
     private var rewind = false
-    private var rearViewUntil: UInt64 = 0
     private var cameraResetUntil: UInt64 = 0
     private var nextViewUntil: UInt64 = 0
     private var orbitHeld = false
@@ -192,12 +190,6 @@ final class ControllerLink: @unchecked Sendable {
         if now >= pauseUntil + 50_000 {
             pauseUntil = now + 200_000
         }
-        lock.unlock()
-    }
-
-    func pressRearView() {
-        lock.lock()
-        rearViewUntil = Self.pulse(rearViewUntil)
         lock.unlock()
     }
 
@@ -333,7 +325,6 @@ final class ControllerLink: @unchecked Sendable {
         if now < resetUntil { buttons |= Self.buttonReset }
         if now < pauseUntil { buttons |= Self.buttonPause }
         if rewind { buttons |= Self.buttonRewind }
-        if now < rearViewUntil { buttons |= Self.buttonRearView }
         if now < cameraResetUntil { buttons |= Self.buttonCameraReset }
         if now < nextViewUntil { buttons |= Self.buttonNextView }
         if orbitHeld { buttons |= Self.buttonOrbit }

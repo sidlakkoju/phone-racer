@@ -333,9 +333,6 @@ struct ContentView: View {
             cameraButton(title: "View", symbol: "camera.rotate", compact: compact) {
                 link.pressNextView()
             }
-            cameraButton(title: "Chase", symbol: "car.rear", compact: compact) {
-                link.pressRearView()
-            }
             orbitPadView(compact: compact)
             cameraButton(title: "Reset view", symbol: "arrow.counterclockwise", compact: compact) {
                 link.pressCameraReset()
