@@ -385,8 +385,7 @@ pub fn run_stage(ctx: &Ctx, stage: &Stage, start: Option<&TrackTune>, seed: u64,
 pub fn verify(ctx: &Ctx, tune: &TrackTune, seeds: usize, laps: usize, noise: f64, factor: f64) -> Option<Vec<(Vec<f64>, i64, i64, i64)>> {
     let base = build_base(ctx, None, None, Some(tune));
     let genome = Genome { base: &base, knots: 1, apexes: base.line.apexes.len() };
-    let mut x = vec![0.0; genome.dims()];
-    let mut sigma = vec![0.0; genome.dims()];
+    let (mut x, mut sigma, _) = genome.defaults();
     genome.seed_from(tune, &mut x, &mut sigma);
     let g = genome.g();
     x[g] *= factor;
