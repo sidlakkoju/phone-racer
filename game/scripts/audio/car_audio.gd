@@ -26,8 +26,6 @@ const BUSES := [
 	["Car", "Master"], ["Engine", "Car"], ["Tires", "Car"], ["Ambience", "Car"], ["Impacts", "Car"],
 	["TiresL", "Tires"], ["TiresR", "Tires"], ["Surface", "Tires"], ["Opponents", "Car"],
 ]
-const OPPONENT_BUFFER := 0.25
-const OPPONENT_LEAD := 0.07
 const MAX_LISTENER_SPEED := 120.0
 const SIDE_PAN := 0.5
 const EVENT_BUSES := ["Engine", "Tires", "Impacts"]
@@ -64,8 +62,8 @@ var _change_timer := 0.0
 var _engine_def: CarDefinition
 var _mixer: NativeSpatialMixer
 var _opponent_player: AudioStreamPlayer
-var _opponent_playback: AudioStreamGeneratorPlayback
-var _opponent_capacity := 0
+var _engine_synth: NativeEngineSynth
+var _engine_player: AudioStreamPlayer
 var _listener_prev := Vector3.ZERO
 var _listener_velocity := Vector3.ZERO
 var _listener_valid := false
@@ -87,10 +85,15 @@ func _ready() -> void:
 	bank.start(_engine_params, true)
 	if offline:
 		bank.finish()
-		director.set_anchors(bank)
 		ready_to_play = true
 		return
 	_setup_buses()
+	_engine_synth = NativeEngineSynth.new()
+	_engine_synth.use_mix_rate()
+	_engine_synth.configure_async(_engine_params)
+	_mixer = NativeSpatialMixer.new()
+	_mixer.use_mix_rate()
+	_mixer.configure_engine_async(_engine_params)
 	_last_gain.resize(AudioDirector.COUNT)
 	_last_pitch.resize(AudioDirector.COUNT)
 	_last_gain.fill(-1.0)
@@ -193,7 +196,6 @@ func _stream(clip_name: String) -> AudioStreamWAV:
 
 
 func _start_players() -> void:
-	director.set_anchors(bank)
 	for clip_name in bank.clips:
 		_stream(clip_name)
 	for i in AudioDirector.COUNT:
@@ -215,48 +217,29 @@ func _start_players() -> void:
 	for i in AudioDirector.COUNT:
 		var clip: AudioClip = bank.clips[director.clip_names[i]]
 		_players[i].play(director.offsets[i] * clip.frames / clip.rate)
+	_engine_player = AudioStreamPlayer.new()
+	_engine_player.stream = _engine_synth
+	_engine_player.bus = "Engine"
+	add_child(_engine_player)
+	_engine_player.play()
 	_start_opponents()
 	ready_to_play = true
 
 
 func _start_opponents() -> void:
-	_mixer = NativeSpatialMixer.new()
-	var generator := AudioStreamGenerator.new()
-	generator.mix_rate = AudioServer.get_mix_rate()
-	generator.buffer_length = OPPONENT_BUFFER
-	_mixer.set_rate(generator.mix_rate)
+	for slot in 2:
+		var clip: AudioClip = bank.clips.get(["tire_squeal", "road"][slot])
+		if clip != null:
+			_mixer.set_clip(slot, clip.bytes, clip.rate, clip.stereo)
 	_opponent_player = AudioStreamPlayer.new()
-	_opponent_player.stream = generator
+	_opponent_player.stream = _mixer
 	_opponent_player.bus = "Opponents"
 	add_child(_opponent_player)
 	_opponent_player.play()
-	_opponent_playback = _opponent_player.get_stream_playback()
-	_opponent_capacity = _opponent_playback.get_frames_available()
-	_load_mixer_clips()
-
-
-func _load_mixer_clips() -> void:
-	if _mixer == null:
-		return
-	_mixer.clear_clips()
-	var on := PackedInt32Array()
-	var off := PackedInt32Array()
-	for i in EngineSynth.ANCHORS:
-		on.append(_add_mixer_clip("eng_on_%d" % i))
-		off.append(_add_mixer_clip("eng_off_%d" % i))
-	_mixer.set_engine(on, off, _add_mixer_clip("eng_lim"))
-	_mixer.set_extras(_add_mixer_clip("tire_squeal"), _add_mixer_clip("road"))
-
-
-func _add_mixer_clip(clip_name: String) -> int:
-	var clip: AudioClip = bank.clips.get(clip_name)
-	if clip == null:
-		return -1
-	return _mixer.add_clip(clip.bytes, clip.rate, clip.anchor, clip.stereo)
 
 
 func _update_opponents(delta: float) -> void:
-	if _mixer == null or _opponent_playback == null:
+	if _opponent_player == null:
 		return
 	_mixer.set_volume(tuning.opponent_volume)
 	var camera := get_viewport().get_camera_3d()
@@ -283,10 +266,6 @@ func _update_opponents(delta: float) -> void:
 			var source := other.global_transform * Vector3(0, 0.45, other.tuning.wheelbase * 0.5)
 			var rel := basis_inv * (other.linear_velocity - _listener_velocity)
 			_mixer.set_voice(i, inv * source, rel, other.engine_rpm, other.engine_load, other.input_throttle, other.limiter, _squeal(other), absf(other.speed), other.visible)
-	var buffered := _opponent_capacity - _opponent_playback.get_frames_available()
-	var lead := int(OPPONENT_LEAD * AudioServer.get_mix_rate())
-	if buffered < lead:
-		_mixer.fill(_opponent_playback, lead - buffered)
 
 
 func _squeal(other: Car) -> float:
@@ -302,13 +281,6 @@ func _swap_engine() -> void:
 		bank.clips[clip_name] = _pending.clips[clip_name]
 		_streams.erase(clip_name)
 	_pending = null
-	director.set_anchors(bank)
-	_load_mixer_clips()
-	for i in range(AudioDirector.ENG_ON, AudioDirector.ENG_LIM + 1):
-		_players[i].stream = _stream(director.clip_names[i])
-	for i in range(AudioDirector.ENG_ON, AudioDirector.ENG_LIM + 1):
-		_players[i].play()
-	_last_pitch.fill(0.0)
 
 
 func _physics_process(delta: float) -> void:
@@ -348,6 +320,7 @@ func _process(delta: float) -> void:
 			_last_pitch[i] = p
 			_players[i].pitch_scale = p
 	_surface_panner.pan = director.surface_pan
+	_engine_synth.set_control(director.rpm, director.load_mix, director.engine_throttle, director.limit, director.engine_gain, director.hood)
 	_update_opponents(delta)
 	if absf(_tire_filter.cutoff_hz - director.tire_cutoff) > 20.0:
 		_tire_filter.cutoff_hz = director.tire_cutoff
@@ -389,9 +362,13 @@ func _watch_tuning(delta: float) -> void:
 	_change_timer += delta
 	if _change_timer >= RERENDER_DELAY:
 		_change_timer = 0.0
+		var pops: bool = params["tone"] != _engine_params["tone"]
 		_engine_params = params
-		_pending = AudioBank.new()
-		_pending.start(params, false)
+		_engine_synth.configure_async(params)
+		_mixer.configure_engine_async(params)
+		if pops:
+			_pending = AudioBank.new()
+			_pending.start(params, false)
 
 
 func _set_volume(slot: int, bus: String, value: float) -> void:

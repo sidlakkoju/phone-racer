@@ -36,23 +36,6 @@ func busy() -> bool:
 
 func start(params: Dictionary, include_sfx: bool) -> void:
 	_jobs = []
-	var anchors := EngineSynth.anchor_rpms(params["idle"], params["redline"])
-	for i in EngineSynth.ANCHORS:
-		for mode in [EngineSynth.MODE_ON, EngineSynth.MODE_OFF]:
-			var spec := params.duplicate()
-			spec["rpm"] = anchors[i]
-			spec["norm"] = float(i) / (EngineSynth.ANCHORS - 1)
-			spec["mode"] = mode
-			spec["index"] = i
-			spec["keep_float"] = keep_float
-			_jobs.append({"name": "%s_%d" % ["eng_on" if mode == EngineSynth.MODE_ON else "eng_off", i], "kind": "engine", "spec": spec})
-	var lim := params.duplicate()
-	lim["rpm"] = anchors[EngineSynth.ANCHORS - 1]
-	lim["norm"] = 1.0
-	lim["mode"] = EngineSynth.MODE_LIMITER
-	lim["index"] = EngineSynth.ANCHORS - 1
-	lim["keep_float"] = keep_float
-	_jobs.append({"name": "eng_lim", "kind": "engine", "spec": lim})
 	for i in 6:
 		_jobs.append({"name": "pop_%d" % i, "kind": "pop", "index": i, "tone": params["tone"]})
 	if include_sfx:
@@ -126,8 +109,6 @@ func _run(i: int) -> void:
 	var started := Time.get_ticks_usec()
 	var clip: AudioClip
 	match job["kind"]:
-		"engine":
-			clip = EngineSynth.render_loop(job["spec"])
 		"pop":
 			clip = EngineSynth.render_pop(job["index"], job["tone"])
 		"wind_low":

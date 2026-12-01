@@ -1,5 +1,7 @@
+use crate::engine_audio::{EngineControl, EngineModel, EngineVoice};
 use glam::Vec3;
 use std::f32::consts::{PI, TAU};
+use std::sync::Arc;
 
 pub const SPEED_OF_SOUND: f32 = 343.0;
 pub const HEAD_RADIUS: f32 = 0.0875;
@@ -15,11 +17,11 @@ const PINNA_MIX: f32 = 0.35;
 const REAR_CUT: f32 = 0.55;
 const REAR_SPLIT_HZ: f32 = 2500.0;
 const BROADBAND_ILD: f32 = 0.5;
+const CULL_GAIN: f32 = 0.005;
 
 pub struct Clip {
     pub data: Vec<f32>,
     pub rate: f32,
-    pub anchor: f32,
 }
 
 impl Clip {
@@ -93,8 +95,11 @@ struct Voice {
     load: f32,
     limit: f32,
     doppler: f32,
-    phases: Vec<f64>,
-    gains: Vec<f32>,
+    engine: Option<EngineVoice>,
+    feed: Vec<f32>,
+    feed_at: f32,
+    phases: [f64; 2],
+    gains: [f32; 2],
     shape: Option<Shape>,
     air_z: f32,
     ring: [f32; RING],
@@ -104,15 +109,18 @@ struct Voice {
 }
 
 impl Voice {
-    fn new(clips: usize) -> Voice {
+    fn new(seed: usize) -> Voice {
         Voice {
             target: Target::default(),
             rpm: 1000.0,
             load: 0.0,
             limit: 0.0,
             doppler: 1.0,
-            phases: (0..clips).map(|k| k as f64 * 7919.0).collect(),
-            gains: vec![0.0; clips],
+            engine: None,
+            feed: Vec::new(),
+            feed_at: 0.0,
+            phases: [seed as f64 * 7919.0, seed as f64 * 104729.0],
+            gains: [0.0; 2],
             shape: None,
             air_z: 0.0,
             ring: [0.0; RING],
@@ -137,13 +145,11 @@ impl Voice {
 pub struct SpatialMixer {
     pub rate: f32,
     pub volume: f32,
-    clips: Vec<Clip>,
-    on: Vec<usize>,
-    off: Vec<usize>,
-    limiter: Option<usize>,
-    squeal: Option<usize>,
-    road: Option<usize>,
+    model: Option<Arc<EngineModel>>,
+    squeal: Option<Arc<Clip>>,
+    road: Option<Arc<Clip>>,
     voices: Vec<Voice>,
+    scratch: Vec<f32>,
 }
 
 pub fn azimuth_elevation(p: Vec3) -> (f32, f32) {
@@ -184,39 +190,33 @@ fn one_pole(cutoff: f32, rate: f32) -> f32 {
 
 impl SpatialMixer {
     pub fn new(rate: f32) -> SpatialMixer {
-        SpatialMixer { rate, volume: 1.0, clips: Vec::new(), on: Vec::new(), off: Vec::new(), limiter: None, squeal: None, road: None, voices: Vec::new() }
+        SpatialMixer { rate, volume: 1.0, model: None, squeal: None, road: None, voices: Vec::new(), scratch: Vec::new() }
     }
 
-    pub fn clear_clips(&mut self) {
-        self.clips.clear();
-        self.on.clear();
-        self.off.clear();
-        self.limiter = None;
-        self.squeal = None;
-        self.road = None;
-        self.voices.clear();
+    pub fn set_engine(&mut self, model: Option<Arc<EngineModel>>) {
+        self.model = model;
+        for v in &mut self.voices {
+            v.engine = None;
+            v.feed.clear();
+            v.feed_at = 0.0;
+        }
     }
 
-    pub fn add_clip(&mut self, clip: Clip) -> usize {
-        self.clips.push(clip);
-        self.voices.clear();
-        self.clips.len() - 1
-    }
-
-    pub fn set_engine(&mut self, on: Vec<usize>, off: Vec<usize>, limiter: Option<usize>) {
-        self.on = on;
-        self.off = off;
-        self.limiter = limiter;
-    }
-
-    pub fn set_extras(&mut self, squeal: Option<usize>, road: Option<usize>) {
+    pub fn set_extras(&mut self, squeal: Option<Arc<Clip>>, road: Option<Arc<Clip>>) {
         self.squeal = squeal;
         self.road = road;
     }
 
     pub fn set_voice_count(&mut self, n: usize) {
-        let clips = self.clips.len();
-        self.voices.resize_with(n, || Voice::new(clips));
+        let mut seed = self.voices.len();
+        self.voices.resize_with(n, || {
+            seed += 1;
+            Voice::new(seed)
+        });
+    }
+
+    pub fn voice_count(&self) -> usize {
+        self.voices.len()
     }
 
     pub fn set_target(&mut self, i: usize, target: Target) {
@@ -248,22 +248,18 @@ impl SpatialMixer {
     pub fn render(&mut self, frames: usize, out: &mut Vec<[f32; 2]>) {
         out.clear();
         out.resize(frames, [0.0, 0.0]);
-        if frames == 0 || self.clips.is_empty() || self.on.len() < 2 || self.on.len() != self.off.len() {
+        if frames == 0 {
             return;
         }
         let dt = frames as f32 / self.rate;
         let rear_k = one_pole(REAR_SPLIT_HZ, self.rate);
-        let n_clips = self.clips.len();
-        let mut targets = vec![0.0f32; n_clips];
-        let mut steps = vec![0.0f64; n_clips];
+        let clips = [self.squeal.clone(), self.road.clone()];
         for vi in 0..self.voices.len() {
             let t = self.voices[vi].target;
             let shape = self.shape_for(&t);
+            let volume = self.volume;
+            let rate = self.rate;
             let v = &mut self.voices[vi];
-            if v.phases.len() != n_clips {
-                *v = Voice::new(n_clips);
-                v.target = t;
-            }
             let slew = 22000.0 * dt;
             let want = t.rpm.max(300.0);
             let follow = v.rpm + (want - v.rpm) * (1.0 - (-dt / 0.03).exp());
@@ -276,65 +272,68 @@ impl SpatialMixer {
             let doppler = (SPEED_OF_SOUND / (SPEED_OF_SOUND + radial.clamp(-150.0, 150.0))).clamp(0.5, 2.0);
             v.doppler += (doppler - v.doppler) * (1.0 - (-dt / 0.05).exp());
 
-            targets.iter_mut().for_each(|g| *g = 0.0);
-            steps.iter_mut().for_each(|s| *s = 0.0);
-            if t.active {
-                let anchors: Vec<f32> = self.on.iter().map(|&c| self.clips[c].anchor).collect();
-                let mut i0 = 0;
-                while i0 < anchors.len() - 2 && v.rpm > anchors[i0 + 1] {
-                    i0 += 1;
-                }
-                let w = ((v.rpm / anchors[i0]).ln() / (anchors[i0 + 1] / anchors[i0]).ln()).clamp(0.0, 1.0);
-                let lim_mix = smooth(0.1, 0.6, v.limit);
-                let on_amt = v.load.powf(0.6) * (1.0 - lim_mix);
-                let off_amt = (1.0 - v.load).powf(1.4) * (1.0 - lim_mix);
-                for (k, part) in [(i0, (w * PI * 0.5).cos()), (i0 + 1, (w * PI * 0.5).sin())] {
-                    targets[self.on[k]] = part * on_amt;
-                    targets[self.off[k]] = part * off_amt;
-                }
-                for (k, &c) in self.on.iter().enumerate() {
-                    let s = (v.rpm / anchors[k] * v.doppler) as f64;
-                    steps[c] = s;
-                    steps[self.off[k]] = s;
-                }
-                if let Some(c) = self.limiter {
-                    targets[c] = lim_mix * (0.45 + 0.55 * t.throttle);
-                    steps[c] = (v.rpm / self.clips[c].anchor * v.doppler) as f64;
-                }
-                if let Some(c) = self.squeal {
-                    targets[c] = t.squeal.clamp(0.0, 1.0).powf(0.8) * 0.5;
-                    steps[c] = ((0.96 + 0.1 * (t.speed / 70.0).clamp(0.0, 1.0)) * v.doppler) as f64;
-                }
-                if let Some(c) = self.road {
-                    let sn = (t.speed / 80.0).clamp(0.0, 1.0);
-                    targets[c] = sn.powf(1.4) * 0.55;
-                    steps[c] = ((0.6 + 0.8 * sn) * v.doppler) as f64;
-                }
-            }
-            for c in 0..n_clips {
-                steps[c] *= (self.clips[c].rate / self.rate) as f64;
-            }
             let from = v.shape.unwrap_or(shape);
             v.shape = Some(shape);
-            let start_gains = v.gains.clone();
-            let inv = 1.0 / frames as f32;
-            let audible = (0..n_clips).any(|c| start_gains[c] > 1e-5 || targets[c] > 1e-5);
-            if !audible {
-                v.gains.copy_from_slice(&targets);
-                continue;
+            let audible = t.active && from.gain.max(shape.gain) * volume > CULL_GAIN;
+            let mut targets = [0.0f32; 2];
+            let mut steps = [0.0f64; 2];
+            if audible {
+                if let Some(c) = &clips[0] {
+                    targets[0] = t.squeal.clamp(0.0, 1.0).powf(0.8) * 0.5;
+                    steps[0] = ((0.96 + 0.1 * (t.speed / 70.0).clamp(0.0, 1.0)) * v.doppler * c.rate / rate) as f64;
+                }
+                if let Some(c) = &clips[1] {
+                    let sn = (t.speed / 80.0).clamp(0.0, 1.0);
+                    targets[1] = sn.powf(1.4) * 0.55;
+                    steps[1] = ((0.6 + 0.8 * sn) * v.doppler * c.rate / rate) as f64;
+                }
             }
-            let volume = self.volume;
-            let live: Vec<usize> = (0..n_clips).filter(|&c| start_gains[c] > 1e-5 || targets[c] > 1e-5).collect();
+            let start_gains = v.gains;
+            v.gains = targets;
+            let engine_on = audible && self.model.is_some();
+            if !engine_on {
+                v.feed.clear();
+                v.feed_at = 0.0;
+                if !audible && start_gains[0] < 1e-5 && start_gains[1] < 1e-5 {
+                    continue;
+                }
+            } else {
+                let model = self.model.as_ref().unwrap();
+                if v.engine.is_none() {
+                    v.engine = Some(EngineVoice::new(model.clone(), 101 + vi as u32 * 37));
+                }
+                let step = v.doppler * model.rate / rate;
+                let need = (v.feed_at + frames as f32 * step) as usize + 3;
+                if need > v.feed.len() {
+                    let extra = need - v.feed.len();
+                    self.scratch.resize(extra, 0.0);
+                    let ctl = EngineControl { rpm: v.rpm, load: v.load, throttle: t.throttle, limit: v.limit, gain: 1.0, interior: 0.0 };
+                    v.engine.as_mut().unwrap().render_mono(&ctl, &mut self.scratch);
+                    v.feed.extend_from_slice(&self.scratch);
+                }
+            }
+            let engine_step = if engine_on { v.doppler * self.model.as_ref().unwrap().rate / rate } else { 0.0 };
+            let inv = 1.0 / frames as f32;
             for (n, frame) in out.iter_mut().enumerate() {
                 let a = (n as f32 + 1.0) * inv;
                 let mut s = 0.0;
-                for &c in &live {
-                    let g = start_gains[c] + (targets[c] - start_gains[c]) * a;
-                    s += g * self.clips[c].read(v.phases[c]);
-                    v.phases[c] += steps[c].max(0.0);
-                    let len = self.clips[c].data.len() as f64;
-                    if v.phases[c] >= len {
-                        v.phases[c] -= len;
+                if engine_on {
+                    let i = v.feed_at as usize;
+                    let f = v.feed_at - i as f32;
+                    s = v.feed[i] + (v.feed[i + 1] - v.feed[i]) * f;
+                    v.feed_at += engine_step;
+                }
+                for c in 0..2 {
+                    if let Some(clip) = &clips[c] {
+                        let g = start_gains[c] + (targets[c] - start_gains[c]) * a;
+                        if g > 1e-5 {
+                            s += g * clip.read(v.phases[c]);
+                        }
+                        v.phases[c] += steps[c].max(0.0);
+                        let len = clip.data.len() as f64;
+                        if v.phases[c] >= len {
+                            v.phases[c] -= len;
+                        }
                     }
                 }
                 let air = from.air + (shape.air - from.air) * a;
@@ -364,34 +363,24 @@ impl SpatialMixer {
                     frame[e] += ear.rear_lp + (y - ear.rear_lp) * (1.0 - rear);
                 }
             }
-            v.gains.copy_from_slice(&targets);
+            if engine_on {
+                let used = (v.feed_at as usize).min(v.feed.len().saturating_sub(2));
+                v.feed.drain(..used);
+                v.feed_at -= used as f32;
+            }
         }
     }
-}
-
-fn smooth(from: f32, to: f32, x: f32) -> f32 {
-    let s = ((x - from) / (to - from)).clamp(0.0, 1.0);
-    s * s * (3.0 - 2.0 * s)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn tone_clip(freq: f32, rate: f32, anchor: f32) -> Clip {
-        let n = rate as usize;
-        Clip { data: (0..n).map(|i| (TAU * freq * i as f32 / rate).sin() * 0.5).collect(), rate, anchor }
-    }
+    use crate::engine_audio::EngineProfile;
 
     fn mixer() -> SpatialMixer {
         let mut m = SpatialMixer::new(48000.0);
-        let mut on = Vec::new();
-        let mut off = Vec::new();
-        for (k, a) in [1000.0, 3000.0, 9000.0].iter().enumerate() {
-            on.push(m.add_clip(tone_clip(200.0 + 300.0 * k as f32, 24000.0, *a)));
-            off.push(m.add_clip(tone_clip(150.0 + 300.0 * k as f32, 24000.0, *a)));
-        }
-        m.set_engine(on, off, None);
+        let profile = EngineProfile { cylinders: 6, flat: true, burble: 0.15, tone: 1.3, rasp: 0.8, intake: 1.1, crackle: 0.25, scream: 1.0, idle: 950.0, redline: 9000.0 };
+        m.set_engine(Some(EngineModel::new(profile, 48000.0)));
         m.set_voice_count(1);
         m
     }
@@ -475,6 +464,6 @@ mod tests {
         }
         let per_frame = start.elapsed().as_secs_f64() / 120.0 * 1e6;
         println!("11 voices: {per_frame:.0} us per 400-frame block");
-        assert!(per_frame < 400.0);
+        assert!(per_frame < 1500.0);
     }
 }

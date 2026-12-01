@@ -7,6 +7,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 mod convert;
+mod engine_bind;
 mod race_bind;
 mod spatial_bind;
 mod tuner_bind;

@@ -124,7 +124,6 @@ func _next() -> void:
 	audio.director.tuning = audio.tuning
 	audio.director.engine = audio.engine
 	audio.director.redline = car.tuning.redline_rpm
-	audio.director.set_anchors(audio.bank)
 	audio.feedback = fake if scripted else feedback
 	audio.car = null if scripted else car
 	audio.timeline = null
@@ -244,31 +243,35 @@ func _physics_process(delta: float) -> bool:
 			f.tire_squeal = f.rear_slip
 		"12_idle_hold":
 			var f := fake
+			var idle := car.tuning.idle_rpm
+			var red := car.tuning.redline_rpm
 			f.gear = 1
 			f.limiter = false
 			f.speed_kmh = 0.0
-			var blip := t > 6.0 and t < 6.4
-			f.throttle = 0.45 if blip else 0.0
-			var target := 2300.0 if blip else 900.0
-			f.rpm = move_toward(f.rpm, target, (5200.0 if blip else 2400.0) * delta) if t > 0.05 else 900.0
-			f.engine_load = 0.5 if blip else (-0.13 * f.rpm / 7200.0 if f.rpm > 950.0 else 0.0)
-			f.rpm_norm = f.rpm / 7200.0
+			var blip := (t > 4.0 and t < 4.35) or (t > 6.0 and t < 6.25) or (t > 6.7 and t < 6.95) or (t > 8.0 and t < 8.8)
+			f.throttle = (0.9 if t > 8.0 else 0.5) if blip else 0.0
+			var target := (red * 0.82 if t > 8.0 else red * 0.4) if blip else idle
+			f.rpm = move_toward(f.rpm, target, (9000.0 if blip else 3600.0) * delta) if t > 0.05 else idle
+			f.engine_load = (0.8 if t > 8.0 else 0.5) if blip and f.rpm < target else (-0.13 * f.rpm / red if f.rpm > idle + 50.0 else 0.0)
+			f.rpm_norm = f.rpm / red
 		"11_engine_rpm_sweep":
 			var f := fake
 			f.gear = 3
 			f.limiter = false
+			var idle := car.tuning.idle_rpm
+			var red := car.tuning.redline_rpm
 			if t < 14.0:
-				f.rpm = 900.0 * pow(8.0, clampf((t - 1.0) / 12.0, 0.0, 1.0))
+				f.rpm = idle * pow(red / idle, clampf((t - 1.0) / 12.0, 0.0, 1.0))
 				f.throttle = 1.0 if t > 1.0 else 0.0
-				f.engine_load = (0.6 + 0.4 * sin(clampf(f.rpm / 4800.0, 0.0, 1.0) * PI * 0.5)) * f.throttle
+				f.engine_load = (0.6 + 0.4 * sin(clampf(f.rpm / (red * 0.67), 0.0, 1.0) * PI * 0.5)) * f.throttle
 			elif t < 26.0:
-				f.rpm = 7200.0 * pow(1.0 / 8.0, clampf((t - 14.5) / 11.0, 0.0, 1.0))
+				f.rpm = red * pow(idle / red, clampf((t - 14.5) / 11.0, 0.0, 1.0))
 				f.throttle = 0.0
-				f.engine_load = -0.13 * f.rpm / 7200.0 if f.rpm > 950.0 else 0.0
+				f.engine_load = -0.13 * f.rpm / red if f.rpm > idle + 50.0 else 0.0
 			else:
-				f.rpm = 900.0
+				f.rpm = idle
 				f.engine_load = 0.0
-			f.rpm_norm = f.rpm / 7200.0
+			f.rpm_norm = f.rpm / red
 		"08_steady_cruise":
 			var target := 60.0
 			if t > 6.0:
@@ -321,29 +324,31 @@ func _lap_driver() -> Vector3:
 
 func _limiter_script(delta: float) -> void:
 	var f := fake
+	var idle := car.tuning.idle_rpm
+	var red := car.tuning.redline_rpm
 	f.gear = 1
 	f.speed_kmh = 0.0
 	if t < 1.0:
-		f.rpm = 900.0
+		f.rpm = idle
 		f.throttle = 0.0
 		f.engine_load = 0.0
 		f.limiter = false
 	elif t < 5.5:
 		f.throttle = 1.0
-		f.rpm = minf(f.rpm + 9000.0 * delta, 7230.0)
-		var hit := f.rpm >= 7200.0
+		f.rpm = minf(f.rpm + 9000.0 * delta, red + 30.0)
+		var hit := f.rpm >= red
 		if hit:
 			state["flip"] = not state.get("flip", false)
 			f.limiter = state["flip"]
-			f.rpm = 7230.0 if f.limiter else 7190.0
+			f.rpm = red + 30.0 if f.limiter else red - 10.0
 		f.engine_load = 0.0 if f.limiter else 0.8
 		f.wheelspin = 0.0
 	else:
 		f.limiter = false
 		f.throttle = 0.0
-		f.rpm = maxf(f.rpm - 2600.0 * delta, 900.0)
-		f.engine_load = -0.13 * f.rpm / 7200.0 if f.rpm > 950.0 else 0.0
-	f.rpm_norm = f.rpm / 7200.0
+		f.rpm = maxf(f.rpm - 2600.0 * delta, idle)
+		f.engine_load = -0.13 * f.rpm / red if f.rpm > idle + 50.0 else 0.0
+	f.rpm_norm = f.rpm / red
 
 
 func _surface_script(delta: float) -> void:
@@ -524,6 +529,22 @@ func _finish(name: String) -> void:
 		var g := _group(e[4])
 		_mix_event(e, total, lefts[g], rights[g])
 	var per_tick := OUT_RATE * TICK
+	var synth := NativeEngineSynth.new()
+	synth.set_rate(OUT_RATE)
+	synth.configure(audio._params())
+	var engine_l: PackedFloat32Array = lefts[0]
+	var engine_r: PackedFloat32Array = rights[0]
+	for k in tl.ticks:
+		var n0 := int(ceil(k * per_tick))
+		var n1 := mini(int(ceil((k + 1) * per_tick)), total)
+		if n1 <= n0:
+			continue
+		var c := k * 6
+		synth.set_control(tl.engine[c], tl.engine[c + 1], tl.engine[c + 2], tl.engine[c + 3], tl.engine[c + 4], tl.engine[c + 5])
+		var block := synth.render(n1 - n0)
+		for i in block.size():
+			engine_l[n0 + i] += block[i].x
+			engine_r[n0 + i] += block[i].y
 	for side in [lefts[1], rights[1]]:
 		var buf: PackedFloat32Array = side
 		var z1 := 0.0

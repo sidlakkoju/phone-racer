@@ -27,5 +27,8 @@ func _process(delta: float) -> bool:
 		peaks.sort()
 		car_peaks.sort()
 		print("OPPAUDIO mixer %s voices %d  opponents bus peak median %.1f dB max %.1f dB  player engine median %.1f dB  audio process %.0f us max %.0f us" % [a._mixer != null, a.race.competitors.size() - 1, peaks[peaks.size() / 2], peaks[peaks.size() - 1], car_peaks[car_peaks.size() / 2], a.frame_usec, a.frame_usec_max])
+		var engine_stats: Vector3 = a._engine_synth.mix_stats()
+		var mixer_stats: Vector3 = a._mixer.mix_stats()
+		print("AUDIOTHREAD player engine %.0f us avg %.0f us max per %d-frame block; opponents %.0f us avg %.0f us max per %d-frame block; main thread slow frames %d of %d" % [engine_stats.x, engine_stats.y, int(engine_stats.z), mixer_stats.x, mixer_stats.y, int(mixer_stats.z), a.slow_frames, a.frame_count])
 		quit()
 	return false

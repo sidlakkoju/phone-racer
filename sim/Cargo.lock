@@ -195,6 +195,7 @@ version = "0.1.0"
 dependencies = [
  "glam 0.34.3",
  "godot",
+ "godot-core",
  "racer_core",
  "racer_tune",
 ]

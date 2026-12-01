@@ -1,6 +1,7 @@
 pub mod car;
 pub mod driver;
 pub mod elevation;
+pub mod engine_audio;
 pub mod limits;
 pub mod line;
 pub mod race;

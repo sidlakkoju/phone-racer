@@ -1,22 +1,19 @@
 class_name AudioDirector
 extends RefCounted
 
-const ENG_ON := 0
-const ENG_OFF := 8
-const ENG_LIM := 16
-const SCRUB_L := 17
-const SCRUB_R := 18
-const SQUEAL_L := 19
-const SQUEAL_R := 20
-const SKID := 21
-const SPIN := 22
-const HISS := 23
-const GRASS := 24
-const CURB := 25
-const WIND_LOW := 28
-const WIND_HIGH := 29
-const ROAD := 30
-const COUNT := 31
+const SCRUB_L := 0
+const SCRUB_R := 1
+const SQUEAL_L := 2
+const SQUEAL_R := 3
+const SKID := 4
+const SPIN := 5
+const HISS := 6
+const GRASS := 7
+const CURB := 8
+const WIND_LOW := 11
+const WIND_HIGH := 12
+const ROAD := 13
+const COUNT := 14
 
 const ENGINE_LEVEL := 0.85
 const SCRUB_LEVEL := 0.48
@@ -26,9 +23,9 @@ const SPIN_LEVEL := 0.55
 const HISS_LEVEL := 0.45
 const GRASS_LEVEL := 0.7
 const CURB_LEVEL := 0.8
-const WIND_LOW_LEVEL := 0.8
-const WIND_HIGH_LEVEL := 0.6
-const ROAD_LEVEL := 0.6
+const WIND_LOW_LEVEL := 0.5
+const WIND_HIGH_LEVEL := 0.42
+const ROAD_LEVEL := 0.4
 const SLIDE_SUSTAIN := 0.32
 const GRIP_BREAK := 0.25
 const GRIP_RETURN := 0.1
@@ -46,9 +43,9 @@ var events: Array = []
 var surface_pan := 0.0
 var tire_cutoff := 7000.0
 var hood := 0.0
-var anchors := PackedFloat32Array()
-var limiter_anchor := 7200.0
 var redline := 7200.0
+var engine_gain := 0.0
+var engine_throttle := 0.0
 
 var rpm := 900.0
 var load_mix := 0.0
@@ -81,11 +78,6 @@ var _rng := RandomNumberGenerator.new()
 
 func _init() -> void:
 	_rng.seed = 4242
-	for i in EngineSynth.ANCHORS:
-		_add("eng_on_%d" % i, "Engine", 0.0)
-	for i in EngineSynth.ANCHORS:
-		_add("eng_off_%d" % i, "Engine", 0.0)
-	_add("eng_lim", "Engine", 0.0)
 	_add("tire_scrub", "TiresL", 0.0)
 	_add("tire_scrub", "TiresR", 0.43)
 	_add("tire_squeal", "TiresL", 0.0)
@@ -102,19 +94,12 @@ func _init() -> void:
 	gain.resize(COUNT)
 	pitch.resize(COUNT)
 	pitch.fill(1.0)
-	anchors = EngineSynth.anchor_rpms(900.0, 7200.0)
 
 
 func _add(clip: String, bus: String, offset: float) -> void:
 	clip_names.append(clip)
 	bus_names.append(bus)
 	offsets.append(offset)
-
-
-func set_anchors(bank: AudioBank) -> void:
-	for i in EngineSynth.ANCHORS:
-		anchors[i] = bank.clips["eng_on_%d" % i].anchor
-	limiter_anchor = bank.clips["eng_lim"].anchor
 
 
 func _event(clip: String, level: float, rate: float, bus: String) -> void:
@@ -156,7 +141,6 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 		limit += (1.0 - limit) * (1.0 - exp(-dt / 0.012))
 	else:
 		limit *= exp(-dt / 0.09)
-	var limit_mix := smoothstep(0.1, 0.6, limit)
 
 	if f.shift_count != _shift_count:
 		_shift_count = f.shift_count
@@ -166,7 +150,7 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 				_pop_timer = 0.15
 				_pop_gain = (0.2 + 0.4 * rpm_norm) * minf(1.0, crackle * 2.0)
 		elif f.throttle < 0.3:
-			_blip = 0.7
+			_blip = 0.9
 	if _pop_timer > 0.0:
 		_pop_timer -= dt
 		if _pop_timer <= 0.0 and _pop_gain > 0.02:
@@ -176,7 +160,7 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 	if f.tc_active:
 		raw *= 0.6 + 0.4 * float(sin(TAU * 21.0 * _time) > 0.0)
 	raw = maxf(raw, _blip)
-	_blip *= exp(-dt / 0.07)
+	_blip *= exp(-dt / 0.1)
 	load_mix += (raw - load_mix) * (1.0 - exp(-dt / (0.02 if raw > load_mix else 0.06)))
 
 	var overrun := f.engine_load < -0.01 and f.throttle < 0.05
@@ -324,28 +308,8 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 	_follow(ROAD, pow(f.road_texture, 0.75) * (1.0 - _air) * (1.0 - 0.7 * f.grass) * (1.0 + 0.2 * hood) * ROAD_LEVEL * ambience_duck, dt, 0.05, 0.05)
 	pitch[ROAD] = 0.55 + 1.2 * f.road_texture
 
-	var i0 := 0
-	while i0 < EngineSynth.ANCHORS - 2 and rpm > anchors[i0 + 1]:
-		i0 += 1
-	var w01 := clampf(log(rpm / anchors[i0]) / log(anchors[i0 + 1] / anchors[i0]), 0.0, 1.0)
-	var g0 := cos(w01 * PI * 0.5)
-	var g1 := sin(w01 * PI * 0.5)
-	var level := ENGINE_LEVEL * (1.0 - ducking * slide) * (1.0 + 0.12 * hood)
-	var on_amount := pow(load_mix, 0.6) * (1.0 - limit_mix) * level
-	var off_amount := pow(1.0 - load_mix, 1.4) * (1.0 - limit_mix) * level
-	for i in EngineSynth.ANCHORS:
-		var part := 0.0
-		if i == i0:
-			part = g0
-		elif i == i0 + 1:
-			part = g1
-		gain[ENG_ON + i] = part * on_amount
-		gain[ENG_OFF + i] = part * off_amount
-		var p := rpm / anchors[i]
-		pitch[ENG_ON + i] = p
-		pitch[ENG_OFF + i] = p
-	gain[ENG_LIM] = limit_mix * (0.45 + 0.55 * f.throttle) * level
-	pitch[ENG_LIM] = rpm / limiter_anchor
+	engine_gain = ENGINE_LEVEL * (1.0 - ducking * slide) * (1.0 + 0.12 * hood)
+	engine_throttle = f.throttle
 
 	if f.bump_count != _bump_count:
 		_bump_count = f.bump_count

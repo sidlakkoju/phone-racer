@@ -12,13 +12,13 @@ func _initialize() -> void:
 	bank.finish()
 	var mixer := NativeSpatialMixer.new()
 	mixer.set_rate(RATE)
-	var on := PackedInt32Array()
-	var off := PackedInt32Array()
-	for i in EngineSynth.ANCHORS:
-		on.append(_add(mixer, bank, "eng_on_%d" % i))
-		off.append(_add(mixer, bank, "eng_off_%d" % i))
-	mixer.set_engine(on, off, _add(mixer, bank, "eng_lim"))
-	mixer.set_extras(_add(mixer, bank, "tire_squeal"), _add(mixer, bank, "road"))
+	var car_id := OS.get_environment("AUDIO_CAR") if OS.get_environment("AUDIO_CAR") != "" else "gt3rs"
+	def = CarCatalog.find(car_id)
+	tuning = def.factory_tuning
+	mixer.configure_engine(AudioBank.engine_params(def.engine_sound, tuning.idle_rpm, tuning.redline_rpm))
+	for slot in 2:
+		var clip: AudioClip = bank.clips[["tire_squeal", "road"][slot]]
+		mixer.set_clip(slot, clip.bytes, clip.rate, clip.stereo)
 	mixer.set_voice_count(1)
 	var out := PackedByteArray()
 	var dt := float(BLOCK) / RATE
@@ -58,7 +58,3 @@ func _initialize() -> void:
 	print("wrote ", path)
 	quit()
 
-
-func _add(mixer: NativeSpatialMixer, bank: AudioBank, clip_name: String) -> int:
-	var clip: AudioClip = bank.clips[clip_name]
-	return mixer.add_clip(clip.bytes, clip.rate, clip.anchor, clip.stereo)
