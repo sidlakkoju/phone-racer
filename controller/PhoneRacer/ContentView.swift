@@ -198,6 +198,7 @@ struct ContentView: View {
                     pairButton
                     raceMenu
                     lineButton(game, compact: true)
+                    watchMenu(game)
                     centerButton
                     resetButton
                     tuneButton
@@ -206,6 +207,7 @@ struct ContentView: View {
                     pairButton
                     raceMenu
                     lineButton(game, compact: true)
+                    watchMenu(game)
                     centerButton
                     resetButton
                     tuneButton
@@ -216,6 +218,7 @@ struct ContentView: View {
                         pairButton
                         raceMenu
                         lineButton(game, compact: true)
+                        watchMenu(game)
                         tuneButton
                     }
                     HStack(spacing: 6) {
@@ -245,6 +248,9 @@ struct ContentView: View {
                         stat("RTT p50 / p95", String(format: "%.1f / %.1f ms", s.rttP50Ms, s.rttP95Ms))
                         stat("RTT max", String(format: "%.1f ms", s.rttMaxMs))
                         stat("Haptics", haptics.status())
+                        if !game.watching.isEmpty {
+                            stat("Watching", game.watching)
+                        }
                         if !game.aiText.isEmpty {
                             stat("AI", game.aiText, lines: 2)
                         }
@@ -407,11 +413,32 @@ struct ContentView: View {
     private var raceMenu: some View {
         Menu {
             Button("Start race") { tuning.go(to: "race") }
+            Button("AI hot lap (Alien)") { tuning.go(to: "hotlap") }
+            Button("AI hot lap (race level)") { tuning.go(to: "hotlap_level") }
             Button("Free drive") { tuning.go(to: "track") }
         } label: {
             Image(systemName: "flag.checkered")
         }
         .buttonStyle(.bordered)
+    }
+
+    private func watchMenu(_ game: GameState) -> some View {
+        Menu {
+            Button("Next car", systemImage: "chevron.right") { link.sendCommand(["op": "watch", "dir": 1]) }
+            Button("Previous car", systemImage: "chevron.left") { link.sendCommand(["op": "watch", "dir": -1]) }
+            Button("My car", systemImage: "person.fill") { link.sendCommand(["op": "watch", "dir": 0]) }
+            Divider()
+            Button(game.overlay ? "Hide planner" : "Show planner", systemImage: "point.3.connected.trianglepath.dotted") {
+                link.sendCommand(["op": "overlay"])
+            }
+        } label: {
+            Image(systemName: "binoculars")
+        } primaryAction: {
+            link.sendCommand(["op": "watch", "dir": 1])
+            haptics.tap()
+        }
+        .buttonStyle(.bordered)
+        .tint(game.watching.isEmpty && !game.overlay ? nil : .cyan)
     }
 
     private var centerButton: some View {

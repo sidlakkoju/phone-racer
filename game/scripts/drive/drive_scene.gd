@@ -3,6 +3,7 @@ extends Node3D
 
 const PAIRING_DELAY_USEC := 2000000
 const GROUND_SPAWN := Transform3D(Basis(), Vector3(0, 0.7, 0))
+const HOT_LAP_LEVEL := 5.0
 
 @onready var car: Car = $Car
 @onready var track: RaceTrack = $RaceTrack
@@ -22,7 +23,9 @@ var race: RaceDirector
 var recorder: LapRecorder
 var time: TimeControl
 var line_view: RacingLineView
+var planner_view: PlannerView
 var ai_tuner: AiTuner
+var watched: Competitor
 
 var lap_time := -1.0
 var last_lap := -1.0
@@ -85,6 +88,11 @@ func _ready() -> void:
 	line_view.track = track
 	add_child(line_view)
 	race.line_built.connect(line_view.refresh, CONNECT_DEFERRED)
+	planner_view = PlannerView.new()
+	planner_view.name = "PlannerView"
+	planner_view.race = race
+	planner_view.visible = false
+	add_child(planner_view)
 	ai_tuner = AiTuner.new()
 	ai_tuner.name = "AiTuner"
 	ai_tuner.car = car
@@ -102,6 +110,8 @@ func _ready() -> void:
 		schema.register("engine", _engine_sound(), car.definition.engine_sound_path(), audio.ENGINE_ROWS)
 	remote = TuningRemote.new(receiver, schema, goto)
 	remote.on_racing_line = toggle_racing_line
+	remote.on_watch = watch
+	remote.on_overlay = toggle_planner
 	camera.target = car
 	camera.receiver = receiver
 	hud.car = car
@@ -114,6 +124,12 @@ func _ready() -> void:
 
 func goto(place: String) -> void:
 	time.clear()
+	_watch(null)
+	car.visible = true
+	if place == "hotlap" or place == "hotlap_level":
+		var lvl := HOT_LAP_LEVEL if place == "hotlap" else clampf(race.settings.ai_level, 1.0, 5.0)
+		start_hot_lap(lvl)
+		return
 	if place == "race":
 		race.start_race(car)
 		camera.snap()
@@ -125,6 +141,76 @@ func goto(place: String) -> void:
 	camera.snap()
 	_lap_start = -1.0
 	_track_index = -1
+
+
+func start_hot_lap(lvl: float) -> void:
+	time.clear()
+	_watch(null)
+	race.end_race()
+	car.reset_to(GROUND_SPAWN)
+	car.hold = true
+	car.visible = false
+	var ghost := race.start_hot_lap(car.tuning, lvl)
+	_lap_start = -1.0
+	_track_index = -1
+	if ghost == null:
+		car.visible = true
+		car.hold = false
+		return
+	show_planner(true)
+	_watch(ghost)
+
+
+func next_hot_lap() -> void:
+	var lvl := race.level - 1.0 if race.hot_lap else HOT_LAP_LEVEL
+	start_hot_lap(HOT_LAP_LEVEL if lvl < 1.0 else roundf(lvl))
+
+
+func watch(dir: int) -> void:
+	if dir == 0 or not race.in_race() or race.competitors.is_empty():
+		watch_own()
+		return
+	var order := race.standings()
+	var current := watched if watched != null else race.player
+	var at := order.find(current)
+	if at < 0:
+		at = 0 if dir > 0 else order.size() - 1
+	else:
+		at = posmod(at + dir, order.size())
+	_watch(order[at])
+
+
+func watch_own() -> void:
+	if race.hot_lap and not race.competitors.is_empty():
+		_watch(race.competitors[0])
+		return
+	_watch(null)
+
+
+func watched_car() -> Car:
+	return watched.car if watched != null else car
+
+
+func _watch(c: Competitor) -> void:
+	if c != null and c.is_player and c.car == car:
+		c = null
+	watched = c
+	var target := watched_car()
+	camera.set_target(target)
+	hud.watched = watched
+	line_view.car = target
+	planner_view.follow(watched if watched != null else race.player)
+
+
+func toggle_planner() -> void:
+	show_planner(not planner_view.visible)
+
+
+func show_planner(on: bool) -> void:
+	planner_view.visible = on
+	camera.overhead_allowed = on
+	if not on and camera.mode == ChaseCamera.OVERHEAD:
+		camera.set_mode(ChaseCamera.CHASE)
 
 
 func _physics_process(delta: float) -> void:
@@ -233,6 +319,10 @@ func restore_state(s: Array) -> void:
 
 func _process(delta: float) -> void:
 	remote.process()
+	if watched != null and (not race.in_race() or not race.competitors.has(watched) or not is_instance_valid(watched.car)):
+		watch_own()
+	elif watched == null and planner_view.competitor != race.player:
+		planner_view.follow(race.player)
 	if not race.in_race() and _apply_car_choice():
 		schema.register("car", car.tuning, car.definition.tuning_path())
 		schema.register("engine", _engine_sound(), car.definition.engine_sound_path())
@@ -258,6 +348,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			goto("track")
 		KEY_L:
 			goto("race")
+		KEY_H:
+			if key.shift_pressed:
+				goto("hotlap_level")
+			else:
+				next_hot_lap()
+		KEY_BRACKETRIGHT:
+			watch(1)
+		KEY_BRACKETLEFT:
+			watch(-1)
+		KEY_BACKSLASH:
+			watch_own()
+		KEY_O:
+			toggle_planner()
 		KEY_P:
 			time.toggle_pause()
 		KEY_V:

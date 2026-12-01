@@ -7,8 +7,10 @@ use racer_core::car::Car;
 use racer_core::driver::Mode;
 use racer_core::limits::CarLimits;
 use racer_core::line::RacingLine;
+use racer_core::plan_view;
 use racer_core::race::{ghost_skill, Race, State};
 use racer_core::rng::Rng;
+use racer_core::skill::AiSkill;
 use racer_core::track_tune::TrackTune;
 use racer_core::tuning::CarTuning;
 use std::collections::VecDeque;
@@ -80,6 +82,7 @@ pub struct NativeRace {
     out: PackedFloat64Array,
     history: VecDeque<(i64, Option<Race>, Vec<u32>)>,
     history_capacity: usize,
+    view_buf: Vec<f32>,
 }
 
 impl NativeRace {
@@ -376,6 +379,28 @@ impl NativeRace {
     }
 
     #[func]
+    fn start_hot_lap(&mut self, seed: i64, back: f64, level: f64) -> i64 {
+        let tuning = self.tuning.clone();
+        let Some(r) = self.race.as_mut() else {
+            return -1;
+        };
+        r.end_race();
+        let line = r.line.clone();
+        let skill = if level >= 5.0 {
+            ghost_skill(r.tune.as_ref(), line.apexes.len())
+        } else {
+            let mut s = AiSkill::make(level, 0.0, r.tune.as_ref());
+            s.racecraft = false;
+            s
+        };
+        let mut rng = Rng::new(seed as u64);
+        let id = r.add_ghost("Hot lap", line.clone(), skill, rng.randi() as u64, line.length - back, &tuning);
+        r.begin_ghost_run();
+        self.mark_all();
+        id as i64
+    }
+
+    #[func]
     fn end_race(&mut self) {
         if let Some(r) = self.race.as_mut() {
             r.end_race();
@@ -542,6 +567,28 @@ impl NativeRace {
             return 0.0;
         }
         r.gap_seconds(ahead as usize, behind as usize)
+    }
+
+    #[func]
+    fn planner_stamp(&self, i: i64) -> i64 {
+        match &self.race {
+            Some(r) if i >= 0 => plan_view::stamp(r, i as usize),
+            _ => -2,
+        }
+    }
+
+    #[func]
+    fn planner_view(&mut self, i: i64, since: i64) -> PackedFloat32Array {
+        let Some(r) = &self.race else {
+            return PackedFloat32Array::new();
+        };
+        if i < 0 || plan_view::stamp(r, i as usize) == since {
+            return PackedFloat32Array::new();
+        }
+        if !plan_view::export(r, i as usize, &mut self.view_buf) {
+            return PackedFloat32Array::new();
+        }
+        PackedFloat32Array::from(self.view_buf.as_slice())
     }
 
     #[func]

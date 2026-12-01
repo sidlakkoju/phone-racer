@@ -232,6 +232,9 @@ func _send_state(delta: float) -> void:
 		"frozen_after_rewind": frozen,
 		"line": drive.line_view != null and drive.line_view.visible,
 		"ai_text": drive.ai_tuner.status_text() if drive.ai_tuner != null else "",
+		"watching": drive.watched.name if drive.watched != null else "",
+		"overlay": drive.planner_view != null and drive.planner_view.visible,
+		"hot_lap": drive.race.hot_lap,
 	})
 	_state_timer -= delta
 	if body == _sent and _state_timer > 0.0:

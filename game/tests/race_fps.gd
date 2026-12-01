@@ -44,6 +44,10 @@ func _process(delta: float) -> bool:
 				drive.set_physics_process(false)
 				drive.line_view.visible = true
 				drive.goto("race")
+				if OS.get_environment("OVERLAY") == "1":
+					drive.show_planner(true)
+				if OS.get_environment("WATCH").is_valid_int():
+					drive.watch(OS.get_environment("WATCH").to_int())
 				if OS.get_environment("CAMERA").is_valid_int():
 					drive.camera.set_mode(OS.get_environment("CAMERA").to_int())
 				phase = "start"
@@ -91,6 +95,9 @@ func _report() -> void:
 			under120 += 1
 	var cars := drive.race.competitors.size()
 	print("BREAKDOWN render cpu %.2f ms  process %.2f ms  physics %.2f ms  draws %.0f  prims %.0f" % [_avg(cpu), _avg(proc), Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, _avg(draws), _avg(prims)])
+	var pv := drive.planner_view
+	if pv.visible:
+		print("OVERLAY following %s builds %d avg %.2f ms max %.2f ms" % [pv.competitor.name if pv.competitor != null else "-", pv.builds, pv.build_total_usec / 1000.0 / maxf(pv.builds, 1), pv.build_max_usec / 1000.0])
 	print("RACEFPS cars %d frames %d  avg %.1f fps  1%%-low %.1f fps  worst %.1f fps  under100 %d  under120 %d (%.1f%%)" % [cars, samples.size(), 1000.0 / mean, 1000.0 / p99, 1000.0 / worst, under100, under120, 100.0 * under120 / samples.size()])
 
 

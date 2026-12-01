@@ -65,6 +65,18 @@ impl<'a> RaceView<'a> {
     }
 }
 
+pub struct Lattice<'a> {
+    pub st_idx: &'a [usize],
+    pub st_s: &'a [f64],
+    pub arrival: &'a [f64],
+    pub node_d: &'a [f64],
+    pub node_ok: &'a [u8],
+    pub node_cost: &'a [f64],
+    pub cost: &'a [f64],
+    pub from: &'a [i64],
+    pub chosen: &'a [f64],
+}
+
 #[derive(Clone, Debug)]
 pub struct AiDriver {
     pub me: usize,
@@ -123,6 +135,11 @@ pub struct AiDriver {
     pub pass_cooldown: f64,
     pub car_yaw_rate: f64,
     pub rescue_requested: bool,
+    pub plans_made: u64,
+    pub lattice_slope: f64,
+    pub lattice_x0: f64,
+    pub lattice_s0: f64,
+    pub lattice_v: f64,
 
     start_slope: f64,
     track_e: f64,
@@ -227,6 +244,11 @@ impl AiDriver {
             pass_cooldown: 0.0,
             car_yaw_rate: 0.0,
             rescue_requested: false,
+            plans_made: 0,
+            lattice_slope: 0.0,
+            lattice_x0: 0.0,
+            lattice_s0: 0.0,
+            lattice_v: 0.0,
             start_slope: f64::NAN,
             track_e: 0.0,
             track_psi: 0.0,
@@ -256,6 +278,20 @@ impl AiDriver {
         d.last_resets = competitor.resets;
         d.last_crossings = competitor.crossings;
         d
+    }
+
+    pub fn lattice(&self) -> Lattice<'_> {
+        Lattice {
+            st_idx: &self.st_idx,
+            st_s: &self.st_s,
+            arrival: &self.arrival,
+            node_d: &self.node_d,
+            node_ok: &self.node_ok,
+            node_cost: &self.node_cost,
+            cost: &self.cost,
+            from: &self.from,
+            chosen: &self.chosen,
+        }
     }
 
     pub fn reroll_corners(&mut self) {
@@ -494,6 +530,11 @@ impl AiDriver {
         let prev_ok = self.plan_i0 >= 0;
         let closest0 = self.closest_lane(0, d_car, lanes);
         let x_car = d_car - line.sample(&line.line_d, s_car);
+        self.plans_made += 1;
+        self.lattice_slope = slope;
+        self.lattice_x0 = x_car;
+        self.lattice_s0 = s_car;
+        self.lattice_v = v;
         for k in 0..count {
             let dist = if k == 0 { line.ds(s_car, self.st_s[k]) } else { line.ds(self.st_s[k - 1], self.st_s[k]) }.abs();
             let max_step = slope * dist + if k == 0 { 0.6 } else { 0.0 };

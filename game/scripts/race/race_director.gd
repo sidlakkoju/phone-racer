@@ -47,6 +47,7 @@ var bot_level := 0
 var draft_enabled := true
 var tune: TrackTune
 var built_grip := -1.0
+var hot_lap := false
 var native := NativeRace.new()
 
 var _ai_cars: Array[Car] = []
@@ -104,6 +105,17 @@ func start_time_trial(tuning: CarTuning = null) -> Competitor:
 	level = 5.0
 	native.start_ghost(seed_value, GHOST_BACK)
 	_spawn(base_tuning, true)
+	return competitors[0] if competitors.size() > 0 else null
+
+
+func start_hot_lap(tuning: CarTuning, hot_level: float) -> Competitor:
+	end_race()
+	build_line(tuning)
+	laps = 99
+	level = hot_level
+	native.start_hot_lap(seed_value, GHOST_BACK, hot_level)
+	_spawn(tuning, true)
+	hot_lap = true
 	return competitors[0] if competitors.size() > 0 else null
 
 
@@ -187,6 +199,7 @@ func end_race() -> void:
 	player = null
 	state = State.PRACTICE
 	racing = false
+	hot_lap = false
 	native.end_race()
 
 

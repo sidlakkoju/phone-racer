@@ -24,6 +24,9 @@ struct GameState: Equatable {
     var frozenAfterRewind = false
     var line = false
     var aiText = ""
+    var watching = ""
+    var overlay = false
+    var hotLap = false
 }
 
 struct PairingPayload {
@@ -400,7 +403,10 @@ final class ControllerLink: @unchecked Sendable {
             race: message["race"] as? Bool ?? false,
             frozenAfterRewind: message["frozen_after_rewind"] as? Bool ?? false,
             line: message["line"] as? Bool ?? false,
-            aiText: message["ai_text"] as? String ?? ""
+            aiText: message["ai_text"] as? String ?? "",
+            watching: message["watching"] as? String ?? "",
+            overlay: message["overlay"] as? Bool ?? false,
+            hotLap: message["hot_lap"] as? Bool ?? false
         )
         lock.lock()
         game = next

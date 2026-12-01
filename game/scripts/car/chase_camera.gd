@@ -1,12 +1,16 @@
 class_name ChaseCamera
 extends Camera3D
 
-const MODES := ["Chase", "Far chase", "Hood", "Cockpit", "Bumper"]
+const MODES := ["Chase", "Far chase", "Hood", "Cockpit", "Bumper", "Overhead"]
 const CHASE := 0
 const FAR_CHASE := 1
 const HOOD := 2
 const COCKPIT := 3
 const BUMPER := 4
+const OVERHEAD := 5
+const OVERHEAD_BACK := 18.0
+const OVERHEAD_UP := 20.0
+const OVERHEAD_LOOK := 10.0
 
 const BUTTON_REAR_VIEW := 8
 const BUTTON_CAMERA_RESET := 16
@@ -47,6 +51,7 @@ const LOOK_RATE := 3.0
 @export var max_fov := 84.0
 
 var mode := 0
+var overhead_allowed := false
 var receiver: PhoneReceiver
 var orbiting := false
 var orbit_yaw := 0.0
@@ -95,9 +100,19 @@ func has_cockpit() -> bool:
 	return target != null and target.definition != null and target.definition.driver_eye != Vector3.ZERO
 
 
+func set_target(next: Car) -> void:
+	if next == target:
+		return
+	if target != null and is_instance_valid(target):
+		target.set_interior_view(false)
+	target = next
+	_rear_return = {}
+	snap()
+
+
 func cycle_mode() -> void:
 	var next := (mode + 1) % MODES.size()
-	if next == COCKPIT and not has_cockpit():
+	while (next == COCKPIT and not has_cockpit()) or (next == OVERHEAD and not overhead_allowed):
 		next = (next + 1) % MODES.size()
 	set_mode(next)
 
@@ -165,7 +180,7 @@ func snap() -> void:
 
 func _process(delta: float) -> void:
 	_read_phone()
-	if target == null:
+	if target == null or not is_instance_valid(target):
 		return
 	if mode == COCKPIT and not has_cockpit():
 		set_mode(HOOD)
@@ -305,7 +320,7 @@ func _change(next_mode: int, next_orbit: bool) -> void:
 
 
 func _external(m: int) -> bool:
-	return m == CHASE or m == FAR_CHASE
+	return m == CHASE or m == FAR_CHASE or m == OVERHEAD
 
 
 func _car_frame(xf: Transform3D) -> Transform3D:
@@ -330,10 +345,13 @@ func _desired(xf: Transform3D, follow: float) -> Transform3D:
 	if orbiting:
 		return _orbit_transform(xf.origin)
 	_chase_pos = _chase_pos.lerp(_chase_target(xf.origin), follow)
-	return Transform3D(Basis.looking_at(xf.origin + Vector3.UP * 0.8 + _dir * 3.0 - _chase_pos, Vector3.UP), _chase_pos)
+	var ahead := OVERHEAD_LOOK if mode == OVERHEAD else 3.0
+	return Transform3D(Basis.looking_at(xf.origin + Vector3.UP * 0.8 + _dir * ahead - _chase_pos, Vector3.UP), _chase_pos)
 
 
 func _chase_target(car_pos: Vector3) -> Vector3:
+	if mode == OVERHEAD:
+		return car_pos - _dir * OVERHEAD_BACK + Vector3.UP * OVERHEAD_UP
 	var far := mode == FAR_CHASE
 	return car_pos - _dir * distance * (1.6 if far else 1.0) + Vector3.UP * height * (1.4 if far else 1.0)
 

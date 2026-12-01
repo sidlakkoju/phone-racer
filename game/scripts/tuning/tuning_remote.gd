@@ -5,6 +5,8 @@ var receiver: PhoneReceiver
 var schema: TuningSchema
 var on_goto: Callable
 var on_racing_line: Callable
+var on_watch: Callable
+var on_overlay: Callable
 var status := ""
 
 
@@ -46,6 +48,12 @@ func process() -> void:
 			"racing_line":
 				if on_racing_line.is_valid():
 					on_racing_line.call()
+			"watch":
+				if on_watch.is_valid():
+					on_watch.call(int(msg.get("dir", 1)))
+			"overlay":
+				if on_overlay.is_valid():
+					on_overlay.call()
 			_:
 				continue
 		var body: Dictionary = schema.schema_dict() if reply_schema else {"t": "values", "v": schema.values()}

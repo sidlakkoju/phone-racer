@@ -141,7 +141,7 @@ func _need(k_start: int, v: float) -> float:
 	return need
 
 
-func _colour(r: float, at_limit: bool) -> Color:
+static func colour(r: float, at_limit: bool) -> Color:
 	if r >= 0.9:
 		return BRAKE
 	if r >= 0.6:
@@ -165,7 +165,7 @@ func project(start: int, speed: float, count: int) -> PackedColorArray:
 		var env := float(_speed[m])
 		var r := need / MAX_BRAKE
 		var rising := float(_speed[(m + 2) % n]) > env + RISE
-		_colors[k] = _colour(r, v >= env * 0.98 and not rising)
+		_colors[k] = colour(r, v >= env * 0.98 and not rising)
 		if r >= 0.9:
 			v = sqrt(maxf(v * v - 2.0 * MAX_BRAKE * STEP, 0.0))
 		else:

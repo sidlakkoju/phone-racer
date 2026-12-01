@@ -9,6 +9,7 @@ const WARN := Color(0.97, 0.75, 0.25)
 const BAD := Color(0.96, 0.36, 0.33)
 const ACCENT := Color(0.42, 0.66, 1.0)
 const WHEEL_NAMES := ["FL", "FR", "RL", "RR"]
+const TRACE_BIN := 5.0
 
 var car: Car
 var receiver: PhoneReceiver
@@ -19,9 +20,14 @@ var steer_input := 0.0
 var show_details := true
 var minimap_overview := false
 var minimap_zoom := 1.1
+var watched: Competitor
 
 var _font: Font
 var _ai_bottom := 0.0
+var _trace := PackedFloat32Array()
+var _best_trace := PackedFloat32Array()
+var _trace_of: Competitor
+var _trace_laps := -1
 
 
 func _ready() -> void:
@@ -30,14 +36,22 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	_track_hot_lap()
 	queue_redraw()
+
+
+func view_car() -> Car:
+	return watched.car if watched != null and is_instance_valid(watched.car) else car
 
 
 func _draw() -> void:
 	if car == null:
 		return
 	_draw_speedo(Vector2(size.x * 0.5, size.y - 40))
-	_draw_inputs(Vector2(24, size.y - 190))
+	if watched != null:
+		_draw_watch(watched, Vector2(24, size.y - 268))
+	else:
+		_draw_inputs(Vector2(24, size.y - 190))
 	var link_pos := Vector2(size.x - 300, size.y - 120)
 	_draw_link(link_pos)
 	var tuning_open := drive != null and drive.tuning_panel != null and drive.tuning_panel.visible
@@ -58,7 +72,9 @@ func _draw() -> void:
 				_text_c(Vector2(size.x * 0.5, r.position.y + 23 + 19 * i), lines[i], 15, TEXT)
 			_ai_bottom = r.end.y
 	var racing := drive != null and drive.race != null and drive.race.in_race()
-	if racing:
+	if racing and drive.race.hot_lap:
+		_draw_hot_lap(drive.race)
+	elif racing:
 		_draw_race(drive.race)
 	else:
 		if show_details:
@@ -68,8 +84,10 @@ func _draw() -> void:
 		_draw_minimap(Rect2(Vector2(size.x - 24 - 340, size.y - 120 - 14 - 250), Vector2(340, 250)))
 	elif not tuning_open:
 		_draw_minimap(Rect2(Vector2(size.x - 24 - 290, size.y - 120 - 14 - 290), Vector2(290, 290)))
-	var race_keys := "Esc end race · L restart race" if racing else "L race"
-	var hint := "R reset · T track · G test ground · %s · P pause · hold Backspace rewind · V racing line · C camera (%s) · B rear view · drag orbit · X reset view · M map · Tab tuning · F1 details · WASD/arrows drive" % [race_keys, camera.mode_name() if camera else ChaseCamera.MODES[0]]
+	var race_keys := "Esc end race · L restart race · H AI hot lap" if racing else "L race · H AI hot lap"
+	if racing and drive.race.hot_lap:
+		race_keys = "Esc end hot lap · H next level · L race"
+	var hint := "R reset · T track · G test ground · %s · P pause · hold Backspace rewind · V racing line · O planner · [ ] watch car · \\ own car · C camera (%s) · B rear view · drag orbit · X reset view · M map · Tab tuning · F1 details · WASD/arrows drive" % [race_keys, camera.mode_name() if camera else ChaseCamera.MODES[0]]
 	var hint_w := link_pos.x - 16.0 - 24.0
 	_text(Vector2(24, size.y - 14), hint, _fit_size(hint, 14, hint_w, 11), DIM, hint_w)
 	if drive != null and drive.time != null:
@@ -113,7 +131,8 @@ func _draw_minimap(r: Rect2) -> void:
 	if drive == null or drive.track == null or drive.track.points.is_empty():
 		return
 	var track := drive.track
-	var car_xf := car.get_global_transform_interpolated()
+	var me := view_car()
+	var car_xf := me.get_global_transform_interpolated()
 	var car_pos := Vector2(car_xf.origin.x, car_xf.origin.z)
 	var heading := Vector2(-car_xf.basis.z.x, -car_xf.basis.z.z)
 	if heading.length_squared() < 1e-6:
@@ -156,7 +175,7 @@ func _draw_minimap(r: Rect2) -> void:
 		draw_line(s0, s1, Color.WHITE, 3.0, true)
 	if drive.race != null and drive.race.in_race():
 		for c: Competitor in drive.race.competitors:
-			if c.is_player:
+			if c.car == me or not is_instance_valid(c.car) or not c.car.visible:
 				continue
 			var cp := c.car.get_global_transform_interpolated().origin
 			var dot_pos: Vector2 = to_screen.call(Vector2(cp.x, cp.z))
@@ -234,6 +253,8 @@ func _draw_tower(race: RaceDirector, pos: Vector2) -> void:
 		var y := pos.y + 8 + row_h * i
 		if c.is_player:
 			draw_rect(Rect2(Vector2(pos.x, y), Vector2(r.size.x, row_h)), Color(1, 1, 1, 0.12))
+		if c == watched:
+			draw_rect(Rect2(Vector2(pos.x + 1, y + 1), Vector2(r.size.x - 2, row_h - 2)), ACCENT, false, 2.0)
 		_text(Vector2(pos.x + 12, y + 21), "%d" % c.position, 16, TEXT)
 		draw_rect(Rect2(Vector2(pos.x + 40, y + 7), Vector2(6, 16)), c.color)
 		_text(Vector2(pos.x + 54, y + 21), c.name, 16, TEXT if not c.is_player else ACCENT, 98.0)
@@ -247,6 +268,139 @@ func _draw_tower(race: RaceDirector, pos: Vector2) -> void:
 			var laps_down := int(floorf((leader.progress - c.progress) / race.line.length)) if leader != null else 0
 			gap = "+%d lap" % laps_down if laps_down >= 1 else "+%.1f" % race.gap_seconds(ahead, c)
 		_text(Vector2(pos.x + 160, y + 21), gap, 15, DIM, r.size.x - 170.0)
+
+
+func _draw_watch(c: Competitor, pos: Vector2) -> void:
+	var race := drive.race
+	var vc := view_car()
+	var dr := c.driver
+	var r := Rect2(pos, Vector2(370, 228))
+	var w := r.size.x - 32.0
+	draw_rect(r, PANEL)
+	draw_rect(Rect2(pos, Vector2(6, r.size.y)), c.color)
+	_text(pos + Vector2(18, 20), "WATCHING", 12, DIM)
+	var place := "P%d / %d" % [c.position, race.competitors.size()] if not race.hot_lap else "hot lap"
+	_text_r(pos + Vector2(r.size.x - 14, 20), place, 15, TEXT, 120.0)
+	var level := ""
+	if dr != null and dr.skill != null:
+		level = AiSkill.level_name(dr.skill.level_value)
+	var who := c.name + ("  ·  " + level if level != "" else "") + ("  ·  you" if c.is_player else "")
+	_text(pos + Vector2(18, 44), who, 19, TEXT, w)
+	var kmh := absf(vc.speed) * 3.6
+	_text(pos + Vector2(18, 74), "%d km/h" % roundi(kmh), 22, TEXT, 130.0)
+	if dr != null:
+		var plan := dr.target_speed * 3.6
+		var gap := plan - kmh
+		var col := GOOD if gap > 3.0 else (BAD if gap < -3.0 else WARN)
+		_text(pos + Vector2(150, 74), "plan %d  (%+d)" % [roundi(plan), roundi(gap)], 15, col, w - 132.0)
+	var bar := Rect2(pos + Vector2(18, 86), Vector2(r.size.x - 36, 12))
+	draw_rect(bar, Color(1, 1, 1, 0.08))
+	var mid := bar.position.x + bar.size.x * 0.5
+	var sw := bar.size.x * 0.5 * clampf(vc.input_steer, -1.0, 1.0)
+	draw_rect(Rect2(Vector2(minf(mid, mid + sw), bar.position.y), Vector2(absf(sw), bar.size.y)), ACCENT)
+	draw_line(Vector2(mid, bar.position.y - 3), Vector2(mid, bar.end.y + 3), TEXT, 1)
+	_vbar(Rect2(pos + Vector2(18, 104), Vector2((r.size.x - 44) * 0.5, 22)), vc.input_throttle, GOOD, "THR")
+	_vbar(Rect2(pos + Vector2(26 + (r.size.x - 44) * 0.5, 104), Vector2((r.size.x - 44) * 0.5, 22)), vc.input_brake, BAD, "BRK")
+	var lines := _intent(c)
+	for i in mini(lines.size(), 3):
+		_text(pos + Vector2(18, 150 + 21 * i), lines[i], 15, ACCENT if i == 0 else TEXT, w)
+	var foot := ""
+	if dr != null and dr.skill != null:
+		var pv := drive.planner_view
+		foot = "planner %.0f Hz" % (1.0 / maxf(dr.skill.replan, 0.01))
+		if pv != null and pv.visible and pv.builds > 0:
+			foot += " · overlay %.2f ms" % (pv.build_usec / 1000.0)
+		elif pv != null and not pv.visible:
+			foot += " · O shows the plan"
+	_text(pos + Vector2(18, r.size.y - 10), foot + ("  ·  [ ] next car · \\ own car" if not race.hot_lap else ""), 12, DIM, w)
+
+
+func _intent(c: Competitor) -> PackedStringArray:
+	var out: PackedStringArray = []
+	var dr := c.driver
+	if dr == null:
+		out.append("Driven by you" if c.is_player else "No AI driver")
+		return out
+	if dr.mode == "cooldown":
+		out.append("Cool-down lap")
+	if dr.evading != 0.0:
+		out.append("Evading to the %s" % _side(dr.evading))
+	if dr.attack_target != null:
+		var how := "passing on the %s" % _side(dr.pass_side) if dr.pass_side != 0 else "waiting for a run"
+		out.append("Attacking %s · %s" % [dr.attack_target.name, how])
+	if dr.defend_side != 0:
+		out.append("Defending the %s" % _side(dr.defend_side))
+	if dr.following != null:
+		out.append("Following %s" % dr.following.name)
+	var lane := (dr.plan_lane - 5) * 2
+	out.append("Aiming for the racing line" if lane == 0 else "Aiming %d m %s of the racing line" % [absi(lane), _side(lane)])
+	if dr.mistake_zone >= 0:
+		out.append("Mistake rolled for corner %d" % (dr.mistake_zone + 1))
+	return out
+
+
+static func _side(v: float) -> String:
+	return "right" if v > 0.0 else "left"
+
+
+func _track_hot_lap() -> void:
+	if drive == null or drive.race == null or not drive.race.hot_lap or drive.race.competitors.is_empty():
+		_trace_of = null
+		return
+	var race := drive.race
+	var c: Competitor = race.competitors[0]
+	var bins := int(ceil(race.line.length / TRACE_BIN)) + 1
+	if c != _trace_of:
+		_trace_of = c
+		_trace.resize(bins)
+		_trace.fill(-1.0)
+		_best_trace = PackedFloat32Array()
+		_trace_laps = c.lap_times.size()
+	if c.lap_times.size() != _trace_laps:
+		var filled := 0
+		for v in _trace:
+			if v >= 0.0:
+				filled += 1
+		var last: float = c.lap_times[c.lap_times.size() - 1] if c.lap_times.size() > 0 else -1.0
+		if filled > bins * 0.9 and last > 0.0 and absf(last - c.best_lap) < 0.0005:
+			_best_trace = _trace.duplicate()
+		_trace.fill(-1.0)
+		_trace_laps = c.lap_times.size()
+	if c.lap_start >= 0.0:
+		var b := clampi(int(c.s / TRACE_BIN), 0, bins - 1)
+		if _trace[b] < 0.0:
+			_trace[b] = race.race_clock - c.lap_start
+
+
+func _hot_lap_delta(c: Competitor, race: RaceDirector) -> float:
+	if _best_trace.is_empty() or c.lap_start < 0.0:
+		return NAN
+	var x := c.s / TRACE_BIN
+	var b := clampi(int(x), 0, _best_trace.size() - 2)
+	var t0 := _best_trace[b]
+	var t1 := _best_trace[b + 1]
+	if t0 < 0.0 or t1 < 0.0:
+		return NAN
+	return (race.race_clock - c.lap_start) - lerpf(t0, t1, clampf(x - b, 0.0, 1.0))
+
+
+func _draw_hot_lap(race: RaceDirector) -> void:
+	var c: Competitor = race.competitors[0]
+	var top := Rect2(Vector2(size.x * 0.5 - 250, 20), Vector2(500, 96))
+	draw_rect(top, PANEL)
+	_text(top.position + Vector2(18, 26), "AI HOT LAP  ·  %s" % AiSkill.level_name(race.level), 15, WARN, 300.0)
+	var current := race.race_clock - c.lap_start if c.lap_start >= 0.0 else -1.0
+	_text(top.position + Vector2(18, 72), _lap_text(current), 38, TEXT, 220.0)
+	var delta := _hot_lap_delta(c, race)
+	if not is_nan(delta):
+		_text(top.position + Vector2(18, 90), "%+.2f s to best" % delta, 14, GOOD if delta <= 0.0 else BAD, 220.0)
+	else:
+		_text(top.position + Vector2(18, 90), "lap %d" % maxi(c.lap_times.size() + 1, 1), 14, DIM, 220.0)
+	var col := Vector2(top.position.x + 260, top.position.y)
+	_text(col + Vector2(0, 30), "last " + _lap_text(c.last_lap), 15, DIM, top.size.x - 274.0)
+	_text(col + Vector2(0, 54), "best " + _lap_text(c.best_lap), 15, GOOD if c.best_lap > 0.0 else DIM, top.size.x - 274.0)
+	var ref := race.tune.reference_lap(race.level) if race.tune != null else -1.0
+	_text(col + Vector2(0, 78), "level ref " + _lap_text(ref), 14, DIM, top.size.x - 274.0)
 
 
 func _draw_lights(race: RaceDirector) -> void:
@@ -287,6 +441,7 @@ static func _lap_text(seconds: float) -> String:
 
 
 func _draw_speedo(bottom_center: Vector2) -> void:
+	var car := view_car()
 	var r := Rect2(bottom_center + Vector2(-190, -130), Vector2(380, 126))
 	draw_rect(r, PANEL)
 	var kmh := absf(car.speed) * 3.6
