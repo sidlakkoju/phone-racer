@@ -181,3 +181,7 @@ Every lap you drive is saved to `logs/laps/` (position along the track, lateral 
 Tracks have elevation: the generator lays each track over a gentle landscape and shapes it to real-circuit rules (limited gradients, crests gentle enough that the car stays planted, sharper compressions, a flat start/finish, banking). The current track has a compression and climb right after the main straight and a banked corner at the top of the hill. Details in [docs/TRACKS.md](docs/TRACKS.md).
 
 Per-track AI tuning is automatic and needs no LLM: `tools/tune_track.sh` seeds a minimum-curvature line, evolves the racing line, per-corner speed and braking, and driving gains with ghost cars driving real laps in the native simulation (about 70 seconds on an M1 Max, or about 4 minutes with `GEN_SCALE=3` for a few tenths more), calibrates the levels, and installs `game/ai/track_tune.tres`. Details in [docs/AI_TUNING.md](docs/AI_TUNING.md).
+
+## Credits
+
+Third-party assets and their licences are listed in [CREDITS.md](CREDITS.md).
