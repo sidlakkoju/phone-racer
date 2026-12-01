@@ -8,7 +8,6 @@ struct ContentView: View {
     @AppStorage("macHosts") private var savedHosts = ""
     @State private var game = GameState()
     @State private var lookingBack = false
-    @State private var lookBackTouch = false
     private let stateTimer = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
     @AppStorage("macPort") private var savedPort = Int(ControllerLink.defaultPort)
     @State private var scanning = false
@@ -422,7 +421,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(lookingBack ? "Looking back" : "Look back")
                         .font(.subheadline.bold())
-                    Text(lookingBack ? "tap to look ahead" : "tap")
+                    Text(lookingBack ? "release to look ahead" : "hold")
                         .font(.caption2)
                         .foregroundStyle(lookingBack ? .white : .secondary)
                 }
@@ -436,15 +435,15 @@ struct ContentView: View {
         .gesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { _ in
-                    if !lookBackTouch {
-                        lookBackTouch = true
-                        lookingBack.toggle()
-                        link.setLookBack(lookingBack)
+                    if !lookingBack {
+                        lookingBack = true
+                        link.setLookBack(true)
                         haptics.tap()
                     }
                 }
                 .onEnded { _ in
-                    lookBackTouch = false
+                    lookingBack = false
+                    link.setLookBack(false)
                 }
         )
     }

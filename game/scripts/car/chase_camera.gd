@@ -350,8 +350,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var key := event as InputEventKey
 	if key != null and key.physical_keycode == KEY_Q and not key.echo:
-		if key.pressed:
-			_key_back = not _key_back
+		_key_back = key.pressed
 		get_viewport().set_input_as_handled()
 		return
 	if key == null or not key.pressed or key.echo:
