@@ -28,26 +28,6 @@ func _initialize() -> void:
 	get_root().add_child(drive)
 
 
-func _physics_process(_delta: float) -> bool:
-	if drive == null or drive.line_view == null or drive.line_view._pos.is_empty():
-		return false
-	drive.set_physics_process(false)
-	var lv := drive.line_view
-	var car := drive.car
-	var n: int = lv._pos.size()
-	var idx: int = maxi(lv._idx, 0)
-	var target: Vector3 = lv._pos[(idx + 14) % n]
-	var to := target - car.global_position
-	var fwd := -car.global_transform.basis.z
-	var err := atan2(fwd.cross(to).y, fwd.dot(to))
-	car.input_steer = clampf(-err * 2.0, -1.0, 1.0)
-	var shown: Color = lv.blended(0)
-	var braking := shown.r > 0.9 and shown.g < 0.62
-	car.input_throttle = 0.0 if braking else 0.85
-	car.input_brake = 0.8 if braking else 0.0
-	return false
-
-
 func _process(delta: float) -> bool:
 	t += delta
 	var now := Time.get_ticks_usec()
@@ -60,6 +40,8 @@ func _process(delta: float) -> bool:
 				drive.race.settings.opponents = 11.0
 				drive.race.settings.laps = 5.0
 				drive.race.settings.ai_level = 3.0
+				drive.race.bot_level = 3
+				drive.set_physics_process(false)
 				drive.line_view.visible = true
 				drive.goto("race")
 				if OS.get_environment("CAMERA").is_valid_int():

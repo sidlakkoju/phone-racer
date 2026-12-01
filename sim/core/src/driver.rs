@@ -29,6 +29,17 @@ pub const PASS_BONUS: f64 = 0.25;
 pub const TRAFFIC_MARGIN: f64 = 0.97;
 pub const FIRST_LAP_GRIP: f64 = 0.97;
 pub const FIRST_LAP_BRAKE: f64 = 1.0;
+pub const THROTTLE_APPLY: f64 = 6.0;
+pub const THROTTLE_RELEASE: f64 = 30.0;
+pub const BRAKE_APPLY: f64 = 15.0;
+pub const BRAKE_APPLY_URGENT: f64 = 30.0;
+pub const BRAKE_RELEASE: f64 = 20.0;
+pub const URGENT_DECEL: f64 = 8.0;
+pub const PEDAL_OFF: f64 = 0.02;
+pub const BRAKE_EXIT: f64 = 0.05;
+pub const FOLLOW_FULL: f64 = 0.3;
+pub const FOLLOW_FADE: f64 = 0.8;
+pub const FOLLOW_RELAX: f64 = 15.0;
 const MAX_STATIONS: usize = 24;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,6 +102,8 @@ pub struct AiDriver {
     pub last_resets: u32,
     pub last_crossings: i32,
     pub braking: bool,
+    pub pedal_throttle: f64,
+    pub pedal_brake: f64,
     pub evade_lift: bool,
     pub blend: f64,
     pub old_i0: i64,
@@ -193,6 +206,8 @@ impl AiDriver {
             last_resets: 0,
             last_crossings: 0,
             braking: false,
+            pedal_throttle: 0.0,
+            pedal_brake: 0.0,
             evade_lift: false,
             blend: 1.0,
             old_i0: -1,
@@ -261,6 +276,8 @@ impl AiDriver {
             self.last_resets = me.resets;
             self.plan_i0 = -1;
             self.old_i0 = -1;
+            self.pedal_throttle = 0.0;
+            self.pedal_brake = 0.0;
         }
         if me.crossings != self.last_crossings {
             self.last_crossings = me.crossings;
@@ -910,6 +927,18 @@ impl AiDriver {
         let span = (last_idx + n - i_car) % n;
         let total = span + EXTEND;
         if self.plan_i0 >= 0 {
+            if self.blend < 1.0 && self.old_i0 >= 0 {
+                let b = self.blend;
+                let len = self.plan_len.min(self.plan_v.len());
+                let old_len = self.old_len.min(self.old_v.len());
+                for k in 0..len {
+                    let i = (self.plan_i0 as usize + k) % n;
+                    let ko = ((i as i64 - self.old_i0 + n as i64) % n as i64) as usize;
+                    if ko < old_len {
+                        self.plan_v[k] = lerp(self.old_v[ko], self.plan_v[k], b);
+                    }
+                }
+            }
             self.old_i0 = self.plan_i0;
             self.old_len = self.plan_len;
             std::mem::swap(&mut self.old_d, &mut self.plan_d);
@@ -1181,13 +1210,14 @@ impl AiDriver {
             a_req = a_req.min(-2.5 * (1.0 - clampf((corner_load - 0.5) / 0.4, 0.0, 0.8)));
         }
         self.target_speed = v_t;
+        let urgent = a_req < -URGENT_DECEL;
         let res = limits.drag_k * v * v + limits.rolling;
         let mut throttle = 0.0;
         let mut brake = 0.0;
         let lat_demand = (yaw * v).abs().min(v * v * kappa.abs() + 2.0);
         let lat_load = clampf((yaw * v).abs() / limits.lateral(v), 0.0, 1.0);
         let brake_gate = 0.9 + 3.0 * clampf((lat_load - 0.45) / 0.4, 0.0, 1.0);
-        self.braking = a_req < -res - if self.braking { 0.2 } else { brake_gate };
+        self.braking = a_req < -res - if self.braking { BRAKE_EXIT } else { brake_gate };
         if !self.braking {
             let gr = &t.gear_ratios;
             let gear_ratio = gr[(car.gear - 1).clamp(0, gr.len() as i32 - 1) as usize];
@@ -1236,9 +1266,19 @@ impl AiDriver {
             throttle = 0.35;
             brake = 0.0;
         }
+        let (throttle, brake) = self.shape_pedals(throttle, brake, urgent, delta);
         car.input_steer = input_steer;
         car.input_throttle = throttle;
         car.input_brake = brake;
+    }
+
+    fn shape_pedals(&mut self, throttle: f64, brake: f64, urgent: bool, delta: f64) -> (f64, f64) {
+        let want_brake = if self.pedal_throttle > PEDAL_OFF { 0.0 } else { brake };
+        let want_throttle = if self.pedal_brake > PEDAL_OFF || brake > 0.0 { 0.0 } else { throttle };
+        let up = if urgent { BRAKE_APPLY_URGENT } else { BRAKE_APPLY } * delta;
+        self.pedal_brake = clampf(want_brake, self.pedal_brake - BRAKE_RELEASE * delta, self.pedal_brake + up);
+        self.pedal_throttle = clampf(want_throttle, self.pedal_throttle - THROTTLE_RELEASE * delta, self.pedal_throttle + THROTTLE_APPLY * delta);
+        (self.pedal_throttle, self.pedal_brake)
     }
 
     fn follow_accel(&mut self, v: f64, s: f64, view: &RaceView) -> f64 {
@@ -1260,7 +1300,9 @@ impl AiDriver {
             let my_d = self.plan_value(&self.plan_d, o.s, me.d);
             let lat = (o.d - my_d).abs();
             let lat_now = (o.d - me.d).abs();
-            if lat > CAR_WIDTH + 0.7 && lat_now > CAR_WIDTH + 0.7 {
+            let overlap = lat.min(lat_now) - CAR_WIDTH;
+            let relevance = clampf((FOLLOW_FULL + FOLLOW_FADE - overlap) / FOLLOW_FADE, 0.0, 1.0);
+            if relevance <= 0.0 {
                 continue;
             }
             let clear = gap - CAR_LENGTH;
@@ -1292,14 +1334,13 @@ impl AiDriver {
             let b = limits.braking(v) * self.skill.brake.min(1.0) * 0.8;
             v_o = v_o_future;
             let v_safe = (v_o * v_o + 2.0 * b * (clear - 1.0).max(0.0)).max(0.0).sqrt();
-            if v > v_safe {
-                a = a.min(-(v * v - v_safe * v_safe) / (2.0 * clear.max(1.0)) - 1.0);
-            }
+            let margin = clampf(v - v_safe + 1.0, 0.0, 1.0);
+            a = a.min(-(v * v - v_safe * v_safe) / (2.0 * clear.max(1.0)) - margin);
             if gap < nearest_gap {
                 nearest_gap = gap;
                 following = Some(oi);
             }
-            best = best.min(a);
+            best = best.min(a + (1.0 - relevance) * FOLLOW_RELAX);
         }
         self.following = following;
         best

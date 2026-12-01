@@ -117,7 +117,7 @@ func _spawn(base_tuning: CarTuning, ghost: bool) -> void:
 		c.name = native.name(i)
 		c.is_player = native.is_player(i)
 		var has_driver := native.has_driver(i)
-		if c.is_player and not has_driver:
+		if c.is_player and player_car != null:
 			player = c
 			c.car = player_car
 			c.color = player_car.body_color

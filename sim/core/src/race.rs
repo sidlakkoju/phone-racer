@@ -368,8 +368,14 @@ impl Race {
         if let Some(pc) = player_car {
             let mut p = Competitor::new("You");
             p.is_player = true;
+            let autopilot = if self.bot_level > 0 {
+                let skill = AiSkill::make(self.bot_level as f64, 0.0, self.tune.as_ref());
+                Some(AiDriver::setup(0, &p, skill, rng.randi() as u64, self.line.clone()))
+            } else {
+                None
+            };
             let slot = grid.len().min((grid.len() + 1) / 2);
-            grid.insert(slot, (p, pc, None));
+            grid.insert(slot, (p, pc, autopilot));
             grid_creation.insert(slot, usize::MAX);
             self.player = Some(slot);
         }
@@ -382,6 +388,11 @@ impl Race {
         }
         by_creation.sort();
         self.driver_order = by_creation.into_iter().map(|(_, id)| id).collect();
+        if let Some(p) = self.player {
+            if self.drivers[p].is_some() {
+                self.driver_order.push(p);
+            }
+        }
         for k in 0..self.competitors.len() {
             self.place(k, k);
             self.competitors[k].grid_slot = k;
