@@ -97,21 +97,16 @@ func _draw_time(time: TimeControl) -> void:
 		if time.frozen:
 			_text_c(Vector2(cx, r.position.y + 108), resume, 16, TEXT, w - 40.0)
 		return
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.35))
-	var lines := [
-		"P or phone Resume to continue",
-		"hold Backspace or phone Rewind to rewind (%.0f s available)" % time.history_seconds(),
-		"L restart race · T free drive · Tab tuning",
-	]
-	var widest := _width("PAUSED", 40)
-	for line: String in lines:
-		widest = maxf(widest, _width(line, 16))
-	var pw := clampf(widest + 64.0, 520.0, max_w)
-	var p := Rect2(Vector2(cx - pw * 0.5, size.y * 0.3), Vector2(pw, 90 + 24 * lines.size()))
-	draw_rect(p, PANEL)
-	_text_c(Vector2(cx, p.position.y + 52), "PAUSED", 40, TEXT)
-	for i in lines.size():
-		_text_c(Vector2(cx, p.position.y + 90 + 24 * i), lines[i], 16, DIM, pw - 40.0)
+	var right := size.x - 24.0
+	var top := 24.0
+	if drive.tuning_panel.visible:
+		right = minf(right, drive.tuning_panel.position.x - 16.0)
+	if drive.pairing.visible:
+		top = drive.pairing.position.y + drive.pairing.size.y + 12.0
+	var box := Rect2(Vector2(right - 48.0, top), Vector2(48.0, 48.0))
+	draw_rect(box, PANEL)
+	for k in 2:
+		draw_rect(Rect2(box.position + Vector2(15.0 + 11.0 * k, 13.0), Vector2(7.0, 22.0)), TEXT)
 
 
 func _draw_minimap(r: Rect2) -> void:
