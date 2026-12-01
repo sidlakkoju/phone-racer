@@ -330,6 +330,9 @@ struct ContentView: View {
 
     private func cameraRow(compact: Bool) -> some View {
         HStack(spacing: compact ? 6 : 8) {
+            cameraButton(title: "View", symbol: "camera.rotate", compact: compact) {
+                link.pressNextView()
+            }
             cameraButton(title: "Chase", symbol: "car.rear", compact: compact) {
                 link.pressRearView()
             }

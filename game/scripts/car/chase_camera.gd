@@ -12,6 +12,7 @@ const BUTTON_REAR_VIEW := 8
 const BUTTON_CAMERA_RESET := 16
 const BUTTON_ORBIT := 32
 const BUTTON_GLANCE := 64
+const BUTTON_NEXT_VIEW := 128
 
 const ORBIT_PIVOT := 0.7
 const ORBIT_PITCH_MIN := -0.1
@@ -253,6 +254,8 @@ func _read_phone() -> void:
 		rear_view()
 	if pressed & BUTTON_CAMERA_RESET:
 		reset_view()
+	if pressed & BUTTON_NEXT_VIEW:
+		cycle_mode()
 	if buttons & BUTTON_ORBIT:
 		if not _phone_held:
 			_phone_held = true

@@ -11,6 +11,7 @@ TYPE_ECHO = 2
 INPUT = struct.Struct("<HBBIQfffIff")
 BUTTON_REAR_VIEW = 8
 BUTTON_CAMERA_RESET = 16
+BUTTON_NEXT_VIEW = 128
 BUTTON_ORBIT = 32
 BUTTON_GLANCE = 64
 ECHO = struct.Struct("<HBBIQII")
@@ -32,6 +33,7 @@ def main():
     parser.add_argument("--glance", action="store_true", help="mark the orbit as a glance, so the view springs back on release")
     parser.add_argument("--rear-view-at", type=float, default=-1.0, metavar="S", help="tap the rear-view button at this time")
     parser.add_argument("--reset-view-at", type=float, default=-1.0, metavar="S", help="tap the reset-view button at this time")
+    parser.add_argument("--next-view-at", type=float, nargs="*", default=[], metavar="S", help="tap the next-view button at these times")
     args = parser.parse_args()
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -62,6 +64,8 @@ def main():
                 buttons |= BUTTON_REAR_VIEW
             if 0.0 <= args.reset_view_at <= t < args.reset_view_at + 0.2:
                 buttons |= BUTTON_CAMERA_RESET
+            if any(0.0 <= at <= t < at + 0.2 for at in args.next_view_at):
+                buttons |= BUTTON_NEXT_VIEW
             sock.sendto(INPUT.pack(MAGIC, VERSION, TYPE_INPUT, seq, now_us(), steer, throttle, brake, buttons, yaw, pitch), (args.host, args.port))
             next_send += period
         try:
