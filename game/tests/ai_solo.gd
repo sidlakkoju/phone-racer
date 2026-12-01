@@ -36,7 +36,12 @@ func _setup() -> void:
 	world.add_child(director)
 	get_root().add_child(world)
 	await process_frame
-	ghost = director.start_time_trial()
+	var tuning := CarTuning.new()
+	if _env("GRIP", "") != "":
+		tuning.tire_grip = float(_env("GRIP", "1.15"))
+	ghost = director.start_time_trial(tuning)
+	if director.tune != null:
+		print("grip %.2f -> tune for grip %.3f  mu %.3f  brake %.3f  alien ref %.2f" % [tuning.tire_grip, director.tune.tire_grip, director.tune.mu, director.tune.brake, director.tune.reference_lap(5.0)])
 	limit = (director.line.lap_time * 1.15 * 1.35 + 4.0) * laps
 	print("time trial: model lap %.3f  tune %s  native model %.3f" % [director.line.lap_time, "yes" if director.tune != null else "no", director.native.model_lap()])
 	started_usec = Time.get_ticks_usec()

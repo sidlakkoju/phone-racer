@@ -141,6 +141,10 @@ func apply_tuning() -> void:
 	_core.set_tuning(tuning)
 
 
+func downforce_kg() -> Vector2:
+	return _core.aero_load() / 9.81
+
+
 func reset_to(xform: Transform3D) -> void:
 	global_transform = xform
 	linear_velocity = Vector3.ZERO

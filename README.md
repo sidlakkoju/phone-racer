@@ -46,7 +46,11 @@ While no phone is connected, the game shows a pairing QR code. Scan it with the 
 
 The car starts on the race track. Keys: WASD or arrows drive, R resets the car where it is, T goes to the track start, G goes to the open test ground, C changes camera, M switches the minimap between the car-centered view and the whole-track overview, Tab opens the tuning panel, F1 toggles the wheel diagnostics.
 
+Racing line: V (or the road button in the phone app) shows or hides the racing line: raised chevron arrows every 2 m for 250 m ahead, growing slightly with distance so they stay readable near the horizon. Their colour compares your current speed with the target speed along the line: green where you can keep accelerating, yellow where you should lift, and red where you need to brake. The faster you arrive, the earlier the red starts.
+
 Pause and rewind: P pauses and resumes. Hold Backspace to rewind up to 30 seconds (it speeds up after two seconds); when you let go the game stays frozen at that moment until you press the throttle, so you can retake a corner. The phone app has the same controls: a Pause button and a "Hold to rewind" pad, plus a pause menu with Resume, Restart race, Free drive and Tune. Rewind restores the whole simulation, AI included, so the replay from a rewind point is identical until you drive differently.
+
+Aerodynamics: the car has GT3 RS-level downforce: about 410 kg at 200 km/h and about 860 kg at 285 km/h, set 45% front, so fast corners grip noticeably harder than slow ones (about 1.0 g at 60 km/h, 1.3 g at 250 km/h). The front downforce pushes at the front axle and the rear at the rear axle, so the Tune sheet's `downforce_front` and `downforce_rear` (kg at 200 km/h) set the high-speed balance: more rear is more stable, more front turns in harder. Each wing adds drag (the rear wing costs more), so more wing means a lower top speed. Downforce also follows ride height: when the nose dips under braking the front gains and the rear loses, which moves the balance forward on corner entry, and if the nose drops more than 4 cm below its normal ride height the front loses grip suddenly (front-wing stall). `aero_ride_sensitivity` scales this effect (0 turns it off). Following another car closely in a race (within 40 m and roughly in line) costs up to 30% of front downforce and 10% of rear, so you understeer through fast corners behind someone but still get their slipstream on the straight, and the AI drives slower through corners when it is in another car's wake. The HUD shows the live downforce and front share above the speedometer. The downforce does not add to the tipping risk: it raises the load on the tyres and their grip together, so the car corners harder at speed without rolling over. `cargo run --release -p racer_core --example aero_check` (in `sim/`) prints downforce, top speed, braking and cornering grip against the old car.
 
 Racing: press L (or the flag button in the phone app) to start a race from a grid with start lights. Esc ends it. The Race tuning group sets the AI level (1 Rookie, 2 Amateur, 3 Pro, 4 Expert, 5 Alien), the number of opponents (0–11) and the laps. After a practice lap the lap panel shows which AI level matches your pace. In a race, R puts your car back on the track where it is.
 
@@ -150,6 +154,8 @@ The Mac keeps only the newest packet by sequence number and drops older ones. A 
 
 ## AI opponents
 
+The AI and the track's elevation are tuned for the car as saved in `game/tuning/car_tuning.tres` (tyre grip 1.15 by default; the Tune sheet goes from 0.5 to 1.7, since above that the car grips harder than it can resist rolling and tips over, first in the track's compressions), so retune with `tools/tune_track.sh` after changing the car.
+
 Every AI car is the same car as yours, driven only through steering, throttle and brake, with the same assists and grip. Levels change how close to the limit it drives, braking strength, consistency, mistakes, reaction and racecraft, not the car.
 
 - **Racing line:** computed once per track by searching for the fastest line under the car's grip and power limits, then stored with speed profiles for nearby parallel lanes.
@@ -163,5 +169,7 @@ Every AI car is the same car as yours, driven only through steering, throttle an
 The skill levels are calibrated automatically against the track's AI-optimal lap (Rookie 15%, Amateur 10%, Pro 6%, Expert 3% off; Alien at the optimum), and can be fractional, such as 3.5. Within a race each car's pace varies a little below its level's limit so that there is a field to race. See [docs/AI_TUNING.md](docs/AI_TUNING.md) for how a track is tuned.
 
 Every lap you drive is saved to `logs/laps/` (position along the track, lateral offset, speed, surface, inputs), which is how the AI's pace was compared with a human's.
+
+Tracks have elevation: the generator lays each track over a gentle landscape and shapes it to real-circuit rules (limited gradients, crests gentle enough that the car stays planted, sharper compressions, a flat start/finish, banking). The current track has a compression and climb right after the main straight and a banked corner at the top of the hill. Details in [docs/TRACKS.md](docs/TRACKS.md).
 
 Per-track AI tuning is automatic and needs no LLM: `tools/tune_track.sh` seeds a minimum-curvature line, evolves the racing line, per-corner speed and braking, and driving gains with ghost cars driving real laps in the native simulation (about 70 seconds on an M1 Max, or about 4 minutes with `GEN_SCALE=3` for a few tenths more), calibrates the levels, and installs `game/ai/track_tune.tres`. Details in [docs/AI_TUNING.md](docs/AI_TUNING.md).

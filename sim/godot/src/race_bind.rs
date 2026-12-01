@@ -18,7 +18,7 @@ pub const IN_STRIDE: usize = 42;
 pub const OUT_HEADER: usize = 8;
 pub const OUT_STRIDE: usize = 44;
 
-fn read_tune(res: &Gd<Resource>) -> TrackTune {
+pub fn read_tune(res: &Gd<Resource>) -> TrackTune {
     let mut t = TrackTune::default();
     let num = |name: &str| res.get(name).try_to::<f64>().ok();
     let arr = |name: &str| {
@@ -48,7 +48,7 @@ fn read_tune(res: &Gd<Resource>) -> TrackTune {
             )*
         };
     }
-    nums!(mu, brake, omega, kr, slip_ok, front_alpha, edge_grip, best_lap, edge_margin, curb_reach);
+    nums!(mu, brake, omega, kr, slip_ok, front_alpha, edge_grip, best_lap, edge_margin, curb_reach, tire_grip);
     arrs!(line_offsets, corner_speed, corner_brake, level_factors, reference_laps);
     t
 }
@@ -297,6 +297,38 @@ impl NativeRace {
         self.race = Some(Race::new(tr, Arc::new(line), tune));
         self.mark_all();
         true
+    }
+
+    #[func]
+    fn line_positions(&self) -> PackedVector3Array {
+        let mut out = PackedVector3Array::new();
+        if let Some(r) = &self.race {
+            let l = &r.line;
+            for i in 0..l.n {
+                let p = l.point(i, l.line_d[i]);
+                out.push(Vector3::new(p.x as f32, r.track.surface_height(p.x, p.y) as f32, p.y as f32));
+            }
+        }
+        out
+    }
+
+    #[func]
+    fn line_sides(&self) -> PackedVector3Array {
+        let mut out = PackedVector3Array::new();
+        if let Some(r) = &self.race {
+            for s in &r.line.side2 {
+                out.push(Vector3::new(s.x as f32, 0.0, s.y as f32));
+            }
+        }
+        out
+    }
+
+    #[func]
+    fn line_speeds(&self, mu_scale: f64, brake_scale: f64) -> PackedFloat64Array {
+        match &self.race {
+            Some(r) => PackedFloat64Array::from(r.line.speed_profile(&r.line.line_kappa, mu_scale, brake_scale, 1.0).as_slice()),
+            None => PackedFloat64Array::new(),
+        }
     }
 
     #[func]

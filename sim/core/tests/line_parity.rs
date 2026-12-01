@@ -5,7 +5,6 @@ use racer_core::line::{control_points_hash, RacingLine};
 use racer_core::skill::AiSkill;
 use racer_core::track::{Track, DEFAULT_CONTROL_POINTS};
 use racer_core::track_tune::TrackTune;
-use racer_core::tuning::CarTuning;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -182,11 +181,11 @@ fn godot_track() -> Track {
 }
 
 fn setup() -> (Arc<Track>, Arc<CarLimits>) {
-    (Arc::new(Track::default()), Arc::new(CarLimits::new(&CarTuning::default())))
+    (Arc::new(Track::default()), Arc::new(CarLimits::new(&common::legacy_tuning())))
 }
 
 fn setup_exact() -> (Arc<Track>, Arc<CarLimits>) {
-    (Arc::new(godot_track()), Arc::new(CarLimits::new(&CarTuning::default())))
+    (Arc::new(godot_track()), Arc::new(CarLimits::new(&common::legacy_tuning())))
 }
 
 fn compare_line(tag: &str, line: &RacingLine, j: &J, tol: f64) {

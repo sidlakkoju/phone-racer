@@ -540,6 +540,9 @@ impl RacingLine {
     }
 
     pub fn speed_profile(&self, kappa: &[f64], mu_scale: f64, brake_scale: f64, accel_scale: f64) -> Vec<f64> {
+        if self.track.terrain.is_some() {
+            return self.speed_profile_3d(kappa, mu_scale, brake_scale, accel_scale);
+        }
         let n = self.n;
         let lim = &*self.limits;
         let mut v: Vec<f64> = kappa.iter().map(|&k| r32(lim.corner_speed(k, mu_scale))).collect();
@@ -555,6 +558,52 @@ impl RacingLine {
             for i in 0..n {
                 let j = (i + 1) % n;
                 let a = self.avail(lim.accel(v[i]) * accel_scale, v[i], kappa[i], mu_scale);
+                v[j] = r32(minf(v[j], maxf(v[i] * v[i] + 2.0 * a * self.seg[i], 0.0).sqrt()));
+            }
+        }
+        v
+    }
+
+    fn speed_profile_3d(&self, kappa: &[f64], mu_scale: f64, brake_scale: f64, accel_scale: f64) -> Vec<f64> {
+        let n = self.n;
+        let lim = &*self.limits;
+        let t = &*self.track;
+        let g = crate::limits::G;
+        let mut v: Vec<f64> = (0..n)
+            .map(|i| {
+                let k = kappa[i].abs();
+                let mu = lim.mu_lat * mu_scale;
+                let help = t.bank[i] * kappa[i].signum();
+                let denom = k - mu * (lim.lateral_df_k + t.vcurv[i]);
+                let num = mu * g + g * help;
+                if denom <= 1e-6 || num <= 0.0 {
+                    lim.top_speed
+                } else {
+                    r32(minf((num / denom).sqrt(), lim.top_speed))
+                }
+            })
+            .collect();
+        let lat_cap = |i: usize, v: f64| -> f64 {
+            let help = t.bank[i] * kappa[i].signum();
+            maxf((lim.lateral(v) + lim.mu_lat * t.vcurv[i] * v * v) * mu_scale + g * help, 0.1)
+        };
+        let room = |i: usize, v: f64, a_max: f64| -> f64 {
+            let u = clampf(v * v * kappa[i].abs() / lat_cap(i, v), 0.0, 1.0);
+            a_max * (1.0 - u * u).sqrt()
+        };
+        for _ in 0..2 {
+            for step in 0..n {
+                let i = n - 1 - step;
+                let j = (i + 1) % n;
+                let grip = (lim.braking(v[i]) + lim.mu_brake * t.vcurv[i] * v[i] * v[i]) * brake_scale;
+                let b = maxf(room(i, v[i], grip) + g * t.grade[i], 0.5);
+                v[i] = r32(minf(v[i], (v[j] * v[j] + 2.0 * b * self.seg[i]).sqrt()));
+            }
+        }
+        for _ in 0..2 {
+            for i in 0..n {
+                let j = (i + 1) % n;
+                let a = room(i, v[i], lim.accel(v[i]) * accel_scale) - g * t.grade[i];
                 v[j] = r32(minf(v[j], maxf(v[i] * v[i] + 2.0 * a * self.seg[i], 0.0).sqrt()));
             }
         }

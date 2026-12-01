@@ -21,6 +21,8 @@ var haptics: HapticsLink
 var race: RaceDirector
 var recorder: LapRecorder
 var time: TimeControl
+var line_view: RacingLineView
+var ai_tuner: AiTuner
 
 var lap_time := -1.0
 var last_lap := -1.0
@@ -31,6 +33,8 @@ var _last_buttons := 0
 var _clock := 0.0
 var _lap_start := -1.0
 var _track_index := -1
+var _grip_seen := -1.0
+var _grip_steady := 0.0
 
 
 func _ready() -> void:
@@ -69,6 +73,18 @@ func _ready() -> void:
 	recorder.line = race.line
 	recorder.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(recorder)
+	line_view = RacingLineView.new()
+	line_view.name = "RacingLineView"
+	line_view.car = car
+	line_view.race = race
+	line_view.track = track
+	add_child(line_view)
+	race.line_built.connect(line_view.refresh, CONNECT_DEFERRED)
+	ai_tuner = AiTuner.new()
+	ai_tuner.name = "AiTuner"
+	ai_tuner.car = car
+	ai_tuner.race = race
+	add_child(ai_tuner)
 	time = TimeControl.new()
 	time.name = "TimeControl"
 	time.drive = self
@@ -79,6 +95,7 @@ func _ready() -> void:
 	if audio.get("tuning") != null:
 		schema.register("audio", audio.tuning, audio.TUNING_PATH, audio.ROWS)
 	remote = TuningRemote.new(receiver, schema, goto)
+	remote.on_racing_line = toggle_racing_line
 	camera.target = car
 	hud.car = car
 	hud.receiver = receiver
@@ -159,6 +176,21 @@ func _update_lap() -> void:
 	lap_time = _clock - _lap_start if _lap_start >= 0.0 else -1.0
 
 
+func toggle_racing_line() -> void:
+	line_view.visible = not line_view.visible
+
+
+func _watch_grip(delta: float) -> void:
+	var grip := car.tuning.tire_grip
+	if absf(grip - _grip_seen) > 0.0001:
+		_grip_seen = grip
+		_grip_steady = 0.0
+		return
+	_grip_steady += delta
+	if _grip_steady > 0.5 and not race.in_race() and absf(grip - race.built_grip) > 0.001:
+		race.build_line(car.tuning)
+
+
 func capture_state() -> Array:
 	return [_clock, _lap_start, _track_index, lap_time, last_lap]
 
@@ -171,8 +203,9 @@ func restore_state(s: Array) -> void:
 	last_lap = s[4]
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	remote.process()
+	_watch_grip(delta)
 	var age := receiver.last_packet_age_usec
 	pairing.visible = (age < 0 or age > PAIRING_DELAY_USEC) and not tuning_panel.visible
 	pairing.position = Vector2(get_viewport().get_visible_rect().size.x - pairing.size.x - 24, 24)
@@ -194,6 +227,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			goto("race")
 		KEY_P:
 			time.toggle_pause()
+		KEY_V:
+			toggle_racing_line()
 		KEY_ESCAPE:
 			if time.paused and not time.rewinding:
 				time.resume()
@@ -223,7 +258,7 @@ func _reset_car() -> void:
 	var xf := car.global_transform
 	var heading := Vector3(-xf.basis.z.x, 0, -xf.basis.z.z)
 	var basis := Basis.looking_at(heading.normalized(), Vector3.UP) if heading.length() > 0.1 else Basis()
-	car.reset_to(Transform3D(basis, Vector3(xf.origin.x, 0.7, xf.origin.z)))
+	car.reset_to(Transform3D(basis, Vector3(xf.origin.x, track.surface_height(xf.origin.x, xf.origin.z) + 0.7, xf.origin.z)))
 	car.hold = held
 	camera.snap()
 	_lap_start = -1.0

@@ -1,12 +1,19 @@
 class_name CarTuning
 extends Resource
 
+const AERO_REF_SPEED := 200.0 / 3.6
+const AERO_KGF := 9.81
+const WING_LD_FRONT := 12.0
+const WING_LD_REAR := 5.0
+
 @export_group("Body")
 @export var mass := 1450.0
 @export var com_height := 0.08
 @export var com_forward := 0.05
-@export var drag_area := 0.72
-@export var downforce_area := 0.35
+@export var drag_area := 0.52
+@export var downforce_front := 185.0
+@export var downforce_rear := 225.0
+@export var aero_ride_sensitivity := 1.0
 @export var rolling_resistance := 0.012
 
 @export_group("Suspension")
@@ -63,3 +70,12 @@ extends Resource
 @export var tc_enabled := 1.0
 @export var tc_slip_limit := 1.5
 @export var tc_min_speed := 40.0
+
+
+func downforce_area() -> float:
+	return (downforce_front + downforce_rear) * AERO_KGF / (0.5 * Car.AIR_DENSITY * AERO_REF_SPEED * AERO_REF_SPEED)
+
+
+func total_drag_area() -> float:
+	var per_kg := AERO_KGF / (0.5 * Car.AIR_DENSITY * AERO_REF_SPEED * AERO_REF_SPEED)
+	return drag_area + downforce_front * per_kg / WING_LD_FRONT + downforce_rear * per_kg / WING_LD_REAR

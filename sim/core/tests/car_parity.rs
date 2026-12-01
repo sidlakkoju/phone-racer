@@ -2,7 +2,6 @@ mod common;
 use glam::{DQuat, DVec3};
 use racer_core::car::Car;
 use racer_core::track::Track;
-use racer_core::tuning::CarTuning;
 use std::collections::HashMap;
 
 const DT: f64 = 1.0 / 120.0;
@@ -94,7 +93,7 @@ fn one_step(name: &str, track: &Track) -> (f64, f64, f64) {
     let mut worst_w: f64 = 0.0;
     let mut worst_spin: f64 = 0.0;
     for k in 0..tr.rows.len() - 1 {
-        let mut car = Car::new(CarTuning::default());
+        let mut car = Car::new(common::legacy_tuning());
         tr.load_state(k, &mut car);
         car.step(DT, Some(track));
         worst_v = worst_v.max((car.linear_velocity - tr.vel(k + 1)).length());
@@ -108,7 +107,7 @@ fn one_step(name: &str, track: &Track) -> (f64, f64, f64) {
 
 fn rollout(name: &str, track: &Track) -> Vec<(f64, f64, f64)> {
     let tr = Trace::load(name);
-    let mut car = Car::new(CarTuning::default());
+    let mut car = Car::new(common::legacy_tuning());
     tr.load_state(0, &mut car);
     let mut out = Vec::new();
     for k in 0..tr.rows.len() - 1 {

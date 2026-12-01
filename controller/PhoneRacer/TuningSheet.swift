@@ -34,6 +34,7 @@ struct TuningSheet: View {
                         if !store.status.isEmpty {
                             Text(store.status)
                                 .font(.footnote.bold())
+                                .multilineTextAlignment(.center)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 8)
                                 .background(.green.opacity(0.25), in: Capsule())
@@ -86,6 +87,8 @@ struct TuningRowView: View {
                         Text(row.formatted)
                             .font(.body.monospacedDigit())
                             .foregroundStyle(row.changed ? .orange : .primary)
+                            .lineLimit(1)
+                            .fixedSize()
                         stepButton("minus", -1)
                         stepButton("plus", 1)
                     }
@@ -113,6 +116,8 @@ struct TuningRowView: View {
     private var label: some View {
         Text(row.label)
             .foregroundStyle(row.changed ? .orange : .primary)
+            .lineLimit(2)
+            .minimumScaleFactor(0.85)
     }
 
     private func stepButton(_ icon: String, _ direction: Double) -> some View {

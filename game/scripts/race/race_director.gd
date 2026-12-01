@@ -23,6 +23,7 @@ enum State { PRACTICE, COUNTDOWN, RACING, DONE }
 signal race_started
 signal race_finished
 signal competitor_finished(c: Competitor)
+signal line_built
 
 var track: RaceTrack
 var line: RacingLine
@@ -43,6 +44,7 @@ var finished_at := -1.0
 var bot_level := 0
 var draft_enabled := true
 var tune: TrackTune
+var built_grip := -1.0
 var native := NativeRace.new()
 
 var _ai_cars: Array[Car] = []
@@ -58,19 +60,26 @@ func _ready() -> void:
 
 func build_line(tuning: CarTuning) -> void:
 	var limits := CarLimits.new(tuning)
-	if line == null:
+	var fresh := line == null
+	if fresh:
 		line = RacingLine.new(track, limits)
 		line.build()
-		tune = TrackTune.load_for(line)
-		if tune != null:
-			line.set_margins(tune.edge_margin, tune.curb_reach)
-			line.line_d = tune.line_offsets
-			line.refresh()
 	else:
 		line.limits = limits
+	tune = AiTuner.cached_tune(line, tuning)
+	if tune == null:
+		tune = TrackTune.load_for_grip(line, tuning.tire_grip)
+	if tune != null:
+		line.set_margins(tune.edge_margin, tune.curb_reach)
+		line.line_d = tune.line_offsets
+	if fresh:
 		line.refresh()
+	built_grip = tuning.tire_grip
 	if not native.build(track.native, tuning, line.line_d, line.edge_margin, line.curb_reach, tune):
 		push_error("NativeRace.build failed")
+	line.line_v = PackedFloat32Array(Array(native.line_speeds(1.0, 1.0)))
+	line.lap_time = native.model_lap()
+	line_built.emit()
 
 
 func start_race(player_target: Car) -> void:

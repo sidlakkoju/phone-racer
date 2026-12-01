@@ -1,4 +1,6 @@
+use crate::elevation::{build_profile, ElevationParams, Terrain};
 use glam::{DVec3, Vec3};
+use std::sync::Arc;
 
 pub const SAMPLE_SPACING: f64 = 2.0;
 pub const HALF_WIDTH: f64 = 6.5;
@@ -10,6 +12,11 @@ pub const CURB_GRIP: f64 = 0.92;
 pub const GRASS_GRIP: f64 = 0.62;
 pub const START_SHIFT: f64 = 150.0;
 pub const CURB_EXTEND: i64 = 6;
+pub const ROAD_STRIP: f64 = 1.0;
+pub const ROAD_LIFT: f64 = 0.012;
+pub const TERRAIN_DROP: f64 = 0.02;
+pub const UNDER_ROAD_SINK: f64 = 0.3;
+pub const FINE_CORRIDOR: f64 = HALF_WIDTH + CURB_WIDTH + 3.0;
 
 pub const DEFAULT_CONTROL_POINTS: [(f64, f64); 23] = [
     (-200.0, 0.0), (150.0, 0.0), (230.0, -15.0), (260.0, -70.0),
@@ -63,6 +70,12 @@ pub struct Track {
     pub curbed: Vec<u8>,
     pub length: f64,
     pub bounds: Rect2,
+    pub heights: Vec<f64>,
+    pub grade: Vec<f64>,
+    pub vcurv: Vec<f64>,
+    pub bank: Vec<f64>,
+    pub elevation_seed: u64,
+    pub terrain: Option<Arc<Terrain>>,
 }
 
 fn wrapi(v: i64, n: usize) -> usize {
@@ -170,7 +183,165 @@ impl Track {
             curbed,
             length,
             bounds,
+            heights: vec![0.0; count],
+            grade: vec![0.0; count],
+            vcurv: vec![0.0; count],
+            bank: vec![0.0; count],
+            elevation_seed: 0,
+            terrain: None,
         }
+    }
+
+    pub fn with_elevation(control_points: &[(f64, f64)], origin_offset: (f64, f64, f64), params: &ElevationParams) -> Track {
+        let mut t = Track::new(control_points, origin_offset);
+        t.apply_elevation(params);
+        t
+    }
+
+    pub fn default_elevated() -> Track {
+        Track::with_elevation(&DEFAULT_CONTROL_POINTS, DEFAULT_ORIGIN_OFFSET, &ElevationParams::default())
+    }
+
+    pub fn apply_elevation(&mut self, params: &ElevationParams) {
+        let b = self.bounds;
+        let bounds = (b.x, b.y, b.w, b.h);
+        let mut prof = build_profile(&self.points, &self.tangents, &self.sides, &self.curvature, bounds, params);
+        let terrain = Terrain::build(&self.points, &self.sides, &mut prof, bounds, HALF_WIDTH + CURB_WIDTH + 1.5, params);
+        for (i, p) in self.points.iter_mut().enumerate() {
+            p.y = prof.heights[i];
+        }
+        self.heights = prof.heights;
+        self.grade = prof.grade;
+        self.vcurv = prof.vcurv;
+        self.bank = prof.bank;
+        self.elevation_seed = prof.seed;
+        self.terrain = Some(Arc::new(terrain));
+    }
+
+    pub fn ground_ray(&self, origin: DVec3, dir: DVec3, max_dist: f64) -> Option<(DVec3, DVec3)> {
+        if let Some(t) = &self.terrain {
+            if let Some(hit) = t.ray(origin, dir, max_dist) {
+                return Some(hit);
+            }
+        }
+        if dir.y < -1e-6 && origin.y >= 0.0 {
+            let d = origin.y / -dir.y;
+            if d <= max_dist {
+                let mut c = origin + dir * d;
+                c.y = 0.0;
+                return Some((c, DVec3::Y));
+            }
+        }
+        None
+    }
+
+    fn visual_terrain_heights(&self, stride: usize) -> Option<Vec<f32>> {
+        let t = self.terrain.as_ref()?;
+        let reach = stride.max(1) as f64 * t.cell * std::f64::consts::SQRT_2;
+        let cover = HALF_WIDTH - reach - 0.25;
+        let mut h = t.h.clone();
+        if cover <= 0.0 {
+            return Some(h);
+        }
+        let mut sunk = vec![false; h.len()];
+        self.mark_near(t, cover, 1, 0.0, |i, j| sunk[j * t.nx + i] = true);
+        for (v, s) in h.iter_mut().zip(sunk) {
+            if s {
+                *v -= UNDER_ROAD_SINK as f32;
+            }
+        }
+        Some(h)
+    }
+
+    fn mark_near(&self, t: &Terrain, radius: f64, step: usize, offset: f64, mut mark: impl FnMut(usize, usize)) {
+        let n = self.points.len();
+        let size = step as f64 * t.cell;
+        let (ci, cj) = ((t.nx - 1) / step, (t.nz - 1) / step);
+        for k in 0..n {
+            let a = self.points[k];
+            let b = self.points[(k + 1) % n];
+            let ab = glam::DVec2::new(b.x - a.x, b.z - a.z);
+            let len2 = ab.length_squared().max(1e-12);
+            let lo = |v: f64, o: f64| ((v - radius - o) / size - offset).ceil().max(0.0) as usize;
+            let hi = |v: f64, o: f64, m: usize| (((v + radius - o) / size - offset).floor().max(0.0) as usize).min(m);
+            for j in lo(a.z.min(b.z), t.z0)..=hi(a.z.max(b.z), t.z0, cj) {
+                for i in lo(a.x.min(b.x), t.x0)..=hi(a.x.max(b.x), t.x0, ci) {
+                    let p = glam::DVec2::new(t.x0 + (i as f64 + offset) * size - a.x, t.z0 + (j as f64 + offset) * size - a.z);
+                    let u = (p.dot(ab) / len2).clamp(0.0, 1.0);
+                    if (p - ab * u).length_squared() < radius * radius {
+                        mark(i, j);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn terrain_view(&self, stride: usize) -> Option<TerrainView> {
+        let t = self.terrain.as_ref()?;
+        let st = stride.max(1);
+        let mut hv = self.visual_terrain_heights(st)?;
+        let (cc, cr) = ((t.nx - 1) / st, (t.nz - 1) / st);
+        let mut fine = vec![false; cc * cr];
+        self.mark_near(t, FINE_CORRIDOR, st, 0.5, |i, j| {
+            if i < cc && j < cr {
+                fine[j * cc + i] = true;
+            }
+        });
+        let is_fine = |c: i64, r: i64| c >= 0 && r >= 0 && (c as usize) < cc && (r as usize) < cr && fine[r as usize * cc + c as usize];
+        for r in 0..cr {
+            for c in 0..cc {
+                if !fine[r * cc + c] {
+                    continue;
+                }
+                let (i0, j0) = (c * st, r * st);
+                for (dc, dr, horizontal, fixed) in [(0i64, -1i64, true, 0usize), (0, 1, true, st), (-1, 0, false, 0), (1, 0, false, st)] {
+                    if is_fine(c as i64 + dc, r as i64 + dr) {
+                        continue;
+                    }
+                    let at = |k: usize| if horizontal { (j0 + fixed) * t.nx + i0 + k } else { (j0 + k) * t.nx + i0 + fixed };
+                    let (h0, h1) = (hv[at(0)], hv[at(st)]);
+                    for k in 1..st {
+                        hv[at(k)] = h0 + (h1 - h0) * k as f32 / st as f32;
+                    }
+                }
+            }
+        }
+        let mut index = vec![u32::MAX; t.nx * t.nz];
+        let mut verts = Vec::new();
+        let mut normals = Vec::new();
+        let h = |i: usize, j: usize| t.h[j.min(t.nz - 1) * t.nx + i.min(t.nx - 1)] as f64;
+        let mut vertex = |i: usize, j: usize, verts: &mut Vec<DVec3>, normals: &mut Vec<DVec3>| -> u32 {
+            let g = j * t.nx + i;
+            if index[g] == u32::MAX {
+                index[g] = verts.len() as u32;
+                verts.push(DVec3::new(t.x0 + i as f64 * t.cell, hv[g] as f64, t.z0 + j as f64 * t.cell));
+                let dx = (h(i + 1, j) - h(i.saturating_sub(1), j)) / (2.0 * t.cell);
+                let dz = (h(i, j + 1) - h(i, j.saturating_sub(1))) / (2.0 * t.cell);
+                normals.push(DVec3::new(-dx, 1.0, -dz).normalize());
+            }
+            index[g]
+        };
+        let mut tris = Vec::new();
+        for r in 0..cr {
+            for c in 0..cc {
+                let (i0, j0) = (c * st, r * st);
+                let step = if fine[r * cc + c] { 1 } else { st };
+                for j in (j0..j0 + st).step_by(step) {
+                    for i in (i0..i0 + st).step_by(step) {
+                        let a = vertex(i, j, &mut verts, &mut normals);
+                        let b = vertex(i + step, j, &mut verts, &mut normals);
+                        let d = vertex(i, j + step, &mut verts, &mut normals);
+                        let e = vertex(i + step, j + step, &mut verts, &mut normals);
+                        tris.extend_from_slice(&[a, b, e, a, e, d]);
+                    }
+                }
+            }
+        }
+        Some(TerrainView { x0: t.x0, z0: t.z0, cell: t.cell, nx: t.nx, stride: st, cols: cc, rows: cr, fine, heights: hv, verts, normals, tris })
+    }
+
+    pub fn surface_height(&self, x: f64, z: f64) -> f64 {
+        self.terrain.as_ref().and_then(|t| t.height_at(x, z)).unwrap_or(0.0)
     }
 
     pub fn n(&self) -> usize {
@@ -245,5 +416,47 @@ impl Track {
     pub fn start_position(&self) -> (DVec3, DVec3) {
         let i = self.points.len() - 15;
         (self.points[i] + DVec3::new(0.0, 0.7, 0.0), self.tangents[i])
+    }
+}
+
+pub struct TerrainView {
+    pub x0: f64,
+    pub z0: f64,
+    pub cell: f64,
+    pub nx: usize,
+    pub stride: usize,
+    pub cols: usize,
+    pub rows: usize,
+    pub fine: Vec<bool>,
+    pub heights: Vec<f32>,
+    pub verts: Vec<DVec3>,
+    pub normals: Vec<DVec3>,
+    pub tris: Vec<u32>,
+}
+
+impl TerrainView {
+    pub fn height_at(&self, x: f64, z: f64) -> Option<f64> {
+        let size = self.stride as f64 * self.cell;
+        let (fx, fz) = ((x - self.x0) / size, (z - self.z0) / size);
+        if fx < 0.0 || fz < 0.0 {
+            return None;
+        }
+        let (c, r) = (fx as usize, fz as usize);
+        if c >= self.cols || r >= self.rows {
+            return None;
+        }
+        let step = if self.fine[r * self.cols + c] { 1 } else { self.stride };
+        let span = step as f64 * self.cell;
+        let gi = c * self.stride + (((x - self.x0) - (c * self.stride) as f64 * self.cell) / span).floor().min((self.stride / step - 1) as f64) as usize * step;
+        let gj = r * self.stride + (((z - self.z0) - (r * self.stride) as f64 * self.cell) / span).floor().min((self.stride / step - 1) as f64) as usize * step;
+        let u = ((x - self.x0) - gi as f64 * self.cell) / span;
+        let v = ((z - self.z0) - gj as f64 * self.cell) / span;
+        let g = |i: usize, j: usize| self.heights[j * self.nx + i] as f64;
+        let (ha, hb, hd, he) = (g(gi, gj), g(gi + step, gj), g(gi, gj + step), g(gi + step, gj + step));
+        Some(if u >= v { ha + u * (hb - ha) + v * (he - hb) } else { ha + v * (hd - ha) + u * (he - hd) })
+    }
+
+    pub fn is_sunk(&self, terrain: &Terrain, i: usize, j: usize) -> bool {
+        self.heights[j * self.nx + i] < terrain.h[j * self.nx + i] - (UNDER_ROAD_SINK * 0.5) as f32
     }
 }

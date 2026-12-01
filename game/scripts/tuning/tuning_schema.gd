@@ -16,7 +16,7 @@ const ROWS := [
 	["Assists", "car", "tc_min_speed", 5.0, 0.0, 200.0],
 	["Assists", "car", "tc_slip_limit", 0.1, 1.0, 4.0],
 	["Assists", "car", "abs_enabled", 1.0, 0.0, 1.0],
-	["Tires", "car", "tire_grip", 0.02, 0.5, 2.0],
+	["Tires", "car", "tire_grip", 0.02, 0.5, 1.7],
 	["Tires", "car", "rear_grip_scale", 0.01, 0.6, 1.4],
 	["Tires", "car", "peak_slip_ratio", 0.005, 0.03, 0.3],
 	["Tires", "car", "peak_slip_angle_deg", 0.25, 2.0, 20.0],
@@ -40,10 +40,11 @@ const ROWS := [
 	["Body", "car", "mass", 25.0, 600.0, 3000.0],
 	["Body", "car", "com_height", 0.01, -0.3, 0.6],
 	["Body", "car", "com_forward", 0.02, -0.6, 0.6],
-	["Body", "car", "drag_area", 0.02, 0.1, 2.0],
-	["Body", "car", "downforce_area", 0.05, 0.0, 4.0],
+	["Downforce (kg at 200 km/h)", "car", "downforce_front", 5.0, 0.0, 500.0],
+	["Downforce (kg at 200 km/h)", "car", "downforce_rear", 5.0, 0.0, 700.0],
+	["Aero", "car", "aero_ride_sensitivity", 0.05, 0.0, 2.0],
+	["Aero", "car", "drag_area", 0.02, 0.1, 2.0],
 ]
-const RIGID_KEYS := ["mass", "com_height", "com_forward"]
 
 var car: Car
 var rows: Array = ROWS.duplicate()
@@ -93,7 +94,7 @@ func set_value(i: int, v: float) -> void:
 	else:
 		v = clampf(snappedf(v, float(row[3]) * 0.1), float(row[4]), float(row[5]))
 	target.set(row[2], v)
-	if row[1] == "car" and row[2] in RIGID_KEYS:
+	if row[1] == "car":
 		car.apply_tuning()
 
 

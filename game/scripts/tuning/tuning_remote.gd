@@ -4,6 +4,7 @@ extends RefCounted
 var receiver: PhoneReceiver
 var schema: TuningSchema
 var on_goto: Callable
+var on_racing_line: Callable
 var status := ""
 
 
@@ -42,6 +43,9 @@ func process() -> void:
 				status = schema.save()
 			"goto":
 				on_goto.call(String(msg.get("to", "track")))
+			"racing_line":
+				if on_racing_line.is_valid():
+					on_racing_line.call()
 			_:
 				continue
 		var body: Dictionary = schema.schema_dict() if reply_schema else {"t": "values", "v": schema.values()}

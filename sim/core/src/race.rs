@@ -122,6 +122,7 @@ pub struct Race {
     pub line: Arc<RacingLine>,
     pub tune: Option<TrackTune>,
     pub settings: RaceSettings,
+    pub base_tuning: CarTuning,
     pub cars: Vec<Car>,
     pub competitors: Vec<Competitor>,
     pub drivers: Vec<Option<AiDriver>>,
@@ -225,6 +226,7 @@ impl Race {
             line,
             tune,
             settings: RaceSettings::default(),
+            base_tuning: CarTuning::default(),
             cars: Vec::new(),
             competitors: Vec::new(),
             drivers: Vec::new(),
@@ -295,9 +297,10 @@ impl Race {
         let t2 = base.tan2[idx];
         let mut car = Car::new(tuning.clone());
         let p2 = line.point(idx, line.line_d[idx]);
-        car.reset_to(DVec3::new(p2.x, 0.7, p2.y), looking_at(DVec3::new(t2.x, 0.0, t2.y), DVec3::Y));
+        let (pos, rot) = ground_pose(&self.track, p2, t2);
+        car.reset_to(pos, rot);
         let v0 = line.line_v[idx] * 0.85;
-        car.linear_velocity = DVec3::new(t2.x, 0.0, t2.y) * v0;
+        car.linear_velocity = (rot * DVec3::NEG_Z) * v0;
         for w in car.wheels.iter_mut() {
             w.spin = v0 / WHEEL_RADIUS;
         }
@@ -327,7 +330,7 @@ impl Race {
 
     pub fn start_race(&mut self, player_car: Option<Car>) {
         self.end_race();
-        let base_tuning = player_car.as_ref().map(|c| c.tuning.clone()).unwrap_or_default();
+        let base_tuning = player_car.as_ref().map(|c| c.tuning.clone()).unwrap_or_else(|| self.base_tuning.clone());
         self.laps = self.settings.laps as i32;
         self.level = self.settings.ai_level;
         let count = self.settings.opponents as usize;
@@ -402,8 +405,9 @@ impl Race {
         let lateral = if slot % 2 == 0 { -GRID_SIDE } else { GRID_SIDE };
         let p2 = line.point(idx, lateral);
         let t2 = line.tan2[idx];
+        let (pose, rot) = ground_pose(&self.track, p2, t2);
         let car = &mut self.cars[id];
-        car.reset_to(DVec3::new(p2.x, 0.7, p2.y), looking_at(DVec3::new(t2.x, 0.0, t2.y), DVec3::Y));
+        car.reset_to(pose, rot);
         car.hold = true;
         let pos = car.position;
         let c = &mut self.competitors[id];
@@ -683,9 +687,10 @@ impl Race {
         let lateral = line.line_d[idx];
         let p2 = line.point(idx, lateral);
         let t2 = line.tan2[idx];
+        let (pose, rot) = ground_pose(&self.track, p2, t2);
         let car = &mut self.cars[id];
         let held = car.hold;
-        car.reset_to(DVec3::new(p2.x, 0.7, p2.y), looking_at(DVec3::new(t2.x, 0.0, t2.y), DVec3::Y));
+        car.reset_to(pose, rot);
         car.hold = held;
         let pos = car.position;
         let c = &mut self.competitors[id];
@@ -695,4 +700,12 @@ impl Race {
         c.prev_s = Some(c.s);
         c.resets += 1;
     }
+}
+
+pub fn ground_pose(track: &Track, p2: glam::DVec2, t2: glam::DVec2) -> (DVec3, glam::DQuat) {
+    let ahead = track.surface_height(p2.x + t2.x * 2.0, p2.y + t2.y * 2.0);
+    let behind = track.surface_height(p2.x - t2.x * 2.0, p2.y - t2.y * 2.0);
+    let y = track.surface_height(p2.x, p2.y);
+    let fwd = DVec3::new(t2.x, (ahead - behind) / 4.0, t2.y).normalize();
+    (DVec3::new(p2.x, y + 0.7, p2.y), looking_at(fwd, DVec3::Y))
 }

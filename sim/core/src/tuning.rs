@@ -1,10 +1,19 @@
+use crate::car::{AIR_DENSITY, AXLE_FRONT, AXLE_REAR, GRAVITY};
+
+pub const AERO_REF_SPEED: f64 = 200.0 / 3.6;
+pub const AERO_KGF: f64 = 9.81;
+pub const WING_LD_FRONT: f64 = 12.0;
+pub const WING_LD_REAR: f64 = 5.0;
+
 #[derive(Clone, Debug)]
 pub struct CarTuning {
     pub mass: f64,
     pub com_height: f64,
     pub com_forward: f64,
     pub drag_area: f64,
-    pub downforce_area: f64,
+    pub downforce_front: f64,
+    pub downforce_rear: f64,
+    pub aero_ride_sensitivity: f64,
     pub rolling_resistance: f64,
     pub spring_front: f64,
     pub spring_rear: f64,
@@ -57,8 +66,10 @@ impl Default for CarTuning {
             mass: 1450.0,
             com_height: 0.08,
             com_forward: 0.05,
-            drag_area: 0.72,
-            downforce_area: 0.35,
+            drag_area: 0.52,
+            downforce_front: 185.0,
+            downforce_rear: 225.0,
+            aero_ride_sensitivity: 1.0,
             rolling_resistance: 0.012,
             spring_front: 42000.0,
             spring_rear: 38000.0,
@@ -104,6 +115,78 @@ impl Default for CarTuning {
             tc_slip_limit: 1.5,
             tc_min_speed: 40.0,
         }
+    }
+}
+
+impl CarTuning {
+    pub fn front_area(&self) -> f64 {
+        self.downforce_front * AERO_KGF / (0.5 * AIR_DENSITY * AERO_REF_SPEED * AERO_REF_SPEED)
+    }
+
+    pub fn rear_area(&self) -> f64 {
+        self.downforce_rear * AERO_KGF / (0.5 * AIR_DENSITY * AERO_REF_SPEED * AERO_REF_SPEED)
+    }
+
+    pub fn downforce_area(&self) -> f64 {
+        self.front_area() + self.rear_area()
+    }
+
+    pub fn total_drag_area(&self) -> f64 {
+        self.drag_area + self.front_area() / WING_LD_FRONT + self.rear_area() / WING_LD_REAR
+    }
+
+    pub fn front_weight(&self) -> f64 {
+        (AXLE_REAR + self.com_forward) / (AXLE_REAR - AXLE_FRONT)
+    }
+
+    pub fn ride_reference(&self) -> (f64, f64) {
+        let q = 0.5 * AIR_DENSITY * AERO_REF_SPEED * AERO_REF_SPEED;
+        let wf = self.front_weight();
+        let g = -GRAVITY.y;
+        let front = (self.mass * g * wf + q * self.front_area()) * 0.5 / self.spring_front.max(1.0);
+        let rear = (self.mass * g * (1.0 - wf) + q * self.rear_area()) * 0.5 / self.spring_rear.max(1.0);
+        (front, rear)
+    }
+
+    pub fn read_tres(path: &std::path::Path) -> Option<CarTuning> {
+        let text = std::fs::read_to_string(path).ok()?;
+        let mut t = CarTuning::default();
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once(" = ") else {
+                continue;
+            };
+            let key = key.trim();
+            if key == "gear_ratios" {
+                if let Some(inner) = value.strip_prefix("PackedFloat32Array(").and_then(|v| v.strip_suffix(')')) {
+                    let ratios: Vec<f64> = inner.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+                    if !ratios.is_empty() {
+                        t.gear_ratios = ratios;
+                    }
+                }
+                continue;
+            }
+            let Ok(v) = value.trim().parse::<f64>() else {
+                continue;
+            };
+            macro_rules! set {
+                ($($field:ident),*) => {
+                    match key {
+                        $(stringify!($field) => t.$field = v,)*
+                        _ => {}
+                    }
+                };
+            }
+            set!(
+                mass, com_height, com_forward, drag_area, downforce_front, downforce_rear, aero_ride_sensitivity, rolling_resistance, spring_front, spring_rear,
+                damper_bump, damper_rebound, rest_length, max_compression, anti_roll_front, anti_roll_rear, tire_grip,
+                rear_grip_scale, peak_slip_ratio, peak_slip_angle_deg, tire_falloff, load_sensitivity, low_speed_slip_floor,
+                max_steer_deg, high_speed_steer_deg, steer_speed_ref, steer_smoothing, countersteer_assist, keyboard_steer_rate,
+                idle_rpm, redline_rpm, peak_torque, peak_torque_rpm, engine_braking, launch_rpm, final_drive, reverse_ratio,
+                drivetrain_efficiency, shift_time, shift_up_rpm, shift_down_rpm, lsd_stiffness, lsd_preload, reverse_engage_kmh,
+                brake_torque, brake_bias_front, abs_enabled, tc_enabled, tc_slip_limit, tc_min_speed
+            );
+        }
+        Some(t)
     }
 }
 

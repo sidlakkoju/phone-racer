@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 mod convert;
 mod race_bind;
-use convert::{dquat_from_basis, dvec};
+mod tuner_bind;
+use convert::{dquat_from_basis, dvec, vec3};
+use racer_core::elevation::ElevationParams;
 
 struct RacerExtension;
 
@@ -33,8 +35,89 @@ impl NativeTrack {
     }
 
     #[func]
+    fn build_elevated(&mut self, control_points: PackedVector2Array, origin_offset: Vector3, seed: i64) -> i64 {
+        let cps: Vec<(f64, f64)> = control_points.as_slice().iter().map(|p| (p.x as f64, p.y as f64)).collect();
+        let params = ElevationParams { seed: seed as u64, ..Default::default() };
+        let t = Track::with_elevation(&cps, (origin_offset.x as f64, origin_offset.y as f64, origin_offset.z as f64), &params);
+        let n = t.n() as i64;
+        self.track = Some(Arc::new(t));
+        n
+    }
+
+    #[func]
     fn length(&self) -> f64 {
         self.track.as_ref().map(|t| t.length).unwrap_or(0.0)
+    }
+
+    #[func]
+    fn has_terrain(&self) -> bool {
+        self.track.as_ref().is_some_and(|t| t.terrain.is_some())
+    }
+
+    #[func]
+    fn heights(&self) -> PackedFloat64Array {
+        self.track.as_ref().map(|t| PackedFloat64Array::from(t.heights.as_slice())).unwrap_or_default()
+    }
+
+    #[func]
+    fn bank(&self) -> PackedFloat64Array {
+        self.track.as_ref().map(|t| PackedFloat64Array::from(t.bank.as_slice())).unwrap_or_default()
+    }
+
+    #[func]
+    fn height_at(&self, x: f64, z: f64) -> f64 {
+        self.track.as_ref().map(|t| t.surface_height(x, z)).unwrap_or(0.0)
+    }
+
+    #[func]
+    fn heights_at(&self, points: PackedVector2Array) -> PackedFloat64Array {
+        let Some(t) = self.track.as_ref() else {
+            return PackedFloat64Array::new();
+        };
+        let v: Vec<f64> = points.as_slice().iter().map(|p| t.surface_height(p.x as f64, p.y as f64)).collect();
+        PackedFloat64Array::from(v.as_slice())
+    }
+
+    #[func]
+    fn terrain_mesh(&self, stride: i64) -> VarArray {
+        let mut out = VarArray::new();
+        let Some(view) = self.track.as_ref().and_then(|t| t.terrain_view(stride.max(1) as usize)) else {
+            return out;
+        };
+        let mut verts = PackedVector3Array::new();
+        let mut normals = PackedVector3Array::new();
+        let mut uvs = PackedVector2Array::new();
+        for (v, n) in view.verts.iter().zip(&view.normals) {
+            verts.push(vec3(*v));
+            normals.push(vec3(*n));
+            uvs.push(Vector2::new((v.x / 8.0) as f32, (v.z / 8.0) as f32));
+        }
+        let idx = PackedInt32Array::from(view.tris.iter().map(|&i| i as i32).collect::<Vec<i32>>().as_slice());
+        out.push(&verts.to_variant());
+        out.push(&normals.to_variant());
+        out.push(&uvs.to_variant());
+        out.push(&idx.to_variant());
+        out
+    }
+
+    #[func]
+    fn collision_faces(&self, flip: bool) -> PackedVector3Array {
+        let mut faces = PackedVector3Array::new();
+        let Some(terrain) = self.track.as_ref().and_then(|t| t.terrain.clone()) else {
+            return faces;
+        };
+        for tri in terrain.collision_triangles() {
+            if flip {
+                faces.push(vec3(tri[0]));
+                faces.push(vec3(tri[2]));
+                faces.push(vec3(tri[1]));
+            } else {
+                for v in tri {
+                    faces.push(vec3(v));
+                }
+            }
+        }
+        faces
     }
 }
 
@@ -52,7 +135,7 @@ pub fn read_tuning(res: &Gd<Resource>) -> CarTuning {
         };
     }
     load!(
-        mass, com_height, com_forward, drag_area, downforce_area, rolling_resistance, spring_front, spring_rear,
+        mass, com_height, com_forward, drag_area, downforce_front, downforce_rear, aero_ride_sensitivity, rolling_resistance, spring_front, spring_rear,
         damper_bump, damper_rebound, rest_length, max_compression, anti_roll_front, anti_roll_rear, tire_grip,
         rear_grip_scale, peak_slip_ratio, peak_slip_angle_deg, tire_falloff, load_sensitivity, low_speed_slip_floor,
         max_steer_deg, high_speed_steer_deg, steer_speed_ref, steer_smoothing, countersteer_assist, keyboard_steer_rate,
@@ -129,6 +212,11 @@ impl NativeCar {
     #[func]
     fn clear_states(&mut self) {
         self.history.clear();
+    }
+
+    #[func]
+    fn aero_load(&self) -> Vector2 {
+        Vector2::new(self.car.aero_front as f32, self.car.aero_rear as f32)
     }
 
     #[func]

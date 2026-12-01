@@ -1,0 +1,138 @@
+class_name AiTuner
+extends Node
+
+const CACHE_DIR := "user://ai_tunes"
+const STEADY := 3.0
+const THREADS := 6
+const BUDGET := 0.5
+const SHOW_RESULT := 6.0
+
+var car: Car
+var race: RaceDirector
+var budget := BUDGET
+
+var _native := NativeTuner.new()
+var _key_seen := ""
+var _steady := 0.0
+var _active_key := ""
+var _done_keys := {}
+var _message := ""
+var _message_left := 0.0
+var _apply_frame := -1
+
+
+static func tuning_key(t: CarTuning) -> String:
+	var parts := PackedStringArray()
+	for p in t.get_property_list():
+		if p["usage"] & PROPERTY_USAGE_SCRIPT_VARIABLE == 0:
+			continue
+		var v = t.get(p["name"])
+		if v is float:
+			parts.append("%s=%.4f" % [p["name"], v])
+		elif v is PackedFloat32Array:
+			var items := PackedStringArray()
+			for x in v:
+				items.append("%.4f" % x)
+			parts.append("%s=[%s]" % [p["name"], ",".join(items)])
+	return ";".join(parts)
+
+
+static func cache_path(line: RacingLine, t: CarTuning) -> String:
+	return "%s/%s_%08x.tres" % [CACHE_DIR, line.signature().md5_text().substr(0, 8), tuning_key(t).hash() & 0xffffffff]
+
+
+static func cached_tune(line: RacingLine, t: CarTuning) -> TrackTune:
+	var path := cache_path(line, t)
+	if not FileAccess.file_exists(path):
+		return null
+	var tune := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as TrackTune
+	if tune == null or tune.signature != line.signature() or tune.line_offsets.size() != line.n:
+		return null
+	return tune
+
+
+static func covered(t: CarTuning, line: RacingLine = null) -> bool:
+	var defaults := CarTuning.new()
+	var grip := t.tire_grip
+	defaults.tire_grip = grip
+	if tuning_key(defaults) != tuning_key(t):
+		return false
+	if absf(grip - 1.15) < 0.001:
+		return true
+	if line != null:
+		for tune in TrackTune.grip_table(line):
+			if absf(tune.tire_grip - grip) < 0.001:
+				return true
+	return false
+
+
+func running() -> bool:
+	return _native.is_running()
+
+
+func progress() -> float:
+	return _native.progress() if _native.is_running() else -1.0
+
+
+func status_text() -> String:
+	if _native.is_running():
+		var paused := " (paused during the race)" if _racing() else ""
+		return "AI adapting to your car… %d%%%s" % [roundi(_native.progress() * 100.0), paused]
+	return _message if _message_left > 0.0 else ""
+
+
+func _racing() -> bool:
+	return race != null and race.in_race() and race.state != RaceDirector.State.DONE
+
+
+func _exit_tree() -> void:
+	_native.cancel()
+
+
+func _process(delta: float) -> void:
+	_message_left = maxf(_message_left - delta, 0.0)
+	if car == null or race == null or race.line == null:
+		return
+	_native.set_paused(_racing())
+	if _apply_frame >= 0 and Engine.get_process_frames() >= _apply_frame:
+		_apply_frame = -1
+		if not race.in_race():
+			race.build_line(car.tuning)
+		return
+	if _native.is_finished() and _active_key != "":
+		_finish()
+	var key := tuning_key(car.tuning)
+	if key != _key_seen:
+		_key_seen = key
+		_steady = 0.0
+		return
+	_steady += delta
+	if _steady < STEADY or key == _active_key or _done_keys.has(key):
+		return
+	if covered(car.tuning, race.line) or cached_tune(race.line, car.tuning) != null:
+		_done_keys[key] = true
+		return
+	_start(key)
+
+
+func _start(key: String) -> void:
+	if race.tune == null:
+		return
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CACHE_DIR))
+	var out := ProjectSettings.globalize_path(cache_path(race.line, car.tuning))
+	var cache := ProjectSettings.globalize_path("res://ai/racing_line.tres")
+	if _native.start(race.track.native, car.tuning, race.tune, cache, out, THREADS, budget):
+		_active_key = key
+
+
+func _finish() -> void:
+	var key := _active_key
+	_active_key = ""
+	_done_keys[key] = true
+	if _native.succeeded():
+		_message = "AI tuned for your car (Alien %.2f s)" % _native.best_lap()
+		if key == tuning_key(car.tuning) and not race.in_race():
+			_apply_frame = Engine.get_process_frames() + 1
+	else:
+		_message = "AI kept its previous tune (%s)" % _native.phase()
+	_message_left = SHOW_RESULT

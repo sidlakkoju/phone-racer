@@ -35,6 +35,7 @@ pub struct TrackTune {
     pub curb_reach: f64,
     pub level_factors: Vec<f64>,
     pub reference_laps: Vec<f64>,
+    pub tire_grip: f64,
 }
 
 impl Default for TrackTune {
@@ -56,6 +57,7 @@ impl Default for TrackTune {
             curb_reach: 0.2,
             level_factors: DEFAULT_LEVEL_FACTORS.iter().map(|&x| x as f32 as f64).collect(),
             reference_laps: Vec::new(),
+            tire_grip: 1.15,
         }
     }
 }
@@ -114,6 +116,7 @@ impl TrackTune {
                 ("best_lap", TresValue::Float(x)) => t.best_lap = x,
                 ("edge_margin", TresValue::Float(x)) => t.edge_margin = x,
                 ("curb_reach", TresValue::Float(x)) => t.curb_reach = x,
+                ("tire_grip", TresValue::Float(x)) => t.tire_grip = x,
                 _ => {}
             }
         }
@@ -139,7 +142,8 @@ impl TrackTune {
         for (k, v, dv) in arrays {
             push_floats(&mut out, k, v, dv);
         }
-        let scalars: [(&str, f64, f64); 10] = [
+        let scalars: [(&str, f64, f64); 11] = [
+            ("tire_grip", self.tire_grip, d.tire_grip),
             ("mu", self.mu, d.mu),
             ("brake", self.brake, d.brake),
             ("omega", self.omega, d.omega),

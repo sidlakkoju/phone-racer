@@ -23,8 +23,8 @@ func _init(t: CarTuning) -> void:
 	mass = t.mass
 	mu_lat = t.tire_grip * LAT_FACTOR
 	mu_brake = t.tire_grip * BRAKE_FACTOR
-	downforce_k = 0.5 * Car.AIR_DENSITY * t.downforce_area / t.mass
-	drag_k = 0.5 * Car.AIR_DENSITY * t.drag_area / t.mass
+	downforce_k = 0.5 * Car.AIR_DENSITY * t.downforce_area() / t.mass
+	drag_k = 0.5 * Car.AIR_DENSITY * t.total_drag_area() / t.mass
 	rolling = t.rolling_resistance * G
 	brake_full = t.brake_torque / Car.WHEEL_RADIUS / t.mass
 	_accel_table.resize(121)

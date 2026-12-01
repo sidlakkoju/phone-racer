@@ -19,6 +19,10 @@ const CURB_GRIP := 0.92
 const GRASS_GRIP := 0.62
 const START_SHIFT := 150.0
 const CURB_EXTEND := 6
+const ELEVATION_SEED := 7
+const TERRAIN_STRIDE := 2
+const ROAD_STRIP := 1.0
+const FLIP_COLLISION := true
 
 @export var origin_offset := Vector3(0, 0, 520)
 
@@ -28,6 +32,8 @@ var curvature := PackedFloat32Array()
 var curbed := PackedByteArray()
 var length := 0.0
 var bounds := Rect2()
+var bank := PackedFloat64Array()
+var elevated := true
 var native: NativeTrack
 
 
@@ -37,9 +43,22 @@ func _ready() -> void:
 	var cps := PackedVector2Array()
 	for c: Vector2 in CONTROL_POINTS:
 		cps.append(c)
-	if native.build(cps, origin_offset) != points.size():
+	var count: int = native.build_elevated(cps, origin_offset, ELEVATION_SEED) if elevated else native.build(cps, origin_offset)
+	if count != points.size():
 		push_error("native track sampling differs from RaceTrack")
+	bank.resize(points.size())
+	bank.fill(0.0)
+	if elevated:
+		var heights := native.heights()
+		bank = native.bank()
+		for i in points.size():
+			points[i].y = heights[i]
+		_build_terrain()
 	_build_meshes()
+
+
+func surface_height(x: float, z: float) -> float:
+	return native.height_at(x, z) if native != null else 0.0
 
 
 func start_transform() -> Transform3D:
@@ -174,14 +193,15 @@ static func _catmull_rom(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: 
 
 
 func _build_meshes() -> void:
-	var grass := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = bounds.size
-	plane.material = _mat(Color(0.25, 0.42, 0.2), 0.95)
-	grass.mesh = plane
-	grass.position = Vector3(bounds.get_center().x, 0.004, bounds.get_center().y)
-	grass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(grass)
+	if not elevated:
+		var grass := MeshInstance3D.new()
+		var plane := PlaneMesh.new()
+		plane.size = bounds.size
+		plane.material = _mat(Color(0.25, 0.42, 0.2), 0.95)
+		grass.mesh = plane
+		grass.position = Vector3(bounds.get_center().x, 0.004, bounds.get_center().y)
+		grass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(grass)
 	_add_ribbon(-HALF_WIDTH, HALF_WIDTH, 0.012, _mat(Color(0.17, 0.17, 0.19), 0.85), func(_i): return true)
 	var line := _mat(Color(0.92, 0.92, 0.92), 0.6)
 	_add_ribbon(-HALF_WIDTH + 0.35, -HALF_WIDTH + 0.6, 0.016, line, func(_i): return true)
@@ -221,6 +241,37 @@ func _build_meshes() -> void:
 	add_child(beam)
 
 
+func _build_terrain() -> void:
+	var data := native.terrain_mesh(TERRAIN_STRIDE)
+	if data.size() < 4:
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = data[0]
+	arrays[Mesh.ARRAY_NORMAL] = data[1]
+	arrays[Mesh.ARRAY_TEX_UV] = data[2]
+	arrays[Mesh.ARRAY_INDEX] = data[3]
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, _mat(Color(0.25, 0.42, 0.2), 0.95))
+	var terrain := MeshInstance3D.new()
+	terrain.name = "Terrain"
+	terrain.mesh = mesh
+	terrain.position = Vector3(0, -0.02, 0)
+	terrain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(terrain)
+	var body := StaticBody3D.new()
+	body.name = "TerrainBody"
+	body.collision_layer = Car.GROUND_LAYER
+	body.collision_mask = 0
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(native.collision_faces(FLIP_COLLISION))
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	body.add_child(col)
+	add_child(body)
+
+
 func _mat(color: Color, roughness: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
@@ -234,25 +285,36 @@ func _add_ribbon(from_offset: float, to_offset: float, height: float, material: 
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_material(material)
 	var count := points.size()
+	var strips := maxi(ceili((to_offset - from_offset) / ROAD_STRIP - 0.001), 1)
+	var flat := PackedVector2Array()
+	flat.resize(count * (strips + 1))
+	for i in count:
+		var si := tangents[i].cross(Vector3.UP).normalized()
+		for m in strips + 1:
+			var p := points[i] + si * lerpf(from_offset, to_offset, float(m) / strips)
+			flat[i * (strips + 1) + m] = Vector2(p.x, p.z)
+	var ys := native.heights_at(flat) if elevated else PackedFloat64Array()
+	var row := func(i: int, m: int) -> Vector3:
+		var k := i * (strips + 1) + m
+		var y := (ys[k] if elevated else 0.0) + height
+		return Vector3(flat[k].x, y, flat[k].y)
 	var any := false
 	for i in count:
 		if not include.call(i):
 			continue
 		var j := wrapi(i + 1, 0, count)
-		var si := tangents[i].cross(Vector3.UP).normalized()
-		var sj := tangents[j].cross(Vector3.UP).normalized()
-		var up := Vector3(0, height, 0)
-		var a := points[i] + si * from_offset + up
-		var b := points[i] + si * to_offset + up
-		var c := points[j] + sj * from_offset + up
-		var d := points[j] + sj * to_offset + up
 		st.set_normal(Vector3.UP)
-		st.add_vertex(a)
-		st.add_vertex(b)
-		st.add_vertex(c)
-		st.add_vertex(b)
-		st.add_vertex(d)
-		st.add_vertex(c)
+		for m in strips:
+			var a: Vector3 = row.call(i, m)
+			var b: Vector3 = row.call(i, m + 1)
+			var c: Vector3 = row.call(j, m)
+			var d: Vector3 = row.call(j, m + 1)
+			st.add_vertex(a)
+			st.add_vertex(b)
+			st.add_vertex(c)
+			st.add_vertex(b)
+			st.add_vertex(d)
+			st.add_vertex(c)
 		any = true
 	if not any:
 		return

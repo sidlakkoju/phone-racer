@@ -196,6 +196,7 @@ dependencies = [
  "glam 0.34.3",
  "godot",
  "racer_core",
+ "racer_tune",
 ]
 
 [[package]]
@@ -203,6 +204,7 @@ name = "racer_tune"
 version = "0.1.0"
 dependencies = [
  "glam 0.34.3",
+ "libc",
  "racer_core",
 ]
 

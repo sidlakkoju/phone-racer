@@ -8,5 +8,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 racer_core = { path = "../core" }
+racer_tune = { path = "../tune" }
 glam = { workspace = true }
 godot = { version = "0.5.6", features = ["api-4-7"] }

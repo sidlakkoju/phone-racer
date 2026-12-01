@@ -13,6 +13,9 @@ pub struct CarLimits {
     pub mu_lat: f64,
     pub mu_brake: f64,
     pub downforce_k: f64,
+    pub lateral_df_k: f64,
+    pub aero_front_share: f64,
+    pub front_weight: f64,
     pub drag_k: f64,
     pub rolling: f64,
     pub brake_full: f64,
@@ -23,8 +26,13 @@ pub struct CarLimits {
 
 impl CarLimits {
     pub fn new(t: &CarTuning) -> CarLimits {
-        let downforce_k = 0.5 * AIR_DENSITY * t.downforce_area / t.mass;
-        let drag_k = 0.5 * AIR_DENSITY * t.drag_area / t.mass;
+        let downforce_k = 0.5 * AIR_DENSITY * t.downforce_area() / t.mass;
+        let area = t.downforce_area();
+        let aero_front_share = if area > 1e-9 { t.front_area() / area } else { t.front_weight() };
+        let front_weight = t.front_weight();
+        let lateral_df_k = downforce_k * minf(aero_front_share / front_weight, (1.0 - aero_front_share) / (1.0 - front_weight));
+        let traction_df_k = downforce_k * (1.0 - aero_front_share) / (1.0 - front_weight);
+        let drag_k = 0.5 * AIR_DENSITY * t.total_drag_area() / t.mass;
         let rolling = t.rolling_resistance * G;
         let mut table = vec![0.0f64; 121];
         let mut top_speed = 0.0;
@@ -40,7 +48,7 @@ impl CarLimits {
                 let force = torque_at(t, maxf(rpm, t.launch_rpm)) * ratio * t.final_drive * t.drivetrain_efficiency / WHEEL_RADIUS;
                 best = maxf(best, force);
             }
-            let traction = t.tire_grip * TRACTION_FACTOR * (G + downforce_k * v * v);
+            let traction = t.tire_grip * TRACTION_FACTOR * (G + traction_df_k * v * v);
             let a = minf(best / t.mass, traction) - drag_k * v * v - rolling;
             *slot = a as f32 as f64;
             if a > 0.05 {
@@ -51,6 +59,9 @@ impl CarLimits {
             mu_lat: t.tire_grip * LAT_FACTOR,
             mu_brake: t.tire_grip * BRAKE_FACTOR,
             downforce_k,
+            lateral_df_k,
+            aero_front_share,
+            front_weight,
             drag_k,
             rolling,
             brake_full: t.brake_torque / WHEEL_RADIUS / t.mass,
@@ -62,7 +73,7 @@ impl CarLimits {
 
     #[inline]
     pub fn lateral(&self, v: f64) -> f64 {
-        self.mu_lat * (G + self.downforce_k * v * v)
+        self.mu_lat * (G + self.lateral_df_k * v * v)
     }
 
     #[inline]
@@ -80,9 +91,20 @@ impl CarLimits {
 
     #[inline]
     pub fn corner_speed(&self, kappa: f64, scale: f64) -> f64 {
+        self.corner_speed_with(kappa, scale, self.lateral_df_k)
+    }
+
+    pub fn lateral_df_in_wake(&self, front_loss: f64, rear_loss: f64) -> f64 {
+        let front = self.aero_front_share * (1.0 - front_loss) / self.front_weight;
+        let rear = (1.0 - self.aero_front_share) * (1.0 - rear_loss) / (1.0 - self.front_weight);
+        self.downforce_k * minf(front, rear)
+    }
+
+    #[inline]
+    pub fn corner_speed_with(&self, kappa: f64, scale: f64, df_k: f64) -> f64 {
         let k = kappa.abs();
         let mu = self.mu_lat * scale;
-        let denom = k - mu * self.downforce_k;
+        let denom = k - mu * df_k;
         if denom <= 1e-6 {
             return self.top_speed;
         }

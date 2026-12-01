@@ -1,5 +1,6 @@
 pub mod car;
 pub mod driver;
+pub mod elevation;
 pub mod limits;
 pub mod line;
 pub mod race;

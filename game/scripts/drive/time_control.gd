@@ -230,6 +230,8 @@ func _send_state(delta: float) -> void:
 		"history": snappedf(history_seconds(), 0.1),
 		"race": drive.race.in_race(),
 		"frozen_after_rewind": frozen,
+		"line": drive.line_view != null and drive.line_view.visible,
+		"ai_text": drive.ai_tuner.status_text() if drive.ai_tuner != null else "",
 	})
 	_state_timer -= delta
 	if body == _sent and _state_timer > 0.0:

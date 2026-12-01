@@ -7,3 +7,5 @@ DerivedData/
 __pycache__/
 logs/
 controller/*.xcodeproj/
+art/**/reference/
+*.blend1

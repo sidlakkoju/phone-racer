@@ -1,3 +1,4 @@
+use crate::race::DRAFT;
 use crate::track::{Surface, Track};
 use crate::tuning::{lerp, move_toward, torque_at, CarTuning};
 use glam::{DMat3, DQuat, DVec3};
@@ -17,6 +18,12 @@ pub const TOW_FULL_SPEED: f64 = 50.0;
 pub const GRAVITY: DVec3 = DVec3::new(0.0, -9.8, 0.0);
 pub const MAX_ANGULAR_VELOCITY: f64 = 0.25 * PI * 60.0;
 pub const MAX_LINEAR_VELOCITY: f64 = 500.0;
+pub const FRONT_HEIGHT_GAIN: f64 = 2.5;
+pub const FRONT_STALL: f64 = 0.04;
+pub const FRONT_STALL_DROP: f64 = 4.0;
+pub const REAR_HEIGHT_GAIN: f64 = 1.0;
+pub const WAKE_FRONT_LOSS: f64 = 0.3;
+pub const WAKE_REAR_LOSS: f64 = 0.1;
 
 #[derive(Clone, Debug)]
 pub struct Wheel {
@@ -127,6 +134,8 @@ pub struct Car {
     pub reverse_timer: f64,
     pub since_shift: f64,
     pub ground_hits: Option<[Option<(DVec3, DVec3)>; 4]>,
+    pub aero_front: f64,
+    pub aero_rear: f64,
     force: DVec3,
     torque: DVec3,
 }
@@ -164,6 +173,8 @@ impl Car {
             reverse_timer: 0.0,
             since_shift: 0.0,
             ground_hits: None,
+            aero_front: 0.0,
+            aero_rear: 0.0,
             force: DVec3::ZERO,
             torque: DVec3::ZERO,
         }
@@ -240,15 +251,40 @@ impl Car {
         self.speed = vel.dot(fwd);
         self.update_steering(delta, vel, fwd, right);
         self.update_gearbox(delta);
-        self.update_suspension(delta, up);
+        self.update_suspension(delta, up, track);
         self.update_drivetrain();
         self.update_tires(delta, up, fwd, vel, track);
+        let (front_mult, rear_mult) = self.ride_multipliers();
+        let wake = (self.draft / DRAFT).clamp(0.0, 1.0);
         let t = &self.tuning;
-        let drag = -vel * vel.length() * 0.5 * AIR_DENSITY * t.drag_area * (1.0 - self.draft);
-        let downforce = -up * 0.5 * AIR_DENSITY * t.downforce_area * self.speed * self.speed;
+        let q = 0.5 * AIR_DENSITY * self.speed * self.speed;
+        self.aero_front = q * t.front_area() * front_mult * (1.0 - WAKE_FRONT_LOSS * wake);
+        self.aero_rear = q * t.rear_area() * rear_mult * (1.0 - WAKE_REAR_LOSS * wake);
+        let drag = -vel * vel.length() * 0.5 * AIR_DENSITY * t.total_drag_area() * (1.0 - self.draft);
         let tow = TOW_ACCEL * self.draft * (self.speed * self.speed / (TOW_FULL_SPEED * TOW_FULL_SPEED)).clamp(0.0, 1.0);
         let mass = t.mass;
-        self.apply_central_force(drag + downforce + fwd * mass * tow);
+        let front_at = self.to_global(DVec3::new(0.0, MOUNT_Y, AXLE_FRONT));
+        let rear_at = self.to_global(DVec3::new(0.0, MOUNT_Y, AXLE_REAR));
+        self.apply_force(-up * self.aero_front, front_at);
+        self.apply_force(-up * self.aero_rear, rear_at);
+        self.apply_central_force(drag + fwd * mass * tow);
+    }
+
+    pub fn ride_multipliers(&self) -> (f64, f64) {
+        let s = self.tuning.aero_ride_sensitivity;
+        if s <= 0.0 {
+            return (1.0, 1.0);
+        }
+        let (ref_front, ref_rear) = self.tuning.ride_reference();
+        let dh_front = (self.wheels[0].compression + self.wheels[1].compression) * 0.5 - ref_front;
+        let dh_rear = (self.wheels[2].compression + self.wheels[3].compression) * 0.5 - ref_rear;
+        let front = if dh_front <= FRONT_STALL {
+            FRONT_HEIGHT_GAIN * dh_front
+        } else {
+            FRONT_HEIGHT_GAIN * FRONT_STALL - FRONT_STALL_DROP * (dh_front - FRONT_STALL)
+        };
+        let rear = REAR_HEIGHT_GAIN * dh_rear;
+        ((1.0 + s * front).clamp(0.7, 1.15), (1.0 + s * rear).clamp(0.75, 1.15))
     }
 
     pub fn integrate(&mut self, delta: f64) {
@@ -366,7 +402,7 @@ impl Car {
         }
     }
 
-    fn update_suspension(&mut self, delta: f64, up: DVec3) {
+    fn update_suspension(&mut self, delta: f64, up: DVec3, track: Option<&Track>) {
         let reach = self.tuning.rest_length + WHEEL_RADIUS;
         let max_c = self.tuning.max_compression;
         for i in 0..4 {
@@ -376,16 +412,19 @@ impl Car {
             w.prev_compression = w.compression;
             let hit = match external {
                 Some(h) => h,
-                None => {
-                    let d = if up.y > 1e-6 && origin.y >= 0.0 { origin.y / up.y } else { f64::INFINITY };
-                    if d > reach {
-                        None
-                    } else {
-                        let mut c = origin - up * d;
-                        c.y = 0.0;
-                        Some((c, DVec3::Y))
+                None => match track.filter(|t| t.terrain.is_some()) {
+                    Some(t) => t.ground_ray(origin, -up, reach),
+                    None => {
+                        let d = if up.y > 1e-6 && origin.y >= 0.0 { origin.y / up.y } else { f64::INFINITY };
+                        if d > reach {
+                            None
+                        } else {
+                            let mut c = origin - up * d;
+                            c.y = 0.0;
+                            Some((c, DVec3::Y))
+                        }
                     }
-                }
+                },
             };
             let Some((contact, normal)) = hit else {
                 w.grounded = false;

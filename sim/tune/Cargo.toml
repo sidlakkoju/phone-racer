@@ -6,3 +6,6 @@ edition = "2021"
 [dependencies]
 racer_core = { path = "../core" }
 glam = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"

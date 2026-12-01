@@ -1,0 +1,656 @@
+use crate::rng::Rng;
+use glam::{DVec2, DVec3};
+
+pub const G: f64 = 9.81;
+pub const BLOCK: usize = 4;
+
+#[derive(Clone, Debug)]
+pub struct ElevationParams {
+    pub seed: u64,
+    pub candidates: usize,
+    pub range_min: f64,
+    pub range_max: f64,
+    pub max_grade: f64,
+    pub crest_g: f64,
+    pub sag_g: f64,
+    pub max_bank_deg: f64,
+    pub cell: f64,
+    pub margin: f64,
+    pub solid_radius: f64,
+    pub flat_before: f64,
+    pub flat_after: f64,
+    pub flat_taper: f64,
+    pub design_grip: f64,
+}
+
+impl Default for ElevationParams {
+    fn default() -> Self {
+        ElevationParams {
+            seed: 7,
+            candidates: 48,
+            range_min: 16.0,
+            range_max: 28.0,
+            max_grade: 0.11,
+            crest_g: 0.35,
+            sag_g: 0.9,
+            max_bank_deg: 4.5,
+            cell: 1.0,
+            margin: 250.0,
+            solid_radius: 80.0,
+            flat_before: 150.0,
+            flat_after: 60.0,
+            flat_taper: 60.0,
+            design_grip: 1.15,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Profile {
+    pub seed: u64,
+    pub score: f64,
+    pub heights: Vec<f64>,
+    pub grade: Vec<f64>,
+    pub vcurv: Vec<f64>,
+    pub bank: Vec<f64>,
+    pub speed: Vec<f64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Terrain {
+    pub x0: f64,
+    pub z0: f64,
+    pub cell: f64,
+    pub nx: usize,
+    pub nz: usize,
+    pub h: Vec<f32>,
+    pub solid: Vec<u8>,
+}
+
+struct Landscape {
+    bumps: Vec<(f64, f64, f64, f64)>,
+    waves: Vec<(f64, f64, f64, f64)>,
+}
+
+impl Landscape {
+    fn new(seed: u64, cx: f64, cz: f64, w: f64, h: f64) -> Landscape {
+        let mut r = Rng::new(seed.wrapping_mul(2654435761).wrapping_add(17));
+        let mut bumps = Vec::new();
+        for _ in 0..7 {
+            let x = cx + r.randf_range(-0.7, 0.7) * w;
+            let z = cz + r.randf_range(-0.7, 0.7) * h;
+            let radius = r.randf_range(110.0, 320.0);
+            let amp = r.randf_range(6.0, 18.0) * if r.randf() < 0.5 { -1.0 } else { 1.0 };
+            bumps.push((x, z, radius, amp));
+        }
+        let mut waves = Vec::new();
+        for _ in 0..3 {
+            let wavelength = r.randf_range(400.0, 900.0);
+            let angle = r.randf_range(0.0, std::f64::consts::TAU);
+            let k = std::f64::consts::TAU / wavelength;
+            waves.push((k * angle.cos(), k * angle.sin(), r.randf_range(0.0, std::f64::consts::TAU), r.randf_range(2.0, 5.0)));
+        }
+        Landscape { bumps, waves }
+    }
+
+    fn eval(&self, x: f64, z: f64) -> f64 {
+        let mut h = 0.0;
+        for &(bx, bz, radius, amp) in &self.bumps {
+            let d2 = (x - bx) * (x - bx) + (z - bz) * (z - bz);
+            h += amp * (-d2 / (2.0 * radius * radius)).exp();
+        }
+        for &(kx, kz, phase, amp) in &self.waves {
+            h += amp * (kx * x + kz * z + phase).sin();
+        }
+        h
+    }
+}
+
+fn wrap(i: i64, n: usize) -> usize {
+    i.rem_euclid(n as i64) as usize
+}
+
+pub fn speed_estimate(curvature: &[f64], seg: &[f64], grip: f64) -> Vec<f64> {
+    let n = curvature.len();
+    let mut v: Vec<f64> = curvature.iter().map(|k| (grip * G / k.abs().max(1e-6)).sqrt().min(75.0)).collect();
+    for _ in 0..2 {
+        for step in 0..n {
+            let i = n - 1 - step;
+            let j = (i + 1) % n;
+            v[i] = v[i].min((v[j] * v[j] + 2.0 * 9.5 * grip * seg[i]).sqrt());
+        }
+        for i in 0..n {
+            let j = (i + 1) % n;
+            let a = (9.0 - 0.11 * v[i]).max(1.5);
+            v[j] = v[j].min((v[i] * v[i] + 2.0 * a * seg[i]).sqrt());
+        }
+    }
+    v
+}
+
+fn gaussian_smooth(h: &[f64], sigma_samples: f64) -> Vec<f64> {
+    let n = h.len();
+    let reach = (sigma_samples * 3.0).ceil() as i64;
+    let weights: Vec<f64> = (-reach..=reach).map(|k| (-(k * k) as f64 / (2.0 * sigma_samples * sigma_samples)).exp()).collect();
+    let total: f64 = weights.iter().sum();
+    (0..n)
+        .map(|i| {
+            let mut s = 0.0;
+            for (j, k) in (-reach..=reach).enumerate() {
+                s += weights[j] * h[wrap(i as i64 + k, n)];
+            }
+            s / total
+        })
+        .collect()
+}
+
+fn derivatives(h: &[f64], ds: f64) -> (Vec<f64>, Vec<f64>) {
+    let n = h.len();
+    let grade = (0..n).map(|i| (h[(i + 1) % n] - h[wrap(i as i64 - 1, n)]) / (2.0 * ds)).collect();
+    let vcurv = (0..n).map(|i| (h[(i + 1) % n] - 2.0 * h[i] + h[wrap(i as i64 - 1, n)]) / (ds * ds)).collect();
+    (grade, vcurv)
+}
+
+fn flat_weight(i: usize, n: usize, ds: f64, p: &ElevationParams) -> f64 {
+    let s = i as f64 * ds;
+    let total = n as f64 * ds;
+    let rel = if s > total * 0.5 { s - total } else { s };
+    let dist = if rel < -p.flat_before {
+        -p.flat_before - rel
+    } else if rel > p.flat_after {
+        rel - p.flat_after
+    } else {
+        0.0
+    };
+    let t = (1.0 - dist / p.flat_taper).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn shape_profile(h0: &[f64], speed: &[f64], ds: f64, p: &ElevationParams) -> Vec<f64> {
+    let n = h0.len();
+    let mut h = gaussian_smooth(h0, 30.0 / ds);
+    let mut flat_sum = 0.0;
+    let mut flat_w = 0.0;
+    let weights: Vec<f64> = (0..n).map(|i| flat_weight(i, n, ds, p)).collect();
+    for i in 0..n {
+        if weights[i] > 0.999 {
+            flat_sum += h[i];
+            flat_w += 1.0;
+        }
+    }
+    let plateau = if flat_w > 0.0 { flat_sum / flat_w } else { 0.0 };
+    for i in 0..n {
+        h[i] += (plateau - h[i]) * weights[i];
+    }
+    let mut radius: i64 = 4;
+    let mut mark = vec![false; n];
+    for round in 0..600 {
+        for i in 0..n {
+            if weights[i] > 0.999 {
+                h[i] = plateau;
+            }
+        }
+        let (grade, _) = derivatives(&h, ds);
+        let worst = grade.iter().fold(0.0f64, |m, g| m.max(g.abs()));
+        if worst > p.max_grade {
+            let k = p.max_grade / worst;
+            for v in h.iter_mut() {
+                *v = plateau + (*v - plateau) * k;
+            }
+        }
+        let (_, vcurv) = derivatives(&h, ds);
+        mark.fill(false);
+        let mut any = false;
+        for i in 0..n {
+            let load = vcurv[i] * speed[i] * speed[i] / G;
+            if load < -p.crest_g || load > p.sag_g {
+                any = true;
+                for k in -radius..=radius {
+                    mark[wrap(i as i64 + k, n)] = true;
+                }
+            }
+        }
+        if !any {
+            break;
+        }
+        if round % 20 == 19 {
+            radius = (radius * 2).min(64);
+        }
+        for _ in 0..4 {
+            let src = h.clone();
+            for j in 0..n {
+                if mark[j] {
+                    h[j] = 0.25 * src[wrap(j as i64 - 1, n)] + 0.5 * src[j] + 0.25 * src[(j + 1) % n];
+                }
+            }
+        }
+    }
+    h
+}
+
+fn score_profile(h: &[f64], speed: &[f64], ds: f64, p: &ElevationParams) -> f64 {
+    let n = h.len();
+    let (grade, vcurv) = derivatives(h, ds);
+    let lo = h.iter().cloned().fold(f64::INFINITY, f64::min);
+    let hi = h.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let range = hi - lo;
+    let mut score = 0.0;
+    if range < p.range_min {
+        score -= (p.range_min - range) * 3.0;
+    } else if range > p.range_max {
+        score -= (range - p.range_max) * 3.0;
+    } else {
+        score += 4.0;
+    }
+    let mut extrema = Vec::new();
+    for i in 0..n {
+        let a = h[wrap(i as i64 - 1, n)];
+        let b = h[(i + 1) % n];
+        if (h[i] > a && h[i] >= b) || (h[i] < a && h[i] <= b) {
+            extrema.push(i);
+        }
+    }
+    let mut events: usize = 0;
+    for k in 0..extrema.len() {
+        let i = extrema[k];
+        let j = extrema[(k + 1) % extrema.len()];
+        if (h[i] - h[j]).abs() >= 2.5 {
+            events += 1;
+        }
+    }
+    score += (events.min(8) as f64) * 0.8 - (events.saturating_sub(10) as f64) * 1.0;
+    let mut best_sag: f64 = 0.0;
+    for i in 0..n {
+        if speed[i] > 35.0 {
+            best_sag = best_sag.max(vcurv[i] * speed[i] * speed[i] / G);
+        }
+    }
+    if best_sag >= 0.45 {
+        score += 4.0;
+    } else {
+        score += best_sag * 6.0;
+    }
+    let look = (120.0 / ds) as i64;
+    let mut blind = false;
+    let mut uphill_braking = 0.0;
+    let mut braking = 0.0;
+    for i in 0..n {
+        let v_next = speed[wrap(i as i64 + look, n)];
+        let is_brake = v_next < speed[i] * 0.8;
+        if is_brake {
+            braking += 1.0;
+            if grade[i] > 0.01 {
+                uphill_braking += 1.0;
+            }
+        }
+        if vcurv[i] < 0.0 && h[i] >= h[wrap(i as i64 - 1, n)] && h[i] >= h[(i + 1) % n] && speed[i] > 30.0 {
+            for k in (40.0 / ds) as i64..=(150.0 / ds) as i64 {
+                let j = wrap(i as i64 + k, n);
+                if speed[wrap(j as i64 + look, n)] < speed[j] * 0.75 {
+                    blind = true;
+                    break;
+                }
+            }
+        }
+    }
+    if blind {
+        score += 3.0;
+    }
+    if braking > 0.0 {
+        score += 2.0 * uphill_braking / braking;
+    }
+    let steep = grade.iter().filter(|g| g.abs() > 0.08).count() as f64 / n as f64;
+    score -= (steep - 0.2).max(0.0) * 10.0;
+    score
+}
+
+pub fn bank_profile(points: &[DVec3], tangents: &[DVec3], sides: &[DVec3], speed: &[f64], cross: &[f64], ds: f64, p: &ElevationParams) -> Vec<f64> {
+    let n = points.len();
+    let max = p.max_bank_deg.to_radians().tan();
+    let raw: Vec<f64> = (0..n)
+        .map(|i| {
+            let dt = (tangents[(i + 1) % n] - tangents[wrap(i as i64 - 1, n)]) / (2.0 * ds);
+            let k_side = dt.dot(sides[i]);
+            let lat = speed[i] * speed[i] * k_side.abs();
+            let mag = (lat / G * 0.06).min(max);
+            let into_turn = -k_side.signum() * mag;
+            (into_turn + 0.35 * cross[i]).clamp(-max, max)
+        })
+        .collect();
+    let tight: Vec<f64> = (0..n)
+        .map(|i| {
+            let dt = (tangents[(i + 1) % n] - tangents[wrap(i as i64 - 1, n)]) / (2.0 * ds);
+            smoothstep(14.0, 40.0, 1.0 / dt.length().max(1e-6))
+        })
+        .collect();
+    let fade: Vec<f64> = (0..n).map(|i| (-8..=8).map(|k| tight[wrap(i as i64 + k, n)]).fold(1.0f64, f64::min)).collect();
+    let smooth = gaussian_smooth(&raw, 15.0 / ds);
+    (0..n).map(|i| smooth[i] * fade[i] * (1.0 - flat_weight(i, n, ds, p))).collect()
+}
+
+pub fn build_profile(points: &[DVec3], tangents: &[DVec3], sides: &[DVec3], curvature: &[f64], bounds: (f64, f64, f64, f64), p: &ElevationParams) -> Profile {
+    let n = points.len();
+    let seg: Vec<f64> = (0..n).map(|i| points[i].distance(points[(i + 1) % n])).collect();
+    let ds = seg.iter().sum::<f64>() / n as f64;
+    let speed = speed_estimate(curvature, &seg, p.design_grip);
+    let (bx, bz, bw, bh) = bounds;
+    let (cx, cz) = (bx + bw * 0.5, bz + bh * 0.5);
+    let mut best: Option<Profile> = None;
+    for k in 0..p.candidates.max(1) as u64 {
+        let seed = p.seed.wrapping_mul(1000).wrapping_add(k);
+        let land = Landscape::new(seed, cx, cz, bw * 0.5, bh * 0.5);
+        let h0: Vec<f64> = points.iter().map(|q| land.eval(q.x, q.z)).collect();
+        let h = shape_profile(&h0, &speed, ds, p);
+        let score = score_profile(&h, &speed, ds, p);
+        if best.as_ref().map_or(true, |b| score > b.score) {
+            best = Some(Profile { seed, score, heights: h, ..Default::default() });
+        }
+    }
+    let mut prof = best.unwrap();
+    let land = Landscape::new(prof.seed, cx, cz, bw * 0.5, bh * 0.5);
+    let cross: Vec<f64> = (0..n)
+        .map(|i| {
+            let a = points[i] + sides[i] * 12.0;
+            let b = points[i] - sides[i] * 12.0;
+            (land.eval(a.x, a.z) - land.eval(b.x, b.z)) / 24.0
+        })
+        .collect();
+    let (grade, vcurv) = derivatives(&prof.heights, ds);
+    prof.grade = grade;
+    prof.vcurv = vcurv;
+    prof.bank = bank_profile(points, tangents, sides, &speed, &cross, ds, p);
+    prof.speed = speed;
+    prof
+}
+
+fn blended_base(points: &[DVec3], sides: &[DVec3], heights: &[f64], bank: &[f64], offset: &[f64], near: usize, x: f64, z: f64, band: f64) -> Option<(f64, f64, f64)> {
+    let n = points.len();
+    let p = DVec2::new(x, z);
+    let mut cands: Vec<(f64, f64, f64)> = Vec::with_capacity(16);
+    for off in -40i64..=40 {
+        let a = wrap(near as i64 + off, n);
+        let b = (a + 1) % n;
+        let pa = DVec2::new(points[a].x, points[a].z);
+        let pb = DVec2::new(points[b].x, points[b].z);
+        let ab = pb - pa;
+        let t = ((p - pa).dot(ab) / ab.length_squared().max(1e-9)).clamp(0.0, 1.0);
+        let foot = pa + ab * t;
+        let side = sides[a].lerp(sides[b], t).normalize();
+        let d = (p - foot).dot(DVec2::new(side.x, side.z));
+        let dist = (p - foot).length();
+        let lateral = d.clamp(-band, band);
+        let h = heights[a] + (heights[b] - heights[a]) * t + lateral * (bank[a] + (bank[b] - bank[a]) * t);
+        let o = offset[a] + (offset[b] - offset[a]) * t;
+        cands.push((dist, h, o));
+    }
+    let best = cands.iter().map(|c| c.0).fold(f64::INFINITY, f64::min);
+    if !best.is_finite() {
+        return None;
+    }
+    let sigma = 1.0 + 0.3 * (best - band).max(0.0);
+    let mut num = 0.0;
+    let mut num_o = 0.0;
+    let mut den = 0.0;
+    for (dist, h, o) in cands {
+        let w = (-((dist - best) / sigma).powi(2)).exp();
+        num += w * h;
+        num_o += w * o;
+        den += w;
+    }
+    Some((best, num / den, num_o / den))
+}
+
+fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+impl Terrain {
+    pub fn build(points: &[DVec3], sides: &[DVec3], prof: &mut Profile, bounds: (f64, f64, f64, f64), road_half: f64, p: &ElevationParams) -> Terrain {
+        let n = points.len();
+        let (bx, bz, bw, bh) = bounds;
+        let x0 = bx - p.margin;
+        let z0 = bz - p.margin;
+        let nx = ((bw + 2.0 * p.margin) / p.cell).ceil() as usize + 1;
+        let nz = ((bh + 2.0 * p.margin) / p.cell).ceil() as usize + 1;
+        let land = Landscape::new(prof.seed, bx + bw * 0.5, bz + bh * 0.5, bw * 0.5, bh * 0.5);
+        let reach = 115.0;
+        let mut nearest_d2 = vec![f64::INFINITY; nx * nz];
+        let mut nearest_k = vec![0usize; nx * nz];
+        let span = (reach / p.cell).ceil() as i64;
+        for (k, q) in points.iter().enumerate() {
+            let ci = ((q.x - x0) / p.cell).round() as i64;
+            let cj = ((q.z - z0) / p.cell).round() as i64;
+            for j in (cj - span).max(0)..=(cj + span).min(nz as i64 - 1) {
+                let z = z0 + j as f64 * p.cell;
+                let dz2 = (q.z - z) * (q.z - z);
+                if dz2 > reach * reach {
+                    continue;
+                }
+                let row = j as usize * nx;
+                for i in (ci - span).max(0)..=(ci + span).min(nx as i64 - 1) {
+                    let x = x0 + i as f64 * p.cell;
+                    let d2 = (q.x - x) * (q.x - x) + dz2;
+                    let idx = row + i as usize;
+                    if d2 < nearest_d2[idx] {
+                        nearest_d2[idx] = d2;
+                        nearest_k[idx] = k;
+                    }
+                }
+            }
+        }
+        let offset_at: Vec<f64> = (0..n).map(|i| prof.heights[i] - land.eval(points[i].x, points[i].z)).collect();
+        let band = road_half;
+        let mut h = vec![0.0f64; nx * nz];
+        let mut dist = vec![f64::INFINITY; nx * nz];
+        for j in 0..nz {
+            for i in 0..nx {
+                let x = x0 + i as f64 * p.cell;
+                let z = z0 + j as f64 * p.cell;
+                let idx0 = j * nx + i;
+                if nearest_d2[idx0].is_infinite() {
+                    h[idx0] = land.eval(x, z);
+                    continue;
+                }
+                let k = nearest_k[idx0];
+                let idx = idx0;
+                let (ad, base, off) = match blended_base(points, sides, &prof.heights, &prof.bank, &offset_at, k, x, z, band) {
+                    Some(v) => v,
+                    None => {
+                        let q = points[k];
+                        let ad = ((q.x - x).powi(2) + (q.z - z).powi(2)).sqrt();
+                        (ad, prof.heights[k], offset_at[k])
+                    }
+                };
+                dist[idx] = ad;
+                if ad <= band {
+                    h[idx] = base;
+                } else {
+                    let natural = land.eval(x, z) + off * (1.0 - smoothstep(band, 110.0, ad));
+                    h[idx] = base + (natural - base) * smoothstep(0.0, 40.0, ad - band);
+                }
+            }
+        }
+        let mut tmp = h.clone();
+        for _ in 0..40 {
+            for j in 1..nz - 1 {
+                for i in 1..nx - 1 {
+                    let idx = j * nx + i;
+                    if dist[idx] <= band + 2.0 {
+                        tmp[idx] = h[idx];
+                        continue;
+                    }
+                    let w = smoothstep(band + 2.0, band + 12.0, dist[idx]);
+                    let avg = 0.25 * (h[idx - 1] + h[idx + 1] + h[idx - nx] + h[idx + nx]);
+                    tmp[idx] = h[idx] + (avg - h[idx]) * w;
+                }
+            }
+            std::mem::swap(&mut h, &mut tmp);
+        }
+        let lo = h.iter().cloned().fold(f64::INFINITY, f64::min);
+        let lift = 0.6 - lo;
+        let span_x = (nx - 1) as f64 * p.cell;
+        let span_z = (nz - 1) as f64 * p.cell;
+        let fade = p.margin * 0.8;
+        for j in 0..nz {
+            for i in 0..nx {
+                let idx = j * nx + i;
+                let x = i as f64 * p.cell;
+                let z = j as f64 * p.cell;
+                let edge = x.min(z).min(span_x - x).min(span_z - z);
+                h[idx] = (h[idx] + lift) * smoothstep(0.0, fade, edge);
+            }
+        }
+        for v in prof.heights.iter_mut() {
+            *v += lift;
+        }
+        let cx = nx - 1;
+        let cz = nz - 1;
+        let mut solid = vec![0u8; cx * cz];
+        for j in 0..cz {
+            for i in 0..cx {
+                let near = [j * nx + i, j * nx + i + 1, (j + 1) * nx + i, (j + 1) * nx + i + 1].iter().any(|&v| dist[v] <= p.solid_radius);
+                solid[j * cx + i] = near as u8;
+            }
+        }
+        let bx = cx / BLOCK;
+        let bz = cz / BLOCK;
+        for j in 0..cz {
+            for i in 0..cx {
+                if i >= bx * BLOCK || j >= bz * BLOCK {
+                    solid[j * cx + i] = 1;
+                }
+            }
+        }
+        for bj in 0..bz {
+            for bi in 0..bx {
+                let any = (0..BLOCK).any(|dj| (0..BLOCK).any(|di| solid[(bj * BLOCK + dj) * cx + bi * BLOCK + di] == 1));
+                if any {
+                    for dj in 0..BLOCK {
+                        for di in 0..BLOCK {
+                            solid[(bj * BLOCK + dj) * cx + bi * BLOCK + di] = 1;
+                        }
+                    }
+                }
+            }
+        }
+        Terrain { x0, z0, cell: p.cell, nx, nz, h: h.iter().map(|v| *v as f32).collect(), solid }
+    }
+
+    pub fn block_triangles(&self, bi: usize, bj: usize) -> [[DVec3; 3]; 2] {
+        let (i, j) = (bi * BLOCK, bj * BLOCK);
+        let v00 = self.vertex(i, j);
+        let v10 = self.vertex(i + BLOCK, j);
+        let v01 = self.vertex(i, j + BLOCK);
+        let v11 = self.vertex(i + BLOCK, j + BLOCK);
+        [[v00, v01, v11], [v00, v11, v10]]
+    }
+
+    pub fn collision_triangles(&self) -> Vec<[DVec3; 3]> {
+        let mut out = Vec::new();
+        let cx = self.nx - 1;
+        let cz = self.nz - 1;
+        for j in 0..cz {
+            for i in 0..cx {
+                if self.is_solid(i, j) {
+                    out.extend(self.cell_triangles(i, j));
+                } else if i % BLOCK == 0 && j % BLOCK == 0 {
+                    out.extend(self.block_triangles(i / BLOCK, j / BLOCK));
+                }
+            }
+        }
+        out
+    }
+
+    #[inline]
+    pub fn vertex(&self, i: usize, j: usize) -> DVec3 {
+        DVec3::new(self.x0 + i as f64 * self.cell, self.h[j * self.nx + i] as f64, self.z0 + j as f64 * self.cell)
+    }
+
+    pub fn cell_triangles(&self, i: usize, j: usize) -> [[DVec3; 3]; 2] {
+        let v00 = self.vertex(i, j);
+        let v10 = self.vertex(i + 1, j);
+        let v01 = self.vertex(i, j + 1);
+        let v11 = self.vertex(i + 1, j + 1);
+        [[v00, v01, v11], [v00, v11, v10]]
+    }
+
+    pub fn is_solid(&self, i: usize, j: usize) -> bool {
+        i + 1 < self.nx && j + 1 < self.nz && self.solid[j * (self.nx - 1) + i] == 1
+    }
+
+    pub fn ray(&self, origin: DVec3, dir: DVec3, max_dist: f64) -> Option<(DVec3, DVec3)> {
+        let end = origin + dir * max_dist;
+        let min_x = origin.x.min(end.x);
+        let max_x = origin.x.max(end.x);
+        let min_z = origin.z.min(end.z);
+        let max_z = origin.z.max(end.z);
+        let i0 = ((min_x - self.x0) / self.cell).floor() as i64;
+        let i1 = ((max_x - self.x0) / self.cell).floor() as i64;
+        let j0 = ((min_z - self.z0) / self.cell).floor() as i64;
+        let j1 = ((max_z - self.z0) / self.cell).floor() as i64;
+        let mut best: Option<(f64, DVec3)> = None;
+        let mut blocks: Vec<(usize, usize)> = Vec::new();
+        for j in j0.max(0)..=j1.min(self.nz as i64 - 2) {
+            for i in i0.max(0)..=i1.min(self.nx as i64 - 2) {
+                let (iu, ju) = (i as usize, j as usize);
+                let tris = if self.is_solid(iu, ju) {
+                    self.cell_triangles(iu, ju)
+                } else {
+                    let block = (iu / BLOCK, ju / BLOCK);
+                    if blocks.contains(&block) {
+                        continue;
+                    }
+                    blocks.push(block);
+                    self.block_triangles(block.0, block.1)
+                };
+                for tri in tris {
+                    if let Some((t, nrm)) = ray_triangle(origin, dir, &tri) {
+                        if t <= max_dist && best.map_or(true, |b| t < b.0) {
+                            best = Some((t, nrm));
+                        }
+                    }
+                }
+            }
+        }
+        best.map(|(t, nrm)| (origin + dir * t, nrm))
+    }
+
+    pub fn height_at(&self, x: f64, z: f64) -> Option<f64> {
+        self.ray(DVec3::new(x, 1000.0, z), DVec3::NEG_Y, 2000.0).map(|(p, _)| p.y)
+    }
+}
+
+fn ray_triangle(origin: DVec3, dir: DVec3, tri: &[DVec3; 3]) -> Option<(f64, DVec3)> {
+    let e1 = tri[1] - tri[0];
+    let e2 = tri[2] - tri[0];
+    let mut normal = e1.cross(e2);
+    if normal.y < 0.0 {
+        normal = -normal;
+    }
+    let normal = normal.normalize();
+    if dir.dot(normal) >= 0.0 {
+        return None;
+    }
+    let pv = dir.cross(e2);
+    let det = e1.dot(pv);
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let inv = 1.0 / det;
+    let tv = origin - tri[0];
+    let u = tv.dot(pv) * inv;
+    if !(-1e-9..=1.0 + 1e-9).contains(&u) {
+        return None;
+    }
+    let qv = tv.cross(e1);
+    let v = dir.dot(qv) * inv;
+    if v < -1e-9 || u + v > 1.0 + 1e-9 {
+        return None;
+    }
+    let t = e2.dot(qv) * inv;
+    if t < 0.0 {
+        return None;
+    }
+    Some((t, normal))
+}

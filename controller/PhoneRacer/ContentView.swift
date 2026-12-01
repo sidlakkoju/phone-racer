@@ -15,11 +15,13 @@ struct ContentView: View {
 
     var body: some View {
         GeometryReader { geo in
+            let compact = geo.size.height < 400 || geo.size.width * 0.46 < 380
             HStack(spacing: 0) {
                 PedalStrip(kind: .brake) { link.setBrake($0) }
                     .frame(width: geo.size.width * 0.27)
-                centerPanel
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                centerPanel(compact: compact)
+                    .frame(width: geo.size.width * 0.46)
+                    .frame(maxHeight: .infinity)
                 PedalStrip(kind: .throttle) { link.setThrottle($0) }
                     .frame(width: geo.size.width * 0.27)
             }
@@ -80,15 +82,15 @@ struct ContentView: View {
         link.pair(payload)
     }
 
-    private var centerPanel: some View {
+    private func centerPanel(compact: Bool) -> some View {
         TimelineView(.periodic(from: .now, by: 0.1)) { _ in
             let game = link.gameState()
-            VStack(spacing: 10) {
-                topRow(game)
+            VStack(spacing: compact ? 8 : 10) {
+                topRow(game, compact: compact)
                 if game.paused {
-                    pausePanel(game)
+                    pausePanel(game, compact: compact)
                 } else {
-                    drivePanel(game)
+                    drivePanel(game, compact: compact)
                 }
             }
             .padding(10)
@@ -107,9 +109,10 @@ struct ContentView: View {
         .padding(.vertical, 6)
     }
 
-    private func topRow(_ game: GameState) -> some View {
+    private func topRow(_ game: GameState, compact: Bool) -> some View {
         let rewindOn = rewindHeld || game.rewinding
-        return HStack(spacing: 12) {
+        let gauge: CGFloat = compact ? 68 : 86
+        return HStack(spacing: compact ? 8 : 12) {
             Button {
                 link.pressPause()
                 haptics.tap()
@@ -124,29 +127,36 @@ struct ContentView: View {
                             .font(.title2.bold())
                         Text(game.paused ? "Resume" : "Pause")
                             .font(.headline)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
+                    .padding(.horizontal, 6)
                 }
             }
             .buttonStyle(.plain)
-            .frame(width: 120)
+            .frame(minWidth: 76, maxWidth: 120)
             Group {
                 if game.paused {
                     Text("Paused")
-                        .font(.system(size: 30, weight: .heavy, design: .rounded))
+                        .font(.system(size: compact ? 26 : 30, weight: .heavy, design: .rounded))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                 } else {
                     TimelineView(.animation) { _ in
                         let angle = link.currentSteer()
-                        VStack(spacing: 6) {
+                        VStack(spacing: compact ? 4 : 6) {
                             SteeringGauge(angle: angle)
-                                .frame(width: 86, height: 86)
+                                .frame(width: gauge, height: gauge)
                                 .padding(.top, 16)
                             Text(String(format: "Tilt %+.1f°", angle * 180 / .pi))
                                 .font(.system(.subheadline, design: .monospaced).bold())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                         }
                     }
                 }
             }
-            .frame(width: 130)
+            .frame(minWidth: 100, maxWidth: 130)
             ZStack {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(rewindOn ? Color.orange.opacity(0.85) : Color.white.opacity(0.1))
@@ -157,71 +167,84 @@ struct ContentView: View {
                         .font(.title2.bold())
                     Text(rewindOn ? "Rewinding" : "Rewind")
                         .font(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                     Text("hold")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .opacity(rewindOn ? 0 : 1)
                 }
+                .padding(.horizontal, 6)
             }
-            .frame(width: 120)
+            .frame(minWidth: 76, maxWidth: 120)
             .overlay {
                 HoldPad { setRewinding($0) }
             }
         }
-        .frame(height: 124)
+        .frame(height: compact ? 104 : 124)
     }
 
-    private func drivePanel(_ game: GameState) -> some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Button {
-                    scanning = true
-                } label: {
-                    Image(systemName: "qrcode.viewfinder")
+    private func drivePanel(_ game: GameState, compact: Bool) -> some View {
+        VStack(spacing: compact ? 8 : 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    pairButton
+                    raceMenu
+                    lineButton(game, compact: true)
+                    centerButton
+                    resetButton
+                    tuneButton
                 }
-                .buttonStyle(.bordered)
-                Menu {
-                    Button("Start race") { tuning.go(to: "race") }
-                    Button("Free drive") { tuning.go(to: "track") }
-                } label: {
-                    Image(systemName: "flag.checkered")
+                HStack(spacing: 6) {
+                    pairButton
+                    raceMenu
+                    lineButton(game, compact: true)
+                    centerButton
+                    resetButton
+                    tuneButton
                 }
-                .buttonStyle(.bordered)
-                Button("Center") { link.recenter() }
-                    .buttonStyle(.bordered)
-                Button("Reset") { link.pressReset() }
-                    .buttonStyle(.bordered)
-                    .tint(.orange)
-                Button {
-                    showingTuning = true
-                } label: {
-                    Label("Tune", systemImage: "slider.horizontal.3")
+                .controlSize(.small)
+                VStack(spacing: 6) {
+                    HStack(spacing: 6) {
+                        pairButton
+                        raceMenu
+                        lineButton(game, compact: true)
+                        tuneButton
+                    }
+                    HStack(spacing: 6) {
+                        centerButton
+                        resetButton
+                    }
                 }
-                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
             }
             TimelineView(.periodic(from: .now, by: 0.2)) { _ in
                 let s = link.snapshot()
-                VStack(spacing: 8) {
+                VStack(spacing: compact ? 5 : 8) {
                     HStack(spacing: 6) {
                         Circle()
                             .fill(s.linked ? Color.green : Color.orange)
                             .frame(width: 8, height: 8)
                         Text(s.state)
                             .lineLimit(1)
+                            .truncationMode(.middle)
                     }
-                    .font(.footnote)
+                    .font(compact ? .caption : .footnote)
                     .foregroundStyle(.secondary)
                     .onLongPressGesture { enteringHost = true }
-                    Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 3) {
+                    Grid(alignment: .leading, horizontalSpacing: compact ? 10 : 14, verticalSpacing: compact ? 2 : 3) {
                         stat("Send / echo", String(format: "%.0f / %.0f Hz", s.sendRate, s.echoRate))
                         stat("RTT p50 / p95", String(format: "%.1f / %.1f ms", s.rttP50Ms, s.rttP95Ms))
                         stat("RTT max", String(format: "%.1f ms", s.rttMaxMs))
                         stat("Haptics", haptics.status())
+                        if !game.aiText.isEmpty {
+                            stat("AI", game.aiText, lines: 2)
+                        }
                         if !s.motionAvailable {
                             stat("Motion", "unavailable (steer fixed at 0)")
                         }
                     }
-                    .font(.system(.footnote, design: .monospaced))
+                    .font(.system(compact ? .caption : .footnote, design: .monospaced))
                 }
             }
         }
@@ -230,6 +253,8 @@ struct ContentView: View {
             if game.rewinding || game.frozenAfterRewind {
                 rewindStatus(game)
                     .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .background(.black.opacity(0.8), in: Capsule())
@@ -237,36 +262,141 @@ struct ContentView: View {
         }
     }
 
-    private func pausePanel(_ game: GameState) -> some View {
-        VStack(spacing: 12) {
+    private func pausePanel(_ game: GameState, compact: Bool) -> some View {
+        VStack(spacing: compact ? 8 : 12) {
             rewindStatus(game)
                 .font(.headline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            if !game.aiText.isEmpty {
+                Text(game.aiText)
+                    .font(compact ? .footnote : .subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .padding(.horizontal, 6)
+            }
             if let history = game.history {
                 Text(String(format: "%.1f s of rewind available", history))
-                    .font(.subheadline.monospacedDigit())
+                    .font((compact ? Font.footnote : Font.subheadline).monospacedDigit())
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            HStack(spacing: 8) {
-                Button {
-                    tuning.go(to: "race")
-                } label: {
-                    Label(game.race ? "Restart race" : "Start race", systemImage: "flag.checkered")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    pauseRaceButton(game)
+                    pauseDriveButton
+                    lineButton(game, compact: false)
+                    pauseTuneButton
                 }
-                Button {
-                    tuning.go(to: "track")
-                } label: {
-                    Label("Free drive", systemImage: "car")
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        pauseRaceButton(game)
+                        pauseDriveButton
+                    }
+                    HStack(spacing: 8) {
+                        lineButton(game, compact: false)
+                        pauseTuneButton
+                    }
                 }
-                Button {
-                    showingTuning = true
-                } label: {
-                    Label("Tune", systemImage: "slider.horizontal.3")
+                VStack(spacing: 6) {
+                    HStack(spacing: 6) {
+                        pauseRaceButton(game)
+                        pauseDriveButton
+                    }
+                    HStack(spacing: 6) {
+                        lineButton(game, compact: false)
+                        pauseTuneButton
+                    }
                 }
+                .controlSize(.small)
             }
             .buttonStyle(.bordered)
             .lineLimit(1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var pairButton: some View {
+        Button {
+            scanning = true
+        } label: {
+            Image(systemName: "qrcode.viewfinder")
+        }
+        .buttonStyle(.bordered)
+    }
+
+    private var raceMenu: some View {
+        Menu {
+            Button("Start race") { tuning.go(to: "race") }
+            Button("Free drive") { tuning.go(to: "track") }
+        } label: {
+            Image(systemName: "flag.checkered")
+        }
+        .buttonStyle(.bordered)
+    }
+
+    private var centerButton: some View {
+        Button {
+            link.recenter()
+        } label: {
+            Text("Center")
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .buttonStyle(.bordered)
+    }
+
+    private var resetButton: some View {
+        Button {
+            link.pressReset()
+        } label: {
+            Text("Reset")
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .buttonStyle(.bordered)
+        .tint(.orange)
+    }
+
+    private var tuneButton: some View {
+        Button {
+            showingTuning = true
+        } label: {
+            Label("Tune", systemImage: "slider.horizontal.3")
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .buttonStyle(.borderedProminent)
+    }
+
+    private func pauseRaceButton(_ game: GameState) -> some View {
+        Button {
+            tuning.go(to: "race")
+        } label: {
+            Label(game.race ? "Restart race" : "Start race", systemImage: "flag.checkered")
+                .fixedSize()
+        }
+    }
+
+    private var pauseDriveButton: some View {
+        Button {
+            tuning.go(to: "track")
+        } label: {
+            Label("Free drive", systemImage: "car")
+                .fixedSize()
+        }
+    }
+
+    private var pauseTuneButton: some View {
+        Button {
+            showingTuning = true
+        } label: {
+            Label("Tune", systemImage: "slider.horizontal.3")
+                .fixedSize()
+        }
     }
 
     @ViewBuilder
@@ -281,6 +411,22 @@ struct ContentView: View {
         }
     }
 
+    private func lineButton(_ game: GameState, compact: Bool) -> some View {
+        Button {
+            link.sendCommand(["op": "racing_line"])
+            haptics.tap()
+        } label: {
+            if compact {
+                Image(systemName: "road.lanes.curved.right")
+            } else {
+                Label("Line", systemImage: "road.lanes.curved.right")
+                    .fixedSize()
+            }
+        }
+        .buttonStyle(.bordered)
+        .tint(game.line ? .green : nil)
+    }
+
     private func setRewinding(_ held: Bool) {
         let started = held && !rewindHeld
         rewindHeld = held
@@ -288,10 +434,15 @@ struct ContentView: View {
         if started { haptics.tap() }
     }
 
-    private func stat(_ name: String, _ value: String) -> some View {
+    private func stat(_ name: String, _ value: String, lines: Int = 1) -> some View {
         GridRow {
-            Text(name).foregroundStyle(.secondary)
+            Text(name)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
             Text(value)
+                .lineLimit(lines)
+                .minimumScaleFactor(0.7)
         }
     }
 }

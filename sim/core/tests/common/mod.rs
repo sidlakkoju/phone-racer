@@ -24,3 +24,16 @@ pub fn file(name: &str) -> PathBuf {
 }
 
 static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[allow(dead_code)]
+pub fn legacy_tuning() -> racer_core::tuning::CarTuning {
+    use racer_core::tuning::{CarTuning, WING_LD_FRONT, WING_LD_REAR};
+    let mut t = CarTuning::default();
+    t.aero_ride_sensitivity = 0.0;
+    let per_kg = t.front_area() / t.downforce_front;
+    let wf = t.front_weight();
+    t.downforce_front = 0.35 * wf / per_kg;
+    t.downforce_rear = 0.35 * (1.0 - wf) / per_kg;
+    t.drag_area = 0.72 - (t.front_area() / WING_LD_FRONT + t.rear_area() / WING_LD_REAR);
+    t
+}

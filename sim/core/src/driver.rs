@@ -1,6 +1,6 @@
-use crate::car::{Car, AXLE_FRONT, WHEEL_RADIUS};
+use crate::car::{Car, AXLE_FRONT, WAKE_FRONT_LOSS, WAKE_REAR_LOSS, WHEEL_RADIUS};
 use crate::line::{wrapf, RacingLine, DELTAS, STATION, ZERO_LANE};
-use crate::race::Competitor;
+use crate::race::{Competitor, DRAFT};
 use crate::rng::Rng;
 use crate::skill::AiSkill;
 use crate::track::HALF_WIDTH;
@@ -1042,6 +1042,8 @@ impl AiDriver {
             1.0
         };
         let cool = if self.mode == Mode::Cooldown { lerp(1.0, 0.55, clampf((race_clock - me.finish_time - 7.0) / 6.0, 0.0, 1.0)) } else { 1.0 };
+        let wake = (car.draft / DRAFT).clamp(0.0, 1.0);
+        let wake_df = limits.lateral_df_in_wake(WAKE_FRONT_LOSS * wake, WAKE_REAR_LOSS * wake);
         for k in 0..total {
             let idx = (i_car + k) % n;
             let zone = line.zone_of[idx];
@@ -1054,7 +1056,7 @@ impl AiDriver {
             let mut edge = if self.plan_d[k].abs() > HALF_WIDTH - 0.3 { skill.edge_grip } else { 1.0 };
             edge *= lerp(1.0, TRAFFIC_MARGIN, clampf((xs[k].abs() - 0.2) / 0.8, 0.0, 1.0));
             let grip = skill.mu * m * caution * edge * if k < 15 { off_grip } else { 1.0 } * cool;
-            self.plan_v[k] = limits.corner_speed(self.plan_k[k], grip);
+            self.plan_v[k] = limits.corner_speed_with(self.plan_k[k], grip, wake_df);
         }
         self.plan_v[total - 1] = self.plan_v[total - 1].min(v_end);
         let first_brake = if race_clock < 20.0 { FIRST_LAP_BRAKE.min(0.90 / skill.brake) } else { 1.0 };
