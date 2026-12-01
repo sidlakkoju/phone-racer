@@ -104,6 +104,10 @@ func _add(clip: String, bus: String, offset: float) -> void:
 	offsets.append(offset)
 
 
+func resync() -> void:
+	_synced = false
+
+
 func _event(clip: String, level: float, rate: float, bus: String) -> void:
 	if events.size() < 24:
 		events.append([clip, level, rate, bus])

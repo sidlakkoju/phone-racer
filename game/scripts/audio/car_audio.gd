@@ -23,15 +23,21 @@ const ENGINE_ROWS := [
 	["Engine sound", "engine", "scream", 0.05, 0.0, 1.0],
 ]
 const BUSES := [
-	["Car", "Master"], ["Engine", "Car"], ["Tires", "Car"], ["Ambience", "Car"], ["Impacts", "Car"],
+	["Car", "Master"], ["Own", "Car"], ["Engine", "Own"], ["Tires", "Own"], ["Ambience", "Own"], ["Impacts", "Own"],
 	["TiresL", "Tires"], ["TiresR", "Tires"], ["Surface", "Tires"], ["Opponents", "Car"],
 ]
 const MAX_LISTENER_SPEED := 120.0
+const OWN_REF_DISTANCE := 6.0
+const OWN_PAN_OUTSIDE := 0.7
+const OWN_PAN_INSIDE := 0.45
+const OWN_FRONT_CUTOFF := 3500.0
+const OWN_OPEN_CUTOFF := 20000.0
 const SIDE_PAN := 0.5
 const EVENT_BUSES := ["Engine", "Tires", "Impacts"]
 const RERENDER_DELAY := 0.5
 
 var car: Car
+var subject: Car
 var race: RaceDirector
 var feedback: CarFeedback
 var tuning: AudioTuning
@@ -67,10 +73,15 @@ var _engine_player: AudioStreamPlayer
 var _listener_prev := Vector3.ZERO
 var _listener_velocity := Vector3.ZERO
 var _listener_valid := false
+var _subject_feedback: CarFeedback
+var _own_panner: AudioEffectPanner
+var _own_filter: AudioEffectLowPassFilter
+var _own_gain := 1.0
 
 
 func _ready() -> void:
 	process_physics_priority = 15
+	subject = car
 	if tuning == null:
 		tuning = load(TUNING_PATH) if ResourceLoader.exists(TUNING_PATH) else AudioTuning.new()
 	_resolve_engine()
@@ -100,6 +111,9 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	for player in [_engine_player, _opponent_player]:
+		if player != null:
+			player.stop()
 	if bank != null:
 		bank.finish()
 	if _pending != null:
@@ -113,7 +127,8 @@ func _exit_tree() -> void:
 
 
 func _resolve_engine() -> bool:
-	var def: CarDefinition = car.definition if car != null else null
+	var heard := subject if subject != null else car
+	var def: CarDefinition = heard.definition if heard != null else null
 	if engine != null and def == _engine_def:
 		return false
 	_engine_def = def
@@ -126,9 +141,10 @@ func _resolve_engine() -> bool:
 func _params() -> Dictionary:
 	var idle := 900.0
 	var redline := 7200.0
-	if car != null and car.tuning != null:
-		idle = car.tuning.idle_rpm
-		redline = car.tuning.redline_rpm
+	var heard := subject if subject != null else car
+	if heard != null and heard.tuning != null:
+		idle = heard.tuning.idle_rpm
+		redline = heard.tuning.redline_rpm
 	return AudioBank.engine_params(engine, idle, redline)
 
 
@@ -155,6 +171,13 @@ func _setup_buses() -> void:
 	var car_bus := AudioServer.get_bus_index("Car")
 	AudioServer.add_bus_effect(car_bus, compressor)
 	AudioServer.add_bus_effect(car_bus, limiter)
+	_own_panner = AudioEffectPanner.new()
+	_own_filter = AudioEffectLowPassFilter.new()
+	_own_filter.cutoff_hz = OWN_OPEN_CUTOFF
+	_own_filter.resonance = 0.5
+	var own_bus := AudioServer.get_bus_index("Own")
+	AudioServer.add_bus_effect(own_bus, _own_panner)
+	AudioServer.add_bus_effect(own_bus, _own_filter)
 	_reverb = AudioEffectReverb.new()
 	_reverb.room_size = 0.3
 	_reverb.damping = 0.7
@@ -246,7 +269,7 @@ func _update_opponents(delta: float) -> void:
 	var others: Array[Car] = []
 	if race != null and camera != null:
 		for c in race.competitors:
-			if c.car != null and c.car != car and is_instance_valid(c.car):
+			if c.car != null and c.car != subject and is_instance_valid(c.car):
 				others.append(c.car)
 	if camera != null:
 		var pos := camera.global_position
@@ -266,6 +289,50 @@ func _update_opponents(delta: float) -> void:
 			var source := other.global_transform * Vector3(0, 0.45, other.tuning.wheelbase * 0.5)
 			var rel := basis_inv * (other.linear_velocity - _listener_velocity)
 			_mixer.set_voice(i, inv * source, rel, other.engine_rpm, other.engine_load, other.input_throttle, other.limiter, _squeal(other), absf(other.speed), other.visible)
+
+
+func _follow_subject() -> Car:
+	var camera := get_viewport().get_camera_3d() as ChaseCamera
+	var next: Car = car
+	if camera != null and camera.target is Car and is_instance_valid(camera.target):
+		next = camera.target
+	if next == subject:
+		return subject
+	subject = next
+	if _subject_feedback != null:
+		_subject_feedback.queue_free()
+		_subject_feedback = null
+	if subject != car:
+		_subject_feedback = CarFeedback.new()
+		_subject_feedback.name = "SubjectFeedback"
+		_subject_feedback.car = subject
+		add_child(_subject_feedback)
+	director.resync()
+	return subject
+
+
+func _update_own(camera: ChaseCamera, delta: float) -> void:
+	if camera == null or subject == null or not is_instance_valid(subject):
+		return
+	var inside := camera.is_inside()
+	var xf := subject.global_transform
+	var engine_at := xf * Vector3(0, 0.45, subject.tuning.wheelbase * 0.5)
+	var local := camera.global_transform.affine_inverse() * engine_at
+	var azimuth := atan2(local.x, -local.z)
+	var pan := clampf(sin(azimuth) * (OWN_PAN_INSIDE if inside else OWN_PAN_OUTSIDE), -1.0, 1.0)
+	var cutoff := OWN_OPEN_CUTOFF
+	var gain := 1.0
+	var mode := camera.mode if not camera.orbiting else ChaseCamera.CHASE
+	if not inside and mode != ChaseCamera.HOOD and mode != ChaseCamera.BUMPER:
+		var to_camera := camera.global_position - engine_at
+		var facing := xf.basis.z.normalized().dot(to_camera.normalized())
+		cutoff = lerpf(OWN_FRONT_CUTOFF, OWN_OPEN_CUTOFF, pow(clampf((facing + 1.0) * 0.5, 0.0, 1.0), 0.5))
+		gain = clampf(OWN_REF_DISTANCE / maxf(to_camera.length(), 0.5), 0.2, 1.4) * lerpf(0.75, 1.0, clampf((facing + 1.0) * 0.5, 0.0, 1.0))
+	var k := 1.0 - exp(-delta / 0.08)
+	_own_panner.pan = lerpf(_own_panner.pan, pan, k)
+	_own_filter.cutoff_hz = lerpf(_own_filter.cutoff_hz, cutoff, k)
+	_own_gain = lerpf(_own_gain, gain, k)
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Own"), linear_to_db(maxf(_own_gain, 0.0001)))
 
 
 func _squeal(other: Car) -> float:
@@ -288,7 +355,8 @@ func _physics_process(delta: float) -> void:
 		return
 	var t0 := Time.get_ticks_usec()
 	var first := director.events.size()
-	director.step(feedback, car, delta)
+	var heard := _follow_subject()
+	director.step(_subject_feedback if heard != car and _subject_feedback != null else feedback, heard, delta)
 	if timeline != null:
 		timeline.push(director, first)
 	if offline:
@@ -323,6 +391,7 @@ func _process(delta: float) -> void:
 			_players[i].pitch_scale = p
 	_surface_panner.pan = director.surface_pan
 	_engine_synth.set_control(director.rpm, director.load_mix, director.engine_throttle, director.limit, director.engine_gain, maxf(director.hood, 0.45 * director.bumper), director.cabin)
+	_update_own(camera, delta)
 	_update_opponents(delta)
 	if absf(_tire_filter.cutoff_hz - director.tire_cutoff) > 20.0:
 		_tire_filter.cutoff_hz = director.tire_cutoff
@@ -341,8 +410,9 @@ func _process(delta: float) -> void:
 
 func _watch_tuning(delta: float) -> void:
 	var t := tuning
-	if car != null and car.tuning != null:
-		director.redline = car.tuning.redline_rpm
+	var heard := subject if subject != null else car
+	if heard != null and heard.tuning != null:
+		director.redline = heard.tuning.redline_rpm
 	_set_volume(0, "Car", t.volume)
 	_set_volume(1, "Engine", t.engine_volume)
 	_set_volume(2, "Tires", t.tire_volume)
