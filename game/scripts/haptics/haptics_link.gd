@@ -19,6 +19,7 @@ var feedback: CarFeedback
 var tuning: HapticsTuning
 
 var _seq := 0
+var _rng := RandomNumberGenerator.new()
 var _accum := 0.0
 
 
@@ -47,9 +48,10 @@ func _physics_process(delta: float) -> void:
 	p.encode_float(16, f.rear_slip * tuning.slip_feel * m)
 	p.encode_float(20, f.wheelspin * tuning.slip_feel * m)
 	p.encode_float(24, f.lock * tuning.slip_feel * m)
-	p.encode_float(28, f.curb * tuning.curb_feel * m)
-	p.encode_float(32, f.curb_hz)
-	p.encode_float(36, f.grass * tuning.curb_feel * m)
+	var gravel_buzz := f.gravel * (1.0 - f.curb)
+	p.encode_float(28, maxf(f.curb, gravel_buzz * 0.7) * tuning.curb_feel * m)
+	p.encode_float(32, f.curb_hz if f.curb >= gravel_buzz * 0.7 else _gravel_hz())
+	p.encode_float(36, maxf(f.grass, f.gravel) * tuning.curb_feel * m)
 	p.encode_float(40, f.road_texture * tuning.bump_feel * m)
 	p.encode_float(44, f.rpm_norm)
 	p.encode_float(48, tuning.engine_feel * m * (0.25 + 0.75 * f.throttle) if f.speed_kmh > 0.5 or f.throttle > 0.05 else tuning.engine_feel * m * 0.15)
@@ -65,3 +67,7 @@ func _physics_process(delta: float) -> void:
 	p.encode_u32(84, f.offtrack_count)
 	p.encode_u32(88, f.rejoin_count)
 	receiver.send_message(receiver.peer_ip, receiver.peer_port, TYPE_HAPTICS, p)
+
+
+func _gravel_hz() -> float:
+	return _rng.randf_range(38.0, 64.0)

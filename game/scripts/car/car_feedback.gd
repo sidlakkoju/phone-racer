@@ -33,6 +33,7 @@ var tc_amount := 0.0
 var curb := 0.0
 var curb_hz := 0.0
 var grass := 0.0
+var gravel := 0.0
 var road_texture := 0.0
 var airborne := false
 
@@ -92,6 +93,7 @@ func _physics_process(delta: float) -> void:
 	var locked := 0.0
 	var on_curb := 0
 	var on_grass := 0
+	var on_gravel := 0
 	var grounded := 0
 	var on_road_slip := 0.0
 	for w in wheels:
@@ -105,6 +107,8 @@ func _physics_process(delta: float) -> void:
 				on_curb += 1
 			elif w.surface_kind == RaceTrack.Surface.GRASS:
 				on_grass += 1
+			elif w.surface_kind == RaceTrack.Surface.GRAVEL:
+				on_gravel += 1
 			else:
 				on_road_slip = maxf(on_road_slip, clampf((w.grip_usage - 0.9) / 1.0, 0.0, 1.0))
 	wheelspin = spin * clampf(spd / 2.0 + 0.3, 0.0, 1.0)
@@ -113,6 +117,7 @@ func _physics_process(delta: float) -> void:
 	curb = float(on_curb) / 4.0 * clampf(spd / 5.0, 0.0, 1.0)
 	curb_hz = spd / CURB_RIDGE_SPACING
 	grass = float(on_grass) / 4.0 * clampf(spd / 4.0, 0.0, 1.0)
+	gravel = float(on_gravel) / 4.0 * clampf(spd / 2.0, 0.0, 1.0)
 	road_texture = clampf(spd / 60.0, 0.0, 1.0)
 
 	_edge_cooldown = maxf(_edge_cooldown - delta, 0.0)
@@ -124,10 +129,10 @@ func _physics_process(delta: float) -> void:
 			if kind == RaceTrack.Surface.CURB and _edge_cooldown <= 0.0:
 				curb_hits += 1
 				_edge_cooldown = 0.12
-			elif kind == RaceTrack.Surface.GRASS and _prev_kind[i] != RaceTrack.Surface.GRASS and not _on_grass_before:
+			elif _is_off(kind) and not _is_off(_prev_kind[i]) and not _on_grass_before:
 				offtrack_count += 1
 		_prev_kind[i] = kind
-		any_grass = any_grass or kind == RaceTrack.Surface.GRASS
+		any_grass = any_grass or _is_off(kind)
 	if _on_grass_before and not any_grass and spd > 2.0:
 		rejoin_count += 1
 	_on_grass_before = any_grass
@@ -159,6 +164,10 @@ func _physics_process(delta: float) -> void:
 		_air_time = 0.0
 	else:
 		landing = move_toward(landing, 0.0, delta * 4.0)
+
+
+static func _is_off(kind: int) -> bool:
+	return kind == RaceTrack.Surface.GRASS or kind == RaceTrack.Surface.GRAVEL
 
 
 static func _lateral_usage(w: Car.Wheel, peak_tan: float) -> float:

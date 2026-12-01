@@ -28,6 +28,7 @@ var _trace := PackedFloat32Array()
 var _best_trace := PackedFloat32Array()
 var _trace_of: Competitor
 var _trace_laps := -1
+var _widths := {}
 
 
 func _ready() -> void:
@@ -538,7 +539,17 @@ func _draw_wheels(pos: Vector2) -> void:
 func _width(s: String, font_size: int) -> float:
 	if s == "":
 		return 0.0
-	return _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var by_size: Dictionary = _widths.get(font_size, {})
+	if by_size.is_empty():
+		_widths[font_size] = by_size
+	var w: Variant = by_size.get(s)
+	if w != null:
+		return w
+	if by_size.size() > 4096:
+		by_size.clear()
+	var measured := _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	by_size[s] = measured
+	return measured
 
 
 func _fit(s: String, font_size: int, max_w: float) -> String:

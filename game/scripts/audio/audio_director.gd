@@ -13,7 +13,8 @@ const CURB := 8
 const WIND_LOW := 11
 const WIND_HIGH := 12
 const ROAD := 13
-const COUNT := 14
+const GRAVEL := 14
+const COUNT := 15
 
 const ENGINE_LEVEL := 0.85
 const SCRUB_LEVEL := 0.48
@@ -22,6 +23,7 @@ const SKID_LEVEL := 0.65
 const SPIN_LEVEL := 0.55
 const HISS_LEVEL := 0.45
 const GRASS_LEVEL := 0.7
+const GRAVEL_LEVEL := 0.85
 const CURB_LEVEL := 0.8
 const WIND_LOW_LEVEL := 0.5
 const WIND_HIGH_LEVEL := 0.42
@@ -93,6 +95,7 @@ func _init() -> void:
 	_add("wind_low", "Ambience", 0.0)
 	_add("wind_high", "Ambience", 0.0)
 	_add("road", "Ambience", 0.0)
+	_add("gravel", "Surface", 0.0)
 	gain.resize(COUNT)
 	pitch.resize(COUNT)
 	pitch.fill(1.0)
@@ -182,8 +185,8 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 	var right_rear := 0.5
 	var lateral := 1.0 - 0.7 * maxf(f.wheelspin, f.lock)
 	var lateral_front := 1.0 - 0.7 * f.lock
-	var road_front := 1.0 - f.grass
-	var road_rear := 1.0 - f.grass
+	var road_front := 1.0 - maxf(f.grass, f.gravel)
+	var road_rear := 1.0 - maxf(f.grass, f.gravel)
 	var slip_speed := f.wheelspin * 14.0
 	var side := 0.0
 	if car != null and car.wheels.size() == 4:
@@ -288,6 +291,9 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 	var grass_g := sqrt(f.grass) * (0.45 + 0.55 * minf(1.0, sn * 3.0)) * (1.0 + 0.5 * maxf(f.front_slip, f.rear_slip))
 	_follow(GRASS, grass_g * GRASS_LEVEL, dt, 0.03, 0.12)
 	pitch[GRASS] = 0.75 + 0.6 * minf(1.0, f.speed_kmh / 150.0)
+	var gravel_g := sqrt(f.gravel) * (0.35 + 0.65 * minf(1.0, sn * 2.5))
+	_follow(GRAVEL, gravel_g * GRAVEL_LEVEL, dt, 0.02, 0.1)
+	pitch[GRAVEL] = 0.8 + 0.45 * minf(1.0, f.speed_kmh / 120.0)
 	var curb_g := minf(1.0, sqrt(f.curb * 2.0)) * CURB_LEVEL
 	var hz := clampf(f.curb_hz, 4.0, 260.0)
 	var rates := SfxSynth.CURB_RATES
@@ -311,7 +317,7 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 	pitch[WIND_LOW] = 0.8 + 0.55 * sn
 	_follow(WIND_HIGH, pow(sn, 2.1) * (1.0 + 0.25 * hood) * (1.0 - 0.6 * cabin) * WIND_HIGH_LEVEL * ambience_duck, dt, 0.1, 0.1)
 	pitch[WIND_HIGH] = 0.75 + 0.6 * sn
-	_follow(ROAD, pow(f.road_texture, 0.75) * (1.0 - _air) * (1.0 - 0.7 * f.grass) * (1.0 + 0.2 * hood + 0.35 * cabin + 0.15 * bumper) * ROAD_LEVEL * ambience_duck, dt, 0.05, 0.05)
+	_follow(ROAD, pow(f.road_texture, 0.75) * (1.0 - _air) * (1.0 - 0.7 * maxf(f.grass, f.gravel)) * (1.0 + 0.2 * hood + 0.35 * cabin + 0.15 * bumper) * ROAD_LEVEL * ambience_duck, dt, 0.05, 0.05)
 	pitch[ROAD] = 0.55 + 1.2 * f.road_texture
 
 	engine_gain = ENGINE_LEVEL * (1.0 - ducking * slide) * (1.0 + 0.12 * hood + 0.08 * cabin)

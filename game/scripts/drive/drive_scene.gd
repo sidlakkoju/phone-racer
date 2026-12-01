@@ -40,6 +40,7 @@ var _grip_seen := -1.0
 var _grip_steady := 0.0
 var _car_index := -1
 var _paint_index := -1
+var _lighting_index := -1
 
 
 func _ready() -> void:
@@ -88,6 +89,10 @@ func _ready() -> void:
 	line_view.track = track
 	add_child(line_view)
 	race.line_built.connect(line_view.refresh, CONNECT_DEFERRED)
+	race.line_built.connect(_on_line_built, CONNECT_DEFERRED)
+	_on_line_built()
+	if track.surfaces != null and track.surfaces.marks != null:
+		track.surfaces.marks.cars = _marking_cars
 	planner_view = PlannerView.new()
 	planner_view.name = "PlannerView"
 	planner_view.race = race
@@ -119,6 +124,7 @@ func _ready() -> void:
 	hud.camera = camera
 	hud.drive = self
 	tuning_panel.schema = schema
+	_apply_lighting()
 	goto("track")
 
 
@@ -294,6 +300,35 @@ func _apply_car_choice() -> bool:
 	return changed
 
 
+func _on_line_built() -> void:
+	if track.surfaces != null:
+		track.surfaces.set_line(race.line)
+
+
+func _marking_cars() -> Array:
+	var out := [car]
+	for c: Competitor in race.competitors:
+		if c.car != null and c.car != car:
+			out.append(c.car)
+	return out
+
+
+func lighting() -> Lighting:
+	return ($ProvingGround as ProvingGround).lighting
+
+
+func set_lighting(i: int) -> void:
+	race.settings.lighting = float(i)
+	_apply_lighting()
+
+
+func _apply_lighting() -> void:
+	var i := clampi(int(roundf(race.settings.lighting)), 0, Lighting.count() - 1)
+	if i != _lighting_index:
+		_lighting_index = i
+		lighting().apply(i)
+
+
 func _watch_grip(delta: float) -> void:
 	var grip := car.tuning.tire_grip
 	if absf(grip - _grip_seen) > 0.0001:
@@ -328,6 +363,7 @@ func _process(delta: float) -> void:
 		schema.register("engine", _engine_sound(), car.definition.engine_sound_path())
 		race.build_line(car.tuning)
 		goto("track")
+	_apply_lighting()
 	_watch_grip(delta)
 	var age := receiver.last_packet_age_usec
 	pairing.visible = (age < 0 or age > PAIRING_DELAY_USEC) and not tuning_panel.visible

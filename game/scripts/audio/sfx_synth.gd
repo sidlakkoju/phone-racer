@@ -117,6 +117,30 @@ static func grass() -> AudioClip:
 	return _clip(data, true, true)
 
 
+static func gravel() -> AudioClip:
+	var shape := func(raw: PackedFloat32Array, rng: RandomNumberGenerator) -> PackedFloat32Array:
+		var n := raw.size()
+		var rumble := AudioDsp.filter(AudioDsp.filter(raw, AudioDsp.lowpass(180.0, 0.8, RATE)), AudioDsp.highpass(30.0, 0.7, RATE))
+		var crunch := AudioDsp.filter(AudioDsp.filter(raw, AudioDsp.highpass(900.0, 0.7, RATE)), AudioDsp.lowpass(5200.0, 0.7, RATE))
+		var swell := AudioDsp.smooth_random(n, 6.0, RATE, rng)
+		var low_level := maxf(AudioDsp.rms(rumble), 1e-9)
+		var high_level := maxf(AudioDsp.rms(crunch), 1e-9)
+		var out := PackedFloat32Array()
+		out.resize(n)
+		var hit := 0.0
+		var decay := exp(-1.0 / (0.004 * RATE))
+		for i in n:
+			if rng.randf() < 220.0 / RATE:
+				hit = rng.randf_range(0.6, 1.6)
+			hit *= decay
+			var bed := 0.45 + 0.35 * swell[i]
+			out[i] = rumble[i] / low_level * 0.5 * bed + crunch[i] / high_level * (0.12 * bed + 0.9 * hit)
+		return out
+	var data := _stereo_noise_loop(4.1, 16, shape, 0.25)
+	AudioDsp.normalize_rms(data, 0.16)
+	return _clip(data, true, true)
+
+
 static func _squeal(seconds: float, seed_value: int, partials: Array, flutter: float, tonal_mix: float, bed_low: float, bed_high: float, grain_hz: float, grain_depth: float, top: float) -> AudioClip:
 	var frames := int(seconds * RATE)
 	var n := frames + int(0.35 * RATE)

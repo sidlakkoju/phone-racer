@@ -10,6 +10,17 @@ pub const CURB_CURVATURE: f64 = 1.0 / 90.0;
 pub const ROAD_GRIP: f64 = 1.0;
 pub const CURB_GRIP: f64 = 0.92;
 pub const GRASS_GRIP: f64 = 0.62;
+pub const GRAVEL_GRIP: f64 = 0.5;
+pub const GRAVEL_DRAG: f64 = 0.45;
+pub const GRAVEL_GAP: f64 = 1.5;
+pub const GRAVEL_DEPTH: f64 = 18.0;
+pub const RUNOFF_DEPTH: f64 = 10.0;
+pub const ZONE_CURVATURE: f64 = 1.0 / 400.0;
+pub const ZONE_MIN_TURN_DEG: f64 = 15.0;
+pub const FAST_CORNER_RADIUS: f64 = 25.0;
+pub const ZONE_LEAD: i64 = 8;
+pub const ZONE_TRAIL: i64 = 25;
+pub const FIELD_REACH: f64 = 48.0;
 pub const START_SHIFT: f64 = 150.0;
 pub const CURB_EXTEND: i64 = 6;
 pub const ROAD_STRIP: f64 = 1.0;
@@ -33,6 +44,24 @@ pub enum Surface {
     Road,
     Curb,
     Grass,
+    Gravel,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Zone {
+    #[default]
+    None,
+    Gravel,
+    Tarmac,
+}
+
+pub struct SurfaceField {
+    pub x0: f64,
+    pub z0: f64,
+    pub cell: f64,
+    pub nx: usize,
+    pub nz: usize,
+    pub data: Vec<f32>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -68,6 +97,8 @@ pub struct Track {
     pub sides: Vec<DVec3>,
     pub curvature: Vec<f64>,
     pub curbed: Vec<u8>,
+    pub zone: Vec<Zone>,
+    pub zone_side: Vec<i8>,
     pub length: f64,
     pub bounds: Rect2,
     pub heights: Vec<f64>,
@@ -76,6 +107,49 @@ pub struct Track {
     pub bank: Vec<f64>,
     pub elevation_seed: u64,
     pub terrain: Option<Arc<Terrain>>,
+}
+
+pub fn grip_of(kind: Surface) -> f64 {
+    match kind {
+        Surface::Road => ROAD_GRIP,
+        Surface::Curb => CURB_GRIP,
+        Surface::Grass => GRASS_GRIP,
+        Surface::Gravel => GRAVEL_GRIP,
+    }
+}
+
+fn runoff_zones(curvature: &[f64]) -> (Vec<Zone>, Vec<i8>) {
+    let n = curvature.len();
+    let mut zone = vec![Zone::None; n];
+    let mut side = vec![0i8; n];
+    let mut i = 0;
+    while i < n {
+        if curvature[i].abs() <= ZONE_CURVATURE {
+            i += 1;
+            continue;
+        }
+        let sign = curvature[i].signum();
+        let mut j = i;
+        let mut turn = 0.0;
+        let mut min_r = f64::MAX;
+        while j < n && curvature[j].abs() > ZONE_CURVATURE && curvature[j].signum() == sign {
+            turn += curvature[j] * SAMPLE_SPACING;
+            min_r = min_r.min(1.0 / curvature[j].abs());
+            j += 1;
+        }
+        if turn.abs().to_degrees() > ZONE_MIN_TURN_DEG {
+            let kind = if min_r >= FAST_CORNER_RADIUS { Zone::Gravel } else { Zone::Tarmac };
+            for k in (i as i64 - ZONE_LEAD)..(j as i64 + ZONE_TRAIL) {
+                let w = wrapi(k, n);
+                if zone[w] == Zone::None || kind == Zone::Gravel {
+                    zone[w] = kind;
+                    side[w] = sign as i8;
+                }
+            }
+        }
+        i = j.max(i + 1);
+    }
+    (zone, side)
 }
 
 fn wrapi(v: i64, n: usize) -> usize {
@@ -175,12 +249,15 @@ impl Track {
             }
         }
         let sides = tangents32.iter().map(|t| gd_normalized(t.cross(Vec3::Y)).as_dvec3()).collect();
+        let (zone, zone_side) = runoff_zones(&curvature);
         Track {
             points: points.iter().map(|p| p.as_dvec3()).collect(),
             tangents: tangents32.iter().map(|t| t.as_dvec3()).collect(),
             sides,
             curvature,
             curbed,
+            zone,
+            zone_side,
             length,
             bounds,
             heights: vec![0.0; count],
@@ -388,25 +465,93 @@ impl Track {
     }
 
     pub fn surface_kind(&self, p: DVec3, index: usize) -> Surface {
-        let off = self.lateral_offset(p, index).abs();
+        let lat = self.lateral_offset(p, index);
+        self.surface_at(lat, index, self.bounds.has_point(p.x, p.z))
+    }
+
+    pub fn surface_at(&self, lat: f64, index: usize, inside: bool) -> Surface {
+        let off = lat.abs();
         if off <= HALF_WIDTH {
             return Surface::Road;
         }
-        if off <= HALF_WIDTH + CURB_WIDTH && self.curbed[index] == 1 {
+        let curb = self.curbed[index] == 1;
+        if off <= HALF_WIDTH + CURB_WIDTH && curb {
             return Surface::Curb;
         }
-        if self.bounds.has_point(p.x, p.z) {
-            return Surface::Grass;
+        if !inside {
+            return Surface::Road;
         }
-        Surface::Road
+        if self.zone_side[index] != 0 && lat.signum() as i8 == self.zone_side[index] {
+            let edge = HALF_WIDTH + if curb { CURB_WIDTH } else { 0.0 };
+            match self.zone[index] {
+                Zone::Gravel if off >= edge + GRAVEL_GAP && off <= edge + GRAVEL_GAP + GRAVEL_DEPTH => return Surface::Gravel,
+                Zone::Tarmac if off <= edge + RUNOFF_DEPTH => return Surface::Road,
+                _ => {}
+            }
+        }
+        Surface::Grass
     }
 
     pub fn surface_grip(&self, p: DVec3, index: usize) -> f64 {
-        match self.surface_kind(p, index) {
-            Surface::Road => ROAD_GRIP,
-            Surface::Curb => CURB_GRIP,
-            Surface::Grass => GRASS_GRIP,
+        grip_of(self.surface_kind(p, index))
+    }
+
+    pub fn runoff_mask(&self, lat: f64, index: usize) -> (f32, f32) {
+        let off = lat.abs();
+        if off <= HALF_WIDTH || self.zone_side[index] == 0 || lat.signum() as i8 != self.zone_side[index] {
+            return (0.0, 0.0);
         }
+        let curb = self.curbed[index] == 1;
+        let edge = HALF_WIDTH + if curb { CURB_WIDTH } else { 0.0 };
+        match self.zone[index] {
+            Zone::Gravel if off >= edge + GRAVEL_GAP && off <= edge + GRAVEL_GAP + GRAVEL_DEPTH => (1.0, 0.0),
+            Zone::Tarmac if off > edge && off <= edge + RUNOFF_DEPTH => (0.0, 1.0),
+            _ => (0.0, 0.0),
+        }
+    }
+
+    pub fn surface_field(&self, cell: f64) -> SurfaceField {
+        let b = self.bounds;
+        let nx = (b.w / cell).ceil() as usize + 1;
+        let nz = (b.h / cell).ceil() as usize + 1;
+        let mut best = vec![(f64::MAX, usize::MAX); nx * nz];
+        let reach = (FIELD_REACH / cell).ceil() as i64;
+        for (k, p) in self.points.iter().enumerate() {
+            let ci = ((p.x - b.x) / cell).round() as i64;
+            let cj = ((p.z - b.y) / cell).round() as i64;
+            for j in (cj - reach).max(0)..=(cj + reach).min(nz as i64 - 1) {
+                for i in (ci - reach).max(0)..=(ci + reach).min(nx as i64 - 1) {
+                    let x = b.x + i as f64 * cell;
+                    let z = b.y + j as f64 * cell;
+                    let d2 = (x - p.x) * (x - p.x) + (z - p.z) * (z - p.z);
+                    let slot = &mut best[j as usize * nx + i as usize];
+                    if d2 < slot.0 {
+                        *slot = (d2, k);
+                    }
+                }
+            }
+        }
+        let mut data = vec![0f32; nx * nz * 4];
+        for j in 0..nz {
+            for i in 0..nx {
+                let o = (j * nx + i) * 4;
+                let (_, k) = best[j * nx + i];
+                if k == usize::MAX {
+                    data[o] = 1000.0;
+                    data[o + 1] = 0.0;
+                    continue;
+                }
+                let p = DVec3::new(b.x + i as f64 * cell, self.points[k].y, b.y + j as f64 * cell);
+                let lat = self.lateral_offset(p, k);
+                let along = (p - self.points[k]).dot(self.tangents[k]);
+                let (g, r) = self.runoff_mask(lat, k);
+                data[o] = lat as f32;
+                data[o + 1] = (k as f64 + along / SAMPLE_SPACING) as f32;
+                data[o + 2] = g;
+                data[o + 3] = r;
+            }
+        }
+        SurfaceField { x0: b.x, z0: b.y, cell, nx, nz, data }
     }
 
     pub fn progress(&self, index: usize) -> f64 {

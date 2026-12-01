@@ -190,6 +190,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "racer_envbake"
+version = "0.1.0"
+
+[[package]]
 name = "racer_godot"
 version = "0.1.0"
 dependencies = [

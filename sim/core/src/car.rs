@@ -1,5 +1,5 @@
 use crate::race::DRAFT;
-use crate::track::{Surface, Track};
+use crate::track::{Surface, Track, GRAVEL_DRAG};
 use crate::tuning::{lerp, move_toward, torque_at, CarTuning};
 use glam::{DMat3, DQuat, DVec3};
 use std::f64::consts::{PI, TAU};
@@ -602,7 +602,14 @@ impl Car {
             w.slip_ratio = sx * t.peak_slip_ratio;
             w.slip_angle = (vy / floor_v).atan();
             w.grip_usage = s;
-            let force = f * w.fx + right * w.fy;
+            let mut force = f * w.fx + right * w.fy;
+            if w.surface_kind == Surface::Gravel {
+                let planar = v - n * v.dot(n);
+                let sp = planar.length();
+                if sp > 1e-3 {
+                    force -= planar / sp * (w.load * GRAVEL_DRAG * (sp / 3.0).min(1.0));
+                }
+            }
             force_sum += force;
             torque_sum += (w.contact - com).cross(force);
         }

@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="SkyPreset" format=3]
+
+[ext_resource type="Script" path="res://scripts/world/sky_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Sunny afternoon"
+key = "sunny"
+tiles = 2
+tile_core = 8192
+tile_pad = 16
+band_bottom_deg = 10.0
+sun_azimuth_deg = 214.257
+sun_elevation_deg = 47.885
+yaw_deg = -100.7
+sky_energy = 0.75
+ground_albedo = Color(0.16, 0.18, 0.12, 1)
+sun_color = Color(0.991, 1, 0.908, 1)
+sun_energy = 3.6
+sun_angular_deg = 0.53
+exposure = 0.85
+fog_density = 0.00035
+fog_aerial = 1.0
+fog_light_color = Color(0.62, 0.68, 0.78, 1)
+sky_irradiance = Color(1.3722, 1.574, 2.2467, 1)
+sun_irradiance = Color(4.3237, 4.3596, 3.9586, 1)

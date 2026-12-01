@@ -6,3 +6,4 @@ extends Resource
 @export var laps := 3.0
 @export var car := 0.0
 @export var paint := 0.0
+@export var lighting := 0.0

@@ -48,3 +48,18 @@ Grass must never show through the road. Three things guarantee it:
 ## Checks
 
 `cargo test --release` in `sim/` checks the rules above on the generated track, and that the terrain matches the road surface. After changing the elevation, retune the AI with `tools/tune_track.sh`.
+
+# Track surfaces
+
+Every surface the wheels can touch is decided in one place, `Track::surface_at` in `sim/core/src/track.rs`, from the lateral offset to the nearest centre-line point. The game (`RaceTrack.surface_kind` calls it through `NativeTrack.surface_kind_at`), the native car and the AI tuner all use it.
+
+| Surface | Where | Grip | Cues |
+| --- | --- | --- | --- |
+| Road | within 6.5 m of the centre line, tarmac run-off, and anywhere outside the landscape | 1.0 | road noise |
+| Curb | 6.5 to 7.9 m on corners (`curbed`) | 0.92 | curb rumble and haptics at the ridge rate |
+| Grass | everything else on the landscape, including the astroturf strips behind the curbs | 0.62 | grass rumble |
+| Gravel | gravel traps on the outside of the fast corners | 0.5, plus a drag of 0.45 of the wheel load against the sliding direction | gravel crunch, a rough irregular haptic buzz |
+
+**Run-off zones.** Corners are found from the curvature (more than 1/400 per metre, turning more than 15°). Corners whose tightest radius is at least 25 m are fast: their outside gets a gravel trap from 1.5 m behind the curb (grass in between, drawn as astroturf) out to 18 m, from 16 m before the corner to 50 m after it. The slower corners (the hairpins) get 10 m of tarmac run-off on the outside instead, painted in stripes; it drives as road. On the current track the gravel traps are the long left-hander after the start and the right-hander in the middle of the lap.
+
+**Drawing.** The road is one mesh whose UVs are the distance along the track and the lateral offset, so the road shader (`scripts/world/road.gdshader`) paints the edge lines, the finish line, the grid boxes, repair patches and seams, and the rubber laid down along the AI racing line (darker and smoother, heavier in braking zones and corner exits), marbles off line in corners and skid marks in braking zones, all from a small per-point data texture (`TrackSurfaces.set_line`). The landscape shader (`scripts/world/terrain.gdshader`) reads a 0.5 m surface field from `Track::surface_field` (lateral offset, track position, gravel and run-off masks, built by the same rules as the physics), so the gravel and run-off it draws are exactly where the car feels them. Curbs are a separate raised mesh (up to 3.4 cm with 0.5 m ridges; the height is visual, the physics surface stays flat). Live tyre marks from every car are one batched MultiMesh of fading quads (`scripts/world/tyre_marks.gd`).

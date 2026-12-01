@@ -3,3 +3,23 @@
 ## 3D models
 
 - "Porsche GT3 RS" (https://skfb.ly/oR999) by Black Snow is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/). Converted for the game (rescaled to the real car's dimensions, split into animated parts, materials merged and meshes reduced): `game/cars/gt3rs/hd/gt3rs_hd.glb`.
+
+## Environment
+
+All environment assets below are CC0 (public domain) from Poly Haven (https://polyhaven.com/license) and ambientCG (https://docs.ambientcg.com/license/). The downloads live in the git-ignored `art/env/source/` (`tools/env/fetch_env_assets.sh` fetches them again); the game-ready high-resolution set is built into the git-ignored `game/env/hd/` by `tools/env/` and small fallbacks are committed in `game/env/sky/` and `game/env/surfaces/`. Sizes are the downloaded files.
+
+Skies (Poly Haven, by Greg Zaal and Jarod Guest):
+- Kloofendal 48d Partly Cloudy (Pure Sky), https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky, 16K HDR, https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/16k%2B/kloofendal_48d_partly_cloudy_puresky_16k.hdr, 262,444,413 bytes. Sunny afternoon preset.
+- Kloppenheim 06 (Pure Sky), https://polyhaven.com/a/kloppenheim_06_puresky, 24K HDR, https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/16k%2B/kloppenheim_06_puresky_24k.hdr, 433,225,600 bytes. Golden hour preset.
+
+Surfaces (Poly Haven, colour, OpenGL normal, AO/roughness/metal and displacement JPGs from https://dl.polyhaven.org/file/ph-assets/Textures/jpg/<resolution>/<id>/):
+- Asphalt Track by Dimitrios Savva, https://polyhaven.com/a/asphalt_track, 4K: 14,847,841 + 15,267,669 + 10,594,366 + 2,996,796 bytes. Track surface.
+- Asphalt Pit Lane by Dimitrios Savva, https://polyhaven.com/a/asphalt_pit_lane, 4K: 15,368,268 + 16,423,569 + 10,455,404 + 3,090,369 bytes. Repair patches and tarmac run-off.
+- Grass Ground by Charlotte Baglioni, https://polyhaven.com/a/grass_ground, 2K: 3,787,330 + 5,968,024 + 3,850,286 + 2,667,246 bytes. Dry patches.
+- Forest Ground 06 by Charlotte Baglioni, https://polyhaven.com/a/forest_ground_06, 2K: 3,375,916 + 5,786,341 + 4,209,470 + 1,846,804 bytes. Dirt.
+- Aerial Rocks 02 by Rob Tuytel, https://polyhaven.com/a/aerial_rocks_02, 2K: 2,914,545 + 4,300,188 + 818,655 + 320,733 bytes. Rock on steep slopes.
+
+Surfaces (ambientCG, 2K JPG zips from https://ambientcg.com/get?file=<id>_2K-JPG.zip):
+- Grass 004, https://ambientcg.com/view?id=Grass004, 39,900,302 bytes. Mown grass near the track.
+- Grass 001, https://ambientcg.com/view?id=Grass001, 38,930,280 bytes. Longer grass further out.
+- Gravel 037, https://ambientcg.com/view?id=Gravel037, 33,773,003 bytes. Gravel traps.

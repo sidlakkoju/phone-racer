@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "tune", "godot"]
+members = ["core", "tune", "godot", "envbake"]
 resolver = "2"
 
 [workspace.dependencies]

@@ -1,13 +1,14 @@
 use godot::classes::Resource;
 use godot::prelude::*;
 use racer_core::car::Car;
-use racer_core::track::{Surface, Track};
+use racer_core::track::{Surface, Track, Zone};
 use racer_core::tuning::CarTuning;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
 mod convert;
 mod engine_bind;
+mod line_view_bind;
 mod race_bind;
 mod spatial_bind;
 mod tuner_bind;
@@ -99,6 +100,49 @@ impl NativeTrack {
         out.push(&normals.to_variant());
         out.push(&uvs.to_variant());
         out.push(&idx.to_variant());
+        out
+    }
+
+    #[func]
+    fn zones(&self) -> PackedByteArray {
+        let Some(t) = self.track.as_ref() else {
+            return PackedByteArray::new();
+        };
+        let mut out = Vec::with_capacity(t.n() * 2);
+        for i in 0..t.n() {
+            out.push(match t.zone[i] {
+                Zone::None => 0u8,
+                Zone::Gravel => 1,
+                Zone::Tarmac => 2,
+            });
+            out.push((t.zone_side[i] + 1) as u8);
+        }
+        PackedByteArray::from(out.as_slice())
+    }
+
+    #[func]
+    fn surface_kind_at(&self, lateral: f64, index: i64, inside: bool) -> i64 {
+        let Some(t) = self.track.as_ref() else {
+            return 0;
+        };
+        match t.surface_at(lateral, (index.max(0) as usize).min(t.n() - 1), inside) {
+            Surface::Road => 0,
+            Surface::Curb => 1,
+            Surface::Grass => 2,
+            Surface::Gravel => 3,
+        }
+    }
+
+    #[func]
+    fn surface_field(&self, cell: f64) -> VarArray {
+        let mut out = VarArray::new();
+        let Some(t) = self.track.as_ref() else {
+            return out;
+        };
+        let f = t.surface_field(cell);
+        out.push(&Vector4::new(f.x0 as f32, f.z0 as f32, f.cell as f32, 0.0).to_variant());
+        out.push(&Vector2i::new(f.nx as i32, f.nz as i32).to_variant());
+        out.push(&PackedFloat32Array::from(f.data.as_slice()).to_variant());
         out
     }
 
@@ -327,6 +371,7 @@ impl NativeCar {
                 Surface::Road => 0.0,
                 Surface::Curb => 1.0,
                 Surface::Grass => 2.0,
+                Surface::Gravel => 3.0,
             };
             o[b + 17] = w.track_hint as f64;
             o[b + 18] = w.contact.x;

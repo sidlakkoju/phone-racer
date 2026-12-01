@@ -1,0 +1,8 @@
+[package]
+name = "racer_envbake"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "env_bake"
+path = "src/main.rs"

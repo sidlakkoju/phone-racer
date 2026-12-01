@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="SkyPreset" format=3]
+
+[ext_resource type="Script" path="res://scripts/world/sky_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Golden hour"
+key = "golden"
+tiles = 2
+tile_core = 10240
+tile_pad = 16
+band_bottom_deg = 10.0
+sun_azimuth_deg = 219.714
+sun_elevation_deg = 6.696
+yaw_deg = 199.7
+sky_energy = 0.6
+ground_albedo = Color(0.16, 0.18, 0.12, 1)
+sun_color = Color(1, 0.76, 0.55, 1)
+sun_energy = 2.1
+sun_angular_deg = 0.8
+exposure = 1.0
+fog_density = 0.0004
+fog_aerial = 1.0
+fog_light_color = Color(0.85, 0.7, 0.6, 1)
+sky_irradiance = Color(2.0618, 2.5949, 3.4708, 1)
+sun_irradiance = Color(1.6, 1.0, 0.5, 1)

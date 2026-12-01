@@ -48,6 +48,8 @@ func _process(delta: float) -> bool:
 					drive.show_planner(true)
 				if OS.get_environment("WATCH").is_valid_int():
 					drive.watch(OS.get_environment("WATCH").to_int())
+				if OS.get_environment("LIGHTING").is_valid_int():
+					drive.set_lighting(OS.get_environment("LIGHTING").to_int())
 				if OS.get_environment("CAMERA").is_valid_int():
 					drive.camera.set_mode(OS.get_environment("CAMERA").to_int())
 				phase = "start"

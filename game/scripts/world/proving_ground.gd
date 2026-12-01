@@ -5,6 +5,8 @@ const GROUND_SIZE := 4000.0
 
 @export var decorate := true
 
+var lighting: Lighting
+
 
 func _ready() -> void:
 	_build_environment()
@@ -18,57 +20,9 @@ func _ready() -> void:
 
 
 func _build_environment() -> void:
-	var sky_material := PhysicalSkyMaterial.new()
-	sky_material.rayleigh_coefficient = 2.0
-	sky_material.mie_coefficient = 0.004
-	sky_material.mie_eccentricity = 0.78
-	sky_material.turbidity = 5.0
-	sky_material.sun_disk_scale = 1.2
-	sky_material.ground_color = Color(0.22, 0.27, 0.2)
-	sky_material.energy_multiplier = 2.2
-	var sky := Sky.new()
-	sky.sky_material = sky_material
-	sky.radiance_size = Sky.RADIANCE_SIZE_256
-	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 1.0
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.35
-	env.ssao_enabled = true
-	env.ssao_radius = 1.2
-	env.ssao_intensity = 1.6
-	env.ssao_detail = 0.6
-	env.glow_enabled = true
-	env.glow_intensity = 0.5
-	env.glow_bloom = 0.02
-	env.glow_hdr_threshold = 1.4
-	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.68, 0.75, 0.84)
-	env.fog_density = 0.0009
-	env.fog_aerial_perspective = 0.7
-	env.fog_sky_affect = 0.0
-	var world_env := WorldEnvironment.new()
-	world_env.environment = env
-	add_child(world_env)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-42, -35, 0)
-	sun.light_energy = 2.2
-	sun.light_color = Color(1.0, 0.96, 0.9)
-	sun.light_angular_distance = 0.6
-	sun.shadow_enabled = true
-	sun.shadow_blur = 1.0
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_split_1 = 0.06
-	sun.directional_shadow_split_2 = 0.18
-	sun.directional_shadow_split_3 = 0.45
-	sun.directional_shadow_blend_splits = true
-	sun.directional_shadow_max_distance = 260.0
-	add_child(sun)
-	Graphics.tweak(env, sun)
+	lighting = Lighting.new()
+	lighting.name = "Lighting"
+	add_child(lighting)
 
 
 func _build_ground() -> void:
@@ -84,6 +38,9 @@ func _build_ground() -> void:
 	plane.size = Vector2(GROUND_SIZE, GROUND_SIZE)
 	var material := ShaderMaterial.new()
 	material.shader = load("res://scripts/world/ground.gdshader")
+	material.set_shader_parameter("meadow_ar", TrackSurfaces.texture("meadow_ar"))
+	material.set_shader_parameter("lawn_ar", TrackSurfaces.texture("lawn_ar"))
+	material.set_shader_parameter("noise_map", load(TrackSurfaces.LITE_DIR + "/noise.webp"))
 	plane.material = material
 	mesh.mesh = plane
 	body.add_child(mesh)

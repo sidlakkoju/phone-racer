@@ -38,15 +38,25 @@ var _side := PackedVector3Array()
 var _slope := PackedFloat32Array()
 var _speed := PackedFloat32Array()
 var _idx := -1
-var _mesh := ImmediateMesh.new()
+var _chevrons := MultiMeshInstance3D.new()
+var _scan := NativeLineScan.new()
 var _colors := PackedColorArray()
 var _refresh_frame := -1
 var _shown := PackedColorArray()
 
 
 func _ready() -> void:
-	mesh = _mesh
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_chevrons.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = _chevron_mesh()
+	mm.instance_count = int(AHEAD / SPACING) + int(BEHIND / SPACING) + 4
+	mm.visible_instance_count = 0
+	_chevrons.multimesh = mm
+	_chevrons.custom_aabb = AABB(Vector3(-1e5, -1e3, -1e5), Vector3(2e5, 2e3, 2e5))
+	add_child(_chevrons)
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.vertex_color_use_as_albedo = true
@@ -54,7 +64,7 @@ func _ready() -> void:
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.render_priority = 1
-	material_override = mat
+	_chevrons.material_override = mat
 	_rebuild()
 
 
@@ -121,24 +131,13 @@ func _rebuild() -> void:
 	_shown.resize(count)
 	_shown.fill(GO)
 	_idx = -1
+	_scan.configure(_speed, HORIZON, STEP, MAX_BRAKE, ACCEL_MAX, ACCEL_FALL, ACCEL_MIN, RISE)
 
 
 static func _catmull(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, t: float) -> Vector2:
 	var t2 := t * t
 	var t3 := t2 * t
 	return 0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
-
-
-func _need(k_start: int, v: float) -> float:
-	var n := _pos.size()
-	var need := 0.0
-	var j := 2
-	while j <= HORIZON:
-		var env := float(_speed[(k_start + j) % n])
-		if env < v:
-			need = maxf(need, (v * v - env * env) / (2.0 * j * STEP))
-		j += 2
-	return need
 
 
 static func colour(r: float, at_limit: bool) -> Color:
@@ -154,23 +153,10 @@ static func colour(r: float, at_limit: bool) -> Color:
 
 
 func project(start: int, speed: float, count: int) -> PackedColorArray:
-	var n := _pos.size()
 	_colors.resize(count)
-	var v := speed
-	var need := 0.0
+	var scan := _scan.project(start, speed, count)
 	for k in count:
-		var m := (start + k) % n
-		if k % 2 == 0:
-			need = _need(m, v)
-		var env := float(_speed[m])
-		var r := need / MAX_BRAKE
-		var rising := float(_speed[(m + 2) % n]) > env + RISE
-		_colors[k] = colour(r, v >= env * 0.98 and not rising)
-		if r >= 0.9:
-			v = sqrt(maxf(v * v - 2.0 * MAX_BRAKE * STEP, 0.0))
-		else:
-			var accel := clampf(ACCEL_MAX - ACCEL_FALL * v, ACCEL_MIN, ACCEL_MAX)
-			v = minf(sqrt(v * v + 2.0 * accel * STEP), maxf(env, v - MAX_BRAKE * STEP / maxf(v, 1.0)))
+		_colors[k] = colour(scan[k * 2], scan[k * 2 + 1] > 0.5)
 	return _colors
 
 
@@ -197,33 +183,28 @@ func _locate(p: Vector3) -> int:
 	return best
 
 
-func _point(m: int, lateral: float, ahead: float, up: float) -> Vector3:
-	var p := _pos[m] + _side[m] * lateral + _tan[m] * ahead
-	p.y += lateral * _slope[m] + LIFT + up
-	return p
-
-
-func _quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
-	for v in [a, b, c, a, c, d]:
-		_mesh.surface_set_color(color)
-		_mesh.surface_add_vertex(v)
-
-
-func _chevron(m: int, scale: float, color: Color) -> void:
-	var w := ARM_WIDTH * scale
-	var depth := ARM_DEPTH * scale
-	var thick := THICKNESS * scale
-	var h := HEIGHT * scale
-	var face := color.darkened(0.25)
-	face.a = color.a
+func _chevron_mesh() -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	var top := Color(1, 1, 1, 1)
+	var face := Color(0.75, 0.75, 0.75, 1)
+	var lift := Vector3(0, HEIGHT, 0)
 	for sgn in [-1.0, 1.0]:
-		var tip_back := _point(m, sgn * w, -depth, 0.0)
-		var apex_back := _point(m, 0.0, 0.0, 0.0)
-		var tip_front := _point(m, sgn * w, -depth + thick, 0.0)
-		var apex_front := _point(m, 0.0, thick, 0.0)
-		var lift := Vector3(0, h, 0)
-		_quad(apex_back + lift, apex_front + lift, tip_front + lift, tip_back + lift, color)
-		_quad(apex_back, tip_back, tip_back + lift, apex_back + lift, face)
+		var tip_back := Vector3(sgn * ARM_WIDTH, 0.0, -ARM_DEPTH)
+		var apex_back := Vector3.ZERO
+		var tip_front := Vector3(sgn * ARM_WIDTH, 0.0, -ARM_DEPTH + THICKNESS)
+		var apex_front := Vector3(0.0, 0.0, THICKNESS)
+		for q in [[apex_back + lift, apex_front + lift, tip_front + lift, tip_back + lift, top], [apex_back, tip_back, tip_back + lift, apex_back + lift, face]]:
+			for v in [q[0], q[1], q[2], q[0], q[2], q[3]]:
+				verts.append(v)
+				cols.append(q[4])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = cols
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 func blended(k: int) -> Color:
@@ -235,8 +216,9 @@ func _process(delta: float) -> void:
 		_refresh_frame = -1
 		_rebuild()
 		return
-	_mesh.clear_surfaces()
+	var mm := _chevrons.multimesh
 	if not visible or car == null or _pos.is_empty():
+		mm.visible_instance_count = 0
 		return
 	var n := _pos.size()
 	_idx = _locate(car.global_position)
@@ -248,18 +230,22 @@ func _process(delta: float) -> void:
 		_shown[m] = _shown[m].lerp(colors[k], blend)
 	var phase := fmod(float(_idx) * STEP, SPACING)
 	var back := int((BEHIND + phase) / STEP)
-	_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	var dist := -float(back) * STEP
 	var stride := int(round(SPACING / STEP))
 	var k := -back
-	while dist < AHEAD:
+	var count := 0
+	var capacity := mm.instance_count
+	while dist < AHEAD and count < capacity:
 		var m := posmod(_idx + k, n)
 		var c: Color = _shown[posmod(_idx + maxi(k, 0), n)]
 		var fade_in := clampf((dist + BEHIND) / BEHIND, 0.0, 1.0)
 		var fade_out := clampf((AHEAD - dist) / 60.0, 0.0, 1.0)
 		c.a = 0.9 * minf(fade_in, fade_out)
 		var scale := clampf(1.0 + (dist - GROW_FROM) * GROW_RATE, 1.0, GROW_MAX)
-		_chevron(m, scale, c)
+		var basis := Basis((_side[m] + Vector3(0, _slope[m], 0)) * scale, Vector3.UP * scale, _tan[m] * scale)
+		mm.set_instance_transform(count, Transform3D(basis, _pos[m] + Vector3(0, LIFT, 0)))
+		mm.set_instance_color(count, c)
+		count += 1
 		dist += stride * STEP
 		k += stride
-	_mesh.surface_end()
+	mm.visible_instance_count = count
