@@ -69,7 +69,7 @@ func _draw() -> void:
 	elif not tuning_open:
 		_draw_minimap(Rect2(Vector2(size.x - 24 - 290, size.y - 120 - 14 - 290), Vector2(290, 290)))
 	var race_keys := "Esc end race · L restart race" if racing else "L race"
-	var hint := "R reset · T track · G test ground · %s · P pause · hold Backspace rewind · V racing line · C camera (%s) · M map · Tab tuning · F1 details · WASD/arrows drive" % [race_keys, ChaseCamera.MODES[camera.mode if camera else 0]]
+	var hint := "R reset · T track · G test ground · %s · P pause · hold Backspace rewind · V racing line · C camera (%s) · B rear view · drag orbit · X reset view · M map · Tab tuning · F1 details · WASD/arrows drive" % [race_keys, camera.mode_name() if camera else ChaseCamera.MODES[0]]
 	var hint_w := link_pos.x - 16.0 - 24.0
 	_text(Vector2(24, size.y - 14), hint, _fit_size(hint, 14, hint_w, 11), DIM, hint_w)
 	if drive != null and drive.time != null:

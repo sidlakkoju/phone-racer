@@ -103,6 +103,7 @@ func _ready() -> void:
 	remote = TuningRemote.new(receiver, schema, goto)
 	remote.on_racing_line = toggle_racing_line
 	camera.target = car
+	camera.receiver = receiver
 	hud.car = car
 	hud.receiver = receiver
 	hud.camera = camera

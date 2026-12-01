@@ -62,6 +62,8 @@ func _process(delta: float) -> bool:
 				drive.race.settings.ai_level = 3.0
 				drive.line_view.visible = true
 				drive.goto("race")
+				if OS.get_environment("CAMERA").is_valid_int():
+					drive.camera.set_mode(OS.get_environment("CAMERA").to_int())
 				phase = "start"
 				phase_t = 0.0
 		"start":

@@ -11,6 +11,8 @@ struct ContentView: View {
     @State private var enteringHost = false
     @State private var manualHost = ""
     @State private var rewindHeld = false
+    @State private var orbitPad: CGRect = .zero
+    @State private var orbitHeld = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -104,7 +106,12 @@ struct ContentView: View {
                         }
                 }
             }
+            .overlay {
+                OrbitSurface(pad: orbitPad) { setOrbit($0) }
+            }
+            .coordinateSpace(name: "center")
         }
+        .onPreferenceChange(OrbitPadFrameKey.self) { orbitPad = $0 }
         .foregroundStyle(.white)
         .padding(.vertical, 6)
     }
@@ -218,6 +225,7 @@ struct ContentView: View {
                 }
                 .controlSize(.small)
             }
+            cameraRow(compact: compact)
             TimelineView(.periodic(from: .now, by: 0.2)) { _ in
                 let s = link.snapshot()
                 VStack(spacing: compact ? 5 : 8) {
@@ -315,8 +323,76 @@ struct ContentView: View {
             }
             .buttonStyle(.bordered)
             .lineLimit(1)
+            cameraRow(compact: compact)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func cameraRow(compact: Bool) -> some View {
+        HStack(spacing: compact ? 6 : 8) {
+            cameraButton(title: "Chase", symbol: "car.rear", compact: compact) {
+                link.pressRearView()
+            }
+            orbitPadView(compact: compact)
+            cameraButton(title: "Reset view", symbol: "arrow.counterclockwise", compact: compact) {
+                link.pressCameraReset()
+            }
+        }
+        .frame(height: compact ? 48 : 56)
+    }
+
+    private func cameraButton(title: String, symbol: String, compact: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            haptics.tap()
+        } label: {
+            VStack(spacing: 2) {
+                Image(systemName: symbol)
+                    .font(.headline)
+                Text(title)
+                    .font(.caption.bold())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .frame(width: compact ? 64 : 76)
+    }
+
+    private func orbitPadView(compact: Bool) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(orbitHeld ? Color.cyan.opacity(0.35) : Color.white.opacity(0.1))
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.cyan.opacity(0.7), lineWidth: 2)
+            HStack(spacing: 8) {
+                Image(systemName: "rotate.3d")
+                    .font(.title3.bold())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(orbitHeld ? "Drag to orbit" : "Look around")
+                        .font(.subheadline.bold())
+                    Text(orbitHeld ? "2nd finger keeps the view · slide this one to glance" : "hold, then drag with another finger")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            }
+            .padding(.horizontal, 8)
+        }
+        .background {
+            GeometryReader { g in
+                Color.clear.preference(key: OrbitPadFrameKey.self, value: g.frame(in: .named("center")))
+            }
+        }
+    }
+
+    private func setOrbit(_ g: OrbitGesture) {
+        if g.held && !orbitHeld { haptics.tap() }
+        if orbitHeld != g.held { orbitHeld = g.held }
+        link.setOrbit(held: g.held, glance: g.glance, yaw: g.yaw, pitch: g.pitch)
     }
 
     private var pairButton: some View {

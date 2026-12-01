@@ -54,6 +54,10 @@ final class ControllerLink: @unchecked Sendable {
     static let buttonReset: UInt32 = 1
     static let buttonPause: UInt32 = 2
     static let buttonRewind: UInt32 = 4
+    static let buttonRearView: UInt32 = 8
+    static let buttonCameraReset: UInt32 = 16
+    static let buttonOrbit: UInt32 = 32
+    static let buttonGlance: UInt32 = 64
     static let stateTimeout: UInt64 = 1_500_000
 
     private enum Wire {
@@ -65,7 +69,7 @@ final class ControllerLink: @unchecked Sendable {
         static let typeCommand: UInt8 = 4
         static let typeHaptics: UInt8 = 5
         static let typeState: UInt8 = 6
-        static let inputSize = 32
+        static let inputSize = 40
         static let echoSize = 24
     }
 
@@ -97,6 +101,12 @@ final class ControllerLink: @unchecked Sendable {
     private var resetUntil: UInt64 = 0
     private var pauseUntil: UInt64 = 0
     private var rewind = false
+    private var rearViewUntil: UInt64 = 0
+    private var cameraResetUntil: UInt64 = 0
+    private var orbitHeld = false
+    private var orbitGlance = false
+    private var orbitYaw: Float = 0
+    private var orbitPitch: Float = 0
     private var game = GameState()
     private var gameAt: UInt64 = 0
     private var rawAngle = 0.0
@@ -180,6 +190,27 @@ final class ControllerLink: @unchecked Sendable {
         if now >= pauseUntil + 50_000 {
             pauseUntil = now + 200_000
         }
+        lock.unlock()
+    }
+
+    func pressRearView() {
+        lock.lock()
+        rearViewUntil = Self.pulse(rearViewUntil)
+        lock.unlock()
+    }
+
+    func pressCameraReset() {
+        lock.lock()
+        cameraResetUntil = Self.pulse(cameraResetUntil)
+        lock.unlock()
+    }
+
+    func setOrbit(held: Bool, glance: Bool, yaw: Float, pitch: Float) {
+        lock.lock()
+        orbitHeld = held
+        orbitGlance = held && glance
+        orbitYaw = held ? yaw : 0
+        orbitPitch = held ? pitch : 0
         lock.unlock()
     }
 
@@ -294,6 +325,12 @@ final class ControllerLink: @unchecked Sendable {
         if now < resetUntil { buttons |= Self.buttonReset }
         if now < pauseUntil { buttons |= Self.buttonPause }
         if rewind { buttons |= Self.buttonRewind }
+        if now < rearViewUntil { buttons |= Self.buttonRearView }
+        if now < cameraResetUntil { buttons |= Self.buttonCameraReset }
+        if orbitHeld { buttons |= Self.buttonOrbit }
+        if orbitGlance { buttons |= Self.buttonGlance }
+        let yaw = orbitYaw
+        let pitch = orbitPitch
         let conn = connection
         if conn != nil { sentCount += 1 }
         lock.unlock()
@@ -308,6 +345,8 @@ final class ControllerLink: @unchecked Sendable {
             p.storeBytes(of: t.bitPattern.littleEndian, toByteOffset: 20, as: UInt32.self)
             p.storeBytes(of: b.bitPattern.littleEndian, toByteOffset: 24, as: UInt32.self)
             p.storeBytes(of: buttons.littleEndian, toByteOffset: 28, as: UInt32.self)
+            p.storeBytes(of: yaw.bitPattern.littleEndian, toByteOffset: 32, as: UInt32.self)
+            p.storeBytes(of: pitch.bitPattern.littleEndian, toByteOffset: 36, as: UInt32.self)
         }
         conn.send(content: packet, completion: .idempotent)
     }
@@ -393,6 +432,11 @@ final class ControllerLink: @unchecked Sendable {
         lock.lock()
         state = value
         lock.unlock()
+    }
+
+    private static func pulse(_ until: UInt64) -> UInt64 {
+        let now = nowMicros()
+        return now >= until + 50_000 ? now + 200_000 : until
     }
 
     private static func nowMicros() -> UInt64 {

@@ -4,6 +4,13 @@ extends Node3D
 const WHEEL_KEYS := ["fl", "fr", "rl", "rr"]
 const STEERING_RATIO := 13.0
 const BRAKE_ON := 0.05
+const TACH_MODEL_RPM := 5046.0
+const TACH_DEG_PER_RPM := 0.0233
+const TACH_MAX_RPM := 10200.0
+const NEEDLE_FREQ := 55.0
+const NEEDLE_DAMPING := 0.6
+const READOUT_OFFSET := Vector3(-0.0016, 0.0025, 0.0187)
+const READOUT_SIZE := Vector2(0.0245, 0.0092)
 
 var scene: Node3D
 var paint_material: StandardMaterial3D
@@ -12,10 +19,21 @@ var reverse_material: StandardMaterial3D
 var tail_material: StandardMaterial3D
 var head_material: StandardMaterial3D
 var steering_wheel: Node3D
+var tach_needle: Node3D
+var needle_rpm := 0.0
+var readout: Label3D
 var _steering_rest: Transform3D
 var _steering_axis := Vector3.FORWARD
+var _tach_rest: Transform3D
+var _tach_axis := Vector3.UP
+var _needle_vel := 0.0
+var _readout_key := -1
+var interior_view := false
 var _brake_lit := -1
 var _reverse_lit := -1
+var _cabin: Array[MeshInstance3D] = []
+var _cabin_reach := PackedFloat32Array()
+var _glass: Array[MeshInstance3D] = []
 
 
 func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -> void:
@@ -36,6 +54,13 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -
 	if steering_wheel != null:
 		_steering_rest = steering_wheel.transform
 		_steering_axis = _thin_axis(steering_wheel)
+		if _steering_axis.z < 0.0:
+			_steering_axis = -_steering_axis
+	tach_needle = _find(scene, "tach_needle")
+	if tach_needle != null:
+		_tach_rest = tach_needle.transform
+		_tach_axis = _tach_rest.basis.y.normalized()
+		_build_readout()
 	if not def.show_branding:
 		for n in _find_all(scene, "branding"):
 			n.visible = false
@@ -48,7 +73,19 @@ func set_paint(color: Color) -> void:
 		paint_material.albedo_color = color
 
 
-func update(car: Car, _delta: float) -> void:
+func set_interior_view(on: bool) -> void:
+	if on == interior_view:
+		return
+	interior_view = on
+	for i in _cabin.size():
+		var mi := _cabin[i]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 0.0 if on else _cabin_reach[i]
+	for mi in _glass:
+		mi.visible = not on
+
+
+func update(car: Car, delta: float) -> void:
 	var braking := 1 if car.input_brake > BRAKE_ON or car.hold else 0
 	if braking != _brake_lit and brake_material != null:
 		_brake_lit = braking
@@ -58,8 +95,74 @@ func update(car: Car, _delta: float) -> void:
 		_reverse_lit = reversing
 		reverse_material.emission_energy_multiplier = 4.0 if reversing == 1 else 0.0
 	if steering_wheel != null:
-		var angle := car.steer_angle * STEERING_RATIO
+		var angle := -car.steer_angle * STEERING_RATIO
 		steering_wheel.transform = Transform3D(Basis(_steering_axis, angle) * _steering_rest.basis, _steering_rest.origin)
+	if tach_needle != null:
+		_update_needle(car.engine_rpm, delta)
+	if readout != null:
+		_update_readout(car)
+
+
+func _build_readout() -> void:
+	var b := _tach_rest.basis.orthonormalized()
+	var face := Basis(b.x, -b.z, b.y)
+	var xf := Transform3D(face, _tach_rest.origin + b * READOUT_OFFSET)
+	var parent := tach_needle.get_parent()
+	var back := MeshInstance3D.new()
+	back.name = "tach_readout_back"
+	var quad := QuadMesh.new()
+	quad.size = READOUT_SIZE
+	var dark := StandardMaterial3D.new()
+	dark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dark.albedo_color = Color(0.015, 0.016, 0.02)
+	quad.material = dark
+	back.mesh = quad
+	back.transform = xf
+	back.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(back)
+	readout = Label3D.new()
+	readout.name = "tach_readout"
+	readout.transform = xf.translated_local(Vector3(0, 0, 0.0004))
+	readout.pixel_size = 0.00005
+	readout.font_size = 128
+	readout.outline_size = 0
+	readout.modulate = Color(0.9, 0.92, 0.95)
+	readout.shaded = false
+	readout.double_sided = false
+	readout.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
+	readout.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	readout.text = ""
+	parent.add_child(readout)
+	for n in [back, readout]:
+		n.visibility_range_end = 45.0
+		n.visibility_range_end_margin = 4.5
+
+
+func _update_readout(car: Car) -> void:
+	if not interior_view:
+		if _readout_key != -2:
+			_readout_key = -2
+			readout.text = ""
+		return
+	var kmh := int(roundf(absf(car.speed) * 3.6))
+	var key := kmh * 16 + clampi(car.gear + 1, 0, 15)
+	if key == _readout_key:
+		return
+	_readout_key = key
+	readout.text = "%s   %d" % ["R" if car.gear < 0 else ("N" if car.gear == 0 else str(car.gear)), kmh]
+
+
+func _update_needle(rpm: float, delta: float) -> void:
+	var want := clampf(rpm, 0.0, TACH_MAX_RPM)
+	if delta <= 0.0:
+		needle_rpm = want
+		_needle_vel = 0.0
+	else:
+		var accel := NEEDLE_FREQ * NEEDLE_FREQ * (want - needle_rpm) - 2.0 * NEEDLE_DAMPING * NEEDLE_FREQ * _needle_vel
+		_needle_vel += accel * delta
+		needle_rpm = clampf(needle_rpm + _needle_vel * delta, 0.0, TACH_MAX_RPM)
+	var angle := -deg_to_rad((needle_rpm - TACH_MODEL_RPM) * TACH_DEG_PER_RPM)
+	tach_needle.transform = Transform3D(Basis(_tach_axis, angle) * _tach_rest.basis, _tach_rest.origin)
 
 
 func _attach(n: Node3D, parent: Node3D) -> void:
@@ -165,16 +268,21 @@ func _thin_axis(n: Node3D) -> Vector3:
 func _setup_visibility() -> void:
 	for mi in _meshes(scene):
 		var n := String(mi.name)
-		var no_shadow := n.begins_with("interior") or n.begins_with("steering") or n.begins_with("glass") or n.begins_with("branding") or n.begins_with("light_") or n.begins_with("disc_") or n.begins_with("caliper_") or n.begins_with("body_under")
+		var no_shadow := n.begins_with("interior") or n.begins_with("steering") or n.begins_with("tach") or n.begins_with("glass") or n.begins_with("branding") or n.begins_with("light_") or n.begins_with("disc_") or n.begins_with("caliper_") or n.begins_with("body_under")
 		if no_shadow:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var reach := 0.0
-		if n.begins_with("interior") or n.begins_with("steering"):
+		if n.begins_with("interior") or n.begins_with("steering") or n.begins_with("tach"):
 			reach = 45.0
 		elif n.begins_with("branding") or n.begins_with("caliper_") or n.begins_with("disc_"):
 			reach = 70.0
 		elif n.begins_with("body_under") or n.begins_with("light_reverse"):
 			reach = 120.0
+		if n.begins_with("glass"):
+			_glass.append(mi)
+		if n.begins_with("interior") or n.begins_with("steering"):
+			_cabin.append(mi)
+			_cabin_reach.append(reach)
 		if reach > 0.0:
 			mi.visibility_range_end = reach
 			mi.visibility_range_end_margin = reach * 0.1

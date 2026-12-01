@@ -8,7 +8,11 @@ MAGIC = 0x5052
 VERSION = 1
 TYPE_INPUT = 1
 TYPE_ECHO = 2
-INPUT = struct.Struct("<HBBIQfffI")
+INPUT = struct.Struct("<HBBIQfffIff")
+BUTTON_REAR_VIEW = 8
+BUTTON_CAMERA_RESET = 16
+BUTTON_ORBIT = 32
+BUTTON_GLANCE = 64
 ECHO = struct.Struct("<HBBIQII")
 
 
@@ -22,6 +26,12 @@ def main():
     parser.add_argument("--port", type=int, default=47800)
     parser.add_argument("--rate", type=float, default=100.0)
     parser.add_argument("--seconds", type=float, default=3.0)
+    parser.add_argument("--still", action="store_true", help="send no steering, throttle or brake")
+    parser.add_argument("--orbit", type=float, default=0.0, metavar="DEG", help="hold the orbit button and swing the camera this many degrees over the run")
+    parser.add_argument("--orbit-pitch", type=float, default=0.0, metavar="DEG", help="pitch change over the run while orbiting")
+    parser.add_argument("--glance", action="store_true", help="mark the orbit as a glance, so the view springs back on release")
+    parser.add_argument("--rear-view-at", type=float, default=-1.0, metavar="S", help="tap the rear-view button at this time")
+    parser.add_argument("--reset-view-at", type=float, default=-1.0, metavar="S", help="tap the reset-view button at this time")
     args = parser.parse_args()
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -38,7 +48,21 @@ def main():
             steer = math.radians(45) * math.sin(t * 1.5)
             throttle = 0.5 + 0.5 * math.sin(t * 2.0)
             brake = max(0.0, -math.sin(t * 0.7))
-            sock.sendto(INPUT.pack(MAGIC, VERSION, TYPE_INPUT, seq, now_us(), steer, throttle, brake, 0), (args.host, args.port))
+            if args.still:
+                steer = throttle = brake = 0.0
+            buttons = 0
+            yaw = pitch = 0.0
+            hold = args.orbit != 0.0 or args.orbit_pitch != 0.0
+            if hold and t < args.seconds - 0.3:
+                k = min(t / max(args.seconds - 0.8, 0.1), 1.0)
+                buttons |= BUTTON_ORBIT | (BUTTON_GLANCE if args.glance else 0)
+                yaw = math.radians(args.orbit) * k
+                pitch = math.radians(args.orbit_pitch) * k
+            if 0.0 <= args.rear_view_at <= t < args.rear_view_at + 0.2:
+                buttons |= BUTTON_REAR_VIEW
+            if 0.0 <= args.reset_view_at <= t < args.reset_view_at + 0.2:
+                buttons |= BUTTON_CAMERA_RESET
+            sock.sendto(INPUT.pack(MAGIC, VERSION, TYPE_INPUT, seq, now_us(), steer, throttle, brake, buttons, yaw, pitch), (args.host, args.port))
             next_send += period
         try:
             while True:

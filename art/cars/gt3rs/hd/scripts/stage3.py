@@ -103,6 +103,7 @@ MATS = {
     "chrome_dark": principled("chrome_dark", (0.12, 0.12, 0.13), 1.0, 0.25),
     "lights": principled("lights", (1, 1, 1), 0.0, 0.2),
     "accent": principled("accent", (0.6, 0.01, 0.01), 0.0, 0.6),
+    "needle": principled("needle", (0.95, 0.93, 0.88), 0.0, 0.35, emission=(1.0, 0.96, 0.9)),
     "carbon": reuse("carbon", "TwiXeR_992_carbon_roof.001", metallic=0.3, rough=0.25),
     "mesh": reuse("mesh", "TwiXeR_992_metal_radiator.002", base=(0.03, 0.03, 0.03), metallic=0.5, rough=0.5),
     "decals": reuse("decals", src_with("Image_2"), metallic=0.3, rough=0.3),
@@ -200,6 +201,11 @@ def make_tyre(W, R, L, hw_rim, seg=48):
     me.materials.append(MATS["rubber"])
     return me
 
+
+for o in H.meshes():
+    if "needle_tacho_9000" in o.name:
+        o["rig"] = "tach_needle"
+        o["mat"] = "needle"
 
 dg = bpy.context.evaluated_depsgraph_get()
 before = sum(H.tris(o) for o in H.meshes())
@@ -401,6 +407,130 @@ for rigname in ("body", "body_under", "glass", "interior", "wing_main", "wing_fl
         ca.data.foreach_set("color", np.tile(np.array([*LIGHT_COL[rigname], 1.0], dtype=np.float32), len(j.data.loops)))
         j.data.color_attributes.active_color = ca
         j.data.color_attributes.render_color_index = 0
+def uv_point(obj, uv, near):
+    me = obj.data
+    me.calc_loop_triangles()
+    uvl = me.uv_layers[0].data
+    V = co(obj)
+    best, bd = None, 1e9
+    for lt in me.loop_triangles:
+        if me.materials[lt.material_index].name != "gauges":
+            continue
+        a, b, c = (np.array(uvl[l].uv) for l in lt.loops)
+        v0, v1, v2 = b - a, c - a, uv - a
+        d00, d01, d11, d20, d21 = v0 @ v0, v0 @ v1, v1 @ v1, v2 @ v0, v2 @ v1
+        den = d00 * d11 - d01 * d01
+        if abs(den) < 1e-14:
+            continue
+        y = (d11 * d20 - d01 * d21) / den
+        z = (d00 * d21 - d01 * d20) / den
+        x = 1 - y - z
+        if min(x, y, z) < -1e-4:
+            continue
+        P = x * V[lt.vertices[0]] + y * V[lt.vertices[1]] + z * V[lt.vertices[2]]
+        d = np.linalg.norm(P - near)
+        if d < bd:
+            best, bd = P, d
+    return best
+
+
+NEEDLE_FILL_DEG = 9.32
+ZERO_GLYPH_SRC = (657, 341)
+ZERO_GLYPH_DST = (443, 344)
+
+
+def dial_from_texture(img, guess):
+    W, Hh = img.size
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(Hh, W, 4)[::-1].copy()
+    yy, xx = np.mgrid[0:Hh, 0:W].astype(np.float64)
+    r, g, b = px[..., 0], px[..., 1], px[..., 2]
+    yellow = (r > 0.4) & (g > 0.3) & (b < 0.25) & (r - b > 0.25)
+    rr = np.hypot(xx - guess[0], yy - guess[1])
+    ring = yellow & (rr > 135) & (rr < 170)
+    X, Y = xx[ring], yy[ring]
+    A = np.stack([X, Y, np.ones_like(X)], 1)
+    sol = np.linalg.lstsq(A, X * X + Y * Y, rcond=None)[0]
+    cx, cy = sol[0] / 2, sol[1] / 2
+    R = float(np.sqrt(sol[2] + cx * cx + cy * cy))
+    rr = np.hypot(xx - cx, yy - cy)
+    white = (px[..., :3].min(-1) > 0.72) & (rr > R - 24) & (rr < R - 2)
+    ang = np.degrees(np.arctan2(-(yy[white] - cy), xx[white] - cx))
+    order = np.argsort(ang)
+    ang_s, xs, ys = ang[order], xx[white][order], yy[white][order]
+    ticks, cur = [], [0]
+    for i in range(1, len(ang_s)):
+        if ang_s[i] - ang_s[i - 1] > 3.0:
+            ticks.append(cur); cur = []
+        cur.append(i)
+    ticks.append(cur)
+    marks = [(float(ang_s[t].mean()), float(xs[t].mean()), float(ys[t].mean()), len(t)) for t in ticks if len(t) >= 4]
+    inner = yellow & (rr < R * 0.8)
+    Pn = np.stack([xx[inner] - cx, yy[inner] - cy], 1)
+    w, v = np.linalg.eigh(np.cov(Pn.T))
+    dirn = v[:, 1] * np.sign((Pn @ v[:, 1]).sum())
+    along = (xx - cx) * dirn[0] + (yy - cy) * dirn[1]
+    dist = np.abs((xx - cx) * dirn[1] - (yy - cy) * dirn[0])
+    mask = (dist < 9) & (along > -32) & (rr < R + 6)
+    rot = np.radians(NEEDLE_FILL_DEG)
+    th = np.arctan2(yy - cy, xx - cx) - rot
+    sx = np.clip(np.round(cx + rr * np.cos(th)).astype(int), 0, W - 1)
+    sy = np.clip(np.round(cy + rr * np.sin(th)).astype(int), 0, Hh - 1)
+    src = px.copy()
+    px[mask] = src[sy[mask], sx[mask]]
+    gx, gy = ZERO_GLYPH_SRC
+    dx0, dy0 = ZERO_GLYPH_DST
+    for oy in range(-11, 12):
+        for ox in range(-8, 9):
+            c_src = src[gy + oy, gx + ox, :3]
+            a = float(np.clip((c_src.mean() - 0.35) / 0.4, 0.0, 1.0))
+            if a > 0.0:
+                px[dy0 + oy, dx0 + ox, :3] = px[dy0 + oy, dx0 + ox, :3] * (1 - a) + c_src * a
+    img.pixels.foreach_set(px[::-1].reshape(-1))
+    img.update()
+    img.pack()
+    return (cx, cy, R), marks, int(mask.sum())
+
+
+nd = [o for o in H.meshes() if o.get("rig") == "tach_needle"]
+if nd:
+    Pp = np.concatenate([co(o) for o in nd])
+    w, v = np.linalg.eigh(np.cov((Pp - Pp.mean(0)).T))
+    n = v[:, 0]
+    if n[1] > 0:
+        n = -n
+    ex = np.array([1.0, 0, 0]) - n * n[0]; ex /= np.linalg.norm(ex)
+    ey = np.cross(n, ex)
+    Rm = np.stack([ex, ey, n], axis=1)
+    gimg = bpy.data.images["Image_11"]
+    W, Hh = gimg.size
+    (dcx, dcy, dR), marks, painted = dial_from_texture(gimg, (548.0, 398.0))
+    bi = bpy.data.objects["branding_interior"]
+    near = Pp.mean(0)
+    C3 = uv_point(bi, np.array([dcx / W, 1.0 - dcy / Hh]), near)
+    c = C3 + n * float((near - C3) @ n)
+    tick_angles = []
+    for a2, mx, my, cnt in marks:
+        T3 = uv_point(bi, np.array([mx / W, 1.0 - my / Hh]), near)
+        if T3 is None:
+            continue
+        L = (T3 - c) @ Rm
+        tick_angles.append(round(float(np.degrees(np.arctan2(L[1], L[0]))), 2))
+    M = Matrix.Identity(4)
+    for i in range(3):
+        for j in range(3):
+            M[i][j] = Rm[i, j]
+        M[i][3] = c[i]
+    Minv = M.inverted()
+    for o in nd:
+        o.data.transform(Minv)
+        o.data.update()
+    tj = join(nd, "tach_needle", car)
+    tj.matrix_world = M
+    Lp = (Pp - c) @ Rm
+    tip = Lp[np.argmax(np.hypot(Lp[:, 0], Lp[:, 1]))]
+    report["tach_needle"] = dict(axis=n.round(4).tolist(), origin=c.round(4).tolist(), tip_local=tip.round(4).tolist(), rest_deg=round(float(np.degrees(np.arctan2(tip[1], tip[0]))), 2),
+                                 tick_deg=tick_angles, dial_px=[round(dcx, 2), round(dcy, 2), round(dR, 2)], ticks_px=[[round(m[1], 1), round(m[2], 1), m[3]] for m in marks], painted_px=painted)
+
 fl = bpy.data.objects.get("wing_flap")
 if fl is not None:
     P = co(fl)
@@ -433,7 +563,7 @@ report["surfaces"] = sum(len(v["surfaces"]) for v in objs.values())
 report["materials"] = sorted({m for v in objs.values() for m in v["surfaces"]})
 bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND)
 json.dump(report, open(H.HD + "/work/stage3.json", "w"), indent=1)
-print("REPORT", json.dumps({k: report[k] for k in ("tris_before_decimate", "tris_after_decimate", "total_tris", "surfaces", "materials", "unassigned", "arch_lip_x", "steering", "reflector", "wing_flap_pivot")}))
+print("REPORT", json.dumps({k: report[k] for k in ("tris_before_decimate", "tris_after_decimate", "total_tris", "surfaces", "materials", "unassigned", "arch_lip_x", "steering", "reflector", "wing_flap_pivot", "tach_needle")}))
 for k, v in sorted(objs.items()):
     print("OBJ", k, v["tris"], v["surfaces"], v["origin"])
 for k, v in wheel_info.items():

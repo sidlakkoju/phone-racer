@@ -379,6 +379,11 @@ func _build_visuals() -> void:
 		_build_wheel_visual(w)
 
 
+func set_interior_view(on: bool) -> void:
+	if _model != null:
+		_model.set_interior_view(on)
+
+
 func _add_box(box_size: Vector3, pos: Vector3, material: Material) -> void:
 	var mesh := MeshInstance3D.new()
 	var box := BoxMesh.new()

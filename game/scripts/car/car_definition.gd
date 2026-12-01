@@ -9,6 +9,7 @@ extends Resource
 @export var model: PackedScene
 @export var detailed_model_path := ""
 @export var show_branding := true
+@export var driver_eye := Vector3.ZERO
 @export var paints: Array[Color] = []
 @export var paint_names: PackedStringArray = []
 
