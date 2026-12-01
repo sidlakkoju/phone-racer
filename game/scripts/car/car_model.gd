@@ -40,6 +40,7 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -
 		for n in _find_all(scene, "branding"):
 			n.visible = false
 	_setup_materials(paint)
+	_setup_visibility()
 
 
 func set_paint(color: Color) -> void:
@@ -159,3 +160,22 @@ func _thin_axis(n: Node3D) -> Vector3:
 	elif size.z <= size.x and size.z <= size.y:
 		local = Vector3.BACK
 	return (n.transform.basis * local).normalized()
+
+
+func _setup_visibility() -> void:
+	for mi in _meshes(scene):
+		var n := String(mi.name)
+		var no_shadow := n.begins_with("interior") or n.begins_with("steering") or n.begins_with("glass") or n.begins_with("branding") or n.begins_with("light_") or n.begins_with("disc_") or n.begins_with("caliper_") or n.begins_with("body_under")
+		if no_shadow:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var reach := 0.0
+		if n.begins_with("interior") or n.begins_with("steering"):
+			reach = 45.0
+		elif n.begins_with("branding") or n.begins_with("caliper_") or n.begins_with("disc_"):
+			reach = 70.0
+		elif n.begins_with("body_under") or n.begins_with("light_reverse"):
+			reach = 120.0
+		if reach > 0.0:
+			mi.visibility_range_end = reach
+			mi.visibility_range_end_margin = reach * 0.1
+			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED

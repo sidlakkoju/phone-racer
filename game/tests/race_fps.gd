@@ -10,6 +10,11 @@ var last_usec := 0
 var phase_t := 0.0
 var measure := 40.0
 var shots_dir := ""
+var gpu := PackedFloat32Array()
+var cpu := PackedFloat32Array()
+var draws := PackedFloat32Array()
+var proc := PackedFloat32Array()
+var prims := PackedFloat32Array()
 
 
 func _initialize() -> void:
@@ -65,8 +70,17 @@ func _process(delta: float) -> bool:
 				print("render %dx%d window %s screen %s scale %.2f mode %d" % [size.x, size.y, DisplayServer.window_get_size(), DisplayServer.screen_get_size(), get_root().scaling_3d_scale, get_root().scaling_3d_mode])
 				phase = "measure"
 				phase_t = 0.0
+				RenderingServer.viewport_set_measure_render_time(get_root().get_viewport_rid(), true)
 		"measure":
 			samples.append(frame_ms)
+			var vp := get_root().get_viewport_rid()
+			gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(vp))
+			cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(vp))
+			proc.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
+			draws.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+			prims.append(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+			if frame_ms > 30.0:
+				print("SPIKE %.1f ms at t=%.2f gpu %.1f" % [frame_ms, phase_t, gpu[gpu.size() - 1]])
 			if shots_dir != "" and absf(phase_t - 10.0) < delta * 0.5:
 				get_root().get_texture().get_image().save_png(shots_dir + "/race_mid.png")
 			if phase_t > measure:
@@ -92,4 +106,12 @@ func _report() -> void:
 		if v > 1000.0 / 120.0:
 			under120 += 1
 	var cars := drive.race.competitors.size()
+	print("BREAKDOWN render cpu %.2f ms  process %.2f ms  physics %.2f ms  draws %.0f  prims %.0f" % [_avg(cpu), _avg(proc), Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, _avg(draws), _avg(prims)])
 	print("RACEFPS cars %d frames %d  avg %.1f fps  1%%-low %.1f fps  worst %.1f fps  under100 %d  under120 %d (%.1f%%)" % [cars, samples.size(), 1000.0 / mean, 1000.0 / p99, 1000.0 / worst, under100, under120, 100.0 * under120 / samples.size()])
+
+
+func _avg(a: PackedFloat32Array) -> float:
+	var t := 0.0
+	for v in a:
+		t += v
+	return t / maxf(a.size(), 1)

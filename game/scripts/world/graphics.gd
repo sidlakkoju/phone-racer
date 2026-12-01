@@ -36,3 +36,5 @@ static func tweak(env: Environment, sun: DirectionalLight3D) -> void:
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	if "shadow" in off:
 		sun.shadow_enabled = false
+	if OS.get_environment("GFX_SHADOW_DIST") != "":
+		sun.directional_shadow_max_distance = float(OS.get_environment("GFX_SHADOW_DIST"))
