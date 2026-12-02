@@ -20,6 +20,7 @@ var _material := ShaderMaterial.new()
 
 
 func _ready() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1.0, 1.0)
 	quad.orientation = PlaneMesh.FACE_Y

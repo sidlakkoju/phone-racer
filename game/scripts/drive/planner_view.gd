@@ -62,6 +62,7 @@ var _length := 1.0
 
 
 func _ready() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_line_inst.mesh = _lines
 	_ribbon_inst.mesh = _ribbons
 	_line_inst.material_override = _material(2, false)
