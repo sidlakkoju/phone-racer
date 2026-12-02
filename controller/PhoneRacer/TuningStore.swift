@@ -32,6 +32,8 @@ final class TuningStore {
 
     @ObservationIgnored private let link: ControllerLink
     @ObservationIgnored private var lastSent: [Int: Date] = [:]
+    @ObservationIgnored private var pendingRows: [TuningRow?] = []
+    @ObservationIgnored private var latestValues: [Int: Double] = [:]
 
     init(link: ControllerLink) {
         self.link = link
@@ -91,9 +93,16 @@ final class TuningStore {
 
     private func apply(_ data: Data) {
         guard let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        let offset = (message["o"] as? NSNumber)?.intValue ?? 0
+        let total = (message["n"] as? NSNumber)?.intValue
         if message["t"] as? String == "schema", let schema = message["rows"] as? [[String: Any]] {
-            rows = schema.enumerated().map { index, row in
-                TuningRow(
+            let count = total ?? schema.count
+            if pendingRows.count != count {
+                pendingRows = Array(repeating: nil, count: count)
+            }
+            for (i, row) in schema.enumerated() where pendingRows.indices.contains(offset + i) {
+                let index = offset + i
+                pendingRows[index] = TuningRow(
                     id: index,
                     group: row["g"] as? String ?? "",
                     name: row["n"] as? String ?? "",
@@ -102,13 +111,24 @@ final class TuningStore {
                     max: (row["max"] as? NSNumber)?.doubleValue ?? 1,
                     defaultValue: (row["d"] as? NSNumber)?.doubleValue ?? 0,
                     isToggle: row["b"] as? Bool ?? false,
-                    value: 0
+                    value: latestValues[index] ?? 0
                 )
+            }
+            if !pendingRows.contains(where: { $0 == nil }) {
+                rows = pendingRows.compactMap { $0 }
+                pendingRows = []
             }
         }
         if let values = message["v"] as? [NSNumber] {
-            for (index, value) in values.enumerated() where rows.indices.contains(index) && index != editing {
-                rows[index].value = value.doubleValue
+            for (i, value) in values.enumerated() {
+                let index = offset + i
+                latestValues[index] = value.doubleValue
+                if pendingRows.indices.contains(index) {
+                    pendingRows[index]?.value = value.doubleValue
+                }
+                if rows.indices.contains(index) && index != editing {
+                    rows[index].value = value.doubleValue
+                }
             }
         }
         status = message["status"] as? String ?? ""

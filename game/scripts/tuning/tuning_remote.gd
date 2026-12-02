@@ -1,6 +1,8 @@
 class_name TuningRemote
 extends RefCounted
 
+const MAX_CHUNK := 1000
+
 var receiver: PhoneReceiver
 var schema: TuningSchema
 var on_goto: Callable
@@ -56,6 +58,22 @@ func process() -> void:
 					on_overlay.call()
 			_:
 				continue
-		var body: Dictionary = schema.schema_dict() if reply_schema else {"t": "values", "v": schema.values()}
-		body["status"] = status
+		var full := schema.schema_dict()
+		if reply_schema:
+			_send_chunks(command, "schema", "rows", full["rows"])
+		_send_chunks(command, "values", "v", full["v"])
+
+
+func _send_chunks(command: Dictionary, kind: String, key: String, items: Array) -> void:
+	var start := 0
+	while start < items.size() or start == 0:
+		var end := start
+		var size := 0
+		while end < items.size() and (end == start or size + JSON.stringify(items[end]).length() < MAX_CHUNK):
+			size += JSON.stringify(items[end]).length() + 1
+			end += 1
+		var body := {"t": kind, "n": items.size(), "o": start, key: items.slice(start, end), "status": status}
 		receiver.send_message(command["ip"], command["port"], PhoneReceiver.TYPE_TUNING, JSON.stringify(body).to_utf8_buffer())
+		if end >= items.size():
+			return
+		start = end
