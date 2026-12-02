@@ -195,10 +195,43 @@ func _cars() -> Array:
 			"stats": info["stats"],
 			"paints": paints,
 			"model": "car_%s.usdz" % def.id,
-			"source": def.detailed_model_path if def.detailed_model_path != "" and ResourceLoader.exists(def.detailed_model_path) else (def.model.resource_path if def.model != null else ""),
+			"source": _car_source(def),
 			"available": CarCatalog.available(i),
 		})
 	return cars
+
+
+func _car_source(def: CarDefinition) -> String:
+	if def.detailed_model_path != "" and ResourceLoader.exists(def.detailed_model_path):
+		return def.detailed_model_path
+	if def.model != null:
+		return def.model.resource_path
+	return _export_built_car(def)
+
+
+func _export_built_car(def: CarDefinition) -> String:
+	var tuning: CarTuning = def.factory_tuning.duplicate()
+	var car := Car.new()
+	car.definition = def
+	car.tuning = tuning
+	car.body_color = def.paint(0)
+	get_root().add_child(car)
+	for m: BaseMaterial3D in car._paint_materials:
+		m.resource_name = "paint"
+	var visuals := car.find_child("Visuals", false, false) as Node3D
+	var root := Node3D.new()
+	root.name = "car_%s" % def.id
+	var body := visuals.duplicate() as Node3D
+	body.position = Vector3(0, -tuning.ground_offset(), 0)
+	root.add_child(body)
+	for w: Car.Wheel in car.wheels:
+		var pivot := body.get_child(car.wheels.find(w)) as Node3D
+		pivot.position = w.mount - Vector3(0, tuning.rest_length - tuning.static_compression(w.front), 0)
+	var path := ProjectSettings.globalize_path(out_dir.path_join("car_%s.glb" % def.id)) if out_dir.begins_with("res://") or out_dir.begins_with("user://") else out_dir.path_join("car_%s.glb" % def.id)
+	var err := _write_glb(root, path)
+	root.free()
+	car.free()
+	return path if err == OK else ""
 
 
 func _lighting_names() -> Array:
