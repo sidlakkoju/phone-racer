@@ -27,15 +27,19 @@ var marks: TyreMarks
 
 
 func _init() -> void:
-	road_material.shader = load("res://scripts/world/road.gdshader")
-	curb_material.shader = load("res://scripts/world/curb.gdshader")
-	terrain_material.shader = load("res://scripts/world/terrain.gdshader")
+	apply_graphics()
 	var noise := load(LITE_DIR + "/noise.webp")
 	for m: ShaderMaterial in [road_material, curb_material, terrain_material]:
 		m.set_shader_parameter("noise_map", noise)
 		for key: String in MATERIALS:
 			m.set_shader_parameter(key + "_ar", texture(key + "_ar"))
 			m.set_shader_parameter(key + "_nh", texture(key + "_nh"))
+
+
+func apply_graphics() -> void:
+	road_material.shader = Graphics.shader("res://scripts/world/road.gdshader")
+	curb_material.shader = Graphics.shader("res://scripts/world/curb.gdshader")
+	terrain_material.shader = Graphics.shader("res://scripts/world/terrain.gdshader")
 
 
 static func texture(key: String) -> Texture2D:

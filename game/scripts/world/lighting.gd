@@ -35,11 +35,8 @@ func _init() -> void:
 	add_child(world_env)
 	sun = DirectionalLight3D.new()
 	sun.shadow_blur = 1.0
-	sun.directional_shadow_split_1 = 0.06
-	sun.directional_shadow_split_2 = 0.18
-	sun.directional_shadow_split_3 = 0.45
 	add_child(sun)
-	Graphics.tweak(env, sun)
+	refresh_graphics()
 
 
 func _ready() -> void:
@@ -98,5 +95,8 @@ func apply(i: int) -> void:
 	sun.basis = Basis.looking_at(-d, Vector3.UP if absf(d.y) < 0.99 else Vector3.FORWARD)
 	sun.light_color = preset.sun_color
 	sun.light_energy = preset.sun_energy
-	sun.light_angular_distance = preset.sun_angular_deg
-	Graphics.tweak(env, sun)
+	refresh_graphics()
+
+
+func refresh_graphics() -> void:
+	Graphics.tweak(env, sun, preset.sun_angular_deg if preset != null else 0.0)

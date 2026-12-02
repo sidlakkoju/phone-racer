@@ -1,34 +1,326 @@
 class_name Graphics
 extends RefCounted
 
+const TIERS := ["low", "medium", "default", "max"]
+const CAR_LAYER := 1 << 1
+const WATCHED_LAYER := 1 << 19
+const ALL_LAYERS := 0xFFFFF
+
 const DEFAULT := {
 	"aa": "smaa",
 	"scale": 1.0,
+	"scale_mode": "bilinear",
+	"fsr_sharpness": 0.2,
+	"mipmap_bias": 0.0,
 	"aniso": 4,
+	"aniso_detail": false,
+	"debanding": false,
+	"mesh_lod_threshold": 1.0,
+	"lod_scale": 1.0,
 	"shadows": true,
 	"shadow_atlas": 4096,
 	"shadow_splits": 4,
+	"shadow_split_1": 0.06,
+	"shadow_split_2": 0.18,
+	"shadow_split_3": 0.45,
 	"shadow_blend_splits": true,
 	"shadow_distance": 260.0,
 	"shadow_soft_quality": 2,
 	"shadow_sun_size": true,
+	"shadow_bias": 0.1,
+	"shadow_normal_bias": 2.0,
+	"furniture_shadows_all": false,
+	"positional_atlas": 4096,
+	"positional_soft_quality": 3,
 	"ssao": true,
 	"ssao_quality": 0,
 	"ssao_half": true,
 	"ssao_blur": 2,
+	"ssao_adaptive": 0.5,
 	"ssil": false,
+	"ssil_quality": 1,
+	"ssil_half": true,
+	"ssil_blur": 4,
+	"sdfgi": false,
+	"sdfgi_cascades": 4,
+	"sdfgi_min_cell": 0.2,
+	"sdfgi_y_scale": 75,
+	"sdfgi_occlusion": false,
+	"sdfgi_read_sky": true,
+	"sdfgi_bounce": 0.5,
+	"sdfgi_energy": 1.0,
+	"sdfgi_rays": 8,
+	"sdfgi_converge": 30,
+	"sdfgi_light_update": 4,
+	"gi_half": false,
+	"car_gi_dynamic": false,
 	"ssr": false,
+	"ssr_steps": 64,
+	"ssr_half": true,
+	"sky_radiance": 1024,
+	"car_probe": false,
+	"car_probe_size": 30.0,
+	"car_probe_distance": 300.0,
+	"car_probe_shadows": false,
+	"car_probe_interval": 0,
+	"static_probes": false,
 	"glow": true,
 	"glow_bicubic": false,
+	"glow_blend": "softlight",
 	"fog": true,
-	"sky_radiance": 1024,
+	"road_detail_near": 22.0,
+	"road_detail_far": 34.0,
+	"terrain_detail_near": 25.0,
+	"terrain_detail_far": 40.0,
+	"rt": false,
 }
 
-static var settings := _load()
+const MAX := {
+	"aa": "metalfx",
+	"scale": 1.0,
+	"scale_mode": "bilinear",
+	"fsr_sharpness": 0.2,
+	"mipmap_bias": -0.5,
+	"aniso": 4,
+	"aniso_detail": true,
+	"debanding": true,
+	"mesh_lod_threshold": 0.0,
+	"lod_scale": 3.0,
+	"shadows": true,
+	"shadow_atlas": 16384,
+	"shadow_splits": 4,
+	"shadow_split_1": 0.04,
+	"shadow_split_2": 0.12,
+	"shadow_split_3": 0.35,
+	"shadow_blend_splits": true,
+	"shadow_distance": 400.0,
+	"shadow_soft_quality": 5,
+	"shadow_sun_size": true,
+	"shadow_bias": 0.03,
+	"shadow_normal_bias": 1.0,
+	"furniture_shadows_all": true,
+	"positional_atlas": 8192,
+	"positional_soft_quality": 5,
+	"ssao": true,
+	"ssao_quality": 4,
+	"ssao_half": false,
+	"ssao_blur": 2,
+	"ssao_adaptive": 1.0,
+	"ssil": true,
+	"ssil_quality": 4,
+	"ssil_half": false,
+	"ssil_blur": 4,
+	"sdfgi": true,
+	"sdfgi_cascades": 6,
+	"sdfgi_min_cell": 0.2,
+	"sdfgi_y_scale": 75,
+	"sdfgi_occlusion": true,
+	"sdfgi_read_sky": true,
+	"sdfgi_bounce": 0.5,
+	"sdfgi_energy": 1.0,
+	"sdfgi_rays": 96,
+	"sdfgi_converge": 30,
+	"sdfgi_light_update": 1,
+	"gi_half": false,
+	"car_gi_dynamic": true,
+	"ssr": true,
+	"ssr_steps": 256,
+	"ssr_half": false,
+	"sky_radiance": 2048,
+	"car_probe": true,
+	"car_probe_size": 30.0,
+	"car_probe_distance": 300.0,
+	"car_probe_shadows": true,
+	"car_probe_interval": 0,
+	"static_probes": true,
+	"glow": true,
+	"glow_bicubic": true,
+	"glow_blend": "softlight",
+	"fog": true,
+	"road_detail_near": 120.0,
+	"road_detail_far": 180.0,
+	"terrain_detail_near": 120.0,
+	"terrain_detail_far": 180.0,
+	"rt": false,
+}
+
+const MEDIUM := {
+	"aa": "fxaa",
+	"scale": 1.0,
+	"scale_mode": "bilinear",
+	"fsr_sharpness": 0.2,
+	"mipmap_bias": 0.0,
+	"aniso": 3,
+	"aniso_detail": false,
+	"debanding": false,
+	"mesh_lod_threshold": 1.0,
+	"lod_scale": 0.75,
+	"shadows": true,
+	"shadow_atlas": 4096,
+	"shadow_splits": 2,
+	"shadow_split_1": 0.15,
+	"shadow_split_2": 0.18,
+	"shadow_split_3": 0.45,
+	"shadow_blend_splits": true,
+	"shadow_distance": 200.0,
+	"shadow_soft_quality": 1,
+	"shadow_sun_size": true,
+	"shadow_bias": 0.1,
+	"shadow_normal_bias": 2.0,
+	"furniture_shadows_all": false,
+	"positional_atlas": 2048,
+	"positional_soft_quality": 1,
+	"ssao": true,
+	"ssao_quality": 0,
+	"ssao_half": true,
+	"ssao_blur": 2,
+	"ssao_adaptive": 0.5,
+	"ssil": false,
+	"ssil_quality": 1,
+	"ssil_half": true,
+	"ssil_blur": 4,
+	"sdfgi": false,
+	"sdfgi_cascades": 4,
+	"sdfgi_min_cell": 0.2,
+	"sdfgi_y_scale": 75,
+	"sdfgi_occlusion": false,
+	"sdfgi_read_sky": true,
+	"sdfgi_bounce": 0.5,
+	"sdfgi_energy": 1.0,
+	"sdfgi_rays": 8,
+	"sdfgi_converge": 30,
+	"sdfgi_light_update": 4,
+	"gi_half": true,
+	"car_gi_dynamic": false,
+	"ssr": false,
+	"ssr_steps": 64,
+	"ssr_half": true,
+	"sky_radiance": 512,
+	"car_probe": false,
+	"car_probe_size": 30.0,
+	"car_probe_distance": 300.0,
+	"car_probe_shadows": false,
+	"car_probe_interval": 0,
+	"static_probes": false,
+	"glow": true,
+	"glow_bicubic": false,
+	"glow_blend": "softlight",
+	"fog": true,
+	"road_detail_near": 18.0,
+	"road_detail_far": 28.0,
+	"terrain_detail_near": 20.0,
+	"terrain_detail_far": 32.0,
+	"rt": false,
+}
+
+const LOW := {
+	"aa": "fxaa",
+	"scale": 0.75,
+	"scale_mode": "fsr",
+	"fsr_sharpness": 0.2,
+	"mipmap_bias": 0.0,
+	"aniso": 2,
+	"aniso_detail": false,
+	"debanding": false,
+	"mesh_lod_threshold": 2.0,
+	"lod_scale": 0.5,
+	"shadows": true,
+	"shadow_atlas": 2048,
+	"shadow_splits": 2,
+	"shadow_split_1": 0.15,
+	"shadow_split_2": 0.18,
+	"shadow_split_3": 0.45,
+	"shadow_blend_splits": false,
+	"shadow_distance": 120.0,
+	"shadow_soft_quality": 0,
+	"shadow_sun_size": false,
+	"shadow_bias": 0.1,
+	"shadow_normal_bias": 2.0,
+	"furniture_shadows_all": false,
+	"positional_atlas": 1024,
+	"positional_soft_quality": 0,
+	"ssao": false,
+	"ssao_quality": 0,
+	"ssao_half": true,
+	"ssao_blur": 2,
+	"ssao_adaptive": 0.5,
+	"ssil": false,
+	"ssil_quality": 1,
+	"ssil_half": true,
+	"ssil_blur": 4,
+	"sdfgi": false,
+	"sdfgi_cascades": 4,
+	"sdfgi_min_cell": 0.2,
+	"sdfgi_y_scale": 75,
+	"sdfgi_occlusion": false,
+	"sdfgi_read_sky": true,
+	"sdfgi_bounce": 0.5,
+	"sdfgi_energy": 1.0,
+	"sdfgi_rays": 8,
+	"sdfgi_converge": 30,
+	"sdfgi_light_update": 4,
+	"gi_half": true,
+	"car_gi_dynamic": false,
+	"ssr": false,
+	"ssr_steps": 64,
+	"ssr_half": true,
+	"sky_radiance": 256,
+	"car_probe": false,
+	"car_probe_size": 30.0,
+	"car_probe_distance": 300.0,
+	"car_probe_shadows": false,
+	"car_probe_interval": 0,
+	"static_probes": false,
+	"glow": false,
+	"glow_bicubic": false,
+	"glow_blend": "softlight",
+	"fog": true,
+	"road_detail_near": 14.0,
+	"road_detail_far": 22.0,
+	"terrain_detail_near": 15.0,
+	"terrain_detail_far": 24.0,
+	"rt": false,
+}
+
+static var tier := _env_tier()
+static var settings := _load(tier)
+static var _variants := {}
 
 
-static func _load() -> Dictionary:
-	var s := DEFAULT.duplicate()
+static func _env_tier() -> String:
+	var t := OS.get_environment("GFX_TIER")
+	return t if t in TIERS else "default"
+
+
+static func table(name: String) -> Dictionary:
+	match name:
+		"low":
+			return LOW
+		"medium":
+			return MEDIUM
+		"max":
+			return MAX
+	return DEFAULT
+
+
+static func tier_index() -> int:
+	return TIERS.find(tier)
+
+
+static func env_tier_set() -> bool:
+	return OS.get_environment("GFX_TIER") in TIERS
+
+
+static func use_tier(name: String) -> bool:
+	if not name in TIERS or name == tier:
+		return false
+	tier = name
+	settings = _load(name)
+	return true
+
+
+static func _load(name: String) -> Dictionary:
+	var s := table(name).duplicate()
 	if OS.get_environment("GFX_AA") != "":
 		s.aa = OS.get_environment("GFX_AA")
 	if OS.get_environment("GFX_SCALE") != "":
@@ -61,51 +353,144 @@ static func _load() -> Dictionary:
 			s[kv[0]] = kv[1].to_float()
 		else:
 			s[kv[0]] = kv[1]
+	s.shadow_atlas = _atlas_size(s.shadow_atlas)
 	return s
+
+
+static func _atlas_size(want: int) -> int:
+	var size := want
+	var rd := RenderingServer.get_rendering_device()
+	if rd != null:
+		size = mini(size, int(rd.limit_get(RenderingDevice.LIMIT_MAX_TEXTURE_SIZE_2D)))
+	if size > 8192 and int(OS.get_memory_info().get("physical", 0)) < 12 * 1024 * 1024 * 1024:
+		size = 8192
+	return size
 
 
 static func apply(viewport: Viewport) -> void:
 	quality()
 	viewport.scaling_3d_scale = settings.scale
 	viewport.anisotropic_filtering_level = settings.aniso as Viewport.AnisotropicFiltering
+	viewport.mesh_lod_threshold = settings.mesh_lod_threshold
+	viewport.use_debanding = settings.debanding
+	viewport.positional_shadow_atlas_size = settings.positional_atlas
+	viewport.fsr_sharpness = settings.fsr_sharpness
+	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	viewport.use_taa = false
+	viewport.msaa_3d = Viewport.MSAA_DISABLED
+	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if settings.scale_mode == "fsr" else Viewport.SCALING_3D_MODE_BILINEAR
+	var temporal := false
 	match settings.aa:
 		"none":
-			viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+			pass
 		"taa":
 			viewport.use_taa = true
+			temporal = true
 		"msaa":
 			viewport.msaa_3d = Viewport.MSAA_4X
 		"fxaa":
 			viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 		"metalfx":
-			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_METALFX_TEMPORAL
+			var apple := OS.get_name() in ["macOS", "iOS"]
+			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_METALFX_TEMPORAL if apple else Viewport.SCALING_3D_MODE_FSR2
+			temporal = true
 		"fsr2":
 			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
+			temporal = true
 		_:
 			viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
+	viewport.texture_mipmap_bias = settings.mipmap_bias if temporal else 0.0
+	RenderingServer.global_shader_parameter_set("gfx_detail", Vector4(settings.road_detail_near, settings.road_detail_far, settings.terrain_detail_near, settings.terrain_detail_far))
 
 
 static func quality() -> void:
 	RenderingServer.directional_shadow_atlas_set_size(settings.shadow_atlas, true)
 	RenderingServer.directional_soft_shadow_filter_set_quality(settings.shadow_soft_quality as RenderingServer.ShadowQuality)
-	RenderingServer.environment_set_ssao_quality(settings.ssao_quality as RenderingServer.EnvironmentSSAOQuality, settings.ssao_half, 0.5, settings.ssao_blur, 50.0, 300.0)
+	RenderingServer.positional_soft_shadow_filter_set_quality(settings.positional_soft_quality as RenderingServer.ShadowQuality)
+	RenderingServer.environment_set_ssao_quality(settings.ssao_quality as RenderingServer.EnvironmentSSAOQuality, settings.ssao_half, settings.ssao_adaptive, settings.ssao_blur, 50.0, 300.0)
+	RenderingServer.environment_set_ssil_quality(settings.ssil_quality as RenderingServer.EnvironmentSSILQuality, settings.ssil_half, 0.5, settings.ssil_blur, 50.0, 300.0)
+	RenderingServer.environment_set_ssr_half_size(settings.ssr_half)
 	RenderingServer.environment_glow_set_use_bicubic_upscale(settings.glow_bicubic)
+	RenderingServer.environment_set_sdfgi_ray_count(_index([4, 8, 16, 32, 64, 96, 128], settings.sdfgi_rays, 1) as RenderingServer.EnvironmentSDFGIRayCount)
+	RenderingServer.environment_set_sdfgi_frames_to_converge(_index([5, 10, 15, 20, 25, 30], settings.sdfgi_converge, 5) as RenderingServer.EnvironmentSDFGIFramesToConverge)
+	RenderingServer.environment_set_sdfgi_frames_to_update_light(_index([1, 2, 4, 8, 16], settings.sdfgi_light_update, 2) as RenderingServer.EnvironmentSDFGIFramesToUpdateLight)
+	RenderingServer.gi_set_use_half_resolution(settings.gi_half)
 
 
-static func tweak(env: Environment, sun: DirectionalLight3D) -> void:
+static func tweak(env: Environment, sun: DirectionalLight3D, sun_angle: float) -> void:
 	env.ssao_enabled = settings.ssao
 	env.ssil_enabled = settings.ssil
 	env.ssr_enabled = settings.ssr
+	env.ssr_max_steps = settings.ssr_steps
+	env.ssr_depth_tolerance = 0.2
 	env.glow_enabled = settings.glow
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN if settings.glow_blend == "screen" else Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.fog_enabled = settings.fog
+	env.sdfgi_enabled = settings.sdfgi
+	env.sdfgi_cascades = settings.sdfgi_cascades
+	env.sdfgi_min_cell_size = settings.sdfgi_min_cell
+	env.sdfgi_y_scale = _index([50, 75, 100], settings.sdfgi_y_scale, 1) as Environment.SDFGIYScale
+	env.sdfgi_use_occlusion = settings.sdfgi_occlusion
+	env.sdfgi_read_sky_light = settings.sdfgi_read_sky
+	env.sdfgi_bounce_feedback = settings.sdfgi_bounce
+	env.sdfgi_energy = settings.sdfgi_energy
 	if env.sky != null and env.sky.radiance_size != _radiance(settings.sky_radiance):
 		env.sky.radiance_size = _radiance(settings.sky_radiance)
 	sun.shadow_enabled = settings.shadows
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if settings.shadow_splits >= 4 else (DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if settings.shadow_splits >= 2 else DirectionalLight3D.SHADOW_ORTHOGONAL)
+	sun.directional_shadow_split_1 = settings.shadow_split_1
+	sun.directional_shadow_split_2 = settings.shadow_split_2
+	sun.directional_shadow_split_3 = settings.shadow_split_3
 	sun.directional_shadow_blend_splits = settings.shadow_blend_splits
 	sun.directional_shadow_max_distance = settings.shadow_distance
-	if not settings.shadow_sun_size:
-		sun.light_angular_distance = 0.0
+	sun.shadow_bias = settings.shadow_bias
+	sun.shadow_normal_bias = settings.shadow_normal_bias
+	sun.light_angular_distance = sun_angle if settings.shadow_sun_size else 0.0
+
+
+static func shader(path: String) -> Shader:
+	var base: Shader = load(path)
+	if not settings.aniso_detail:
+		return base
+	if not _variants.has(path):
+		var code := base.code
+		var at := code.find("\n") + 1
+		var variant := Shader.new()
+		variant.code = code.substr(0, at) + "#define DETAIL_FILTER filter_linear_mipmap_anisotropic\n" + code.substr(at)
+		variant.resource_name = path.get_file().get_basename()
+		_variants[path] = variant
+	return _variants[path]
+
+
+static func scaled_range(v: float, cap: float) -> float:
+	if v <= 0.0 or v >= cap:
+		return v
+	return minf(v * settings.lod_scale, cap)
+
+
+static func apply_car(car: Node, watched: bool) -> void:
+	var layer := WATCHED_LAYER if watched else CAR_LAYER
+	var gi := GeometryInstance3D.GI_MODE_DYNAMIC if settings.car_gi_dynamic else GeometryInstance3D.GI_MODE_STATIC
+	for n in car.find_children("*", "GeometryInstance3D", true, false):
+		var g := n as GeometryInstance3D
+		g.layers = layer
+		g.gi_mode = gi
+		var mi := g as MeshInstance3D
+		if mi != null and mi.mesh != null:
+			for i in mi.mesh.get_surface_count():
+				var m := mi.get_active_material(i) as BaseMaterial3D
+				if m == null:
+					continue
+				if not m.has_meta("gfx_filter"):
+					m.set_meta("gfx_filter", m.texture_filter)
+				m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC if settings.aniso_detail else m.get_meta("gfx_filter")
+	for n in car.find_children("*", "CarModel", true, false):
+		(n as CarModel).apply_graphics()
+
+
+static func _index(values: Array, v: int, fallback: int) -> int:
+	var i := values.find(v)
+	return i if i >= 0 else fallback
 
 
 static func _radiance(px: int) -> Sky.RadianceSize:

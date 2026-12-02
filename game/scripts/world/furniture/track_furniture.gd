@@ -64,6 +64,7 @@ var items: Array = []
 var board_items: Array = []
 var start_lights: Array[GeometryInstance3D] = []
 var marshal_panels: Array = []
+var probe_boxes: Array = []
 var lit_count := -1
 
 var _grid := {}
@@ -677,6 +678,16 @@ func _complex() -> void:
 		var f := frame_at(s)
 		var q: Vector3 = f[0] + (f[2] as Vector3) * float(far) * (stand_front + 18.0)
 		_tower(q, -(f[2] as Vector3) * float(far))
+	probe_boxes.append(_probe_box(c, float(ps) * (wall + pad[7] + 1.5) * 0.5, Vector3(90.0, 12.0, pad[7] - wall + 0.5)))
+	probe_boxes.append(_probe_box(0.0, float(far) * (stand_front + 7.0), Vector3(90.0, 20.0, 16.0)))
+
+
+func _probe_box(s: float, lateral: float, size: Vector3) -> Array:
+	var f := frame_at(s)
+	var tan := Vector3((f[1] as Vector3).x, 0.0, (f[1] as Vector3).z).normalized()
+	var p: Vector3 = f[0] + (f[2] as Vector3) * lateral
+	p.y = track.surface_height(p.x, p.z) + size.y * 0.5 - 1.0
+	return [Transform3D(Basis(tan, Vector3.UP, tan.cross(Vector3.UP)), p), size]
 
 
 func _wall_segment(s_from: float, s_to: float, sd: int, lateral: float) -> void:
@@ -929,7 +940,7 @@ func _render(list: Array, root: Node3D) -> void:
 		if cls == "grass":
 			var gm: Mesh = FurnitureCatalog.asset(asset).get("grass")
 			if gm != null:
-				_mmi(root, gm, xfs, 0.0, LOD_CLASS["grass"][0], false)
+				_mmi(root, gm, xfs, 0.0, LOD_CLASS["grass"][0], INF, false, false)
 			continue
 		var spec: Array = LOD_CLASS[cls]
 		var begin := 0.0
@@ -937,12 +948,12 @@ func _render(list: Array, root: Node3D) -> void:
 			var mesh := FurnitureCatalog.lod(asset, l)
 			var end: float = spec[l]
 			if mesh != null:
-				_mmi(root, mesh, xfs, begin, end, spec[3][l])
+				_mmi(root, mesh, xfs, begin, end, spec[2], spec[3][l], true)
 			begin = end
 		_specials(asset, xfs, root)
 
 
-func _mmi(root: Node3D, mesh: Mesh, xfs: Array, begin: float, end: float, shadow: bool) -> void:
+func _mmi(root: Node3D, mesh: Mesh, xfs: Array, begin: float, end: float, cap: float, shadow: bool, can_shadow: bool) -> void:
 	FurnitureMaterials.fix_mesh(mesh)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -952,12 +963,30 @@ func _mmi(root: Node3D, mesh: Mesh, xfs: Array, begin: float, end: float, shadow
 		mm.set_instance_transform(k, xfs[k])
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
+	mi.set_meta("gfx_lod", [begin, end, cap, shadow, can_shadow])
+	_apply_lod(mi)
+	root.add_child(mi)
+
+
+func _apply_lod(mi: GeometryInstance3D) -> void:
+	var m: Array = mi.get_meta("gfx_lod")
+	var begin := Graphics.scaled_range(m[0], m[2])
 	mi.visibility_range_begin = begin
 	mi.visibility_range_begin_margin = 4.0 if begin > 0.0 else 0.0
-	mi.visibility_range_end = end
+	mi.visibility_range_end = Graphics.scaled_range(m[1], m[2])
 	mi.visibility_range_end_margin = 4.0
+	var shadow: bool = m[3] or (m[4] and Graphics.settings.furniture_shadows_all)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(mi)
+
+
+func apply_graphics() -> void:
+	FurnitureMaterials.apply_graphics()
+	for root: Node3D in [_visual_root, _board_root]:
+		if root == null:
+			continue
+		for n in root.get_children():
+			if n.has_meta("gfx_lod"):
+				_apply_lod(n as GeometryInstance3D)
 
 
 func _specials(asset: String, xfs: Array, root: Node3D) -> void:

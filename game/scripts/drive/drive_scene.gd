@@ -26,6 +26,7 @@ var line_view: RacingLineView
 var planner_view: PlannerView
 var ai_tuner: AiTuner
 var watched: Competitor
+var rig: GraphicsRig
 
 var lap_time := -1.0
 var last_lap := -1.0
@@ -41,10 +42,10 @@ var _grip_steady := 0.0
 var _car_index := -1
 var _paint_index := -1
 var _lighting_index := -1
+var _graphics_index := -1
 
 
 func _ready() -> void:
-	Graphics.apply(get_viewport())
 	shaper = load(TuningSchema.SHAPER_PATH) if ResourceLoader.exists(TuningSchema.SHAPER_PATH) else SteeringShaper.new()
 	receiver.process_physics_priority = -20
 	process_physics_priority = -10
@@ -127,7 +128,14 @@ func _ready() -> void:
 	hud.camera = camera
 	hud.drive = self
 	tuning_panel.schema = schema
+	rig = GraphicsRig.new()
+	rig.cars_source = _marking_cars
+	rig.furniture = track.furniture
+	add_child(rig)
+	if Graphics.env_tier_set():
+		race.settings.graphics = float(Graphics.tier_index())
 	_apply_lighting()
+	_apply_graphics()
 	goto("track")
 
 
@@ -334,6 +342,28 @@ func _apply_lighting() -> void:
 		lighting().apply(i)
 		if track.furniture != null:
 			track.furniture.set_lighting(i)
+		if rig != null:
+			rig.relight()
+
+
+func set_graphics(i: int) -> void:
+	race.settings.graphics = float(i)
+	_apply_graphics()
+
+
+func _apply_graphics() -> void:
+	var i := clampi(int(roundf(race.settings.graphics)), 0, Graphics.TIERS.size() - 1)
+	if i == _graphics_index:
+		return
+	_graphics_index = i
+	Graphics.use_tier(Graphics.TIERS[i])
+	Graphics.apply(get_viewport())
+	lighting().refresh_graphics()
+	if track.surfaces != null:
+		track.surfaces.apply_graphics()
+	if track.furniture != null:
+		track.furniture.apply_graphics()
+	rig.apply_graphics()
 
 
 func _watch_grip(delta: float) -> void:
@@ -371,6 +401,8 @@ func _process(delta: float) -> void:
 		race.build_line(car.tuning)
 		goto("track")
 	_apply_lighting()
+	_apply_graphics()
+	rig.watched = watched_car()
 	_watch_grip(delta)
 	var age := receiver.last_packet_age_usec
 	pairing.visible = (age < 0 or age > PAIRING_DELAY_USEC) and not tuning_panel.visible

@@ -3,21 +3,21 @@ render_mode cull_disabled;
 
 #include "res://scripts/world/env_common.gdshaderinc"
 
-uniform sampler2D patch_ar : source_color, filter_linear_mipmap, repeat_enable;
-uniform sampler2D patch_nh : filter_linear_mipmap, repeat_enable;
+uniform sampler2D patch_ar : source_color, DETAIL_FILTER, repeat_enable;
+uniform sampler2D patch_nh : DETAIL_FILTER, repeat_enable;
 uniform sampler2D lawn_ar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D lawn_nh : filter_linear_mipmap, repeat_enable;
+uniform sampler2D lawn_nh : DETAIL_FILTER, repeat_enable;
 uniform sampler2D meadow_ar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D meadow_nh : filter_linear_mipmap, repeat_enable;
-uniform sampler2D dry_ar : source_color, filter_linear_mipmap, repeat_enable;
-uniform sampler2D dirt_ar : source_color, filter_linear_mipmap, repeat_enable;
-uniform sampler2D dirt_nh : filter_linear_mipmap, repeat_enable;
-uniform sampler2D rock_ar : source_color, filter_linear_mipmap, repeat_enable;
-uniform sampler2D rock_nh : filter_linear_mipmap, repeat_enable;
+uniform sampler2D meadow_nh : DETAIL_FILTER, repeat_enable;
+uniform sampler2D dry_ar : source_color, DETAIL_FILTER, repeat_enable;
+uniform sampler2D dirt_ar : source_color, DETAIL_FILTER, repeat_enable;
+uniform sampler2D dirt_nh : DETAIL_FILTER, repeat_enable;
+uniform sampler2D rock_ar : source_color, DETAIL_FILTER, repeat_enable;
+uniform sampler2D rock_nh : DETAIL_FILTER, repeat_enable;
 uniform sampler2D turf_ar : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D turf_nh : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D gravel_ar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D gravel_nh : filter_linear_mipmap, repeat_enable;
+uniform sampler2D gravel_nh : DETAIL_FILTER, repeat_enable;
 uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
 uniform sampler2D field : filter_linear, repeat_disable;
 uniform sampler2D track_data : filter_linear, repeat_enable;
@@ -31,8 +31,7 @@ uniform float curb_width = 1.4;
 uniform float gravel_gap = 1.5;
 uniform float lawn_size = 2.4;
 uniform float meadow_size = 3.1;
-uniform float detail_near = 25.0;
-uniform float detail_far = 40.0;
+global uniform vec4 gfx_detail;
 uniform vec3 lawn_tint : source_color = vec3(0.56, 0.62, 0.46);
 uniform vec3 meadow_tint : source_color = vec3(0.57, 0.62, 0.45);
 uniform vec3 turf_color : source_color = vec3(0.15, 0.25, 0.15);
@@ -72,7 +71,7 @@ void fragment() {
 	vec2 wy = dFdy(wp);
 	vec3 nrm = normalize(world_nrm);
 	float dist = length(world_pos - CAMERA_POSITION_WORLD);
-	float detail = 1.0 - smoothstep(detail_near, detail_far, dist);
+	float detail = 1.0 - smoothstep(gfx_detail.z, gfx_detail.w, dist);
 	vec2 fuv = ((wp - field_origin) / field_size * (1.0 / field_texel - 1.0) + 0.5) * field_texel;
 	vec4 f = texture(field, clamp(fuv, vec2(0.0), vec2(1.0)));
 	if (any(lessThan(fuv, vec2(0.0))) || any(greaterThan(fuv, vec2(1.0)))) {

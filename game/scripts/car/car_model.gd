@@ -80,7 +80,7 @@ func set_interior_view(on: bool) -> void:
 	for i in _cabin.size():
 		var mi := _cabin[i]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visibility_range_end = 0.0 if on else _cabin_reach[i]
+		mi.visibility_range_end = 0.0 if on else _cabin_reach[i] * Graphics.settings.lod_scale
 	for mi in _glass:
 		mi.visible = not on
 
@@ -134,8 +134,8 @@ func _build_readout() -> void:
 	readout.text = ""
 	parent.add_child(readout)
 	for n in [back, readout]:
-		n.visibility_range_end = 45.0
-		n.visibility_range_end_margin = 4.5
+		n.set_meta("gfx_reach", 45.0)
+		_reach(n)
 
 
 func _update_readout(car: Car) -> void:
@@ -284,6 +284,18 @@ func _setup_visibility() -> void:
 			_cabin.append(mi)
 			_cabin_reach.append(reach)
 		if reach > 0.0:
-			mi.visibility_range_end = reach
-			mi.visibility_range_end_margin = reach * 0.1
+			mi.set_meta("gfx_reach", reach)
+			_reach(mi)
 			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+
+
+func apply_graphics() -> void:
+	for n in find_children("*", "GeometryInstance3D", true, false):
+		if n.has_meta("gfx_reach") and not (interior_view and _cabin.has(n)):
+			_reach(n as GeometryInstance3D)
+
+
+func _reach(g: GeometryInstance3D) -> void:
+	var r: float = g.get_meta("gfx_reach") * Graphics.settings.lod_scale
+	g.visibility_range_end = r
+	g.visibility_range_end_margin = r * 0.1

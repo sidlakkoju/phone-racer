@@ -4,7 +4,7 @@ render_mode cull_back;
 #include "res://scripts/world/env_common.gdshaderinc"
 
 uniform sampler2D asphalt_ar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D asphalt_nh : filter_linear_mipmap, repeat_enable;
+uniform sampler2D asphalt_nh : DETAIL_FILTER, repeat_enable;
 uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
 uniform sampler2D track_data : filter_linear, repeat_enable;
 uniform float point_count = 1.0;

@@ -1,6 +1,10 @@
+#ifndef DETAIL_FILTER
+#define DETAIL_FILTER filter_linear_mipmap
+#endif
+
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D orm_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
-uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D orm_tex : hint_default_white, DETAIL_FILTER, repeat_enable;
+uniform sampler2D normal_tex : hint_normal, DETAIL_FILTER, repeat_enable;
 uniform sampler2D emission_tex : source_color, hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D grime_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform vec3 tint : source_color = vec3(1.0);

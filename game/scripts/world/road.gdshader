@@ -4,11 +4,12 @@ render_mode cull_back;
 #include "res://scripts/world/env_common.gdshaderinc"
 
 uniform sampler2D asphalt_ar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D asphalt_nh : filter_linear_mipmap, repeat_enable;
-uniform sampler2D patch_ar : source_color, filter_linear_mipmap, repeat_enable;
-uniform sampler2D patch_nh : filter_linear_mipmap, repeat_enable;
+uniform sampler2D asphalt_nh : DETAIL_FILTER, repeat_enable;
+uniform sampler2D patch_ar : source_color, DETAIL_FILTER, repeat_enable;
+uniform sampler2D patch_nh : DETAIL_FILTER, repeat_enable;
 uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
 uniform sampler2D track_data : filter_linear, repeat_enable;
+global uniform vec4 gfx_detail;
 uniform float point_count = 1.0;
 uniform float track_length = 1.0;
 uniform float half_width = 6.5;
@@ -64,7 +65,7 @@ void fragment() {
 	vec2 wy = dFdy(wp);
 
 	float dist = length(world_pos - CAMERA_POSITION_WORLD);
-	float detail = 1.0 - smoothstep(22.0, 34.0, dist);
+	float detail = 1.0 - smoothstep(gfx_detail.x, gfx_detail.y, dist);
 	Tiling t = tiling(noise_map, wp / asphalt_size, wx / asphalt_size, wy / asphalt_size);
 	vec4 ar;
 	vec4 nh;

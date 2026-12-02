@@ -6,16 +6,19 @@ const GRIME := FurnitureCatalog.HD_DIR + "/textures/world_grime_mask.png"
 const LAMP_DAY := 0.0
 const LAMP_NIGHT := 14.0
 
-static var _shaders := {}
+static var _materials := {}
 static var _by_name := {}
 static var _lamp: ShaderMaterial
 static var _fixed := {}
 
 
 static func shader(file: String) -> Shader:
-	if not _shaders.has(file):
-		_shaders[file] = load(DIR + file)
-	return _shaders[file]
+	return Graphics.shader(DIR + file)
+
+
+static func apply_graphics() -> void:
+	for m: ShaderMaterial in _materials.values():
+		m.shader = shader(m.get_meta("gfx_shader"))
 
 
 static func fix_mesh(mesh: Mesh) -> void:
@@ -42,6 +45,8 @@ static func material_for(src: StandardMaterial3D) -> Material:
 		"env_flag":
 			file = "furniture_flag.gdshader"
 	m.shader = shader(file)
+	m.set_meta("gfx_shader", file)
+	_materials[m.get_instance_id()] = m
 	_copy_textures(src, m)
 	match key:
 		"env_barriers":
@@ -93,6 +98,8 @@ static func lamp_material(src: Material) -> ShaderMaterial:
 		return _lamp
 	_lamp = ShaderMaterial.new()
 	_lamp.shader = shader("furniture_lamp.gdshader")
+	_lamp.set_meta("gfx_shader", "furniture_lamp.gdshader")
+	_materials[_lamp.get_instance_id()] = _lamp
 	var base := src as ShaderMaterial
 	if base != null:
 		for p in ["albedo_tex", "orm_tex"]:
