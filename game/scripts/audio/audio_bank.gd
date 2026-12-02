@@ -35,6 +35,7 @@ func busy() -> bool:
 
 
 func start(params: Dictionary, include_sfx: bool) -> void:
+	finish()
 	_jobs = []
 	for i in 6:
 		_jobs.append({"name": "pop_%d" % i, "kind": "pop", "index": i, "tone": params["tone"]})
@@ -58,8 +59,12 @@ func start(params: Dictionary, include_sfx: bool) -> void:
 		workers = int(OS.get_environment("AUDIO_THREADS"))
 	for i in workers:
 		var thread := Thread.new()
-		thread.start(_work, Thread.PRIORITY_LOW)
+		thread.start(AudioBank._worker.bind(self), Thread.PRIORITY_LOW)
 		_threads.append(thread)
+
+
+static func _worker(bank: AudioBank) -> void:
+	bank._work()
 
 
 func _work() -> void:

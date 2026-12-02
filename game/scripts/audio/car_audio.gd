@@ -439,6 +439,8 @@ func _watch_tuning(delta: float) -> void:
 		_engine_synth.configure_async(params)
 		_mixer.configure_engine_async(params)
 		if pops:
+			if _pending != null:
+				_pending.finish()
 			_pending = AudioBank.new()
 			_pending.start(params, false)
 
