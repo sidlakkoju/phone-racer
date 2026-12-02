@@ -26,6 +26,7 @@ const ROAD_STRIP := 1.0
 const FLIP_COLLISION := true
 const SHADOW_CELL := 4.0
 const SHADOW_SINK := 0.35
+const TERRAIN_TILE := 128.0
 
 @export var origin_offset := Vector3(0, 0, 520)
 
@@ -223,14 +224,8 @@ func _build_terrain() -> void:
 	arrays[Mesh.ARRAY_NORMAL] = data[1]
 	arrays[Mesh.ARRAY_TEX_UV] = data[2]
 	arrays[Mesh.ARRAY_INDEX] = data[3]
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	mesh.surface_set_material(0, surfaces.terrain_material)
-	var terrain := MeshInstance3D.new()
-	terrain.name = "Terrain"
-	terrain.mesh = mesh
+	var terrain := MeshTiles.build("Terrain", arrays, surfaces.terrain_material, TERRAIN_TILE)
 	terrain.position = Vector3(0, -0.02, 0)
-	terrain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(terrain)
 	_build_shadow_caster()
 	var body := StaticBody3D.new()

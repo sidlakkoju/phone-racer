@@ -6,6 +6,7 @@ const LITE_DIR := "res://env/surfaces"
 const ROAD_LIFT := 0.012
 const CURB_STEP := 0.125
 const CURB_COLUMNS := 10
+const CURB_TILE := 64.0
 const CURB_HEIGHT := 0.028
 const CURB_RIDGE := 0.006
 const CURB_TAPER := 2.5
@@ -394,14 +395,7 @@ func _build_curbs() -> void:
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
 	arrays[Mesh.ARRAY_INDEX] = idx
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	mesh.surface_set_material(0, curb_material)
-	var mi := MeshInstance3D.new()
-	mi.name = "Curbs"
-	mi.mesh = mesh
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
+	add_child(MeshTiles.build("Curbs", arrays, curb_material, CURB_TILE))
 
 
 func _curb_a(c: int) -> float:

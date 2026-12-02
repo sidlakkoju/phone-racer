@@ -79,6 +79,79 @@ Cars hitting walls is new for the physics and the AI, so contact and AI behaviou
 - **Shadows:** cascades tuned for the new objects.
 - **Upscaling:** test MetalFX or FSR upscaling and temporal anti-aliasing against the current SMAA, to buy back frame time if needed.
 
+### Frame-rate pass (December 2026)
+Measured fullscreen at 3456x2168 with the screen unlocked, the load checked before every run, two 30 s runs per configuration (the spread between repeats was 0.1–0.8 fps), 12 cars, `tests/race_fps.gd`. Logs, shots and crops are in `logs/perf/`.
+- **Tools:** Godot's GPU timers return 0 on Metal, so the GPU frame is broken down with Xcode's Metal System Trace (`xctrace record --template 'Metal System Trace' --attach <pid>`), which times every render and compute encoder. `race_fps.gd` now also takes `ABLATE=` (flatten or swap named shaders, or hide `cars`/`furniture`), `CPUPROBE=1` (script and physics time per frame), `FRAMELOG=file.csv` (frame time against track position) and `PROFILE=1` (engine timestamps, empty on Metal).
+- **Where the time goes:** the frame is GPU-bound; the GPU is busy 97% of the time and the Fragment channel 85%. At a quarter of the resolution the same race runs at 223 fps, so the CPU is not the limit. Golden-hour chase view before the pass (14.9 ms a frame):
+
+| Pass | GPU ms |
+| --- | --- |
+| Opaque colour pass | 7.6 (shadow filtering 2.6 of it, the soft sun penumbra alone 1.45; road material 1.7, terrain 1.1, fog 0.35, cars 0.3; lighting and sky reflections with flat materials and no shadows 2.4) |
+| Depth prepass with normals for SSAO (road and terrain shaders run a second time) | 1.3 + 0.55 vertex |
+| Shadow cascades (four) | 0.6 + 0.75 vertex |
+| SSAO compute | 0.97 |
+| Glow compute | 0.51 |
+| Tonemap with the glow composite | 1.39 |
+| SMAA (three passes) | 0.89 |
+| Sky, transparent, HUD, present, uploads | 0.35, 0.17, 0.15, 0.18, 0.39 |
+
+  CPU (Time Profiler on the main thread): about 5.9 ms of work a frame, of which script `_process` 0.6 ms (HUD, line view, tyre marks, camera), physics callbacks 0.9 ms (1.7 steps of 0.54 ms, including the native race step at about 0.15 ms), the Metal driver 1.2 ms and Godot's culling and submission the rest. The overlay planner rebuilds in 0.4 ms five times a second. Engine audio synthesis runs on the audio thread (12% of a core).
+- **Adopted** (each judged on 100% crops of the fixed-camera reference shots, which repeat to within a few pixels; the chase shots differ from run to run because the car settles differently, so they are not used for the pixel check):
+  - **Glow upscale linear instead of bicubic** (`glow_bicubic`): −0.6 ms (tonemap 1.39 → 0.96 ms). Mean difference 0.000–0.009 levels on the fixed shots, at most one level in the crops (`logs/perf/crops/glow_linear/`).
+  - **SSAO quality Low instead of High** (`ssao_quality` 0, still half resolution, same radius and intensity): −0.7 ms (SSAO compute 0.97 → 0.38 ms). Medium was checked first (−0.45 ms) and then Low against Medium (−0.25 ms, which lifts the golden-hour 1% low from 58–59 to 60). Both steps measure under 0.1 level of mean difference on the fixed shots, with p99 at most 1 level; in the crops the AO under the grandstand roof, the Armco and the car's wheel arches cannot be told apart (`logs/perf/crops/ssao_medium/`, `logs/perf/crops/ssao_low_vs_original/`).
+  - **Terrain and curbs split into tiles** (128 m and 64 m, `MeshTiles`): identical triangles and output, but the camera and shadow passes now cull them, cutting 0.5 M of 3.2 M primitives a frame and 0.14 ms of vertex work. It does not change the frame rate here because vertex work overlaps the fragment-bound passes, but it helps views and devices that are vertex-bound. It adds about 0.5 s to the track build.
+  - **Together** about −1.1 ms in the golden chase view.
+  - **Look check of the whole set:** original against final on every fixed-camera reference shot: mean difference at most 0.25 level and p99 at most 2 levels, except the two start-gantry shots (mean 0.3–0.55, p99 3–5) whose differences are the waving flags (`logs/perf/crops/final/`, shots in `logs/perf/shots/before` and `logs/perf/shots/final`).
+- **Rejected:**
+  - **MetalFX temporal** costs about 6 ms at this output size on the M1 Max: 48.5 fps at scale 1.0, 60 at 0.85, 67 at 0.77, never faster than native with SMAA. **FSR 2** at 0.85: 50.5 fps.
+  - **Cascade blending off:** −0.75 ms, but the shadow visibly ends at a cascade boundary (`logs/perf/crops/shadow_noblend/`).
+  - **Soft Medium shadow filter** (3): +1.7 ms with the 1% low falling to 50 fps; a Max-tier setting.
+  - **Shader micro-optimisations:** skipping texture fetches the output does not use (anti-tiling samples at weight 0 or 1, road paint wear off the lines, patch work outside the patch) left the opaque pass unchanged (7.64 → 7.67 ms). The cost is occupancy, not fetch count: deleting code helps (the road's patch, crack, marble and skid code is 0.66 ms even where it does nothing), but a stripped road variant for the plain stretches would apply to only 19% of the lap, about 0.1 ms.
+  - **SSAO blur 1 pass, shadow distance 200 m:** no measurable gain.
+- **Results** (average fps / 1% low; chase, cockpit and overlay rows are the mean of two 30 s runs; the other views are single 20 s runs whose "before" uses the old settings in the same session; `logs/perf/before`, `logs/perf/final`, `logs/perf/views`, `logs/perf/final_views`):
+
+| View | Sunny before | Sunny after | Golden before | Golden after |
+| --- | --- | --- | --- | --- |
+| Chase | 67.9 / 61.6 | 73.2 / 65.4 | 67.2 / 57.6 | 72.9 / 61.1 |
+| Chase with planner overlay | 67.8 / 61.2 | 72.6 / 64.7 | 67.2 / 57.4 | 72.7 / 61.0 |
+| Cockpit | 79.3 / 68.6 | 86.9 / 74.1 | 78.6 / 67.3 | 89.5 / 76.1 |
+| Far chase | 68.8 / 62.3 | 73.3 / 65.5 | 67.6 / 57.6 | 72.6 / 60.8 |
+| Hood | 72.5 / 61.9 | 76.7 / 65.3 | 71.4 / 56.6 | 77.5 / 60.7 (30 s runs) |
+| Bumper | 74.6 / 60.9 | 80.9 / 68.9 | 72.5 / 58.1 | 79.3 / 61.9 |
+| Overhead (only with the planner overlay) | 60.2 / 53.3 | 63.6 / 57.4 | 60.0 / 52.9 | 64.2 / 56.8 |
+
+- **Policy status:** every driving view now holds the 60 fps floor including the 1% lows, but with little margin at golden hour (60.6–61.9). The overhead debug view does not (57); its frame is almost all terrain within the 25–40 m detail band, where the terrain shader costs 4 ms and shadows 3.8 ms. Neither 120 nor 100 fps is reached: the remaining frame is about 13.7 ms in the chase view, and closing the gap to 10 ms needs visible trade-offs (from the table in section 7: the soft sun penumbra 1.6 ms, SSAO 1.5 ms, glow 1.15 ms, SMAA 0.9 ms, fog 0.6 ms), cheaper road and terrain materials (3.6 ms with the full material set against flat shading, paid twice where SSAO needs the prepass normals), or a faster GPU. The CPU is not a limit (about 6 ms of main-thread work).
+- **Known issue found during the runs:** two of about 100 launches crashed at start-up (signal 11) in the audio bank's worker thread, `scripts/audio/audio_bank.gd:112` (`EngineSynth.render_pop`), before the race started.
+
+### 7. Graphics quality tiers
+Built after the frame-rate pass, once the default look runs at about 100 fps and the game is as optimised as it can be.
+- **Max:** the most perfect visual fidelity, with every feature at full quality regardless of cost on this Mac (bounce lighting, screen-space reflections, the highest shadow and sky reflection quality, full-resolution effects, the highest-resolution textures). It is meant for stronger hardware and screenshots, and should still run reasonably here because the underlying work is already optimised.
+- **Default (High):** the best look on this Mac at about 100 fps or more, never below 60.
+- **Lower tiers:** for weaker devices such as phones, targeting 60 fps.
+- **Settings:** each setting is a single switch per tier, selectable in the tuning panel.
+- **Switches:** all in `Graphics.DEFAULT` (`scripts/world/graphics.gd`), one key each. Measured cost on this Mac, relative to Default, golden-hour chase view, 12 cars, native resolution (from Metal System Trace or interleaved 20 s runs; single-run values are ±1 ms):
+
+| Key | Default | Alternative | Frame time | Visible effect |
+| --- | --- | --- | --- | --- |
+| `shadow_soft_quality` | 2 (Soft Low) | 3 (Soft Medium) | +1.7 to +1.9 ms (1% low 50) | smoother sun penumbra, less grain close up; Max |
+| | | 1 (Very Low) | −0.75 ms | grainier shadow edges |
+| `shadow_sun_size` | on (0.53°/0.8° sun) | off | −1.6 ms (−2.0 ms overhead) | hard-edged shadows |
+| `shadow_atlas` | 4096 | 8192 | +1.3 ms | sharper shadows and thin casters; Max (16384 per the Max spec) |
+| `shadow_blend_splits` | on | off | −0.75 ms | shadows end visibly at cascade boundaries; keep on |
+| `shadow_distance` | 260 m | 200 m | no measurable change | |
+| `shadows` | on | off | −2.7 to −3.8 ms | no sun shadows; lowest tiers only |
+| `ssao_quality` | 0 (Low, half res) | 2 (High) | +0.7 ms | none visible at native Retina resolution |
+| `ssao` | on | off | about −1.5 ms (half of it is the prepass writing normals) | no contact shadows |
+| `ssil` | off | on | about +2.2 ms | bounce light; Max |
+| `ssr` | off | on | about +1.8 ms | reflections on paint and wet areas; Max |
+| `glow_bicubic` | off | on | +0.6 ms | none visible |
+| `glow` | on | off | −1.15 ms | no bloom on lamps, sun glints and the sky |
+| `fog` | on | off | −0.6 ms | no aerial haze |
+| `aa` | smaa | none / fxaa | −0.9 / about −0.4 ms | jagged / softer edges |
+| | | metalfx (scale 1.0) | +5.8 ms | resolves the catch fence, wires and gantry text better than SMAA (Max spec); 0.77 scale is no faster than SMAA here |
+| | | fsr2 (scale 0.85) | +5 ms | |
+| `scale` | 1.0 | 0.25 | 223 fps instead of 71 | resolution; for profiling only |
+
 ### Later
 - Weather: a wet track with reflections, spray and drying lines.
 - People.

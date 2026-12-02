@@ -15,7 +15,6 @@ func _init() -> void:
 	sky_material.shader = load("res://scripts/world/sky.gdshader")
 	var sky := Sky.new()
 	sky.sky_material = sky_material
-	sky.radiance_size = Sky.RADIANCE_SIZE_1024
 	sky.process_mode = Sky.PROCESS_MODE_QUALITY
 	env = Environment.new()
 	env.background_mode = Environment.BG_SKY
@@ -24,13 +23,10 @@ func _init() -> void:
 	env.ambient_light_sky_contribution = 1.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.ssao_enabled = true
 	env.ssao_radius = 1.2
 	env.ssao_detail = 0.6
-	env.glow_enabled = true
 	env.glow_bloom = 0.02
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
-	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true
@@ -38,15 +34,12 @@ func _init() -> void:
 	world_env.environment = env
 	add_child(world_env)
 	sun = DirectionalLight3D.new()
-	sun.shadow_enabled = true
 	sun.shadow_blur = 1.0
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_split_1 = 0.06
 	sun.directional_shadow_split_2 = 0.18
 	sun.directional_shadow_split_3 = 0.45
-	sun.directional_shadow_blend_splits = true
-	sun.directional_shadow_max_distance = 260.0
 	add_child(sun)
+	Graphics.tweak(env, sun)
 
 
 func _ready() -> void:
