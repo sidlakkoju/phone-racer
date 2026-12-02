@@ -50,9 +50,9 @@ static func material_for(src: StandardMaterial3D) -> Material:
 	_copy_textures(src, m)
 	match key:
 		"env_barriers":
-			m.set_shader_parameter("grime_strength", 0.32)
+			m.set_shader_parameter("grime_strength", 0.15)
 		"env_buildings":
-			m.set_shader_parameter("grime_strength", 0.22)
+			m.set_shader_parameter("grime_strength", 0.12)
 		"env_signage":
 			m.set_shader_parameter("grime_strength", 0.12)
 		"env_emissive":

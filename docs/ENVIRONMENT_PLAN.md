@@ -134,8 +134,8 @@ Built after the frame-rate pass, once the default look runs at about 100 fps and
 
 | Key | Default | Alternative | Frame time | Visible effect |
 | --- | --- | --- | --- | --- |
-| `shadow_soft_quality` | 2 (Soft Low) | 3 (Soft Medium) | +1.7 to +1.9 ms (1% low 50) | smoother sun penumbra, less grain close up; Max |
-| | | 1 (Very Low) | −0.75 ms | grainier shadow edges |
+| `shadow_soft_quality` | 1 (Very Low) | 2 (Soft Low) | +0.5 ms | no visible difference under MetalFX, which averages the per-frame filter noise (`logs/env/flicker/soft*`); Default used 2 with SMAA |
+| | | 3 (Soft Medium) | about +2.3 ms | smoother sun penumbra close up; Max |
 | `shadow_sun_size` | on (0.53°/0.8° sun) | off | −1.6 ms (−2.0 ms overhead) | hard-edged shadows |
 | `shadow_atlas` | 4096 | 8192 | +1.3 ms | sharper shadows and thin casters; Max (16384 per the Max spec) |
 | `shadow_blend_splits` | on | off | −0.75 ms | shadows end visibly at cascade boundaries; keep on |
@@ -148,9 +148,11 @@ Built after the frame-rate pass, once the default look runs at about 100 fps and
 | `glow_bicubic` | off | on | +0.6 ms | none visible |
 | `glow` | on | off | −1.15 ms | no bloom on lamps, sun glints and the sky |
 | `fog` | on | off | −0.6 ms | no aerial haze |
-| `aa` | smaa | none / fxaa | −0.9 / about −0.4 ms | jagged / softer edges |
-| | | metalfx (scale 1.0) | +5.8 ms | resolves the catch fence, wires and gantry text better than SMAA (Max spec); 0.77 scale is no faster than SMAA here |
+| `aa`, `scale` | metalfx, 0.77 | smaa, 1.0 | −0.5 ms chase, −1.2 ms cockpit | crisper but crawling fences, rails, lattices and distant poles; the over-sharp look |
+| | | taa (Godot's own, 1.0) / taa_fxaa / taa_smaa | +1.9 / +2.3 / +2.7 ms over metalfx 0.77 (chase 60 fps, 1% low 54) | stable like MetalFX but below the 60 fps floor here |
+| | | metalfx 0.85 / 1.0 | +1.7 / about +5 ms | slightly sharper; 1.0 is the Max setting |
 | | | fsr2 (scale 0.85) | +5 ms | |
+| `lod_fade` | on | off | −0.4 ms | detail levels and far ends switch with a hard pop |
 | `scale` | 1.0 | 0.25 | 223 fps instead of 71 | resolution; for profiling only |
 
 - **Max-only switches:** measured on Max, sunny chase view, single 10 s runs, each relative to Max without the car probe and SDFGI (47.6 ms, 21 fps); `logs/env/tiers/fps/a_*`, `v_*`, `w_*`:
@@ -178,11 +180,12 @@ Built after the frame-rate pass, once the default look runs at about 100 fps and
 
 | Switch | Low | Medium | Default | Max |
 | --- | --- | --- | --- | --- |
-| Anti-aliasing, scale | FXAA, 0.75 with FSR 1 | FXAA, 1.0 | SMAA, 1.0 | MetalFX temporal (FSR 2 off Apple), 1.0, mip bias −0.5 |
+| Anti-aliasing, scale | FXAA, 0.75 with FSR 1 | FXAA, 1.0 | MetalFX temporal (FSR 2 off Apple), 0.77 | MetalFX temporal (FSR 2 off Apple), 1.0, mip bias −0.5 |
 | Anisotropic filtering | 4x | 8x | 16x on albedo | 16x on every surface, furniture and car sampler; debanding on |
 | Detail-level ranges, mesh LOD threshold | ×0.5, 2 px | ×0.75, 1 px | ×1, 1 px | ×3, 0 px |
+| Detail-level transitions (`lod_fade`) | dithered cross-fade | dithered cross-fade | dithered cross-fade, re-randomised each frame for the temporal resolve | as Default |
 | Sun shadow atlas, splits, blending | 2048, 2 at 15%, off | 4096, 2 at 15%, on | 4096, 4 at 6/18/45%, on | 16384, 4 at 4/12/35%, on |
-| Shadow distance, filter, sun size | 120 m, hard, off | 200 m, Very Low, on | 260 m, Low, on | 400 m, Ultra, on; bias 0.03, normal bias 1.0; every furniture level casts |
+| Shadow distance, filter, sun size | 120 m, hard, off | 200 m, Very Low, on | 260 m, Very Low, on | 400 m, Ultra, on; bias 0.03, normal bias 1.0; every furniture level casts |
 | Positional shadows (none in the scene yet) | 1024, hard | 2048, Very Low | 4096, Medium | 8192, Ultra |
 | SSAO | off | Low, half | Low, half | Ultra, full, adaptive 1.0 |
 | SSIL, SDFGI, SSR | off | off | off | on (Ultra full; 6 cascades; 256 steps full) |
@@ -197,14 +200,19 @@ Built after the frame-rate pass, once the default look runs at about 100 fps and
 | --- | --- | --- | --- | --- |
 | Low | 172.2 / 140.6 | 176.0 / 143.4 | 184.6 / 144.5 | 187.7 / 146.5 |
 | Medium | 87.5 / 77.1 | 88.7 / 76.2 | 104.7 / 88.2 | 108.2 / 91.6 |
-| Default | 73.7 / 65.8 | 72.9 / 60.8 | 86.8 / 73.6 | 89.4 / 76.1 |
+| Default | 69.5 / 62.9 | 70.1 / 63.0 | 76.5 / 67.2 | 78.0 / 68.0 |
 | Max | 7.3 / 6.8 | 9.5 / 6.3 | 7.3 / 6.7 | 10.2 / 9.2 |
 | Max without car probe and SDFGI (10 s runs) | 21.0 / 19.1 | 20.0 / 18.1 | 20.8 / 19.8 | |
 
-  Default is unchanged from the frame-rate pass (73.2 / 65.4, 72.9 / 61.1, 86.9 / 74.1, 89.5 / 76.1). Low and Medium are meant for phones and weaker machines and could not be tested on one; on this Mac Medium takes 84% of Default's frame time and Low 42% (most of Low's saving is the 0.75 render scale, no SSAO, no glow and hard two-split shadows). A phone renders far fewer pixels than this 7.5-megapixel display, so the per-pixel savings carry over, but whether Medium holds 60 fps on a given phone needs a device run; a phone build would also use the Mobile renderer, whose cost profile differs. Max is far below the 30 fps the Max spec hoped for: per the owner it is the tier where cost on this Mac is not a concern, so it keeps the spec's settings, and the switches above show where to trade if it should be drivable here (no probe shadows and SDFGI's cheaper ray and light settings change little).
+  Default was 73.3 / 65.5, 72.9 / 60.8, 86.7 / 73.5 and 89.2 / 75.7 before the flicker and pop pass below (SMAA at native resolution, hard detail-level switches; re-measured on the day, same as the frame-rate pass); the Low, Medium and Max rows predate it. Low and Medium are meant for phones and weaker machines and could not be tested on one; on this Mac Medium takes 84% of Default's frame time and Low 42% (most of Low's saving is the 0.75 render scale, no SSAO, no glow and hard two-split shadows). A phone renders far fewer pixels than this 7.5-megapixel display, so the per-pixel savings carry over, but whether Medium holds 60 fps on a given phone needs a device run; a phone build would also use the Mobile renderer, whose cost profile differs. Max is far below the 30 fps the Max spec hoped for: per the owner it is the tier where cost on this Mac is not a concern, so it keeps the spec's settings, and the switches above show where to trade if it should be drivable here (no probe shadows and SDFGI's cheaper ray and light settings change little).
 - **Anti-aliasing for Max: MetalFX temporal at scale 1.0.** On still frames it resolves the far catch fence, the floodlight ladders, guy wires and the grandstand seats that SMAA breaks into dots and dashes, and it stops them crawling (`logs/env/tiers/aa/still_*`). In pans at about 120 km/h (frames captured at a 60–75 fps time step, `logs/env/tiers/aa/pan_*`) it shows no ghost trails behind the car or the wing; the alpha-blended catch fence close to the camera and fine asphalt texture are softer than with SMAA while moving, which reads like mild motion blur. The fence stays alpha-blended. FSR 2 is the fallback off Apple hardware.
 - **Car grounding:** car meshes are `GI_MODE_DYNAMIC` in Max so they receive SDFGI without being written into it. With SDFGI the wheel arches, the underside and the cabin go properly dark and the Armco and grandstand shadows deepen. At 65–193 km/h (bursts at 9–49 s and above 180 km/h, `logs/env/tiers/sdfgi_speed/`) there were no blotches, light leaks or visible cascade lag between consecutive frames; the AI did not reach 250 km/h in these runs. The car probe first lit the road in a moving 30 m square around the car and made it visibly brighter; limiting its `reflection_mask` to the car layers fixed that (cars are on layer 2, the watched car on layer 20 so the probe does not see itself). The static probes first brightened the pit floor and the road at their box edge, because a probe's own ambient replaced the sky ambient; with ambient off and the boxes kept off the track they only add local reflections, at no per-frame cost.
 - **Crops:** Default against Max at 100% in `logs/env/tiers/crops/`; full shots per tier in `logs/env/tiers/<tier>/`.
+- **Flicker and pop pass (December 2026):** the owner saw trackside objects flicker (some with the camera still, others while moving) and look over-sharp, and floodlight masts vanish and pop back in. Evidence, frame sequences and videos in `logs/env/flicker/` (`before/`, `after/`, `*_before.mp4`, `*_after.mp4`, `flood_strip_*`, `*_heat.png`), recorded with `tests/flicker_capture.gd` (renders off-screen at 3456x2168 into a sub-viewport, so it keeps working when the window is covered; run it with `--fixed-fps 60`; `ONLY=flood,garage_static,garage_car,fence_pass,grid,race`).
+  - **Stationary flicker** came from the chase camera, not the models: its speed-based field of view moved by about 0.00001° a frame while the car stood still, and every change refits the sun's shadow cascades, so fine shadows (fence posts, rails, the pit wall) re-rasterised each frame. Shadow bias, filter quality, SSAO and the car itself made no difference; freezing the camera did. `chase_camera.gd` now changes the field of view only when it moves by 0.01° or more; the flicker in the parked view dropped from 0.49% of pixels to 0.01% (`logs/env/flicker/before_garage_car_heat.png` against the after one). A free camera at the garages shows no flicker in either version, so the pit-building dividers themselves were not z-fighting in these runs.
+  - **Detail levels cross-fade:** furniture levels and their far ends now fade over ±10% of the switch distance with a dither (`lod_fade` in the tier tables). Each instance fades by its own distance in the furniture shader (`lod_fade` instance uniform), the next level fills exactly the pixels the previous one leaves, and the multimesh cell is culled only once all its instances have faded, so a 40 m cell no longer switches as one. Faded-out instances collapse in the vertex shader. With a temporal resolve the dither pattern changes every frame and reads as a blend. The tower and building classes switch later (160/480 m and 220/700 m, far ends at the camera's 4000 m) so tall silhouettes keep their detail in view. Car parts with a detail range (cabin, discs, calipers, branding, underbody) dither out over ±15% of their range through a distance-faded copy of their material, except the paint and lamp materials, which stay per car. Before, the hard switches were measured from each mesh's bounding-box centre, which differed between levels by up to 4 m on the floodlight, so a level could be missing for several frames; most of the floodlight's missing mast was the import re-decimating the hand-built levels, fixed in the assets (`flood_strip_120m_*`).
+  - **Anti-aliasing:** Default now uses MetalFX temporal at 0.77 render scale. It holds thin geometry steady and gives the soft, solid edges the owner asked for, at 0.5 ms more than SMAA in the chase view and 1.2 ms in the cockpit. Godot's own TAA at full resolution looked as stable but cost 1.9 ms more again and put the chase view at 60 fps with 1% lows of 54, below the floor, so it is not used; Medium keeps FXAA because MetalFX there costs 1.6 ms (72 instead of 81 fps), too much for the weaker devices it is for. To pay for the resolve the sun filter dropped to Very Low, which looks the same under MetalFX. No ghost trails were seen behind fast cars, the wing, the wheels, the racing-line arrows or the tyre marks, in the chase or cockpit view (`race_chase_*`, `race_cockpit_*`); kerbs right next to the camera are a little softer while moving. The catch fence stays alpha-blended: it casts no shadow and its mipmapped alpha resolves smoothly, where alpha hash would add noise and alpha-to-coverage needs MSAA. Grime on barriers and buildings was halved (0.15 and 0.12).
+  - **Car mesh detail levels:** the car imports keep Godot's generated levels; at the 1 px threshold the grid at 15–60 m looks the same as with them off (`mesh_lod_threshold=0`), and the car has no hand-built levels for them to fight with.
 
 ### Later
 - Weather: a wet track with reflections, spray and drying lines.

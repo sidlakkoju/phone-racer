@@ -11,6 +11,9 @@ const NEEDLE_FREQ := 55.0
 const NEEDLE_DAMPING := 0.6
 const READOUT_OFFSET := Vector3(-0.0016, 0.0025, 0.0187)
 const READOUT_SIZE := Vector2(0.0245, 0.0092)
+const REACH_FADE := 0.15
+
+static var _faded := {}
 
 var scene: Node3D
 var paint_material: StandardMaterial3D
@@ -80,7 +83,11 @@ func set_interior_view(on: bool) -> void:
 	for i in _cabin.size():
 		var mi := _cabin[i]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visibility_range_end = 0.0 if on else _cabin_reach[i] * Graphics.settings.lod_scale
+		if on:
+			mi.visibility_range_end = 0.0
+			_fade_materials(mi, 0.0, 0.0)
+		else:
+			_reach(mi)
 	for mi in _glass:
 		mi.visible = not on
 
@@ -297,5 +304,37 @@ func apply_graphics() -> void:
 
 func _reach(g: GeometryInstance3D) -> void:
 	var r: float = g.get_meta("gfx_reach") * Graphics.settings.lod_scale
-	g.visibility_range_end = r
-	g.visibility_range_end_margin = r * 0.1
+	var mi := g as MeshInstance3D
+	if mi == null or not Graphics.settings.lod_fade:
+		g.visibility_range_end = r
+		g.visibility_range_end_margin = r * 0.1
+		if mi != null:
+			_fade_materials(mi, 0.0, 0.0)
+		return
+	var m := r * REACH_FADE
+	g.visibility_range_end = r + m
+	g.visibility_range_end_margin = 0.0
+	_fade_materials(mi, r - m, r + m)
+
+
+func _fade_materials(mi: MeshInstance3D, near: float, far: float) -> void:
+	if not mi.has_meta("gfx_base"):
+		var bases: Array[Material] = []
+		for s in mi.mesh.get_surface_count():
+			bases.append(mi.get_surface_override_material(s))
+		mi.set_meta("gfx_base", bases)
+	var bases: Array = mi.get_meta("gfx_base")
+	for s in mi.mesh.get_surface_count():
+		var own: Material = bases[s]
+		var base := (own if own != null else mi.mesh.surface_get_material(s)) as StandardMaterial3D
+		if far <= 0.0 or base == null or base in [paint_material, brake_material, reverse_material, tail_material, head_material]:
+			mi.set_surface_override_material(s, own)
+			continue
+		var key := "%d|%.2f|%.2f" % [base.get_instance_id(), near, far]
+		if not _faded.has(key):
+			var copy := base.duplicate() as StandardMaterial3D
+			copy.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_OBJECT_DITHER
+			copy.distance_fade_max_distance = near
+			copy.distance_fade_min_distance = far
+			_faded[key] = copy
+		mi.set_surface_override_material(s, _faded[key])

@@ -42,6 +42,7 @@ const MOUNT_LOOK_DOWN := 0.9
 const NECK_EYE := Vector3(0.0, 0.1, -0.06)
 const LOOK_BACK_LEAN := Vector3(0.16, -0.02, -0.16)
 const BLEND_TIME := 0.35
+const LENS_DEADBAND := 0.01
 
 const DEFAULT_NEAR := 0.05
 const COCKPIT_NEAR := 0.03
@@ -556,9 +557,11 @@ func _update_lens(spd: float, k: float) -> void:
 	elif mode == BUMPER:
 		want = lerpf(BUMPER_FOV, BUMPER_FOV + 10.0, clampf(spd / 70.0, 0.0, 1.0))
 	_lens_fov = lerpf(_lens_fov, want, k)
-	fov = _lens_fov
+	var next := _lens_fov
 	if _in_place(mode):
-		fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(_lens_fov) * 0.5) / _zoom_s))
+		next = rad_to_deg(2.0 * atan(tan(deg_to_rad(_lens_fov) * 0.5) / _zoom_s))
+	if absf(next - fov) >= LENS_DEADBAND:
+		fov = next
 
 
 static func _flat(v: Vector3, fallback: Vector3) -> Vector3:

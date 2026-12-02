@@ -32,14 +32,16 @@ const LIGHT_RED := Color(1.0, 0.06, 0.03)
 const PANEL_GREEN := Color(0.15, 1.0, 0.3)
 const PANEL_YELLOW := Color(1.0, 0.78, 0.05)
 
+const LOD_FADE := 0.1
+const LOD_FADE_MIN := 3.0
 const LOD_CLASS := {
 	"barrier": [70.0, 180.0, 700.0, [true, true, false]],
 	"tyres": [50.0, 120.0, 700.0, [true, true, false]],
 	"armco": [60.0, 150.0, 600.0, [true, false, false]],
 	"board": [55.0, 140.0, 420.0, [true, false, false]],
 	"prop": [90.0, 260.0, 1600.0, [true, true, false]],
-	"tower": [120.0, 320.0, 3000.0, [true, true, true]],
-	"building": [180.0, 520.0, 4000.0, [true, true, true]],
+	"tower": [160.0, 480.0, 4000.0, [true, true, true]],
+	"building": [220.0, 700.0, 4000.0, [true, true, true]],
 	"grass": [45.0, 0.0, 0.0, [false, false, false]],
 }
 
@@ -971,12 +973,28 @@ func _mmi(root: Node3D, mesh: Mesh, xfs: Array, begin: float, end: float, cap: f
 func _apply_lod(mi: GeometryInstance3D) -> void:
 	var m: Array = mi.get_meta("gfx_lod")
 	var begin := Graphics.scaled_range(m[0], m[2])
-	mi.visibility_range_begin = begin
-	mi.visibility_range_begin_margin = 4.0 if begin > 0.0 else 0.0
-	mi.visibility_range_end = Graphics.scaled_range(m[1], m[2])
-	mi.visibility_range_end_margin = 4.0
+	var end := Graphics.scaled_range(m[1], m[2])
+	_fade_range(mi, begin, end)
 	var shadow: bool = m[3] or (m[4] and Graphics.settings.furniture_shadows_all)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _fade_range(mi: GeometryInstance3D, begin: float, end: float) -> void:
+	if not Graphics.settings.lod_fade:
+		mi.visibility_range_begin = begin
+		mi.visibility_range_begin_margin = 4.0 if begin > 0.0 else 0.0
+		mi.visibility_range_end = end
+		mi.visibility_range_end_margin = 4.0 if end > 0.0 else 0.0
+		mi.set_instance_shader_parameter("lod_fade", Vector4.ZERO)
+		return
+	var bm := maxf(begin * LOD_FADE, LOD_FADE_MIN) if begin > 0.0 else 0.0
+	var em := maxf(end * LOD_FADE, LOD_FADE_MIN) if end > 0.0 else 0.0
+	var slack := mi.get_aabb().size.length() * 0.5
+	mi.visibility_range_begin = maxf(begin - bm - slack, 0.0) if begin > 0.0 else 0.0
+	mi.visibility_range_begin_margin = 0.0
+	mi.visibility_range_end = end + em + slack if end > 0.0 else 0.0
+	mi.visibility_range_end_margin = 0.0
+	mi.set_instance_shader_parameter("lod_fade", Vector4(begin, end, bm, em))
 
 
 func apply_graphics() -> void:
@@ -1028,8 +1046,9 @@ func _special(root: Node3D, mesh: Mesh, xf: Transform3D, end: float) -> MeshInst
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.transform = xf
-	mi.visibility_range_end = end
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.set_meta("gfx_lod", [0.0, end, end, false, false])
+	_apply_lod(mi)
 	root.add_child(mi)
 	return mi
 

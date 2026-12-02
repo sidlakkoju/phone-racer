@@ -7,8 +7,8 @@ const WATCHED_LAYER := 1 << 19
 const ALL_LAYERS := 0xFFFFF
 
 const DEFAULT := {
-	"aa": "smaa",
-	"scale": 1.0,
+	"aa": "metalfx",
+	"scale": 0.77,
 	"scale_mode": "bilinear",
 	"fsr_sharpness": 0.2,
 	"mipmap_bias": 0.0,
@@ -16,6 +16,7 @@ const DEFAULT := {
 	"aniso_detail": false,
 	"debanding": false,
 	"mesh_lod_threshold": 1.0,
+	"lod_fade": true,
 	"lod_scale": 1.0,
 	"shadows": true,
 	"shadow_atlas": 4096,
@@ -25,7 +26,7 @@ const DEFAULT := {
 	"shadow_split_3": 0.45,
 	"shadow_blend_splits": true,
 	"shadow_distance": 260.0,
-	"shadow_soft_quality": 2,
+	"shadow_soft_quality": 1,
 	"shadow_sun_size": true,
 	"shadow_bias": 0.1,
 	"shadow_normal_bias": 2.0,
@@ -85,6 +86,7 @@ const MAX := {
 	"aniso_detail": true,
 	"debanding": true,
 	"mesh_lod_threshold": 0.0,
+	"lod_fade": true,
 	"lod_scale": 3.0,
 	"shadows": true,
 	"shadow_atlas": 16384,
@@ -154,6 +156,7 @@ const MEDIUM := {
 	"aniso_detail": false,
 	"debanding": false,
 	"mesh_lod_threshold": 1.0,
+	"lod_fade": true,
 	"lod_scale": 0.75,
 	"shadows": true,
 	"shadow_atlas": 4096,
@@ -223,6 +226,7 @@ const LOW := {
 	"aniso_detail": false,
 	"debanding": false,
 	"mesh_lod_threshold": 2.0,
+	"lod_fade": true,
 	"lod_scale": 0.5,
 	"shadows": true,
 	"shadow_atlas": 2048,
@@ -386,6 +390,14 @@ static func apply(viewport: Viewport) -> void:
 		"taa":
 			viewport.use_taa = true
 			temporal = true
+		"taa_fxaa":
+			viewport.use_taa = true
+			viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+			temporal = true
+		"taa_smaa":
+			viewport.use_taa = true
+			viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
+			temporal = true
 		"msaa":
 			viewport.msaa_3d = Viewport.MSAA_4X
 		"fxaa":
@@ -400,6 +412,7 @@ static func apply(viewport: Viewport) -> void:
 		_:
 			viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
 	viewport.texture_mipmap_bias = settings.mipmap_bias if temporal else 0.0
+	RenderingServer.global_shader_parameter_set("gfx_dither", 1.0 if temporal else 0.0)
 	RenderingServer.global_shader_parameter_set("gfx_detail", Vector4(settings.road_detail_near, settings.road_detail_far, settings.terrain_detail_near, settings.terrain_detail_far))
 
 

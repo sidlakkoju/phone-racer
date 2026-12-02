@@ -37,6 +37,10 @@ gfx_detail={
 "type": "vec4",
 "value": Vector4(22, 34, 25, 40)
 }
+gfx_dither={
+"type": "float",
+"value": 0.0
+}
 
 [importer_defaults]
 

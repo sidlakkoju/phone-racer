@@ -31,9 +31,28 @@ instance uniform vec4 lamp_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 instance uniform float lamp_energy = 0.0;
 #endif
 
+global uniform float gfx_dither;
+instance uniform vec4 lod_fade = vec4(0.0);
+
 varying vec3 world_pos;
+varying flat vec2 lod_keep;
+
+float lod_dither(vec2 p) {
+	p += 5.588238 * mod(floor(TIME * 120.0), 64.0) * gfx_dither;
+	return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
 
 void vertex() {
+	lod_keep = vec2(1.0);
+	if (!IN_SHADOW_PASS && lod_fade.z + lod_fade.w > 0.0) {
+		float d = distance(MODEL_MATRIX[3].xyz, CAMERA_POSITION_WORLD);
+		if (lod_fade.z > 0.0) {
+			lod_keep.x = clamp((d - lod_fade.x + lod_fade.z) / (2.0 * lod_fade.z), 0.0, 1.0);
+		}
+		if (lod_fade.w > 0.0) {
+			lod_keep.y = clamp((lod_fade.y + lod_fade.w - d) / (2.0 * lod_fade.w), 0.0, 1.0);
+		}
+	}
 #ifdef FLAG_WAVE
 	float u = UV2.x;
 	float v = UV2.y;
@@ -55,10 +74,19 @@ void vertex() {
 	TANGENT = normalize(vec3(1.0, 0.0, dw / flag_length));
 	BINORMAL = normalize(cross(NORMAL, TANGENT));
 #endif
+	if (lod_keep.x <= 0.0 || lod_keep.y <= 0.0) {
+		VERTEX = vec3(0.0);
+	}
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {
+	if (lod_keep.x < 1.0 || lod_keep.y < 1.0) {
+		float h = lod_dither(FRAGCOORD.xy);
+		if (h < 1.0 - lod_keep.x || h >= lod_keep.y) {
+			discard;
+		}
+	}
 	vec4 a = texture(albedo_tex, UV);
 	vec3 c = a.rgb * tint * mix(vec3(1.0), COLOR.rgb, vertex_ao);
 	if (grime_strength > 0.0) {
