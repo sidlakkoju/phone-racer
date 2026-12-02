@@ -22,6 +22,8 @@ uniform vec3 asphalt_tint : source_color = vec3(0.86, 0.86, 0.9);
 uniform float asphalt_gain = 1.25;
 uniform vec3 paint_white : source_color = vec3(0.86, 0.86, 0.84);
 uniform vec3 rubber_color : source_color = vec3(0.035, 0.035, 0.038);
+uniform float pit_side = 0.0;
+uniform vec4 pit_lane = vec4(11.5, 25.0, -90.0, 50.0);
 
 varying vec3 world_pos;
 varying vec3 world_nrm;
@@ -175,7 +177,15 @@ void fragment() {
 	if (s > track_length - grid_first - grid_step * grid_slots - 5.0) {
 		grid = grid_paint(s, d, sdw);
 	}
-	float paint = max(max(edge, grid), finish_white) * paint_wear(wp, rubber);
+	float pit_paint = 0.0;
+	if (pit_side != 0.0 && d * pit_side > half_width) {
+		float pd = d * pit_side;
+		float sr = s < track_length * 0.5 ? s : s - track_length;
+		pit_paint = aa_band_w(pd, pit_lane.x + 6.0, pit_lane.x + 6.15, sdw.y) * step(pit_lane.z, sr) * step(sr, pit_lane.w);
+		float box = mod(sr - pit_lane.z, 8.0);
+		pit_paint = max(pit_paint, aa_band_w(box, 0.0, 0.12, sdw.x) * aa_band_w(pd, pit_lane.x + 6.3, pit_lane.y - 0.4, sdw.y) * step(pit_lane.z + 10.0, sr) * step(sr, pit_lane.w - 10.0));
+	}
+	float paint = max(max(max(edge, grid), finish_white), pit_paint) * paint_wear(wp, rubber);
 	albedo = mix(albedo, paint_white * (0.92 + 0.08 * meso), paint);
 	albedo = mix(albedo, vec3(0.012), finish_black);
 	rough = mix(rough, 0.58, max(paint, finish_black));

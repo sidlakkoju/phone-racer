@@ -1,0 +1,112 @@
+class_name FurnitureCatalog
+extends RefCounted
+
+const HD_DIR := "res://env/hd"
+const LODS := 3
+
+const BOXES := {
+	"armco": [[Vector3(0.0, 0.0, -0.31), Vector3(4.0, 0.81, 0.31)]],
+	"armco_start": [[Vector3(1.4, 0.0, -0.4), Vector3(1.6, 0.6, 0.4)]],
+	"armco_end": [[Vector3(0.0, 0.0, -0.4), Vector3(1.6, 0.6, 0.4)]],
+	"tyre_wall": [[Vector3(0.0, 0.0, -1.363), Vector3(4.0, 1.05, 1.363)]],
+	"concrete_barrier": [[Vector3(0.0, 0.0, -0.6), Vector3(4.0, 1.0, 0.6)]],
+	"concrete_fence": [[Vector3(0.0, 0.0, -0.6), Vector3(4.0, 1.0, 0.6)]],
+	"pit_wall": [[Vector3(0.0, 0.0, -0.3), Vector3(84.0, 1.0, 0.3)]],
+	"pit_building": [[Vector3(0.0, 0.0, -14.0), Vector3(84.0, 19.1, 14.0)]],
+	"grandstand": [[Vector3(0.0, 0.0, -14.0), Vector3(40.0, 6.2, 14.0)], [Vector3(0.0, 0.0, -14.5), Vector3(40.0, 12.2, 4.3)]],
+	"floodlight": [[Vector3(-0.42, 0.5, -0.42), Vector3(0.84, 29.5, 0.84)], [Vector3(-0.9, 0.0, -0.9), Vector3(1.8, 0.5, 1.8)]],
+	"start_gantry": [[Vector3(-0.7, 0.0, 7.3), Vector3(1.4, 7.3, 1.4)], [Vector3(-0.7, 0.0, -8.7), Vector3(1.4, 7.3, 1.4)]],
+	"marshal_post": [[Vector3(0.0, 0.0, -1.8), Vector3(2.6, 2.6, 1.8)], [Vector3(2.6, 0.0, -1.3), Vector3(0.85, 0.3, 1.0)]],
+	"flag_pole": [[Vector3(-0.06, 0.15, -0.06), Vector3(0.12, 7.85, 0.12)], [Vector3(-0.35, 0.0, -0.35), Vector3(0.7, 0.15, 0.7)]],
+}
+
+const TILE := {
+	"armco": 4.0,
+	"armco_start": 3.0,
+	"armco_end": 3.0,
+	"tyre_wall": 4.0,
+	"tyre_wall_painted": 4.0,
+	"concrete_barrier": 4.0,
+	"concrete_fence": 4.0,
+}
+
+const DEPTH := {
+	"armco": 0.31,
+	"armco_start": 0.4,
+	"armco_end": 0.4,
+	"tyre_wall": 1.37,
+	"tyre_wall_painted": 1.37,
+	"concrete_barrier": 0.6,
+	"concrete_fence": 1.42,
+}
+
+const VARIANTS := {
+	"armco": ["armco", "armco_b", "armco_c"],
+	"armco_start": ["armco_start"],
+	"armco_end": ["armco_end"],
+	"tyre_wall": ["tyre_wall", "tyre_wall_b", "tyre_wall_c"],
+	"tyre_wall_painted": ["tyre_wall_painted", "tyre_wall_painted_b"],
+	"concrete_barrier": ["concrete_barrier", "concrete_barrier_b", "concrete_barrier_c"],
+	"concrete_fence": ["concrete_fence", "concrete_fence_b", "concrete_fence_c"],
+	"sponsor_board": ["sponsor_board_1", "sponsor_board_2", "sponsor_board_3", "sponsor_board_4", "sponsor_board_5", "sponsor_board_6"],
+}
+
+const COLLISION_FAMILY := {
+	"tyre_wall_painted": "tyre_wall",
+}
+
+const STAND_IN := {
+	"armco": Color(0.62, 0.63, 0.64),
+	"armco_start": Color(0.62, 0.63, 0.64),
+	"armco_end": Color(0.62, 0.63, 0.64),
+	"tyre_wall": Color(0.07, 0.07, 0.075),
+	"concrete_barrier": Color(0.66, 0.65, 0.62),
+	"concrete_fence": Color(0.66, 0.65, 0.62),
+	"pit_wall": Color(0.7, 0.7, 0.68),
+	"pit_building": Color(0.78, 0.78, 0.76),
+	"grandstand": Color(0.55, 0.57, 0.6),
+	"floodlight": Color(0.5, 0.52, 0.55),
+	"start_gantry": Color(0.2, 0.22, 0.26),
+	"marshal_post": Color(0.8, 0.8, 0.78),
+	"flag_pole": Color(0.85, 0.85, 0.85),
+}
+
+static var _cache := {}
+
+
+static func has_hd() -> bool:
+	return ResourceLoader.exists(HD_DIR + "/armco.glb")
+
+
+static func boxes(family: String) -> Array:
+	return BOXES.get(COLLISION_FAMILY.get(family, family), [])
+
+
+static func asset(name: String) -> Dictionary:
+	if _cache.has(name):
+		return _cache[name]
+	var out := {}
+	var path := "%s/%s.glb" % [HD_DIR, name]
+	if ResourceLoader.exists(path):
+		var scene := load(path) as PackedScene
+		if scene != null:
+			var root := scene.instantiate()
+			for child in root.get_children():
+				var mi := child as MeshInstance3D
+				if mi == null or mi.mesh == null:
+					continue
+				var key := String(mi.name)
+				if key.begins_with(name + "_"):
+					key = key.substr(name.length() + 1)
+				out[key] = mi.mesh
+			root.free()
+	_cache[name] = out
+	return out
+
+
+static func lod(name: String, level: int) -> Mesh:
+	var a := asset(name)
+	for l in range(level, -1, -1):
+		if a.has("lod%d" % l):
+			return a["lod%d" % l]
+	return null

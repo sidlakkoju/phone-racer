@@ -28,6 +28,17 @@ pub const ROAD_LIFT: f64 = 0.012;
 pub const TERRAIN_DROP: f64 = 0.02;
 pub const UNDER_ROAD_SINK: f64 = 0.3;
 pub const FINE_CORRIDOR: f64 = HALF_WIDTH + CURB_WIDTH + 3.0;
+pub const STRAIGHT_CURVATURE: f64 = 1.0 / 500.0;
+pub const PIT_WALL_GAP: f64 = 2.5;
+pub const PIT_WALL_DEPTH: f64 = 2.5;
+pub const PIT_LANE_WIDTH: f64 = 13.5;
+pub const PIT_TAPER: f64 = 30.0;
+pub const PIT_LANE_MIN: f64 = 100.0;
+pub const PIT_LANE_MAX_BEFORE: f64 = 110.0;
+pub const PIT_LANE_MAX_AFTER: f64 = 50.0;
+pub const PADDOCK_DEPTH: f64 = 24.0;
+pub const STAND_DEPTH: f64 = 28.0;
+pub const PAD_MARGIN: f64 = 10.0;
 
 pub const DEFAULT_CONTROL_POINTS: [(f64, f64); 23] = [
     (-200.0, 0.0), (150.0, 0.0), (230.0, -15.0), (260.0, -70.0),
@@ -62,6 +73,88 @@ pub struct SurfaceField {
     pub nx: usize,
     pub nz: usize,
     pub data: Vec<f32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Paddock {
+    pub side: f64,
+    pub entry: f64,
+    pub lane_from: f64,
+    pub lane_to: f64,
+    pub exit: f64,
+    pub wall: f64,
+    pub lane_inner: f64,
+    pub lane_outer: f64,
+    pub pad_outer: f64,
+    pub stand_outer: f64,
+}
+
+impl Paddock {
+    pub fn paved_outer(&self, s: f64) -> f64 {
+        if s < self.entry || s > self.exit {
+            return 0.0;
+        }
+        let rise = ((s - self.entry) / (self.lane_from - self.entry)).min((self.exit - s) / (self.exit - self.lane_to)).clamp(0.0, 1.0);
+        HALF_WIDTH + (self.lane_outer - HALF_WIDTH) * rise
+    }
+
+    pub fn pads(&self) -> [Pad; 2] {
+        [
+            Pad { side: self.side, from: self.entry - PAD_MARGIN, to: self.exit + PAD_MARGIN, outer: self.pad_outer },
+            Pad { side: -self.side, from: self.lane_from, to: self.lane_to, outer: self.stand_outer },
+        ]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pad {
+    pub side: f64,
+    pub from: f64,
+    pub to: f64,
+    pub outer: f64,
+}
+
+fn find_paddock(curvature: &[f64], zone: &[Zone], station: &[f64], length: f64) -> Option<Paddock> {
+    let n = curvature.len();
+    let straight = |i: usize| curvature[i].abs() < STRAIGHT_CURVATURE && zone[i] == Zone::None;
+    if !straight(0) {
+        return None;
+    }
+    let mut a = 0usize;
+    while a < n && straight(wrapi(-(a as i64) - 1, n)) {
+        a += 1;
+    }
+    let mut b = 0usize;
+    while b < n && straight((b + 1) % n) {
+        b += 1;
+    }
+    if a + b >= n {
+        return None;
+    }
+    let before = length - station[n - a];
+    let after = station[b];
+    let lane_from = -(before - 5.0 - PIT_TAPER).min(PIT_LANE_MAX_BEFORE);
+    let lane_to = (after - 40.0 - PIT_TAPER).min(PIT_LANE_MAX_AFTER);
+    if lane_to - lane_from < PIT_LANE_MIN {
+        return None;
+    }
+    let turning: f64 = curvature.iter().sum();
+    let side = if turning >= 0.0 { -1.0 } else { 1.0 };
+    let wall = HALF_WIDTH + PIT_WALL_GAP;
+    let lane_inner = wall + PIT_WALL_DEPTH;
+    let lane_outer = lane_inner + PIT_LANE_WIDTH;
+    Some(Paddock {
+        side,
+        entry: lane_from - PIT_TAPER,
+        lane_from,
+        lane_to,
+        exit: lane_to + PIT_TAPER,
+        wall,
+        lane_inner,
+        lane_outer,
+        pad_outer: lane_outer + PADDOCK_DEPTH,
+        stand_outer: wall + STAND_DEPTH,
+    })
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -107,6 +200,8 @@ pub struct Track {
     pub bank: Vec<f64>,
     pub elevation_seed: u64,
     pub terrain: Option<Arc<Terrain>>,
+    pub station: Vec<f64>,
+    pub paddock: Option<Paddock>,
 }
 
 pub fn grip_of(kind: Surface) -> f64 {
@@ -250,6 +345,11 @@ impl Track {
         }
         let sides = tangents32.iter().map(|t| gd_normalized(t.cross(Vec3::Y)).as_dvec3()).collect();
         let (zone, zone_side) = runoff_zones(&curvature);
+        let mut station = vec![0.0f64; count + 1];
+        for i in 0..count {
+            station[i + 1] = station[i] + points[i].distance(points[(i + 1) % count]) as f64;
+        }
+        let paddock = find_paddock(&curvature, &zone, &station, length);
         Track {
             points: points.iter().map(|p| p.as_dvec3()).collect(),
             tangents: tangents32.iter().map(|t| t.as_dvec3()).collect(),
@@ -266,6 +366,8 @@ impl Track {
             bank: vec![0.0; count],
             elevation_seed: 0,
             terrain: None,
+            station,
+            paddock,
         }
     }
 
@@ -283,7 +385,8 @@ impl Track {
         let b = self.bounds;
         let bounds = (b.x, b.y, b.w, b.h);
         let mut prof = build_profile(&self.points, &self.tangents, &self.sides, &self.curvature, bounds, params);
-        let terrain = Terrain::build(&self.points, &self.sides, &mut prof, bounds, HALF_WIDTH + CURB_WIDTH + 1.5, params);
+        let pads: Vec<(f64, usize, usize, f64)> = self.paddock.map(|p| p.pads().iter().map(|pad| self.pad_span(pad)).collect()).unwrap_or_default();
+        let terrain = Terrain::build(&self.points, &self.sides, &mut prof, bounds, HALF_WIDTH + CURB_WIDTH + 1.5, &pads, params);
         for (i, p) in self.points.iter_mut().enumerate() {
             p.y = prof.heights[i];
         }
@@ -293,6 +396,29 @@ impl Track {
         self.bank = prof.bank;
         self.elevation_seed = prof.seed;
         self.terrain = Some(Arc::new(terrain));
+    }
+
+    fn pad_span(&self, pad: &Pad) -> (f64, usize, usize, f64) {
+        let n = self.points.len();
+        let from = self.index_at(pad.from);
+        let to = self.index_at(pad.to);
+        (pad.side, from, (to + n - from) % n + 1, pad.outer)
+    }
+
+    pub fn index_at(&self, s: f64) -> usize {
+        let n = self.points.len();
+        let s = s.rem_euclid(self.length);
+        let i = self.station.partition_point(|&v| v <= s);
+        i.saturating_sub(1).min(n - 1)
+    }
+
+    pub fn s_rel(&self, index: usize) -> f64 {
+        let s = self.station[index.min(self.points.len() - 1)];
+        if s > self.length * 0.5 {
+            s - self.length
+        } else {
+            s
+        }
     }
 
     pub fn ground_ray(&self, origin: DVec3, dir: DVec3, max_dist: f64) -> Option<(DVec3, DVec3)> {
@@ -480,6 +606,11 @@ impl Track {
         }
         if !inside {
             return Surface::Road;
+        }
+        if let Some(p) = &self.paddock {
+            if lat * p.side > 0.0 && off <= p.paved_outer(self.s_rel(index)) {
+                return Surface::Road;
+            }
         }
         if self.zone_side[index] != 0 && lat.signum() as i8 == self.zone_side[index] {
             let edge = HALF_WIDTH + if curb { CURB_WIDTH } else { 0.0 };

@@ -150,7 +150,7 @@ func _spawn(base_tuning: CarTuning, ghost: bool) -> void:
 			car.name = "AI_%s" % c.name
 			add_child(car)
 			if ghost:
-				car.collision_mask = Car.GROUND_LAYER
+				car.collision_mask = Car.GROUND_LAYER | Car.WALL_LAYER
 				car.collision_layer = 0
 			_ai_cars.append(car)
 			c.car = car
@@ -202,6 +202,12 @@ func end_race() -> void:
 	racing = false
 	hot_lap = false
 	native.end_race()
+
+
+func start_lights() -> int:
+	if state != State.COUNTDOWN:
+		return 0
+	return clampi(int((race_clock + COUNTDOWN) / (COUNTDOWN - 0.5) * 5.0), 0, 5)
 
 
 func in_race() -> bool:

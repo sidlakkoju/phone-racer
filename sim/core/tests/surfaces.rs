@@ -42,3 +42,29 @@ fn surface_field_matches_the_physics() {
     }
     assert!(checked > 1000, "checked {checked}");
 }
+
+#[test]
+fn pit_lane_is_paved_and_the_paddock_is_flat() {
+    let t = Track::default_elevated();
+    let p = t.paddock.expect("the default track has room for a pit lane");
+    assert!(p.lane_to - p.lane_from >= 100.0, "pit lane {} m", p.lane_to - p.lane_from);
+    let mid = t.index_at((p.lane_from + p.lane_to) * 0.5);
+    let lane = (p.lane_inner + p.lane_outer) * 0.5;
+    assert_eq!(t.surface_at(p.side * lane, mid, true), Surface::Road);
+    assert_eq!(t.surface_at(p.side * (p.lane_outer + 2.0), mid, true), Surface::Grass);
+    assert_eq!(t.surface_at(-p.side * lane, mid, true), Surface::Grass);
+    let before = t.index_at(p.entry - 20.0);
+    assert_eq!(t.surface_at(p.side * lane, before, true), Surface::Grass);
+    for s in [p.lane_from, (p.lane_from + p.lane_to) * 0.5, p.lane_to] {
+        let i = t.index_at(s);
+        let road = t.points[i].y;
+        for lat in [p.lane_inner, p.lane_outer, p.pad_outer - 2.0] {
+            let q = t.points[i] + t.sides[i] * p.side * lat;
+            let h = t.surface_height(q.x, q.z);
+            assert!((h - road).abs() < 0.05, "pit side s {s:.0} lat {lat:.1}: {h:.3} vs road {road:.3}");
+        }
+        let q = t.points[i] - t.sides[i] * p.side * (p.stand_outer - 2.0);
+        let h = t.surface_height(q.x, q.z);
+        assert!((h - road).abs() < 0.05, "stand side s {s:.0}: {h:.3} vs road {road:.3}");
+    }
+}

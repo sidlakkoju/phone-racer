@@ -23,3 +23,4 @@ Surfaces (ambientCG, 2K JPG zips from https://ambientcg.com/get?file=<id>_2K-JPG
 - Grass 004, https://ambientcg.com/view?id=Grass004, 39,900,302 bytes. Mown grass near the track.
 - Grass 001, https://ambientcg.com/view?id=Grass001, 38,930,280 bytes. Longer grass further out.
 - Gravel 037, https://ambientcg.com/view?id=Gravel037, 33,773,003 bytes. Gravel traps.
+- Carpet 010, https://ambientcg.com/view?id=Carpet010, 39,335,202 bytes. Artificial turf behind the curbs (fibre detail, normal and roughness; the printed stripes are removed and the colour is set in the terrain shader).

@@ -40,3 +40,4 @@ polyhaven_tex forest_ground_06 2k
 ambientcg_tex Grass004 2K-JPG
 ambientcg_tex Grass001 2K-JPG
 ambientcg_tex Gravel037 2K-JPG
+ambientcg_tex Carpet010 2K-JPG

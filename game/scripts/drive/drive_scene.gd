@@ -93,6 +93,9 @@ func _ready() -> void:
 	_on_line_built()
 	if track.surfaces != null and track.surfaces.marks != null:
 		track.surfaces.marks.cars = _marking_cars
+	if track.furniture != null:
+		track.furniture.race = race
+		track.furniture.cars_source = _marking_cars
 	planner_view = PlannerView.new()
 	planner_view.name = "PlannerView"
 	planner_view.race = race
@@ -303,6 +306,8 @@ func _apply_car_choice() -> bool:
 func _on_line_built() -> void:
 	if track.surfaces != null:
 		track.surfaces.set_line(race.line)
+	if track.furniture != null:
+		track.furniture.set_line(race.line)
 
 
 func _marking_cars() -> Array:
@@ -327,6 +332,8 @@ func _apply_lighting() -> void:
 	if i != _lighting_index:
 		_lighting_index = i
 		lighting().apply(i)
+		if track.furniture != null:
+			track.furniture.set_lighting(i)
 
 
 func _watch_grip(delta: float) -> void:

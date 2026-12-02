@@ -4,6 +4,7 @@ const SRC := "res://../art/env/source/surfaces"
 const HD := "res://env/hd/surfaces"
 const LITE := "res://env/surfaces"
 const LITE_SIZE := 512
+const FLATTEN_CELL := 24
 
 const MATERIALS := {
 	"asphalt": {"dir": "asphalt_track", "albedo": "asphalt_track_diff_4k.jpg", "normal": "asphalt_track_nor_gl_4k.jpg", "arm": "asphalt_track_arm_4k.jpg", "height": "asphalt_track_disp_4k.jpg", "size": 4096},
@@ -13,6 +14,7 @@ const MATERIALS := {
 	"dry": {"dir": "grass_ground", "albedo": "grass_ground_diff_2k.jpg", "normal": "grass_ground_nor_gl_2k.jpg", "arm": "grass_ground_arm_2k.jpg", "height": "grass_ground_disp_2k.jpg", "size": 2048},
 	"dirt": {"dir": "forest_ground_06", "albedo": "forest_ground_06_diff_2k.jpg", "normal": "forest_ground_06_nor_gl_2k.jpg", "arm": "forest_ground_06_arm_2k.jpg", "height": "forest_ground_06_disp_2k.jpg", "size": 2048},
 	"rock": {"dir": "aerial_rocks_02", "albedo": "aerial_rocks_02_diff_2k.jpg", "normal": "aerial_rocks_02_nor_gl_2k.jpg", "arm": "aerial_rocks_02_arm_2k.jpg", "height": "aerial_rocks_02_disp_2k.jpg", "size": 2048},
+	"turf": {"dir": "Carpet010", "albedo": "Carpet010_2K-JPG_Color.jpg", "normal": "Carpet010_2K-JPG_NormalGL.jpg", "rough": "Carpet010_2K-JPG_Roughness.jpg", "ao": "Carpet010_2K-JPG_AmbientOcclusion.jpg", "height": "Carpet010_2K-JPG_Displacement.jpg", "size": 2048, "flatten": true},
 	"gravel": {"dir": "Gravel037", "albedo": "Gravel037_2K-JPG_Color.jpg", "normal": "Gravel037_2K-JPG_NormalGL.jpg", "rough": "Gravel037_2K-JPG_Roughness.jpg", "ao": "Gravel037_2K-JPG_AmbientOcclusion.jpg", "height": "Gravel037_2K-JPG_Displacement.jpg", "size": 2048},
 }
 
@@ -40,7 +42,10 @@ func _img(dir: String, file: String, size: int) -> Image:
 func _pack(key: String, m: Dictionary) -> void:
 	var t0 := Time.get_ticks_msec()
 	var size: int = m["size"]
-	var albedo := _img(m["dir"], m["albedo"], size).get_data()
+	var albedo_img := _img(m["dir"], m["albedo"], size)
+	if m.get("flatten", false):
+		albedo_img = _flatten(albedo_img)
+	var albedo := albedo_img.get_data()
 	var normal := _img(m["dir"], m["normal"], size).get_data()
 	var height := _img(m["dir"], m["height"], size).get_data()
 	var rough: PackedByteArray
@@ -72,6 +77,39 @@ func _pack(key: String, m: Dictionary) -> void:
 	_import_settings("%s/%s_ar.webp" % [LITE, key])
 	_import_settings("%s/%s_nh.webp" % [LITE, key])
 	print("packed %s %d in %d ms" % [key, size, Time.get_ticks_msec() - t0])
+
+
+func _flatten(img: Image) -> Image:
+	var size := img.get_width()
+	var src := img.get_data()
+	var lum := PackedFloat32Array()
+	var sq := PackedFloat32Array()
+	lum.resize(size * size)
+	sq.resize(size * size)
+	for i in size * size:
+		var l := (0.25 * src[i * 4] + 0.6 * src[i * 4 + 1] + 0.15 * src[i * 4 + 2]) / 255.0
+		lum[i] = l
+		sq[i] = l * l
+	var mean := _blurred(lum, size, FLATTEN_CELL)
+	var mean_sq := _blurred(sq, size, FLATTEN_CELL)
+	var out := PackedByteArray()
+	out.resize(size * size * 4)
+	for i in size * size:
+		var dev := sqrt(maxf(mean_sq[i] - mean[i] * mean[i], 1e-5))
+		var v := clampi(int(128.0 + (lum[i] - mean[i]) / dev * 34.0), 0, 255)
+		out[i * 4] = v
+		out[i * 4 + 1] = v
+		out[i * 4 + 2] = v
+		out[i * 4 + 3] = 255
+	return Image.create_from_data(size, size, false, Image.FORMAT_RGBA8, out)
+
+
+func _blurred(values: PackedFloat32Array, size: int, cell: int) -> PackedFloat32Array:
+	var img := Image.create_from_data(size, size, false, Image.FORMAT_RF, values.to_byte_array())
+	img.resize(size / cell, size / cell, Image.INTERPOLATE_BILINEAR)
+	img.resize(size / cell * 2, size / cell * 2, Image.INTERPOLATE_BILINEAR)
+	img.resize(size, size, Image.INTERPOLATE_CUBIC)
+	return img.get_data().to_float32_array()
 
 
 func _save(img: Image, path: String) -> void:

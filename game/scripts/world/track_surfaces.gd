@@ -11,7 +11,9 @@ const CURB_RIDGE := 0.006
 const CURB_TAPER := 2.5
 const CURB_SKIRT := 0.08
 const FIELD_CELL := 0.5
-const MATERIALS := ["asphalt", "patch", "lawn", "meadow", "dry", "dirt", "rock", "gravel"]
+const PIT_STEP := 1.0
+const PIT_COLUMNS := 24
+const MATERIALS := ["asphalt", "patch", "lawn", "meadow", "dry", "dirt", "rock", "gravel", "turf"]
 
 var track: RaceTrack
 var road_material := ShaderMaterial.new()
@@ -65,6 +67,7 @@ func build() -> void:
 	road_material.set_shader_parameter("grid_side", 2.8)
 	road_material.set_shader_parameter("grid_slots", 12.0)
 	_build_road()
+	_build_pit_lane()
 	_build_curbs()
 	marks = TyreMarks.new()
 	marks.name = "TyreMarks"
@@ -182,6 +185,61 @@ func _build_road() -> void:
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+
+
+func _build_pit_lane() -> void:
+	var pad: PackedFloat64Array = track.native.paddock() if track.native != null and track.native.has_method("paddock") else PackedFloat64Array()
+	if pad.size() < 10:
+		return
+	var n := track.points.size()
+	var length := s_at[n]
+	var side := pad[0]
+	var entry := pad[1]
+	var exit := pad[4]
+	var rows := int(ceil((exit - entry) / PIT_STEP)) + 1
+	var cols := PIT_COLUMNS
+	var flat := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
+	flat.resize(rows * cols)
+	uvs.resize(rows * cols)
+	uv2s.resize(rows * cols)
+	var k := 0
+	for r in rows:
+		var s := minf(entry + r * PIT_STEP, exit)
+		var t := fposmod(s, length)
+		while k < n - 1 and s_at[k + 1] <= t:
+			k += 1
+		if s_at[k] > t:
+			k = 0
+			while k < n - 1 and s_at[k + 1] <= t:
+				k += 1
+		var f := clampf((t - s_at[k]) / maxf(s_at[k + 1] - s_at[k], 0.001), 0.0, 1.0)
+		var p := track.points[k].lerp(track.points[(k + 1) % n], f)
+		var tan := track.tangents[k].lerp(track.tangents[(k + 1) % n], f)
+		var sd := tan.cross(Vector3.UP).normalized()
+		var rise := clampf(minf((s - entry) / (pad[2] - entry), (exit - s) / (exit - pad[3])), 0.0, 1.0)
+		var outer := RaceTrack.HALF_WIDTH + (pad[7] - RaceTrack.HALF_WIDTH) * rise
+		for c in cols:
+			var a := float(c) / (cols - 1)
+			var lat := lerpf(RaceTrack.HALF_WIDTH - 0.05, outer, a if side > 0.0 else 1.0 - a)
+			var d := lat * side
+			var q := p + sd * d
+			flat[r * cols + c] = Vector2(q.x, q.z)
+			uvs[r * cols + c] = Vector2(t, d)
+			uv2s[r * cols + c] = Vector2(float(k) + f, 0.0)
+	var ys := _heights(flat)
+	var verts := PackedVector3Array()
+	verts.resize(rows * cols)
+	for v in verts.size():
+		verts[v] = Vector3(flat[v].x, ys[v] + ROAD_LIFT * 0.5, flat[v].y)
+	var mi := MeshInstance3D.new()
+	mi.name = "PitLane"
+	mi.mesh = _grid_mesh(verts, uvs, uv2s, rows, cols, road_material)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	road_material.set_shader_parameter("pit_side", side)
+	road_material.set_shader_parameter("pit_lane", Vector4(pad[6], pad[7], pad[2], pad[3]))
 
 
 func _grid_mesh(verts: PackedVector3Array, uvs: PackedVector2Array, uv2s: PackedVector2Array, rows: int, cols: int, material: Material) -> ArrayMesh:

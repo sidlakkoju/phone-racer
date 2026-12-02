@@ -85,7 +85,73 @@ func _go() -> void:
 			await _closeup(prefix + "car_closeup")
 		if only == "" or (prefix + "skyline").contains(only):
 			await _skyline(prefix + "skyline")
+		for spot: Array in _furniture_spots():
+			var name: String = prefix + spot[0]
+			if only != "" and not name.contains(only):
+				continue
+			await _free_shot(name, spot[1], spot[2], spot[3])
 	quit()
+
+
+func _frame(s: float, lateral: float, up: float) -> Vector3:
+	var f := drive.track.furniture
+	if f == null:
+		return Vector3.ZERO
+	var fr := f.frame_at(s)
+	var p: Vector3 = fr[0] + (fr[2] as Vector3) * lateral
+	return Vector3(p.x, drive.track.surface_height(p.x, p.z) + up, p.z)
+
+
+func _board_s(asset: String) -> float:
+	var f := drive.track.furniture
+	for it: Array in f.board_items:
+		if it[0] == asset:
+			var o: Vector3 = (it[2] as Transform3D).origin
+			return f.s_at[drive.track.nearest(o, -1)]
+	return 0.0
+
+
+func _furniture_spots() -> Array:
+	var f := drive.track.furniture
+	if f == null:
+		return []
+	var spots := []
+	var far := -int(f.pit_side) if f.pit_side != 0.0 else 1
+	spots.append(["start_gantry", _frame(-75.0, -1.5, 2.6), _frame(8.0, 1.0, 4.5), 62.0])
+	var b300 := _board_s("braking_board_300")
+	var b100 := _board_s("braking_board_100")
+	spots.append(["braking_zone", _frame(b300 - 35.0, 2.0, 1.3), _frame(b100 + 30.0, 3.5, 1.0), 55.0])
+	var apex: int = drive.race.line.apexes[0] if drive.race.line != null and drive.race.line.apexes.size() > 0 else 114
+	var sa: float = f.s_at[apex]
+	var out := 1.0 if drive.track.curvature[apex] > 0.0 else -1.0
+	spots.append(["fast_corner", _frame(sa - 55.0, -out * 2.0, 1.8), _frame(sa + 5.0, out * 24.0, 0.5), 60.0])
+	spots.append(["armco_run", _frame(250.0, -9.0, 1.1), _frame(330.0, -15.0, 0.5), 60.0])
+	spots.append(["catch_fence", _frame(150.0, 0.0, 1.6), _frame(-40.0, far * 9.0, 2.5), 50.0])
+	spots.append(["catch_fence_far", _frame(250.0, -3.0, 1.6), _frame(20.0, far * 9.0, 2.5), 30.0])
+	var hp: float = f.s_at[586]
+	var tp: float = f.s_at[606]
+	spots.append(["turf_closeup", _frame(tp - 3.0, -4.6, 1.05), _frame(tp + 3.0, -8.6, 0.0), 60.0])
+	spots.append(["turf_chase", _frame(hp - 22.0, 1.0, 2.2), _frame(hp + 10.0, 8.0, 0.0), 60.0])
+	spots.append(["overhead_pits", _frame(-120.0, far * 60.0, 70.0), _frame(-10.0, -far * 15.0, 0.0), 55.0])
+	return spots
+
+
+func _free_shot(name: String, pos: Vector3, look: Vector3, fov: float) -> void:
+	drive.camera.set_mode(ChaseCamera.CHASE)
+	_place(0, 0.0, 0.0)
+	drive.car.visible = false
+	var cam := Camera3D.new()
+	drive.add_child(cam)
+	cam.position = pos
+	cam.look_at(look, Vector3.UP)
+	cam.fov = fov
+	cam.far = 6000
+	cam.make_current()
+	await _wait(SHOT_FRAMES)
+	await _shot(name)
+	drive.camera.make_current()
+	drive.car.visible = true
+	cam.queue_free()
 
 
 func _overhead(name: String) -> void:

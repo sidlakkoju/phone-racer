@@ -39,6 +39,7 @@ var bank := PackedFloat64Array()
 var elevated := true
 var native: NativeTrack
 var surfaces: TrackSurfaces
+var furniture: TrackFurniture
 
 
 func _ready() -> void:
@@ -63,6 +64,12 @@ func _ready() -> void:
 			points[i].y = heights[i]
 		_build_terrain()
 	_build_meshes()
+	if OS.get_environment("FURNITURE") != "0":
+		furniture = TrackFurniture.new()
+		furniture.name = "Furniture"
+		furniture.track = self
+		add_child(furniture)
+		furniture.build()
 
 
 func surface_height(x: float, z: float) -> float:
@@ -204,24 +211,6 @@ func _build_meshes() -> void:
 		grass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(grass)
 	surfaces.build()
-	var start := points[0]
-	var side := tangents[0].cross(Vector3.UP).normalized()
-	var gantry_mat := _mat(Color(0.2, 0.22, 0.26), 0.5)
-	for s in [-1.0, 1.0]:
-		var post := MeshInstance3D.new()
-		var post_mesh := BoxMesh.new()
-		post_mesh.size = Vector3(0.4, 5.0, 0.4)
-		post_mesh.material = gantry_mat
-		post.mesh = post_mesh
-		post.position = start + side * (HALF_WIDTH + 2.5) * s + Vector3(0, 2.5, 0)
-		add_child(post)
-	var beam := MeshInstance3D.new()
-	var beam_mesh := BoxMesh.new()
-	beam_mesh.size = Vector3((HALF_WIDTH + 2.5) * 2.0, 0.6, 0.4)
-	beam_mesh.material = gantry_mat
-	beam.mesh = beam_mesh
-	beam.transform = Transform3D(Basis.looking_at(tangents[0], Vector3.UP), start + Vector3(0, 5.0, 0))
-	add_child(beam)
 
 
 func _build_terrain() -> void:

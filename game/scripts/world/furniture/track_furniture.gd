@@ -1,0 +1,1074 @@
+class_name TrackFurniture
+extends Node3D
+
+enum Kind { NONE, ARMCO, TYRE, CONCRETE, FENCE }
+
+const VERGE := 3.0
+const WALL_VERGE := 2.5
+const OWN_WINDOW := 25
+const BASE_DIST := 14.0
+const ZONE_MARGIN := 1.5
+const SMOOTH := 20
+const SINK := 0.04
+const CELL := 40.0
+const SEED := 1307
+const CLEAR_MARGIN := 1.0
+const BOUNDS_MARGIN := 4.0
+const FENCE_NEAR := 11.5
+const STRAIGHT_CURVATURE := 1.0 / 500.0
+const CORNER_CURVATURE := 1.0 / 400.0
+const PIT_WALL_OPEN := 13.0
+const WALK := 3.0
+const WIND := Vector3(0.62, 0.0, -0.78)
+const MARSHAL_SPACING := 190.0
+const MARSHAL_REACH := 110.0
+const FLOODLIGHT_SPACING := 240.0
+const SPONSOR_SPACING := 90.0
+const SPONSOR_CURVATURE := 1.0 / 120.0
+const BOARD_GAP := 1.2
+const WALL_FRICTION := 0.3
+const ROAD_CLEAR := 0.5
+const LIGHT_RED := Color(1.0, 0.06, 0.03)
+const PANEL_GREEN := Color(0.15, 1.0, 0.3)
+const PANEL_YELLOW := Color(1.0, 0.78, 0.05)
+
+const LOD_CLASS := {
+	"barrier": [70.0, 180.0, 700.0, [true, true, false]],
+	"tyres": [50.0, 120.0, 700.0, [true, true, false]],
+	"armco": [60.0, 150.0, 600.0, [true, false, false]],
+	"board": [55.0, 140.0, 420.0, [true, false, false]],
+	"prop": [90.0, 260.0, 1600.0, [true, true, false]],
+	"tower": [120.0, 320.0, 3000.0, [true, true, true]],
+	"building": [180.0, 520.0, 4000.0, [true, true, true]],
+	"grass": [45.0, 0.0, 0.0, [false, false, false]],
+}
+
+var track: RaceTrack
+var race: RaceDirector
+var cars_source := Callable()
+var hd := false
+var n := 0
+var pts := PackedVector3Array()
+var sides := PackedVector3Array()
+var s_at := PackedFloat32Array()
+var zone_kind := PackedByteArray()
+var zone_side := PackedInt32Array()
+var pad := PackedFloat64Array()
+var pit_side := 0.0
+var straight_from := 0.0
+var straight_to := 0.0
+var line_d := {}
+var line_kind := {}
+var req := {}
+var items: Array = []
+var board_items: Array = []
+var start_lights: Array[GeometryInstance3D] = []
+var marshal_panels: Array = []
+var lit_count := -1
+
+var _grid := {}
+var _rng := RandomNumberGenerator.new()
+var _body: StaticBody3D
+var _board_root: Node3D
+var _marshal_timer := 0.0
+var _visual_root: Node3D
+
+
+func build() -> void:
+	hd = FurnitureCatalog.has_hd() and OS.get_environment("FURNITURE_HD") != "0"
+	_rng.seed = SEED
+	_prep()
+	_barrier_lines()
+	_lay_barriers()
+	_complex()
+	_marshal_posts()
+	_floodlights()
+	_sponsor_boards()
+	_build_collision()
+	_visual_root = Node3D.new()
+	_visual_root.name = "Visuals"
+	add_child(_visual_root)
+	if DisplayServer.get_name() == "headless":
+		hd = false
+		return
+	if hd:
+		_render(items, _visual_root)
+	else:
+		_render_stand_ins()
+
+
+func set_line(line: RacingLine) -> void:
+	if line == null or line.line_v.size() != n:
+		return
+	board_items.clear()
+	_braking_boards(line)
+	if _board_root != null:
+		_board_root.free()
+	_board_root = Node3D.new()
+	_board_root.name = "Boards"
+	add_child(_board_root)
+	if hd and DisplayServer.get_name() != "headless":
+		_render(board_items, _board_root)
+
+
+func set_lighting(preset: int) -> void:
+	FurnitureMaterials.set_lamps(preset == 1)
+
+
+func _process(delta: float) -> void:
+	if not hd:
+		return
+	var lit := 0
+	if race != null and race.state == RaceDirector.State.COUNTDOWN:
+		lit = race.start_lights()
+	if lit != lit_count:
+		lit_count = lit
+		for k in start_lights.size():
+			start_lights[k].set_instance_shader_parameter("lamp_energy", 7.0 if k < lit else 0.0)
+	_marshal_timer -= delta
+	if _marshal_timer <= 0.0:
+		_marshal_timer = 0.25
+		_update_marshals()
+
+
+func _prep() -> void:
+	n = track.points.size()
+	pts = track.points
+	sides.resize(n)
+	s_at.resize(n + 1)
+	s_at[0] = 0.0
+	for i in n:
+		sides[i] = track.tangents[i].cross(Vector3.UP).normalized()
+		var a := Vector2(pts[i].x, pts[i].z)
+		var b := Vector2(pts[(i + 1) % n].x, pts[(i + 1) % n].z)
+		s_at[i + 1] = s_at[i] + a.distance_to(b)
+	var zones := track.native.zones() if track.native != null else PackedByteArray()
+	zone_kind.resize(n)
+	zone_side.resize(n)
+	for i in n:
+		zone_kind[i] = zones[i * 2] if zones.size() >= n * 2 else 0
+		zone_side[i] = int(zones[i * 2 + 1]) - 1 if zones.size() >= n * 2 else 0
+	pad = track.native.paddock() if track.native != null and track.native.has_method("paddock") else PackedFloat64Array()
+	pit_side = pad[0] if pad.size() >= 10 else 0.0
+	var straight := func(i: int) -> bool: return absf(track.curvature[i]) < STRAIGHT_CURVATURE and zone_kind[i] == 0
+	var a := 0
+	while a < n and straight.call(posmod(-a - 1, n)):
+		a += 1
+	var b := 0
+	while b < n and straight.call((b + 1) % n):
+		b += 1
+	straight_from = -(length() - s_at[n - a]) if a > 0 else 0.0
+	straight_to = s_at[b]
+	for i in n:
+		var key := Vector2i(floori(pts[i].x / 32.0), floori(pts[i].z / 32.0))
+		if not _grid.has(key):
+			_grid[key] = []
+		(_grid[key] as Array).append(i)
+
+
+func length() -> float:
+	return s_at[n]
+
+
+func s_rel(i: int) -> float:
+	var s := s_at[posmod(i, n)]
+	return s - length() if s > length() * 0.5 else s
+
+
+func index_at(s: float) -> int:
+	var t := fposmod(s, length())
+	var lo := 0
+	var hi := n
+	while hi - lo > 1:
+		var mid := (lo + hi) >> 1
+		if s_at[mid] <= t:
+			lo = mid
+		else:
+			hi = mid
+	return lo
+
+
+func frame_at(s: float) -> Array:
+	var t := fposmod(s, length())
+	var i := index_at(t)
+	var j := (i + 1) % n
+	var f := clampf((t - s_at[i]) / maxf(s_at[i + 1] - s_at[i], 0.001), 0.0, 1.0)
+	var p := pts[i].lerp(pts[j], f)
+	var tan := track.tangents[i].lerp(track.tangents[j], f).normalized()
+	var side := tan.cross(Vector3.UP).normalized()
+	return [p, tan, side]
+
+
+func paved_outer(s: float) -> float:
+	if pad.size() < 10 or s < pad[1] or s > pad[4]:
+		return 0.0
+	var rise := clampf(minf((s - pad[1]) / (pad[2] - pad[1]), (pad[4] - s) / (pad[4] - pad[3])), 0.0, 1.0)
+	return RaceTrack.HALF_WIDTH + (pad[7] - RaceTrack.HALF_WIDTH) * rise
+
+
+func ground(flat: PackedVector2Array) -> PackedFloat64Array:
+	if track.elevated and track.native != null:
+		return track.native.heights_at(flat)
+	var z := PackedFloat64Array()
+	z.resize(flat.size())
+	return z
+
+
+func _edge(i: int) -> float:
+	return RaceTrack.HALF_WIDTH + (RaceTrack.CURB_WIDTH if track.curbed[i] == 1 else 0.0)
+
+
+func _requirement(i: int, sd: int) -> float:
+	var edge := _edge(i)
+	var r := edge + VERGE
+	var s := s_rel(i)
+	if (pit_side == 0.0 or sd != int(pit_side)) and s >= straight_from and s <= straight_to:
+		r = edge + WALL_VERGE
+	if zone_side[i] == sd:
+		if zone_kind[i] == 1:
+			r = edge + 1.5 + 18.0 + ZONE_MARGIN
+		elif zone_kind[i] == 2:
+			r = edge + 10.0 + ZONE_MARGIN
+	if pit_side != 0.0 and sd == int(pit_side):
+		var po := paved_outer(s)
+		if po > 0.0:
+			r = maxf(r, po + 0.5)
+	return r
+
+
+func _violation(q: Vector2, own: int = -1) -> float:
+	var worst := -INF
+	var cx := floori(q.x / 32.0)
+	var cz := floori(q.y / 32.0)
+	for dz in [-1, 0, 1]:
+		for dx in [-1, 0, 1]:
+			var key := Vector2i(cx + dx, cz + dz)
+			if not _grid.has(key):
+				continue
+			for j: int in _grid[key]:
+				var pj := Vector2(pts[j].x, pts[j].z)
+				var rel := q - pj
+				var sj := Vector2(sides[j].x, sides[j].z)
+				var sd := 1 if rel.dot(sj) >= 0.0 else -1
+				var r: float = (req[sd] as PackedFloat32Array)[j]
+				var gap := absi(j - own) if own >= 0 else n
+				gap = mini(gap, n - gap)
+				worst = maxf(worst, r + (0.0 if gap < OWN_WINDOW else CLEAR_MARGIN) - rel.length())
+	var b := track.bounds.grow(-BOUNDS_MARGIN)
+	if not b.has_point(q):
+		worst = maxf(worst, 1.0)
+	return worst
+
+
+func _barrier_lines() -> void:
+	for sd in [-1, 1]:
+		var r := PackedFloat32Array()
+		r.resize(n)
+		for i in n:
+			r[i] = _requirement(i, sd)
+		req[sd] = r
+	for sd in [-1, 1]:
+		var r: PackedFloat32Array = req[sd]
+		var target := PackedFloat32Array()
+		target.resize(n)
+		for i in n:
+			var t := maxf(r[i], BASE_DIST)
+			var s := s_rel(i)
+			if (pit_side == 0.0 or sd != int(pit_side)) and s >= straight_from and s <= straight_to:
+				t = r[i]
+			target[i] = t
+		var d := _blur(_max_filter(target, SMOOTH), SMOOTH)
+		var fit := PackedFloat32Array()
+		fit.resize(n)
+		for i in n:
+			fit[i] = _fit(i, sd, d[i], r[i])
+		var cut := PackedFloat32Array()
+		cut.resize(n)
+		for i in n:
+			cut[i] = d[i] - fit[i] if fit[i] >= 0.0 else 0.0
+		cut = _blur(_max_filter(cut, SMOOTH / 2), SMOOTH / 2)
+		var smooth := PackedFloat32Array()
+		smooth.resize(n)
+		for i in n:
+			smooth[i] = d[i] - cut[i]
+		for i in n:
+			if fit[i] < 0.0 or smooth[i] < r[i] - 0.05 or _violation(_at(i, sd, smooth[i]), i) > 0.4:
+				smooth[i] = -1.0
+		line_d[sd] = smooth
+		var kinds := PackedByteArray()
+		kinds.resize(n)
+		for i in n:
+			kinds[i] = _kind(i, sd, smooth[i])
+		_drop_short(kinds, 4)
+		line_kind[sd] = kinds
+
+
+func _fit(i: int, sd: int, d: float, r: float) -> float:
+	var a := d
+	while a >= r - 0.01:
+		var front := _at(i, sd, a)
+		var back := _at(i, sd, a + 1.4)
+		if _violation(front, i) <= 0.05 and _violation(back, i) <= 0.05:
+			return a
+		a -= 1.0
+	return -1.0
+
+
+func _at(i: int, sd: int, d: float) -> Vector2:
+	var q := pts[i] + sides[i] * float(sd) * d
+	return Vector2(q.x, q.z)
+
+
+func _kind(i: int, sd: int, d: float) -> int:
+	if d < 0.0:
+		return Kind.NONE
+	var s := s_rel(i)
+	if pit_side != 0.0 and sd == int(pit_side) and paved_outer(s) > 0.0:
+		var c := _pit_centre()
+		if absf(s - c) < 43.5:
+			return Kind.NONE
+		return Kind.CONCRETE
+	if (pit_side == 0.0 or sd != int(pit_side)) and s >= straight_from and s <= straight_to and d < FENCE_NEAR:
+		return Kind.FENCE
+	if zone_side[i] == sd and zone_kind[i] != 0:
+		return Kind.TYRE
+	return Kind.ARMCO
+
+
+func _pit_centre() -> float:
+	return (pad[2] + pad[3]) * 0.5 if pad.size() >= 10 else 0.0
+
+
+func _drop_short(kinds: PackedByteArray, min_len: int) -> void:
+	for pass_i in 2:
+		var i := 0
+		while i < n:
+			var k := kinds[i]
+			var j := i
+			while j < i + n and kinds[j % n] == k:
+				j += 1
+			if j - i < min_len and k != Kind.NONE:
+				var prev := kinds[posmod(i - 1, n)]
+				var next := kinds[j % n]
+				var fill := prev if prev != Kind.NONE else next
+				for m in range(i, j):
+					kinds[m % n] = fill
+			i = j
+
+
+static func _max_filter(a: PackedFloat32Array, r: int) -> PackedFloat32Array:
+	var m := a.size()
+	var out := PackedFloat32Array()
+	out.resize(m)
+	for i in m:
+		var v := -INF
+		for k in range(-r, r + 1):
+			v = maxf(v, a[posmod(i + k, m)])
+		out[i] = v
+	return out
+
+
+static func _blur(a: PackedFloat32Array, r: int) -> PackedFloat32Array:
+	var m := a.size()
+	var out := PackedFloat32Array()
+	out.resize(m)
+	for i in m:
+		var acc := 0.0
+		for k in range(-r, r + 1):
+			acc += a[posmod(i + k, m)]
+		out[i] = acc / (2 * r + 1)
+	return out
+
+
+func _lay_barriers() -> void:
+	for sd in [-1, 1]:
+		var kinds: PackedByteArray = line_kind[sd]
+		var d: PackedFloat32Array = line_d[sd]
+		var start := 0
+		while start < n and kinds[start] == kinds[posmod(start - 1, n)]:
+			start += 1
+		if start == n:
+			if kinds[0] != Kind.NONE:
+				var all := PackedInt32Array()
+				for i in n + 1:
+					all.append(i % n)
+				_lay_run(sd, all, kinds[0], false, false)
+			continue
+		var i := start
+		while i < start + n:
+			var k := kinds[i % n]
+			var j := i
+			while j < start + n and kinds[j % n] == k:
+				j += 1
+			if k != Kind.NONE:
+				var idx := PackedInt32Array()
+				for m in range(i, j):
+					idx.append(m % n)
+				var next_valid := kinds[j % n] != Kind.NONE
+				if next_valid:
+					idx.append(j % n)
+				var prev_gap := kinds[posmod(i - 1, n)] == Kind.NONE
+				_lay_run(sd, idx, k, prev_gap, not next_valid)
+			i = j
+
+
+func _lay_run(sd: int, idx: PackedInt32Array, kind: int, gap_before: bool, gap_after: bool) -> void:
+	var d: PackedFloat32Array = line_d[sd]
+	var poly := PackedVector3Array()
+	var toward := PackedVector3Array()
+	for i in idx:
+		poly.append(pts[i] + sides[i] * float(sd) * d[i])
+		toward.append(-sides[i] * float(sd))
+	var head_gap := gap_before
+	var tail_gap := gap_after
+	if sd > 0:
+		poly.reverse()
+		toward.reverse()
+		var t := head_gap
+		head_gap = tail_gap
+		tail_gap = t
+	var family := ""
+	match kind:
+		Kind.ARMCO:
+			family = "armco"
+		Kind.TYRE:
+			family = "tyre_wall_painted" if _rng.randf() < 0.4 else "tyre_wall"
+		Kind.CONCRETE:
+			family = "concrete_barrier"
+		Kind.FENCE:
+			family = "concrete_fence"
+	var heads: Array[String] = []
+	var tails: Array[String] = []
+	if family == "armco":
+		if head_gap:
+			heads.append("armco_start")
+		if tail_gap:
+			tails.append("armco_end")
+	_lay_poly(poly, toward, family, heads, tails, true)
+
+
+func _lay_poly(poly: PackedVector3Array, toward: PackedVector3Array, family: String, heads: Array[String], tails: Array[String], grass: bool) -> void:
+	var m := poly.size()
+	if m < 2:
+		return
+	var arc := PackedFloat32Array()
+	arc.resize(m)
+	arc[0] = 0.0
+	for k in range(1, m):
+		arc[k] = arc[k - 1] + Vector2(poly[k].x - poly[k - 1].x, poly[k].z - poly[k - 1].z).length()
+	var total := arc[m - 1]
+	var fixed := 0.0
+	for h in heads + tails:
+		fixed += FurnitureCatalog.TILE[h]
+	var tile: float = FurnitureCatalog.TILE[family]
+	var count := roundi((total - fixed) / tile)
+	if count < 1:
+		if total < 6.0:
+			return
+		count = 1
+	var scale := (total - fixed) / (count * tile)
+	var plan: Array = []
+	for h in heads:
+		plan.append([h, FurnitureCatalog.TILE[h]])
+	for c in count:
+		plan.append([family, tile * scale])
+	for t in tails:
+		plan.append([t, FurnitureCatalog.TILE[t]])
+	var u := 0.0
+	var seg := 0
+	var specs: Array = []
+	for entry: Array in plan:
+		var u1: float = u + float(entry[1])
+		var a := _poly_at(poly, toward, arc, u)
+		var b := _poly_at(poly, toward, arc, u1)
+		var asset: String = entry[0]
+		var variants: Array = FurnitureCatalog.VARIANTS.get(asset, [asset])
+		asset = variants[_rng.randi() % variants.size()]
+		var nominal: float = FurnitureCatalog.TILE[entry[0]]
+		specs.append([asset, entry[0], a[0], b[0], (a[1] + b[1]).normalized(), nominal])
+		u = u1
+	_place_pieces(specs, grass)
+
+
+func _poly_at(poly: PackedVector3Array, toward: PackedVector3Array, arc: PackedFloat32Array, u: float) -> Array:
+	var m := poly.size()
+	var lo := 0
+	var hi := m - 1
+	while hi - lo > 1:
+		var mid := (lo + hi) >> 1
+		if arc[mid] <= u:
+			lo = mid
+		else:
+			hi = mid
+	var f := clampf((u - arc[lo]) / maxf(arc[hi] - arc[lo], 0.0001), 0.0, 1.0)
+	return [poly[lo].lerp(poly[hi], f), toward[lo].lerp(toward[hi], f).normalized()]
+
+
+func _place_pieces(specs: Array, grass: bool) -> void:
+	var flat := PackedVector2Array()
+	for sp: Array in specs:
+		var p0: Vector3 = sp[2]
+		var p1: Vector3 = sp[3]
+		var tw: Vector3 = sp[4]
+		var depth: float = FurnitureCatalog.DEPTH.get(sp[1], 0.5)
+		for q in [p0, p1, (p0 + p1) * 0.5, p0 - tw * depth, p1 - tw * depth]:
+			flat.append(Vector2(q.x, q.z))
+	var ys := ground(flat)
+	for k in specs.size():
+		var sp: Array = specs[k]
+		var p0: Vector3 = sp[2]
+		var p1: Vector3 = sp[3]
+		var tw: Vector3 = sp[4]
+		var y0 := ys[k * 5]
+		var y1 := ys[k * 5 + 1]
+		var low := minf(0.0, ys[k * 5 + 2] - (y0 + y1) * 0.5)
+		low = minf(low, ys[k * 5 + 3] - y0)
+		low = minf(low, ys[k * 5 + 4] - y1)
+		var o := Vector3(p0.x, y0 + low - SINK, p0.z)
+		var x_full := Vector3(p1.x - p0.x, y1 - y0, p1.z - p0.z)
+		var xh := Vector3(x_full.x, 0.0, x_full.z).normalized()
+		var z := xh.cross(Vector3.UP)
+		if z.dot(tw) < 0.0:
+			z = -z
+		var nominal: float = sp[5]
+		var xf := Transform3D(Basis(x_full / nominal, Vector3.UP, z), o)
+		var fam: String = sp[1]
+		_add(sp[0], _class_of(fam), xf, fam, grass)
+
+
+func _class_of(family: String) -> String:
+	if family.begins_with("armco"):
+		return "armco"
+	if family.begins_with("tyre"):
+		return "tyres"
+	if family.begins_with("concrete"):
+		return "barrier"
+	if family.contains("board"):
+		return "board"
+	if family in ["pit_building", "grandstand", "pit_wall", "start_gantry"]:
+		return "building"
+	if family == "floodlight":
+		return "tower"
+	return "prop"
+
+
+func _add(asset: String, cls: String, xf: Transform3D, family: String, grass: bool) -> void:
+	items.append([asset, cls, xf, family, grass])
+
+
+func _prop_span(s_from: float, s_to: float, sd: int, lateral: float) -> Transform3D:
+	var a := frame_at(s_from if sd < 0 else s_to)
+	var b := frame_at(s_to if sd < 0 else s_from)
+	var p0: Vector3 = a[0] + (a[2] as Vector3) * float(sd) * lateral
+	var p1: Vector3 = b[0] + (b[2] as Vector3) * float(sd) * lateral
+	var x := Vector3(p1.x - p0.x, 0.0, p1.z - p0.z)
+	var len := x.length()
+	x /= len
+	var z := x.cross(Vector3.UP)
+	var tw := -(a[2] as Vector3) * float(sd)
+	if z.dot(tw) < 0.0:
+		z = -z
+	return Transform3D(Basis(x, Vector3.UP, z), p0)
+
+
+func _seat(xf: Transform3D, size: Vector3, sink: float) -> Transform3D:
+	var flat := PackedVector2Array()
+	for fx in [0.0, 0.5, 1.0]:
+		for fz in [0.0, 0.5, 1.0]:
+			var q := xf * Vector3(size.x * fx, 0.0, -size.z * fz)
+			flat.append(Vector2(q.x, q.z))
+	var ys := ground(flat)
+	var lo := INF
+	for y in ys:
+		lo = minf(lo, y)
+	xf.origin.y = lo - sink
+	return xf
+
+
+func _seat_centre(xf: Transform3D, radius: float, sink: float) -> Transform3D:
+	var flat := PackedVector2Array()
+	for k in 5:
+		var off := Vector3.ZERO if k == 0 else Vector3(cos(k * PI * 0.5), 0.0, sin(k * PI * 0.5)) * radius
+		var q := xf.origin + off
+		flat.append(Vector2(q.x, q.z))
+	var ys := ground(flat)
+	var lo := INF
+	for y in ys:
+		lo = minf(lo, y)
+	xf.origin.y = lo - sink
+	return xf
+
+
+func _barrier_d(i: int, sd: int) -> float:
+	return (line_d[sd] as PackedFloat32Array)[posmod(i, n)]
+
+
+func _barrier_back(i: int, sd: int) -> float:
+	var d := _barrier_d(i, sd)
+	if d < 0.0:
+		return -1.0
+	var k: int = (line_kind[sd] as PackedByteArray)[posmod(i, n)]
+	match k:
+		Kind.TYRE:
+			return d + 1.4
+		Kind.FENCE:
+			return d + 1.8
+		Kind.CONCRETE:
+			return d + 0.6
+	return d + 0.35
+
+
+func _free_behind(i: int, sd: int, from: float, depth: float, along: float) -> bool:
+	var f := frame_at(s_at[posmod(i, n)])
+	for t in [0.0, 0.5, 1.0]:
+		for dd in [0.0, depth * 0.5, depth]:
+			var q: Vector3 = f[0] + (f[1] as Vector3) * (t - 0.5) * along + (f[2] as Vector3) * float(sd) * (from + dd)
+			if _violation(Vector2(q.x, q.z)) > -0.5:
+				return false
+	return true
+
+
+func _complex() -> void:
+	var g := frame_at(0.0)
+	var gxf := Transform3D(Basis(g[1], Vector3.UP, (g[1] as Vector3).cross(Vector3.UP)), g[0])
+	gxf = _seat_centre(gxf, 1.0, 0.02)
+	_add("start_gantry", "building", gxf, "start_gantry", false)
+	if pad.size() < 10:
+		return
+	var ps := int(pit_side)
+	var wall: float = pad[5]
+	var c := _pit_centre()
+	var pw := _prop_span(c - 42.0, c + 42.0, ps, wall)
+	pw = _seat(pw, Vector3(84.0, 0.0, 2.5), 0.03)
+	_add("pit_wall", "building", pw, "pit_wall", false)
+	var open_from: float = pad[1] + PIT_WALL_OPEN
+	var open_to: float = pad[4] - PIT_WALL_OPEN
+	_wall_segment(open_from, c - 42.0, ps, wall)
+	_wall_segment(c + 42.0, open_to, ps, wall)
+	var pb := _prop_span(c - 43.0, c + 43.0, ps, pad[7])
+	pb = _seat(pb, Vector3(86.0, 0.0, 15.0), 0.05)
+	_add("pit_building", "building", pb, "pit_building", false)
+	var far := -ps
+	var stand_front := 0.0
+	var k0 := index_at(-46.0)
+	for k in posmod(index_at(46.0) - k0, n) + 1:
+		stand_front = maxf(stand_front, _barrier_back(k0 + k, far))
+	stand_front += WALK
+	for centre in [-21.6, 21.6]:
+		var st := _prop_span(centre - 21.4, centre + 21.4, far, stand_front)
+		st.origin += st.basis.x * 1.4
+		st = _seat(st, Vector3(40.0, 0.0, 14.5), 0.05)
+		_add("grandstand", "building", st, "grandstand", false)
+	for k in 4:
+		var s := -50.0 - k * 5.5
+		var f := frame_at(s)
+		var lat := _barrier_back(index_at(s), far) + 2.2
+		_flag(f[0] + (f[2] as Vector3) * float(far) * lat)
+	for k in 3:
+		var s: float = c + 50.0 + k * 5.5
+		var f := frame_at(s)
+		var lat: float = pad[7] + 2.5
+		_flag(f[0] + (f[2] as Vector3) * float(ps) * lat)
+	for s in [c - 30.0, c + 30.0]:
+		var f := frame_at(s)
+		var q: Vector3 = f[0] + (f[2] as Vector3) * float(ps) * (pad[8] - 1.5)
+		_tower(q, -(f[2] as Vector3) * float(ps))
+	for s in [-50.0, 50.0]:
+		var f := frame_at(s)
+		var q: Vector3 = f[0] + (f[2] as Vector3) * float(far) * (stand_front + 18.0)
+		_tower(q, -(f[2] as Vector3) * float(far))
+
+
+func _wall_segment(s_from: float, s_to: float, sd: int, lateral: float) -> void:
+	if s_to - s_from < 4.0:
+		return
+	var poly := PackedVector3Array()
+	var toward := PackedVector3Array()
+	var steps := maxi(2, ceili((s_to - s_from) / 2.0))
+	for k in steps + 1:
+		var s := lerpf(s_from, s_to, float(k) / steps)
+		var f := frame_at(s)
+		poly.append(f[0] + (f[2] as Vector3) * float(sd) * lateral)
+		toward.append(-(f[2] as Vector3) * float(sd))
+	if sd > 0:
+		poly.reverse()
+		toward.reverse()
+	var none: Array[String] = []
+	_lay_poly(poly, toward, "concrete_fence", none, none, false)
+
+
+func _flag(q: Vector3) -> void:
+	var x := WIND.normalized()
+	var xf := Transform3D(Basis(x, Vector3.UP, x.cross(Vector3.UP)), q)
+	xf = _seat_centre(xf, 0.35, 0.05)
+	_add("flag_pole", "prop", xf, "flag_pole", false)
+
+
+func _tower(q: Vector3, toward: Vector3) -> void:
+	var z := Vector3(toward.x, 0.0, toward.z).normalized()
+	var x := Vector3.UP.cross(z)
+	var xf := Transform3D(Basis(x, Vector3.UP, z), q)
+	xf = _seat_centre(xf, 0.9, 0.1)
+	_add("floodlight", "tower", xf, "floodlight", false)
+
+
+func _near_complex(s: float, margin: float) -> bool:
+	if pad.size() < 10:
+		return absf(s) < margin
+	return s > pad[1] - margin and s < pad[4] + margin
+
+
+func _marshal_posts() -> void:
+	var count := maxi(4, roundi(length() / MARSHAL_SPACING))
+	for k in count:
+		var s0 := length() * (k + 0.5) / count
+		var placed := false
+		for tries in 16:
+			var s := s0 + (tries / 2) * 6.0 * (1.0 if tries % 2 == 0 else -1.0)
+			var i := index_at(s)
+			if _near_complex(s_rel(i), 30.0):
+				continue
+			var sd := zone_side[i] if zone_side[i] != 0 else (1 if (k % 2) == 0 else -1)
+			for side_try in [sd, -sd]:
+				var back := _barrier_back(i, side_try)
+				if back < 0.0:
+					continue
+				var from := back + 1.2
+				if not _free_behind(i, side_try, from, 3.0, 4.2):
+					continue
+				var xf := _prop_span(s_at[i] - 1.9, s_at[i] + 1.9, side_try, from)
+				xf = _seat(xf, Vector3(3.5, 0.0, 2.7), 0.05)
+				_add("marshal_post", "prop", xf, "marshal_post", false)
+				marshal_panels.append([s_at[i], xf, null])
+				placed = true
+				break
+			if placed:
+				break
+
+
+func _floodlights() -> void:
+	var count := maxi(3, roundi(length() / FLOODLIGHT_SPACING))
+	for k in count:
+		var s0 := length() * (k + 0.25) / count
+		for tries in 12:
+			var s := s0 + tries * 9.0
+			var i := index_at(s)
+			if _near_complex(s_rel(i), 40.0):
+				continue
+			var sd := -1 if k % 2 == 0 else 1
+			var back := _barrier_back(i, sd)
+			if back < 0.0:
+				continue
+			var from := back + 6.0
+			if not _free_behind(i, sd, from - 1.0, 3.0, 3.0):
+				continue
+			var f := frame_at(s_at[i])
+			_tower(f[0] + (f[2] as Vector3) * float(sd) * from, -(f[2] as Vector3) * float(sd))
+			break
+
+
+func _sponsor_boards() -> void:
+	for sd in [-1, 1]:
+		var kinds: PackedByteArray = line_kind[sd]
+		var s := 30.0
+		while s < length() - 30.0:
+			var i := index_at(s)
+			var ok := not _near_complex(s_rel(i), 20.0)
+			var span := 3 * 6.0 + 2 * BOARD_GAP
+			for k in range(-2, ceili(span / 2.0) + 2):
+				var j := posmod(i + k, n)
+				if absf(track.curvature[j]) > SPONSOR_CURVATURE or kinds[j] == Kind.NONE or kinds[j] == Kind.FENCE:
+					ok = false
+					break
+			if ok:
+				var back := 0.0
+				for k in range(0, ceili(span / 2.0) + 1):
+					back = maxf(back, _barrier_back(i + k, sd))
+				var from := back + 0.8
+				if _free_behind(i + ceili(span / 4.0), sd, from, 1.2, span):
+					var brand := _rng.randi() % 6
+					for b in 3:
+						var s0 := s_at[i] + b * (6.0 + BOARD_GAP)
+						var xf := _prop_span(s0, s0 + 6.0, sd, from)
+						xf = _seat(xf, Vector3(6.0, 0.0, 1.0), 0.04)
+						_add("sponsor_board_%d" % ((brand + b) % 6 + 1), "board", xf, "sponsor_board", false)
+					s += SPONSOR_SPACING
+					continue
+			s += 8.0
+
+
+func _braking_boards(line: RacingLine) -> void:
+	var v := line.line_v
+	var apexes := line.apexes
+	for ai in apexes.size():
+		var a := apexes[ai]
+		var prev := apexes[posmod(ai - 1, apexes.size())]
+		var b := a
+		var guard := 0
+		while guard < n / 2 and v[posmod(b - 1, n)] >= v[posmod(b, n)] - 0.05:
+			b -= 1
+			guard += 1
+		var drop := v[posmod(b, n)] - v[a]
+		var sign_a := signf(track.curvature[a])
+		var turn_in := a
+		while a - turn_in < n / 4 and signf(track.curvature[posmod(turn_in - 1, n)]) == sign_a and absf(track.curvature[posmod(turn_in - 1, n)]) > CORNER_CURVATURE:
+			turn_in -= 1
+		var sd := 1 if sign_a > 0.0 else -1
+		if ai < 16:
+			_board("corner_board_%02d" % (ai + 1), posmod(turn_in - 8, n), sd)
+		if drop < 35.0 / 3.6:
+			continue
+		var s_ref := s_at[posmod(turn_in, n)]
+		var room := s_ref - s_at[posmod(prev, n)]
+		if room <= 0.0:
+			room += length()
+		for dist in [100.0, 200.0, 300.0]:
+			if dist > room - 50.0:
+				continue
+			var i := index_at(s_ref - dist)
+			var straight_ok := true
+			for k in range(-3, 4):
+				if absf(track.curvature[posmod(i + k, n)]) > 1.0 / 200.0:
+					straight_ok = false
+			if straight_ok:
+				_board("braking_board_%d" % int(dist), i, sd)
+
+
+func _board(asset: String, i: int, sd: int) -> void:
+	var d := _barrier_d(i, sd)
+	var lat := _edge(i) + 2.5
+	if zone_side[i] == sd and zone_kind[i] != 0:
+		lat = (req[sd] as PackedFloat32Array)[i] - ZONE_MARGIN + 0.8
+	if d > 0.0:
+		lat = minf(lat, d - 0.9)
+	lat = maxf(lat, RaceTrack.HALF_WIDTH + 1.0)
+	if absf(s_rel(i)) < 3.0:
+		i = posmod(i + 3, n)
+	var f := frame_at(s_at[i])
+	var p: Vector3 = f[0] + (f[2] as Vector3) * float(sd) * lat
+	var xf := Transform3D(Basis(f[1], Vector3.UP, (f[1] as Vector3).cross(Vector3.UP)), p)
+	xf = _seat_centre(xf, 0.5, 0.04)
+	board_items.append([asset, "board", xf, "", false])
+
+
+func _on_road(it: Array) -> bool:
+	var xf: Transform3D = it[2]
+	var hint := -1
+	for box: Array in FurnitureCatalog.boxes(it[3]):
+		var pos: Vector3 = box[0]
+		var size: Vector3 = box[1]
+		for fx in [0.0, 0.5, 1.0]:
+			for fz in [0.0, 0.5, 1.0]:
+				var q := xf * (pos + Vector3(size.x * fx, 0.0, size.z * fz))
+				hint = track.nearest(q, hint)
+				if absf(track.lateral_offset(q, hint)) < RaceTrack.HALF_WIDTH + ROAD_CLEAR:
+					return true
+	return false
+
+
+func _build_collision() -> void:
+	var kept: Array = []
+	for it: Array in items:
+		if _on_road(it):
+			push_warning("furniture: %s would stand on the road, skipped" % it[0])
+		else:
+			kept.append(it)
+	items = kept
+	_body = StaticBody3D.new()
+	_body.name = "Walls"
+	_body.collision_layer = Car.WALL_LAYER
+	_body.collision_mask = 0
+	var mat := PhysicsMaterial.new()
+	mat.friction = WALL_FRICTION
+	_body.physics_material_override = mat
+	add_child(_body)
+	var count := 0
+	for it: Array in items:
+		var fam: String = it[3]
+		for box: Array in FurnitureCatalog.boxes(fam):
+			var xf: Transform3D = it[2]
+			var pos: Vector3 = box[0]
+			var size: Vector3 = box[1]
+			var centre := xf * (pos + size * 0.5)
+			var x := xf.basis.x
+			var sx := x.length()
+			var bx := x / sx
+			var bz := xf.basis.z.normalized()
+			var by := bz.cross(bx).normalized()
+			bz = bx.cross(by)
+			var shape := BoxShape3D.new()
+			shape.size = Vector3(size.x * sx, size.y, size.z)
+			var cs := CollisionShape3D.new()
+			cs.shape = shape
+			cs.transform = Transform3D(Basis(bx, by, bz), centre)
+			_body.add_child(cs)
+			count += 1
+	if OS.get_environment("FURNITURE_LOG") == "1":
+		print("furniture: %d items, %d collision boxes" % [items.size(), count])
+
+
+func _render(list: Array, root: Node3D) -> void:
+	var groups := {}
+	for it: Array in list:
+		var xf: Transform3D = it[2]
+		var cell := Vector2i(floori(xf.origin.x / CELL), floori(xf.origin.z / CELL))
+		var key := "%s|%s|%d|%d" % [it[0], it[1], cell.x, cell.y]
+		if not groups.has(key):
+			groups[key] = []
+		(groups[key] as Array).append(xf)
+		if it[4]:
+			var gkey := "%s|grass|%d|%d" % [it[0], cell.x, cell.y]
+			if not groups.has(gkey):
+				groups[gkey] = []
+			(groups[gkey] as Array).append(xf)
+	for key: String in groups:
+		var parts := key.split("|")
+		var asset := parts[0]
+		var cls := parts[1]
+		var xfs: Array = groups[key]
+		if cls == "grass":
+			var gm: Mesh = FurnitureCatalog.asset(asset).get("grass")
+			if gm != null:
+				_mmi(root, gm, xfs, 0.0, LOD_CLASS["grass"][0], false)
+			continue
+		var spec: Array = LOD_CLASS[cls]
+		var begin := 0.0
+		for l in FurnitureCatalog.LODS:
+			var mesh := FurnitureCatalog.lod(asset, l)
+			var end: float = spec[l]
+			if mesh != null:
+				_mmi(root, mesh, xfs, begin, end, spec[3][l])
+			begin = end
+		_specials(asset, xfs, root)
+
+
+func _mmi(root: Node3D, mesh: Mesh, xfs: Array, begin: float, end: float, shadow: bool) -> void:
+	FurnitureMaterials.fix_mesh(mesh)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xfs.size()
+	for k in xfs.size():
+		mm.set_instance_transform(k, xfs[k])
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.visibility_range_begin = begin
+	mi.visibility_range_begin_margin = 4.0 if begin > 0.0 else 0.0
+	mi.visibility_range_end = end
+	mi.visibility_range_end_margin = 4.0
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+
+
+func _specials(asset: String, xfs: Array, root: Node3D) -> void:
+	var a := FurnitureCatalog.asset(asset)
+	match asset:
+		"start_gantry":
+			for xf: Transform3D in xfs:
+				for k in 5:
+					var mesh: Mesh = a.get("start_light_%d" % (k + 1))
+					if mesh == null:
+						continue
+					var mi := _special(root, mesh, xf, 600.0)
+					mi.material_override = FurnitureMaterials.lamp_material(mesh.surface_get_material(0))
+					mi.set_instance_shader_parameter("lamp_color", LIGHT_RED)
+					mi.set_instance_shader_parameter("lamp_energy", 0.0)
+					start_lights.append(mi)
+				var disp: Mesh = a.get("timing_display")
+				if disp != null:
+					_special(root, disp, xf, 800.0)
+		"marshal_post":
+			var mesh: Mesh = a.get("marshal_light_panel")
+			for xf: Transform3D in xfs:
+				for m: Array in marshal_panels:
+					if (m[1] as Transform3D).origin.is_equal_approx(xf.origin) and mesh != null:
+						var mi := _special(root, mesh, xf, 400.0)
+						mi.material_override = FurnitureMaterials.lamp_material(mesh.surface_get_material(0))
+						mi.set_instance_shader_parameter("lamp_color", PANEL_GREEN)
+						mi.set_instance_shader_parameter("lamp_energy", 2.0)
+						m[2] = mi
+		"flag_pole":
+			var cloth: Mesh = a.get("flag_cloth")
+			if cloth != null:
+				for xf: Transform3D in xfs:
+					_special(root, cloth, xf, 500.0)
+
+
+func _special(root: Node3D, mesh: Mesh, xf: Transform3D, end: float) -> MeshInstance3D:
+	FurnitureMaterials.fix_mesh(mesh)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.transform = xf
+	mi.visibility_range_end = end
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+	return mi
+
+
+func _render_stand_ins() -> void:
+	var groups := {}
+	for it: Array in items:
+		var fam: String = FurnitureCatalog.COLLISION_FAMILY.get(it[3], it[3])
+		var boxes := FurnitureCatalog.boxes(fam)
+		for b in boxes.size():
+			var key := "%s|%d" % [fam, b]
+			if not groups.has(key):
+				groups[key] = []
+			(groups[key] as Array).append(it[2])
+	for key: String in groups:
+		var parts := key.split("|")
+		var fam := parts[0]
+		var box: Array = FurnitureCatalog.boxes(fam)[int(parts[1])]
+		var pos: Vector3 = box[0]
+		var size: Vector3 = box[1]
+		var mesh := BoxMesh.new()
+		mesh.size = size
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = FurnitureCatalog.STAND_IN.get(fam, Color(0.6, 0.6, 0.6))
+		mat.roughness = 0.75
+		mesh.material = mat
+		var off := Transform3D(Basis(), pos + size * 0.5)
+		var xfs: Array = []
+		for xf: Transform3D in groups[key]:
+			xfs.append(xf * off)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = xfs.size()
+		for k in xfs.size():
+			mm.set_instance_transform(k, xfs[k])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		_visual_root.add_child(mi)
+
+
+func _update_marshals() -> void:
+	if marshal_panels.is_empty() or not cars_source.is_valid():
+		return
+	var offs := PackedFloat32Array()
+	for car: Car in cars_source.call():
+		if car == null or not is_instance_valid(car) or not car.visible:
+			continue
+		var bad := 0
+		var hint := -1
+		for w in car.wheels:
+			if w.grounded and w.surface < 0.7:
+				bad += 1
+			if w.track_hint >= 0:
+				hint = w.track_hint
+		if bad >= 2:
+			var i := track.nearest(car.global_position, hint)
+			offs.append(s_at[i])
+	for m: Array in marshal_panels:
+		var mi := m[2] as MeshInstance3D
+		if mi == null:
+			continue
+		var yellow := false
+		for s in offs:
+			var ds := absf(s - float(m[0]))
+			ds = minf(ds, length() - ds)
+			if ds < MARSHAL_REACH:
+				yellow = true
+				break
+		mi.set_instance_shader_parameter("lamp_color", PANEL_YELLOW if yellow else PANEL_GREEN)
+		mi.set_instance_shader_parameter("lamp_energy", 3.5 if yellow else 2.0)

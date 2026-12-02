@@ -33,6 +33,7 @@ var spinning := {}
 var bot_company := 0.0
 var bot_time := 0.0
 var last_contacts := {}
+var last_walls := {}
 
 
 func _initialize() -> void:
@@ -156,6 +157,9 @@ func _physics_process(delta: float) -> bool:
 							near += " %s(gap %.1f d %.1f)" % [o.name, director.line.ds(c.s, o.s), o.d]
 					print("SPIN t=%.1f %s s=%.0f d=%.1f v=%.0f tgt=%.0f draft=%.2f pass=%d evade=%.0f atk=%s near:%s" % [director.race_clock, c.name, c.s, c.d, c.car.speed * 3.6, c.driver.target_speed * 3.6 if c.driver else 0.0, c.car.draft, c.driver.pass_side if c.driver else 0, c.driver.evading if c.driver else 0.0, str(c.driver.attack_target != null) if c.driver else "-", near])
 			spinning[c] = slipping
+			if c.car.wall_hits > int(last_walls.get(c, 0)) and _env("HITS", "0") == "1":
+				print("WALL t=%.1f %s s=%.0f d=%.1f v=%.0f resets=%d" % [director.race_clock, c.name, c.s, c.d, c.car.wall_speed * 3.6, c.resets])
+			last_walls[c] = c.car.wall_hits
 			if c.is_player and not c.finished:
 				bot_time += delta
 				for o in director.competitors:
@@ -244,7 +248,11 @@ func _report() -> void:
 	var resets := 0
 	var offs := 0
 	var mistakes := 0
+	var walls := 0
+	var wall_speed := 0.0
 	for c in director.competitors:
+		walls += c.car.wall_hits
+		wall_speed = maxf(wall_speed, c.car.wall_speed)
 		mistakes += c.driver.mistakes_made if c.driver else 0
 		resets += c.resets
 		offs += c.off_track_count
@@ -274,4 +282,5 @@ func _report() -> void:
 	print("METRICS pace_corr=%.2f reversals_per_lap=%.0f" % [pace_corr, reversals / maxf(laps_driven, 1)])
 	print("EXTRA late_passes=%d corr=%.2f spins=%d bot_company=%.0f%% pass_tried=%d done=%d aborted=%d" % [late_passes, corr, spins, bot_company / maxf(bot_time, 0.01) * 100.0, tried, done_p, aborted])
 	contacts = (ai_fault + bot_fault + side_hits) * 2
+	print("WALLS hits=%d fastest=%.0f km/h" % [walls, wall_speed * 3.6])
 	print("SUMMARY level=%s seed=%d contacts=%d ai_rear=%d bot_rear=%d side=%d overtakes=%d late=%d corr=%.2f spins=%d offs=%d resets=%d mistakes=%d battle=%.0f%% spread=%.1f" % [AiSkill.level_name(director.level), director.seed_value, contacts / 2, ai_fault, bot_fault, side_hits, overtakes, late_passes, corr, spins, offs, resets, mistakes, battle * 100.0, spread])

@@ -406,15 +406,15 @@ func _draw_hot_lap(race: RaceDirector) -> void:
 
 func _draw_lights(race: RaceDirector) -> void:
 	var center := Vector2(size.x * 0.5, size.y * 0.3)
-	var r := Rect2(center - Vector2(150, 45), Vector2(300, 90))
+	var r := Rect2(center - Vector2(190, 40), Vector2(380, 80))
 	draw_rect(r, PANEL)
-	for i in 3:
-		var p := center + Vector2((i - 1) * 90, 0)
-		var on := race.lights > i and race.state == RaceDirector.State.COUNTDOWN
-		var go := race.state == RaceDirector.State.RACING
-		var col := GOOD if go else (BAD if on else Color(0.2, 0.2, 0.22))
-		draw_circle(p, 30.0, col)
-	if race.state == RaceDirector.State.RACING:
+	var lit := race.start_lights()
+	var go := race.state == RaceDirector.State.RACING
+	for i in 5:
+		var p := center + Vector2((i - 2) * 72, 0)
+		var col := GOOD if go else (BAD if i < lit else Color(0.2, 0.2, 0.22))
+		draw_circle(p, 26.0, col)
+	if go:
 		_text_c(center + Vector2(0, 90), "GO", 48, GOOD)
 
 

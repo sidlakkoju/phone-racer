@@ -6,6 +6,7 @@ const AIR_DENSITY := 1.225
 const NOMINAL_LOAD := 3500.0
 const GROUND_LAYER := 1
 const CAR_LAYER := 2
+const WALL_LAYER := 4
 const TOW_ACCEL := 2.2
 const TOW_FULL_SPEED := 50.0
 const OUT_HEADER := 20
@@ -58,6 +59,8 @@ var draft := 0.0
 var contact_count := 0
 var contact_speed := 0.0
 var contact_log: Array = []
+var wall_hits := 0
+var wall_speed := 0.0
 
 var wheels: Array[Wheel] = []
 var gear := 1
@@ -97,7 +100,7 @@ func _ready() -> void:
 	can_sleep = false
 	continuous_cd = true
 	collision_layer = CAR_LAYER
-	collision_mask = GROUND_LAYER | CAR_LAYER
+	collision_mask = GROUND_LAYER | CAR_LAYER | WALL_LAYER
 	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
 	linear_damp = 0.0
 	angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
@@ -130,6 +133,9 @@ func _on_body_entered(body: Node) -> void:
 		contact_speed = (linear_velocity - (body as Car).linear_velocity).length()
 		if contact_log.size() < 2048:
 			contact_log.append(body)
+	elif body is CollisionObject3D and (body as CollisionObject3D).collision_layer & WALL_LAYER:
+		wall_hits += 1
+		wall_speed = maxf(wall_speed, linear_velocity.length())
 
 
 func apply_tuning() -> void:

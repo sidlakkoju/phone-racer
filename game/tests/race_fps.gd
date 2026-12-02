@@ -22,6 +22,9 @@ func _initialize() -> void:
 	Engine.max_fps = 0
 	if OS.get_environment("WINDOWED") == "":
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	if OS.get_environment("RES") != "":
+		var wh := OS.get_environment("RES").split("x")
+		DisplayServer.window_set_size(Vector2i(int(wh[0]), int(wh[1])))
 	measure = float(OS.get_environment("SECONDS")) if OS.get_environment("SECONDS") != "" else 40.0
 	shots_dir = OS.get_environment("SHOTS")
 	drive = load("res://scenes/drive.tscn").instantiate()
@@ -95,6 +98,10 @@ func _report() -> void:
 			under100 += 1
 		if v > 1000.0 / 120.0:
 			under120 += 1
+	var gs := gpu.duplicate()
+	gs.sort()
+	if _avg(gpu) > 0.0:
+		print("GPU avg %.2f ms  p99 %.2f ms  max %.2f ms  (%.0f / %.0f fps if GPU-bound)" % [_avg(gpu), gs[int(gs.size() * 0.99)], gs[gs.size() - 1], 1000.0 / maxf(_avg(gpu), 0.01), 1000.0 / maxf(gs[int(gs.size() * 0.99)], 0.01)])
 	var cars := drive.race.competitors.size()
 	print("BREAKDOWN render cpu %.2f ms  process %.2f ms  physics %.2f ms  draws %.0f  prims %.0f" % [_avg(cpu), _avg(proc), Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, _avg(draws), _avg(prims)])
 	var pv := drive.planner_view

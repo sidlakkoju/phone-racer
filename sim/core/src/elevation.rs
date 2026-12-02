@@ -400,13 +400,30 @@ fn blended_base(points: &[DVec3], sides: &[DVec3], heights: &[f64], bank: &[f64]
     Some((best, num / den, num_o / den))
 }
 
+pub const PAD_FADE: f64 = 16.0;
+
+fn pad_weight(pads: &[(f64, usize, usize, f64)], n: usize, k: usize, lat: f64) -> f64 {
+    let mut w: f64 = 0.0;
+    for &(side, from, len, outer) in pads {
+        let across = lat * side;
+        if across <= 0.0 {
+            continue;
+        }
+        let off = (k + n - from) % n;
+        let outside = if off < len { 0.0 } else { (off - len + 1).min(n - off) as f64 * 2.0 };
+        let along = 1.0 - smoothstep(0.0, PAD_FADE, outside);
+        w = w.max(along * (1.0 - smoothstep(outer, outer + PAD_FADE, across)));
+    }
+    w
+}
+
 fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
 impl Terrain {
-    pub fn build(points: &[DVec3], sides: &[DVec3], prof: &mut Profile, bounds: (f64, f64, f64, f64), road_half: f64, p: &ElevationParams) -> Terrain {
+    pub fn build(points: &[DVec3], sides: &[DVec3], prof: &mut Profile, bounds: (f64, f64, f64, f64), road_half: f64, pads: &[(f64, usize, usize, f64)], p: &ElevationParams) -> Terrain {
         let n = points.len();
         let (bx, bz, bw, bh) = bounds;
         let x0 = bx - p.margin;
@@ -443,6 +460,7 @@ impl Terrain {
         let band = road_half;
         let mut h = vec![0.0f64; nx * nz];
         let mut dist = vec![f64::INFINITY; nx * nz];
+        let mut flat = vec![0.0f64; nx * nz];
         for j in 0..nz {
             for i in 0..nx {
                 let x = x0 + i as f64 * p.cell;
@@ -463,11 +481,14 @@ impl Terrain {
                     }
                 };
                 dist[idx] = ad;
+                let lat = (DVec2::new(x - points[k].x, z - points[k].z)).dot(DVec2::new(sides[k].x, sides[k].z));
+                let pad = pad_weight(pads, n, k, lat);
+                flat[idx] = pad;
                 if ad <= band {
                     h[idx] = base;
                 } else {
                     let natural = land.eval(x, z) + off * (1.0 - smoothstep(band, 110.0, ad));
-                    h[idx] = base + (natural - base) * smoothstep(0.0, 40.0, ad - band);
+                    h[idx] = base + (natural - base) * smoothstep(0.0, 40.0, ad - band) * (1.0 - pad);
                 }
             }
         }
@@ -480,7 +501,7 @@ impl Terrain {
                         tmp[idx] = h[idx];
                         continue;
                     }
-                    let w = smoothstep(band + 2.0, band + 12.0, dist[idx]);
+                    let w = smoothstep(band + 2.0, band + 12.0, dist[idx]) * (1.0 - flat[idx]);
                     let avg = 0.25 * (h[idx - 1] + h[idx + 1] + h[idx - nx] + h[idx + nx]);
                     tmp[idx] = h[idx] + (avg - h[idx]) * w;
                 }

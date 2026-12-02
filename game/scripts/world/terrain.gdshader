@@ -14,6 +14,8 @@ uniform sampler2D dirt_ar : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D dirt_nh : filter_linear_mipmap, repeat_enable;
 uniform sampler2D rock_ar : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D rock_nh : filter_linear_mipmap, repeat_enable;
+uniform sampler2D turf_ar : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D turf_nh : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D gravel_ar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D gravel_nh : filter_linear_mipmap, repeat_enable;
 uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
@@ -33,9 +35,12 @@ uniform float detail_near = 25.0;
 uniform float detail_far = 40.0;
 uniform vec3 lawn_tint : source_color = vec3(0.56, 0.62, 0.46);
 uniform vec3 meadow_tint : source_color = vec3(0.57, 0.62, 0.45);
-uniform vec3 turf_color : source_color = vec3(0.16, 0.42, 0.12);
-uniform vec3 runoff_a : source_color = vec3(0.17, 0.24, 0.4);
-uniform vec3 runoff_b : source_color = vec3(0.42, 0.15, 0.13);
+uniform vec3 turf_color : source_color = vec3(0.15, 0.25, 0.15);
+uniform vec3 turf_dirt : source_color = vec3(0.2, 0.19, 0.16);
+uniform float turf_size = 2.4;
+uniform float turf_contrast = 1.0;
+uniform vec3 runoff_a : source_color = vec3(0.56, 0.56, 0.54);
+uniform vec3 runoff_b : source_color = vec3(0.4, 0.2, 0.18);
 uniform float mow_width = 5.0;
 uniform float mow_contrast = 0.08;
 
@@ -145,12 +150,33 @@ void fragment() {
 		nh = mix(nh, rn, hb);
 	}
 
-	float turf = step(0.5, meta.r) * aa_band(ad, half_width + curb_width - 0.05, half_width + curb_width + gravel_gap) * (1.0 - step(0.5, f.a));
+	float turf_edge = half_width + curb_width + gravel_gap;
+	float turf = step(0.5, meta.r) * aa_band(ad, half_width + curb_width - 0.05, turf_edge) * (1.0 - step(0.5, f.a));
+	float turf_rough = 1.0;
 	if (turf > 0.001) {
-		vec4 ta = textureGrad(lawn_ar, wp / 0.9, wx / 0.9, wy / 0.9);
-		float fib = 0.85 + 0.15 * ta.g / max(dot(ta.rgb, vec3(0.333)), 0.05);
-		albedo = mix(albedo, turf_color * fib * (0.92 + 0.08 * sin(wp.x * 9.0 + wp.y * 9.0)), turf);
-		nh = mix(nh, vec4(0.5, 0.5, 0.72, 0.5), turf * 0.6);
+		float across = ad - half_width - curb_width;
+		vec2 tuv = vec2(wp.x + wp.y, wp.x - wp.y) * (0.7071 / turf_size);
+		vec2 tdx = vec2(wx.x + wx.y, wx.x - wx.y) * (0.7071 / turf_size);
+		vec2 tdy = vec2(wy.x + wy.y, wy.x - wy.y) * (0.7071 / turf_size);
+		vec4 ta = textureGrad(turf_ar, tuv, tdx, tdy);
+		vec4 tn = textureGrad(turf_nh, tuv, tdx, tdy);
+		float fib = 1.0 + (ta.r - 0.5) * 2.0 * turf_contrast;
+		float near_curb = 1.0 - smoothstep(0.0, 0.7, across);
+		float corner_k = clamp(abs(meta.a) * 1.5, 0.0, 1.0);
+		float n_scuff = textureGrad(noise_map, wp * 0.09, wx * 0.09, wy * 0.09).a;
+		float wear = clamp(smoothstep(0.45, 0.8, n_scuff * 0.7 + n_mid * 0.4) * (0.35 + 0.65 * near_curb) * (0.4 + 0.6 * corner_k), 0.0, 1.0);
+		float scuff = smoothstep(0.66, 0.82, textureGrad(noise_map, wp * 0.21 + vec2(0.0, across * 0.6), wx * 0.21, wy * 0.21).b) * (0.3 + 0.7 * corner_k);
+		float pellet = step(0.9, hash12(floor(wp * 70.0))) * detail * (0.4 + 0.6 * wear);
+		vec3 tc = turf_color * fib * (0.9 + 0.2 * n_mid);
+		tc = mix(tc, mix(tc, vec3(dot(tc, vec3(0.33))), 0.45) * 1.25, wear * 0.7);
+		tc = mix(tc, vec3(0.035, 0.035, 0.033), max(scuff * 0.55, pellet * 0.6));
+		tc = mix(tc, turf_dirt * fib, near_curb * near_curb * 0.75);
+		float seam = aa_band(across, gravel_gap - 0.035, gravel_gap) * 0.35;
+		tc *= 1.0 - seam;
+		albedo = mix(albedo, tc, turf);
+		nh = mix(nh, vec4(tn.rg, tn.b, tn.a), turf * mix(1.0, 0.55, wear));
+		ao = mix(ao, ao * mix(1.0, ta.a, 0.6 * detail), turf);
+		turf_rough = mix(1.0, mix(0.9, 0.74, wear), turf);
 	}
 
 	float gravel = smoothstep(0.3, 0.7, f.b + (n_hi - 0.5) * 0.45);
@@ -173,17 +199,18 @@ void fragment() {
 		float band = mod(floor(u), 2.0);
 		float edge = aa_band_w(fract(u), 0.03, 0.97, uw);
 		vec3 paint = mix(runoff_a, runoff_b, band);
-		float wear = smoothstep(0.6, 0.85, n_hi * 0.6 + textureGrad(noise_map, wp * 0.4, wx * 0.4, wy * 0.4).a * 0.5);
+		float wear = smoothstep(0.5, 0.8, n_hi * 0.6 + textureGrad(noise_map, wp * 0.4, wx * 0.4, wy * 0.4).a * 0.5 + n_mid * 0.15);
 		vec3 tarmac = pa.rgb * 0.9;
-		vec3 painted = mix(tarmac, mix(paint * (0.7 + 0.5 * pa.r), tarmac, wear * 0.85), edge);
+		vec3 faded = mix(paint, tarmac * 1.4, 0.3) * (0.72 + 0.4 * pa.r);
+		vec3 painted = mix(tarmac, mix(faded, tarmac, wear * 0.8), edge * 0.9);
 		albedo = mix(albedo, painted, runoff);
 		nh = mix(nh, vec4(pn.rg, mix(0.6, pn.b, wear), pn.a), runoff);
 	}
 
-	float grassy = 1.0 - max(max(gravel, runoff), rock);
+	float grassy = (1.0 - max(max(gravel, runoff), rock)) * (1.0 - turf);
 	ALBEDO = albedo;
-	ROUGHNESS = clamp(max(nh.b, 0.86 * grassy), 0.3, 1.0);
-	SPECULAR = mix(0.4, 0.22, grassy);
+	ROUGHNESS = clamp(max(nh.b, 0.86 * grassy) * mix(1.0, turf_rough, turf), 0.3, 1.0);
+	SPECULAR = mix(mix(0.4, 0.22, grassy), 0.32, turf);
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.25;
 	vec3 n = detail > 0.001 ? world_normal(nrm, nh.rg, detail) : nrm;
