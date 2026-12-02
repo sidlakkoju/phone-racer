@@ -25,13 +25,45 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 - `<asset>_grass` meshes are optional weed tufts at the base (material `env_grass`); hide them where the barrier stands on tarmac.
 - `env_fence` is alpha-blended on purpose. In an in-engine test at 25 to 200 m an alpha-tested mesh turned solid or vanished in the mip chain; blending lets the wires average into a translucent veil. Alpha to coverage or alpha hash are alternatives if sorting is a problem.
 
+## Solidity rules (asset pass v2)
+
+- Godot's automatic mesh LODs are off for every furniture GLB: `envlib.write_import` writes `meshes/generate_lods=false` into `game/env/hd/<asset>.glb.import` on export (it patches an existing file or writes a stub). The hand-built `_lod0/1/2` meshes are the only detail levels. With the automatic ones on, the default tier (`mesh_lod_threshold` 1.0) decimated these meshes a second time: a tyre wall went from 5122 triangles to 70, the floodlight's far mesh lost its mast and the pit building's faces collapsed into each other.
+- LOD0 hard edges are bevelled in `envlib.bevel_object` (`bevel=` in `Family.add`, 4 mm on Armco hardware up to 25 mm on the pit building, two segments on the large concrete pieces) and shaded with face-weighted normals, so edges carry a highlight instead of a one-pixel crease. Edges whose neighbouring face is narrower than 2.4 bevel widths are left alone, which keeps thin plates from collapsing. LOD1 and LOD2 are not bevelled; a bevel is below one pixel at their ranges.
+- No single sheets with exposed edges: roofs and canopies are `MB.slab` (closed, 10 to 14 cm thick), sign faces are 30 mm boxes, sponsor hoardings are rigid 35 mm panels on a post frame, the tyre-wall belt is 24 mm with a chamfered top, Armco rails are 8 mm.
+- LOD0 tubes have at least six sides (`MB(min_sides=6)`) and tyres sixteen.
+- Far LODs keep the silhouette and widen what would fall below a pixel: fence posts and top rails, pit-wall posts, gantry truss chords and diagonals (`MB.truss` scales radii 1.5 and 2.4 times in LOD1 and LOD2), sign posts, flag poles, and the floodlight ladder (a single strip in LOD2). Parts that cannot hold a pixel and are not silhouette (fence cables, ladder rungs, safety hoops, lightning rod) are dropped instead.
+- `blender -b art/env/<family>.blend -P art/env/scripts/check_coplanar.py` lists faces of one mesh that lie in the same plane, face the same way and overlap (z-fighting); `-- <object prefix>` limits it and `COPLANAR_MAX=n` lists more pairs. Barriers and signage are clean. The buildings report only joints between parts of the same material (truss nodes, rail ends).
+- Vertex colours hold ambient occlusion and one low-frequency grime term only; texture detail is broad (wear, streaks and scuffs are few and wide, normal maps at 30 to 60 % of their source strength).
+- In-engine checks: `tests/env_shots.gd` has close-up spots for every family (`ONLY=close`, `ONLY=pit_garages`; `RES=2560x1440 WINDOWED=1` sets the window size), and `tests/flicker_probe.gd` holds the camera at six spots, moves it 0.6 mm between frames and reports how many pixels change by more than 0.1 in brightness, with a heat image per spot (`OUT=...`, `ONLY=...`, `GFX_AA=taa` to test a temporal mode). Filled areas in the heat image are z-fighting; thin lines are edge aliasing. Run both with `PHONE_RACER_PORT=0` while another copy of the game is open.
+
+### Triangles before and after v2
+
+| Asset | LOD0 | LOD1 | LOD2 |
+|---|---|---|---|
+| armco | 1324 → 1572 | 644 → 644 | 196 → 196 |
+| armco_end | 1896 → 2094 | 890 → 890 | 260 → 260 |
+| tyre_wall | 5122 → 6830 | 3054 → 3058 | 824 → 824 |
+| tyre_wall_painted | 5122 → 6830 | 3054 → 3058 | 824 → 824 |
+| concrete_barrier | 306 → 212 | 166 → 86 | 38 → 38 |
+| concrete_fence | 1456 → 918 | 634 → 512 | 144 → 96 |
+| braking_board_300 | 744 → 748 | 268 → 292 | 60 → 32 |
+| corner_board_01 | 448 → 470 | 182 → 206 | 32 → 22 |
+| sponsor_board_1 | 1462 → 510 | 850 → 200 | 86 → 52 |
+| pit_building | 6044 → 16410 | 3320 → 3138 | 660 → 654 |
+| pit_wall | 6962 → 6470 | 3494 → 1294 | 864 → 960 |
+| grandstand | 34846 → 36318 | 18920 → 18962 | 4648 → 4642 |
+| floodlight | 5502 → 4028 | 2490 → 550 | 232 → 198 |
+| start_gantry | 8356 → 6702 | 3322 → 1670 | 630 → 660 |
+| marshal_post | 1644 → 1296 | 408 → 384 | 152 → 128 |
+| flag_pole | 354 → 348 | 118 → 118 | 23 → 23 |
+
 ## Family: barriers (`art/env/barriers.blend`)
 
 ### armco
 
 - **File:** `game/env/hd/armco.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 4.13 x 0.55 x 0.81 m
-- **Triangles:** LOD0 1324, LOD1 644, LOD2 196
+- **Triangles:** LOD0 1572, LOD1 644, LOD2 196
 - **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_grass` (grass tufts 512x256 RGBA, alpha-tested at 0.4, two-sided)
 - **Pivot:** start end, ground level, track-facing front line at local Y=0 (Blender) with the body extending to +Y
 - **Tiling:** 4.0 m along +X; variants (no suffix, _b, _c) are interchangeable
@@ -41,7 +73,7 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 
 - **File:** `game/env/hd/armco_b.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 4.00 x 0.55 x 0.81 m
-- **Triangles:** LOD0 1324, LOD1 644, LOD2 196
+- **Triangles:** LOD0 1572, LOD1 644, LOD2 196
 - **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_grass` (grass tufts 512x256 RGBA, alpha-tested at 0.4, two-sided)
 - **Pivot:** start end, ground level, track-facing front line at local Y=0 (Blender) with the body extending to +Y
 - **Tiling:** 4.0 m along +X; variants (no suffix, _b, _c) are interchangeable
@@ -51,7 +83,7 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 
 - **File:** `game/env/hd/armco_c.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 4.02 x 0.57 x 0.81 m
-- **Triangles:** LOD0 1324, LOD1 644, LOD2 196
+- **Triangles:** LOD0 1572, LOD1 644, LOD2 196
 - **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_grass` (grass tufts 512x256 RGBA, alpha-tested at 0.4, two-sided)
 - **Pivot:** start end, ground level, track-facing front line at local Y=0 (Blender) with the body extending to +Y
 - **Tiling:** 4.0 m along +X; variants (no suffix, _b, _c) are interchangeable
@@ -61,7 +93,7 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 
 - **File:** `game/env/hd/armco_end.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 3.00 x 0.59 x 1.48 m
-- **Triangles:** LOD0 1896, LOD1 890, LOD2 260
+- **Triangles:** LOD0 2094, LOD1 890, LOD2 260
 - **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** armco_end: joining end at the origin, rail flares back and buries toward +X over 3 m; armco_start is its mirror with the joining end at X=3
 - **Tiling:** 3.0 m terminal
@@ -71,7 +103,7 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 
 - **File:** `game/env/hd/armco_start.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 3.00 x 0.59 x 1.48 m
-- **Triangles:** LOD0 1896, LOD1 890, LOD2 260
+- **Triangles:** LOD0 2094, LOD1 890, LOD2 260
 - **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** armco_end: joining end at the origin, rail flares back and buries toward +X over 3 m; armco_start is its mirror with the joining end at X=3
 - **Tiling:** 3.0 m terminal
@@ -80,8 +112,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### tyre_wall
 
 - **File:** `game/env/hd/tyre_wall.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 4.00 x 1.55 x 1.08 m
-- **Triangles:** LOD0 5122, LOD1 3054, LOD2 824
+- **Size (X along track, Y depth, Z height in Blender):** 4.00 x 1.57 x 1.06 m
+- **Triangles:** LOD0 6830, LOD1 3058, LOD2 824
 - **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_grass` (grass tufts 512x256 RGBA, alpha-tested at 0.4, two-sided)
 - **Pivot:** start end, ground level, track-facing front line at local Y=0 (Blender) with the body extending to +Y
 - **Tiling:** 4.0 m along +X; variants (no suffix, _b, _c) are interchangeable
@@ -90,8 +122,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### tyre_wall_b
 
 - **File:** `game/env/hd/tyre_wall_b.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 4.14 x 1.55 x 1.08 m
-- **Triangles:** LOD0 5122, LOD1 3054, LOD2 824
+- **Size (X along track, Y depth, Z height in Blender):** 4.14 x 1.58 x 1.06 m
+- **Triangles:** LOD0 6830, LOD1 3058, LOD2 824
 - **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_grass` (grass tufts 512x256 RGBA, alpha-tested at 0.4, two-sided)
 - **Pivot:** start end, ground level, track-facing front line at local Y=0 (Blender) with the body extending to +Y
 - **Tiling:** 4.0 m along +X; variants (no suffix, _b, _c) are interchangeable
@@ -100,8 +132,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### tyre_wall_c
 
 - **File:** `game/env/hd/tyre_wall_c.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 4.00 x 1.51 x 1.08 m
-- **Triangles:** LOD0 5122, LOD1 3054, LOD2 824
+- **Size (X along track, Y depth, Z height in Blender):** 4.00 x 1.53 x 1.06 m
+- **Triangles:** LOD0 6830, LOD1 3058, LOD2 824
 - **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_grass` (grass tufts 512x256 RGBA, alpha-tested at 0.4, two-sided)
 - **Pivot:** start end, ground level, track-facing front line at local Y=0 (Blender) with the body extending to +Y
 - **Tiling:** 4.0 m along +X; variants (no suffix, _b, _c) are interchangeable
@@ -110,8 +142,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### tyre_wall_painted
 
 - **File:** `game/env/hd/tyre_wall_painted.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 4.00 x 1.37 x 1.08 m
-- **Triangles:** LOD0 5122, LOD1 3054, LOD2 824
+- **Size (X along track, Y depth, Z height in Blender):** 4.00 x 1.38 x 1.06 m
+- **Triangles:** LOD0 6830, LOD1 3058, LOD2 824
 - **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** start end, ground level, track-facing front line at local Y=0 (Blender) with the body extending to +Y
 - **Tiling:** 4.0 m along +X; red and white painted belt, variants (no suffix, _b)
@@ -120,8 +152,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### tyre_wall_painted_b
 
 - **File:** `game/env/hd/tyre_wall_painted_b.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 4.00 x 1.37 x 1.08 m
-- **Triangles:** LOD0 5122, LOD1 3054, LOD2 824
+- **Size (X along track, Y depth, Z height in Blender):** 4.00 x 1.38 x 1.06 m
+- **Triangles:** LOD0 6830, LOD1 3058, LOD2 824
 - **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** start end, ground level, track-facing front line at local Y=0 (Blender) with the body extending to +Y
 - **Tiling:** 4.0 m along +X; red and white painted belt, variants (no suffix, _b)
@@ -131,7 +163,7 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 
 - **File:** `game/env/hd/concrete_barrier.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 4.13 x 0.81 x 1.07 m
-- **Triangles:** LOD0 306, LOD1 166, LOD2 38
+- **Triangles:** LOD0 212, LOD1 86, LOD2 38
 - **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_grass` (grass tufts 512x256 RGBA, alpha-tested at 0.4, two-sided)
 - **Pivot:** start end, ground level, track-facing front line at local Y=0 (Blender) with the body extending to +Y
 - **Tiling:** 4.0 m along +X; variants (no suffix, _b, _c) are interchangeable
@@ -141,7 +173,7 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 
 - **File:** `game/env/hd/concrete_fence.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 4.00 x 1.79 x 3.93 m
-- **Triangles:** LOD0 1456, LOD1 634, LOD2 144
+- **Triangles:** LOD0 918, LOD1 512, LOD2 96
 - **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM)); `env_grass` (grass tufts 512x256 RGBA, alpha-tested at 0.4, two-sided)
 - **Pivot:** start end, ground level, track-facing front line at local Y=0 (Blender) with the body extending to +Y
 - **Tiling:** 4.0 m along +X; variants (no suffix, _b, _c) are interchangeable
@@ -151,7 +183,7 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 
 - **File:** `game/env/hd/concrete_barrier_b.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 4.09 x 0.79 x 1.07 m
-- **Triangles:** LOD0 306, LOD1 166, LOD2 38
+- **Triangles:** LOD0 212, LOD1 86, LOD2 38
 - **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_grass` (grass tufts 512x256 RGBA, alpha-tested at 0.4, two-sided)
 - **Pivot:** start end, ground level, track-facing front line at local Y=0 (Blender) with the body extending to +Y
 - **Tiling:** 4.0 m along +X; variants (no suffix, _b, _c) are interchangeable
@@ -161,7 +193,7 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 
 - **File:** `game/env/hd/concrete_fence_b.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 4.00 x 1.79 x 3.93 m
-- **Triangles:** LOD0 1456, LOD1 634, LOD2 144
+- **Triangles:** LOD0 918, LOD1 512, LOD2 96
 - **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM)); `env_grass` (grass tufts 512x256 RGBA, alpha-tested at 0.4, two-sided)
 - **Pivot:** start end, ground level, track-facing front line at local Y=0 (Blender) with the body extending to +Y
 - **Tiling:** 4.0 m along +X; variants (no suffix, _b, _c) are interchangeable
@@ -171,7 +203,7 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 
 - **File:** `game/env/hd/concrete_barrier_c.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 3.99 x 0.80 x 1.07 m
-- **Triangles:** LOD0 306, LOD1 166, LOD2 38
+- **Triangles:** LOD0 212, LOD1 86, LOD2 38
 - **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_grass` (grass tufts 512x256 RGBA, alpha-tested at 0.4, two-sided)
 - **Pivot:** start end, ground level, track-facing front line at local Y=0 (Blender) with the body extending to +Y
 - **Tiling:** 4.0 m along +X; variants (no suffix, _b, _c) are interchangeable
@@ -181,7 +213,7 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 
 - **File:** `game/env/hd/concrete_fence_c.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 4.00 x 1.79 x 3.93 m
-- **Triangles:** LOD0 1456, LOD1 634, LOD2 144
+- **Triangles:** LOD0 918, LOD1 512, LOD2 96
 - **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM)); `env_grass` (grass tufts 512x256 RGBA, alpha-tested at 0.4, two-sided)
 - **Pivot:** start end, ground level, track-facing front line at local Y=0 (Blender) with the body extending to +Y
 - **Tiling:** 4.0 m along +X; variants (no suffix, _b, _c) are interchangeable
@@ -192,8 +224,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### braking_board_300
 
 - **File:** `game/env/hd/braking_board_300.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 1.20 x 1.64 m
-- **Triangles:** LOD0 744, LOD1 268, LOD2 60
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 1.20 x 1.64 m
+- **Triangles:** LOD0 748, LOD1 292, LOD2 32
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -202,8 +234,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### braking_board_200
 
 - **File:** `game/env/hd/braking_board_200.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 1.20 x 1.64 m
-- **Triangles:** LOD0 744, LOD1 268, LOD2 60
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 1.20 x 1.64 m
+- **Triangles:** LOD0 748, LOD1 292, LOD2 32
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -212,8 +244,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### braking_board_100
 
 - **File:** `game/env/hd/braking_board_100.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 1.20 x 1.64 m
-- **Triangles:** LOD0 744, LOD1 268, LOD2 60
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 1.20 x 1.64 m
+- **Triangles:** LOD0 748, LOD1 292, LOD2 32
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -222,8 +254,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### corner_board_01
 
 - **File:** `game/env/hd/corner_board_01.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 0.45 x 2.04 m
-- **Triangles:** LOD0 448, LOD1 182, LOD2 32
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 0.45 x 2.04 m
+- **Triangles:** LOD0 470, LOD1 206, LOD2 22
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -232,8 +264,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### corner_board_02
 
 - **File:** `game/env/hd/corner_board_02.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 0.45 x 2.04 m
-- **Triangles:** LOD0 448, LOD1 182, LOD2 32
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 0.45 x 2.04 m
+- **Triangles:** LOD0 470, LOD1 206, LOD2 22
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -242,8 +274,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### corner_board_03
 
 - **File:** `game/env/hd/corner_board_03.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 0.45 x 2.04 m
-- **Triangles:** LOD0 448, LOD1 182, LOD2 32
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 0.45 x 2.04 m
+- **Triangles:** LOD0 470, LOD1 206, LOD2 22
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -252,8 +284,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### corner_board_04
 
 - **File:** `game/env/hd/corner_board_04.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 0.45 x 2.04 m
-- **Triangles:** LOD0 448, LOD1 182, LOD2 32
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 0.45 x 2.04 m
+- **Triangles:** LOD0 470, LOD1 206, LOD2 22
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -262,8 +294,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### corner_board_05
 
 - **File:** `game/env/hd/corner_board_05.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 0.45 x 2.04 m
-- **Triangles:** LOD0 448, LOD1 182, LOD2 32
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 0.45 x 2.04 m
+- **Triangles:** LOD0 470, LOD1 206, LOD2 22
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -272,8 +304,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### corner_board_06
 
 - **File:** `game/env/hd/corner_board_06.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 0.45 x 2.04 m
-- **Triangles:** LOD0 448, LOD1 182, LOD2 32
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 0.45 x 2.04 m
+- **Triangles:** LOD0 470, LOD1 206, LOD2 22
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -282,8 +314,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### corner_board_07
 
 - **File:** `game/env/hd/corner_board_07.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 0.45 x 2.04 m
-- **Triangles:** LOD0 448, LOD1 182, LOD2 32
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 0.45 x 2.04 m
+- **Triangles:** LOD0 470, LOD1 206, LOD2 22
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -292,8 +324,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### corner_board_08
 
 - **File:** `game/env/hd/corner_board_08.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 0.45 x 2.04 m
-- **Triangles:** LOD0 448, LOD1 182, LOD2 32
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 0.45 x 2.04 m
+- **Triangles:** LOD0 470, LOD1 206, LOD2 22
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -302,8 +334,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### corner_board_09
 
 - **File:** `game/env/hd/corner_board_09.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 0.45 x 2.04 m
-- **Triangles:** LOD0 448, LOD1 182, LOD2 32
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 0.45 x 2.04 m
+- **Triangles:** LOD0 470, LOD1 206, LOD2 22
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -312,8 +344,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### corner_board_10
 
 - **File:** `game/env/hd/corner_board_10.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 0.45 x 2.04 m
-- **Triangles:** LOD0 448, LOD1 182, LOD2 32
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 0.45 x 2.04 m
+- **Triangles:** LOD0 470, LOD1 206, LOD2 22
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -322,8 +354,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### corner_board_11
 
 - **File:** `game/env/hd/corner_board_11.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 0.45 x 2.04 m
-- **Triangles:** LOD0 448, LOD1 182, LOD2 32
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 0.45 x 2.04 m
+- **Triangles:** LOD0 470, LOD1 206, LOD2 22
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -332,8 +364,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### corner_board_12
 
 - **File:** `game/env/hd/corner_board_12.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 0.45 x 2.04 m
-- **Triangles:** LOD0 448, LOD1 182, LOD2 32
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 0.45 x 2.04 m
+- **Triangles:** LOD0 470, LOD1 206, LOD2 22
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -342,8 +374,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### corner_board_13
 
 - **File:** `game/env/hd/corner_board_13.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 0.45 x 2.04 m
-- **Triangles:** LOD0 448, LOD1 182, LOD2 32
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 0.45 x 2.04 m
+- **Triangles:** LOD0 470, LOD1 206, LOD2 22
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -352,8 +384,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### corner_board_14
 
 - **File:** `game/env/hd/corner_board_14.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 0.45 x 2.04 m
-- **Triangles:** LOD0 448, LOD1 182, LOD2 32
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 0.45 x 2.04 m
+- **Triangles:** LOD0 470, LOD1 206, LOD2 22
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -362,8 +394,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### corner_board_15
 
 - **File:** `game/env/hd/corner_board_15.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 0.45 x 2.04 m
-- **Triangles:** LOD0 448, LOD1 182, LOD2 32
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 0.45 x 2.04 m
+- **Triangles:** LOD0 470, LOD1 206, LOD2 22
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -372,8 +404,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### corner_board_16
 
 - **File:** `game/env/hd/corner_board_16.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 0.29 x 0.45 x 2.04 m
-- **Triangles:** LOD0 448, LOD1 182, LOD2 32
+- **Size (X along track, Y depth, Z height in Blender):** 0.30 x 0.45 x 2.04 m
+- **Triangles:** LOD0 470, LOD1 206, LOD2 22
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** ground centre under the board; face points to local -X (toward oncoming cars travelling +X)
 - **Tiling:** single prop
@@ -382,8 +414,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### sponsor_board_1
 
 - **File:** `game/env/hd/sponsor_board_1.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 6.01 x 1.05 x 1.34 m
-- **Triangles:** LOD0 1462, LOD1 850, LOD2 86
+- **Size (X along track, Y depth, Z height in Blender):** 5.99 x 1.05 x 1.30 m
+- **Triangles:** LOD0 510, LOD1 200, LOD2 52
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** start end, ground level, printed face on local Y=0 facing -Y (track side), frame and legs extend to +Y
 - **Tiling:** 6.0 m along +X
@@ -393,8 +425,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### sponsor_board_2
 
 - **File:** `game/env/hd/sponsor_board_2.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 6.01 x 1.05 x 1.34 m
-- **Triangles:** LOD0 1462, LOD1 850, LOD2 86
+- **Size (X along track, Y depth, Z height in Blender):** 5.99 x 1.05 x 1.30 m
+- **Triangles:** LOD0 510, LOD1 200, LOD2 52
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** start end, ground level, printed face on local Y=0 facing -Y (track side), frame and legs extend to +Y
 - **Tiling:** 6.0 m along +X
@@ -404,8 +436,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### sponsor_board_3
 
 - **File:** `game/env/hd/sponsor_board_3.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 6.01 x 1.05 x 1.34 m
-- **Triangles:** LOD0 1462, LOD1 850, LOD2 86
+- **Size (X along track, Y depth, Z height in Blender):** 5.99 x 1.05 x 1.30 m
+- **Triangles:** LOD0 510, LOD1 200, LOD2 52
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** start end, ground level, printed face on local Y=0 facing -Y (track side), frame and legs extend to +Y
 - **Tiling:** 6.0 m along +X
@@ -415,8 +447,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### sponsor_board_4
 
 - **File:** `game/env/hd/sponsor_board_4.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 6.01 x 1.05 x 1.34 m
-- **Triangles:** LOD0 1462, LOD1 850, LOD2 86
+- **Size (X along track, Y depth, Z height in Blender):** 5.99 x 1.05 x 1.30 m
+- **Triangles:** LOD0 510, LOD1 200, LOD2 52
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** start end, ground level, printed face on local Y=0 facing -Y (track side), frame and legs extend to +Y
 - **Tiling:** 6.0 m along +X
@@ -426,8 +458,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### sponsor_board_5
 
 - **File:** `game/env/hd/sponsor_board_5.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 6.01 x 1.05 x 1.34 m
-- **Triangles:** LOD0 1462, LOD1 850, LOD2 86
+- **Size (X along track, Y depth, Z height in Blender):** 5.99 x 1.05 x 1.30 m
+- **Triangles:** LOD0 510, LOD1 200, LOD2 52
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** start end, ground level, printed face on local Y=0 facing -Y (track side), frame and legs extend to +Y
 - **Tiling:** 6.0 m along +X
@@ -437,8 +469,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### sponsor_board_6
 
 - **File:** `game/env/hd/sponsor_board_6.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 6.01 x 1.05 x 1.34 m
-- **Triangles:** LOD0 1462, LOD1 850, LOD2 86
+- **Size (X along track, Y depth, Z height in Blender):** 5.99 x 1.05 x 1.30 m
+- **Triangles:** LOD0 510, LOD1 200, LOD2 52
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** start end, ground level, printed face on local Y=0 facing -Y (track side), frame and legs extend to +Y
 - **Tiling:** 6.0 m along +X
@@ -450,8 +482,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### pit_building
 
 - **File:** `game/env/hd/pit_building.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 86.60 x 17.36 x 25.14 m
-- **Triangles:** LOD0 6044, LOD1 3320, LOD2 660
+- **Size (X along track, Y depth, Z height in Blender):** 86.62 x 17.75 x 25.30 m
+- **Triangles:** LOD0 16410, LOD1 3138, LOD2 654
 - **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_emissive` (emissive atlas 1024x1024 (albedo, ORM, emission))
 - **Pivot:** start end on the ground, front on local Y=0 facing -Y (toward pit lane / track), body extends to +Y
 - **Tiling:** single building, +X along the track
@@ -461,7 +493,7 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 
 - **File:** `game/env/hd/pit_wall.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 84.00 x 2.50 x 3.22 m
-- **Triangles:** LOD0 6962, LOD1 3494, LOD2 864
+- **Triangles:** LOD0 6470, LOD1 1294, LOD2 960
 - **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_emissive` (emissive atlas 1024x1024 (albedo, ORM, emission)); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM))
 - **Pivot:** start end on the ground; -Y face of the wall (with the fence) faces the track, timing stands on +Y (pit lane) side; sits about 16 m in front (-Y) of pit_building
 - **Tiling:** single 84 m piece
@@ -470,8 +502,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### grandstand
 
 - **File:** `game/env/hd/grandstand.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 42.85 x 16.90 x 13.80 m
-- **Triangles:** LOD0 34846, LOD1 18920, LOD2 4648
+- **Size (X along track, Y depth, Z height in Blender):** 42.85 x 16.98 x 13.84 m
+- **Triangles:** LOD0 36318, LOD1 18962, LOD2 4642
 - **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
 - **Pivot:** start end on the ground, front on local Y=0 facing -Y (toward pit lane / track), body extends to +Y
 - **Tiling:** single building, +X along the track
@@ -481,7 +513,7 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 
 - **File:** `game/env/hd/floodlight.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 5.00 x 2.61 x 33.00 m
-- **Triangles:** LOD0 5502, LOD1 2490, LOD2 232
+- **Triangles:** LOD0 4028, LOD1 550, LOD2 198
 - **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
 - **Pivot:** pole base centre on the ground; lamp bank aims toward -Y
 - **Tiling:** single prop
@@ -491,7 +523,7 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 
 - **File:** `game/env/hd/start_gantry.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 1.63 x 17.40 x 9.28 m
-- **Triangles:** LOD0 8356, LOD1 3322, LOD2 630
+- **Triangles:** LOD0 6702, LOD1 1670, LOD2 660
 - **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_emissive` (emissive atlas 1024x1024 (albedo, ORM, emission)); `lamp_lens` (emissive atlas albedo 1024x1024, emission off); `start_light` (emissive atlas albedo 1024x1024, emission off)
 - **Pivot:** track centre on the ground under the beam; beam spans local Y (16 m between column centres); lights and timing display face -X toward cars approaching in +X
 - **Tiling:** single prop; span set by SPAN in build_buildings.py
@@ -500,8 +532,8 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### marshal_post
 
 - **File:** `game/env/hd/marshal_post.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 3.77 x 2.68 x 2.99 m
-- **Triangles:** LOD0 1644, LOD1 408, LOD2 152
+- **Size (X along track, Y depth, Z height in Blender):** 3.77 x 2.66 x 3.00 m
+- **Triangles:** LOD0 1296, LOD1 384, LOD2 128
 - **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM)); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
 - **Pivot:** front-left corner on the ground; open front faces -Y (track)
 - **Tiling:** single prop
@@ -511,7 +543,7 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 
 - **File:** `game/env/hd/flag_pole.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 2.79 x 0.70 x 8.12 m
-- **Triangles:** LOD0 354, LOD1 118, LOD2 23
+- **Triangles:** LOD0 348, LOD1 118, LOD2 23
 - **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_flag` (flag 1024x512 (albedo, normal), two-sided)
 - **Pivot:** pole base centre on the ground; flag flies toward +X
 - **Tiling:** single prop

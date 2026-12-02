@@ -28,13 +28,14 @@ def bands(mb, o, d, a, b, z0, spec, uoff=0.0):
 
 def garage_interior(mb, x, lod):
     xa, xb, ya, yb, zc = x + 0.3, x + 5.7, 0.25, 7.5, 4.2
-    mb.deck(xa, xb, ya, yb, 0.01, "floor", step=3.7, v0=0.1, v1=0.9)
+    mb.deck(xa, xb, ya, yb, 0.09, "floor", step=3.7, v0=0.1, v1=0.9)
     mb.deck(xa, xb, ya, yb, zc, "cladding", step=3.7, up=False)
     mb.panel((0, yb, 0), X, xa, xb, 0, zc, "wall", 0.3, 1.0)
     mb.panel((xa, 0, 0), Y, ya, yb, 0, zc, "wall", 0.3, 1.0)
     mb.panel((xb, yb, 0), NY, 0, yb - ya, 0, zc, "wall", 0.3, 1.0)
     mb.panel((0, 0.25, 0), NX, -(x + 0.7), -xa, 0, zc, "wall", 0.3, 1.0)
     mb.panel((0, 0.25, 0), NX, -xb, -(x + 5.3), 0, zc, "wall", 0.3, 1.0)
+    mb.panel((0, 0.25, 0), NX, -(x + 5.3), -(x + 0.7), 3.9, zc, "wall", 0.9, 1.0)
     for yy in (2.2, 5.2):
         mb.quad((xa + 0.8, yy + 0.18, zc - 0.04), (xb - 0.8, yy + 0.18, zc - 0.04), (xb - 0.8, yy, zc - 0.04), (xa + 0.8, yy, zc - 0.04), "white_led", mat=1)
     if lod < 2:
@@ -60,7 +61,7 @@ def hvac(mb, x, y, z, lod):
 
 
 def pit_building(lod):
-    mb = MB()
+    mb = MB(6 if lod == 0 else 0)
     G, N, TW, D, H0, T = 6.0, 12, 12.0, 14.0, 4.5, 2.5
     L = G * N
     XT = L + TW
@@ -76,22 +77,20 @@ def pit_building(lod):
             garage_interior(mb, x, lod)
             mb.box(x + 0.7, rc - 0.03, opened - 0.02, x + 5.3, rc + 0.03, opened + 0.06, "steel_dark")
         if lod < 2:
-            mb.panel((x + 0.7, 0, 0), Y, 0, rc, 0, 3.6, "wall", 0, 0.8, uoff=3)
-            mb.panel((x + 5.3, rc, 0), NY, 0, rc, 0, 3.6, "wall", 0, 0.8, uoff=5)
-            mb.quad((x + 0.7, rc, 3.6), (x + 5.3, rc, 3.6), (x + 5.3, 0, 3.6), (x + 0.7, 0, 3.6), "wall", x + 0.7, 0.8, x + 5.3, 0.86)
-            mb.panel((0, -0.05, 0), X, x + 2.65, x + 3.35, 3.72, 4.42, "garage_%d" % (g + 1), fit=True)
-            mb.box(x + 2.62, -0.05, 3.69, x + 3.38, 0.0, 4.45, "steel_dark", skip="y-y+")
-            mb.box(x - 0.13, -0.16, 0, x + 0.13, 0, H0, "wall", skip="z-y+", vr=(0, H0), uoff=1.0)
-            mb.box(x + 0.62, -0.03, 0, x + 0.7, rc, 3.66, "steel_dark", skip="z-", vr=(0, 3.6))
-            mb.box(x + 5.3, -0.03, 0, x + 5.38, rc, 3.66, "steel_dark", skip="z-", vr=(0, 3.6))
-            mb.box(x + 0.62, -0.03, 3.6, x + 5.38, rc + 0.08, 3.9, "steel_dark", skip="y+" if not opened else "")
+            mb.panel((0, -0.06, 0), X, x + 2.65, x + 3.35, 3.98, 4.44, "garage_%d" % (g + 1), fit=True, v0=0.17, v1=0.83)
+            mb.box(x + 2.6, -0.06, 3.93, x + 3.4, 0.0, 4.49, "steel_dark", skip="y-y+")
+            mb.box(x - 0.2, -0.22, 0, x + 0.2, 0, H0, "wall", skip="z-y+z+", vr=(0, H0), uoff=1.0)
+            mb.box(x + 0.56, -0.07, 0, x + 0.7, rc, 3.6, "steel_dark", skip="z-z+y+", vr=(0, 3.6))
+            mb.box(x + 5.3, -0.07, 0, x + 5.44, rc, 3.6, "steel_dark", skip="z-z+y+", vr=(0, 3.6))
+            mb.box(x + 0.54, -0.09, 3.6, x + 5.46, rc + (0.08 if opened else 0.0), 3.9, "steel_dark", skip="y+" if not opened else "")
         if lod == 0:
-            for lx in (0.38, 5.62):
-                mb.box(x + lx - 0.14, -0.2, 3.95, x + lx + 0.14, -0.16 if lx < 1 else 0, 4.07, "steel_dark")
-                mb.box(x + lx - 0.14, -0.2, 3.95, x + lx + 0.14, 0, 4.07, "steel_dark", skip="y+")
-            mb.box(x - 0.05, -1.5, 4.2, x + 0.05, -0.16, 4.5, "steel_dark", skip="z+y+")
-    mb.box(L - 0.13, -0.16, 0, L + 0.13, 0, H0, "wall", skip="z-y+", vr=(0, H0), uoff=1.0)
+            for lx in (0.42, 5.58):
+                mb.box(x + lx - 0.14, -0.14, 3.97, x + lx + 0.14, 0, 4.09, "steel_dark", skip="y+")
+            mb.box(x - 0.06, -1.5, 4.18, x + 0.06, -0.22, 4.5, "steel_dark", skip="z+y+")
+    mb.box(L - 0.2, -0.22, 0, L + 0.2, 0, H0, "wall", skip="z-y+z+", vr=(0, H0), uoff=1.0)
     mb.box(-0.3, -1.6, H0, L, 0.0, 4.72, "steel_white", skip="y+")
+    if lod < 2:
+        mb.box(-0.3, -2.4, -0.2, L + 0.35, 0.25, 0.09, "floor", skip="z-y+", vr=(-0.2, 0.8), vtop=(0.1, 0.9))
     mb.panel((0, 0, 0), X, L, L + 3, 0, H0, "wall")
     mb.panel((0, 0, 0), X, L + 9, XT, 0, H0, "wall")
     mb.panel((0, 0, 0), X, L + 3, L + 9, 3.0, H0, "wall", 0.67, 1.0)
@@ -110,14 +109,16 @@ def pit_building(lod):
         mb.box(0, T - 0.14, 7.9, L, T, 8.02, "steel_dark", skip="y+")
         for k in range(0, int(L) + 1, 2 if lod == 0 else 6):
             mb.box(k - 0.04, T - 0.13, 5.4, k + 0.04, T, 7.9, "steel_dark", skip="y+z-z+")
-        for z in (5.45, 6.0):
-            mb.tube((0, 0.08, z), (L, 0.08, z), 0.025, 0.025, 6 if lod == 0 else 4, "steel_dark", 0.3, 0.7, along_u=True)
+        rr = 0.025 if lod == 0 else 0.045
+        for z in ((5.45, 6.0) if lod == 0 else (6.0,)):
+            mb.tube((0, 0.08, z), (L, 0.08, z), rr, rr, 6 if lod == 0 else 4, "steel_dark", 0.3, 0.7, along_u=True)
         for k in range(0, int(L) + 1, 2 if lod == 0 else 6):
-            mb.box(k - 0.02, 0.06, 4.9, k + 0.02, 0.1, 6.0, "steel_dark", skip="z-z+")
+            hw = 0.02 if lod == 0 else 0.04
+            mb.box(k - hw, 0.08 - hw, 4.9, k + hw, 0.08 + hw, 6.0, "steel_dark", skip="z-z+")
     else:
-        mb.tube((0, 0.08, 6.0), (L, 0.08, 6.0), 0.03, 0.03, 3, "steel_dark", 0.3, 0.7, along_u=True)
-        for k in range(0, int(L) + 1, 6):
-            mb.box(k - 0.13, -0.16, 0, k + 0.13, 0, H0, "wall", skip="z-y+z+", vr=(0, H0), uoff=1.0)
+        mb.box(0, 0.0, 5.9, L, 0.16, 6.06, "steel_dark", skip="x-x+")
+        for k in range(0, int(L), 6):
+            mb.box(k - 0.25, -0.22, 0, k + 0.25, 0, H0, "wall", skip="z-y+z+", vr=(0, H0), uoff=1.0)
             mb.box(k - 0.04, T - 0.13, 5.4, k + 0.04, T, 7.9, "steel_dark", skip="y+z-z+")
         for k in range(6):
             mb.box(6 + k * 11, 8.5, 9.7, 8.2 + k * 11, 9.8, 10.95, "steel_white", skip="z-")
@@ -127,7 +128,8 @@ def pit_building(lod):
             mb.box(L - 0.12, -0.12, z - 0.15, XT + 0.12, D + 0.12, z + 0.15, "steel_dark", skip="z+z-")
     for g in range(N + 1):
         cx = max(0.2, g * G - (0.2 if g == N else 0))
-        mb.tube((cx, 0.4, 4.9), (cx, 0.4, 9.3), 0.11, 0.11, [10, 6, 4][lod], "steel_white", 0.05, 0.95)
+        cr = [0.11, 0.13, 0.2][lod]
+        mb.tube((cx, 0.4, 4.9), (cx, 0.4, 9.3), cr, cr, [12, 6, 4][lod], "steel_white", 0.05, 0.95)
         if lod == 0:
             mb.tube((cx, 0.4, 4.9), (cx, 0.4, 4.96), 0.18, 0.18, 10, "steel_dark", 0.4, 0.6, cap1=True)
             mb.tube((cx, 0.4, 9.2), (cx, 0.4, 9.3), 0.18, 0.18, 10, "steel_dark", 0.4, 0.6, cap0=True)
@@ -227,46 +229,44 @@ def pit_building(lod):
 
 def pit_stand(mb, cx, lod):
     mb.box(cx - 2, 0.3, 0, cx + 2, 2.3, 0.35, "floor", skip="z-y-")
-    mb.deck(cx - 2.2, cx + 2.2, 0.2, 2.5, 2.85, "roof", step=2.3, z1=2.6)
-    mb.deck(cx - 2.2, cx + 2.2, 0.2, 2.5, 2.8, "steel_white", step=2.3, up=False, z1=2.55)
+    mb.slab(cx - 2.2, cx + 2.2, 0.2, 2.5, 2.9, 2.65, 0.1, "roof", "steel_white", "steel_white", step=2.3)
+    pw = [0.04, 0.05, 0.09][lod]
+    for px in (cx - 1.95, cx + 1.95):
+        mb.box(px - pw, 0.39 - pw, 0.35, px + pw, 0.39 + pw, 2.8, "steel_dark", skip="z-z+")
+        mb.box(px - pw, 2.23 - pw, 0.35, px + pw, 2.23 + pw, 2.6, "steel_dark", skip="z-z+")
     if lod < 2:
-        for px in (cx - 1.95, cx + 1.95):
-            mb.box(px - 0.03, 0.36, 0.35, px + 0.03, 0.42, 2.8, "steel_dark", skip="z-z+")
-            mb.box(px - 0.03, 2.2, 0.35, px + 0.03, 2.26, 2.58, "steel_dark", skip="z-z+")
-        mb.box(cx - 2.2, 0.18, 2.78, cx + 2.2, 0.22, 2.9, "steel_dark")
-        mb.box(cx - 1.8, 0.42, 1.3, cx + 1.8, 0.95, 1.36, "steel_dark")
-        mb.box(cx - 1.75, 0.44, 1.5, cx + 1.75, 0.5, 1.9, "steel_dark", skip="y+")
+        mb.box(cx - 1.8, 0.44, 1.3, cx + 1.8, 0.95, 1.36, "steel_dark")
+        mb.box(cx - 1.75, 0.44, 1.5, cx + 1.75, 0.52, 1.9, "steel_dark", skip="y+")
         for k in range(4):
             xa = cx + 1.65 - k * 0.85
-            mb.panel((xa, 0.505, 0), NX, 0, 0.75, 1.52, 1.88, "screen", fit=True, mat=2)
+            mb.panel((xa, 0.525, 0), NX, 0, 0.75, 1.52, 1.88, "screen", fit=True, mat=2)
     else:
         mb.panel((cx + 1.65, 0.5, 0), NX, 0, 3.3, 1.5, 1.9, "screen", fit=True, mat=2)
-        for px in (cx - 1.95, cx + 1.95):
-            mb.box(px - 0.03, 0.36, 0.35, px + 0.03, 0.42, 2.8, "steel_dark", skip="z-z+")
-            mb.box(px - 0.03, 2.2, 0.35, px + 0.03, 2.26, 2.58, "steel_dark", skip="z-z+")
         mb.box(cx - 1.8, 0.42, 1.3, cx + 1.8, 0.95, 1.36, "steel_dark")
     if lod == 0:
         mb.box(cx + 2, 0.8, 0, cx + 2.3, 1.8, 0.18, "floor", skip="z-")
         for k in range(3):
             sx = cx - 1.2 + k * 1.2
-            mb.tube((sx, 1.3, 0.35), (sx, 1.3, 1.0), 0.03, 0.03, 6, "steel_dark", 0.2, 0.8)
-            mb.tube((sx, 1.3, 1.0), (sx, 1.3, 1.05), 0.19, 0.19, 8, "steel_dark", 0.4, 0.6, cap1=True)
+            mb.tube((sx, 1.3, 0.35), (sx, 1.3, 1.0), 0.03, 0.03, 8, "steel_dark", 0.2, 0.8)
+            mb.tube((sx, 1.3, 1.0), (sx, 1.3, 1.05), 0.19, 0.19, 12, "steel_dark", 0.4, 0.6, cap1=True)
 
 
 def pit_wall(lod):
-    mb = MB()
+    mb = MB(6 if lod == 0 else 0)
     L = 84.0
     mb.panel((0, 0, 0), X, 0, L, 0, 1.0, "wall", 0, 0.25)
     mb.panel((L, 0.3, 0), NX, 0, L, 0, 1.0, "wall", 0, 0.25, uoff=5)
     mb.deck(0, L, 0, 0.3, 1.0, "floor", step=1, v0=0.2, v1=0.6)
     mb.panel((0, 0.3, 0), NY, 0, 0.3, 0, 1.0, "wall", 0, 0.25)
     mb.panel((L, 0, 0), Y, 0, 0.3, 0, 1.0, "wall", 0, 0.25)
-    mb.loft([[(0, 0.04, 1.0), (0, 0.04, 3.2)], [(L, 0.04, 1.0), (L, 0.04, 3.2)]], [0, L], "fence", [0, 2.2], mat=1, tile_v=True)
+    mb.loft([[(0, 0.03, 1.0), (0, 0.03, 3.2)], [(L, 0.03, 1.0), (L, 0.03, 3.2)]], [0, L], "fence", [0, 2.2], mat=1, tile_v=True)
+    pw = [0.035, 0.05, 0.09][lod]
     for k in range(0, 85, 3 if lod < 2 else 6):
-        x = min(max(k, 0.03), L - 0.03)
-        mb.box(x - 0.03, 0.05, 1.0, x + 0.03, 0.11, 3.22, "steel_dark", skip="z-")
-    for z in ((1.03, 3.2) if lod < 2 else (3.2,)):
-        mb.tube((0, 0.05, z), (L, 0.05, z), 0.02, 0.02, 4 if lod == 0 else 3, "steel_dark", 0.3, 0.7, along_u=True)
+        x = min(max(k, pw), L - pw)
+        mb.box(x - pw, 0.05, 1.0, x + pw, 0.05 + 2 * pw, 3.22, "steel_dark", skip="z-")
+    tr = [0.022, 0.04, 0.07][lod]
+    for z in ((1.03, 3.2) if lod == 0 else (3.2,)):
+        mb.tube((0, 0.05 + tr, z), (L, 0.05 + tr, z), tr, tr, [6, 4, 3][lod], "steel_dark", 0.3, 0.7, along_u=True)
     for g in range(12):
         pit_stand(mb, 3 + 6 * g, lod)
     return mb
@@ -302,7 +302,7 @@ def seat(mb, x, y, z, lod, k):
 
 
 def grandstand(lod):
-    mb = MB()
+    mb = MB(6 if lod == 0 else 0)
     L, ROWS, RISE, TREAD, Z0, Y0, D = 40.0, 16, 0.42, 0.8, 2.0, 0.6, 14.0
     top = Z0 + ROWS * RISE
     yb = Y0 + ROWS * TREAD
@@ -357,9 +357,8 @@ def grandstand(lod):
         mb.quad(p(1, yA, zA - dA), p(1, yB, zB - dB), p(-1, yB, zB - dB), p(-1, yA, zA - dA), "steel_white", 0, 0.6, ln, 0.9)
         mb.face([p(1, yB, zB - dB), p(1, yA, zA - dA), p(1, yA, zA), p(1, yB, zB)], [R["steel_white"].uv(0, 0.2), R["steel_white"].uv(ln, 0.2), R["steel_white"].uv(ln, 0.9), R["steel_white"].uv(0, 0.9)])
         mb.face([p(-1, yA, zA - dA), p(-1, yB, zB - dB), p(-1, yB, zB), p(-1, yA, zA)], [R["steel_white"].uv(0, 0.2), R["steel_white"].uv(ln, 0.2), R["steel_white"].uv(ln, 0.9), R["steel_white"].uv(0, 0.9)])
-    mb.deck(-0.5, L + 0.5, -1.6, D + 0.8, 13.68, "roof", step=2.0, z1=12.26)
-    mb.deck(-0.5, L + 0.5, -1.6, D + 0.8, 13.62, "steel_white", step=4.0, up=False, z1=12.2, v0=0.3, v1=0.8)
-    mb.box(-0.5, -1.7, 13.5, L + 0.5, -1.6, 13.8, "steel_white")
+    mb.slab(-0.5, L + 0.5, -1.6, D + 0.8, 13.74, 12.32, 0.14, "roof", "steel_white", "steel_white", step=2.0 if lod < 2 else 8.0)
+    mb.box(-0.5, -1.78, 13.46, L + 0.5, -1.6, 13.84, "steel_white", skip="y+")
     if lod < 2:
         for k in range(5):
             yy = 0.5 + k * 3.0
@@ -405,8 +404,8 @@ def grandstand(lod):
 
 
 def floodlight(lod):
-    mb = MB()
-    n = [12, 8, 6][lod]
+    mb = MB(6 if lod == 0 else 0)
+    n = [16, 8, 6][lod]
     mb.box(-0.9, -0.9, 0, 0.9, 0.9, 0.5, "floor", skip="z-", vr=(0, 1))
     segs = [(0.5, 10, 0.42, 0.34), (10, 20, 0.34, 0.27), (20, 30.2, 0.27, 0.2)]
     for i, (z0, z1, r0, r1) in enumerate(segs):
@@ -432,39 +431,42 @@ def floodlight(lod):
                     mb.box(x - 0.3 + fk * 0.3 - 0.01, 0.22, z - 0.26, x - 0.3 + fk * 0.3 + 0.01, 0.3, z + 0.26, "steel_dark", skip="y-")
             mb.panel((0, 0, 0), X, x - 0.42, x + 0.42, z - 0.32, z + 0.32, "flood_led", fit=True, mat=1)
     if lod == 2:
-        for i in range(5):
-            mb.box(-2.42 + i * 1.0, 0.0, -1.52, -1.58 + i * 1.0, 0.22, 1.52, "steel_dark", skip="y-")
-        mb.box(-1.3, -0.6 + 0.45, -3.58, 1.3, 1.5 + 0.45, -3.5, "steel_dark")
-        for sx in (-0.2, 0.2):
-            mb.tube((sx, 1.0, -28.0), (sx, 0.95, -3.6), 0.025, 0.025, 3, "steel_dark", 0.2, 0.8)
+        mb.box(-2.42, 0.0, -1.52, 2.42, 0.22, 1.52, "steel_dark", skip="y-")
+        mb.box(-1.3, -0.6 + 0.45, -3.62, 1.3, 1.5 + 0.45, -3.46, "steel_dark")
+    fw = [0.05, 0.07, 0.12][lod]
     for z in (-1.3, 0.0, 1.3):
-        mb.box(-2.5, 0.22, z - 0.05, 2.5, 0.32, z + 0.05, "steel_dark")
+        mb.box(-2.5, 0.22, z - fw, 2.5, 0.32, z + fw, "steel_dark")
     for x in (-1.5, 0.0, 1.5):
-        mb.box(x - 0.05, 0.32, -1.6, x + 0.05, 0.42, 1.6, "steel_dark")
+        mb.box(x - fw, 0.32, -1.6, x + fw, 0.42, 1.6, "steel_dark")
     mb.pop()
+    if lod == 2:
+        mb.box(-0.22, 0.56, 2.5, 0.22, 0.66, 27.4, "steel_dark", skip="z-")
+        mb.tube((0, 0, 30.2), (0, 0, 31.6), 0.2, 0.2, 4, "steel_dark", 0.3, 0.7)
     if lod < 2:
         mb.box(-1.3, -0.6, 27.42, 1.3, 1.5, 27.5, "steel_dark")
+        hr = 0.02 if lod == 0 else 0.04
         for (xa, ya, xb, yb2) in ((-1.3, 1.5, 1.3, 1.5), (-1.3, -0.6, -1.3, 1.5), (1.3, -0.6, 1.3, 1.5)):
-            for z in (28.0, 28.6):
-                mb.tube((xa, ya, z), (xb, yb2, z), 0.02, 0.02, 4, "steel_dark", 0.3, 0.7, along_u=True)
+            for z in ((28.0, 28.6) if lod == 0 else (28.6,)):
+                mb.tube((xa, ya, z), (xb, yb2, z), hr, hr, 4, "steel_dark", 0.3, 0.7, along_u=True)
         for (px, py) in ((-1.3, -0.6), (1.3, -0.6), (-1.3, 1.5), (1.3, 1.5), (0, 1.5)):
-            mb.tube((px, py, 27.5), (px, py, 28.6), 0.02, 0.02, 4, "steel_dark", 0.3, 0.7)
+            mb.tube((px, py, 27.5), (px, py, 28.6), hr, hr, 4, "steel_dark", 0.3, 0.7)
         for sx in (-0.2, 0.2):
-            mb.tube((sx, 0.62, 2.5), (sx, 0.5, 27.42), 0.02, 0.02, 4, "steel_dark", 0.2, 0.8)
+            mb.tube((sx, 0.62, 2.5), (sx, 0.5, 27.42), 0.02 if lod == 0 else 0.045, 0.02 if lod == 0 else 0.045, 4, "steel_dark", 0.2, 0.8)
     if lod < 2:
-        mb.tube((0.3, -0.3, 0.6), (0.14, -0.14, 30.0), 0.025, 0.025, 4, "steel_dark", 0.1, 0.9)
+        if lod == 0:
+            mb.tube((0.33, -0.33, 0.6), (0.17, -0.17, 30.0), 0.025, 0.025, 4, "steel_dark", 0.1, 0.9)
+            mb.tube((0, 0, 30.2), (0, 0, 33.0), 0.02, 0.01, 4, "steel_dark", 0.3, 0.7)
         mb.box(0.3, -0.55, 0.56, 0.65, -0.25, 1.4, "steel_dark", skip="z-")
-        mb.tube((0, 0, 30.2), (0, 0, 33.0), 0.02, 0.01, 4, "steel_dark", 0.3, 0.7)
-    if lod < 2:
-        for k in range(0, 24, 1 if lod == 0 else 3):
+    if lod == 0:
+        for k in range(0, 24, 1):
             z = 4.0 + k * 1.0
             yy = 0.62 - 0.12 * (z - 2.5) / 24.9
             ring = [(0.36 * math.sin(a), yy + 0.36 - 0.36 * math.cos(a), z) for a in [math.pi * 2 * j / 10 for j in range(1, 10)]]
             mb.loft([[(p[0], p[1], p[2]), (p[0], p[1], p[2] + 0.05)] for p in ring], [j * 0.2 for j in range(9)], "steel_dark", [0.4, 0.6], both=True)
         for a in (math.pi * 0.6, math.pi, math.pi * 1.4):
             mb.tube((0.36 * math.sin(a), 0.62 + 0.36 - 0.36 * math.cos(a), 4.0), (0.36 * math.sin(a), 0.5 + 0.36 - 0.36 * math.cos(a), 27.0), 0.012, 0.012, 3, "steel_dark", 0.2, 0.8)
-    if lod < 2:
-        for k in range(0, 62, 1 if lod == 0 else 2):
+    if lod == 0:
+        for k in range(0, 62):
             z = 2.7 + k * 0.4
             yy = 0.62 - 0.12 * (z - 2.5) / 24.9
             mb.tube((-0.2, yy, z), (0.2, yy, z), 0.012, 0.012, 4, "steel_dark", 0.3, 0.7, along_u=True)
@@ -489,7 +491,7 @@ LIGHT_Y = [1.9 - 0.95 * i for i in range(5)]
 
 
 def start_gantry(lod):
-    mb = MB()
+    mb = MB(6 if lod == 0 else 0)
     hw = SPAN / 2
     zb0, zb1 = 6.3, 7.3
     for sy in (-1, 1):
@@ -519,7 +521,7 @@ def start_gantry(lod):
         mb.box(-0.46, -2.34, 9.19, -0.42, 2.34, 9.28, "steel_dark")
         for sy in (-1, 1):
             mb.box(-0.46, sy * 2.3 - 0.04, 7.5, -0.42, sy * 2.3 + 0.04, 9.19, "steel_dark")
-            mb.tube((0.0, sy * (SPAN / 2 - 0.6), zb1), (-0.3, sy * 2.2, 9.0), 0.03, 0.03, 4, "steel_white", 0.3, 0.7, along_u=True)
+            mb.tube((0.0, sy * (SPAN / 2 - 0.6), zb1), (-0.3, sy * 2.2, 9.0), 0.03 if lod == 0 else 0.05, 0.03 if lod == 0 else 0.05, 4, "steel_white", 0.3, 0.7, along_u=True)
         mb.box(0.25, -SPAN / 2 + 0.4, zb0 - 0.02, 0.4, SPAN / 2 - 0.4, zb0 + 0.06, "steel_dark")
     if lod == 0:
         for sy in (-1, 1):
@@ -533,18 +535,16 @@ def start_gantry(lod):
             mb.box(-0.36, y - 0.05, zb1, -0.26, y + 0.05, 7.45, "steel_dark", skip="z-z+")
     for yc in (-5.3, 5.3):
         mb.quad((-0.47, yc + 2.4, 6.4), (-0.47, yc - 2.4, 6.4), (-0.47, yc - 2.4, 7.2), (-0.47, yc + 2.4, 7.2), "text_startfinish")
-        if lod < 2:
-            mb.box(-0.47, yc - 2.4, 6.4, -0.44, yc + 2.4, 7.2, "steel_dark", skip="x-")
+        mb.box(-0.47, yc - 2.4, 6.4, -0.41, yc + 2.4, 7.2, "steel_dark", skip="x-")
     mb.quad((0.47, -3, 6.3), (0.47, 3, 6.3), (0.47, 3, 7.3), (0.47, -3, 7.3), "text_startfinish")
-    if lod < 2:
-        mb.box(0.44, -3, 6.3, 0.47, 3, 7.3, "steel_dark", skip="x+")
+    mb.box(0.41, -3, 6.3, 0.47, 3, 7.3, "steel_dark", skip="x+")
     return mb
 
 
 def marshal_post(lod):
-    mb = MB()
+    mb = MB(6 if lod == 0 else 0)
     W, Dp, P = 2.6, 1.8, 0.6
-    mb.box(0, 0, P - 0.12, W, Dp, P, "steel_dark", vr=(P - 0.5, P + 0.5))
+    mb.box(0.008, 0.008, P - 0.12, W - 0.008, Dp - 0.008, P, "steel_dark", vr=(P - 0.5, P + 0.5))
     mb.deck(0.02, W - 0.02, 0.02, Dp - 0.02, P + 0.004, "floor", step=1.8, v0=0.1, v1=0.6)
     for (px, py) in ((0.0, 0.0), (W - 0.08, 0.0), (0.0, Dp - 0.08), (W - 0.08, Dp - 0.08)):
         ztop = 2.86 if py < 0.5 else 2.66
@@ -564,13 +564,7 @@ def marshal_post(lod):
     mb.loft([[(0.08, 0.03, P + 1.1), (0.08, 0.03, 2.5)], [(1.55, 0.03, P + 1.1), (1.55, 0.03, 2.5)]], [0, 1.47], "fence", [0, 2.5 - P - 1.1], mat=1, tile_v=True)
     mb.box(1.55, 0.0, P + 1.1, 1.6, 0.06, 2.5, "steel_dark", skip="z-")
     mb.box(0.08, 0.0, 2.46, 1.6, 0.06, 2.52, "steel_dark")
-    mb.deck(-0.3, W + 0.3, -0.5, Dp + 0.25, 2.95, "roof", step=2.6, z1=2.72)
-    mb.deck(-0.3, W + 0.3, -0.5, Dp + 0.25, 2.9, "steel_white", step=2.6, up=False, z1=2.67, v0=0.3, v1=0.8)
-    mb.box(-0.3, -0.53, 2.86, W + 0.3, -0.5, 2.97, "steel_white")
-    mb.box(-0.3, Dp + 0.25, 2.63, W + 0.3, Dp + 0.28, 2.74, "steel_white")
-    for sx in (-0.3, W + 0.27):
-        mb.quad((sx, -0.5, 2.9), (sx, Dp + 0.25, 2.67), (sx, Dp + 0.25, 2.72), (sx, -0.5, 2.95), "steel_white", 0, 0.3, 2.2, 0.4)
-        mb.quad((sx + 0.03, Dp + 0.25, 2.67), (sx + 0.03, -0.5, 2.9), (sx + 0.03, -0.5, 2.95), (sx + 0.03, Dp + 0.25, 2.72), "steel_white", 0, 0.3, 2.2, 0.4)
+    mb.slab(-0.3, W + 0.3, -0.5, Dp + 0.25, 2.98, 2.75, 0.1, "roof", "steel_white", "steel_white", step=2.6)
     mb.panel((0, -0.012, 0), X, 0.75, 1.65, P + 0.3, P + 0.75, "text_post", fit=True)
     mb.box(-0.16, -0.38, 2.0, -0.06, 0.38, 2.76, "steel_dark")
     if lod < 2:
@@ -616,7 +610,8 @@ def flag_pole(lod):
     mb = MB()
     n = [12, 8, 5][lod]
     mb.box(-0.35, -0.35, 0, 0.35, 0.35, 0.15, "floor", skip="z-", vr=(0, 1))
-    mb.tube((0, 0, 0.15), (0, 0, 8.0), 0.055, 0.03, n, "steel_white", 0.05, 0.95, cap1=True)
+    pr = [1.0, 1.0, 1.8][lod]
+    mb.tube((0, 0, 0.15), (0, 0, 8.0), 0.055 * pr, 0.03 * pr, n, "steel_white", 0.05, 0.95, cap1=True)
     if lod < 2:
         mb.tube((0, 0, 0.15), (0, 0, 0.18), 0.16, 0.16, n, "steel_white", 0.4, 0.6, cap1=True)
         prof = [(0.065 * math.sin(a), 8.06 - 0.065 * math.cos(a)) for a in [math.pi * k / 5 for k in range(6)]]
@@ -668,17 +663,17 @@ def main(render_only=None, do_render=True):
     mFl = material("env_flag", "flag", two_sided=True, orm=False, rough=0.8, vcol=False)
     hero = dict(pivot="start end on the ground, front on local Y=0 facing -Y (toward pit lane / track), body extends to +Y", tile="single building, +X along the track")
     big = dict(dist=2.5, samples=16, strength=0.75)
-    fam.add("pit_building", pit_building, [mB, mE], col=[(0, 0, 0, 72, 14, 9.7), (72, 0, 0, 84, 14, 19.1)], info=hero, ao=big)
+    fam.add("pit_building", pit_building, [mB, mE], col=[(0, 0, 0, 72, 14, 9.7), (72, 0, 0, 84, 14, 19.1)], info=hero, ao=big, bevel=0.025, segments=2)
     fam.add("pit_wall", pit_wall, [mB, mF, mE], col=[(0, 0, 0, 84, 0.3, 1.0)],
-            ao=dict(dist=1.0), bevel=0.01,
+            ao=dict(dist=1.0), bevel=0.015,
             info=dict(pivot="start end on the ground; -Y face of the wall (with the fence) faces the track, timing stands on +Y (pit lane) side; sits about 16 m in front (-Y) of pit_building", tile="single 84 m piece"))
-    fam.add("grandstand", grandstand, [mB, mL], col=[(0, 0, 0, 40, 14, 3.0), (0, 3.8, 0, 40, 14, 4.5), (0, 7.0, 0, 40, 14, 6.2), (0, 10.2, 0, 40, 14.5, 12.2)], info=hero, ao=dict(dist=1.5, samples=12, strength=0.75))
-    fam.add("floodlight", floodlight, [mB, mL], ao=dict(dist=0.8), bevel=0.012, col=[(-0.9, -0.9, 0, 0.9, 0.9, 0.5), (-0.42, -0.42, 0.5, 0.42, 0.42, 30)],
+    fam.add("grandstand", grandstand, [mB, mL], col=[(0, 0, 0, 40, 14, 3.0), (0, 3.8, 0, 40, 14, 4.5), (0, 7.0, 0, 40, 14, 6.2), (0, 10.2, 0, 40, 14.5, 12.2)], info=hero, ao=dict(dist=1.5, samples=12, strength=0.75), bevel=0.02)
+    fam.add("floodlight", floodlight, [mB, mL], ao=dict(dist=0.8), bevel=0.015, col=[(-0.9, -0.9, 0, 0.9, 0.9, 0.5), (-0.42, -0.42, 0.5, 0.42, 0.42, 30)],
             info=dict(pivot="pole base centre on the ground; lamp bank aims toward -Y", tile="single prop"))
     fam.add("start_gantry", start_gantry, [mB, mL], col=[(-0.7, -SPAN / 2 - 0.7, 0, 0.7, -SPAN / 2 + 0.7, 7.3), (-0.7, SPAN / 2 - 0.7, 0, 0.7, SPAN / 2 + 0.7, 7.3)],
             extras=lambda: gantry_extras(mS, mE), ao=dict(dist=0.8), bevel=0.012,
             info=dict(pivot="track centre on the ground under the beam; beam spans local Y (%.0f m between column centres); lights and timing display face -X toward cars approaching in +X" % SPAN, tile="single prop; span set by SPAN in build_buildings.py"))
-    fam.add("marshal_post", marshal_post, [mB, mF], col=[(0, 0, 0, 2.6, 1.8, 0.6), (0, 1.7, 0.6, 2.6, 1.8, 2.6), (2.6, 0.3, 0, 3.45, 1.3, 0.3)], extras=lambda: marshal_extras(mL), ao=dict(dist=1.0), bevel=0.008, bevel1=False,
+    fam.add("marshal_post", marshal_post, [mB, mF], col=[(0, 0, 0, 2.6, 1.8, 0.6), (0, 1.7, 0.6, 2.6, 1.8, 2.6), (2.6, 0.3, 0, 3.45, 1.3, 0.3)], extras=lambda: marshal_extras(mL), ao=dict(dist=1.0), bevel=0.012,
             info=dict(pivot="front-left corner on the ground; open front faces -Y (track)", tile="single prop"))
     fam.add("flag_pole", flag_pole, [mB], ao=dict(dist=0.5), bevel=0.01, bevel1=False, col=[(-0.35, -0.35, 0, 0.35, 0.35, 0.15), (-0.06, -0.06, 0.15, 0.06, 0.06, 8.0)], extras=lambda: flag_cloth(mFl),
             info=dict(pivot="pole base centre on the ground; flag flies toward +X", tile="single prop"))

@@ -27,7 +27,8 @@ CAR = (4.57, 1.9, 1.32)
 
 
 class MB:
-    def __init__(self):
+    def __init__(self, min_sides=0):
+        self.min_sides = min_sides
         self.v = []
         self.f = []
         self.uv = []
@@ -122,6 +123,8 @@ class MB:
 
     def tube(self, p0, p1, r0, r1, n, reg, v0=0.0, v1=1.0, cap0=False, cap1=False, along_u=False, uoff=0.0, mat=0, rot=0.0, us=1.0):
         r = R[reg]
+        if n > 3:
+            n = max(n, self.min_sides)
         p0 = Vector(p0)
         p1 = Vector(p1)
         a = (p1 - p0)
@@ -191,7 +194,24 @@ class MB:
                 uvs.reverse()
             self.face(pts, uvs, mat)
 
+    def slab(self, x0, x1, y0, y1, za, zb, th, reg_top, reg_bot, reg_edge=None, step=2.0, v=(0.0, 1.0), vb=(0.3, 0.8)):
+        reg_edge = reg_edge or reg_bot
+        n = max(1, int(round((y1 - y0) / step)))
+        self.deck(x0, x1, y0, y1, za, reg_top, step=step, z1=zb, v0=v[0], v1=v[1])
+        self.deck(x0, x1, y0, y1, za - th, reg_bot, step=step, up=False, z1=zb - th, v0=vb[0], v1=vb[1])
+        self.quad((x0, y0, za - th), (x1, y0, za - th), (x1, y0, za), (x0, y0, za), reg_edge, x0, 0.4, x1, 0.6)
+        self.quad((x1, y1, zb - th), (x0, y1, zb - th), (x0, y1, zb), (x1, y1, zb), reg_edge, x1, 0.4, x0, 0.6)
+        for i in range(n):
+            ya = y0 + (y1 - y0) * i / n
+            yb = y0 + (y1 - y0) * (i + 1) / n
+            zc = za + (zb - za) * i / n
+            zd = za + (zb - za) * (i + 1) / n
+            self.quad((x0, yb, zd - th), (x0, ya, zc - th), (x0, ya, zc), (x0, yb, zd), reg_edge, yb, 0.4, ya, 0.6)
+            self.quad((x1, ya, zc - th), (x1, yb, zd - th), (x1, yb, zd), (x1, ya, zc), reg_edge, ya, 0.4, yb, 0.6)
+
     def truss(self, p0, p1, w, h, panels, lod, reg="steel_white", rc=0.045, rd=0.022, mat=0):
+        rc *= [1.0, 1.5, 2.4][lod]
+        rd *= [1.0, 1.8, 2.2][lod]
         p0 = Vector(p0)
         p1 = Vector(p1)
         a = (p1 - p0)
@@ -401,18 +421,32 @@ def _hemi(n, seed=3):
     return out
 
 
-def bevel_object(ob, width, angle=40.0):
+def _reach(face, edge):
+    a = edge.verts[0].co
+    d = (edge.verts[1].co - a).normalized()
+    return max(((v.co - a) - d * (v.co - a).dot(d)).length for v in face.verts)
+
+
+def bevel_object(ob, width, angle=40.0, segments=1):
     me = ob.data
     bm = bmesh.new()
     bm.from_mesh(me)
     lim = math.radians(angle)
-    edges = [e for e in bm.edges if len(e.link_faces) == 2 and e.is_convex and e.calc_face_angle(0.0) > lim and e.calc_length() > width * 3]
+    edges = []
+    for e in bm.edges:
+        if len(e.link_faces) != 2 or not e.is_convex or e.calc_face_angle(0.0) < lim or e.calc_length() < width * 3:
+            continue
+        if min(_reach(f, e) for f in e.link_faces) < width * 2.4:
+            continue
+        edges.append(e)
     if edges:
-        bmesh.ops.bevel(bm, geom=edges, offset=width, offset_type="OFFSET", segments=1, profile=0.5, affect="EDGES", clamp_overlap=True)
+        bmesh.ops.bevel(bm, geom=edges, offset=width, offset_type="OFFSET", segments=segments, profile=0.5, affect="EDGES", clamp_overlap=True)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0002)
+        bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=0.00002)
     bm.to_mesh(me)
     bm.free()
     me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
-    me.set_sharp_from_angle(angle=math.radians(55.0))
+    me.set_sharp_from_angle(angle=math.radians(50.0))
     me.update()
 
 
@@ -457,9 +491,8 @@ def bake_ao(ob, dist=1.2, samples=20, strength=0.8, ground=True, grime=None, flo
             val = 1.0 - strength * occ / samples
             if grime:
                 co = lp.vert.co
-                g = _vnoise(co.x * grime.get("fx", 0.9) + grime.get("off", 0.0), co.z * grime.get("fz", 0.7) + co.y * 0.5, grime.get("seed", 1))
-                g2 = _vnoise(co.x * 3.1 + 7 + grime.get("off", 0.0), co.z * 2.3, grime.get("seed", 1) + 5)
-                val *= 1.0 - grime.get("amount", 0.25) * (0.65 * g + 0.35 * g2)
+                g = _vnoise(co.x * grime.get("fx", 0.22) + grime.get("off", 0.0), co.z * grime.get("fz", 0.3) + co.y * 0.2, grime.get("seed", 1))
+                val *= 1.0 - grime.get("amount", 0.25) * g
             val = max(0.05, min(1.0, val))
             i = lp.index * 4
             cols[i] = cols[i + 1] = cols[i + 2] = val
@@ -501,7 +534,7 @@ class Family:
         self.assets = {}
         reset_scene()
 
-    def add(self, asset, builder, mats, col=None, extras=None, smooth=35.0, info=None, bevel=0.0, ao=None, grime=None, bevel1=True):
+    def add(self, asset, builder, mats, col=None, extras=None, smooth=35.0, info=None, bevel=0.0, ao=None, grime=None, bevel1=False, segments=1):
         coll = collection(asset)
         lods = []
         aokw = dict(dist=1.2, samples=20, strength=0.8)
@@ -510,7 +543,7 @@ class Family:
             mb = builder(lod)
             ob = to_object(mb, "%s_lod%d" % (asset, lod), mats, coll, smooth)
             if bevel and lod < (2 if bevel1 else 1):
-                bevel_object(ob, bevel)
+                bevel_object(ob, bevel, segments=segments if lod == 0 else 1)
             if mats:
                 weighted_normals(ob)
             bake_ao(ob, grime=grime, **aokw)
@@ -571,6 +604,33 @@ class Family:
                 o.hide_render = k != asset
 
 
+IMPORT_STUB = """[remap]
+
+importer="scene"
+importer_version=1
+type="PackedScene"
+
+[params]
+
+meshes/ensure_tangents=true
+meshes/generate_lods=false
+meshes/create_shadow_meshes=true
+"""
+
+
+def write_import(name):
+    path = os.path.join(OUT, name + ".glb.import")
+    if os.path.exists(path):
+        with open(path) as f:
+            txt = f.read()
+        if "meshes/generate_lods=true" in txt:
+            with open(path, "w") as f:
+                f.write(txt.replace("meshes/generate_lods=true", "meshes/generate_lods=false"))
+    else:
+        with open(path, "w") as f:
+            f.write(IMPORT_STUB)
+
+
 def export_glb(name, objs):
     for o in bpy.context.scene.objects:
         o.hide_set(False)
@@ -617,6 +677,7 @@ def export_glb(name, objs):
         f.write(jb)
         f.write(struct.pack("<I4s", len(binb), b"BIN\0"))
         f.write(binb)
+    write_import(name)
     shutil.rmtree(tmp, ignore_errors=True)
 
 

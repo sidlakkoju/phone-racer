@@ -16,6 +16,9 @@ func _initialize() -> void:
 	only = OS.get_environment("ONLY")
 	if OS.get_environment("WINDOWED") == "":
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	if OS.get_environment("RES") != "":
+		var wh := OS.get_environment("RES").split("x")
+		DisplayServer.window_set_size(Vector2i(int(wh[0]), int(wh[1])))
 	drive = load("res://scenes/drive.tscn").instantiate()
 	get_root().add_child(drive)
 	_go.call_deferred()
@@ -133,7 +136,42 @@ func _furniture_spots() -> Array:
 	spots.append(["turf_closeup", _frame(tp - 3.0, -4.6, 1.05), _frame(tp + 3.0, -8.6, 0.0), 60.0])
 	spots.append(["turf_chase", _frame(hp - 22.0, 1.0, 2.2), _frame(hp + 10.0, 8.0, 0.0), 60.0])
 	spots.append(["overhead_pits", _frame(-120.0, far * 60.0, 70.0), _frame(-10.0, -far * 15.0, 0.0), 55.0])
+	_close(spots, "close_armco", "armco", 0.5, Vector3(-2.5, 1.0, 5.0), Vector3(3.0, 0.45, 0.0), 45.0)
+	_close(spots, "close_armco_15m", "armco", 0.5, Vector3(-12.0, 1.3, 9.0), Vector3(4.0, 0.4, 0.0), 45.0)
+	_close(spots, "close_armco_end", "armco_end", 0.0, Vector3(5.0, 1.0, 4.5), Vector3(1.0, 0.3, 0.0), 45.0)
+	_close(spots, "close_tyre_wall", "tyre_wall", 0.5, Vector3(-2.0, 1.4, 5.0), Vector3(3.0, 0.5, 0.0), 45.0)
+	_close(spots, "close_tyre_wall_15m", "tyre_wall", 0.5, Vector3(-11.0, 1.5, 10.0), Vector3(4.0, 0.5, 0.0), 45.0)
+	_close(spots, "close_concrete_fence", "concrete_fence", 0.5, Vector3(-3.0, 1.3, 6.0), Vector3(4.0, 1.4, 0.0), 50.0)
+	_close(spots, "close_sponsor_board", "sponsor_board", 0.0, Vector3(-2.0, 1.2, 6.0), Vector3(4.0, 0.7, 0.0), 45.0)
+	_close(spots, "close_sponsor_back", "sponsor_board", 0.0, Vector3(7.5, 1.6, -4.0), Vector3(3.0, 0.6, 0.0), 45.0)
+	_close(spots, "close_braking_board", "braking_board", 0.0, Vector3(-6.0, 1.3, 1.5), Vector3(0.0, 1.2, 0.0), 35.0)
+	_close(spots, "close_marshal_post", "marshal_post", 0.0, Vector3(-3.5, 1.7, 6.0), Vector3(1.5, 1.4, -0.9), 45.0)
+	_close(spots, "close_pit_building", "pit_building", 0.0, Vector3(4.0, 1.7, 11.0), Vector3(16.0, 3.2, 0.0), 55.0)
+	_close(spots, "close_pit_building_20m", "pit_building", 0.0, Vector3(52.0, 1.7, 13.0), Vector3(72.0, 7.0, 0.0), 60.0)
+	_close(spots, "close_pit_wall", "pit_wall", 0.0, Vector3(9.0, 1.8, -6.0), Vector3(3.5, 1.5, -1.0), 50.0)
+	_close(spots, "pit_garages_straight", "pit_building", 0.0, Vector3(14.0, 1.2, 27.0), Vector3(40.0, 2.6, 0.0), 40.0)
+	_close(spots, "pit_garages_straight_tele", "pit_building", 0.0, Vector3(-30.0, 1.2, 25.0), Vector3(40.0, 2.6, 0.0), 18.0)
+	_close(spots, "close_grandstand", "grandstand", 0.0, Vector3(-6.0, 1.7, 12.0), Vector3(14.0, 7.0, -8.0), 60.0)
+	_close(spots, "close_grandstand_seats", "grandstand", 0.0, Vector3(3.5, 7.5, 0.5), Vector3(9.0, 5.5, -6.0), 55.0)
+	_close(spots, "close_gantry", "start_gantry", 0.0, Vector3(-14.0, 1.5, 3.0), Vector3(0.0, 6.0, 0.0), 50.0)
+	_close(spots, "close_gantry_leg", "start_gantry", 0.0, Vector3(-5.0, 1.6, 4.0), Vector3(0.0, 2.5, 8.0), 50.0)
+	_close(spots, "close_floodlight", "floodlight", 0.0, Vector3(-6.0, 1.7, 9.0), Vector3(0.0, 5.0, 0.0), 60.0)
+	for d: float in [150.0, 250.0, 350.0]:
+		_close(spots, "far_floodlight_%d" % int(d), "floodlight", 0.0, Vector3(d * 0.6, 3.0, d * 0.8), Vector3(0.0, 20.0, 0.0), 30.0)
 	return spots
+
+
+func _close(spots: Array, name: String, family: String, frac: float, pos: Vector3, look: Vector3, fov: float) -> void:
+	var f := drive.track.furniture
+	var found: Array = []
+	for it: Array in f.items + f.board_items:
+		if String(it[3]) == family or (String(it[3]) == "" and String(it[0]).begins_with(family)):
+			found.append(it[2])
+	if found.is_empty():
+		return
+	var xf: Transform3D = found[int(frac * (found.size() - 1))]
+	xf = xf.orthonormalized()
+	spots.append([name, xf * pos, xf * look, fov])
 
 
 func _free_shot(name: String, pos: Vector3, look: Vector3, fov: float) -> void:

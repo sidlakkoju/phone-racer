@@ -11,7 +11,7 @@ importlib.reload(envlib)
 from envlib import MB, Family, material, render_family
 
 SEG = 4.0
-T = 0.004
+T = 0.008
 RAIL_Z = (0.14, 0.47)
 TYRE_R = SEG / 12.0
 TYRE_H = 0.21
@@ -75,11 +75,11 @@ def bolt(mb, x, y, z, r=0.014, h=0.01, n=6, uoff=0.0):
 
 def c_post(mb, xc, y0, ztop, lod, zbot=0.0):
     if lod < 2:
-        mb.box(xc - 0.0275, y0, zbot, xc - 0.0225, y0 + 0.12, ztop, "steel_post", skip="z-", vr=(0, 0.85), uoff=xc * 3.1)
-        mb.box(xc - 0.0225, y0, zbot, xc + 0.0275, y0 + 0.005, ztop, "steel_post", skip="z-x-", vr=(0, 0.85), uoff=xc * 1.7)
-        mb.box(xc - 0.0225, y0 + 0.115, zbot, xc + 0.0275, y0 + 0.12, ztop, "steel_post", skip="z-x-", vr=(0, 0.85), uoff=xc * 2.3)
+        mb.box(xc - 0.03, y0, zbot, xc - 0.02, y0 + 0.12, ztop, "steel_post", skip="z-", vr=(0, 0.85), uoff=xc * 3.1)
+        mb.box(xc - 0.02, y0, zbot, xc + 0.03, y0 + 0.01, ztop, "steel_post", skip="z-x-", vr=(0, 0.85), uoff=xc * 1.7)
+        mb.box(xc - 0.02, y0 + 0.11, zbot, xc + 0.03, y0 + 0.12, ztop, "steel_post", skip="z-x-", vr=(0, 0.85), uoff=xc * 2.3)
     else:
-        mb.box(xc - 0.0275, y0, zbot, xc + 0.0275, y0 + 0.12, ztop, "steel_post", skip="z-", vr=(0, 0.85), uoff=xc * 1.7)
+        mb.box(xc - 0.04, y0, zbot, xc + 0.04, y0 + 0.12, ztop, "steel_post", skip="z-", vr=(0, 0.85), uoff=xc * 1.7)
 
 
 POST_Y = 0.083 + 2 * T + 0.09
@@ -159,7 +159,7 @@ def grass(seed, count, x0, x1, y0, y1, hmin=0.12, hmax=0.32, anchors=()):
 
 
 def tyre(mb, cx, cy, z0, lod, top, half, rng):
-    n = [12, 8, 6][lod]
+    n = [16, 8, 6][lod]
     Rr = TYRE_R - 0.004
     uo = rng.random()
     a0, a1, nn = (0.0, math.pi, n // 2) if half else (0.0, 2 * math.pi, n)
@@ -190,23 +190,28 @@ def tyre_wall(variant, painted=False):
         rng = random.Random(7 + int(uo * 100))
         nx = [12, 6, 2][lod]
         amp = 0.02
-        BT = 0.012
+        BT = 0.024
 
         def by(x):
             return BT + amp * 0.5 * (1 - math.cos(2 * math.pi * (x - TYRE_R) / (2 * TYRE_R)))
 
         xs = [SEG * i / nx for i in range(nx + 1)]
         us = [x + uo for x in xs]
-        H = 1.08
-        mb.loft([[(x, by(x), 0.0), (x, by(x), H)] for x in xs], us, breg, [0.0, 1.0])
-        mb.loft([[(x, by(x), H), (x, by(x) + BT, H)] for x in xs], us, breg, [0.975, 1.0])
+        H = 1.0
+        ch = 0.007 if lod == 0 else 0.0
+        if ch:
+            mb.loft([[(x, by(x), 0.0), (x, by(x), H - ch), (x, by(x) + ch, H), (x, by(x) + BT - ch, H), (x, by(x) + BT, H - ch)] for x in xs], us, breg, [0.0, 0.965, 0.975, 0.99, 1.0])
+        else:
+            mb.loft([[(x, by(x), 0.0), (x, by(x), H)] for x in xs], us, breg, [0.0, 1.0])
+            mb.loft([[(x, by(x), H), (x, by(x) + BT, H)] for x in xs], us, breg, [0.975, 1.0])
         if lod < 2:
-            mb.loft([[(x, by(x) + BT, H), (x, by(x) + BT, 0.0)] for x in xs], us, "belt", [0.9, 0.3])
-            lx = [0.0, 0.14, 0.28]
-            mb.loft([[(x, by(x) - BT, 0.0), (x, by(x) - BT, H)] for x in lx], [x + uo + 2.2 for x in lx], breg, [0.0, 1.0])
-            mb.loft([[(x, by(x) - BT, H), (x, by(x), H)] for x in lx], [x + uo for x in lx], breg, [0.975, 1.0])
+            mb.loft([[(x, by(x) + BT, H - ch), (x, by(x) + BT, 0.0)] for x in xs], us, "belt", [0.9, 0.3])
+            lx = [0.0, 0.14, 0.28, 0.288]
+            fo = [BT, BT, BT, BT - 0.008]
+            mb.loft([[(x, by(x) - o, 0.0), (x, by(x) - o, H)] for x, o in zip(lx, fo)], [x + uo + 2.2 for x in lx], breg, [0.0, 1.0])
+            mb.loft([[(x, by(x) - o, H), (x, by(x), H)] for x, o in zip(lx, fo)], [x + uo for x in lx], breg, [0.975, 1.0])
             xe = lx[-1]
-            mb.quad((xe, by(xe) - BT, 0.0), (xe, by(xe), 0.0), (xe, by(xe), H), (xe, by(xe) - BT, H), breg, uo, 0.0, uo + 0.02, 1.0)
+            mb.quad((xe, by(xe) - fo[-1], 0.0), (xe, by(xe), 0.0), (xe, by(xe), H), (xe, by(xe) - fo[-1], H), breg, uo, 0.0, uo + 0.02, 1.0)
         for row in range(2):
             cy = 2 * BT + 0.004 + TYRE_R + row * 2 * TYRE_R
             for k in range(6):
@@ -224,8 +229,8 @@ def tyre_wall(variant, painted=False):
                         continue
                     y = by(x)
                     if lod == 0:
-                        mb.box(x - 0.035, y - 0.005, z - 0.035, x + 0.035, y, z + 0.035, "steel_post", skip="y+", vr=(z - 0.3, z + 0.3), uoff=k * 0.7)
-                    bolt(mb, x, y - (0.005 if lod == 0 else 0), z, 0.014, 0.012, 6 if lod == 0 else 4, k * 0.3)
+                        mb.box(x - 0.04, y - 0.008, z - 0.04, x + 0.04, y, z + 0.04, "steel_post", skip="y+", vr=(z - 0.3, z + 0.3), uoff=k * 0.7)
+                    bolt(mb, x, y - (0.008 if lod == 0 else 0), z, 0.016, 0.012, 8 if lod == 0 else 4, k * 0.3)
         return mb
     return build
 
@@ -304,7 +309,7 @@ def concrete_fence(variant):
         mb.loft([[(x, p[0], p[1]) for p in path] for x in xs], xs, "fence", vs, mat=1, tile_v=True)
         ppath = [POST_PATH, POST_PATH, [POST_PATH[0], POST_PATH[1], POST_PATH[3], POST_PATH[4]]][lod]
         for xc in (1.0, 3.0):
-            mb.pipe([(xc, p[0], p[1]) for p in ppath], 0.045, [8, 8, 5][lod], "steel_post", 0.3, 0.95, uoff=xc)
+            mb.pipe([(xc, p[0], p[1]) for p in ppath], [0.045, 0.05, 0.07][lod], [10, 6, 4][lod], "steel_post", 0.3, 0.95, uoff=xc)
             if lod < 2:
                 mb.box(xc - 0.1, 0.2, 1.0, xc + 0.1, 0.4, 1.014, "steel_post", skip="z-", vr=(0.9, 1.1), vtop=(0.4, 0.6), uoff=0.2)
             if lod < 2:
@@ -315,12 +320,15 @@ def concrete_fence(variant):
             mb.tube((1.0, 0.345, 2.45), (1.0, 1.3, 0.02), 0.03, 0.03, 6 if lod == 0 else 4, "steel_post", 0.9, 0.05)
             mb.box(0.9, 1.2, 0.0, 1.1, 1.42, 0.02, "steel_post", skip="z-", vr=(0, 0.3), vtop=(0.0, 0.2))
         py, pz = FENCE_PATH[-1]
-        mb.tube((0, py - 0.012, pz + 0.01), (SEG, py - 0.012, pz + 0.01), 0.021, 0.021, [6, 4, 3][lod], "steel_post", 0.4, 0.6, along_u=True)
+        mb.tube((0, py - 0.012, pz + 0.01), (SEG, py - 0.012, pz + 0.01), [0.021, 0.03, 0.05][lod], [0.021, 0.03, 0.05][lod], [6, 4, 3][lod], "steel_post", 0.4, 0.6, along_u=True)
         if lod < 2:
-            mb.tube((0, 0.235, 1.035), (SEG, 0.235, 1.035), 0.016, 0.016, 4 if lod == 0 else 3, "steel_post", 0.4, 0.6, along_u=True)
+            mb.tube((0, 0.235, 1.035), (SEG, 0.235, 1.035), 0.016, 0.016, 6 if lod == 0 else 3, "steel_post", 0.4, 0.6, along_u=True)
         for i, t in enumerate(CABLE_T):
+            if lod == 2 or (lod == 1 and i % 2):
+                continue
             cy, cz = path_point(FENCE_PATH, t)
-            mb.tube((0, cy - 0.012, cz), (SEG, cy - 0.012, cz), 0.007, 0.007, 3, "steel_post", 0.45, 0.6, along_u=True)
+            cr = 0.009 if lod == 0 else 0.018
+            mb.tube((0, cy - 0.012 - cr, cz), (SEG, cy - 0.012 - cr, cz), cr, cr, 5 if lod == 0 else 3, "steel_post", 0.45, 0.6, along_u=True)
             if lod == 0 and i % 2 == 0:
                 mb.tube((1.2, cy - 0.012, cz), (1.38, cy - 0.012, cz), 0.016, 0.016, 6, "steel_post", 0.45, 0.6, along_u=True, cap0=True, cap1=True)
             if lod < 2:
@@ -339,24 +347,24 @@ def main(render_only=None, do_render=True):
     mg = material("env_grass", "grass", alpha=True, two_sided=True, normal=False, cutoff=0.4, vcol=False)
     conv = dict(pivot="start end, ground level, track-facing front line at local Y=0 (Blender) with the body extending to +Y", tile="4.0 m along +X; variants (no suffix, _b, _c) are interchangeable")
     for i, var in enumerate(VAR_OFF):
-        gr = dict(seed=11 + i, amount=0.16, off=i * 13.0)
-        fam.add("armco" + var, armco(var), [mb_], col=[(0, 0, 0, SEG, 0.31, 0.81)], info=conv, ao=dict(dist=0.4, strength=0.55), grime=gr,
+        gr = dict(seed=11 + i, amount=0.1, off=i * 13.0)
+        fam.add("armco" + var, armco(var), [mb_], col=[(0, 0, 0, SEG, 0.31, 0.81)], info=conv, bevel=0.004, ao=dict(dist=0.4, strength=0.55), grime=gr,
                 extras=(lambda i=i, var=var: {"armco%s_grass" % var: (grass(21 + i, 5, 0, SEG, 0.0, 0.3, anchors=((0.16, 0.24), (2.16, 0.24)))(), [mg], None)}))
     c2 = dict(pivot="armco_end: joining end at the origin, rail flares back and buries toward +X over 3 m; armco_start is its mirror with the joining end at X=3", tile="3.0 m terminal")
-    fam.add("armco_end", armco_end(False), [mb_], col=[(0, 0, 0, 1.6, 0.4, 0.6)], info=c2, ao=dict(dist=0.5), grime=dict(seed=31, amount=0.28))
-    fam.add("armco_start", armco_end(True), [mb_], col=[(1.4, 0, 0, 3.0, 0.4, 0.6)], info=c2, ao=dict(dist=0.5), grime=dict(seed=32, amount=0.28))
+    fam.add("armco_end", armco_end(False), [mb_], col=[(0, 0, 0, 1.6, 0.4, 0.6)], info=c2, bevel=0.004, ao=dict(dist=0.5), grime=dict(seed=31, amount=0.2))
+    fam.add("armco_start", armco_end(True), [mb_], col=[(1.4, 0, 0, 3.0, 0.4, 0.6)], info=c2, bevel=0.004, ao=dict(dist=0.5), grime=dict(seed=32, amount=0.2))
     tw_col = [(0, 0, 0, SEG, 0.03 + 4 * TYRE_R, 5 * TYRE_H)]
     for i, var in enumerate(VAR_OFF):
-        fam.add("tyre_wall" + var, tyre_wall(var), [mb_], col=tw_col, info=conv, ao=dict(dist=0.45, strength=0.9), grime=dict(seed=41 + i, amount=0.3, off=i * 9.0),
+        fam.add("tyre_wall" + var, tyre_wall(var), [mb_], col=tw_col, info=conv, ao=dict(dist=0.45, strength=0.9), grime=dict(seed=41 + i, amount=0.2, off=i * 9.0),
                 extras=(lambda i=i, var=var: {"tyre_wall%s_grass" % var: (grass(51 + i, 6, 0, SEG, -0.03, 0.02, 0.08, 0.2)(), [mg], None)}))
     for i, var in enumerate(("", "_b")):
         fam.add("tyre_wall_painted" + var, tyre_wall(var, True), [mb_], col=tw_col, info=dict(conv, tile="4.0 m along +X; red and white painted belt, variants (no suffix, _b)"),
                 ao=dict(dist=0.45, strength=0.9), grime=dict(seed=45 + i, amount=0.25, off=i * 9.0))
     for i, var in enumerate(VAR_OFF):
-        gr = dict(seed=61 + i, amount=0.22, off=i * 17.0)
+        gr = dict(seed=61 + i, amount=0.15, off=i * 17.0)
         fam.add("concrete_barrier" + var, concrete_barrier(var), [mb_], col=[(0, 0, 0, SEG, 0.6, 1.0)], info=conv, bevel=0.012, ao=dict(dist=0.6), grime=gr,
                 extras=(lambda i=i, var=var: {"concrete_barrier%s_grass" % var: (grass(71 + i, 7, 0, SEG, -0.03, 0.0, 0.08, 0.22)(), [mg], None)}))
-        fam.add("concrete_fence" + var, concrete_fence(var), [mb_, mf], col=[(0, 0, 0, SEG, 0.6, 1.0)], bevel=0.012, bevel1=False, ao=dict(dist=0.6), grime=gr,
+        fam.add("concrete_fence" + var, concrete_fence(var), [mb_, mf], col=[(0, 0, 0, SEG, 0.6, 1.0)], bevel=0.012, ao=dict(dist=0.6), grime=gr,
                 info=dict(conv, note="the mesh uses the alpha-blended env_fence material, so the wire texture averages to a translucent veil in the distance instead of vanishing or turning solid"),
                 extras=(lambda i=i, var=var: {"concrete_fence%s_grass" % var: (grass(81 + i, 7, 0, SEG, -0.03, 0.0, 0.08, 0.22)(), [mg], None)}))
     st = fam.stats()

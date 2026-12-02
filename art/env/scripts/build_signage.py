@@ -14,24 +14,23 @@ HOARD = 6.0
 
 
 def round_post(mb, x, y, z1, r, lod, foot=True):
-    n = [10, 8, 6][lod]
+    n = [12, 8, 5][lod]
+    if lod == 2:
+        r *= 1.6
     mb.tube((x, y, 0.0), (x, y, z1), r, r, n, "sign_metal", 0.02, 0.98, us=0.6, cap1=lod < 2)
     if lod < 2:
         mb.tube((x, y, z1), (x, y, z1 + 0.012), r + 0.004, r + 0.004, n, "sign_metal", 0.6, 0.7, us=0.6, cap1=True)
-    if foot:
+    if foot and lod < 2:
         mb.tube((x, y, 0.0), (x, y, 0.07), 0.15, 0.13, n, "sign_conc", 0.1, 0.9, us=0.2, cap1=True)
 
 
 def face_board(mb, reg, hw, z0, z1, t, lod):
     mb.quad((0, hw, z0), (0, -hw, z0), (0, -hw, z1), (0, hw, z1), reg)
-    if lod < 2:
-        mb.box(0.0, -hw, z0, t, hw, z1, "sign_metal", skip="x-", fit=True)
-    else:
-        mb.quad((t, -hw, z0), (t, hw, z0), (t, hw, z1), (t, -hw, z1), "sign_metal")
+    mb.box(0.0, -hw, z0, t, hw, z1, "sign_metal", skip="x-", fit=True)
     if lod < 2:
         for sy in (-1, 1):
             for z in (z0 + 0.055, z1 - 0.055):
-                mb.tube((0, sy * (hw - 0.07), z), (-0.007, sy * (hw - 0.07), z), 0.012, 0.008, 6, "sign_metal", 0.5, 0.6, cap1=True, us=0.3)
+                mb.tube((0, sy * (hw - 0.07), z), (-0.006, sy * (hw - 0.07), z), 0.013, 0.009, 8, "sign_metal", 0.5, 0.6, cap1=True, us=0.3)
 
 
 def rails(mb, t, hw, zs, post_ys, r, lod):
@@ -49,7 +48,7 @@ def rails(mb, t, hw, zs, post_ys, r, lod):
 def braking(n):
     def build(lod):
         mb = MB()
-        z0, z1, hw, t, r = 1.0, 1.6, 0.6, 0.004, 0.03
+        z0, z1, hw, t, r = 1.0, 1.6, 0.6, 0.03, 0.03
         face_board(mb, "brake_%d" % n, hw, z0, z1, t, lod)
         for y in (-0.42, 0.42):
             round_post(mb, t + 0.03 + r + 0.006, y, z1 + 0.03, r, lod)
@@ -61,7 +60,7 @@ def braking(n):
 def corner(n):
     def build(lod):
         mb = MB()
-        z0, z1, hw, t, r = 1.1, 2.0, 0.225, 0.004, 0.032
+        z0, z1, hw, t, r = 1.1, 2.0, 0.225, 0.03, 0.032
         face_board(mb, "corner_%d" % n, hw, z0, z1, t, lod)
         round_post(mb, t + 0.03 + r + 0.006, 0.0, z1 + 0.03, r, lod)
         rails(mb, t, hw, (z0 + 0.12, z1 - 0.12), (0.0,), r, lod)
@@ -72,39 +71,22 @@ def corner(n):
 def hoarding(i):
     def build(lod):
         mb = MB()
-        z0, z1 = 0.2, 1.2
-        nx, nz = [12, 12, 4][lod], [3, 2, 1][lod]
-
-        def by(x, z):
-            if lod == 2:
-                return 0.012
-            s = math.sin(math.pi * (z - z0) / (z1 - z0))
-            return 0.012 + s * (0.012 * math.sin(x * 2.3 + i * 1.7) + 0.006 * math.sin(x * 6.1 + i))
-
-        xs = [0.06 + (HOARD - 0.12) * k / nx for k in range(nx + 1)]
-        zs = [z0 + (z1 - z0) * k / nz for k in range(nz + 1)]
-        mb.loft([[(x, by(x, z), z) for z in zs] for x in xs], [k / nx for k in range(nx + 1)], "sponsor_%d" % i, [k / nz for k in range(nz + 1)])
-        rx = list(reversed(xs))
-        mb.loft([[(x, by(x, z) + 0.002, z) for z in zs] for x in rx], [0.1 + 0.8 * k / nx for k in range(nx + 1)], "sign_metal", [0.55 + 0.4 * k / nz for k in range(nz + 1)])
-        n = [8, 6, 5][lod]
-        for z in (0.12, 1.28):
-            mb.tube((0.0, 0.03, z), (HOARD, 0.03, z), 0.024, 0.024, n, "sign_metal", 0.6, 0.9, along_u=True, us=0.15)
+        z0, z1, t = 0.17, 1.23, 0.035
+        x0, x1 = 0.03, HOARD - 0.03
+        mb.quad((x0, 0.0, z0), (x1, 0.0, z0), (x1, 0.0, z1), (x0, 0.0, z1), "sponsor_%d" % i)
+        mb.box(x0, 0.0, z0, x1, t, z1, "sign_metal", skip="y-", fit=True)
+        n = [8, 6, 4][lod]
+        pr = [0.03, 0.03, 0.045][lod]
         ups = [0.03, 1.5, 3.0, 4.5, HOARD - 0.03]
         for x in ups:
-            mb.tube((x, 0.03, 0.0), (x, 0.03, 1.34), 0.024, 0.024, n, "sign_metal", 0.02, 0.98, us=0.6, cap1=lod < 2)
+            mb.tube((x, t + pr, 0.0), (x, t + pr, 1.3), pr, pr, n, "sign_metal", 0.02, 0.98, us=0.6, cap1=lod < 2)
         if lod < 2:
+            for z in (0.3, 1.1):
+                mb.box(x0, t, z - 0.025, x1, t + 0.03, z + 0.025, "sign_metal", skip="y-", fit=True)
             for x in (1.5, 4.5):
-                mb.tube((x, 0.06, 1.2), (x, 0.95, 0.06), 0.024, 0.024, n, "sign_metal", 0.9, 0.1, us=0.6)
-                mb.tube((x, 0.0, 0.05), (x, 1.05, 0.05), 0.024, 0.024, n, "sign_metal", 0.05, 0.3, us=0.6, cap0=True, cap1=True)
+                mb.tube((x, t + 2 * pr, 1.2), (x, 0.95, 0.06), 0.024, 0.024, n, "sign_metal", 0.9, 0.1, us=0.6)
+                mb.tube((x, t, 0.05), (x, 1.05, 0.05), 0.024, 0.024, n, "sign_metal", 0.05, 0.3, us=0.6, cap0=True, cap1=True)
                 mb.box(x - 0.22, 0.55, 0.075, x + 0.22, 0.92, 0.27, "sign_conc", fit=True)
-        if lod < 2:
-            for k in range(13):
-                x = 0.06 + (HOARD - 0.12) * k / 12
-                mb.tube((x, by(x, z1), z1 - 0.012), (x, 0.03, 1.27), 0.004, 0.004, 3, "sign_metal", 0.6, 0.7, us=0.3)
-                mb.tube((x, by(x, z0), z0 + 0.012), (x, 0.03, 0.13), 0.004, 0.004, 3, "sign_metal", 0.6, 0.7, us=0.3)
-            for x in (ups if lod == 0 else []):
-                for z in (0.12, 1.28):
-                    mb.box(x - 0.035, 0.0, z - 0.035, x + 0.035, 0.06, z + 0.035, "sign_metal", fit=True)
         return mb
     return build
 
@@ -114,12 +96,12 @@ def main(render_only=None, do_render=True):
     ms = material("env_signage", "signage")
     cb = dict(pivot="ground centre under the board; face points to local -X (toward oncoming cars travelling +X)", tile="single prop")
     for n in (300, 200, 100):
-        fam.add("braking_board_%d" % n, braking(n), [ms], col=[(0.0, -0.46, 0, 0.11, 0.46, 1.63)], info=cb, bevel=0.006, bevel1=False, ao=dict(dist=0.35), grime=dict(seed=n, amount=0.15))
+        fam.add("braking_board_%d" % n, braking(n), [ms], col=[(0.0, -0.46, 0, 0.11, 0.46, 1.63)], info=cb, bevel=0.006, ao=dict(dist=0.35), grime=dict(seed=n, amount=0.1))
     for n in range(1, 17):
-        fam.add("corner_board_%02d" % n, corner(n), [ms], col=[(0.0, -0.05, 0, 0.11, 0.05, 2.03)], info=cb, bevel=0.006, bevel1=False, ao=dict(dist=0.35), grime=dict(seed=n, amount=0.15))
+        fam.add("corner_board_%02d" % n, corner(n), [ms], col=[(0.0, -0.05, 0, 0.11, 0.05, 2.03)], info=cb, bevel=0.006, ao=dict(dist=0.35), grime=dict(seed=n, amount=0.1))
     hb = dict(pivot="start end, ground level, printed face on local Y=0 facing -Y (track side), frame and legs extend to +Y", tile="6.0 m along +X")
     for i in range(1, 7):
-        fam.add("sponsor_board_%d" % i, hoarding(i), [ms], col=[(0, 0, 0, HOARD, 0.08, 1.3)], info=dict(hb, brand=SPONSORS[i - 1]), bevel=0.012, ao=dict(dist=0.4), grime=dict(seed=20 + i, amount=0.12))
+        fam.add("sponsor_board_%d" % i, hoarding(i), [ms], col=[(0, 0, 0, HOARD, 0.08, 1.3)], info=dict(hb, brand=SPONSORS[i - 1]), bevel=0.008, ao=dict(dist=0.4), grime=dict(seed=20 + i, amount=0.08))
     st = fam.stats()
     for k, v in st.items():
         print("STAT", k, v["tris"], v["dims"])

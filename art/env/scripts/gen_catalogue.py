@@ -28,7 +28,29 @@ out = ["# Phase 3 trackside furniture: asset catalogue", "",
        "- `textures/world_grime_mask.png` (1024x1024 greyscale, tileable) is an optional world-space dirt mask: sample it with world XZ at roughly 30 m per tile and darken albedo to break up repetition further.",
        "- `<asset>_grass` meshes are optional weed tufts at the base (material `env_grass`); hide them where the barrier stands on tarmac.",
        "- `env_fence` is alpha-blended on purpose. In an in-engine test at 25 to 200 m an alpha-tested mesh turned solid or vanished in the mip chain; blending lets the wires average into a translucent veil. Alpha to coverage or alpha hash are alternatives if sorting is a problem.",
-       ""]
+       "",
+       "## Solidity rules (asset pass v2)", "",
+       "- Godot's automatic mesh LODs are off for every furniture GLB: `envlib.write_import` writes `meshes/generate_lods=false` into `game/env/hd/<asset>.glb.import` on export (it patches an existing file or writes a stub). The hand-built `_lod0/1/2` meshes are the only detail levels. With the automatic ones on, the default tier (`mesh_lod_threshold` 1.0) decimated these meshes a second time: a tyre wall went from 5122 triangles to 70, the floodlight's far mesh lost its mast and the pit building's faces collapsed into each other.",
+       "- LOD0 hard edges are bevelled in `envlib.bevel_object` (`bevel=` in `Family.add`, 4 mm on Armco hardware up to 25 mm on the pit building, two segments on the large concrete pieces) and shaded with face-weighted normals, so edges carry a highlight instead of a one-pixel crease. Edges whose neighbouring face is narrower than 2.4 bevel widths are left alone, which keeps thin plates from collapsing. LOD1 and LOD2 are not bevelled; a bevel is below one pixel at their ranges.",
+       "- No single sheets with exposed edges: roofs and canopies are `MB.slab` (closed, 10 to 14 cm thick), sign faces are 30 mm boxes, sponsor hoardings are rigid 35 mm panels on a post frame, the tyre-wall belt is 24 mm with a chamfered top, Armco rails are 8 mm.",
+       "- LOD0 tubes have at least six sides (`MB(min_sides=6)`) and tyres sixteen.",
+       "- Far LODs keep the silhouette and widen what would fall below a pixel: fence posts and top rails, pit-wall posts, gantry truss chords and diagonals (`MB.truss` scales radii 1.5 and 2.4 times in LOD1 and LOD2), sign posts, flag poles, and the floodlight ladder (a single strip in LOD2). Parts that cannot hold a pixel and are not silhouette (fence cables, ladder rungs, safety hoops, lightning rod) are dropped instead.",
+       "- `blender -b art/env/<family>.blend -P art/env/scripts/check_coplanar.py` lists faces of one mesh that lie in the same plane, face the same way and overlap (z-fighting); `-- <object prefix>` limits it and `COPLANAR_MAX=n` lists more pairs. Barriers and signage are clean. The buildings report only joints between parts of the same material (truss nodes, rail ends).",
+       "- Vertex colours hold ambient occlusion and one low-frequency grime term only; texture detail is broad (wear, streaks and scuffs are few and wide, normal maps at 30 to 60 % of their source strength).",
+       "- In-engine checks: `tests/env_shots.gd` has close-up spots for every family (`ONLY=close`, `ONLY=pit_garages`; `RES=2560x1440 WINDOWED=1` sets the window size), and `tests/flicker_probe.gd` holds the camera at six spots, moves it 0.6 mm between frames and reports how many pixels change by more than 0.1 in brightness, with a heat image per spot (`OUT=...`, `ONLY=...`, `GFX_AA=taa` to test a temporal mode). Filled areas in the heat image are z-fighting; thin lines are edge aliasing. Run both with `PHONE_RACER_PORT=0` while another copy of the game is open.",
+       "",
+       "### Triangles before and after v2", "",
+       "| Asset | LOD0 | LOD1 | LOD2 |", "|---|---|---|---|"]
+PREV = {"armco": [1324, 644, 196], "armco_end": [1896, 890, 260], "tyre_wall": [5122, 3054, 824], "tyre_wall_painted": [5122, 3054, 824], "concrete_barrier": [306, 166, 38],
+        "concrete_fence": [1456, 634, 144], "braking_board_300": [744, 268, 60], "corner_board_01": [448, 182, 32], "sponsor_board_1": [1462, 850, 86],
+        "pit_building": [6044, 3320, 660], "pit_wall": [6962, 3494, 864], "grandstand": [34846, 18920, 4648], "floodlight": [5502, 2490, 232],
+        "start_gantry": [8356, 3322, 630], "marshal_post": [1644, 408, 152], "flag_pole": [354, 118, 23]}
+NOW = {}
+for fam in ("barriers", "signage", "buildings"):
+    NOW.update(json.load(open(os.path.join(ENV, "source", "stats", fam + ".json"))))
+for k, pv in PREV.items():
+    out.append("| %s | %s |" % (k, " | ".join("%d → %d" % (a, b) for a, b in zip(pv, NOW[k]["tris"]))))
+out.append("")
 for fam in ("barriers", "signage", "buildings"):
     st = json.load(open(os.path.join(ENV, "source", "stats", fam + ".json")))
     out += ["## Family: %s (`art/env/%s.blend`)" % (fam, fam), ""]

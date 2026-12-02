@@ -211,12 +211,13 @@ class Atlas:
 def galv(w, h, seed, tone=0.64, scale=0.5):
     a = tiled("SheetMetal002", "Color", w, h, scale, ox=seed * 37 % 200)
     g = a.mean(axis=2)
-    g = (g - g.mean()) * 0.45
-    n = noise(w, h, 8, max(1, 8 * h // w), seed, 4)
-    alb = np.dstack([tone + g + (n - 0.5) * 0.1] * 3) * np.array([0.97, 1.0, 1.03], np.float32)
-    rough = 0.72 + (n - 0.5) * 0.2 + g * 0.4
-    metal = np.full((h, w), 0.5, np.float32)
-    nrm = h2n(noise(w, h, 256, max(2, 256 * h // w), seed + 77, 2) + g * 2, 0.5)
+    g = soften(g, 2)
+    g = (g - g.mean()) * 0.22
+    n = noise(w, h, 5, max(1, 5 * h // w), seed, 3)
+    alb = np.dstack([tone + g + (n - 0.5) * 0.07] * 3) * np.array([0.97, 1.0, 1.03], np.float32)
+    rough = 0.5 + (n - 0.5) * 0.22 + g * 0.3
+    metal = np.full((h, w), 0.82, np.float32)
+    nrm = h2n(noise(w, h, 40, max(2, 40 * h // w), seed + 77, 2), 0.35)
     return alb, rough, metal, nrm
 
 
@@ -259,6 +260,13 @@ def hblur(a, r):
     return ((c[:, k:] - c[:, :-k]) / k).astype(np.float32)
 
 
+def soften(a, r):
+    for _ in range(2):
+        a = hblur(a, r)
+        a = np.ascontiguousarray(hblur(np.ascontiguousarray(a.T), r).T)
+    return a
+
+
 def smear(w, h, seed, count, vband, lenr, thick, r=14, slope=0.012):
     m = hblur(scuffs(w, h, seed, count, vband, lenr, thick, slope, 2.2), r * 2) * 1.5
     n = noise(w, h, 160, max(2, 40 * h // w), seed + 500, 3)
@@ -281,30 +289,30 @@ def build_barriers():
     alb = mix(alb, (0.78, 0.79, 0.8), wr * 0.35)
     rough = mix(rough, 0.8, wr * 0.6)
     grime = np.exp(-((v - 0.5) / 0.07) ** 2) * 0.6 + np.exp(-((v - 0.02) / 0.05) ** 2) * 0.55 + np.exp(-((v - 0.98) / 0.04) ** 2) * 0.35
-    grime = np.clip(grime * (0.35 + n1 * 0.9) * (0.5 + n3) + streaks(W, h, 5, 260, 20, 160, 3) * 0.3 * n1, 0, 1)
+    grime = np.clip(grime * (0.35 + n1 * 0.9) * (0.5 + n3) + streaks(W, h, 5, 70, 30, 160, 7) * 0.2 * n1, 0, 1)
     wash = np.clip(noise(W, h, 7, 2, 15, 4) * 1.2 - 0.25, 0, 1)
-    alb = mix(alb, (0.42, 0.36, 0.28), wash * 0.35)
-    alb = mix(alb, (0.22, 0.2, 0.17), grime * 0.62)
-    rough = mix(rough, 0.9, grime * 0.8)
+    alb = mix(alb, (0.42, 0.36, 0.28), wash * 0.22)
+    alb = mix(alb, (0.24, 0.22, 0.19), grime * 0.42)
+    rough = mix(rough, 0.85, grime * 0.8)
     metal = mix(metal, 0.2, grime * 0.8)
-    rm = ss(0.88, 0.99, n1 * 0.6 + n2 * 0.5) * (0.3 + 0.7 * np.exp(-((v - 0.5) / 0.15) ** 2))
-    alb = mix(alb, rust, rm * 0.7)
+    rm = ss(0.93, 1.0, n1 * 0.8 + n3 * 0.3) * (0.3 + 0.7 * np.exp(-((v - 0.5) / 0.15) ** 2))
+    alb = mix(alb, rust, rm * 0.5)
     metal = mix(metal, 0.15, rm)
     rough = mix(rough, 0.85, rm)
     for vc in (0.25, 0.75):
         band = (vc - 0.05, vc + 0.05)
-        sc = smear(W, h, int(vc * 100), 9, band, (150, 600), (3, 8), 18)
-        alb = mix(alb, (0.045, 0.045, 0.05), sc * 0.75)
+        sc = smear(W, h, int(vc * 100), 4, band, (200, 600), (4, 9), 24)
+        alb = mix(alb, (0.06, 0.06, 0.065), sc * 0.6)
         rough = mix(rough, 0.6, sc)
         metal = mix(metal, 0.15, sc)
-        for col, sd, cnt in (((0.78, 0.78, 0.76), 21, 5), ((0.6, 0.07, 0.05), 22, 3), ((0.1, 0.22, 0.55), 23, 2), ((0.8, 0.62, 0.08), 24, 2)):
-            sc = smear(W, h, sd + int(vc * 10), cnt, band, (60, 260), (2, 5), 14)
-            alb = mix(alb, col, sc * 0.55)
+        for col, sd, cnt in (((0.78, 0.78, 0.76), 21, 2), ((0.6, 0.07, 0.05), 22, 1), ((0.1, 0.22, 0.55), 23, 1)):
+            sc = smear(W, h, sd + int(vc * 10), cnt, band, (100, 300), (3, 6), 20)
+            alb = mix(alb, col, sc * 0.4)
             metal = mix(metal, 0.1, sc)
             rough = mix(rough, 0.5, sc)
-        sc = smear(W, h, 31 + int(vc * 10), 10, band, (30, 300), (1, 2), 5)
-        alb = mix(alb, (0.8, 0.82, 0.84), sc * 0.4)
-        rough = mix(rough, 0.35, sc * 0.8)
+        sc = smear(W, h, 31 + int(vc * 10), 3, band, (100, 400), (2, 4), 12)
+        alb = mix(alb, (0.8, 0.82, 0.84), sc * 0.25)
+        rough = mix(rough, 0.35, sc * 0.6)
     A.put("galv_rail", alb, rough, metal, nrm)
 
     h = 192
@@ -313,8 +321,8 @@ def build_barriers():
     n1 = noise(W, h, 24, 3, 31, 5)
     rust = rust_layer(W, h, 7)
     rm = ss(0.8, 0.98, n1 + (1 - v) * 0.2 + np.exp(-((v - 1) / 0.05) ** 2) * 0.35)
-    rm = np.clip(rm + streaks(W, h, 9, 60, 30, 150, 4) * 0.4 * n1, 0, 1)
-    alb = mix(alb, rust, rm * 0.85)
+    rm = np.clip(rm * 0.6 + streaks(W, h, 9, 20, 30, 150, 8) * 0.25 * n1, 0, 1)
+    alb = mix(alb, rust, rm * 0.6)
     metal = mix(metal, 0.1, rm)
     rough = mix(rough, 0.88, rm)
     mud = ss(0.2, 0.0, v - (n1 - 0.5) * 0.15)
@@ -345,7 +353,7 @@ def build_barriers():
     edge = np.clip(1 - np.minimum(v, 1 - v) / 0.1, 0, 1) ** 1.5
     alb *= (1 - edge * 0.6)[..., None]
     rough = 0.82 + (n1 - 0.5) * 0.15 + dust * 0.1
-    A.put("tyre_tread", alb, rough, np.zeros((h, W), np.float32), h2n(hm, 0.9))
+    A.put("tyre_tread", alb, rough, np.zeros((h, W), np.float32), h2n(hm, 0.6))
 
     h = 128
     v = vgrad(W, h)
@@ -385,11 +393,11 @@ def build_barriers():
         n2 = noise(W, h, 120, 22, seed + 1, 3)
         n4 = noise(W, h, 4, 1, seed + 9, 3)
         rb = tiled("Rubber004", "Color", W, h, 0.5).mean(axis=2)
-        base = 0.085 + (rb - rb.mean()) * 0.6 + (n1 - 0.5) * 0.05
+        base = 0.085 + (rb - rb.mean()) * 0.25 + (n1 - 0.5) * 0.04
         alb = np.dstack([base, base, base * 1.03])
-        rough = 0.72 + (n1 - 0.5) * 0.3
-        hm = (n2 - 0.5) * 0.4
-        weave = ndec(tiled("Fabric061", "NormalGL", W, h, 0.25), 0.25)
+        rough = 0.78 + (n1 - 0.5) * 0.2
+        hm = (n4 - 0.5) * 0.3
+        weave = ndec(tiled("Fabric061", "NormalGL", W, h, 0.25), 0.1)
         worn0 = ss(0.55, 0.8, noise(W, h, 6, 2, seed + 2, 4)) * np.exp(-((v - 0.5) / 0.25) ** 2)
         if painted:
             xx = np.arange(W)[None, :] * np.ones((h, 1), np.float32)
@@ -406,16 +414,15 @@ def build_barriers():
         worn = ss(0.5, 0.8, noise(W, h, 6, 2, seed + 2, 4)) * np.exp(-((v - 0.5) / 0.25) ** 2)
         if not painted:
             alb = mix(alb, (0.11, 0.11, 0.115), worn * 0.6)
-        rough = mix(rough, 0.45, worn * 0.8)
-        for col, sd, cnt, ln, th, al, rr in (((0.02, 0.02, 0.02), 4, 18 if painted else 14, (150, 700), (4, 16), 0.75, 20), ((0.7, 0.7, 0.68), 5, 0 if painted else 16, (40, 400), (1, 5), 0.5, 10),
-                                             ((0.6, 0.07, 0.05), 6, 4, (40, 300), (1, 4), 0.5, 8), ((0.08, 0.2, 0.55), 7, 4, (40, 300), (1, 4), 0.5, 8),
-                                             ((0.85, 0.65, 0.05), 8, 3, (40, 300), (1, 4), 0.5, 8)):
+        rough = mix(rough, 0.62, worn * 0.8)
+        for col, sd, cnt, ln, th, al, rr in (((0.02, 0.02, 0.02), 4, 7 if painted else 5, (200, 700), (6, 16), 0.6, 26), ((0.7, 0.7, 0.68), 5, 0 if painted else 4, (80, 400), (3, 6), 0.3, 18),
+                                             ((0.6, 0.07, 0.05), 6, 1, (80, 300), (3, 5), 0.35, 16), ((0.08, 0.2, 0.55), 7, 1, (80, 300), (3, 5), 0.35, 16)):
             if not cnt:
                 continue
             sc = smear(W, h, seed + sd, cnt, (0.25, 0.8), ln, th, rr)
             alb = mix(alb, col, sc * al)
-            rough = mix(rough, 0.5 if col[0] < 0.05 else 0.65, sc)
-        dustm = np.clip(ss(0.4, 0.0, v - (n1 - 0.5) * 0.25 - (n4 - 0.5) * 0.3) * 0.85 + streaks(W, h, seed + 10, 200, 40, 300, 7) * 0.35 * n1 + ss(0.45, 0.9, n1) * 0.3, 0, 1)
+            rough = mix(rough, 0.62 if col[0] < 0.05 else 0.7, sc)
+        dustm = np.clip(ss(0.4, 0.0, v - (n1 - 0.5) * 0.25 - (n4 - 0.5) * 0.3) * 0.85 + streaks(W, h, seed + 10, 50, 60, 300, 14) * 0.25 * n1 + ss(0.45, 0.9, n1) * 0.25, 0, 1)
         alb = mix(alb, (0.36, 0.31, 0.25), dustm * 0.75)
         rough = mix(rough, 0.95, dustm)
         top = ss(0.965, 0.985, v)
@@ -428,26 +435,26 @@ def build_barriers():
     def concrete(hh, seed, wall=True):
         v = vgrad(W, hh)
         c = tiled("Concrete034", "Color", W, hh, 1.0, ox=seed * 91 % 500, oy=seed * 37 % 300)
-        alb = (c - c.mean()) * 1.1 + np.array([0.56, 0.55, 0.52], np.float32)
+        alb = (c - c.mean()) * 0.55 + np.array([0.56, 0.55, 0.52], np.float32)
         rough = tiled("Concrete034", "Roughness", W, hh, 1.0, ox=seed * 91 % 500, oy=seed * 37 % 300, gray=True) * 0.5 + 0.45
-        nrm = ndec(tiled("Concrete034", "NormalGL", W, hh, 1.0, ox=seed * 91 % 500, oy=seed * 37 % 300), 1.0)
+        nrm = ndec(tiled("Concrete034", "NormalGL", W, hh, 1.0, ox=seed * 91 % 500, oy=seed * 37 % 300), 0.4)
         n1 = noise(W, hh, 10, max(1, 10 * hh // W), seed, 5)
         n2 = noise(W, hh, 80, max(2, 80 * hh // W), seed + 1, 3)
         n4 = noise(W, hh, 3, 1, seed + 8, 3)
         alb *= (0.86 + n1 * 0.2 + n4 * 0.1)[..., None]
         hm = np.zeros((hh, W), np.float32)
         rng = np.random.default_rng(seed)
-        pts = [(rng.uniform(0, W), rng.uniform(0, hh), rng.uniform(0.8, 2.6)) for _ in range(int(700 * hh / 512))]
+        pts = [(rng.uniform(0, W), rng.uniform(0, hh), rng.uniform(1.0, 2.6)) for _ in range(int(160 * hh / 512))]
         holes = discs(W, hh, pts, 2, 0.5)
         alb = mix(alb, (0.2, 0.19, 0.18), holes * 0.8)
         hm -= holes * 2
         if wall:
-            st = streaks(W, hh, seed + 2, 300, 40, 380, 9) * (0.3 + n1 * 0.8) * (0.4 + n4)
-            alb = mix(alb, (0.2, 0.19, 0.17), np.clip(st, 0, 1) * 0.5)
-            st2 = streaks(W, hh, seed + 3, 80, 30, 220, 5)
-            alb = mix(alb, (0.75, 0.74, 0.7), st2 * 0.3)
-            for col, sd, cnt, ln, th, al, rr in (((0.03, 0.03, 0.03), 4, 16, (150, 700), (4, 16), 0.6, 22), ((0.75, 0.75, 0.75), 5, 7, (40, 300), (1, 4), 0.45, 8),
-                                                 ((0.6, 0.08, 0.06), 6, 4, (40, 300), (1, 4), 0.45, 8), ((0.1, 0.22, 0.55), 7, 3, (40, 300), (1, 4), 0.45, 8)):
+            st = streaks(W, hh, seed + 2, 70, 60, 380, 18) * (0.3 + n1 * 0.8) * (0.4 + n4)
+            alb = mix(alb, (0.24, 0.23, 0.21), np.clip(st, 0, 1) * 0.4)
+            st2 = streaks(W, hh, seed + 3, 20, 40, 220, 12)
+            alb = mix(alb, (0.75, 0.74, 0.7), st2 * 0.2)
+            for col, sd, cnt, ln, th, al, rr in (((0.03, 0.03, 0.03), 4, 6, (200, 700), (6, 16), 0.5, 28), ((0.75, 0.75, 0.75), 5, 2, (80, 300), (3, 5), 0.3, 16),
+                                                 ((0.6, 0.08, 0.06), 6, 1, (80, 300), (3, 5), 0.35, 16), ((0.1, 0.22, 0.55), 7, 1, (80, 300), (3, 5), 0.35, 16)):
                 sc = smear(W, hh, seed + sd, cnt, (0.2, 0.72), ln, th, rr)
                 alb = mix(alb, col, sc * al)
             base = ss(0.2, 0.0, v - (n1 - 0.5) * 0.2 - (n4 - 0.5) * 0.2)
@@ -523,7 +530,7 @@ def weather_sign(alb, seed, dirt=0.5, pts=(), base=True):
     g = alb.mean(axis=2, keepdims=True)
     alb = alb * 0.88 + g * 0.12 + 0.02
     rough = 0.38 + n1 * 0.2
-    st = streaks(w, h, seed + 2, int(w / 14), h * 0.2, h * 1.1, 4) * (0.3 + n1)
+    st = streaks(w, h, seed + 2, int(w / 50), h * 0.2, h * 1.1, 9) * (0.3 + n1)
     alb = mix(alb, (0.3, 0.27, 0.22), np.clip(st, 0, 1) * 0.3 * dirt)
     if base:
         b = ss(0.3, 0.0, v - (n1 - 0.5) * 0.25)
@@ -531,8 +538,8 @@ def weather_sign(alb, seed, dirt=0.5, pts=(), base=True):
         rough = mix(rough, 0.9, b * dirt)
     sp = ss(0.8, 0.95, n2) * ss(0.5, 0.8, n1)
     alb = mix(alb, (0.33, 0.3, 0.26), sp * 0.25 * dirt)
-    sc = scuffs(w, h, seed + 3, int(w / 40), (0.05, 0.95), (10, 120), (1, 2), 0.3)
-    alb = mix(alb, (0.75, 0.75, 0.75), sc * 0.3)
+    sc = scuffs(w, h, seed + 3, int(w / 200), (0.05, 0.95), (20, 120), (2, 3), 0.3, 1.5)
+    alb = mix(alb, (0.75, 0.75, 0.75), sc * 0.2)
     metal = np.zeros((h, w), np.float32)
     hm = np.zeros((h, w), np.float32)
     if len(pts):
@@ -611,25 +618,9 @@ def build_signage():
         im.paste(art, (0, 0))
         im.paste(art, (1024, 0))
         alb = pil_arr(im)
-        pts = [(x, y) for x in range(43, 2048, 85) for y in (11, 245)]
-        hem = np.zeros((256, 2048), np.float32)
-        hem[20:22, :] = 1
-        hem[234:236, :] = 1
-        alb = mix(alb, alb * 0.7, hem * 0.6)
-        alb, rough, metal, nrm = weather_sign(alb, 100 + i, 0.55, (), True)
-        eye = discs(2048, 256, pts, 6, 0.6)
-        hole = discs(2048, 256, pts, 3, 0.5)
-        alb = mix(alb, (0.7, 0.7, 0.68), eye)
-        alb = mix(alb, (0.03, 0.03, 0.03), hole)
-        metal = mix(metal, 0.9, eye - hole)
-        wr = noise(2048, 256, 14, 2, 150 + i, 3) * 1.6
-        yy, xx = np.mgrid[0:256, 0:2048].astype(np.float32)
-        for (px, py) in pts[::2]:
-            dx, dy = (xx - px), (yy - py)
-            dd = np.hypot(dx, dy) + 1
-            wr += np.cos(np.arctan2(dy, dx) * 9 + px) * np.exp(-dd / 45.0) * 0.5
-        rough = np.clip(rough - 0.12 + ss(0.5, 0.9, noise(2048, 256, 30, 4, 170 + i, 3)) * 0.25, 0.2, 1)
-        A.put("sponsor_%d" % (i + 1), alb, rough, metal, nadd(nadd(nrm, h2n(wr, 5.0)), h2n(eye * 2 - hem, 1.5)))
+        alb, rough, metal, nrm = weather_sign(alb, 100 + i, 0.4, (), True)
+        rough = np.clip(rough - 0.1 + ss(0.5, 0.9, noise(2048, 256, 8, 2, 170 + i, 3)) * 0.15, 0.2, 1)
+        A.put("sponsor_%d" % (i + 1), alb, rough, metal, nrm)
     for n in (300, 200, 100):
         S = 2
         im = Image.new("RGB", (512 * S, 256 * S), (238, 238, 232))
@@ -679,10 +670,10 @@ def build_buildings():
     c = tiled("Concrete034", "Color", W, h, 1.0)
     n1 = noise(W, h, 12, 3, 501, 5)
     n2 = noise(W, h, 100, 25, 502, 3)
-    alb = (c - c.mean()) * 0.9 + np.array([0.74, 0.74, 0.72], np.float32)
+    alb = (c - c.mean()) * 0.5 + np.array([0.74, 0.74, 0.72], np.float32)
     alb *= (0.92 + n1 * 0.14)[..., None]
     rough = tiled("Concrete034", "Roughness", W, h, 1.0, gray=True) * 0.4 + 0.5
-    nrm = ndec(tiled("Concrete034", "NormalGL", W, h, 1.0), 0.7)
+    nrm = ndec(tiled("Concrete034", "NormalGL", W, h, 1.0), 0.3)
     hm = np.zeros((h, W), np.float32)
     joint = np.zeros((h, W), np.float32)
     for x in range(0, W, 512):
@@ -694,10 +685,10 @@ def build_buildings():
     holes = discs(W, h, pts, 6, 1.0)
     alb = mix(alb, (0.3, 0.3, 0.3), holes * 0.6)
     hm -= holes * 2
-    st = streaks(W, h, 503, 500, 100, 900, 12) * (0.3 + n1)
-    alb = mix(alb, (0.3, 0.28, 0.25), np.clip(st, 0, 1) * 0.4)
-    st = streaks(W, h, 504, 200, 60, 500, 8, (512, 516))
-    alb = mix(alb, (0.3, 0.28, 0.25), st * 0.3)
+    st = streaks(W, h, 503, 130, 150, 900, 26) * (0.3 + n1)
+    alb = mix(alb, (0.34, 0.32, 0.29), np.clip(st, 0, 1) * 0.32)
+    st = streaks(W, h, 504, 60, 60, 500, 18, (512, 516))
+    alb = mix(alb, (0.34, 0.32, 0.29), st * 0.22)
     base = ss(0.1, 0.0, v - (n1 - 0.5) * 0.08)
     alb = mix(alb, (0.3, 0.27, 0.22), base * 0.75)
     sc = scuffs(W, h, 505, 30, (0.03, 0.3), (60, 500), (3, 10), 0.02, 2.5) * ss(0.3, 0.6, n2)
@@ -721,9 +712,9 @@ def build_buildings():
     alb = mix(alb, (0.05, 0.05, 0.05), joint)
     hm -= joint * 4
     metal = mix(metal, 0, joint)
-    st = streaks(W, h, 513, 260, 40, 480, 7) * (0.3 + n1)
-    dirt = np.clip(st * 0.5 + ss(0.6, 0.9, n1) * 0.3, 0, 1)
-    alb = mix(alb, (0.3, 0.28, 0.25), dirt * 0.45)
+    st = streaks(W, h, 513, 70, 60, 480, 16) * (0.3 + n1)
+    dirt = np.clip(st * 0.4 + ss(0.6, 0.9, n1) * 0.25, 0, 1)
+    alb = mix(alb, (0.3, 0.28, 0.25), dirt * 0.35)
     rough = mix(rough, 0.8, dirt)
     metal = mix(metal, 0.2, dirt)
     A.put("cladding", alb, rough, metal, h2n(hm, 1.0))
@@ -819,14 +810,14 @@ def build_buildings():
         rough = 0.4 + n1 * 0.2
         metal = np.full((h, W), 0.15, np.float32)
         rust = rust_layer(W, h, seed)
-        rm = ss(0.9, 1.0, n2 * 0.6 + n1 * 0.5) * rusty
-        rm = np.clip(rm + streaks(W, h, seed + 2, 120, 20, 160, 3) * ss(0.5, 0.8, n1) * 0.5 * rusty, 0, 1)
-        alb = mix(alb, rust, rm * 0.8)
+        rm = ss(0.93, 1.0, n1) * rusty * 0.5
+        rm = np.clip(rm + streaks(W, h, seed + 2, 30, 30, 160, 8) * ss(0.5, 0.8, n1) * 0.3 * rusty, 0, 1)
+        alb = mix(alb, rust, rm * 0.6)
         rough = mix(rough, 0.85, rm)
-        dirt = np.clip(ss(0.12, 0.0, v - (n1 - 0.5) * 0.1) + streaks(W, h, seed + 3, 200, 30, 250, 5) * 0.3 * n1, 0, 1)
-        alb = mix(alb, (0.32, 0.29, 0.24), dirt * 0.6)
+        dirt = np.clip(ss(0.12, 0.0, v - (n1 - 0.5) * 0.1) + streaks(W, h, seed + 3, 50, 40, 250, 12) * 0.2 * n1, 0, 1)
+        alb = mix(alb, (0.32, 0.29, 0.24), dirt * 0.5)
         rough = mix(rough, 0.9, dirt)
-        nrm = ndec(tiled("Metal041B", "NormalGL", W, h, 0.5), 0.25)
+        nrm = ndec(tiled("Metal041B", "NormalGL", W, h, 0.5), 0.1)
         return alb, rough, metal, nrm
 
     A.put("steel_white", *steel((0.8, 0.8, 0.79), 561, 0.45))
@@ -854,19 +845,19 @@ def build_buildings():
 
     c = tiled("Concrete031", "Color", W, h, 1.0)
     n1 = noise(W, h, 16, 2, 591, 5)
-    alb = (c - c.mean()) * 0.9 + np.array([0.46, 0.45, 0.43], np.float32)
+    alb = (c - c.mean()) * 0.55 + np.array([0.46, 0.45, 0.43], np.float32)
     alb *= (0.85 + n1 * 0.3)[..., None]
     v = vgrad(W, h)
     nos = ss(0.93, 0.95, v)
     alb = mix(alb, (0.8, 0.66, 0.1), nos * (0.4 + 0.6 * noise(W, h, 100, 4, 592, 2)) * 0.8)
-    A.put("floor", alb, tiled("Concrete031", "Roughness", W, h, 1.0, gray=True) * 0.4 + 0.5, np.zeros((h, W), np.float32), ndec(tiled("Concrete031", "NormalGL", W, h, 1.0), 0.8))
+    A.put("floor", alb, tiled("Concrete031", "Roughness", W, h, 1.0, gray=True) * 0.4 + 0.5, np.zeros((h, W), np.float32), ndec(tiled("Concrete031", "NormalGL", W, h, 1.0), 0.4))
 
     c = tiled("CorrugatedSteel009", "Color", W, h, 0.5)
-    alb = (c - c.mean()) * 1.0 + np.array([0.62, 0.63, 0.63], np.float32)
+    alb = (c - c.mean()) * 0.6 + np.array([0.62, 0.63, 0.63], np.float32)
     n1 = noise(W, h, 16, 2, 595, 5)
     st = scuffs(W, h, 596, 80, (0, 1), (100, 900), (2, 8), 0.0, 2.0) * n1
     alb = mix(alb, (0.33, 0.3, 0.26), st * 0.5)
-    A.put("roof", alb, tiled("CorrugatedSteel009", "Roughness", W, h, 0.5, gray=True) * 0.5 + 0.25, np.full((h, W), 0.7, np.float32), ndec(tiled("CorrugatedSteel009", "NormalGL", W, h, 0.5), 1.0))
+    A.put("roof", alb, tiled("CorrugatedSteel009", "Roughness", W, h, 0.5, gray=True) * 0.5 + 0.25, np.full((h, W), 0.7, np.float32), ndec(tiled("CorrugatedSteel009", "NormalGL", W, h, 0.5), 0.6))
     A.save()
 
 
