@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="CarDefinition" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/car/car_definition.gd" id="1_def"]
+[ext_resource type="Resource" path="res://cars/roadster/factory_tuning.tres" id="2_tune"]
+[ext_resource type="PackedScene" path="res://cars/roadster/roadster.glb" id="3_model"]
+[ext_resource type="Resource" path="res://cars/gt3rs/engine_sound.tres" id="9_eng"]
+
+[resource]
+script = ExtResource("1_def")
+id = "roadster"
+display_name = "Tesla Roadster"
+plain_name = "Electric Roadster"
+factory_tuning = ExtResource("2_tune")
+engine_sound = ExtResource("9_eng")
+model = ExtResource("3_model")
+show_branding = true
+paints = Array[Color]([Color(0.88, 0.88, 0.87, 1), Color(0.62, 0.03, 0.04, 1), Color(0.32, 0.33, 0.35, 1), Color(0.02, 0.02, 0.022, 1), Color(0.05, 0.12, 0.38, 1), Color(0.72, 0.73, 0.74, 1)])
+paint_names = PackedStringArray("Pearl White", "Red Multi-Coat", "Midnight Silver", "Solid Black", "Deep Blue", "Silver")

@@ -1,7 +1,7 @@
 class_name CarCatalog
 extends RefCounted
 
-const PATHS := ["res://cars/gt3rs/gt3rs.tres", "res://cars/classic/classic.tres"]
+const PATHS := ["res://cars/gt3rs/gt3rs.tres", "res://cars/classic/classic.tres", "res://cars/roadster/roadster.tres"]
 
 static var _cache := {}
 

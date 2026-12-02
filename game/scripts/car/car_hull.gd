@@ -1,7 +1,7 @@
 class_name CarHull
 extends RefCounted
 
-const SKIP_PREFIXES := ["wheel_", "disc_", "caliper_", "branding_wheel_"]
+const SKIP_PREFIXES := ["wheel_", "disc_", "caliper_", "branding_wheel_", "thruster_", "skirt"]
 const DIRECTIONS := 128
 const BELT_HEIGHT := 0.9
 

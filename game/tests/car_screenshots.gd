@@ -27,8 +27,11 @@ func _initialize() -> void:
 		drive.race.settings.paint = float(paint)
 
 
+
 func _process(_delta: float) -> bool:
 	frame += 1
+	if frame == 30 and OS.get_environment("CAR") != "":
+		drive.race.settings.car = float(OS.get_environment("CAR"))
 	if frame == 90:
 		drive.goto("ground")
 		drive.set_physics_process(false)
