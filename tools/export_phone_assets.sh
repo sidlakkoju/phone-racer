@@ -37,7 +37,7 @@ python3 "$tools/car_sources.py" "$root/game" "$godot_out/catalog.json" > "$stage
 for car in $(python3 -c 'import json,sys; print(" ".join(c["id"] for c in json.load(open(sys.argv[1]))))' "$stage/cars.json"); do
   source=$(python3 -c 'import json,sys; print(next(c["source"] for c in json.load(open(sys.argv[1])) if c["id"] == sys.argv[2]))' "$stage/cars.json" "$car")
   if [[ -n "$source" ]]; then
-    convert "$source" "$usdz_out/car_$car.usdz" --max-tris 120000
+    convert "$source" "$usdz_out/car_$car.usdz" --max-tris 100000000
   else
     standin=($(python3 -c 'import json,sys; s=next(c["standin"] for c in json.load(open(sys.argv[1])) if c["id"] == sys.argv[2]); print(s["length"], s["width"], s["wheelbase"], s["track"], s["wheel_radius"], s["wheel_width"], *s["color"])' "$stage/cars.json" "$car"))
     "$blender" -b --factory-startup -P "$tools/make_standin.py" -- "$usdz_out/car_$car.usdz" \

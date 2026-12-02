@@ -202,10 +202,6 @@ func _cars() -> Array:
 
 
 func _car_source(def: CarDefinition) -> String:
-	if def.detailed_model_path != "" and ResourceLoader.exists(def.detailed_model_path):
-		return def.detailed_model_path
-	if def.model != null:
-		return def.model.resource_path
 	return _export_built_car(def)
 
 
@@ -218,20 +214,58 @@ func _export_built_car(def: CarDefinition) -> String:
 	get_root().add_child(car)
 	for m: BaseMaterial3D in car._paint_materials:
 		m.resource_name = "paint"
+	if car._model != null and car._model.paint_material != null:
+		car._model.paint_material.resource_name = "paint"
 	var visuals := car.find_child("Visuals", false, false) as Node3D
 	var root := Node3D.new()
 	root.name = "car_%s" % def.id
-	var body := visuals.duplicate() as Node3D
+	car.remove_child(visuals)
+	var body := visuals
 	body.position = Vector3(0, -tuning.ground_offset(), 0)
 	root.add_child(body)
 	for w: Car.Wheel in car.wheels:
 		var pivot := body.get_child(car.wheels.find(w)) as Node3D
 		pivot.position = w.mount - Vector3(0, tuning.rest_length - tuning.static_compression(w.front), 0)
 	var path := ProjectSettings.globalize_path(out_dir.path_join("car_%s.glb" % def.id)) if out_dir.begins_with("res://") or out_dir.begins_with("user://") else out_dir.path_join("car_%s.glb" % def.id)
-	var err := _write_glb(root, path)
+	_bake_tints(root)
+	var err := _write_glb(root, path, "PNG")
 	root.free()
 	car.free()
 	return path if err == OK else ""
+
+
+func _bake_tints(root: Node) -> void:
+	var baked := {}
+	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null:
+			continue
+		for s in mi.mesh.get_surface_count():
+			var m := mi.get_active_material(s) as StandardMaterial3D
+			if m == null or m.albedo_texture == null or m.albedo_color.is_equal_approx(Color.WHITE):
+				continue
+			if not baked.has(m):
+				baked[m] = _tinted(m)
+			mi.set_surface_override_material(s, baked[m])
+
+
+func _tinted(m: StandardMaterial3D) -> StandardMaterial3D:
+	var img := m.albedo_texture.get_image()
+	if img == null:
+		return m
+	img = img.duplicate() as Image
+	if img.is_compressed():
+		img.decompress()
+	img.clear_mipmaps()
+	img.convert(Image.FORMAT_RGBA8)
+	var tint := m.albedo_color
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			img.set_pixel(x, y, Color(c.r * tint.r, c.g * tint.g, c.b * tint.b, c.a * tint.a))
+	var out := m.duplicate() as StandardMaterial3D
+	out.albedo_texture = ImageTexture.create_from_image(img)
+	out.albedo_color = Color.WHITE
+	return out
 
 
 func _lighting_names() -> Array:
@@ -248,9 +282,9 @@ func _graphics_names() -> Array:
 	return out
 
 
-func _write_glb(root: Node3D, path: String) -> Error:
+func _write_glb(root: Node3D, path: String, image_format := "JPEG") -> Error:
 	var doc := GLTFDocument.new()
-	doc.image_format = "JPEG"
+	doc.image_format = image_format
 	doc.lossy_quality = JPEG_QUALITY
 	var state := GLTFState.new()
 	var err := doc.append_from_scene(root, state)

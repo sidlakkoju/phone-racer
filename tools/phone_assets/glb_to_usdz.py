@@ -2,7 +2,11 @@ import argparse
 import math
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
+import zipfile
 
 import bmesh
 import bpy
@@ -139,6 +143,50 @@ def export_usdz(path, texture):
     )
 
 
+def usd_name(name):
+    n = re.sub(r"[^A-Za-z0-9_]", "_", name)
+    return "_" + n if n[:1].isdigit() else n
+
+
+def material_alphas():
+    out = {}
+    for m in bpy.data.materials:
+        if not m.use_nodes or m.node_tree is None:
+            continue
+        for n in m.node_tree.nodes:
+            if n.type == "BSDF_PRINCIPLED":
+                a = n.inputs["Alpha"]
+                if not a.is_linked and a.default_value < 0.999:
+                    out[usd_name(SUFFIX.sub("", m.name))] = a.default_value
+    return out
+
+
+def patch_opacity(path, alphas):
+    if not alphas:
+        return
+    work = tempfile.mkdtemp()
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = z.namelist()
+            z.extractall(work)
+        root = names[0]
+        usda = os.path.join(work, "root_patch.usda")
+        subprocess.run(["usdcat", os.path.join(work, root), "-o", usda], check=True)
+        text = open(usda).read()
+        blocks = re.split(r'(?=\n\s*def Material ")', text)
+        for i, b in enumerate(blocks):
+            m = re.match(r'\n\s*def Material "([^"]+)"', b)
+            if m and m.group(1) in alphas:
+                blocks[i] = re.sub(r"float inputs:opacity = [0-9.eE+-]+", f"float inputs:opacity = {alphas[m.group(1)]:.4f}", b)
+        open(usda, "w").write("".join(blocks))
+        subprocess.run(["usdcat", usda, "-o", os.path.join(work, root)], check=True)
+        os.remove(usda)
+        os.remove(path)
+        subprocess.run(["usdzip", path] + names, cwd=work, check=True, stdout=subprocess.DEVNULL)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def report(label, before, path):
     size = os.path.getsize(path) if os.path.exists(path) else 0
     print(f"PHONE_ASSET {label} tris {before} -> {total_tris()} size {size}")
@@ -151,7 +199,9 @@ def main():
     clean_names()
     before = total_tris()
     decimate(args.max_tris, args.min_object_tris, args.sharp_angle)
+    alphas = material_alphas()
     export_usdz(os.path.abspath(args.output), args.texture)
+    patch_opacity(os.path.abspath(args.output), alphas)
     report(os.path.basename(args.output), before, args.output)
 
 

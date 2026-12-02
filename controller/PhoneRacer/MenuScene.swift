@@ -379,7 +379,6 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
                     m.blendMode = .alpha
                     m.isDoubleSided = false
                     m.writesToDepthBuffer = false
-                    if m.transparency > 0.6 { m.transparency = 0.45 }
                 }
             }
         }
