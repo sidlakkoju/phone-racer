@@ -4,7 +4,8 @@ struct ContentView: View {
     let link: ControllerLink
     let tuning: TuningStore
     let haptics: HapticsPlayer
-    @State private var showingTuning = false
+    let menu: MenuStore
+    @State private var showingSettings = false
     @AppStorage("macHosts") private var savedHosts = ""
     @State private var game = GameState()
     @State private var lookingBack = false
@@ -19,6 +20,80 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        ZStack {
+            if menu.visible {
+                MenuView(store: menu, haptics: haptics) { showingSettings = true }
+                    .transition(.opacity)
+            } else {
+                controller
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: menu.visible)
+        .background(Color(red: 0.06, green: 0.07, blue: 0.09))
+        .onReceive(stateTimer) { _ in
+            var next = link.gameState()
+            if !next.paused {
+                next.history = nil
+            }
+            if next != game {
+                game = next
+            }
+            menu.observe(gameMenu: next.menu)
+        }
+        .onChange(of: menu.visible) { _, visible in
+            if visible { releaseInputs() }
+        }
+        .onAppear {
+            link.start()
+            if let saved = savedPayload {
+                link.pair(saved)
+            } else {
+                scanning = true
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { setRewinding(false) }
+        }
+        .onOpenURL { url in
+            if let payload = PairingPayload(string: url.absoluteString) {
+                apply(payload)
+            }
+        }
+        .fullScreenCover(isPresented: $scanning) {
+            PairingScannerSheet(
+                onPaired: { payload in
+                    apply(payload)
+                    scanning = false
+                },
+                onCancel: { scanning = false }
+            )
+        }
+        .sheet(isPresented: $showingSettings) {
+            SettingsSheet(
+                tuning: tuning,
+                menuAvailable: game.menu != nil && !menu.visible,
+                onPair: {
+                    showingSettings = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { scanning = true }
+                },
+                onMainMenu: { menu.open() }
+            )
+        }
+        .alert("Mac IP address", isPresented: $enteringHost) {
+            TextField("192.168.1.20", text: $manualHost)
+                .keyboardType(.decimalPad)
+            Button("Connect") {
+                let host = manualHost.trimmingCharacters(in: .whitespaces)
+                if !host.isEmpty {
+                    apply(PairingPayload(hosts: [host], port: ControllerLink.defaultPort))
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private var controller: some View {
         GeometryReader { geo in
             let compact = geo.size.height < 400 || geo.size.width * 0.46 < 380
             let pad = lookPadFrame(geo.size)
@@ -49,46 +124,16 @@ struct ContentView: View {
             .onPreferenceChange(LookAreaFrameKey.self) { lookArea = $0 }
         }
         .ignoresSafeArea()
-        .background(Color(red: 0.06, green: 0.07, blue: 0.09))
-        .onAppear {
-            link.start()
-            if let saved = savedPayload {
-                link.pair(saved)
-            } else {
-                scanning = true
-            }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { setRewinding(false) }
-        }
-        .onOpenURL { url in
-            if let payload = PairingPayload(string: url.absoluteString) {
-                apply(payload)
-            }
-        }
-        .fullScreenCover(isPresented: $scanning) {
-            PairingScannerSheet(
-                onPaired: { payload in
-                    apply(payload)
-                    scanning = false
-                },
-                onCancel: { scanning = false }
-            )
-        }
-        .sheet(isPresented: $showingTuning) {
-            TuningSheet(store: tuning)
-        }
-        .alert("Mac IP address", isPresented: $enteringHost) {
-            TextField("192.168.1.20", text: $manualHost)
-                .keyboardType(.decimalPad)
-            Button("Connect") {
-                let host = manualHost.trimmingCharacters(in: .whitespaces)
-                if !host.isEmpty {
-                    apply(PairingPayload(hosts: [host], port: ControllerLink.defaultPort))
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
+    }
+
+    private func releaseInputs() {
+        link.setThrottle(0)
+        link.setBrake(0)
+        setRewinding(false)
+        lookingBack = false
+        link.setLookBack(false)
+        look = LookUI()
+        link.setOrbit(held: false, glance: false, yaw: 0, pitch: 0, zoom: 1)
     }
 
     private var savedPayload: PairingPayload? {
@@ -135,15 +180,6 @@ struct ContentView: View {
         }
         .foregroundStyle(.white)
         .padding(.vertical, 6)
-        .onReceive(stateTimer) { _ in
-            var next = link.gameState()
-            if !next.paused {
-                next.history = nil
-            }
-            if next != game {
-                game = next
-            }
-        }
     }
 
     private func topRow(_ game: GameState, compact: Bool) -> some View {
@@ -327,6 +363,7 @@ struct ContentView: View {
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
+                    pauseMenuButton(game)
                     pauseRaceButton(game)
                     pauseDriveButton
                     lineButton(game, compact: false)
@@ -334,6 +371,7 @@ struct ContentView: View {
                 }
                 VStack(spacing: 8) {
                     HStack(spacing: 8) {
+                        pauseMenuButton(game)
                         pauseRaceButton(game)
                         pauseDriveButton
                     }
@@ -344,6 +382,7 @@ struct ContentView: View {
                 }
                 VStack(spacing: 6) {
                     HStack(spacing: 6) {
+                        pauseMenuButton(game)
                         pauseRaceButton(game)
                         pauseDriveButton
                     }
@@ -641,9 +680,9 @@ struct ContentView: View {
 
     private var tuneButton: some View {
         Button {
-            showingTuning = true
+            showingSettings = true
         } label: {
-            Label("Tune", systemImage: "slider.horizontal.3")
+            Label("Settings", systemImage: "gearshape")
                 .lineLimit(1)
                 .fixedSize()
         }
@@ -670,10 +709,24 @@ struct ContentView: View {
 
     private var pauseTuneButton: some View {
         Button {
-            showingTuning = true
+            showingSettings = true
         } label: {
-            Label("Tune", systemImage: "slider.horizontal.3")
+            Label("Settings", systemImage: "gearshape")
                 .fixedSize()
+        }
+    }
+
+    @ViewBuilder
+    private func pauseMenuButton(_ game: GameState) -> some View {
+        if game.menu != nil {
+            Button {
+                menu.open()
+                haptics.tap()
+            } label: {
+                Label("Main menu", systemImage: "house.fill")
+                    .fixedSize()
+            }
+            .tint(MenuStyle.accent)
         }
     }
 

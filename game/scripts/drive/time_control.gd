@@ -90,6 +90,9 @@ func _physics_process(delta: float) -> void:
 	var buttons := receiver.buttons if receiver.connected else 0
 	var pressed := buttons & ~_last_buttons
 	_last_buttons = buttons
+	if drive.menu != null and drive.menu.active:
+		_send_state(delta)
+		return
 	if pressed & BUTTON_PAUSE:
 		toggle_pause()
 	var key_rewind := Input.is_physical_key_pressed(KEY_BACKSPACE) and not drive.tuning_panel.visible
@@ -235,6 +238,7 @@ func _send_state(delta: float) -> void:
 		"watching": drive.watched.name if drive.watched != null else "",
 		"overlay": drive.planner_view != null and drive.planner_view.visible,
 		"hot_lap": drive.race.hot_lap,
+		"menu": drive.menu.screen if drive.menu != null else "",
 	})
 	_state_timer -= delta
 	if body == _sent and _state_timer > 0.0:

@@ -2,6 +2,10 @@
 set -euo pipefail
 
 root=${0:A:h:h}
+models="$root/controller/PhoneRacer/Models"
+if [[ ! -f "$models/.stamp" ]] || [[ -n "$(cd "$root" && find game/cars game/scripts/world game/scripts/race game/scripts/car game/tools tools/phone_assets tools/export_phone_assets.sh -type f -newer "$models/.stamp" -not -name '*.uid' -not -name '*.import' -print -quit 2>/dev/null)" ]]; then
+  "$root/tools/export_phone_assets.sh"
+fi
 cd "$root/controller"
 
 device=$(xcrun devicectl list devices 2>/dev/null | grep physical | grep iPhone | grep -E ' connected|available \(paired\)' | grep -oE '[0-9A-F]{8}-[0-9A-F]{16}|[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}' | head -1 || true)

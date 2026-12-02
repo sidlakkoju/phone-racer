@@ -1,0 +1,205 @@
+extends SceneTree
+
+var drive: DriveScene
+var frame := 0
+var steps: Array[Callable] = []
+var waits: Array[int] = []
+var at := 0
+var wait := 0
+var shots := ""
+var failures: PackedStringArray = []
+
+
+func _initialize() -> void:
+	OS.set_environment("PHONE_RACER_NO_SAVE", "1")
+	shots = OS.get_environment("SHOTS")
+	if shots != "":
+		DirAccess.make_dir_recursive_absolute(shots)
+	drive = load("res://scenes/drive.tscn").instantiate()
+	drive.open_menu = 1
+	get_root().add_child(drive)
+	var port_file := OS.get_environment("PORT_FILE")
+	_queue(30, func() -> void:
+		_check(drive.menu.active and drive.menu.screen == "car", "launch opens the menu on the car step")
+		if port_file != "":
+			var f := FileAccess.open(port_file, FileAccess.WRITE)
+			f.store_string(str(drive.receiver._udp.get_local_port()))
+			f.close()
+	)
+	_queue(5, func() -> void:
+		drive.menu.set_value("car", "gt3rs")
+		_key(KEY_RIGHT)
+	)
+	_queue(3, func() -> void:
+		_check(drive.menu.car_def().id == "classic", "Right arrow picks the next car")
+		_key(KEY_RIGHT)
+	)
+	_queue(3, func() -> void:
+		_check(drive.menu.car_def().id == "gt3rs", "Right arrow skips the held-back Roadster")
+		_key(KEY_DOWN)
+		_key(KEY_RIGHT)
+	)
+	_queue(3, func() -> void:
+		_check(drive.menu.paint_index() == 1, "Down then Right changes the paint")
+		_key(KEY_LEFT)
+		_key(KEY_ENTER)
+	)
+	_queue(3, func() -> void:
+		_check(drive.menu.screen == "track", "Enter moves on to the track step")
+		_key(KEY_ESCAPE)
+	)
+	_queue(3, func() -> void:
+		_check(drive.menu.screen == "car", "Esc goes back")
+		_key(KEY_TAB)
+	)
+	_queue(3, func() -> void:
+		_check(drive.settings_panel.visible, "Tab opens settings")
+		_key(KEY_ESCAPE)
+	)
+	_queue(3, func() -> void:
+		_check(not drive.settings_panel.visible and drive.menu.screen == "car", "Esc closes settings")
+		if DisplayServer.get_name() != "headless":
+			var sz := drive.menu_ui.size
+			_click(Vector2(sz.x - MenuUi.MARGIN - 150, sz.y - 60))
+	)
+	_queue(5, func() -> void:
+		if DisplayServer.get_name() != "headless":
+			_check(drive.menu.screen == "track", "clicking NEXT moves on to the track step")
+			drive.menu.set_screen("car")
+	)
+	if OS.get_environment("SERVE") != "":
+		_queue(int(OS.get_environment("SERVE")) * 60, func() -> void: pass)
+		return
+	for lighting in 2:
+		_queue(5, func() -> void:
+			drive.menu.set_value("lighting", lighting)
+			drive.menu.set_screen("car")
+		)
+		for screen in ["car", "track", "mode"]:
+			_queue(1, func() -> void: drive.menu.set_screen(screen))
+			_queue(150, _shot.bind("%s_%s" % [screen, ["sunny", "golden"][lighting]]))
+	_queue(5, func() -> void:
+		drive.menu.set_value("lighting", 0)
+		drive.menu.set_value("track", "ground")
+		drive.menu.set_screen("track")
+	)
+	_queue(150, _shot.bind("track_ground"))
+	_queue(1, func() -> void: drive.menu.set_screen("mode"))
+	_queue(150, _shot.bind("mode_ground"))
+	_queue(1, func() -> void: drive.menu.set_value("track", "circuit"))
+	_queue(5, func() -> void:
+		drive.menu.set_value("mode", "race")
+		drive.menu.set_value("opponents", 3)
+		drive.menu.start()
+	)
+	_queue(60, func() -> void:
+		_check(not drive.menu.active and drive.race.in_race() and drive.race.competitors.size() == 4, "race starts with 3 opponents")
+		_check(drive.race.state == RaceDirector.State.COUNTDOWN, "race begins with the start lights")
+	)
+	_queue(1, _shot.bind("race_start"))
+	_queue(5, func() -> void: drive.time.pause())
+	_queue(20, _shot.bind("pause_menu"))
+	_queue(5, func() -> void:
+		_check(drive.pause_menu.visible, "pause menu shows when paused")
+		drive.pause_menu.choose("menu")
+	)
+	_queue(30, func() -> void:
+		_check(drive.menu.active and drive.menu.screen == "car" and not drive.race.in_race() and not get_root().get_tree().paused, "pause -> Main menu returns to the menu")
+		_check(drive.showroom.camera.current, "menu camera is current")
+		drive.menu.set_value("mode", "free")
+		drive.menu.start()
+	)
+	_queue(60, func() -> void:
+		_check(not drive.menu.active and drive.place == "track" and not drive.race.in_race() and drive.car.visible, "free drive starts on the circuit")
+		drive.menu.open("track")
+	)
+	_queue(10, func() -> void:
+		drive.menu.set_value("track", "ground")
+		_check(drive.menu.mode() == "free", "test ground only offers free drive")
+		drive.menu.start()
+	)
+	_queue(60, func() -> void:
+		_check(drive.place == "ground" and drive.car.global_position.distance_to(DriveScene.GROUND_SPAWN.origin) < 3.0, "free drive on the test ground")
+		drive.menu.open("mode")
+		drive.menu.set_value("track", "circuit")
+		drive.menu.set_value("mode", "hotlap")
+		drive.menu.start()
+	)
+	_queue(60, func() -> void:
+		_check(drive.solo_hot_lap and not drive.race.in_race() and drive.race.competitors.is_empty(), "hot lap: player alone")
+		drive.car.input_throttle = 1.0
+	)
+	_queue(30, _shot.bind("hot_lap"))
+	_queue(5, func() -> void:
+		drive.time.pause()
+	)
+	_queue(10, func() -> void:
+		drive.pause_menu.choose("menu")
+	)
+	_queue(30, func() -> void:
+		_check(drive.menu.active and not drive.solo_hot_lap, "hot lap -> Main menu")
+		drive.settings_panel.open()
+	)
+	_queue(20, _shot.bind("settings"))
+	_queue(5, func() -> void: drive.settings_panel._act("tuning", 0))
+	_queue(20, _shot.bind("advanced_tuning"))
+	_queue(5, func() -> void:
+		_check(drive.tuning_panel.visible, "Settings -> Advanced tuning opens the tuning panel")
+		drive.tuning_panel.visible = false
+	)
+
+
+func _queue(frames: int, f: Callable) -> void:
+	waits.append(frames)
+	steps.append(f)
+
+
+func _check(ok: bool, what: String) -> void:
+	print("%s  %s" % ["PASS" if ok else "FAIL", what])
+	if not ok:
+		failures.append(what)
+
+
+func _key(code: Key) -> void:
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.physical_keycode = code
+		e.keycode = code
+		e.pressed = down
+		Input.parse_input_event(e)
+
+
+func _click(p: Vector2) -> void:
+	var m := InputEventMouseMotion.new()
+	m.position = p
+	m.global_position = p
+	Input.parse_input_event(m)
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.position = p
+		e.global_position = p
+		e.pressed = down
+		Input.parse_input_event(e)
+
+
+func _shot(name: String) -> void:
+	print("fps %-16s %.0f" % [name, Engine.get_frames_per_second()])
+	if shots == "" or DisplayServer.get_name() == "headless":
+		return
+	var img := get_root().get_texture().get_image()
+	img.save_png("%s/%s.png" % [shots, name])
+
+
+func _process(_delta: float) -> bool:
+	frame += 1
+	if at >= steps.size():
+		print("menu_test: %d failures" % failures.size())
+		quit(1 if failures.size() > 0 else 0)
+		return false
+	wait += 1
+	if wait >= waits[at]:
+		wait = 0
+		steps[at].call()
+		at += 1
+	return false

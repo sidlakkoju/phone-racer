@@ -9,6 +9,7 @@ var on_goto: Callable
 var on_racing_line: Callable
 var on_watch: Callable
 var on_overlay: Callable
+var on_menu: Callable
 var status := ""
 
 
@@ -22,6 +23,10 @@ func process() -> void:
 	for command: Dictionary in receiver.take_commands():
 		var msg = JSON.parse_string(command["body"])
 		if typeof(msg) != TYPE_DICTIONARY:
+			continue
+		if String(msg.get("op", "")).begins_with("menu_"):
+			if on_menu.is_valid():
+				on_menu.call(msg, command["ip"], command["port"])
 			continue
 		var index := int(msg.get("i", -1))
 		var valid_index := index >= 0 and index < schema.rows.size()

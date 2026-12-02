@@ -13,7 +13,14 @@ targets:
     type: application
     platform: iOS
     sources:
-      - PhoneRacer
+      - path: PhoneRacer
+        excludes:
+          - Models
+          - Models/**
+      - path: PhoneRacer/Models
+        type: folder
+        buildPhase: resources
+        optional: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.phoneracer.controller.p3x24ujsh2

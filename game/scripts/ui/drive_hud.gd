@@ -80,12 +80,15 @@ func _draw() -> void:
 	else:
 		if show_details:
 			_draw_wheels(Vector2(24, 24))
-		_draw_lap(Vector2(size.x * 0.5 - 170, 20))
+		if drive != null and drive.solo_hot_lap:
+			_draw_solo_lap(drive)
+		else:
+			_draw_lap(Vector2(size.x * 0.5 - 170, 20))
 	if not tuning_open and minimap_overview:
 		_draw_minimap(Rect2(Vector2(size.x - 24 - 340, size.y - 120 - 14 - 250), Vector2(340, 250)))
 	elif not tuning_open:
 		_draw_minimap(Rect2(Vector2(size.x - 24 - 290, size.y - 120 - 14 - 290), Vector2(290, 290)))
-	var race_keys := "Esc end race · L restart race · H AI hot lap" if racing else "L race · H AI hot lap"
+	var race_keys := "Esc end race · L restart race · H AI hot lap" if racing else "Esc pause menu · L race · H AI hot lap"
 	if racing and drive.race.hot_lap:
 		race_keys = "Esc end hot lap · H next level · L race"
 	var hint := "R reset · T track · G test ground · %s · P pause · hold Backspace rewind · V racing line · O planner · [ ] watch car · \\ own car · C camera (%s) · B rear view · hold Q look back · drag look around · wheel zoom · X reset view · M map · Tab tuning · F1 details · WASD/arrows drive" % [race_keys, camera.mode_name() if camera else ChaseCamera.MODES[0]]
@@ -402,6 +405,23 @@ func _draw_hot_lap(race: RaceDirector) -> void:
 	_text(col + Vector2(0, 54), "best " + _lap_text(c.best_lap), 15, GOOD if c.best_lap > 0.0 else DIM, top.size.x - 274.0)
 	var ref := race.tune.reference_lap(race.level) if race.tune != null else -1.0
 	_text(col + Vector2(0, 78), "level ref " + _lap_text(ref), 14, DIM, top.size.x - 274.0)
+
+
+func _draw_solo_lap(d: DriveScene) -> void:
+	var top := Rect2(Vector2(size.x * 0.5 - 250, 20), Vector2(500, 96))
+	draw_rect(top, PANEL)
+	_text(top.position + Vector2(18, 26), "HOT LAP", 15, WARN, 300.0)
+	_text(top.position + Vector2(18, 72), _lap_text(d.lap_time), 38, TEXT, 220.0)
+	var delta := d.hot_lap_delta()
+	if not is_nan(delta):
+		_text(top.position + Vector2(18, 90), "%+.2f s to best" % delta, 14, GOOD if delta <= 0.0 else BAD, 220.0)
+	elif d.lap_time < 0.0:
+		_text(top.position + Vector2(18, 90), "cross the line to start the clock", 14, DIM, 240.0)
+	var col := Vector2(top.position.x + 260, top.position.y)
+	_text(col + Vector2(0, 30), "last " + _lap_text(d.last_lap), 15, DIM, top.size.x - 274.0)
+	_text(col + Vector2(0, 54), "best " + _lap_text(d.best_lap), 15, GOOD if d.best_lap > 0.0 else DIM, top.size.x - 274.0)
+	if car.wheels.any(func(w): return w.grounded and w.surface < 0.8):
+		_text(col + Vector2(0, 78), "OFF TRACK", 14, WARN, top.size.x - 274.0)
 
 
 func _draw_lights(race: RaceDirector) -> void:

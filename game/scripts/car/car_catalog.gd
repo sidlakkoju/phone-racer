@@ -3,6 +3,8 @@ extends RefCounted
 
 const PATHS := ["res://cars/gt3rs/gt3rs.tres", "res://cars/classic/classic.tres", "res://cars/roadster/roadster.tres"]
 
+const HELD_BACK := ["roadster"]
+
 static var _cache := {}
 
 
@@ -15,6 +17,17 @@ static func get_car(i: int) -> CarDefinition:
 	if not _cache.has(k):
 		_cache[k] = load(PATHS[k])
 	return _cache[k]
+
+
+static func available(i: int) -> bool:
+	return not get_car(i).id in HELD_BACK
+
+
+static func index_of(id: String) -> int:
+	for i in PATHS.size():
+		if get_car(i).id == id:
+			return i
+	return -1
 
 
 static func find(id: String) -> CarDefinition:

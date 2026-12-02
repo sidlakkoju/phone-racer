@@ -27,6 +27,7 @@ struct GameState: Equatable {
     var watching = ""
     var overlay = false
     var hotLap = false
+    var menu: String?
 }
 
 struct PairingPayload {
@@ -73,12 +74,14 @@ final class ControllerLink: @unchecked Sendable {
         static let typeCommand: UInt8 = 4
         static let typeHaptics: UInt8 = 5
         static let typeState: UInt8 = 6
+        static let typeMenu: UInt8 = 7
         static let inputSize = 44
         static let echoSize = 24
     }
 
     var onTuning: ((Data) -> Void)?
     var onHaptics: ((Data) -> Void)?
+    var onMenu: ((Data) -> Void)?
 
     private let lock = NSLock()
     private let motion = CMMotionManager()
@@ -402,6 +405,8 @@ final class ControllerLink: @unchecked Sendable {
             onTuning?(data.subdata(in: data.startIndex + 4 ..< data.endIndex))
         } else if header.1 == Wire.typeState {
             handleState(data.subdata(in: data.startIndex + 4 ..< data.endIndex))
+        } else if header.1 == Wire.typeMenu {
+            onMenu?(data.subdata(in: data.startIndex + 4 ..< data.endIndex))
         } else {
             handleEcho(data)
         }
@@ -419,7 +424,8 @@ final class ControllerLink: @unchecked Sendable {
             aiText: message["ai_text"] as? String ?? "",
             watching: message["watching"] as? String ?? "",
             overlay: message["overlay"] as? Bool ?? false,
-            hotLap: message["hot_lap"] as? Bool ?? false
+            hotLap: message["hot_lap"] as? Bool ?? false,
+            menu: message["menu"] as? String
         )
         lock.lock()
         game = next

@@ -53,6 +53,7 @@ func _initialize() -> void:
 	measure = float(OS.get_environment("SECONDS")) if OS.get_environment("SECONDS") != "" else 40.0
 	shots_dir = OS.get_environment("SHOTS")
 	drive = load("res://scenes/drive.tscn").instantiate()
+	drive.open_menu = 0
 	get_root().add_child(drive)
 	if OS.get_environment("CPUPROBE") == "1":
 		for k in 2:

@@ -4,6 +4,7 @@ extends Node3D
 const PAIRING_DELAY_USEC := 2000000
 const GROUND_SPAWN := Transform3D(Basis(), Vector3(0, 0.7, 0))
 const HOT_LAP_LEVEL := 5.0
+const SOLO_RUN_UP := 60
 
 @onready var car: Car = $Car
 @onready var track: RaceTrack = $RaceTrack
@@ -27,6 +28,14 @@ var planner_view: PlannerView
 var ai_tuner: AiTuner
 var watched: Competitor
 var rig: GraphicsRig
+var menu: FrontEnd
+var showroom: Showroom
+var menu_ui: MenuUi
+var pause_menu: PauseMenu
+var settings_panel: SettingsPanel
+var open_menu := -1
+var place := "track"
+var solo_hot_lap := false
 
 var lap_time := -1.0
 var last_lap := -1.0
@@ -43,6 +52,9 @@ var _car_index := -1
 var _paint_index := -1
 var _lighting_index := -1
 var _graphics_index := -1
+var _line_was := false
+var _trace := PackedFloat32Array()
+var _best_trace := PackedFloat32Array()
 
 
 func _ready() -> void:
@@ -136,28 +148,160 @@ func _ready() -> void:
 		race.settings.graphics = float(Graphics.tier_index())
 	_apply_lighting()
 	_apply_graphics()
-	goto("track")
+	_build_menu()
+	if _wants_menu():
+		menu.open("car")
+	else:
+		goto("track")
 
 
-func goto(place: String) -> void:
+func _build_menu() -> void:
+	menu = FrontEnd.new()
+	menu.name = "FrontEnd"
+	menu.drive = self
+	add_child(menu)
+	remote.on_menu = menu.handle_command
+	showroom = Showroom.new()
+	showroom.drive = self
+	add_child(showroom)
+	var ui := $UI
+	menu_ui = MenuUi.new()
+	menu_ui.name = "Menu"
+	menu_ui.drive = self
+	ui.add_child(menu_ui)
+	pause_menu = PauseMenu.new()
+	pause_menu.name = "PauseMenu"
+	pause_menu.drive = self
+	ui.add_child(pause_menu)
+	settings_panel = SettingsPanel.new()
+	settings_panel.name = "Settings"
+	settings_panel.drive = self
+	ui.add_child(settings_panel)
+	ui.move_child(tuning_panel, -1)
+
+
+func _wants_menu() -> bool:
+	var forced := OS.get_environment("PHONE_RACER_MENU")
+	if forced != "":
+		return forced == "1"
+	if open_menu >= 0:
+		return open_menu == 1
+	return get_tree().current_scene == self
+
+
+func start_mode(mode: String, track_id: String) -> void:
+	last_lap = -1.0
+	best_lap = -1.0
+	_best_trace = PackedFloat32Array()
+	match mode:
+		"race":
+			goto("race")
+		"hotlap":
+			goto("solo")
+		_:
+			goto("ground" if track_id == "ground" else "track")
+
+
+func enter_menu() -> void:
+	time.clear()
+	_watch(null)
+	race.end_race()
+	solo_hot_lap = false
+	show_planner(false)
+	_line_was = line_view.visible
+	line_view.visible = false
+	tuning_panel.visible = false
+	settings_panel.close()
+	car.reset_to(GROUND_SPAWN)
+	car.hold = true
+	car.visible = false
+	car.freeze = true
+	car.process_mode = Node.PROCESS_MODE_DISABLED
+	haptics.process_mode = Node.PROCESS_MODE_DISABLED
+	hud.visible = false
+	AudioServer.set_bus_mute(0, true)
+	showroom.activate()
+
+
+func exit_menu() -> void:
+	showroom.deactivate()
+	camera.make_current()
+	car.freeze = false
+	car.process_mode = Node.PROCESS_MODE_PAUSABLE
+	car.visible = true
+	car.hold = false
+	haptics.process_mode = Node.PROCESS_MODE_PAUSABLE
+	hud.visible = true
+	line_view.visible = _line_was
+	settings_panel.close()
+	tuning_panel.visible = false
+	AudioServer.set_bus_mute(0, false)
+	_refresh_car()
+
+
+func _refresh_car() -> bool:
+	if not _apply_car_choice():
+		return false
+	schema.register("car", car.tuning, car.definition.tuning_path())
+	schema.register("engine", _engine_sound(), car.definition.engine_sound_path())
+	race.build_line(car.tuning)
+	return true
+
+
+func goto(to: String) -> void:
+	if menu != null and menu.active:
+		menu.close()
 	time.clear()
 	_watch(null)
 	car.visible = true
-	if place == "hotlap" or place == "hotlap_level":
-		var lvl := HOT_LAP_LEVEL if place == "hotlap" else clampf(race.settings.ai_level, 1.0, 5.0)
+	place = to
+	solo_hot_lap = false
+	if to == "hotlap" or to == "hotlap_level":
+		var lvl := HOT_LAP_LEVEL if to == "hotlap" else clampf(race.settings.ai_level, 1.0, 5.0)
 		start_hot_lap(lvl)
 		return
-	if place == "race":
+	if to == "solo":
+		race.end_race()
+		car.reset_to(_solo_start())
+		camera.snap()
+		_lap_start = -1.0
+		_track_index = -1
+		_trace = PackedFloat32Array()
+		solo_hot_lap = true
+		return
+	if to == "race":
 		race.start_race(car)
 		camera.snap()
 		_lap_start = -1.0
 		_track_index = -1
 		return
 	race.end_race()
-	car.reset_to(track.start_transform() if place == "track" else GROUND_SPAWN)
+	car.reset_to(track.start_transform() if to == "track" else GROUND_SPAWN)
 	camera.snap()
 	_lap_start = -1.0
 	_track_index = -1
+
+
+func _solo_start() -> Transform3D:
+	var i := track.points.size() - SOLO_RUN_UP
+	var basis := Basis.looking_at(track.tangents[i], Vector3.UP)
+	return Transform3D(basis, track.points[i] + Vector3(0, 0.7, 0))
+
+
+func hot_lap_delta() -> float:
+	if not solo_hot_lap or _lap_start < 0.0 or _track_index < 0 or _best_trace.size() != track.points.size():
+		return NAN
+	var ref := _best_trace[_track_index]
+	return lap_time - ref if ref >= 0.0 else NAN
+
+
+func _record_trace(idx: int) -> void:
+	var n := track.points.size()
+	if _trace.size() != n:
+		_trace.resize(n)
+		_trace.fill(-1.0)
+	if _lap_start >= 0.0 and _trace[idx] < 0.0:
+		_trace[idx] = _clock - _lap_start
 
 
 func start_hot_lap(lvl: float) -> void:
@@ -231,7 +375,7 @@ func show_planner(on: bool) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if get_tree().paused:
+	if get_tree().paused or menu.active:
 		_last_buttons = receiver.buttons
 		return
 	_clock += delta
@@ -278,11 +422,18 @@ func _update_lap() -> void:
 		if _track_index > n * 0.9 and idx < n * 0.1:
 			if _lap_start >= 0.0:
 				last_lap = _clock - _lap_start
+				var record := best_lap < 0.0 or last_lap < best_lap
 				best_lap = last_lap if best_lap < 0.0 else minf(best_lap, last_lap)
+				if solo_hot_lap and record and _trace.count(-1.0) < n * 0.1:
+					_best_trace = _trace.duplicate()
 			_lap_start = _clock
+			_trace = PackedFloat32Array()
 		elif _track_index < n * 0.1 and idx > n * 0.9:
 			_lap_start = -1.0
+			_trace = PackedFloat32Array()
 	_track_index = idx
+	if solo_hot_lap:
+		_record_trace(idx)
 	lap_time = _clock - _lap_start if _lap_start >= 0.0 else -1.0
 
 
@@ -319,6 +470,8 @@ func _on_line_built() -> void:
 
 
 func _marking_cars() -> Array:
+	if menu != null and menu.active:
+		return showroom.cars()
 	var out := [car]
 	for c: Competitor in race.competitors:
 		if c.car != null and c.car != car:
@@ -387,6 +540,9 @@ func restore_state(s: Array) -> void:
 	_track_index = s[2]
 	lap_time = s[3]
 	last_lap = s[4]
+	if _trace.size() == track.points.size():
+		for i in range(maxi(_track_index + 1, 0), _trace.size()):
+			_trace[i] = -1.0
 
 
 func _process(delta: float) -> void:
@@ -395,22 +551,20 @@ func _process(delta: float) -> void:
 		watch_own()
 	elif watched == null and planner_view.competitor != race.player:
 		planner_view.follow(race.player)
-	if not race.in_race() and _apply_car_choice():
-		schema.register("car", car.tuning, car.definition.tuning_path())
-		schema.register("engine", _engine_sound(), car.definition.engine_sound_path())
-		race.build_line(car.tuning)
+	if not race.in_race() and not menu.active and _refresh_car():
 		goto("track")
 	_apply_lighting()
 	_apply_graphics()
-	rig.watched = watched_car()
-	_watch_grip(delta)
+	rig.watched = showroom.display if menu.active else watched_car()
+	if not menu.active:
+		_watch_grip(delta)
 	var age := receiver.last_packet_age_usec
-	pairing.visible = (age < 0 or age > PAIRING_DELAY_USEC) and not tuning_panel.visible
-	pairing.position = Vector2(get_viewport().get_visible_rect().size.x - pairing.size.x - 24, 24)
+	pairing.visible = (age < 0 or age > PAIRING_DELAY_USEC) and not tuning_panel.visible and not settings_panel.visible and not pause_menu.visible
+	pairing.position = Vector2(get_viewport().get_visible_rect().size.x - pairing.size.x - 24, 100 if menu.active else 24)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not event.is_pressed() or event.is_echo():
+	if not event.is_pressed() or event.is_echo() or menu.active or settings_panel.visible:
 		return
 	var key := event as InputEventKey
 	match key.physical_keycode:
@@ -445,6 +599,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				time.resume()
 			elif race.in_race():
 				goto("track")
+			elif not time.paused:
+				time.pause()
 		KEY_G:
 			goto("ground")
 		KEY_C:
