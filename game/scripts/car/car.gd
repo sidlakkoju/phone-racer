@@ -144,9 +144,15 @@ func apply_tuning() -> void:
 	center_of_mass = Vector3(0, tuning.com_height, -tuning.com_forward)
 	_core.set_tuning(tuning)
 	inertia = _core.inertia()
-	var box := _shape.shape as BoxShape3D
-	box.size = Vector3(tuning.body_width, tuning.body_height, tuning.body_length)
-	_shape.position = Vector3(0, tuning.body_center_y, 0)
+	var hull := CarHull.shape_for(definition, tuning)
+	if hull != null:
+		_shape.shape = hull
+		_shape.position = Vector3(0, tuning.ground_offset(), 0)
+	else:
+		var box := BoxShape3D.new()
+		box.size = Vector3(tuning.body_width, tuning.body_height, tuning.body_length)
+		_shape.shape = box
+		_shape.position = Vector3(0, tuning.body_center_y, 0)
 	var rebuild := false
 	for w in wheels:
 		var mount := tuning.wheel_mount(w.front, w.left)
