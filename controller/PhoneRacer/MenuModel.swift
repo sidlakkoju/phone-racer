@@ -55,6 +55,13 @@ struct CatalogCar: Identifiable, Hashable {
     func hash(into h: inout Hasher) { h.combine(id) }
 }
 
+struct GridLayout: Hashable {
+    let slots: [[Double]]
+    let eye: [Double]
+    let look: [Double]
+    let fov: Double
+}
+
 struct CatalogTrack: Identifiable, Hashable {
     let id: String
     let name: String
@@ -62,6 +69,7 @@ struct CatalogTrack: Identifiable, Hashable {
     let modes: [String]
     let model: String
     let start: [Double]?
+    let grid: GridLayout?
     let available: Bool
 }
 
@@ -104,6 +112,7 @@ struct Catalog {
                 modes: track["modes"] as? [String] ?? ["race", "free", "hotlap"],
                 model: track["model"] as? String ?? "track_\(id).usdz",
                 start: (track["start"] as? [NSNumber])?.map(\.doubleValue),
+                grid: Self.grid(track["grid"]),
                 available: track["available"] as? Bool ?? true
             )
         }
@@ -111,6 +120,14 @@ struct Catalog {
         if let names = Self.names(root["graphics"]) { c.graphics = names }
         if let names = Self.names(root["ai_levels"]) { c.aiLevels = names }
         return c
+    }
+
+    static func grid(_ value: Any?) -> GridLayout? {
+        guard let g = value as? [String: Any],
+              let slots = g["slots"] as? [[NSNumber]],
+              let eye = (g["eye"] as? [NSNumber])?.map(\.doubleValue), eye.count == 3,
+              let look = (g["look"] as? [NSNumber])?.map(\.doubleValue), look.count == 3 else { return nil }
+        return GridLayout(slots: slots.map { $0.map(\.doubleValue) }, eye: eye, look: look, fov: (g["fov"] as? NSNumber)?.doubleValue ?? 42)
     }
 
     private static func names(_ value: Any?) -> [String]? {
@@ -246,4 +263,12 @@ final class MenuStore {
     }
 
     var modes: [String] { track?.modes ?? ["race", "free", "hotlap"] }
+
+    var gridPaints: [[Double]] {
+        guard let paints = car?.paints, !paints.isEmpty else { return [] }
+        let field = 1 + (state.mode == "race" ? max(state.opponents, 0) : 0)
+        return (0..<min(field, 12)).map { k in
+            paints[(state.paint + k) % paints.count].rgb
+        }
+    }
 }

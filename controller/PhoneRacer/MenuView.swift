@@ -59,6 +59,11 @@ struct MenuView: View {
         let s = store.state
         let carFile = store.car?.model ?? "car_\(s.car).usdz"
         switch s.screen {
+        case "mode" where store.track?.grid != nil:
+            let file = store.track?.model ?? "track_\(s.track).usdz"
+            return .grid(track: file, lighting: s.lighting, car: carFile, paints: store.gridPaints, layout: store.track!.grid!)
+        case "mode" where !(store.track?.modes.contains("race") ?? true):
+            return .car(file: carFile, paint: store.paintRGB)
         case "track", "mode":
             let file = store.track?.model ?? "track_\(s.track).usdz"
             return .track(file: file, lighting: s.lighting, start: store.track?.start, dimmed: s.screen == "mode")

@@ -5,6 +5,7 @@ import UIKit
 enum MenuBackdrop: Equatable {
     case car(file: String, paint: [Double]?)
     case track(file: String, lighting: Int, start: [Double]?, dimmed: Bool)
+    case grid(track: String, lighting: Int, car: String, paints: [[Double]], layout: GridLayout)
 }
 
 struct MenuSceneView: UIViewRepresentable {
@@ -105,6 +106,9 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
     private let studioFloor = SCNNode()
     private let shadowCatcher = SCNNode()
     private let beacon = SCNNode()
+    private let gridNode = SCNNode()
+    private var grid: GridLayout?
+    private var gridRequest = 0
     private var studioEnvironment: UIImage?
     private var studioBackground: UIImage?
     private var skyImages: [Int: (UIImage, UIImage)] = [:]
@@ -238,7 +242,23 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
         guard backdrop != current else { return }
         let previous = current
         current = backdrop
+        if case .grid = backdrop {} else { clearGrid() }
         switch backdrop {
+        case let .grid(file, lighting, carFile, paints, layout):
+            dimmed = false
+            let place = { [weak self] in
+                guard let self else { return }
+                self.grid = layout
+                self.applySky(lighting)
+                self.beacon.isHidden = true
+                self.applyDim()
+                self.placeGrid(car: carFile, paints: paints, layout: layout)
+            }
+            if case let .grid(oldFile, _, _, _, _) = previous, oldFile == file, currentFile == file {
+                place()
+                return
+            }
+            load(file: file, track: true) { _ in place() }
         case let .car(file, paint):
             if case let .car(oldFile, _) = previous, oldFile == file, currentFile == file {
                 applyPaint(paint)
@@ -453,6 +473,52 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
         SCNTransaction.commit()
     }
 
+    private func clearGrid() {
+        gridRequest += 1
+        grid = nil
+        gridNode.childNodes.forEach { $0.removeFromParentNode() }
+        gridNode.removeFromParentNode()
+        cameraNode.camera?.fieldOfView = 30
+    }
+
+    private func placeGrid(car: String, paints: [[Double]], layout: GridLayout) {
+        gridRequest += 1
+        let ticket = gridRequest
+        ModelCache.shared.node(car) { [weak self] source in
+            DispatchQueue.main.async {
+                guard let self, let source, ticket == self.gridRequest, let model = self.slot.childNodes.first(where: { $0 !== self.gridNode }) else { return }
+                self.gridNode.childNodes.forEach { $0.removeFromParentNode() }
+                self.gridNode.position = model.position
+                if self.gridNode.parent == nil { self.slot.addChildNode(self.gridNode) }
+                for (k, paint) in paints.enumerated() where k < layout.slots.count {
+                    let s = layout.slots[k]
+                    guard s.count >= 5 else { continue }
+                    let c = Self.paintableClone(source)
+                    c.position = SCNVector3(Float(s[0]), Float(s[1]), Float(s[2]))
+                    c.eulerAngles = SCNVector3(0, atan2(-Float(s[3]), -Float(s[4])), 0)
+                    self.tuneCarMaterials(c)
+                    self.applyPaint(paint, to: c)
+                    self.gridNode.addChildNode(c)
+                }
+                self.cameraNode.camera?.fieldOfView = CGFloat(layout.fov)
+                self.cameraNode.camera?.zNear = 0.1
+            }
+        }
+    }
+
+    private static func paintableClone(_ source: SCNNode) -> SCNNode {
+        let c = source.clone()
+        c.enumerateHierarchy { n, _ in
+            guard let g = n.geometry, g.materials.contains(where: { ($0.name ?? "").lowercased().hasPrefix("paint") }),
+                  let copy = g.copy() as? SCNGeometry else { return }
+            copy.materials = g.materials.map { m in
+                (m.name ?? "").lowercased().hasPrefix("paint") ? (m.copy() as? SCNMaterial ?? m) : m
+            }
+            n.geometry = copy
+        }
+        return c
+    }
+
     private func placeBeacon(_ start: [Double]?) {
         guard isTrack, let start, start.count >= 3, let model = slot.childNodes.first else {
             beacon.isHidden = true
@@ -473,6 +539,17 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
             let auto = autoSpeed * min(max((idle - 1.5) / 1.5, 0), 1)
             yawVelocity += (auto - yawVelocity) * min(dt * 1.8, 1)
             yaw += yawVelocity * dt
+        }
+        if let g = grid, isTrack, let model = slot.childNodes.first(where: { $0 !== gridNode }) {
+            spinner.simdEulerAngles = .zero
+            let off = SIMD3<Float>(model.simdPosition.x, 0, model.simdPosition.z)
+            let look = SIMD3<Float>(Float(g.look[0]), Float(g.look[1]), Float(g.look[2])) + off
+            var eye = SIMD3<Float>(Float(g.eye[0]), Float(g.eye[1]), Float(g.eye[2])) + off
+            let side = simd_normalize(simd_cross(simd_normalize(look - eye), SIMD3<Float>(0, 1, 0)))
+            eye -= side * sin(Float(time) * 0.15) * 0.8
+            cameraNode.simdPosition = eye
+            cameraNode.simdLook(at: look, up: SIMD3<Float>(0, 1, 0), localFront: SIMD3<Float>(0, 0, -1))
+            return
         }
         spinner.simdEulerAngles = SIMD3<Float>(0, yaw, 0)
         let distance = isTrack ? radius * zoom : radius / sin(Float(15).degreesToRadians) * 0.95 * zoom

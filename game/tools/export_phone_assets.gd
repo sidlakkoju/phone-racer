@@ -163,6 +163,8 @@ func _run() -> void:
 			"start": [snappedf(s.x, 0.01), snappedf(s.y, 0.01), snappedf(s.z, 0.01)],
 			"available": true,
 		})
+		if id == "circuit":
+			tracks[-1]["grid"] = _grid_layout(track)
 	var catalog := {
 		"version": 1,
 		"cars": _cars(),
@@ -232,6 +234,24 @@ func _export_built_car(def: CarDefinition) -> String:
 	root.free()
 	car.free()
 	return path if err == OK else ""
+
+
+func _grid_layout(track: RaceTrack) -> Dictionary:
+	var slots := []
+	for k in 12:
+		var slot := Showroom.grid_slot(track, k)
+		var p: Vector3 = slot[0]
+		var f: Vector3 = slot[1]
+		slots.append([snappedf(p.x, 0.001), snappedf(p.y, 0.001), snappedf(p.z, 0.001), snappedf(f.x, 0.0001), snappedf(f.z, 0.0001)])
+	var view := Showroom.grid_view(track)
+	var eye: Vector3 = view[0]
+	var look: Vector3 = view[1]
+	return {
+		"slots": slots,
+		"eye": [snappedf(eye.x, 0.001), snappedf(eye.y, 0.001), snappedf(eye.z, 0.001)],
+		"look": [snappedf(look.x, 0.001), snappedf(look.y, 0.001), snappedf(look.z, 0.001)],
+		"fov": 42.0,
+	}
 
 
 func _bake_tints(root: Node) -> void:

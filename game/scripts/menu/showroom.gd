@@ -136,7 +136,10 @@ func _place(c: Car, ground: Vector3, forward: Vector3) -> void:
 
 
 func _track_frame(s: float) -> Array:
-	var track := drive.track
+	return track_frame(drive.track, s)
+
+
+static func track_frame(track: RaceTrack, s: float) -> Array:
 	var n := track.points.size()
 	var s_at := track.surfaces.s_at
 	var t := fposmod(s, s_at[n])
@@ -155,7 +158,27 @@ func _track_frame(s: float) -> Array:
 
 
 func _surface(p: Vector3) -> Vector3:
-	return Vector3(p.x, drive.track.surface_height(p.x, p.z) + TrackSurfaces.ROAD_LIFT, p.z)
+	return surface_point(drive.track, p)
+
+
+static func surface_point(track: RaceTrack, p: Vector3) -> Vector3:
+	return Vector3(p.x, track.surface_height(p.x, p.z) + TrackSurfaces.ROAD_LIFT, p.z)
+
+
+static func grid_view(track: RaceTrack, drift := 0.0) -> Array:
+	var length := track.surfaces.s_at[track.points.size()]
+	var fr := track_frame(track, length + 2.0)
+	var eye: Vector3 = surface_point(track, fr[0]) - fr[2] * (6.5 + drift) + Vector3(0, 2.6, 0)
+	var look: Vector3 = surface_point(track, track_frame(track, length - GRID_FIRST - GRID_STEP * 2.0)[0]) + Vector3(0, 0.2, 0)
+	return [eye, look]
+
+
+static func grid_slot(track: RaceTrack, k: int) -> Array:
+	var length := track.surfaces.s_at[track.points.size()]
+	var c := GRID_FIRST + k * GRID_STEP
+	var fr := track_frame(track, length - c + GRID_NOSE)
+	var lat := -GRID_SIDE if k % 2 == 0 else GRID_SIDE
+	return [surface_point(track, fr[0] + fr[2] * lat), fr[1]]
 
 
 func _process(delta: float) -> void:
@@ -240,18 +263,12 @@ func _grid(ground: bool) -> Transform3D:
 	for k in mini(slots - 1, grid_cars.size()):
 		var slot := _slot(length, k + 1)
 		_place(grid_cars[k], slot[0], slot[1])
-	var fr := _track_frame(length + 2.0)
-	var drift := sin(_t * 0.15) * 0.8
-	var eye: Vector3 = _surface(fr[0]) - fr[2] * (6.5 + drift) + Vector3(0, 2.6, 0)
-	var look: Vector3 = _surface(_track_frame(length - GRID_FIRST - GRID_STEP * 2.0)[0]) + Vector3(0, 0.2, 0)
-	return Transform3D(Basis.looking_at(look - eye, Vector3.UP), eye)
+	var view := grid_view(drive.track, sin(_t * 0.15) * 0.8)
+	return Transform3D(Basis.looking_at(view[1] - view[0], Vector3.UP), view[0])
 
 
-func _slot(length: float, k: int) -> Array:
-	var c := GRID_FIRST + k * GRID_STEP
-	var fr := _track_frame(length - c + GRID_NOSE)
-	var lat := -GRID_SIDE if k % 2 == 0 else GRID_SIDE
-	return [_surface(fr[0] + fr[2] * lat), fr[1]]
+func _slot(_length: float, k: int) -> Array:
+	return grid_slot(drive.track, k)
 
 
 func _show_grid(count: int) -> void:
