@@ -591,7 +591,7 @@ func _curbs(track: RaceTrack) -> Batch:
 			var ys := _flat_points(track, flat)
 			var base := b.verts.size()
 			for st in steps + 1:
-				var taper := smoothstep(0.0, TrackSurfaces.CURB_TAPER, minf(along[st] - s0, s0 + run_len - along[st]))
+				var taper := smoothstep(0.0, run_len / maxf(roundf(run_len / TrackSurfaces.CURB_BLOCK), 1.0), minf(along[st] - s0, s0 + run_len - along[st]))
 				for c in cols:
 					var a: float = CURB_A[mini(c, CURB_A.size() - 1)]
 					var h := TrackSurfaces.CURB_HEIGHT * smoothstep(0.0, 0.3, a) * (1.0 - 0.55 * smoothstep(0.86, 1.0, a)) * taper

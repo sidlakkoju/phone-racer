@@ -29,6 +29,10 @@ if [[ -f "$root/game/tools/export_phone_assets.gd" ]]; then
     echo "Godot export failed (see $log)" >&2
     exit 1
   }
+  if grep -q "SCRIPT ERROR" "$log" || [[ ! -f "$godot_out/catalog.json" ]] || [[ -z "$(print -l "$godot_out"/track_*.glb(N))" ]]; then
+    echo "Godot export produced errors or no tracks (see $log)" >&2
+    exit 1
+  fi
 else
   echo "game/tools/export_phone_assets.gd not found: exporting cars only, without tracks or catalog" >&2
 fi
