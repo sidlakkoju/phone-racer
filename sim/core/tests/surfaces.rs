@@ -1,5 +1,5 @@
 use glam::DVec3;
-use racer_core::track::{grip_of, Surface, Track, Zone, CURB_WIDTH, GRAVEL_DEPTH, GRAVEL_GAP, GRAVEL_GRIP, HALF_WIDTH};
+use racer_core::track::{grip_of, Surface, Track, Zone, CURB_WIDTH, GRAVEL_GAP, GRAVEL_GRIP, HALF_WIDTH, RUNOFF_DEPTH};
 
 #[test]
 fn fast_corners_have_gravel_on_the_outside() {
@@ -8,21 +8,99 @@ fn fast_corners_have_gravel_on_the_outside() {
     let tarmac = (0..t.n()).filter(|&i| t.zone[i] == Zone::Tarmac).count();
     assert!(gravel.len() > 40, "gravel zones {}", gravel.len());
     assert!(tarmac > 40, "tarmac zones {tarmac}");
+    let mut full = 0;
     for &i in &gravel {
         let side = t.zone_side[i] as f64;
-        let edge = HALF_WIDTH + if t.curbed[i] == 1 { CURB_WIDTH } else { 0.0 };
-        assert_eq!(t.surface_at(side * (edge + GRAVEL_GAP + 1.0), i, true), Surface::Gravel);
-        assert_eq!(t.surface_at(side * (edge + GRAVEL_GAP + GRAVEL_DEPTH + 1.0), i, true), Surface::Grass);
-        assert_ne!(t.surface_at(-side * (edge + GRAVEL_GAP + 1.0), i, true), Surface::Gravel);
+        let gi = t.gravel_in[i].abs();
+        let go = t.gravel_out[i].abs();
+        assert_eq!(t.gravel_in[i].signum(), side);
+        let edge = HALF_WIDTH + if t.kerb[i] == 1 { CURB_WIDTH } else { 0.0 };
+        assert!(gi >= edge + GRAVEL_GAP - 1e-9, "gravel at {i} starts at {gi:.2}, inside the verge {:.2}", edge + GRAVEL_GAP);
+        if go - gi > 2.0 {
+            full += 1;
+            assert_eq!(t.surface_at(side * (gi + 1.0), i, true), Surface::Gravel);
+            assert_eq!(t.surface_at(side * (go + 1.0), i, true), Surface::Grass);
+        }
+        assert_ne!(t.surface_at(-side * (gi + 1.0), i, true), Surface::Gravel);
         assert_eq!(t.surface_at(side * 2.0, i, true), Surface::Road);
     }
+    assert!(full > gravel.len() / 2, "full-depth gravel at {full} of {} points", gravel.len());
     assert_eq!(grip_of(Surface::Gravel), GRAVEL_GRIP);
+}
+
+#[test]
+fn gravel_and_runoff_outlines_are_smooth() {
+    let t = Track::default_elevated();
+    let n = t.n();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let gw = |k: usize| t.gravel_out[k].abs() - t.gravel_in[k].abs();
+        let rw = |k: usize| t.runoff_out[k].abs() - HALF_WIDTH;
+        if t.gravel_out[i].signum() != t.gravel_out[j].signum() {
+            assert!(gw(i) < 1e-6 && gw(j) < 1e-6, "gravel changes side with width between {i} and {j}");
+        }
+        if t.runoff_out[i].signum() != t.runoff_out[j].signum() {
+            assert!(rw(i) < 1e-6 && rw(j) < 1e-6, "run-off changes side with width between {i} and {j}");
+        }
+        for (name, v) in [("gravel inner", &t.gravel_in), ("gravel outer", &t.gravel_out), ("run-off outer", &t.runoff_out)] {
+            if v[i].signum() != v[j].signum() {
+                continue;
+            }
+            let step = (v[j] - v[i]).abs();
+            let trap_end = name == "gravel outer" && (gw(i) < 1e-6 || gw(j) < 1e-6);
+            let limit = if trap_end { 10.0 } else { 3.2 };
+            assert!(step < limit, "{name} jumps {step:.2} m between points {i} and {j}");
+        }
+        let width = t.gravel_out[i].abs() - t.gravel_in[i].abs();
+        assert!(width >= -1e-9, "negative gravel width at {i}");
+        let rw = t.runoff_out[i].abs() - HALF_WIDTH;
+        assert!(rw >= -1e-9 && rw <= CURB_WIDTH + RUNOFF_DEPTH + 1e-6, "run-off width {rw:.2} at {i}");
+    }
+}
+
+#[test]
+fn kerbs_turf_and_runoff_meet_cleanly() {
+    let t = Track::default_elevated();
+    let n = t.n();
+    for i in 0..n {
+        let curb = t.kerb[i] == 1;
+        for side in [-1.0, 1.0] {
+            let kind = t.surface_at(side * (HALF_WIDTH + 0.5 * CURB_WIDTH), i, true);
+            if curb {
+                assert_eq!(kind, Surface::Curb, "point {i}");
+            } else {
+                assert_ne!(kind, Surface::Curb, "point {i}");
+                if t.runoff_out[i].signum() == side && t.runoff_out[i].abs() > HALF_WIDTH + 1.0 {
+                    assert_eq!(kind, Surface::Road, "run-off must start at the track edge where there is no kerb, point {i}");
+                }
+            }
+        }
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        if t.kerb[i] == t.kerb[j] {
+            continue;
+        }
+        let a = t.points[i];
+        let b = t.points[j];
+        let mid = (a + b) * 0.5;
+        for side in [-1.0, 1.0] {
+            let sd = (t.sides[i] + t.sides[j]).normalize();
+            let before = mid - (b - a).normalize() * 0.3 + sd * side * (HALF_WIDTH + 0.7);
+            let after = mid + (b - a).normalize() * 0.3 + sd * side * (HALF_WIDTH + 0.7);
+            let kb = t.surface_kind(before, t.nearest(before, i as i64) as usize);
+            let ka = t.surface_kind(after, t.nearest(after, i as i64) as usize);
+            assert_eq!(kb == Surface::Curb, t.kerb[i] == 1, "kerb boundary between {i} and {j}: 0.3 m before is {kb:?}");
+            assert_eq!(ka == Surface::Curb, t.kerb[j] == 1, "kerb boundary between {i} and {j}: 0.3 m after is {ka:?}");
+        }
+    }
 }
 
 #[test]
 fn surface_field_matches_the_physics() {
     let t = Track::default_elevated();
     let f = t.surface_field(0.5);
+    let c = t.surface_coords(0.5);
     let mut checked = 0;
     for j in (0..f.nz).step_by(7) {
         for i in (0..f.nx).step_by(7) {
@@ -32,15 +110,47 @@ fn surface_field_matches_the_physics() {
             }
             let p = DVec3::new(f.x0 + i as f64 * f.cell, 0.0, f.z0 + j as f64 * f.cell);
             let k = t.nearest(p, -1) as usize;
-            let kind = t.surface_kind(DVec3::new(p.x, t.points[k].y, p.z), k);
-            if (f.data[o] - t.lateral_offset(DVec3::new(p.x, t.points[k].y, p.z), k) as f32).abs() > 1e-3 {
+            let q = DVec3::new(p.x, t.points[k].y, p.z);
+            let kind = t.surface_kind(q, k);
+            if (f.data[o] - t.lateral_offset(q, k) as f32).abs() > 1e-3 {
                 continue;
             }
+            let co = (j * c.nx + i) * 2;
+            assert!((c.data[co] - f.data[o]).abs() < 1e-4);
+            let fi = c.data[co + 1] as f64;
+            assert_eq!(t.surface_at_fi(c.data[co] as f64, fi, true), kind, "coords texel {i},{j}");
             assert_eq!(f.data[o + 2] > 0.5, kind == Surface::Gravel, "texel {i},{j}");
             checked += 1;
         }
     }
     assert!(checked > 1000, "checked {checked}");
+}
+
+#[test]
+fn track_position_is_continuous_across_points() {
+    let t = Track::default_elevated();
+    let n = t.n();
+    let mut worst: f64 = 0.0;
+    for i in 0..n {
+        let j = (i + 1) % n;
+        if i + 1 == n {
+            continue;
+        }
+        let a = t.points[i];
+        let b = t.points[j];
+        let sd = (t.sides[i] + t.sides[j]).normalize();
+        for lat in [-30.0, -15.0, 0.0, 15.0, 30.0] {
+            let mid = (a + b) * 0.5 + sd * lat;
+            let (_, fa) = t.locate(mid, i);
+            let (_, fb) = t.locate(mid, j);
+            let kmax = (-3i64..=3).map(|d| t.curvature[(i as i64 + d).rem_euclid(n as i64) as usize].abs()).fold(0.0, f64::max);
+            if kmax * lat.abs() > 0.4 {
+                continue;
+            }
+            worst = worst.max((fa - fb).abs());
+        }
+    }
+    assert!(worst < 0.01, "track position jumps by {worst:.3} points between neighbours");
 }
 
 #[test]
@@ -51,14 +161,24 @@ fn pit_lane_is_paved_and_the_paddock_is_flat() {
     let mid = t.index_at((p.lane_from + p.lane_to) * 0.5);
     let lane = (p.lane_inner + p.lane_outer) * 0.5;
     assert_eq!(t.surface_at(p.side * lane, mid, true), Surface::Road);
-    assert_eq!(t.surface_at(p.side * (p.lane_outer + 2.0), mid, true), Surface::Grass);
+    assert_eq!(t.surface_at(p.side * (p.lane_outer + 2.0), mid, true), Surface::Road, "garage floor");
+    assert_eq!(t.surface_at(p.side * (p.pad_outer - 1.0), mid, true), Surface::Road, "paddock");
+    assert_eq!(t.surface_at(p.side * (p.pad_outer + 2.0), mid, true), Surface::Grass);
     assert_eq!(t.surface_at(-p.side * lane, mid, true), Surface::Grass);
+    assert_eq!(t.surface_at(p.side * (p.wall + 1.0), mid, true), Surface::Road, "apron behind the pit wall");
+    assert_eq!(t.surface_at(p.side * (HALF_WIDTH + 1.5), mid, true), Surface::Road, "apron in front of the pit wall");
+    for (along, lat, want) in [(0.0, p.lane_outer + 4.5, Surface::Road), (0.49, p.pad_outer - 1.0, Surface::Road), (-0.49, p.lane_outer + 1.0, Surface::Road), (0.0, p.pad_outer + 3.0, Surface::Grass)] {
+        let (c, side) = t.frame_at(p.centre() + along * p.building_length);
+        let q = c + side * (p.side * lat);
+        let k = t.nearest(q, -1) as usize;
+        assert_eq!(t.surface_kind(DVec3::new(q.x, t.points[k].y, q.z), k), want, "paddock at {along} lat {lat}");
+    }
     let before = t.index_at(p.entry - 20.0);
     assert_eq!(t.surface_at(p.side * lane, before, true), Surface::Grass);
     for s in [p.lane_from, (p.lane_from + p.lane_to) * 0.5, p.lane_to] {
         let i = t.index_at(s);
         let road = t.points[i].y;
-        for lat in [p.lane_inner, p.lane_outer, p.pad_outer - 2.0] {
+        for lat in [p.lane_inner, p.lane_outer, 0.5 * (p.lane_outer + p.pad_outer), p.pad_outer - 2.0] {
             let q = t.points[i] + t.sides[i] * p.side * lat;
             let h = t.surface_height(q.x, q.z);
             assert!((h - road).abs() < 0.05, "pit side s {s:.0} lat {lat:.1}: {h:.3} vs road {road:.3}");
@@ -66,5 +186,57 @@ fn pit_lane_is_paved_and_the_paddock_is_flat() {
         let q = t.points[i] - t.sides[i] * p.side * (p.stand_outer - 2.0);
         let h = t.surface_height(q.x, q.z);
         assert!((h - road).abs() < 0.05, "stand side s {s:.0}: {h:.3} vs road {road:.3}");
+    }
+}
+
+#[test]
+fn pit_entry_and_exit_are_separate_roads() {
+    let t = Track::default_elevated();
+    let p = t.paddock.unwrap();
+    assert!(p.lane_from - p.entry > 60.0, "pit entry road {:.0} m", p.lane_from - p.entry);
+    assert!(p.exit - p.lane_to > 80.0, "pit exit road {:.0} m", p.exit - p.lane_to);
+    let at = |s: f64, lat_p: f64| {
+        let (c, side) = t.frame_at(s);
+        let q = c + side * (lat_p * p.side);
+        let k = t.nearest(q, -1) as usize;
+        t.surface_kind(DVec3::new(q.x, t.points[k].y, q.z), k)
+    };
+    for (from, to) in [(p.entry_nose + 4.0, p.lane_from - 0.01), (p.lane_to + 0.5, p.exit_nose - 4.0)] {
+        let mut s = from;
+        while s <= to {
+            let b = p.band(s).unwrap();
+            assert!(b.paved_inner >= p.nose_lat() - 1e-6, "s {s:.1}: island missing, road starts at {:.2}", b.paved_inner);
+            assert_eq!(at(s, HALF_WIDTH + 1.0), Surface::Grass, "s {s:.1}: island must be grass");
+            assert_eq!(at(s, p.wall + 0.3), Surface::Grass, "s {s:.1}: barrier line must be on grass");
+            assert_eq!(at(s, b.road_inner + 0.5), Surface::Road, "s {s:.1}");
+            assert_eq!(at(s, b.road_outer - 0.5), Surface::Road, "s {s:.1}");
+            assert_eq!(at(s, b.road_outer + 1.0), Surface::Grass, "s {s:.1}");
+            s += 1.0;
+        }
+    }
+    let mut s = p.entry;
+    let mut worst: f64 = 0.0;
+    let mut last = p.band(s).unwrap();
+    while s <= p.exit {
+        let b = p.band(s).unwrap();
+        assert!((b.road_outer - last.road_outer).abs() < 1.2 && (b.road_inner - last.road_inner).abs() < 0.8, "pit road edge jumps at s {s:.1}");
+        assert!(b.road_outer - b.road_inner <= p.lane_outer - p.lane_inner + 1e-6);
+        if s > p.entry_nose && s < p.exit_nose {
+            assert!(b.road_outer - b.road_inner >= p.road_width - 0.15, "pit road narrower than {} m at s {s:.1}", p.road_width);
+            assert_eq!(at(s, b.road_outer - 0.5), Surface::Road, "s {s:.1}");
+        }
+        let (c, side) = t.frame_at(s);
+        if b.road_outer - b.road_inner > 2.0 {
+            let qi = c + side * (p.side * (b.road_inner + 0.5));
+            let qo = c + side * (p.side * (b.road_outer - 0.5));
+            let cross = (t.surface_height(qo.x, qo.z) - t.surface_height(qi.x, qi.z)) / (b.road_outer - b.road_inner - 1.0);
+            worst = worst.max(cross.abs());
+        }
+        last = b;
+        s += 0.5;
+    }
+    assert!(worst < 0.06, "pit road crossfall up to {:.1}%", worst * 100.0);
+    for s in [p.entry - 15.0, p.exit + 15.0] {
+        assert_eq!(at(s, HALF_WIDTH + 3.0), Surface::Grass, "s {s:.0} must not be paved");
     }
 }

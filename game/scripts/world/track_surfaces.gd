@@ -8,22 +8,28 @@ const CURB_STEP := 0.125
 const CURB_COLUMNS := 10
 const CURB_TILE := 64.0
 const CURB_HEIGHT := 0.028
-const CURB_RIDGE := 0.006
-const CURB_TAPER := 2.5
+const CURB_RIDGE := 0.0
+const CURB_BLOCK := 1.0
 const CURB_SKIRT := 0.08
 const FIELD_CELL := 0.5
-const PIT_STEP := 1.0
-const PIT_COLUMNS := 24
+const PIT_STEP := 0.5
+const PIT_COLUMNS := 26
+const PIT_PROFILE_STEP := 0.5
+const DATA_ROWS := 4
 const MATERIALS := ["asphalt", "patch", "lawn", "meadow", "dry", "dirt", "rock", "gravel", "turf"]
 
 var track: RaceTrack
 var road_material := ShaderMaterial.new()
+var road_far_material := ShaderMaterial.new()
 var curb_material := ShaderMaterial.new()
 var terrain_material := ShaderMaterial.new()
 var data_image: Image
 var data_texture: ImageTexture
 var s_at := PackedFloat32Array()
 var marks: TyreMarks
+var pit := PackedFloat32Array()
+var pad := PackedFloat64Array()
+var kerbs := PackedByteArray()
 
 
 func _init() -> void:
@@ -37,9 +43,10 @@ func _init() -> void:
 
 
 func apply_graphics() -> void:
-	road_material.shader = Graphics.shader("res://scripts/world/road.gdshader")
-	curb_material.shader = Graphics.shader("res://scripts/world/curb.gdshader")
-	terrain_material.shader = Graphics.shader("res://scripts/world/terrain.gdshader")
+	road_material.shader = Graphics.shader("res://scripts/world/road.gdshader", not Graphics.flood)
+	road_far_material.shader = Graphics.shader("res://scripts/world/road.gdshader", not Graphics.flood, "NO_PIT")
+	curb_material.shader = Graphics.shader("res://scripts/world/curb.gdshader", not Graphics.flood)
+	terrain_material.shader = Graphics.shader("res://scripts/world/terrain.gdshader", not Graphics.flood)
 
 
 static func texture(key: String) -> Texture2D:
@@ -59,6 +66,9 @@ func build() -> void:
 	s_at[0] = 0.0
 	for i in n:
 		s_at[i + 1] = s_at[i] + Vector2(track.points[i].x, track.points[i].z).distance_to(Vector2(track.points[(i + 1) % n].x, track.points[(i + 1) % n].z))
+	kerbs = track.native.kerbs() if track.native.has_method("kerbs") else PackedByteArray()
+	if kerbs.size() != n:
+		kerbs = track.curbed
 	_build_data()
 	_build_field()
 	for m: ShaderMaterial in [road_material, curb_material, terrain_material]:
@@ -67,12 +77,15 @@ func build() -> void:
 		m.set_shader_parameter("track_length", s_at[n])
 		m.set_shader_parameter("half_width", RaceTrack.HALF_WIDTH)
 		m.set_shader_parameter("curb_width", RaceTrack.CURB_WIDTH)
+		m.set_shader_parameter("data_rows", float(DATA_ROWS))
 	road_material.set_shader_parameter("grid_first", 8.0)
 	road_material.set_shader_parameter("grid_step", 7.5)
 	road_material.set_shader_parameter("grid_side", 2.8)
 	road_material.set_shader_parameter("grid_slots", 12.0)
+	_load_pit()
 	_build_road()
 	_build_pit_lane()
+	_sync_road()
 	_build_curbs()
 	marks = TyreMarks.new()
 	marks.name = "TyreMarks"
@@ -123,25 +136,30 @@ func _smooth_row(row: int, channel: int, radius: int) -> void:
 
 func _build_data() -> void:
 	var n := track.points.size()
-	data_image = Image.create(n, 2, false, Image.FORMAT_RGBAF)
+	data_image = Image.create(n, DATA_ROWS, false, Image.FORMAT_RGBAF)
 	var zones := track.native.zones()
+	var edges: PackedFloat32Array = track.native.zone_edges() if track.native.has_method("zone_edges") else PackedFloat32Array()
 	for i in n:
 		var k := absf(track.curvature[i])
 		var corner := clampf((k - 1.0 / 300.0) * 60.0, 0.0, 1.0)
 		data_image.set_pixel(i, 0, Color(0.0, 0.0, 0.0, 0.0))
-		data_image.set_pixel(i, 1, Color(float(track.curbed[i]), float(zones[i * 2]), float(zones[i * 2 + 1]) - 1.0, signf(track.curvature[i]) * corner))
+		data_image.set_pixel(i, 1, Color(float(kerbs[i]), float(zones[i * 2]), float(zones[i * 2 + 1]) - 1.0, signf(track.curvature[i]) * corner))
+		if edges.size() >= n * 3:
+			data_image.set_pixel(i, 2, Color(edges[i * 3], edges[i * 3 + 1], edges[i * 3 + 2], s_at[i]))
+		else:
+			data_image.set_pixel(i, 2, Color(1.0, 1.0, 1.0, s_at[i]))
+		data_image.set_pixel(i, 3, Color(0.0, 0.0, 0.0, 0.0))
 	data_texture = ImageTexture.create_from_image(data_image)
 
 
 func _build_field() -> void:
-	var f := track.native.surface_field(FIELD_CELL)
+	var f: Array = track.native.surface_coords(FIELD_CELL)
 	if f.size() < 3:
 		return
 	var origin: Vector4 = f[0]
 	var dims: Vector2i = f[1]
 	var data: PackedFloat32Array = f[2]
-	var img := Image.create_from_data(dims.x, dims.y, false, Image.FORMAT_RGBAF, data.to_byte_array())
-	img.convert(Image.FORMAT_RGBAH)
+	var img := Image.create_from_data(dims.x, dims.y, false, Image.FORMAT_RGF, data.to_byte_array())
 	var tex := ImageTexture.create_from_image(img)
 	terrain_material.set_shader_parameter("field", tex)
 	terrain_material.set_shader_parameter("field_origin", Vector2(origin.x, origin.y))
@@ -184,7 +202,7 @@ func _build_road() -> void:
 			verts[k] = Vector3(flat[k].x, ys[k] + ROAD_LIFT, flat[k].y)
 			uvs[k] = Vector2(s_at[r], lerpf(-hw, hw, float(c) / (cols - 1)))
 			uv2s[k] = Vector2(float(r), 0.0)
-	var mesh := _grid_mesh(verts, uvs, uv2s, rows, cols, road_material)
+	var mesh := _grid_mesh(verts, uvs, uv2s, rows, cols, road_far_material, road_material, _pit_cells(rows, cols))
 	var mi := MeshInstance3D.new()
 	mi.name = "Road"
 	mi.mesh = mesh
@@ -192,9 +210,91 @@ func _build_road() -> void:
 	add_child(mi)
 
 
+func _pit_cells(rows: int, cols: int) -> PackedByteArray:
+	var cells := PackedByteArray()
+	if pad.size() < 20 or pit.size() < 8:
+		return cells
+	cells.resize((rows - 1) * (cols - 1))
+	var n := track.points.size()
+	var length := s_at[n]
+	var hw := RaceTrack.HALF_WIDTH
+	var side := pad[0]
+	var lo := minf(minf(pad[1], pad[2] - 25.0), pad[11]) - 3.0
+	var hi := maxf(pad[4], pad[3]) + 3.0
+	for c in cols - 1:
+		var d0 := lerpf(-hw, hw, float(c) / (cols - 1)) * side
+		var d1 := lerpf(-hw, hw, float(c + 1) / (cols - 1)) * side
+		if maxf(d0, d1) < hw - 0.3:
+			continue
+		for r in rows - 1:
+			var a := s_at[r] if s_at[r] < length * 0.5 else s_at[r] - length
+			var b := s_at[r + 1] if s_at[r + 1] < length * 0.5 else s_at[r + 1] - length
+			if maxf(a, b) >= lo and minf(a, b) <= hi:
+				cells[r * (cols - 1) + c] = 1
+	return cells
+
+
+func _sync_road() -> void:
+	for u: Dictionary in road_material.shader.get_shader_uniform_list():
+		var key: String = u["name"]
+		road_far_material.set_shader_parameter(key, road_material.get_shader_parameter(key))
+
+
+func pit_band(s: float) -> Vector4:
+	if pit.size() < 8:
+		return Vector4.ZERO
+	var count := int(pit[2])
+	var u := (s - pit[0]) / pit[1]
+	if u < 0.0 or u > count - 1:
+		return Vector4.ZERO
+	var a := mini(int(u), count - 2)
+	var f := u - a
+	var o := 4 + a * 4
+	return Vector4(lerpf(pit[o], pit[o + 4], f), lerpf(pit[o + 1], pit[o + 5], f), lerpf(pit[o + 2], pit[o + 6], f), lerpf(pit[o + 3], pit[o + 7], f))
+
+
+func fi_at_s(s: float) -> float:
+	var n := track.points.size()
+	var t := fposmod(s, s_at[n])
+	var lo := 0
+	var hi := n
+	while hi - lo > 1:
+		var mid := (lo + hi) >> 1
+		if s_at[mid] <= t:
+			lo = mid
+		else:
+			hi = mid
+	return lo + clampf((t - s_at[lo]) / maxf(s_at[lo + 1] - s_at[lo], 0.001), 0.0, 1.0)
+
+
+func s_at_fi(fi: float) -> float:
+	var n := track.points.size()
+	var f := floorf(fi)
+	var k := posmod(int(f), n)
+	var wraps := floori(f / n)
+	return s_at[k] + (s_at[k + 1] - s_at[k]) * (fi - f) + wraps * s_at[n]
+
+
+func frame_at_fi(fi: float) -> Array:
+	var n := track.points.size()
+	var f := floorf(fi)
+	var t := fi - f
+	var i0 := posmod(int(f), n)
+	var i1 := (i0 + 1) % n
+	var p := track.points[i0].lerp(track.points[i1], t)
+	var side := track.tangents[i0].lerp(track.tangents[i1], t).cross(Vector3.UP).normalized()
+	return [p, side]
+
+
+func _load_pit() -> void:
+	pad = track.native.paddock() if track.native != null and track.native.has_method("paddock") else PackedFloat64Array()
+	if pad.size() < 20 or not track.native.has_method("pit_profile"):
+		return
+	pit = track.native.pit_profile(PIT_PROFILE_STEP)
+
+
 func _build_pit_lane() -> void:
-	var pad: PackedFloat64Array = track.native.paddock() if track.native != null and track.native.has_method("paddock") else PackedFloat64Array()
-	if pad.size() < 10:
+	if pad.size() < 20 or pit.size() < 8:
 		return
 	var n := track.points.size()
 	var length := s_at[n]
@@ -209,30 +309,21 @@ func _build_pit_lane() -> void:
 	flat.resize(rows * cols)
 	uvs.resize(rows * cols)
 	uv2s.resize(rows * cols)
-	var k := 0
 	for r in rows:
 		var s := minf(entry + r * PIT_STEP, exit)
-		var t := fposmod(s, length)
-		while k < n - 1 and s_at[k + 1] <= t:
-			k += 1
-		if s_at[k] > t:
-			k = 0
-			while k < n - 1 and s_at[k + 1] <= t:
-				k += 1
-		var f := clampf((t - s_at[k]) / maxf(s_at[k + 1] - s_at[k], 0.001), 0.0, 1.0)
-		var p := track.points[k].lerp(track.points[(k + 1) % n], f)
-		var tan := track.tangents[k].lerp(track.tangents[(k + 1) % n], f)
-		var sd := tan.cross(Vector3.UP).normalized()
-		var rise := clampf(minf((s - entry) / (pad[2] - entry), (exit - s) / (exit - pad[3])), 0.0, 1.0)
-		var outer := RaceTrack.HALF_WIDTH + (pad[7] - RaceTrack.HALF_WIDTH) * rise
+		var fi := fi_at_s(s)
+		var fr := frame_at_fi(fi)
+		var b := pit_band(s)
+		var inner := b.x - 0.05 if b.x <= RaceTrack.HALF_WIDTH + 0.01 else b.x
+		var outer := maxf(b.y, inner)
 		for c in cols:
 			var a := float(c) / (cols - 1)
-			var lat := lerpf(RaceTrack.HALF_WIDTH - 0.05, outer, a if side > 0.0 else 1.0 - a)
+			var lat := lerpf(inner, outer, a if side > 0.0 else 1.0 - a)
 			var d := lat * side
-			var q := p + sd * d
+			var q: Vector3 = fr[0] + (fr[1] as Vector3) * d
 			flat[r * cols + c] = Vector2(q.x, q.z)
-			uvs[r * cols + c] = Vector2(t, d)
-			uv2s[r * cols + c] = Vector2(float(k) + f, 0.0)
+			uvs[r * cols + c] = Vector2(fposmod(s, length), d)
+			uv2s[r * cols + c] = Vector2(fi, 0.0)
 	var ys := _heights(flat)
 	var verts := PackedVector3Array()
 	verts.resize(rows * cols)
@@ -243,11 +334,128 @@ func _build_pit_lane() -> void:
 	mi.mesh = _grid_mesh(verts, uvs, uv2s, rows, cols, road_material)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+	var count := int(pit[2])
+	var prof := Image.create(count, 1, false, Image.FORMAT_RGBAF)
+	for k in count:
+		prof.set_pixel(k, 0, Color(pit[4 + k * 4], pit[5 + k * 4], pit[6 + k * 4], pit[7 + k * 4]))
+	road_material.set_shader_parameter("pit_profile", ImageTexture.create_from_image(prof))
+	road_material.set_shader_parameter("pit_span", Vector3(pit[0], pit[1], float(count)))
 	road_material.set_shader_parameter("pit_side", side)
 	road_material.set_shader_parameter("pit_lane", Vector4(pad[6], pad[7], pad[2], pad[3]))
+	road_material.set_shader_parameter("pit_marks", Vector4(pad[13], pad[16], pad[11], pad[14]))
+	road_material.set_shader_parameter("pit_ends", Vector2(entry, exit))
+	road_material.set_shader_parameter("pit_marks2", Vector4(pad[15], pad[2], pad[3], 0.0))
+	_build_attenuator(pad[13] + 1.4, pad[13] + 4.0, true)
+	_build_attenuator(pad[16] - 4.0, pad[16] - 1.4, false)
 
 
-func _grid_mesh(verts: PackedVector3Array, uvs: PackedVector2Array, uv2s: PackedVector2Array, rows: int, cols: int, material: Material) -> ArrayMesh:
+func set_pit_boxes(g: PitGarages) -> void:
+	if g.count < 1 or pad.size() < 10:
+		return
+	var n := track.points.size()
+	var ss := PackedFloat32Array()
+	for i in [0, g.count - 1]:
+		var q: Vector3 = g.mouth(i)
+		var k := track.nearest(q, -1)
+		var fr: Array = frame_at_fi(float(k))
+		var tan := track.tangents[k]
+		var s := s_at[k] + (q - track.points[k]).dot(tan)
+		if s > s_at[n] * 0.5:
+			s -= s_at[n]
+		ss.append(s)
+	var pitch := (ss[1] - ss[0]) / maxf(g.count - 1, 1)
+	road_material.set_shader_parameter("pit_boxes", Vector4(ss[0], pitch, float(g.count), 1.0))
+	_sync_road()
+
+
+func _build_attenuator(s0: float, s1: float, nose_at_start: bool) -> void:
+	var side := pad[0]
+	var lat := pad[5] + 0.15
+	var a: Array = frame_at_fi(fi_at_s(s0))
+	var b: Array = frame_at_fi(fi_at_s(s1))
+	var p0: Vector3 = a[0] + (a[1] as Vector3) * lat * side
+	var p1: Vector3 = b[0] + (b[1] as Vector3) * lat * side
+	var y := minf(track.surface_height(p0.x, p0.z), track.surface_height(p1.x, p1.z))
+	var x := Vector3(p1.x - p0.x, 0.0, p1.z - p0.z)
+	var length := x.length()
+	x /= length
+	var z := x.cross(Vector3.UP)
+	var root := Node3D.new()
+	root.name = "Attenuator"
+	root.transform = Transform3D(Basis(x, Vector3.UP, z), Vector3(p0.x, y, p0.z))
+	add_child(root)
+	var yellow := StandardMaterial3D.new()
+	yellow.albedo_color = Color(0.93, 0.68, 0.04)
+	yellow.roughness = 0.5
+	var black := StandardMaterial3D.new()
+	black.albedo_color = Color(0.04, 0.04, 0.045)
+	black.roughness = 0.6
+	var grey := StandardMaterial3D.new()
+	grey.albedo_color = Color(0.32, 0.32, 0.31)
+	grey.roughness = 0.85
+	var white := StandardMaterial3D.new()
+	white.albedo_color = Color(0.95, 0.95, 0.95)
+	white.roughness = 0.2
+	white.metallic_specular = 1.0
+	var width := 0.82
+	var height := 0.86
+	var base := BoxMesh.new()
+	base.size = Vector3(length + 0.1, 0.06, width + 0.12)
+	base.material = grey
+	_part(root, base, Vector3(length * 0.5, 0.03, 0.0))
+	var count := maxi(3, int((length - width * 0.5) / 0.55))
+	var seg := (length - width * 0.5) / count
+	for k in count:
+		var mod := CylinderMesh.new()
+		mod.top_radius = width * 0.5
+		mod.bottom_radius = width * 0.5
+		mod.height = height
+		mod.radial_segments = 20
+		mod.material = yellow if k % 2 == 0 else black
+		var cx := width * 0.5 + (k + 0.5) * seg if nose_at_start else (k + 0.5) * seg
+		var mi := _part(root, mod, Vector3(cx, 0.06 + height * 0.5, 0.0))
+		mi.scale = Vector3((seg - 0.06) / width, 1.0, 1.0)
+		for strap_y in [0.28, 0.66]:
+			var strap := BoxMesh.new()
+			strap.size = Vector3(0.06, 0.07, width + 0.02)
+			strap.material = black
+			_part(root, strap, Vector3(cx - seg * 0.5, strap_y, 0.0))
+	var cap := CylinderMesh.new()
+	cap.top_radius = width * 0.5
+	cap.bottom_radius = width * 0.5
+	cap.height = height
+	cap.radial_segments = 24
+	cap.material = yellow
+	var nose_x := width * 0.5 if nose_at_start else length - width * 0.5
+	_part(root, cap, Vector3(nose_x, 0.06 + height * 0.5, 0.0))
+	var tip := -1.0 if nose_at_start else 1.0
+	for k in 2:
+		var refl := BoxMesh.new()
+		refl.size = Vector3(0.02, 0.12, 0.22)
+		refl.material = white
+		_part(root, refl, Vector3(nose_x + tip * (width * 0.5 + 0.005), 0.35 + k * 0.3, 0.0))
+	var body := StaticBody3D.new()
+	body.name = "AttenuatorBody"
+	body.collision_layer = Car.WALL_LAYER
+	body.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(length, height, width)
+	cs.shape = shape
+	cs.transform = root.transform * Transform3D(Basis(), Vector3(length * 0.5, 0.06 + height * 0.5, 0.0))
+	body.add_child(cs)
+	add_child(body)
+
+
+func _part(root: Node3D, mesh: Mesh, at: Vector3) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = at
+	root.add_child(mi)
+	return mi
+
+
+func _grid_mesh(verts: PackedVector3Array, uvs: PackedVector2Array, uv2s: PackedVector2Array, rows: int, cols: int, material: Material, alt: Material = null, alt_cells := PackedByteArray()) -> ArrayMesh:
 	var normals := PackedVector3Array()
 	normals.resize(verts.size())
 	for r in rows:
@@ -259,32 +467,50 @@ func _grid_mesh(verts: PackedVector3Array, uvs: PackedVector2Array, uv2s: Packed
 			if nrm.y < 0.0:
 				nrm = -nrm
 			normals[k] = nrm
-	var idx := PackedInt32Array()
-	idx.resize((rows - 1) * (cols - 1) * 6)
+	var split := alt != null and alt_cells.size() == (rows - 1) * (cols - 1)
+	var alt_count := alt_cells.count(1) if split else 0
+	var main_idx := PackedInt32Array()
+	var alt_idx := PackedInt32Array()
+	main_idx.resize(((rows - 1) * (cols - 1) - alt_count) * 6)
+	alt_idx.resize(alt_count * 6)
 	var w := 0
+	var v := 0
 	for r in rows - 1:
 		for c in cols - 1:
 			var a := r * cols + c
 			var b := a + 1
 			var d := a + cols
 			var e := d + 1
-			idx[w] = a
-			idx[w + 1] = d
-			idx[w + 2] = b
-			idx[w + 3] = b
-			idx[w + 4] = d
-			idx[w + 5] = e
-			w += 6
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_TEX_UV] = uvs
-	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
-	arrays[Mesh.ARRAY_INDEX] = idx
+			if split and alt_cells[r * (cols - 1) + c] == 1:
+				alt_idx[v] = a
+				alt_idx[v + 1] = d
+				alt_idx[v + 2] = b
+				alt_idx[v + 3] = b
+				alt_idx[v + 4] = d
+				alt_idx[v + 5] = e
+				v += 6
+			else:
+				main_idx[w] = a
+				main_idx[w + 1] = d
+				main_idx[w + 2] = b
+				main_idx[w + 3] = b
+				main_idx[w + 4] = d
+				main_idx[w + 5] = e
+				w += 6
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	mesh.surface_set_material(0, material)
+	for part: Array in [[main_idx, material], [alt_idx, alt]]:
+		var idx: PackedInt32Array = part[0]
+		if idx.is_empty():
+			continue
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
+		arrays[Mesh.ARRAY_TEX_UV2] = uv2s
+		arrays[Mesh.ARRAY_INDEX] = idx
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, part[1])
 	return mesh
 
 
@@ -293,13 +519,13 @@ func _curb_runs() -> Array:
 	var runs := []
 	var start := -1
 	var first := 0
-	while first < n and track.curbed[first] == 1:
+	while first < n and kerbs[first] == 1:
 		first += 1
 	if first == n:
 		return [[0, n]]
 	for k in range(first, first + n + 1):
 		var i := k % n
-		var on := track.curbed[i] == 1 and k < first + n
+		var on := kerbs[i] == 1 and k < first + n
 		if on and start < 0:
 			start = k
 		elif not on and start >= 0:
@@ -311,22 +537,22 @@ func _curb_runs() -> Array:
 func _curb_height(a: float, s: float, taper: float) -> float:
 	var rise := smoothstep(0.0, 0.3, a)
 	var lip := 1.0 - 0.55 * smoothstep(0.86, 1.0, a)
-	var ridge := 0.5 + 0.5 * cos(TAU * s / CarFeedback.CURB_RIDGE_SPACING)
-	return (CURB_HEIGHT * rise * lip + CURB_RIDGE * ridge * ridge * smoothstep(0.15, 0.4, a) * (1.0 - smoothstep(0.85, 1.0, a))) * taper
+	var p := fposmod(s / CarFeedback.CURB_RIDGE_SPACING, 1.0)
+	var ridge := smoothstep(0.08, 0.16, p) - smoothstep(0.84, 0.92, p)
+	return (CURB_HEIGHT * rise * lip + CURB_RIDGE * ridge * smoothstep(0.15, 0.4, a) * (1.0 - smoothstep(0.85, 1.0, a))) * taper - (ROAD_LIFT - 0.002) * (1.0 - taper)
 
 
 func _build_curbs() -> void:
-	var n := track.points.size()
 	var verts := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var uv2s := PackedVector2Array()
 	var idx := PackedInt32Array()
 	var cols := CURB_COLUMNS + 2
 	for run: Array in _curb_runs():
-		var s0: float = s_at[int(run[0]) % n] + (s_at[n] if int(run[0]) >= n else 0.0)
-		var run_len := 0.0
-		for k in range(run[0], run[1]):
-			run_len += s_at[k % n + 1] - s_at[k % n]
+		var fi0 := float(run[0]) - 0.5
+		var fi1 := float(run[1]) - 0.5
+		var s0 := s_at_fi(fi0)
+		var run_len := s_at_fi(fi1) - s0
 		var steps := maxi(int(run_len / CURB_STEP), 2)
 		for side_sign in [-1.0, 1.0]:
 			var flat := PackedVector2Array()
@@ -335,40 +561,31 @@ func _build_curbs() -> void:
 			along.resize(steps + 1)
 			var fidx := PackedFloat32Array()
 			fidx.resize(steps + 1)
-			var k := int(run[0])
-			var acc := 0.0
 			for st in steps + 1:
-				var target := run_len * st / steps
-				while k < int(run[1]) - 1 and acc + (s_at[k % n + 1] - s_at[k % n]) < target:
-					acc += s_at[k % n + 1] - s_at[k % n]
-					k += 1
-				var seg := maxf(s_at[k % n + 1] - s_at[k % n], 0.001)
-				var t := clampf((target - acc) / seg, 0.0, 1.0)
-				var i0 := k % n
-				var i1 := (k + 1) % n
-				var p := track.points[i0].lerp(track.points[i1], t)
-				var side := track.tangents[i0].lerp(track.tangents[i1], t).cross(Vector3.UP).normalized()
-				along[st] = s0 + target
-				fidx[st] = float(k) + t
+				var target := s0 + run_len * st / steps
+				var fi := fi_at_s(target)
+				var fr := frame_at_fi(fi)
+				along[st] = target
+				fidx[st] = fi
 				for c in cols:
 					var a := _curb_a(c)
 					var off: float = (RaceTrack.HALF_WIDTH + a * RaceTrack.CURB_WIDTH) * side_sign
-					var q: Vector3 = p + side * off
+					var q: Vector3 = fr[0] + (fr[1] as Vector3) * off
 					flat[st * cols + c] = Vector2(q.x, q.z)
 			var ys := _heights(flat)
 			var base := verts.size()
 			for st in steps + 1:
 				var dist_end := minf(along[st] - s0, s0 + run_len - along[st])
-				var taper := smoothstep(0.0, CURB_TAPER, dist_end)
+				var taper := smoothstep(0.0, run_len / maxf(roundf(run_len / CURB_BLOCK), 1.0), dist_end)
 				for c in cols:
 					var a := _curb_a(c)
 					var kk := st * cols + c
-					var h := _curb_height(clampf(a, 0.0, 1.0), along[st], taper)
+					var h := _curb_height(clampf(a, 0.0, 1.0), along[st] - s0, taper)
 					if c == cols - 1:
 						h = -CURB_SKIRT
 					verts.append(Vector3(flat[kk].x, ys[kk] + ROAD_LIFT + h, flat[kk].y))
-					uvs.append(Vector2(along[st], clampf(a, 0.0, 1.0)))
-					uv2s.append(Vector2(fidx[st], side_sign))
+					uvs.append(Vector2(along[st] - s0, clampf(a, 0.0, 1.0)))
+					uv2s.append(Vector2(fidx[st], side_sign * maxf(run_len, 0.01)))
 			for st in steps:
 				for c in cols - 1:
 					var a0 := base + st * cols + c

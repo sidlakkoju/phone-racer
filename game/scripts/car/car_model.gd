@@ -3,7 +3,7 @@ extends Node3D
 
 const WHEEL_KEYS := ["fl", "fr", "rl", "rr"]
 const STEERING_RATIO := 13.0
-const BRAKE_ON := 0.05
+const BRAKE_ON := 0.15
 const TACH_MODEL_RPM := 5046.0
 const TACH_DEG_PER_RPM := 0.0233
 const TACH_MAX_RPM := 10200.0
@@ -12,6 +12,7 @@ const NEEDLE_DAMPING := 0.6
 const READOUT_OFFSET := Vector3(-0.0016, 0.0025, 0.0187)
 const READOUT_SIZE := Vector2(0.0245, 0.0092)
 const REACH_FADE := 0.15
+const LOD_BIAS_OTHER := 0.5
 
 static var _faded := {}
 
@@ -93,10 +94,10 @@ func set_interior_view(on: bool) -> void:
 
 
 func update(car: Car, delta: float) -> void:
-	var braking := 1 if car.input_brake > BRAKE_ON or car.hold else 0
+	var braking := (1 if car.input_brake > BRAKE_ON else 0) + (2 if CarLights.on else 0)
 	if braking != _brake_lit and brake_material != null:
 		_brake_lit = braking
-		brake_material.emission_energy_multiplier = 8.0 if braking == 1 else 0.0
+		brake_material.emission_energy_multiplier = (30.0 if CarLights.on else 10.0) if braking % 2 == 1 else 0.0
 	var reversing := 1 if car.gear < 0 else 0
 	if reversing != _reverse_lit and reverse_material != null:
 		_reverse_lit = reversing
@@ -212,7 +213,7 @@ func _light_material(kind: String, base: StandardMaterial3D) -> StandardMaterial
 	match kind:
 		"light_brake":
 			if brake_material == null:
-				brake_material = _lamp(base, Color(0.45, 0.02, 0.02), Color(1.0, 0.04, 0.02), 0.0)
+				brake_material = _lamp(base, Color(0.45, 0.02, 0.02), Color(1.0, 0.03, 0.015), 0.0)
 			return brake_material
 		"light_reverse":
 			if reverse_material == null:
@@ -296,10 +297,11 @@ func _setup_visibility() -> void:
 			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 
 
-func apply_graphics() -> void:
+func apply_graphics(watched := true) -> void:
 	for n in find_children("*", "GeometryInstance3D", true, false):
-		if n.has_meta("gfx_reach") and not (interior_view and _cabin.has(n)):
+		if n.has_meta("gfx_reach") and not (interior_view and n is MeshInstance3D and _cabin.has(n)):
 			_reach(n as GeometryInstance3D)
+		(n as GeometryInstance3D).lod_bias = 1.0 if watched else LOD_BIAS_OTHER
 
 
 func _reach(g: GeometryInstance3D) -> void:

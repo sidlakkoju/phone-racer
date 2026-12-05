@@ -71,6 +71,8 @@ func _ready() -> void:
 		furniture.track = self
 		add_child(furniture)
 		furniture.build()
+		if furniture.garages != null:
+			surfaces.set_pit_boxes(furniture.garages)
 
 
 func surface_height(x: float, z: float) -> float:
@@ -116,6 +118,8 @@ enum Surface { ROAD, CURB, GRASS, GRAVEL }
 
 
 func surface_kind(p: Vector3, index: int) -> Surface:
+	if native.has_method("surface_kind_point"):
+		return native.surface_kind_point(p, index) as Surface
 	return native.surface_kind_at(lateral_offset(p, index), index, bounds.has_point(Vector2(p.x, p.z))) as Surface
 
 

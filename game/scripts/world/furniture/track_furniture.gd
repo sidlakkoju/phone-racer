@@ -18,30 +18,42 @@ const FENCE_NEAR := 11.5
 const STRAIGHT_CURVATURE := 1.0 / 500.0
 const CORNER_CURVATURE := 1.0 / 400.0
 const PIT_WALL_OPEN := 13.0
+const PIT_NOSE_GAP := 4.0
 const WALK := 3.0
 const WIND := Vector3(0.62, 0.0, -0.78)
 const MARSHAL_SPACING := 190.0
 const MARSHAL_REACH := 110.0
-const FLOODLIGHT_SPACING := 240.0
+const FLOODLIGHT_SPACING := 120.0
+const FLOODLIGHT_SETBACK := 9.0
+const FLOODLIGHT_CLEAR := 4.0
+const NO_BARRIER_CLEAR := 24.0
 const SPONSOR_SPACING := 90.0
 const SPONSOR_CURVATURE := 1.0 / 120.0
 const BOARD_GAP := 1.2
 const WALL_FRICTION := 0.3
 const ROAD_CLEAR := 0.5
 const LIGHT_RED := Color(1.0, 0.06, 0.03)
-const PANEL_GREEN := Color(0.15, 1.0, 0.3)
-const PANEL_YELLOW := Color(1.0, 0.78, 0.05)
+const PANEL_GREEN := Color(0.05, 1.0, 0.18)
+const PANEL_YELLOW := Color(1.0, 0.66, 0.0)
+const PIT_DEPTH := 12.5
+const PADDOCK_DEPTH := 47.4
+const PIT_WALL_LENGTH := 126.0
+const PIT_WALL_PITCH := 14.0
+const BUILDING_LENGTH := 130.0
+const STAND_DEPTH := 18.6
 
 const LOD_FADE := 0.1
 const LOD_FADE_MIN := 3.0
+const SHADOW_PROXY := ["tyres"]
 const LOD_CLASS := {
 	"barrier": [70.0, 180.0, 700.0, [true, true, false]],
-	"tyres": [50.0, 120.0, 700.0, [true, true, false]],
+	"tyres": [30.0, 120.0, 700.0, [true, true, false]],
 	"armco": [60.0, 150.0, 600.0, [true, false, false]],
 	"board": [55.0, 140.0, 420.0, [true, false, false]],
 	"prop": [90.0, 260.0, 1600.0, [true, true, false]],
 	"tower": [160.0, 480.0, 4000.0, [true, true, true]],
 	"building": [220.0, 700.0, 4000.0, [true, true, true]],
+	"stand": [110.0, 420.0, 4000.0, [true, true, true]],
 	"grass": [45.0, 0.0, 0.0, [false, false, false]],
 }
 
@@ -66,8 +78,11 @@ var items: Array = []
 var board_items: Array = []
 var start_lights: Array[GeometryInstance3D] = []
 var marshal_panels: Array = []
+var panel_spills: Array[OmniLight3D] = []
 var probe_boxes: Array = []
 var lit_count := -1
+var garages: PitGarages
+var pit_half := BUILDING_LENGTH * 0.5
 
 var _grid := {}
 var _rng := RandomNumberGenerator.new()
@@ -75,6 +90,7 @@ var _body: StaticBody3D
 var _board_root: Node3D
 var _marshal_timer := 0.0
 var _visual_root: Node3D
+var _lights: TrackLights
 
 
 func build() -> void:
@@ -88,9 +104,11 @@ func build() -> void:
 	_floodlights()
 	_sponsor_boards()
 	_build_collision()
+	_build_garages()
 	_visual_root = Node3D.new()
 	_visual_root.name = "Visuals"
 	add_child(_visual_root)
+	TimingBoard.attach(self)
 	if DisplayServer.get_name() == "headless":
 		hd = false
 		return
@@ -114,8 +132,20 @@ func set_line(line: RacingLine) -> void:
 		_render(board_items, _board_root)
 
 
-func set_lighting(preset: int) -> void:
-	FurnitureMaterials.set_lamps(preset == 1)
+func set_lighting(preset: SkyPreset) -> void:
+	FurnitureMaterials.set_lamps(preset.lamp_energy, preset.panel_scale)
+	FurnitureMaterials.set_windows(preset.lamp_energy)
+	if _lights == null and DisplayServer.get_name() != "headless":
+		_lights = TrackLights.new()
+		add_child(_lights)
+		_lights.build(self)
+	if _lights != null:
+		_lights.set_preset(preset)
+	if Graphics.use_flood(_lights != null and preset.flood_energy > 0.0) and track.surfaces != null:
+		track.surfaces.apply_graphics()
+	for l in panel_spills:
+		l.visible = preset.flood_energy > 0.0
+		l.light_energy = preset.panel_scale * 2.6
 
 
 func _process(delta: float) -> void:
@@ -153,6 +183,7 @@ func _prep() -> void:
 		zone_side[i] = int(zones[i * 2 + 1]) - 1 if zones.size() >= n * 2 else 0
 	pad = track.native.paddock() if track.native != null and track.native.has_method("paddock") else PackedFloat64Array()
 	pit_side = pad[0] if pad.size() >= 10 else 0.0
+	pit_half = (pad[20] if pad.size() > 20 else BUILDING_LENGTH) * 0.5
 	var straight := func(i: int) -> bool: return absf(track.curvature[i]) < STRAIGHT_CURVATURE and zone_kind[i] == 0
 	var a := 0
 	while a < n and straight.call(posmod(-a - 1, n)):
@@ -205,8 +236,21 @@ func frame_at(s: float) -> Array:
 func paved_outer(s: float) -> float:
 	if pad.size() < 10 or s < pad[1] or s > pad[4]:
 		return 0.0
+	if track.surfaces != null and track.surfaces.pit.size() >= 8:
+		return track.surfaces.pit_band(s).y
 	var rise := clampf(minf((s - pad[1]) / (pad[2] - pad[1]), (pad[4] - s) / (pad[4] - pad[3])), 0.0, 1.0)
 	return RaceTrack.HALF_WIDTH + (pad[7] - RaceTrack.HALF_WIDTH) * rise
+
+
+func _on_pit_road(q: Vector3, hint: int) -> bool:
+	if pit_side == 0.0 or track.surfaces == null or track.surfaces.pit.size() < 8:
+		return false
+	var s := s_rel(hint)
+	if s >= pad[2] and s <= pad[3]:
+		return false
+	var b := track.surfaces.pit_band(s)
+	var lat := track.lateral_offset(q, hint) * pit_side
+	return b.y > 0.0 and lat > b.x - ROAD_CLEAR and lat < b.y + ROAD_CLEAR
 
 
 func ground(flat: PackedVector2Array) -> PackedFloat64Array:
@@ -328,7 +372,7 @@ func _kind(i: int, sd: int, d: float) -> int:
 	var s := s_rel(i)
 	if pit_side != 0.0 and sd == int(pit_side) and paved_outer(s) > 0.0:
 		var c := _pit_centre()
-		if absf(s - c) < 43.5:
+		if absf(s - c) < pit_half + 0.5:
 			return Kind.NONE
 		return Kind.CONCRETE
 	if (pit_side == 0.0 or sd != int(pit_side)) and s >= straight_from and s <= straight_to and d < FENCE_NEAR:
@@ -548,7 +592,7 @@ func _class_of(family: String) -> String:
 		return "barrier"
 	if family.contains("board"):
 		return "board"
-	if family in ["pit_building", "grandstand", "pit_wall", "start_gantry"]:
+	if family in ["pit_building", "grandstand", "pit_wall", "start_gantry", "paddock"]:
 		return "building"
 	if family == "floodlight":
 		return "tower"
@@ -641,47 +685,58 @@ func _complex() -> void:
 	var ps := int(pit_side)
 	var wall: float = pad[5]
 	var c := _pit_centre()
-	var pw := _prop_span(c - 42.0, c + 42.0, ps, wall)
-	pw = _seat(pw, Vector3(84.0, 0.0, 2.5), 0.03)
-	_add("pit_wall", "building", pw, "pit_wall", false)
-	var open_from: float = pad[1] + PIT_WALL_OPEN
-	var open_to: float = pad[4] - PIT_WALL_OPEN
-	_wall_segment(open_from, c - 42.0, ps, wall)
-	_wall_segment(c + 42.0, open_to, ps, wall)
-	var pb := _prop_span(c - 43.0, c + 43.0, ps, pad[7])
-	pb = _seat(pb, Vector3(86.0, 0.0, 15.0), 0.05)
+	var wh := PIT_WALL_LENGTH * 0.5
+	var edge := -(c - wh) if ps < 0 else c + wh
+	var shift := roundf(edge / PIT_WALL_PITCH) * PIT_WALL_PITCH - edge
+	if edge < 0.0 or edge > PIT_WALL_LENGTH:
+		shift = 0.0
+	var wc := c - shift if ps < 0 else c + shift
+	var pw := _prop_span(wc - wh, wc + wh, ps, wall)
+	pw = _seat(pw, Vector3(PIT_WALL_LENGTH, 0.0, 2.5), 0.03)
+	_add("pit_wall", "stand", pw, "pit_wall", false)
+	var open_from: float = pad[13] + PIT_NOSE_GAP if pad.size() >= 20 else pad[1] + PIT_WALL_OPEN
+	var open_to: float = pad[16] - PIT_NOSE_GAP if pad.size() >= 20 else pad[4] - PIT_WALL_OPEN
+	_wall_segment(open_from, wc - wh, ps, wall)
+	_wall_segment(wc + wh, open_to, ps, wall)
+	var has_paddock := pad[8] - pad[7] >= PIT_DEPTH + PADDOCK_DEPTH
+	var pb := _prop_span(c - pit_half, c + pit_half, ps, pad[7])
+	pb = _seat(pb, Vector3(pit_half * 2.0, 0.0, PIT_DEPTH), 0.05)
 	_add("pit_building", "building", pb, "pit_building", false)
+	if has_paddock:
+		for k in 5:
+			_flag(pb * Vector3(-3.5, 0.0, -(PIT_DEPTH + 9.5 + k * 2.6)))
+		_add("paddock", "stand", pb * Transform3D(Basis(), Vector3(0.0, 0.0, -PIT_DEPTH)), "paddock", false)
 	var far := -ps
 	var stand_front := 0.0
 	var k0 := index_at(-46.0)
 	for k in posmod(index_at(46.0) - k0, n) + 1:
 		stand_front = maxf(stand_front, _barrier_back(k0 + k, far))
 	stand_front += WALK
-	for centre in [-21.6, 21.6]:
+	for centre in [-27.6, 27.6]:
 		var st := _prop_span(centre - 21.4, centre + 21.4, far, stand_front)
 		st.origin += st.basis.x * 1.4
-		st = _seat(st, Vector3(40.0, 0.0, 14.5), 0.05)
-		_add("grandstand", "building", st, "grandstand", false)
+		st = _seat(st, Vector3(40.0, 0.0, STAND_DEPTH), 0.05)
+		_add("grandstand", "stand", st, "grandstand", false)
 	for k in 4:
 		var s := -50.0 - k * 5.5
 		var f := frame_at(s)
 		var lat := _barrier_back(index_at(s), far) + 2.2
 		_flag(f[0] + (f[2] as Vector3) * float(far) * lat)
 	for k in 3:
-		var s: float = c + 50.0 + k * 5.5
+		var s: float = c + pit_half + 5.0 + k * 5.5
 		var f := frame_at(s)
 		var lat: float = pad[7] + 2.5
 		_flag(f[0] + (f[2] as Vector3) * float(ps) * lat)
-	for s in [c - 30.0, c + 30.0]:
+	for s in [c - pit_half - 2.0, c + pit_half + 2.0]:
 		var f := frame_at(s)
-		var q: Vector3 = f[0] + (f[2] as Vector3) * float(ps) * (pad[8] - 1.5)
+		var q: Vector3 = f[0] + (f[2] as Vector3) * float(ps) * (pad[8] + 8.0)
 		_tower(q, -(f[2] as Vector3) * float(ps))
 	for s in [-50.0, 50.0]:
 		var f := frame_at(s)
-		var q: Vector3 = f[0] + (f[2] as Vector3) * float(far) * (stand_front + 18.0)
+		var q: Vector3 = f[0] + (f[2] as Vector3) * float(far) * (stand_front + STAND_DEPTH + 3.0)
 		_tower(q, -(f[2] as Vector3) * float(far))
-	probe_boxes.append(_probe_box(c, float(ps) * (wall + pad[7] + 1.5) * 0.5, Vector3(90.0, 12.0, pad[7] - wall + 0.5)))
-	probe_boxes.append(_probe_box(0.0, float(far) * (stand_front + 7.0), Vector3(90.0, 20.0, 16.0)))
+	probe_boxes.append(_probe_box(c, float(ps) * (wall + pad[7] + 1.5) * 0.5, Vector3(pit_half * 2.0 + 6.0, 12.0, pad[7] - wall + 0.5)))
+	probe_boxes.append(_probe_box(0.0, float(far) * (stand_front + 9.0), Vector3(90.0, 20.0, 20.0)))
 
 
 func _probe_box(s: float, lateral: float, size: Vector3) -> Array:
@@ -721,7 +776,7 @@ func _tower(q: Vector3, toward: Vector3) -> void:
 	var z := Vector3(toward.x, 0.0, toward.z).normalized()
 	var x := Vector3.UP.cross(z)
 	var xf := Transform3D(Basis(x, Vector3.UP, z), q)
-	xf = _seat_centre(xf, 0.9, 0.1)
+	xf = _seat_centre(xf, 1.0, 0.1)
 	_add("floodlight", "tower", xf, "floodlight", false)
 
 
@@ -747,10 +802,10 @@ func _marshal_posts() -> void:
 				if back < 0.0:
 					continue
 				var from := back + 1.2
-				if not _free_behind(i, side_try, from, 3.0, 4.2):
+				if not _free_behind(i, side_try, from, 4.2, 5.6):
 					continue
 				var xf := _prop_span(s_at[i] - 1.9, s_at[i] + 1.9, side_try, from)
-				xf = _seat(xf, Vector3(3.5, 0.0, 2.7), 0.05)
+				xf = _seat(xf, Vector3(4.2, 0.0, 3.8), 0.05)
 				_add("marshal_post", "prop", xf, "marshal_post", false)
 				marshal_panels.append([s_at[i], xf, null])
 				placed = true
@@ -759,25 +814,58 @@ func _marshal_posts() -> void:
 				break
 
 
+func behind_barriers(q: Vector3) -> float:
+	var worst := INF
+	var cx := floori(q.x / 32.0)
+	var cz := floori(q.z / 32.0)
+	for dz in [-1, 0, 1]:
+		for dx in [-1, 0, 1]:
+			var key := Vector2i(cx + dx, cz + dz)
+			if not _grid.has(key):
+				continue
+			for j: int in _grid[key]:
+				var rel := Vector2(q.x - pts[j].x, q.z - pts[j].z)
+				var sd := 1 if rel.dot(Vector2(sides[j].x, sides[j].z)) >= 0.0 else -1
+				var back := _barrier_back(j, sd)
+				if back < 0.0:
+					back = NO_BARRIER_CLEAR
+				worst = minf(worst, rel.length() - back)
+	return worst
+
+
 func _floodlights() -> void:
+	var centre := Vector3.ZERO
+	for p in pts:
+		centre += p
+	centre /= float(n)
 	var count := maxi(3, roundi(length() / FLOODLIGHT_SPACING))
 	for k in count:
 		var s0 := length() * (k + 0.25) / count
-		for tries in 12:
-			var s := s0 + tries * 9.0
-			var i := index_at(s)
-			if _near_complex(s_rel(i), 40.0):
-				continue
-			var sd := -1 if k % 2 == 0 else 1
-			var back := _barrier_back(i, sd)
-			if back < 0.0:
-				continue
-			var from := back + 6.0
-			if not _free_behind(i, sd, from - 1.0, 3.0, 3.0):
-				continue
-			var f := frame_at(s_at[i])
-			_tower(f[0] + (f[2] as Vector3) * float(sd) * from, -(f[2] as Vector3) * float(sd))
-			break
+		var placed := false
+		for inner in [false, true]:
+			for tries in 24:
+				var s := s0 + (tries / 2) * 7.0 * (1.0 if tries % 2 == 0 else -1.0)
+				var i := index_at(s)
+				if _near_complex(s_rel(i), 40.0):
+					continue
+				var sd := 1 if (pts[i] + sides[i] - centre).length() > (pts[i] - sides[i] - centre).length() else -1
+				if inner:
+					sd = -sd
+				var back := _barrier_back(i, sd)
+				if back < 0.0:
+					continue
+				var from := back + FLOODLIGHT_SETBACK
+				if not _free_behind(i, sd, from - 1.5, 4.0, 4.0):
+					continue
+				var f := frame_at(s_at[i])
+				var q: Vector3 = f[0] + (f[2] as Vector3) * float(sd) * from
+				if behind_barriers(q) < FLOODLIGHT_CLEAR:
+					continue
+				_tower(q, -(f[2] as Vector3) * float(sd))
+				placed = true
+				break
+			if placed:
+				break
 
 
 func _sponsor_boards() -> void:
@@ -874,7 +962,7 @@ func _on_road(it: Array) -> bool:
 			for fz in [0.0, 0.5, 1.0]:
 				var q := xf * (pos + Vector3(size.x * fx, 0.0, size.z * fz))
 				hint = track.nearest(q, hint)
-				if absf(track.lateral_offset(q, hint)) < RaceTrack.HALF_WIDTH + ROAD_CLEAR:
+				if absf(track.lateral_offset(q, hint)) < RaceTrack.HALF_WIDTH + ROAD_CLEAR or _on_pit_road(q, hint):
 					return true
 	return false
 
@@ -920,6 +1008,16 @@ func _build_collision() -> void:
 		print("furniture: %d items, %d collision boxes" % [items.size(), count])
 
 
+func _build_garages() -> void:
+	for it: Array in items:
+		if it[3] == "pit_building":
+			garages = PitGarages.new()
+			garages.name = "Garages"
+			add_child(garages)
+			garages.setup(it[2])
+			return
+
+
 func _render(list: Array, root: Node3D) -> void:
 	var groups := {}
 	for it: Array in list:
@@ -946,16 +1044,20 @@ func _render(list: Array, root: Node3D) -> void:
 			continue
 		var spec: Array = LOD_CLASS[cls]
 		var begin := 0.0
+		var proxy: Mesh = FurnitureCatalog.lod(asset, 1) if cls in SHADOW_PROXY else null
 		for l in FurnitureCatalog.LODS:
 			var mesh := FurnitureCatalog.lod(asset, l)
 			var end: float = spec[l]
 			if mesh != null:
-				_mmi(root, mesh, xfs, begin, end, spec[2], spec[3][l], true)
+				var proxied: bool = l == 0 and proxy != null and spec[3][0]
+				_mmi(root, mesh, xfs, begin, end, spec[2], spec[3][l] and not proxied, not proxied)
+				if proxied:
+					_mmi(root, proxy, xfs, begin, end, spec[2], true, true, true)
 			begin = end
 		_specials(asset, xfs, root)
 
 
-func _mmi(root: Node3D, mesh: Mesh, xfs: Array, begin: float, end: float, cap: float, shadow: bool, can_shadow: bool) -> void:
+func _mmi(root: Node3D, mesh: Mesh, xfs: Array, begin: float, end: float, cap: float, shadow: bool, can_shadow: bool, shadow_only := false) -> void:
 	FurnitureMaterials.fix_mesh(mesh)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -965,7 +1067,7 @@ func _mmi(root: Node3D, mesh: Mesh, xfs: Array, begin: float, end: float, cap: f
 		mm.set_instance_transform(k, xfs[k])
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
-	mi.set_meta("gfx_lod", [begin, end, cap, shadow, can_shadow])
+	mi.set_meta("gfx_lod", [begin, end, cap, shadow, can_shadow, shadow_only])
 	_apply_lod(mi)
 	root.add_child(mi)
 
@@ -976,6 +1078,10 @@ func _apply_lod(mi: GeometryInstance3D) -> void:
 	var end := Graphics.scaled_range(m[1], m[2])
 	_fade_range(mi, begin, end)
 	var shadow: bool = m[3] or (m[4] and Graphics.settings.furniture_shadows_all)
+	if m.size() > 5 and m[5]:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visible = shadow
+		return
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
@@ -1021,19 +1127,33 @@ func _specials(asset: String, xfs: Array, root: Node3D) -> void:
 					mi.set_instance_shader_parameter("lamp_color", LIGHT_RED)
 					mi.set_instance_shader_parameter("lamp_energy", 0.0)
 					start_lights.append(mi)
-				var disp: Mesh = a.get("timing_display")
-				if disp != null:
-					_special(root, disp, xf, 800.0)
 		"marshal_post":
 			var mesh: Mesh = a.get("marshal_light_panel")
 			for xf: Transform3D in xfs:
 				for m: Array in marshal_panels:
 					if (m[1] as Transform3D).origin.is_equal_approx(xf.origin) and mesh != null:
 						var mi := _special(root, mesh, xf, 400.0)
-						mi.material_override = FurnitureMaterials.lamp_material(mesh.surface_get_material(0))
+						mi.material_override = FurnitureMaterials.panel_material(mesh)
 						mi.set_instance_shader_parameter("lamp_color", PANEL_GREEN)
 						mi.set_instance_shader_parameter("lamp_energy", 2.0)
 						m[2] = mi
+						var spill := OmniLight3D.new()
+						spill.position = mesh.get_aabb().get_center()
+						spill.omni_range = 3.2
+						spill.omni_attenuation = 1.4
+						spill.light_color = PANEL_GREEN
+						spill.light_specular = 0.6
+						spill.visible = false
+						mi.add_child(spill)
+						panel_spills.append(spill)
+						var num: Mesh = a.get("num_%d" % (marshal_panels.find(m) % 8 + 1))
+						if num != null:
+							_special(root, num, xf, 200.0)
+		"pit_building":
+			var door: Mesh = a.get("door")
+			if door != null and garages != null:
+				var bay: Mesh = a.get("bay")
+				garages.add_visuals(root, func() -> MeshInstance3D: return _special(root, door, garages.building, 4000.0), func() -> MeshInstance3D: return _special(root, bay, garages.building, 4000.0) if bay != null else null)
 		"flag_pole":
 			var cloth: Mesh = a.get("flag_cloth")
 			if cloth != null:
@@ -1120,3 +1240,6 @@ func _update_marshals() -> void:
 				break
 		mi.set_instance_shader_parameter("lamp_color", PANEL_YELLOW if yellow else PANEL_GREEN)
 		mi.set_instance_shader_parameter("lamp_energy", 3.5 if yellow else 2.0)
+		for c in mi.get_children():
+			if c is OmniLight3D:
+				(c as OmniLight3D).light_color = PANEL_YELLOW if yellow else PANEL_GREEN

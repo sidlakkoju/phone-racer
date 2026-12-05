@@ -38,6 +38,7 @@ func _build_ground() -> void:
 	plane.size = Vector2(GROUND_SIZE, GROUND_SIZE)
 	var material := ShaderMaterial.new()
 	material.shader = load("res://scripts/world/ground.gdshader")
+	material.set_shader_parameter("asphalt_ar", TrackSurfaces.texture("asphalt_ar"))
 	material.set_shader_parameter("meadow_ar", TrackSurfaces.texture("meadow_ar"))
 	material.set_shader_parameter("lawn_ar", TrackSurfaces.texture("lawn_ar"))
 	material.set_shader_parameter("noise_map", load(TrackSurfaces.LITE_DIR + "/noise.webp"))

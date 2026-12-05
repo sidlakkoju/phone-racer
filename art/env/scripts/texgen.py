@@ -1,6 +1,7 @@
 import os
 import sys
 import glob
+import math
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
@@ -23,6 +24,7 @@ F_HELV = (FONTS + "HelveticaNeue.ttc", 9)
 F_MONO = (FONTS + "SFNSMono.ttf", 0)
 
 _cache = {}
+WEAR = 0.15
 
 
 def font(f, size):
@@ -97,7 +99,7 @@ def streaks(w, h, seed, count, minlen, maxlen, maxw=6.0, y0=(0, 0)):
         prof = np.exp(-(np.arange(-r, r + 1) / ww) ** 2)[None, :]
         fade = np.clip(1 - (yy - ys) / ln, 0, 1) ** 1.5 * (yy >= ys)
         out[:, xs] = np.maximum(out[:, xs], fade * prof * a)
-    return out
+    return out * WEAR
 
 
 def scuffs(w, h, seed, count, vband, lenr=(40, 500), thick=(1, 5), slope=0.03, blur=0.7):
@@ -114,7 +116,7 @@ def scuffs(w, h, seed, count, vband, lenr=(40, 500), thick=(1, 5), slope=0.03, b
         for dx in (-w, 0, w):
             d.line([(x + dx, y), (x + dx + ln, y + ln * sl)], fill=a, width=t)
     im = im.filter(ImageFilter.GaussianBlur(blur))
-    return np.asarray(im, dtype=np.float32) / 255.0
+    return np.asarray(im, dtype=np.float32) / 255.0 * WEAR
 
 
 def discs(w, h, pts, r, blur=0.6, square=False):
@@ -248,7 +250,7 @@ def paint_bolts(alb, rough, metal, hm, pts, r, w, h, rust=None, seed=0, streak=6
             m[:, xs] = np.maximum(m[:, xs], fade * prof * rng.uniform(0.4, 0.9))
         m *= noise(w, h, 64, 16, seed + 1, 2) * 0.6 + 0.5
         m = np.clip(m, 0, 1)
-        alb[:] = mix(alb, rust * 0.8, m * 0.8)
+        alb[:] = mix(alb, rust * 0.8, m * 0.8 * WEAR)
         metal[:] = mix(metal, 0.1, m)
         rough[:] = mix(rough, 0.85, m)
 
@@ -296,7 +298,7 @@ def build_barriers():
     rough = mix(rough, 0.85, grime * 0.8)
     metal = mix(metal, 0.2, grime * 0.8)
     rm = ss(0.93, 1.0, n1 * 0.8 + n3 * 0.3) * (0.3 + 0.7 * np.exp(-((v - 0.5) / 0.15) ** 2))
-    alb = mix(alb, rust, rm * 0.5)
+    alb = mix(alb, rust, rm * 0.5 * WEAR)
     metal = mix(metal, 0.15, rm)
     rough = mix(rough, 0.85, rm)
     for vc in (0.25, 0.75):
@@ -322,7 +324,7 @@ def build_barriers():
     rust = rust_layer(W, h, 7)
     rm = ss(0.8, 0.98, n1 + (1 - v) * 0.2 + np.exp(-((v - 1) / 0.05) ** 2) * 0.35)
     rm = np.clip(rm * 0.6 + streaks(W, h, 9, 20, 30, 150, 8) * 0.25 * n1, 0, 1)
-    alb = mix(alb, rust, rm * 0.6)
+    alb = mix(alb, rust, rm * 0.6 * WEAR)
     metal = mix(metal, 0.1, rm)
     rough = mix(rough, 0.88, rm)
     mud = ss(0.2, 0.0, v - (n1 - 0.5) * 0.15)
@@ -393,7 +395,7 @@ def build_barriers():
         n2 = noise(W, h, 120, 22, seed + 1, 3)
         n4 = noise(W, h, 4, 1, seed + 9, 3)
         rb = tiled("Rubber004", "Color", W, h, 0.5).mean(axis=2)
-        base = 0.085 + (rb - rb.mean()) * 0.25 + (n1 - 0.5) * 0.04
+        base = 0.085 + (rb - rb.mean()) * 0.08 + (n1 - 0.5) * 0.02
         alb = np.dstack([base, base, base * 1.03])
         rough = 0.78 + (n1 - 0.5) * 0.2
         hm = (n4 - 0.5) * 0.3
@@ -403,11 +405,11 @@ def build_barriers():
             xx = np.arange(W)[None, :] * np.ones((h, 1), np.float32)
             blk = ((xx // 512) % 2).astype(np.float32)
             pc = np.where(blk[..., None] > 0.5, np.array([0.8, 0.8, 0.77], np.float32), np.array([0.6, 0.06, 0.05], np.float32))
-            pc = pc * (0.72 + n1[..., None] * 0.25)
+            pc = pc * (0.9 + n1[..., None] * 0.08)
             nf = noise(W, h, 340, 64, seed + 21, 2)
             flake = np.clip(ss(0.9, 0.97, nf) * (0.3 + n4) + ss(0.22, 0.0, v) * ss(0.78, 0.9, nf) + worn0 * ss(0.8, 0.92, nf), 0, 1)
             edge = np.minimum(xx % 512, 512 - xx % 512)
-            cov = (1 - flake) * ss(0.0, 6.0, edge + (n2 - 0.5) * 10)
+            cov = (1 - flake * WEAR * 0.5) * ss(0.0, 6.0, edge + (n2 - 0.5) * 3)
             alb = mix(alb, pc, cov * 0.95)
             rough = mix(rough, 0.55, cov)
             hm += cov * 0.6
@@ -423,8 +425,8 @@ def build_barriers():
             alb = mix(alb, col, sc * al)
             rough = mix(rough, 0.62 if col[0] < 0.05 else 0.7, sc)
         dustm = np.clip(ss(0.4, 0.0, v - (n1 - 0.5) * 0.25 - (n4 - 0.5) * 0.3) * 0.85 + streaks(W, h, seed + 10, 50, 60, 300, 14) * 0.25 * n1 + ss(0.45, 0.9, n1) * 0.25, 0, 1)
-        alb = mix(alb, (0.36, 0.31, 0.25), dustm * 0.75)
-        rough = mix(rough, 0.95, dustm)
+        alb = mix(alb, (0.36, 0.31, 0.25), dustm * 0.75 * WEAR)
+        rough = mix(rough, 0.95, dustm * WEAR)
         top = ss(0.965, 0.985, v)
         alb = mix(alb, (0.2, 0.19, 0.17), top * (0.5 + 0.5 * ((np.arange(h)[:, None] % 4) < 2)))
         return alb, rough, np.zeros((h, W), np.float32), nadd(weave, h2n(hm, 1.0))
@@ -458,9 +460,9 @@ def build_barriers():
                 sc = smear(W, hh, seed + sd, cnt, (0.2, 0.72), ln, th, rr)
                 alb = mix(alb, col, sc * al)
             base = ss(0.2, 0.0, v - (n1 - 0.5) * 0.2 - (n4 - 0.5) * 0.2)
-            alb = mix(alb, (0.27, 0.25, 0.19), base * 0.8)
-            alb = mix(alb, (0.2, 0.25, 0.14), base * ss(0.5, 0.8, n2) * 0.5)
-            rough = mix(rough, 0.95, base)
+            alb = mix(alb, (0.27, 0.25, 0.19), base * 0.8 * WEAR)
+            alb = mix(alb, (0.2, 0.25, 0.14), base * ss(0.5, 0.8, n2) * 0.5 * WEAR)
+            rough = mix(rough, 0.95, base * WEAR)
         else:
             bl = ss(0.5, 0.9, n1)
             alb = mix(alb, (0.25, 0.23, 0.2), bl * 0.3)
@@ -482,7 +484,7 @@ def build_barriers():
     a = np.asarray(im.resize((512, 512), Image.LANCZOS), dtype=np.float32) / 255
     ga, gr, gm, gn = galv(512, 512, 9, 0.5)
     nz = noise(512, 512, 8, 8, 91, 4)
-    ga = mix(ga, rust_layer(512, 512, 2), ss(0.7, 0.95, nz) * 0.4)
+    ga = mix(ga, rust_layer(512, 512, 2), ss(0.7, 0.95, nz) * 0.4 * WEAR)
     F.alb[:] = np.clip(ga, 0, 1)
     F.alpha[:] = a
     F.rough[:] = 0.5
@@ -523,12 +525,11 @@ def build_barriers():
 
 def weather_sign(alb, seed, dirt=0.5, pts=(), base=True):
     h, w = alb.shape[:2]
+    dirt *= WEAR
     v = vgrad(w, h)
     n1 = noise(w, h, 6, max(1, 6 * h // w), seed, 5)
     n2 = noise(w, h, 60, max(2, 60 * h // w), seed + 1, 3)
-    alb = alb * (0.9 + 0.1 * n1[..., None])
-    g = alb.mean(axis=2, keepdims=True)
-    alb = alb * 0.88 + g * 0.12 + 0.02
+    alb = alb * (0.97 + 0.03 * n1[..., None])
     rough = 0.38 + n1 * 0.2
     st = streaks(w, h, seed + 2, int(w / 50), h * 0.2, h * 1.1, 9) * (0.3 + n1)
     alb = mix(alb, (0.3, 0.27, 0.22), np.clip(st, 0, 1) * 0.3 * dirt)
@@ -635,7 +636,7 @@ def build_signage():
     n1 = noise(512, 256, 6, 3, 301, 5)
     v = vgrad(512, 256)
     rm = ss(0.6, 0.85, n1 + (1 - v) * 0.15)
-    ga = mix(ga, rust_layer(512, 256, 5), rm * 0.6)
+    ga = mix(ga, rust_layer(512, 256, 5), rm * 0.6 * WEAR)
     gm = mix(gm, 0.2, rm)
     gr = mix(gr, 0.85, rm)
     mud = ss(0.12, 0.0, v)
@@ -664,200 +665,240 @@ def build_signage():
 def build_buildings():
     A = Atlas("buildings")
     W = 4096
+    A.alb[:] = 0.5
 
-    h = 1024
-    v = vgrad(W, h)
-    c = tiled("Concrete034", "Color", W, h, 1.0)
-    n1 = noise(W, h, 12, 3, 501, 5)
-    n2 = noise(W, h, 100, 25, 502, 3)
-    alb = (c - c.mean()) * 0.5 + np.array([0.74, 0.74, 0.72], np.float32)
-    alb *= (0.92 + n1 * 0.14)[..., None]
-    rough = tiled("Concrete034", "Roughness", W, h, 1.0, gray=True) * 0.4 + 0.5
-    nrm = ndec(tiled("Concrete034", "NormalGL", W, h, 1.0), 0.3)
-    hm = np.zeros((h, W), np.float32)
-    joint = np.zeros((h, W), np.float32)
-    for x in range(0, W, 512):
-        joint[:, x:x + 4] = 1
-    joint[510:514, :] = 1
-    alb = mix(alb, (0.18, 0.18, 0.18), joint * 0.85)
-    hm -= joint * 3
-    pts = [(x + dx, y) for x in range(0, W, 512) for dx in (128, 384) for y in (128, 384, 640, 896)]
-    holes = discs(W, h, pts, 6, 1.0)
-    alb = mix(alb, (0.3, 0.3, 0.3), holes * 0.6)
-    hm -= holes * 2
-    st = streaks(W, h, 503, 130, 150, 900, 26) * (0.3 + n1)
-    alb = mix(alb, (0.34, 0.32, 0.29), np.clip(st, 0, 1) * 0.32)
-    st = streaks(W, h, 504, 60, 60, 500, 18, (512, 516))
-    alb = mix(alb, (0.34, 0.32, 0.29), st * 0.22)
-    base = ss(0.1, 0.0, v - (n1 - 0.5) * 0.08)
-    alb = mix(alb, (0.3, 0.27, 0.22), base * 0.75)
-    sc = scuffs(W, h, 505, 30, (0.03, 0.3), (60, 500), (3, 10), 0.02, 2.5) * ss(0.3, 0.6, n2)
-    alb = mix(alb, (0.06, 0.06, 0.06), sc * 0.5)
-    A.put("wall", alb, rough, np.zeros((h, W), np.float32), nadd(nrm, h2n(hm, 1.0)))
+    def lines(h, xs, ys, wpx):
+        m = np.zeros((h, W), np.float32)
+        for x in xs:
+            m[:, max(0, x - wpx // 2):x + (wpx + 1) // 2] = 1
+        for y in ys:
+            m[max(0, y - wpx // 2):y + (wpx + 1) // 2, :] = 1
+        return m
+
+    def groove(m, depth=3.0, blur=1.2):
+        g = np.asarray(Image.fromarray((m * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(blur)), dtype=np.float32) / 255
+        return h2n(-g * depth, 1.0)
+
+    def tones(h, seed, cols, rows, amp):
+        rng = np.random.default_rng(seed)
+        t = rng.uniform(-amp, amp, (rows, cols)).astype(np.float32)
+        return np.repeat(t, h // rows, axis=0)[:, np.arange(W) * cols // W]
+
+    def panels(reg, h, seed, base, tint, amp, rough0, metal0, jw, jcol, rows, edge=0.0, rain=0.0, cols=8):
+        n1 = noise(W, h, 10, 2, seed, 4)
+        ys = [0, h - 1] + [h * k // rows for k in range(1, rows)]
+        joint = lines(h, [int(round(k * W / cols)) for k in range(cols + 1)], ys, jw)
+        tn = tones(h, seed + 1, cols, rows, amp)
+        warm = tones(h, seed + 2, cols, rows, amp * 0.35)
+        alb = np.dstack([base + tn + warm + (n1 - 0.5) * 0.015, base + tn + (n1 - 0.5) * 0.015, base + tn - warm + (n1 - 0.5) * 0.015]) * np.array(tint, np.float32)
+        if rain:
+            st = np.zeros((h, W), np.float32)
+            hh = h // rows
+            for k in range(rows):
+                st[k * hh:(k + 1) * hh] = streaks(W, hh, seed + 7 + k, 70, hh * 0.3, hh * 1.0, 5.0) / max(WEAR, 1e-3)
+            n2 = noise(W, h, 3, 1, seed + 5, 3)
+            alb *= (1.0 - rain * st * (0.5 + n2))[..., None]
+            v2 = (np.arange(h) % hh) / float(hh)
+            alb *= (1.0 - rain * 0.5 * np.clip(1.0 - v2 / 0.12, 0, 1) ** 2)[:, None, None]
+        if edge:
+            v = vgrad(W, h)
+            alb *= (1.0 - edge * (ss(0.12, 0.0, v) + 0.6 * ss(0.9, 1.0, v)))[..., None]
+        alb = mix(alb, jcol, joint * 0.85)
+        rough = mix(rough0 + (n1 - 0.5) * 0.06, 0.7, joint)
+        metal = mix(np.full((h, W), metal0, np.float32), 0.0, joint)
+        A.put(reg, alb, rough, metal, groove(joint, 2.0, 1.0))
+
+    panels("wall", 512, 501, 0.78, (1.0, 1.0, 1.005), 0.042, 0.36, 0.0, 3, (0.56, 0.57, 0.56), 2, rain=0.07)
+    panels("cladding", 256, 511, 0.7, (0.99, 1.0, 1.01), 0.04, 0.34, 0.3, 3, (0.5, 0.51, 0.5), 1, rain=0.06, cols=5)
+    panels("garage_wall", 256, 515, 0.66, (1.0, 1.0, 1.0), 0.025, 0.42, 0.0, 3, (0.36, 0.36, 0.36), 1, edge=0.3, cols=16)
 
     h = 512
-    v = vgrad(W, h)
-    n1 = noise(W, h, 14, 2, 511, 5)
-    rng = np.random.default_rng(512)
-    tone = np.repeat(rng.uniform(-0.025, 0.025, 8), 512)[None, :]
-    alb = np.dstack([0.66 + tone + (n1 - 0.5) * 0.04] * 3) * np.array([0.98, 1.0, 1.02], np.float32)
-    rough = 0.32 + n1 * 0.15
-    metal = np.full((h, W), 0.75, np.float32)
-    hm = np.zeros((h, W), np.float32)
-    joint = np.zeros((h, W), np.float32)
-    for x in range(0, W, 512):
-        joint[:, x:x + 5] = 1
-    joint[:4, :] = 1
-    joint[-4:, :] = 1
-    alb = mix(alb, (0.05, 0.05, 0.05), joint)
-    hm -= joint * 4
-    metal = mix(metal, 0, joint)
-    st = streaks(W, h, 513, 70, 60, 480, 16) * (0.3 + n1)
-    dirt = np.clip(st * 0.4 + ss(0.6, 0.9, n1) * 0.25, 0, 1)
-    alb = mix(alb, (0.3, 0.28, 0.25), dirt * 0.35)
-    rough = mix(rough, 0.8, dirt)
-    metal = mix(metal, 0.2, dirt)
-    A.put("cladding", alb, rough, metal, h2n(hm, 1.0))
-
+    n1 = noise(W, h, 8, 1, 522, 3)
+    rng = np.random.default_rng(523)
+    pane = np.repeat(rng.uniform(-1, 1, 16), 256)[None, :].astype(np.float32)
     alb = np.zeros((h, W, 3), np.float32)
-    rough = np.full((h, W), 0.07, np.float32)
-    metal = np.full((h, W), 0.9, np.float32)
-    hm = np.zeros((h, W), np.float32)
-    rng = np.random.default_rng(521)
-    for k in range(8):
-        t = rng.uniform(-0.04, 0.04)
-        alb[:, k * 512:(k + 1) * 512] = np.array([0.24 + t, 0.31 + t, 0.37 + t], np.float32)
-    n1 = noise(W, h, 20, 3, 522, 4)
-    alb *= (0.9 + n1 * 0.2)[..., None]
-    rough += ss(0.6, 0.9, n1) * 0.08
-    frame = np.zeros((h, W), np.float32)
-    for x in range(0, W, 512):
-        frame[:, max(0, x - 7):x + 7] = 1
-    frame[:, -7:] = 1
-    frame[:14, :] = 1
-    frame[-14:, :] = 1
-    frame[250:258, :] = 1
-    alb = mix(alb, (0.1, 0.105, 0.11), frame)
+    alb[:] = np.array([0.227, 0.29, 0.333], np.float32)
+    alb *= (0.97 + n1 * 0.06 + pane * 0.03)[..., None]
+    rough = np.full((h, W), 0.09, np.float32) + pane * 0.015
+    metal = np.full((h, W), 1.0, np.float32)
+    frame = lines(h, list(range(0, W + 1, 512)), [0, 511], 14)
+    fine = lines(h, list(range(256, W, 512)), [], 5)
+    frame = np.clip(frame + fine, 0, 1)
+    alb = mix(alb, (0.169, 0.18, 0.192), frame)
     rough = mix(rough, 0.45, frame)
-    metal = mix(metal, 0.6, frame)
-    fb = np.asarray(Image.fromarray((frame * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.5)), dtype=np.float32) / 255
-    hm += fb * 4
-    dustb = ss(0.12, 0.0, v) * 0.5 + streaks(W, h, 523, 200, 30, 300, 5) * 0.25
-    alb = mix(alb, (0.4, 0.38, 0.34), dustb * 0.5)
-    rough = mix(rough, 0.6, dustb)
-    A.put("glass", alb, rough, metal, h2n(hm, 1.0))
+    metal = mix(metal, 0.4, frame)
+    fb = np.asarray(Image.fromarray((frame * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2)), dtype=np.float32) / 255
+    A.put("glass", alb, rough, metal, h2n(fb * 3, 1.0))
+
+    h = 256
+    rng = np.random.default_rng(527)
+    im = Image.new("RGB", (W, h), (9, 10, 12))
+    d = ImageDraw.Draw(im)
+    for k in range(32):
+        x0 = k * 128
+        wall = int(rng.integers(16, 40))
+        tint = rng.uniform(0.85, 1.1)
+        d.rectangle([x0, 60, x0 + 128, 205], fill=(wall, int(wall * tint), int(wall * tint * tint)))
+        d.rectangle([x0, 205, x0 + 128, h], fill=(13, 13, 14))
+        kind = int(rng.integers(0, 5))
+        if kind == 0:
+            for j in range(3):
+                d.rectangle([x0 + 14 + j * 38, 16, x0 + 40 + j * 38, 22], fill=(255, 246, 228))
+        elif kind == 1:
+            d.rectangle([x0 + 10, 14, x0 + 118, 19], fill=(235, 240, 255))
+        elif kind == 2:
+            for j in range(2):
+                d.ellipse([x0 + 28 + j * 56, 12, x0 + 40 + j * 56, 24], fill=(255, 236, 200))
+        elif kind == 3:
+            d.rectangle([x0 + 30, 30, x0 + 96, 34], fill=(200, 196, 185))
+        if rng.random() < 0.55:
+            c = int(rng.integers(40, 80))
+            xa = x0 + int(rng.integers(8, 60))
+            d.rectangle([xa, int(rng.integers(100, 150)), xa + int(rng.integers(24, 60)), 205], fill=(c, int(c * 0.94), int(c * 0.86)))
+        if rng.random() < 0.5:
+            xa = x0 + int(rng.integers(10, 100))
+            d.rectangle([xa, 130, xa + 12, 205], fill=(6, 6, 7))
+            d.ellipse([xa, 116, xa + 12, 130], fill=(6, 6, 7))
+        if rng.random() < 0.3:
+            d.rectangle([x0, 0, x0 + 10, h], fill=(36, 36, 38))
+        if rng.random() < 0.45:
+            c = int(rng.integers(74, 104))
+            yb = int(rng.choice([40, 64, 64, 96, 128, 150, 200]))
+            d.rectangle([x0, 0, x0 + 128, yb], fill=(c, c, int(c * 0.97)))
+            for yl in range(4, yb, 6):
+                d.line([(x0, yl), (x0 + 128, yl)], fill=(c - 16, c - 16, c - 17), width=1)
+            d.rectangle([x0, yb, x0 + 128, yb + 2], fill=(c + 20, c + 20, c + 20))
+    im = im.filter(ImageFilter.GaussianBlur(1.0))
+    A.put("interior", pil_arr(im), np.full((h, W), 0.5, np.float32), np.zeros((h, W), np.float32), flatn(W, h))
 
     w, h = 1024, 768
     v = vgrad(w, h)
     yy = np.arange(h, dtype=np.float32)[:, None] * np.ones((1, w), np.float32)
-    n1 = noise(w, h, 6, 5, 531, 5)
-    n2 = noise(w, h, 80, 60, 532, 3)
+    n1 = noise(w, h, 6, 5, 531, 4)
     slat = (yy % 24) / 24.0
-    hm = np.sin(slat * np.pi) ** 0.6 * 3 - (slat < 0.08) * 3
-    alb = np.dstack([0.7 + (n1 - 0.5) * 0.06] * 3) * np.array([0.97, 1.0, 1.04], np.float32)
-    alb *= (1 - (slat < 0.1) * 0.45)[..., None]
-    rough = 0.42 + n1 * 0.2
-    metal = np.full((h, w), 0.55, np.float32)
-    dirt = np.clip(ss(0.4, 0.0, v - (n1 - 0.5) * 0.3) * 0.7 + streaks(w, h, 533, 90, 80, 600, 8) * 0.4, 0, 1)
-    alb = mix(alb, (0.3, 0.28, 0.24), dirt * 0.55)
-    rough = mix(rough, 0.85, dirt)
-    metal = mix(metal, 0.1, dirt)
-    sc = scuffs(w, h, 534, 50, (0.05, 0.5), (20, 250), (1, 4), 0.1) * (n2 > 0.4)
-    alb = mix(alb, (0.1, 0.1, 0.1), sc * 0.5)
+    hm = np.sin(slat * np.pi) ** 0.5 * 5.0 - (slat < 0.12) * 5.0
+    alb = np.dstack([0.66 + (n1 - 0.5) * 0.03] * 3) * np.array([0.99, 1.0, 1.01], np.float32)
+    alb *= (0.88 + 0.2 * np.sin(np.clip((slat - 0.12) / 0.88, 0, 1) * np.pi) ** 0.7)[..., None]
+    alb *= (1 + 0.1 * np.exp(-((slat - 0.42) / 0.07) ** 2))[..., None]
+    alb *= (1 - (slat < 0.12) * 0.5)[..., None]
+    alb *= (1 - ((slat > 0.12) & (slat < 0.18)) * 0.12)[..., None]
+    alb *= (1.0 - 0.5 * scuffs(w, h, 535, 30, (0.03, 0.3), (30, 200), (1, 3)) / max(WEAR, 1e-3) * 0.25)[..., None]
+    rng = np.random.default_rng(533)
+    alb *= (1.0 + np.repeat(rng.uniform(-0.035, 0.035, h // 24), 24)[:, None])[..., None]
+    alb *= (1.0 - 0.1 * streaks(w, h, 534, 40, 200, 700, 7.0) / max(WEAR, 1e-3))[..., None]
+    rough = 0.42 + (n1 - 0.5) * 0.08
+    metal = np.full((h, w), 0.35, np.float32)
     bar = (v < 0.045).astype(np.float32)
-    xx = np.arange(w)[None, :] + np.arange(h)[:, None]
-    haz = np.where(((xx // 28) % 2 == 0)[..., None], np.array([0.85, 0.68, 0.05], np.float32), np.array([0.06, 0.06, 0.06], np.float32))
-    alb = mix(alb, haz * (0.75 + n1[..., None] * 0.3), bar)
-    hm += bar * 3
-    guide = np.zeros((h, w), np.float32)
-    guide[:, :22] = 1
-    guide[:, -22:] = 1
-    alb = mix(alb, (0.22, 0.23, 0.24), guide)
-    hm += guide * 4
-    A.put("door", alb, rough, metal, h2n(hm, 0.8))
+    alb = mix(alb, (0.16, 0.165, 0.17), bar)
+    hm = hm * (1 - bar) + bar * 3
+    A.put("door", alb, rough, metal, h2n(hm, 1.0))
 
-    for i in range(12):
+    for i in range(20):
+        r = R["garage_%d" % (i + 1)]
         S = 2
-        im = Image.new("RGB", (256 * S, 256 * S), (236, 236, 232))
+        im = Image.new("RGB", (r.w * S, r.h * S), (24, 26, 29))
         d = ImageDraw.Draw(im)
-        d.rectangle([8 * S, 8 * S, 248 * S - 1, 248 * S - 1], outline=(20, 20, 22), width=8 * S)
-        d.text((128 * S, 140 * S), str(i + 1), font=font(F_DIN, 220 * S), fill=(20, 20, 22), anchor="mm")
-        alb = pil_arr(im.resize((256, 256), Image.LANCZOS))
-        alb, rough, metal, nrm = weather_sign(alb, 540 + i, 0.4, [(22, 22), (234, 22), (22, 234), (234, 234)], base=False)
-        A.put("garage_%d" % (i + 1), alb, rough, metal, nrm)
+        d.text((r.w * S // 2, r.h * S // 2 + 10 * S), str(i + 1), font=font(F_DIN, 176 * S), fill=(240, 240, 238), anchor="mm")
+        alb = pil_arr(im.resize((r.w, r.h), Image.LANCZOS))
+        A.put("garage_%d" % (i + 1), alb, np.full((r.h, r.w), 0.42, np.float32), np.full((r.h, r.w), 0.1, np.float32), flatn(r.w, r.h))
 
-    def text_board(reg, text, fg, bg, f, size, seed):
+    def text_board(reg, text, fg, bg, f, size):
         r = R[reg]
         S = 2
         im = Image.new("RGB", (r.w * S, r.h * S), bg)
         d = ImageDraw.Draw(im)
         d.text((r.w * S // 2, r.h * S // 2 + 6 * S), text, font=font(f, size * S), fill=fg, anchor="mm")
         alb = pil_arr(im.resize((r.w, r.h), Image.LANCZOS))
-        alb, rough, metal, nrm = weather_sign(alb, seed, 0.4, base=False)
-        A.put(reg, alb, rough, metal, nrm)
+        A.put(reg, alb, np.full((r.h, r.w), 0.42, np.float32), np.full((r.h, r.w), 0.1, np.float32), flatn(r.w, r.h))
 
-    text_board("text_control", "R A C E   C O N T R O L", (235, 235, 232), (26, 28, 31), F_FUTURA, 150, 551)
-    text_board("text_pitlane", "P I T   L A N E", (235, 235, 232), (26, 28, 31), F_FUTURA, 150, 552)
-    text_board("text_post", "POST 7", (20, 20, 20), (240, 120, 20), F_DIN, 190, 553)
-    text_board("text_startfinish", "START  /  FINISH", (240, 240, 236), (26, 28, 31), F_FUTURA, 140, 554)
+    text_board("text_control", "R A C E   C O N T R O L", (238, 238, 236), (24, 26, 29), F_FUTURA, 150)
+    text_board("text_pitlane", "P I T   L A N E", (238, 238, 236), (24, 26, 29), F_FUTURA, 150)
 
-    def steel(tone, seed, rusty):
-        h = 256
-        v = vgrad(W, h)
-        n1 = noise(W, h, 20, 2, seed, 5)
-        n2 = noise(W, h, 200, 12, seed + 1, 3)
-        alb = np.dstack([tone[0] + (n1 - 0.5) * 0.05, tone[1] + (n1 - 0.5) * 0.05, tone[2] + (n1 - 0.5) * 0.05])
-        rough = 0.4 + n1 * 0.2
-        metal = np.full((h, W), 0.15, np.float32)
-        rust = rust_layer(W, h, seed)
-        rm = ss(0.93, 1.0, n1) * rusty * 0.5
-        rm = np.clip(rm + streaks(W, h, seed + 2, 30, 30, 160, 8) * ss(0.5, 0.8, n1) * 0.3 * rusty, 0, 1)
-        alb = mix(alb, rust, rm * 0.6)
-        rough = mix(rough, 0.85, rm)
-        dirt = np.clip(ss(0.12, 0.0, v - (n1 - 0.5) * 0.1) + streaks(W, h, seed + 3, 50, 40, 250, 12) * 0.2 * n1, 0, 1)
-        alb = mix(alb, (0.32, 0.29, 0.24), dirt * 0.5)
-        rough = mix(rough, 0.9, dirt)
-        nrm = ndec(tiled("Metal041B", "NormalGL", W, h, 0.5), 0.1)
-        return alb, rough, metal, nrm
+    def swatch(reg, col, rough0, metal0=0.0, grain=0.0, seed=0):
+        r = R[reg]
+        n = noise(r.w, r.h, 24, 12, 600 + seed, 4) if grain else np.full((r.h, r.w), 0.5, np.float32)
+        alb = np.array(col, np.float32)[None, None, :] * (1.0 + (n[..., None] - 0.5) * grain)
+        A.put(reg, alb, np.full((r.h, r.w), rough0, np.float32) + (n - 0.5) * grain * 0.3, np.full((r.h, r.w), metal0, np.float32), h2n(n * 6 * grain, 1.0) if grain else flatn(r.w, r.h))
 
-    A.put("steel_white", *steel((0.8, 0.8, 0.79), 561, 0.45))
-    A.put("steel_dark", *steel((0.13, 0.14, 0.15), 571, 0.15))
+    swatch("red", (0.62, 0.05, 0.04), 0.4)
+    swatch("green", (0.16, 0.3, 0.12), 0.9)
+    swatch("galv", (0.553, 0.573, 0.588), 0.55, 0.0, 0.07, 1)
+    swatch("hedge", (0.17, 0.3, 0.11), 0.92, 0.0, 1.3, 2)
+    swatch("blue", (0.176, 0.353, 0.659), 0.5)
+    swatch("orange", (0.91, 0.392, 0.118), 0.45, 0.0, 0.07, 9)
+    ro = R["orange"]
+    cn = noise(ro.w, ro.h, 40, 2, 931, 2, contrast=1.0)
+    oa = np.array((0.902, 0.431, 0.118), np.float32)[None, None, :] * (1.0 + (cn[..., None] - 0.5) * 0.06)
+    A.put("orange", oa, np.full((ro.h, ro.w), 0.38, np.float32), np.zeros((ro.h, ro.w), np.float32), flatn(ro.w, ro.h))
+    swatch("tyre", (0.07, 0.07, 0.072), 0.82, 0.0, 0.25, 3)
+    swatch("satin", (0.604, 0.62, 0.635), 0.55, 0.25, 0.03, 4)
+    yy, xx = np.mgrid[0:128, 0:128]
+    dm = np.minimum((xx * 2 + yy) % 32, (xx * 2 - yy) % 32).astype(np.float32)
+    st = np.clip(1.0 - dm / 4.0, 0, 1)
+    alb = np.array((0.4, 0.34, 0.27), np.float32)[None, None, :] * (1.0 - 0.5 * st[..., None]) * (0.9 + 0.2 * noise(128, 128, 12, 12, 771, 3)[..., None])
+    A.put("bark", alb, np.full((128, 128), 0.9, np.float32), np.zeros((128, 128), np.float32), h2n(-st * 4.0, 1.0))
+    for reg, col in (("quilt_red", (0.7, 0.07, 0.05)), ("quilt_blue", (0.1, 0.3, 0.72))):
+        yy, xx = np.mgrid[0:128, 0:128]
+        dm = np.minimum((xx + yy) % 32, (xx - yy) % 32).astype(np.float32)
+        st = np.clip(1.0 - dm / 3.0, 0, 1)
+        alb = np.array(col, np.float32)[None, None, :] * (1.0 - 0.45 * st[..., None])
+        A.put(reg, alb, np.full((128, 128), 0.6, np.float32), np.zeros((128, 128), np.float32), h2n(-st * 3.0, 1.0))
+
+    def steel(tone, seed, rough0, metal0):
+        h = 128
+        n1 = noise(W, h, 20, 2, seed, 4)
+        alb = np.dstack([tone[0] + (n1 - 0.5) * 0.015, tone[1] + (n1 - 0.5) * 0.015, tone[2] + (n1 - 0.5) * 0.015])
+        return alb, rough0 + (n1 - 0.5) * 0.06, np.full((h, W), metal0, np.float32), flatn(W, h)
+
+    A.put("steel_white", *steel((0.8, 0.805, 0.81), 561, 0.38, 0.1))
+    A.put("steel_dark", *steel((0.105, 0.11, 0.118), 571, 0.42, 0.3))
 
     h = 256
     v = vgrad(W, h)
     xx = (np.arange(W)[None, :] % 128) / 128.0 * np.ones((h, 1), np.float32)
-    rng = np.random.default_rng(581)
-    tone = np.repeat(rng.uniform(0.85, 1.1, 32), 128)[None, :]
-    n1 = noise(W, h, 40, 3, 582, 4)
-    col = np.array([0.07, 0.19, 0.42], np.float32)
-    alb = col[None, None, :] * tone[..., None] * (0.9 + n1[..., None] * 0.2)
-    fade = ss(0.5, 0.9, noise(W, h, 16, 1, 583, 3))
-    alb = mix(alb, (0.3, 0.38, 0.52), fade * 0.35)
+    n1 = noise(W, h, 40, 3, 582, 3)
+    shades = [(0.13, 0.27, 0.52), (0.115, 0.245, 0.48), (0.15, 0.295, 0.55), (0.12, 0.26, 0.5), (0.5, 0.52, 0.55)]
+    rngs = np.random.default_rng(583)
+    order = [int(k) for k in rngs.integers(0, 4, 32)]
+    cols = np.array([shades[k] for k in order], np.float32)
+    cols *= rngs.uniform(0.96, 1.04, (32, 1)).astype(np.float32)
+    col = np.repeat(cols, 128, axis=0)[None, :, :]
+    alb = col * (0.97 + n1[..., None] * 0.06)
     edge = np.clip(1 - np.minimum(xx, 1 - xx) / 0.06, 0, 1)
-    alb *= (1 - edge * 0.5)[..., None]
-    hm = -edge * 2
+    alb *= (1 - edge * 0.35)[..., None]
+    hm = -edge * 1.0
     rib = ((v > 0.6) & (v < 0.9) & (np.abs(xx - 0.5) < 0.3) & (((np.arange(h)[:, None]) % 12) < 3)).astype(np.float32)
-    hm += rib * 1.5
-    alb *= (1 - rib * 0.15)[..., None]
-    dust = ss(0.55, 0.9, n1) * 0.4 + (v < 0.5) * 0.12
-    alb = mix(alb, (0.45, 0.42, 0.37), dust * 0.5)
-    A.put("seats", alb, 0.38 + n1 * 0.2 + dust * 0.3, np.zeros((h, W), np.float32), h2n(hm, 1.0))
+    hm += rib * 0.3
+    alb *= (1 - rib * 0.04)[..., None]
+    A.put("seats", alb, 0.4 + n1 * 0.04, np.zeros((h, W), np.float32), h2n(hm, 1.0))
+
+    n1 = noise(W, h, 6, 1, 591, 5)
+    n2 = noise(W, h, 60, 6, 592, 3)
+    alb = np.dstack([0.58 + (n1 - 0.5) * 0.03 + (n2 - 0.5) * 0.01] * 3)
+    A.put("floor", alb, 0.1 + (n1 - 0.5) * 0.04, np.zeros((h, W), np.float32), flatn(W, h))
+
+    seam = lines(h, list(range(0, W + 1, 128)), [], 6)
+    n1 = noise(W, h, 10, 2, 595, 4)
+    alb = np.dstack([0.74 + (n1 - 0.5) * 0.03] * 3)
+    alb = mix(alb, (0.56, 0.57, 0.58), seam * 0.6)
+    A.put("roof", alb, 0.45 + (n1 - 0.5) * 0.06, np.full((h, W), 0.2, np.float32), groove(seam, -3.0, 1.5))
 
     c = tiled("Concrete031", "Color", W, h, 1.0)
-    n1 = noise(W, h, 16, 2, 591, 5)
-    alb = (c - c.mean()) * 0.55 + np.array([0.46, 0.45, 0.43], np.float32)
-    alb *= (0.85 + n1 * 0.3)[..., None]
-    v = vgrad(W, h)
-    nos = ss(0.93, 0.95, v)
-    alb = mix(alb, (0.8, 0.66, 0.1), nos * (0.4 + 0.6 * noise(W, h, 100, 4, 592, 2)) * 0.8)
-    A.put("floor", alb, tiled("Concrete031", "Roughness", W, h, 1.0, gray=True) * 0.4 + 0.5, np.zeros((h, W), np.float32), ndec(tiled("Concrete031", "NormalGL", W, h, 1.0), 0.4))
+    n1 = noise(W, h, 8, 1, 597, 4)
+    joint = lines(h, list(range(0, W + 1, 512)), [0, 255], 3)
+    alb = (c - c.mean()) * 0.25 + np.array([0.47, 0.47, 0.46], np.float32) + tones(h, 598, 8, 1, 0.035)[..., None]
+    alb *= (0.97 + n1 * 0.06)[..., None]
+    alb = mix(alb, (0.27, 0.27, 0.27), joint * 0.8)
+    nrm = nadd(ndec(tiled("Concrete031", "NormalGL", W, h, 1.0), 0.18), groove(joint, 2.0, 1.0))
+    A.put("paving", alb, tiled("Concrete031", "Roughness", W, h, 1.0, gray=True) * 0.25 + 0.55, np.zeros((h, W), np.float32), nrm)
 
-    c = tiled("CorrugatedSteel009", "Color", W, h, 0.5)
-    alb = (c - c.mean()) * 0.6 + np.array([0.62, 0.63, 0.63], np.float32)
-    n1 = noise(W, h, 16, 2, 595, 5)
-    st = scuffs(W, h, 596, 80, (0, 1), (100, 900), (2, 8), 0.0, 2.0) * n1
-    alb = mix(alb, (0.33, 0.3, 0.26), st * 0.5)
-    A.put("roof", alb, tiled("CorrugatedSteel009", "Roughness", W, h, 0.5, gray=True) * 0.5 + 0.25, np.full((h, W), 0.7, np.float32), ndec(tiled("CorrugatedSteel009", "NormalGL", W, h, 0.5), 0.6))
+    c = tiled("Concrete034", "Color", W, h, 1.0)
+    n1 = noise(W, h, 10, 1, 599, 4)
+    alb = (c - c.mean()) * 0.2 + np.array([0.66, 0.66, 0.65], np.float32)
+    alb *= (0.97 + n1 * 0.06)[..., None]
+    nos = ss(0.9, 0.92, v)
+    alb = mix(alb, (0.86, 0.86, 0.84), nos * 0.9)
+    A.put("precast", alb, tiled("Concrete034", "Roughness", W, h, 1.0, gray=True) * 0.25 + 0.55, np.zeros((h, W), np.float32), ndec(tiled("Concrete034", "NormalGL", W, h, 1.0), 0.2))
     A.save()
 
 
@@ -889,7 +930,34 @@ def build_emissive():
         d.text((cx + 80, cy), codes[i], font=f2, fill=(255, 255, 255), anchor="lm")
         d.text((cx + 470, cy), gaps[i], font=f2, fill=(90, 255, 120) if i == 0 else (235, 235, 235), anchor="rm")
     e = pil_arr(im) * led_mask(w, h, 4)[..., None]
-    A.put("timing", e * 0.25 + 0.015, None, None, None, e)
+    w, h = 512, 256
+    rng = np.random.default_rng(11)
+    im = Image.new("RGB", (w, h), (5, 7, 12))
+    d = ImageDraw.Draw(im)
+    for k, colr in enumerate(((240, 60, 60), (60, 200, 255), (250, 210, 60), (90, 230, 120))):
+        y0 = 30 + k * 56
+        d.line([(10, y0 + 46), (w - 10, y0 + 46)], fill=(40, 46, 60), width=1)
+        yv = 20.0
+        pts = []
+        for x in range(10, w - 10, 6):
+            yv = float(np.clip(yv + rng.normal(0, 7), 2, 42))
+            pts.append((x, y0 + 44 - yv))
+        d.line(pts, fill=colr, width=2)
+    d.rectangle([0, 0, w, 18], fill=(24, 40, 80))
+    e = pil_arr(im)
+    A.put("screen_b", e * 0.3 + 0.01, None, None, None, e)
+    im = Image.new("RGB", (w, h), (6, 6, 8))
+    d = ImageDraw.Draw(im)
+    f4 = font(F_MONO, 13)
+    for i in range(14):
+        y = 12 + i * 17
+        d.rectangle([8, y - 6, 26, y + 6], fill=(230, 230, 230) if i else (250, 210, 60))
+        d.rectangle([34, y - 5, 34 + int(rng.integers(60, 120)), y + 5], fill=(70, 74, 84))
+        d.text((210, y), "%.3f" % rng.uniform(0.1, 30), font=f4, fill=(120, 230, 140) if rng.random() < 0.3 else (200, 200, 205), anchor="lm")
+    pts = [(350 + 70 * np.cos(t) * (1 + 0.3 * np.sin(3 * t)) + 40, 128 + 80 * np.sin(t) * (1 + 0.2 * np.cos(2 * t))) for t in np.linspace(0, 2 * np.pi, 60)]
+    d.line(pts, fill=(220, 220, 225), width=3)
+    e = pil_arr(im)
+    A.put("screen_c", e * 0.3 + 0.01, None, None, None, e)
 
     w = h = 256
     m = led_mask(w, h, 32)
@@ -898,10 +966,10 @@ def build_emissive():
     yy, xx = np.mgrid[0:h, 0:w]
     rr = np.hypot(xx - 127.5, yy - 127.5) / 128
     m = led_mask(w, h, 16) * (rr < 0.92)
-    lens = np.dstack([0.32 * m + 0.03, 0.02 * m + 0.012, 0.02 * m + 0.012])
+    lens = np.dstack([0.19 * m + 0.045, 0.02 * m + 0.008, 0.02 * m + 0.008])
     rim = ((rr > 0.92)).astype(np.float32)
     lens = mix(lens, (0.02, 0.02, 0.02), rim)
-    A.put("start_led", lens, np.full((h, w), 0.2, np.float32), None, None, np.zeros((h, w, 3), np.float32))
+    A.put("start_led", lens, np.full((h, w), 0.1, np.float32), None, None, np.zeros((h, w, 3), np.float32))
 
     w, h = 512, 256
     im = Image.new("RGB", (w, h), (4, 6, 14))
@@ -919,29 +987,78 @@ def build_emissive():
         d.text((384, y), "1:%06.3f" % rng.uniform(41, 44), font=f3, fill=(230, 230, 230), anchor="lm")
     e = pil_arr(im)
     A.put("screen", e * 0.3 + 0.01, None, None, None, e)
+    yy, xx = np.mgrid[0:256, 0:512]
+    gl = np.exp(-((yy - 127.5) / 30.0) ** 2) * np.clip(np.minimum(xx, 511 - xx) / 60.0, 0, 1)
+    gl = (gl * 0.75).astype(np.float32)
+    A.put("floor_glow", np.dstack([np.full((256, 512), 0.58, np.float32)] * 3), np.full((256, 512), 0.17, np.float32), None, None, np.dstack([gl, gl, gl * 0.97]))
     A.put("white_led", np.full((128, 256, 3), 0.85, np.float32), np.full((128, 256), 0.3, np.float32), None, None, np.full((128, 256, 3), 1.0, np.float32))
+    pm = led_mask(256, 256, 8)
+    w, h = 1024, 128
+    yy, xx = np.mgrid[0:h, 0:w]
+    pm = led_mask(w, h, 4)
+    seam = ((xx % 64) < 2) | (np.abs(yy - h // 2) < 1)
+    edge = (yy < 7) | (yy > h - 8)
+    base = np.where(seam, 0.03, 0.085 + 0.012 * pm).astype(np.float32)
+    alb = np.dstack([base, base * 1.12, base * 1.3])
+    alb = mix(alb, (0.42, 0.43, 0.44), edge.astype(np.float32))
+    rough = np.where(edge, 0.4, np.where(seam, 0.5, 0.1)).astype(np.float32)
+    em = (0.012 * pm * (~seam) * (~edge)).astype(np.float32)
+    A.put("led_band", alb, rough, None, None, np.dstack([em * 0.95, em * 0.98, em]))
     pm = led_mask(256, 256, 8)
     A.put("panel_off", np.dstack([0.05 * pm + 0.015] * 3), np.full((256, 256), 0.25, np.float32), None, None, np.zeros((256, 256, 3), np.float32))
     A.save(maps=("albedo", "orm"))
+
+
+def build_contact():
+    A = Atlas("contact", alpha=True)
+    w, h = ATLAS_SIZE["contact"]
+    v = vgrad(w, h)
+    A.alb[:] = 0.0
+    A.alpha[:] = 0.62 * v ** 2.2
+    A.alpha[:2] = 0.0
+    A.save(maps=("albedo",))
+
+
+def build_frond():
+    A = Atlas("frond", alpha=True)
+    S = 4
+    im = Image.new("RGBA", (512 * S, 256 * S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    rng = np.random.default_rng(31)
+    for k, base in enumerate(((58, 104, 44), (128, 104, 62))):
+        cy = (64 + k * 128) * S
+        d.line([(4 * S, cy), (506 * S, cy)], fill=(int(base[0] * 0.8), int(base[1] * 0.8), int(base[2] * 0.7), 255), width=3 * S)
+        for i in range(124):
+            x = (10 + i * 3.98) * S
+            t = i / 123.0
+            ln = (54 * math.sin(math.pi * min(t * 0.9 + 0.12, 1.0)) + 6) * S
+            for sgn in (-1, 1):
+                j = rng.uniform(0.8, 1.15)
+                c = tuple(int(v * rng.uniform(0.8, 1.2)) for v in base) + (255,)
+                d.line([(x, cy), (x + 16 * S * j, cy + sgn * ln * j)], fill=c, width=int(2.0 * S))
+    im = im.resize((512, 256), Image.LANCZOS).filter(ImageFilter.GaussianBlur(0.7))
+    arr = np.asarray(im, dtype=np.float32) / 255.0
+    A.alb[:] = arr[..., :3]
+    mask = arr[..., 3] > 0.05
+    for c in range(3):
+        ch = A.alb[..., c]
+        ch[~mask] = (0.2, 0.36, 0.15)[c]
+    A.alb[128:][~mask[128:]] = np.array([0.45, 0.37, 0.22], np.float32)
+    A.alpha[:] = np.clip(arr[..., 3] * 1.9, 0, 1)
+    A.save(maps=())
 
 
 def build_flag():
     A = Atlas("flag")
     w, h = 1024, 512
     S = 2
-    im = Image.new("RGB", (w * S, h * S), (16, 34, 84))
+    im = Image.new("RGB", (w * S, h * S), (236, 236, 232))
     d = ImageDraw.Draw(im)
     c = 64 * S
-    for i in range(5):
+    for i in range(16):
         for j in range(8):
             if (i + j) % 2 == 0:
-                d.rectangle([i * c, j * c, (i + 1) * c - 1, (j + 1) * c - 1], fill=(240, 240, 236))
-            else:
-                d.rectangle([i * c, j * c, (i + 1) * c - 1, (j + 1) * c - 1], fill=(14, 14, 16))
-    d.polygon([(5 * c, 0), (5 * c + 60 * S, 0), (5 * c + 60 * S, h * S), (5 * c, h * S)], fill=(238, 118, 20))
-    cx, cy = 700 * S, 256 * S
-    d.ellipse([cx - 150 * S, cy - 150 * S, cx + 150 * S, cy + 150 * S], outline=(240, 240, 236), width=26 * S)
-    d.polygon([(cx - 70 * S, cy + 70 * S), (cx - 10 * S, cy - 80 * S), (cx + 30 * S, cy - 80 * S), (cx - 5 * S, cy + 5 * S), (cx + 75 * S, cy - 80 * S), (cx + 100 * S, cy - 80 * S), (cx + 20 * S, cy + 70 * S), (cx - 10 * S, cy + 70 * S), (cx + 5 * S, cy + 20 * S), (cx - 40 * S, cy + 70 * S)], fill=(238, 118, 20))
+                d.rectangle([i * c, j * c, (i + 1) * c - 1, (j + 1) * c - 1], fill=(22, 22, 24))
     alb = pil_arr(im.resize((w, h), Image.LANCZOS))
     wv = tiled("Fabric061", "Color", w, h, 0.25).mean(axis=2)
     alb *= (0.85 + (wv - wv.mean()) * 1.2)[..., None]
@@ -952,7 +1069,7 @@ def build_flag():
 
 
 if __name__ == "__main__":
-    which = sys.argv[1:] or ["barriers", "signage", "buildings", "emissive", "flag"]
+    which = sys.argv[1:] or ["barriers", "signage", "buildings", "emissive", "flag", "frond", "contact"]
     for k in which:
         globals()["build_" + k]()
         print("built", k)

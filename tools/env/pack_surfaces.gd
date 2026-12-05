@@ -15,7 +15,7 @@ const MATERIALS := {
 	"dirt": {"dir": "forest_ground_06", "albedo": "forest_ground_06_diff_2k.jpg", "normal": "forest_ground_06_nor_gl_2k.jpg", "arm": "forest_ground_06_arm_2k.jpg", "height": "forest_ground_06_disp_2k.jpg", "size": 2048},
 	"rock": {"dir": "aerial_rocks_02", "albedo": "aerial_rocks_02_diff_2k.jpg", "normal": "aerial_rocks_02_nor_gl_2k.jpg", "arm": "aerial_rocks_02_arm_2k.jpg", "height": "aerial_rocks_02_disp_2k.jpg", "size": 2048},
 	"turf": {"dir": "Carpet010", "albedo": "Carpet010_2K-JPG_Color.jpg", "normal": "Carpet010_2K-JPG_NormalGL.jpg", "rough": "Carpet010_2K-JPG_Roughness.jpg", "ao": "Carpet010_2K-JPG_AmbientOcclusion.jpg", "height": "Carpet010_2K-JPG_Displacement.jpg", "size": 2048, "flatten": true},
-	"gravel": {"dir": "Gravel037", "albedo": "Gravel037_2K-JPG_Color.jpg", "normal": "Gravel037_2K-JPG_NormalGL.jpg", "rough": "Gravel037_2K-JPG_Roughness.jpg", "ao": "Gravel037_2K-JPG_AmbientOcclusion.jpg", "height": "Gravel037_2K-JPG_Displacement.jpg", "size": 2048},
+	"gravel": {"dir": "Gravel023", "albedo": "Gravel023_2K-JPG_Color.jpg", "normal": "Gravel023_2K-JPG_NormalGL.jpg", "rough": "Gravel023_2K-JPG_Roughness.jpg", "ao": "Gravel023_2K-JPG_AmbientOcclusion.jpg", "height": "Gravel023_2K-JPG_Displacement.jpg", "size": 2048},
 }
 
 

@@ -239,6 +239,7 @@ func _send_state(delta: float) -> void:
 		"overlay": drive.planner_view != null and drive.planner_view.visible,
 		"hot_lap": drive.race.hot_lap,
 		"menu": drive.menu.screen if drive.menu != null else "",
+		"garage": drive.in_garage_panel(),
 	})
 	_state_timer -= delta
 	if body == _sent and _state_timer > 0.0:

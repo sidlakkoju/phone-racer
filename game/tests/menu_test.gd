@@ -70,14 +70,14 @@ func _initialize() -> void:
 	if OS.get_environment("SERVE") != "":
 		_queue(int(OS.get_environment("SERVE")) * 60, func() -> void: pass)
 		return
-	for lighting in 2:
+	for lighting in Lighting.count():
 		_queue(5, func() -> void:
 			drive.menu.set_value("lighting", lighting)
 			drive.menu.set_screen("car")
 		)
 		for screen in ["car", "track", "mode"]:
 			_queue(1, func() -> void: drive.menu.set_screen(screen))
-			_queue(150, _shot.bind("%s_%s" % [screen, ["sunny", "golden"][lighting]]))
+			_queue(150, _shot.bind("%s_%s" % [screen, ["sunny", "golden", "night"][lighting]]))
 	_queue(5, func() -> void:
 		drive.menu.set_value("lighting", 0)
 		drive.menu.set_value("track", "ground")
@@ -92,9 +92,11 @@ func _initialize() -> void:
 		drive.menu.set_value("opponents", 3)
 		drive.menu.start()
 	)
-	_queue(60, func() -> void:
-		_check(not drive.menu.active and drive.race.in_race() and drive.race.competitors.size() == 4, "race starts with 3 opponents")
+	_queue(2, func() -> void:
 		_check(drive.race.state == RaceDirector.State.COUNTDOWN, "race begins with the start lights")
+	)
+	_queue(58, func() -> void:
+		_check(not drive.menu.active and drive.race.in_race() and drive.race.competitors.size() == 4, "race starts with 3 opponents")
 	)
 	_queue(1, _shot.bind("race_start"))
 	_queue(5, func() -> void: drive.time.pause())

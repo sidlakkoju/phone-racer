@@ -8,7 +8,7 @@ const ALL_LAYERS := 0xFFFFF
 
 const DEFAULT := {
 	"aa": "metalfx",
-	"scale": 0.77,
+	"scale": 0.72,
 	"scale_mode": "bilinear",
 	"fsr_sharpness": 0.2,
 	"mipmap_bias": 0.0,
@@ -59,6 +59,7 @@ const DEFAULT := {
 	"ssr_steps": 64,
 	"ssr_half": true,
 	"sky_radiance": 1024,
+	"flood_shadows": 0,
 	"car_probe": false,
 	"car_probe_size": 30.0,
 	"car_probe_distance": 300.0,
@@ -112,7 +113,7 @@ const MAX := {
 	"ssil_quality": 4,
 	"ssil_half": false,
 	"ssil_blur": 4,
-	"sdfgi": true,
+	"sdfgi": false,
 	"sdfgi_cascades": 6,
 	"sdfgi_min_cell": 0.2,
 	"sdfgi_y_scale": 75,
@@ -129,6 +130,7 @@ const MAX := {
 	"ssr_steps": 256,
 	"ssr_half": false,
 	"sky_radiance": 2048,
+	"flood_shadows": 4,
 	"car_probe": true,
 	"car_probe_size": 30.0,
 	"car_probe_distance": 300.0,
@@ -199,6 +201,7 @@ const MEDIUM := {
 	"ssr_steps": 64,
 	"ssr_half": true,
 	"sky_radiance": 512,
+	"flood_shadows": 0,
 	"car_probe": false,
 	"car_probe_size": 30.0,
 	"car_probe_distance": 300.0,
@@ -269,6 +272,7 @@ const LOW := {
 	"ssr_steps": 64,
 	"ssr_half": true,
 	"sky_radiance": 256,
+	"flood_shadows": 0,
 	"car_probe": false,
 	"car_probe_size": 30.0,
 	"car_probe_distance": 300.0,
@@ -289,6 +293,7 @@ const LOW := {
 static var tier := _env_tier()
 static var settings := _load(tier)
 static var _variants := {}
+static var flood := false
 
 
 static func _env_tier() -> String:
@@ -461,18 +466,33 @@ static func tweak(env: Environment, sun: DirectionalLight3D, sun_angle: float) -
 	sun.light_angular_distance = sun_angle if settings.shadow_sun_size else 0.0
 
 
-static func shader(path: String) -> Shader:
+static func shader(path: String, no_flood := false, extra := "") -> Shader:
 	var base: Shader = load(path)
-	if not settings.aniso_detail:
+	var defines := ""
+	if settings.aniso_detail:
+		defines += "#define DETAIL_FILTER filter_linear_mipmap_anisotropic\n"
+	if no_flood:
+		defines += "#define NO_FLOOD\n"
+	if extra != "":
+		defines += "#define %s\n" % extra
+	if defines == "":
 		return base
-	if not _variants.has(path):
+	var key := path + "|" + defines
+	if not _variants.has(key):
 		var code := base.code
 		var at := code.find("\n") + 1
 		var variant := Shader.new()
-		variant.code = code.substr(0, at) + "#define DETAIL_FILTER filter_linear_mipmap_anisotropic\n" + code.substr(at)
+		variant.code = code.substr(0, at) + defines + code.substr(at)
 		variant.resource_name = path.get_file().get_basename()
-		_variants[path] = variant
-	return _variants[path]
+		_variants[key] = variant
+	return _variants[key]
+
+
+static func use_flood(on: bool) -> bool:
+	if on == flood:
+		return false
+	flood = on
+	return true
 
 
 static func scaled_range(v: float, cap: float) -> float:
@@ -498,7 +518,7 @@ static func apply_car(car: Node, watched: bool) -> void:
 					m.set_meta("gfx_filter", m.texture_filter)
 				m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC if settings.aniso_detail else m.get_meta("gfx_filter")
 	for n in car.find_children("*", "CarModel", true, false):
-		(n as CarModel).apply_graphics()
+		(n as CarModel).apply_graphics(watched)
 
 
 static func _index(values: Array, v: int, fallback: int) -> int:

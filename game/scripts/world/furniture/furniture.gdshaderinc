@@ -1,3 +1,4 @@
+#include "res://scripts/world/flood.gdshaderinc"
 #ifndef DETAIL_FILTER
 #define DETAIL_FILTER filter_linear_mipmap
 #endif
@@ -6,36 +7,60 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, r
 uniform sampler2D orm_tex : hint_default_white, DETAIL_FILTER, repeat_enable;
 uniform sampler2D normal_tex : hint_normal, DETAIL_FILTER, repeat_enable;
 uniform sampler2D emission_tex : source_color, hint_default_white, filter_linear_mipmap, repeat_enable;
-uniform sampler2D grime_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform vec3 tint : source_color = vec3(1.0);
 uniform float use_orm = 1.0;
 uniform float use_normal = 1.0;
 uniform float normal_depth = 1.0;
 uniform float vertex_ao = 1.0;
 uniform float ao_strength = 0.8;
-uniform float grime_strength = 0.0;
-uniform float grime_scale = 30.0;
 uniform float roughness_scale = 1.0;
 uniform float metallic_scale = 1.0;
 uniform vec3 emission_color : source_color = vec3(0.0);
 uniform float emission_energy = 0.0;
+uniform float emission_facing = 0.0;
 uniform float alpha_cut = 0.4;
 uniform float alpha_gain = 1.0;
+uniform float base_dark = 0.2;
+uniform float tone_var = 0.03;
 #ifdef FLAG_WAVE
-uniform float wave_amp = 0.3;
+uniform float wave_amp = 0.42;
 uniform float wave_speed = 6.5;
 uniform float flag_length = 2.4;
+#endif
+#ifdef GLASS
+uniform vec4 glass_rows = vec4(0.25, 0.375, 0.5625, 0.625);
+uniform float interior_gain = 0.2;
+uniform float interior_depth = 0.35;
+uniform vec3 glass_f0 = vec3(0.33, 0.39, 0.43);
+uniform float glass_rough = 0.06;
+uniform float pane_warp = 0.035;
+uniform float window_night = 0.0;
+uniform float room_boost = 1.0;
+uniform float always_lit = 0.0;
 #endif
 #ifdef LAMP
 instance uniform vec4 lamp_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 instance uniform float lamp_energy = 0.0;
 #endif
+#ifdef LED
+uniform vec4 led_rect = vec4(0.0, 0.0, 1.0, 1.0);
+uniform float led_count = 10.0;
+uniform float panel_scale = 1.0;
+#endif
 
 global uniform float gfx_dither;
 instance uniform vec4 lod_fade = vec4(0.0);
+instance uniform float inst_tone = 1.0;
 
-varying vec3 world_pos;
 varying flat vec2 lod_keep;
+varying vec4 model_pos;
+#ifdef GLASS
+varying vec3 glass_pos;
+#endif
+
+float hash_lamp(vec3 p) {
+	return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+}
 
 float lod_dither(vec2 p) {
 	p += 5.588238 * mod(floor(TIME * 120.0), 64.0) * gfx_dither;
@@ -44,6 +69,7 @@ float lod_dither(vec2 p) {
 
 void vertex() {
 	lod_keep = vec2(1.0);
+	model_pos = vec4((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, VERTEX.y);
 	if (!IN_SHADOW_PASS && lod_fade.z + lod_fade.w > 0.0) {
 		float d = distance(MODEL_MATRIX[3].xyz, CAMERA_POSITION_WORLD);
 		if (lod_fade.z > 0.0) {
@@ -69,15 +95,17 @@ void vertex() {
 	float dwdv = (cos(p1) * 0.5 - 0.35 * 1.2 * cos(p2)) * amp;
 	VERTEX.z += w;
 	VERTEX.x -= u * (0.04 + 0.05 * (1.0 - gust)) * flag_length * (0.7 + 0.3 * cos(p1));
-	VERTEX.y -= u * u * (0.12 * (1.2 - gust)) + 0.03 * u * sin(p1 * 0.5);
+	VERTEX.y -= u * u * (0.22 * (1.2 - gust)) + 0.03 * u * sin(p1 * 0.5) - 0.09 * u * sin(p2 + v * 2.0);
 	NORMAL = normalize(vec3(-dw / flag_length, -dwdv / 1.6, 1.0));
 	TANGENT = normalize(vec3(1.0, 0.0, dw / flag_length));
 	BINORMAL = normalize(cross(NORMAL, TANGENT));
 #endif
+#ifdef GLASS
+	glass_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+#endif
 	if (lod_keep.x <= 0.0 || lod_keep.y <= 0.0) {
 		VERTEX = vec3(0.0);
 	}
-	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {
@@ -89,11 +117,10 @@ void fragment() {
 	}
 	vec4 a = texture(albedo_tex, UV);
 	vec3 c = a.rgb * tint * mix(vec3(1.0), COLOR.rgb, vertex_ao);
-	if (grime_strength > 0.0) {
-		vec2 g_uv = vec2((world_pos.x + world_pos.z) * 0.7071 / grime_scale, world_pos.y / (grime_scale * 0.4) + (world_pos.x - world_pos.z) * 0.013);
-		float g = texture(grime_tex, g_uv).r;
-		c *= mix(1.0 - grime_strength, 1.0, g);
-	}
+	float upness = abs((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y);
+	c *= 1.0 - base_dark * exp(-max(model_pos.w, 0.0) * 3.5) * (1.0 - smoothstep(0.5, 0.9, upness));
+	c *= inst_tone;
+	c *= 1.0 + tone_var * sin(model_pos.x * 0.37 + model_pos.z * 0.21) * sin(model_pos.z * 0.29 - model_pos.y * 0.53 + 1.7);
 	ALBEDO = c;
 	vec3 orm = mix(vec3(1.0, 0.8, 0.0), texture(orm_tex, UV).rgb, use_orm);
 	ROUGHNESS = clamp(orm.g * roughness_scale, 0.04, 1.0);
@@ -105,8 +132,90 @@ void fragment() {
 		NORMAL_MAP_DEPTH = normal_depth;
 	}
 	vec3 e = emission_color * emission_energy * texture(emission_tex, UV).rgb;
+	if (emission_facing > 0.0) {
+		vec3 lens_n = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+		lens_n = normalize(vec3(lens_n.x, lens_n.y * 0.25, lens_n.z));
+		vec3 lens_v = normalize(CAMERA_POSITION_WORLD - (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+		float facing = smoothstep(0.05, 0.6, dot(lens_n, lens_v));
+		float vary = 0.92 + 0.16 * hash_lamp(floor((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz * 1.7));
+		e *= mix(1.0, (0.02 + 1.4 * facing) * vary, emission_facing);
+	}
 #ifdef LAMP
 	e += lamp_color.rgb * lamp_energy * (0.25 + 0.75 * smoothstep(0.02, 0.25, max(a.r, max(a.g, a.b))));
+#endif
+#ifdef LED
+	vec2 q = (UV - led_rect.xy) / led_rect.zw;
+	vec2 g = q * led_count;
+	vec2 cell = fract(g) - 0.5;
+	float px = max(fwidth(g.x), fwidth(g.y));
+	float r2 = dot(cell, cell);
+	float sharp = clamp(1.0 - px * 1.2, 0.0, 1.0);
+	float dot_ = exp(-r2 / mix(0.09, 0.035, sharp));
+	float fill = mix(0.28, 0.2, sharp);
+	float led = mix(fill, dot_, sharp);
+	vec2 edge = min(q, 1.0 - q);
+	float frame = smoothstep(0.035, 0.05, min(edge.x, edge.y));
+	float view = pow(clamp(dot(NORMAL, VIEW), 0.0, 1.0), 0.6);
+	float pulse = lamp_color.r > 0.5 ? 0.25 + 0.75 * (0.5 + 0.5 * sin(TIME * 3.4)) : 1.0;
+	ALBEDO = vec3(0.01);
+	ROUGHNESS = 0.6;
+	SPECULAR = 0.0;
+	METALLIC = 0.0;
+	AO = 1.0;
+	FOG = vec4(0.0);
+	e = lamp_color.rgb * lamp_energy * panel_scale * led / fill * frame * view * pulse;
+	e += vec3(max(e.r, max(e.g, e.b))) * 0.45 * dot_ * dot_ * sharp;
+#endif
+#ifdef GLASS
+	float pane = smoothstep(0.75, 0.95, orm.b);
+	vec3 view_ts = vec3(dot(VIEW, TANGENT), dot(VIEW, BINORMAL), dot(VIEW, NORMAL));
+	float facing = clamp(view_ts.z, 0.0, 1.0);
+	float fres = pow(1.0 - facing, 5.0);
+	float row = clamp((UV.y - glass_rows.x) / (glass_rows.y - glass_rows.x), 0.02, 0.98);
+	float storey = floor(glass_pos.y / 3.4) + floor((glass_pos.x + glass_pos.z) / 97.0);
+	vec3 face_n = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+	storey += floor(dot(face_n, vec3(3.1, 0.7, 5.3)) * 2.0 + 0.5) * 13.0;
+	vec2 room = vec2(floor(UV.x * 16.0), storey);
+	vec2 run = vec2(floor(UV.x * 16.0 / 5.0), storey);
+	vec4 rnd = fract(sin(vec4(dot(room, vec2(12.9898, 78.233)), dot(room, vec2(39.346, 11.135)), dot(room, vec2(73.156, 52.235)), dot(room, vec2(27.61, 94.27)))) * 43758.5453);
+	float run_rnd = fract(sin(dot(run, vec2(91.73, 37.31))) * 43758.5453);
+	float local = fract(UV.x * 16.0);
+	float shifted = clamp(local - view_ts.x / max(facing, 0.3) * interior_depth, 0.02, 0.98);
+	vec2 in_uv = vec2((floor(rnd.x * 32.0) + shifted) / 32.0, mix(glass_rows.z, glass_rows.w, row));
+	vec3 inside = texture(albedo_tex, in_uv).rgb;
+	float lum = dot(inside, vec3(0.333));
+	float ceiling = mix(1.0, 0.42, smoothstep(0.05, 0.95, row));
+	float lit_day = step(0.3, rnd.y);
+	float lit_night = step(0.25, run_rnd) * step(0.06, rnd.y);
+	float lit = max(always_lit, mix(lit_day, lit_night, window_night));
+	vec3 day_in = (min(inside, vec3(0.5)) * mix(0.7, 1.3, rnd.z) + vec3(0.03) * ceiling) * mix(vec3(1.05, 1.0, 0.92), vec3(0.94, 1.0, 1.07), rnd.w);
+	vec3 night_in = vec3(1.0, 0.84, 0.62) * (ceiling * (0.22 + 0.8 * smoothstep(0.02, 0.16, lum)) + 2.2 * smoothstep(0.45, 0.9, lum)) * mix(0.75, 1.35, rnd.z);
+	vec3 dark = vec3(0.045, 0.047, 0.05) * (0.6 + rnd.z) * min(1.0, 0.2 / max(interior_gain, 0.01));
+	inside = mix(dark, mix(day_in, night_in, window_night), lit);
+	float head = smoothstep(0.2, 0.0, row) * pane;
+	inside *= 1.0 - 0.55 * head * (1.0 - window_night);
+	vec2 tilt = (rnd.zw - 0.5) * pane_warp * pane * (1.0 + 1.5 * fres);
+	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL + TANGENT * tilt.x + BINORMAL * tilt.y, 0.0)).xyz);
+	vec3 wv = normalize(CAMERA_POSITION_WORLD - glass_pos);
+	vec3 refl = reflect(-wv, wn);
+	float ang = atan(refl.x, refl.z);
+	float skyline = 0.014 + 0.006 * sin(ang * 5.0) + 0.003 * sin(ang * 13.0 + 1.3);
+	float above = smoothstep(skyline - 0.03, skyline + 0.03, refl.y);
+	vec3 f0 = glass_f0 * mix(0.42, 1.0, above) * mix(0.93, 1.07, rnd.x) * mix(1.0, 0.62, smoothstep(0.08, 0.75, refl.y)) * mix(1.0, 0.6, facing) * mix(1.0, 0.45, window_night);
+	ALBEDO = mix(ALBEDO, f0, pane);
+	METALLIC = mix(METALLIC, 1.0, pane);
+	ROUGHNESS = mix(ROUGHNESS, glass_rough, pane);
+	if (use_normal > 0.5) {
+		NORMAL_MAP = vec3(NORMAL_MAP.xy + tilt * 0.5, NORMAL_MAP.z);
+	}
+	e += inside * interior_gain * room_boost * pane * (1.0 - fres) * mix(1.0, 1.0 - 0.45 * above * (1.0 - window_night), 1.0 - always_lit) * mix(1.0, 2.0, facing * (1.0 - window_night));
+#endif
+#ifndef LAMP
+	vec3 flood_albedo = ALBEDO;
+#ifdef GLASS
+	flood_albedo = mix(ALBEDO, vec3(0.03), pane);
+#endif
+	e += flood_light((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz), flood_albedo, ROUGHNESS, CAMERA_POSITION_WORLD);
 #endif
 	EMISSION = e;
 #ifdef ALPHA_FENCE

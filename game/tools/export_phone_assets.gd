@@ -508,8 +508,13 @@ func _pit_lane(track: RaceTrack) -> Batch:
 		var fr := _road_frame(track, s_at, s)
 		var rise := clampf(minf((s - entry) / (pad[2] - entry), (exit - s) / (exit - pad[3])), 0.0, 1.0)
 		var outer := RaceTrack.HALF_WIDTH + (pad[7] - RaceTrack.HALF_WIDTH) * rise
+		var inner := RaceTrack.HALF_WIDTH - 0.05
+		if track.surfaces.pit.size() >= 8:
+			var band := track.surfaces.pit_band(s)
+			outer = maxf(band.y, band.x)
+			inner = band.x - 0.05 if band.x <= RaceTrack.HALF_WIDTH + 0.01 else band.x
 		for c in cols:
-			var lat := lerpf(RaceTrack.HALF_WIDTH - 0.05, outer, float(c) / (cols - 1))
+			var lat := lerpf(inner, outer, float(c) / (cols - 1))
 			var q: Vector3 = fr[0] + fr[1] * lat * side
 			flat.append(Vector2(q.x, q.z))
 	var ys := _flat_points(track, flat)
@@ -566,14 +571,11 @@ func _markings(track: RaceTrack) -> Array:
 
 func _curbs(track: RaceTrack) -> Batch:
 	var b := Batch.new()
-	var n := track.points.size()
 	var s_at := track.surfaces.s_at
 	var cols := CURB_A.size() + 1
 	for run: Array in track.surfaces._curb_runs():
-		var s0: float = s_at[int(run[0]) % n] + (s_at[n] if int(run[0]) >= n else 0.0)
-		var run_len := 0.0
-		for k in range(run[0], run[1]):
-			run_len += s_at[k % n + 1] - s_at[k % n]
+		var s0: float = track.surfaces.s_at_fi(float(run[0]) - 0.5)
+		var run_len: float = track.surfaces.s_at_fi(float(run[1]) - 0.5) - s0
 		var steps := maxi(int(run_len / CURB_STEP), 2)
 		for side_sign: float in [-1.0, 1.0]:
 			var flat := PackedVector2Array()
@@ -847,6 +849,7 @@ func _bake_terrain(track: RaceTrack, field: Array) -> Image:
 	var curb_out := hw + RaceTrack.CURB_WIDTH
 	var data := PackedByteArray()
 	data.resize(size * size * 3)
+	var kerbs: PackedByteArray = track.surfaces.kerbs if track.surfaces.kerbs.size() == track.curbed.size() else track.curbed
 	for py in size:
 		var z := o.y + (py + 0.5) * mpp
 		var hj := clampi(int((py + 0.5) * hs / size), 0, hs - 1)
@@ -877,8 +880,8 @@ func _bake_terrain(track: RaceTrack, field: Array) -> Image:
 			if rk > 0.001:
 				col = col.lerp(rock, clampf(rk * 1.5 - 0.25, 0.0, 1.0))
 			if ad < 1000.0:
-				var idx := clampi(int(round(f.y)), 0, track.curbed.size() - 1)
-				if track.curbed[idx] == 1 and ad > curb_out - 0.05 and ad < curb_out + 1.5 and f.w < 0.5:
+				var idx := clampi(int(round(f.y)), 0, kerbs.size() - 1)
+				if kerbs[idx] == 1 and ad > curb_out - 0.05 and ad < curb_out + 1.5 and f.w < 0.5:
 					col = turf.lerp(turf_dirt, 0.3)
 				var gv := smoothstep(0.3, 0.7, f.z + (n_hi - 0.5) * 0.45)
 				if gv > 0.001:

@@ -489,10 +489,6 @@ def bake_ao(ob, dist=1.2, samples=20, strength=0.8, ground=True, grime=None, flo
                 if hit[0] is not None:
                     occ += 1.0 - 0.6 * (hit[3] / dist)
             val = 1.0 - strength * occ / samples
-            if grime:
-                co = lp.vert.co
-                g = _vnoise(co.x * grime.get("fx", 0.22) + grime.get("off", 0.0), co.z * grime.get("fz", 0.3) + co.y * 0.2, grime.get("seed", 1))
-                val *= 1.0 - grime.get("amount", 0.25) * g
             val = max(0.05, min(1.0, val))
             i = lp.index * 4
             cols[i] = cols[i + 1] = cols[i + 2] = val
@@ -551,9 +547,14 @@ class Family:
         colob = col_boxes(asset + "_col", col, coll) if col else None
         ex = []
         if extras:
-            for nm, (mb, emats, uv2) in extras().items():
+            for nm, spec in extras().items():
+                mb, emats, uv2 = spec[:3]
                 eo = to_object(mb, nm, emats, coll, smooth, uv2=uv2)
-                bake_ao(eo, dist=0.01, samples=1, strength=0.0, ground=False)
+                if len(spec) > 3:
+                    weighted_normals(eo)
+                    bake_ao(eo, **spec[3])
+                else:
+                    bake_ao(eo, dist=0.01, samples=1, strength=0.0, ground=False)
                 ex.append(eo)
         self.assets[asset] = dict(lods=lods, col=colob, extras=ex, info=info or {})
         return self.assets[asset]

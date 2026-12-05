@@ -10,6 +10,7 @@ var on_racing_line: Callable
 var on_watch: Callable
 var on_overlay: Callable
 var on_menu: Callable
+var on_garage_close: Callable
 var status := ""
 
 
@@ -61,6 +62,9 @@ func process() -> void:
 			"overlay":
 				if on_overlay.is_valid():
 					on_overlay.call()
+			"garage_close":
+				if on_garage_close.is_valid():
+					on_garage_close.call()
 			_:
 				continue
 		var full := schema.schema_dict()

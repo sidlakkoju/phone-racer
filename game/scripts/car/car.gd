@@ -90,6 +90,7 @@ var _shape: CollisionShape3D
 var _visual_root: Node3D
 var _paint_materials: Array[BaseMaterial3D] = []
 var _model: CarModel
+var _lights: CarLights
 
 
 func _ready() -> void:
@@ -351,6 +352,9 @@ static func torque_at(t: CarTuning, rpm: float) -> float:
 func _build_visuals() -> void:
 	if _visual_root != null:
 		_visual_root.free()
+	if _lights != null:
+		_lights.free()
+		_lights = null
 	_visual_root = Node3D.new()
 	_visual_root.name = "Visuals"
 	add_child(_visual_root)
@@ -374,6 +378,7 @@ func _build_visuals() -> void:
 		_model.name = "Model"
 		_visual_root.add_child(_model)
 		_model.build(definition, tuning, wheels, body_color)
+		_add_lights()
 		return
 	var paint := StandardMaterial3D.new()
 	paint.albedo_color = body_color
@@ -389,6 +394,13 @@ func _build_visuals() -> void:
 	_add_box(Vector3(size.x * 0.89, 0.05, 0.3), Vector3(0, 0.22, -size.z * 0.46), dark)
 	for w in wheels:
 		_build_wheel_visual(w)
+	_add_lights()
+
+
+func _add_lights() -> void:
+	_lights = CarLights.new()
+	add_child(_lights)
+	_lights.setup(self, _model)
 
 
 func set_interior_view(on: bool) -> void:

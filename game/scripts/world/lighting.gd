@@ -1,13 +1,15 @@
 class_name Lighting
 extends Node3D
 
-const PRESETS := ["res://env/sky/sunny.tres", "res://env/sky/golden.tres"]
+const FILL_SKY := 0.3
+const PRESETS := ["res://env/sky/sunny.tres", "res://env/sky/golden.tres", "res://env/sky/night.tres"]
 
 var env: Environment
 var sun: DirectionalLight3D
 var sky_material: ShaderMaterial
 var preset: SkyPreset
 var index := -1
+var _agx_default := 1.0
 
 
 func _init() -> void:
@@ -23,6 +25,7 @@ func _init() -> void:
 	env.ambient_light_sky_contribution = 1.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	_agx_default = env.tonemap_agx_contrast
 	env.ssao_radius = 1.2
 	env.ssao_detail = 0.6
 	env.glow_bloom = 0.02
@@ -62,7 +65,11 @@ func apply(i: int) -> void:
 	if i == index:
 		return
 	index = i
-	preset = load(PRESETS[i])
+	apply_preset(load(PRESETS[i]))
+
+
+func apply_preset(p: SkyPreset) -> void:
+	preset = p
 	var bands := preset.band_textures()
 	var hd := preset.has_hd()
 	var width := float(preset.tile_core + 2 * preset.tile_pad) if hd else float(bands[0].get_width())
@@ -75,15 +82,56 @@ func apply(i: int) -> void:
 	sky_material.set_shader_parameter("yaw", deg_to_rad(preset.yaw_deg))
 	sky_material.set_shader_parameter("energy", preset.sky_energy)
 	sky_material.set_shader_parameter("sun_clamp", preset.sun_clamp)
+	sky_material.set_shader_parameter("tint", Vector3(preset.sky_tint.r, preset.sky_tint.g, preset.sky_tint.b))
+	sky_material.set_shader_parameter("warmth", Vector4(preset.sky_warmth.r, preset.sky_warmth.g, preset.sky_warmth.b, preset.sky_warmth.a))
+	sky_material.set_shader_parameter("warmth_height", preset.warmth_height)
+	sky_material.set_shader_parameter("warmth_base", preset.warmth_base)
+	sky_material.set_shader_parameter("visible_clamp", preset.visible_clamp)
+	sky_material.set_shader_parameter("visible_gain", preset.visible_gain)
+	sky_material.set_shader_parameter("cube_grade", preset.cube_grade)
+	sky_material.set_shader_parameter("sky_base", Vector3(preset.sky_base.r, preset.sky_base.g, preset.sky_base.b))
+	sky_material.set_shader_parameter("dome", Vector4(preset.sky_dome.r, preset.sky_dome.g, preset.sky_dome.b, preset.sky_dome.a))
+	sky_material.set_shader_parameter("dome_height", preset.dome_height)
+	sky_material.set_shader_parameter("grade_mix", preset.grade_mix)
+	for k in ["grade_sun", "grade_side", "grade_opp", "grade_zenith"]:
+		var gc: Color = preset.get(k)
+		sky_material.set_shader_parameter(k, Vector3(gc.r, gc.g, gc.b))
+	sky_material.set_shader_parameter("grade_height", preset.grade_height)
+	sky_material.set_shader_parameter("grade_detail", preset.grade_detail)
+	sky_material.set_shader_parameter("grade_cube", preset.grade_cube)
+	sky_material.set_shader_parameter("grade_cube_sat", preset.grade_cube_sat)
+	sky_material.set_shader_parameter("cube_energy", preset.cube_energy)
+	sky_material.set_shader_parameter("halo", Vector4(preset.halo.r, preset.halo.g, preset.halo.b, preset.halo.a))
+	sky_material.set_shader_parameter("halo_width", preset.halo_width)
+	sky_material.set_shader_parameter("disc", Vector4(preset.disc.r, preset.disc.g, preset.disc.b, preset.disc.a))
+	sky_material.set_shader_parameter("glow", Vector4(preset.glow.r, preset.glow.g, preset.glow.b, preset.glow.a))
 	var g := preset.ground_color()
 	sky_material.set_shader_parameter("ground_color", Vector3(g.r, g.g, g.b))
-	env.ambient_light_energy = preset.ambient_energy
+	if preset.ambient_fill > 0.0:
+		env.ambient_light_sky_contribution = FILL_SKY
+		env.ambient_light_color = preset.fill_color().linear_to_srgb()
+		env.ambient_light_energy = preset.ambient_energy * (1.0 + preset.ambient_fill - FILL_SKY) / (1.0 - FILL_SKY)
+	else:
+		env.ambient_light_sky_contribution = 1.0
+		env.ambient_light_energy = preset.ambient_energy
 	env.tonemap_exposure = preset.exposure
 	env.tonemap_white = preset.white
 	env.ssao_intensity = preset.ssao_intensity
+	if preset.agx_contrast > 0.0:
+		env.tonemap_agx_contrast = preset.agx_contrast
+	else:
+		env.tonemap_agx_contrast = _agx_default
 	env.glow_intensity = preset.glow_intensity
+	env.glow_bloom = preset.glow_bloom
 	env.glow_hdr_threshold = preset.glow_threshold
 	env.fog_light_color = preset.fog_light_color
+	if preset.fog_depth_begin >= 0.0:
+		env.fog_mode = Environment.FOG_MODE_DEPTH
+		env.fog_depth_begin = preset.fog_depth_begin
+		env.fog_depth_end = preset.fog_depth_end
+		env.fog_depth_curve = 1.0
+	else:
+		env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	env.fog_density = preset.fog_density
 	env.fog_height = preset.fog_height
 	env.fog_height_density = preset.fog_height_density
@@ -95,8 +143,18 @@ func apply(i: int) -> void:
 	sun.basis = Basis.looking_at(-d, Vector3.UP if absf(d.y) < 0.99 else Vector3.FORWARD)
 	sun.light_color = preset.sun_color
 	sun.light_energy = preset.sun_energy
+	sun.light_specular = preset.sun_specular
+	CarLights.set_on(preset.headlights)
 	refresh_graphics()
 
 
 func refresh_graphics() -> void:
 	Graphics.tweak(env, sun, preset.sun_angular_deg if preset != null else 0.0)
+	if preset != null and not preset.sun_shadows:
+		sun.shadow_enabled = false
+	if preset != null and preset.ssao_intensity <= 0.0:
+		env.ssao_enabled = false
+	if preset != null and preset.shadow_normal_bias > 0.0:
+		sun.shadow_normal_bias = preset.shadow_normal_bias
+	if preset != null and preset.glow_screen:
+		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN

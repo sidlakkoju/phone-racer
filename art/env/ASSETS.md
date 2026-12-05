@@ -16,12 +16,11 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 - `<asset>_col` is a box-only proxy with no material. Godot imports it as an ordinary visible MeshInstance3D, so the placement code should turn it into a collision shape and hide or drop it.
 - Barriers and boards that tile: origin at the start end on the ground, +X along the track, track-facing face on the local Blender Y=0 plane (Godot Z=0) with the body behind it (Blender +Y, Godot -Z).
 - GLBs reference shared textures in `game/env/hd/textures/` by relative path, so each atlas is imported once and shared by every asset of the family.
-- Materials: `env_barriers`, `env_fence`, `env_signage`, `env_buildings`, `env_emissive`, `start_light`, `lamp_lens`, `env_flag`.
+- Materials: `env_barriers`, `env_fence`, `env_signage`, `env_buildings`, `env_emissive`, `start_light`, `lamp_lens`, `env_flag`, `env_glass`, `env_glass_room`, `env_glass_rail`, `env_contact`, `start_gantry_screen`.
 - `start_light` and `lamp_lens` ship unlit. To light them, enable emission on the material (red for `start_light_1..5`, white for floodlight and grandstand lenses, any flag colour for `marshal_light_panel`).
 - `flag_cloth` has a second UV set: U is 0 at the hoist and 1 at the fly end, V is 0 at the bottom, for weighting a vertex-shader wave.
-- Baked ambient occlusion and per-variant grime are stored in vertex colours (COLOR_0). Godot multiplies them into albedo automatically (`vertex_color_use_as_albedo`).
-- Repeated barriers come in interchangeable variants (no suffix, `_b`, `_c`) with shifted weathering; mix them at random along a run.
-- `textures/world_grime_mask.png` (1024x1024 greyscale, tileable) is an optional world-space dirt mask: sample it with world XZ at roughly 30 m per tile and darken albedo to break up repetition further.
+- Baked ambient occlusion is stored in vertex colours (COLOR_0); `furniture.gdshaderinc` multiplies it into albedo. There is no grime term any more: the per-variant vertex grime and the world-space grime mask were removed in the modern venue pass.
+- Repeated barriers come in interchangeable variants (no suffix, `_b`, `_c`) with slightly shifted texture offsets; mix them at random along a run.
 - `<asset>_grass` meshes are optional weed tufts at the base (material `env_grass`); hide them where the barrier stands on tarmac.
 - `env_fence` is alpha-blended on purpose. In an in-engine test at 25 to 200 m an alpha-tested mesh turned solid or vanished in the mip chain; blending lets the wires average into a translucent veil. Alpha to coverage or alpha hash are alternatives if sorting is a problem.
 
@@ -33,29 +32,60 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 - LOD0 tubes have at least six sides (`MB(min_sides=6)`) and tyres sixteen.
 - Far LODs keep the silhouette and widen what would fall below a pixel: fence posts and top rails, pit-wall posts, gantry truss chords and diagonals (`MB.truss` scales radii 1.5 and 2.4 times in LOD1 and LOD2), sign posts, flag poles, and the floodlight ladder (a single strip in LOD2). Parts that cannot hold a pixel and are not silhouette (fence cables, ladder rungs, safety hoops, lightning rod) are dropped instead.
 - `blender -b art/env/<family>.blend -P art/env/scripts/check_coplanar.py` lists faces of one mesh that lie in the same plane, face the same way and overlap (z-fighting); `-- <object prefix>` limits it and `COPLANAR_MAX=n` lists more pairs. Barriers and signage are clean. The buildings report only joints between parts of the same material (truss nodes, rail ends).
-- Vertex colours hold ambient occlusion and one low-frequency grime term only; texture detail is broad (wear, streaks and scuffs are few and wide, normal maps at 30 to 60 % of their source strength).
+- Vertex colours hold ambient occlusion only; texture detail is broad (normal maps at 20 to 60 % of their source strength).
 - In-engine checks: `tests/env_shots.gd` has close-up spots for every family (`ONLY=close`, `ONLY=pit_garages`; `RES=2560x1440 WINDOWED=1` sets the window size), and `tests/flicker_probe.gd` holds the camera at six spots, moves it 0.6 mm between frames and reports how many pixels change by more than 0.1 in brightness, with a heat image per spot (`OUT=...`, `ONLY=...`, `GFX_AA=taa` to test a temporal mode). Filled areas in the heat image are z-fighting; thin lines are edge aliasing. Run both with `PHONE_RACER_PORT=0` while another copy of the game is open.
 
-### Triangles before and after v2
+## Modern venue pass (v3)
+
+The buildings family was rebuilt as a new, clean F1-style venue: white composite panels, anodised aluminium, mirror-tinted curtain-wall glass, dark steel accents, no weathering and no invented logos (functional text only: garage numbers, PIT LANE, RACE CONTROL).
+
+- **Textures.** `texgen.build_buildings` is procedural apart from two faint CC0 concrete details (ambientCG Concrete031 and Concrete034, already credited). Regions of the 4096 atlas: `wall` (white composite, 2 x 1 m panels with a few per cent of tone variation), `cladding` (aluminium), `garage_wall` (mid grey), `glass`, `interior` (the dim room layer the glass shader shows behind the panes), `door` (roller shutter), `garage_1..20`, `text_control`, `text_pitlane`, `steel_white`, `steel_dark`, `seats`, `floor` (glossy epoxy), `roof`, `paving`, `precast`, and the swatches `red`, `green`, `blue`, `orange`, `galv`, `hedge`, `tyre`, `satin`, `bark`, `quilt_red`, `quilt_blue`. The emissive atlas has three screen contents (`screen`, `screen_b`, `screen_c`) and `floor_glow`, a soft streak on floor-coloured albedo that fakes the light bars' reflection in the garage floor. `texgen.WEAR` (0.15) scales every streak, scuff, rust and base-grime term of the barrier and signage atlases.
+- **Glass.** Glazing uses its own material `env_glass` (same atlas) drawn by `furniture_glass.gdshader`: neutral grey-green panes whose reflectivity rises towards grazing angles, with a room from the `interior` strip behind each 1 m pane: the strip holds 32 rooms, and each pane picks one at random (by pane and storey), with about 30 % unlit, brightness varied by 40 % either way and a warm or cool tint. `glass_rows` in the shader holds the atlas rows of `glass` and `interior`. `FurnitureMaterials.set_windows` raises the glow with the preset's lamp energy; at night about half the panes are lit warm. The control room uses `env_glass_room`, the same shader with every pane lit and 2.6 times the glow. Panes sit 12 cm behind the spandrel bands with reveals, and LOD0 has a mullion fin every 2 m.
+- **Pit building.** 130 x 12.5 m: twenty 6 m garage bays, a terrace floor with a glass balustrade and a cantilevered glass floor above them, a roof canopy with a 0.7 m fascia on columns and tapered outriggers, plant rooms and HVAC on the rear roof, and a 10 m race control tower (five storeys and a control room with outward-leaning glass, 23.5 m). The constants are at the top of `build_buildings.py` and mirrored in `FurnitureCatalog.GARAGE`.
+- **Garages.** The LOD meshes contain only the door openings. `pit_building_bay` (catalogue key `bay`) is the whole interior of one bay (door opening 5.0 x 3.6 m, 5.7 m wide, 9.0 m deep, 3.8 m high): tessellated floor and walls with baked contact shading, an overhead truss rig with light bars, air lines and a monitor on a boom, tyre trolleys, an engineer desk, cabinets, screens, a rear doorway and painted floor marks. `pit_building_door` (key `door`) is one slatted roller door. `PitGarages` (`game/scripts/world/furniture/pit_garages.gd`) draws a door per bay, rolls it up by scaling it towards its top edge, and shows a bay interior and its light only while that door is open. It also owns a collision box per door (solid until the door is 55 % open), one reflection probe that sits in the open bay nearest the player so the epoxy floor mirrors the light bars, and the tuning-panel trigger.
+- **Collision.** `pit_building_col` is a pier and a dividing wall per bay boundary, the block behind the garages (starting at the cabinets) and the tower; the bays themselves are open and the car drives on the ground under the floor.
+- **Grandstand.** 40 x 18 m: front wall with a blank fascia and gates, sixteen seat rows with two vomitories, a walkway and glass-fronted boxes behind the top row, a 0.4 m roof on six tapered cantilever rafters with masts, fore-stays, back-stays and a gutter. LOD1 seats are two quads each and LOD2 seats are strips per block.
+- **Paddock.** `paddock` covers the 47.4 m behind the pit building: a 22 m boulevard with drainage channels and street lights, four 27 x 12 m hospitality buildings of two and three storeys (glazed fronts, cantilevered terraces with glass balustrades, entrance canopies, planters with shrubs, palms, umbrellas, totems), gatehouses and fence across both boulevard ends, scooter racks, bins and service gear at the back of the garages, a truck yard and a perimeter fence. Its pivot is the pit building's pivot moved 12.5 m back.
+- **Start gantry.** Legs 21.8 m apart (behind the pit wall and the outer wall), a 1.45 m truss beam with walkway, handrail, ladder and blank fascia, and a flush black light panel. `start_gantry_screen` (catalogue key `screen`) is a separate flat quad with its own material and UV 0..1 (top-left corner at UV (0,0) as seen by an approaching driver once exported). Godot local centre (-0.425, 8.345, 0), 4.5 m wide along Z, 1.69 m high, facing -X, unchanged from the old `timing_display`.
+- **Marshal post.** A cabin on a 1 m platform behind a 3.6 m debris fence, with stairs and a path. The fence wraps three sides. `marshal_light_panel` is two quads back to back on a mast at the -X end, above the fence and perpendicular to the track, so one of them faces oncoming cars whichever way the post is placed. `marshal_post_num_1..8` (catalogue keys `num_1..8`) are number plates; the placement code gives each post one.
+- **Floodlight.** Galvanised twelve-sided pole in three sections, plinth, cabinet, caged ladder, catwalk and a head of 72 fixtures on yokes in six staggered rows tilted 10 to 25 degrees, some with visors, centred 30.8 m up, with ladder hoops every 0.72 m and two rest platforms (material `lamp_lens`).
+- **Pit wall.** 126 m, with nine 12 m team-stand decks (2 m gaps centred on multiples of 14 m; the placement code slides the wall so the gantry leg stands in a gap).
+- **Unchanged names.** `start_light_1..5`, `marshal_light_panel`, `flag_cloth`, and the materials `lamp_lens` and `start_light`.
+
+## Realism pass (v4)
+
+- **Glass.** `furniture_glass.gdshader` treats a pane as a mirror-tinted sheet: metallic 1, roughness `glass_rough` (0.06), F0 `glass_f0`, so it reflects the sky radiance map. Each pane tilts its normal by `pane_warp` so reflections break at the mullions, reflections below a faked skyline are darkened, and the room layer only shows where the reflection is dark. The `interior` strip has blinds at varied heights instead of coloured blocks. `env_glass_rail` (balustrades) is the same shader with a low F0 and no room layer.
+- **Shared shading.** `furniture.gdshaderinc` darkens vertical faces towards the model's ground plane (`base_dark`, 0.35 m falloff) and adds a slow world-space tone drift (`tone_var`). `texgen.panels` gives each wall and cladding panel its own tone and a slight warm or cool cast, with faint rain streaks from the top joint.
+- **Contact shadows.** `env_contact` (64 px RGBA gradient, alpha-blended, drawn by `furniture_fence.gdshader`) is a skirt of ground quads around wall bases, plinths and the pit wall in LOD0 and LOD1 (`skirt_line`, `skirt_rect` in `build_buildings.py`).
+- **Garage doors.** `pit_building_door` uses the `door` region (32 slats of 24 px, about 109 mm, with a convex highlight, an interlock line and scuffs) on 31 profiled slats, with 70 mm dark guide rails. Garage numbers are 0.84 x 0.78 m plates on the terrace edge. `PitGarages.REST` leaves a few doors open or part open.
+- **Canopy.** The pit building's track-side fascia is 1.9 m deep and carries `led_band` (emissive atlas, neutral dark LED modules with one light line), with a strut and a hanger per column. Louvre blades shade the top-floor glazing and curtain walls have a transom.
+- **Other.** Start lights have dark red LED lenses and half visors; the floodlight pole is three slip-jointed galvanised sections and the head is 60 slim rectangular fixtures, each aimed slightly differently; grandstand seats use three shades in a chevron, the front band is `led_band`, the roof covers the rear three quarters of the rows and the vomitories are numbered; the marshal cabin is open, orange below and white above, with a sloped roof, a belt-faced base and a 0.9 m number plate on the fence; pit-wall stand panels are neutral greys.
+- **Round 8.** Cladding panels are 3.2 x 1.2 m with darker joints and wall panels in the garages are 1 m wide; `led_band` is a near-black glossy module strip with seams every metre and a metal edge; glass F0 is lower, panes tilt more at grazing angles and vary by face, and mullions are dark grey; grandstand seats pick one of four close blues (about 6% grey) per seat and the roof has a 0.6 m front fascia with a gutter; the floodlight pole is one galvanised tone on a 0.3 m pad with a paved apron and cable duct, its head has an outer frame and finned fixture backs; the marshal platform is 1.6 m up with one mesh screen towards the track, flag holders and a radio box; pit-wall stands have clad fascias, dark trims, a drip edge, cable trunking, monitor brackets, five-star chair bases and step handrails; the pit building rear has glazed double entrances with canopies, exit signs, door canopies and louvre panels.
+- **Round 8b.** Each garage door has a galvanised roller housing above it and a per-instance tone (`inst_tone`, set by `PitGarages`); `pit_building_bay` gains wall trunking with drops and sockets, an electrical cabinet, two wheel-gun stands with hoses to the overhead reels, a cooling fan with a duct, four car stands and `env_contact` shading in the floor and wall corners (third material); the marshal post has extinguishers on a board on the base and chipped orange paint; the pit building rear has condensers on pads, wall-mounted condensers and cable tray risers; the start gantry has a mesh walkway deck (`env_fence`, fourth material), a second cable tray and bolted splice plates.
+- **Round 9.** The orange swatch is clean satin with light streaks (no chips) and the seat strip has no grey seats; `led_band` is lighter (about 22/255), glossier, with module seams every 0.5 m and a wider bezel; garage floor roughness is 0.1 and the fan is gone; the floodlight pad and the marshal slab extend below ground so they cannot float on a slope, the ladder has standoff brackets every 1.5 m and fixtures have two fins; pit-wall stands have a satin fascia, a mesh rear panel with a full-height rail frame, monitors tilted back and metal steps; the marshal cabin has a door frame and a clamp rail on the screen; the grandstand front has a double handrail. Glass: smoother faked skyline (removes the wavy line on large panes), lower reflectance head-on and at night, more and more varied lit rooms at night.
+- `Region.uv` clamps U for swatch regions, so a tube that wraps more than once no longer samples the neighbouring swatch (this was the green stripe on the floodlight pole).
+
+### Triangles: v2 and modern pass
 
 | Asset | LOD0 | LOD1 | LOD2 |
 |---|---|---|---|
-| armco | 1324 → 1572 | 644 → 644 | 196 → 196 |
-| armco_end | 1896 → 2094 | 890 → 890 | 260 → 260 |
-| tyre_wall | 5122 → 6830 | 3054 → 3058 | 824 → 824 |
-| tyre_wall_painted | 5122 → 6830 | 3054 → 3058 | 824 → 824 |
-| concrete_barrier | 306 → 212 | 166 → 86 | 38 → 38 |
-| concrete_fence | 1456 → 918 | 634 → 512 | 144 → 96 |
-| braking_board_300 | 744 → 748 | 268 → 292 | 60 → 32 |
-| corner_board_01 | 448 → 470 | 182 → 206 | 32 → 22 |
-| sponsor_board_1 | 1462 → 510 | 850 → 200 | 86 → 52 |
-| pit_building | 6044 → 16410 | 3320 → 3138 | 660 → 654 |
-| pit_wall | 6962 → 6470 | 3494 → 1294 | 864 → 960 |
-| grandstand | 34846 → 36318 | 18920 → 18962 | 4648 → 4642 |
-| floodlight | 5502 → 4028 | 2490 → 550 | 232 → 198 |
-| start_gantry | 8356 → 6702 | 3322 → 1670 | 630 → 660 |
-| marshal_post | 1644 → 1296 | 408 → 384 | 152 → 128 |
-| flag_pole | 354 → 348 | 118 → 118 | 23 → 23 |
+| armco | 1572 → 1572 | 644 → 644 | 196 → 196 |
+| armco_end | 2094 → 2094 | 890 → 890 | 260 → 260 |
+| tyre_wall | 6830 → 6830 | 3058 → 3058 | 824 → 824 |
+| tyre_wall_painted | 6830 → 6830 | 3058 → 3058 | 824 → 824 |
+| concrete_barrier | 212 → 212 | 86 → 86 | 38 → 38 |
+| concrete_fence | 918 → 918 | 512 → 512 | 96 → 96 |
+| braking_board_300 | 748 → 748 | 292 → 292 | 32 → 32 |
+| corner_board_01 | 470 → 470 | 206 → 206 | 22 → 22 |
+| sponsor_board_1 | 510 → 510 | 200 → 200 | 52 → 52 |
+| pit_building | 16410 → 33956 | 3138 → 6219 | 654 → 974 |
+| pit_wall | 6470 → 17348 | 1294 → 3512 | 960 → 1606 |
+| grandstand | 36318 → 37640 | 18962 → 5956 | 4642 → 450 |
+| paddock | new: 48142 | new: 9028 | new: 1088 |
+| floodlight | 4028 → 9138 | 550 → 1124 | 198 → 134 |
+| start_gantry | 6702 → 7558 | 1670 → 1940 | 660 → 364 |
+| marshal_post | 1296 → 998 | 384 → 887 | 128 → 318 |
+| flag_pole | 348 → 348 | 118 → 118 | 23 → 23 |
 
 ## Family: barriers (`art/env/barriers.blend`)
 
@@ -482,62 +512,72 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 ### pit_building
 
 - **File:** `game/env/hd/pit_building.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 86.62 x 17.75 x 25.30 m
-- **Triangles:** LOD0 16410, LOD1 3138, LOD2 654
-- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_emissive` (emissive atlas 1024x1024 (albedo, ORM, emission))
+- **Size (X along track, Y depth, Z height in Blender):** 135.44 x 19.60 x 30.87 m
+- **Triangles:** LOD0 33956, LOD1 6219, LOD2 974
+- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_contact` (); `env_emissive` (emissive atlas 1024x1024 (albedo, ORM, emission)); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `env_glass_rail` (); `env_glass_room` ()
 - **Pivot:** start end on the ground, front on local Y=0 facing -Y (toward pit lane / track), body extends to +Y
 - **Tiling:** single building, +X along the track
-- **Special meshes:** `pit_building_col` (collision, 24 triangles)
+- **Special meshes:** `pit_building_col` (collision, 528 triangles), `pit_building_door` (224 triangles), `pit_building_bay` (4290 triangles)
 
 ### pit_wall
 
 - **File:** `game/env/hd/pit_wall.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 84.00 x 2.50 x 3.22 m
-- **Triangles:** LOD0 6470, LOD1 1294, LOD2 960
-- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_emissive` (emissive atlas 1024x1024 (albedo, ORM, emission)); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM))
-- **Pivot:** start end on the ground; -Y face of the wall (with the fence) faces the track, timing stands on +Y (pit lane) side; sits about 16 m in front (-Y) of pit_building
-- **Tiling:** single 84 m piece
+- **Size (X along track, Y depth, Z height in Blender):** 126.00 x 3.07 x 3.23 m
+- **Triangles:** LOD0 17348, LOD1 3512, LOD2 1606
+- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_contact` (); `env_emissive` (emissive atlas 1024x1024 (albedo, ORM, emission)); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM))
+- **Pivot:** start end on the ground; -Y face of the wall (with the fence) faces the track, team stands on +Y (pit lane) side; decks are 12 m long with 2 m gaps centred on multiples of 14 m
+- **Tiling:** single 126 m piece
 - **Special meshes:** `pit_wall_col` (collision, 12 triangles)
 
 ### grandstand
 
 - **File:** `game/env/hd/grandstand.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 42.85 x 16.98 x 13.84 m
-- **Triangles:** LOD0 36318, LOD1 18962, LOD2 4642
-- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
+- **Size (X along track, Y depth, Z height in Blender):** 42.85 x 22.30 x 17.90 m
+- **Triangles:** LOD0 37640, LOD1 5956, LOD2 450
+- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_contact` (); `env_emissive` (emissive atlas 1024x1024 (albedo, ORM, emission)); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
 - **Pivot:** start end on the ground, front on local Y=0 facing -Y (toward pit lane / track), body extends to +Y
 - **Tiling:** single building, +X along the track
 - **Special meshes:** `grandstand_col` (collision, 48 triangles)
 
+### paddock
+
+- **File:** `game/env/hd/paddock.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 142.07 x 47.40 x 12.31 m
+- **Triangles:** LOD0 48142, LOD1 9028, LOD2 1088
+- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM)); `env_frond` (); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
+- **Pivot:** pit_building pivot moved 12.5 m back (local Y=0 is the building's rear face); boulevard, hospitality row, truck yard and fence extend to +Y 47.4 m
+- **Tiling:** single piece behind pit_building
+- **Special meshes:** `paddock_col` (collision, 132 triangles)
+
 ### floodlight
 
 - **File:** `game/env/hd/floodlight.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 5.00 x 2.61 x 33.00 m
-- **Triangles:** LOD0 4028, LOD1 550, LOD2 198
-- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
+- **Size (X along track, Y depth, Z height in Blender):** 7.99 x 4.00 x 34.12 m
+- **Triangles:** LOD0 9138, LOD1 1124, LOD2 134
+- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_contact` (); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
 - **Pivot:** pole base centre on the ground; lamp bank aims toward -Y
 - **Tiling:** single prop
-- **Special meshes:** `floodlight_col` (collision, 24 triangles)
+- **Special meshes:** `floodlight_col` (collision, 36 triangles)
 
 ### start_gantry
 
 - **File:** `game/env/hd/start_gantry.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 1.63 x 17.40 x 9.28 m
-- **Triangles:** LOD0 6702, LOD1 1670, LOD2 660
-- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_emissive` (emissive atlas 1024x1024 (albedo, ORM, emission)); `lamp_lens` (emissive atlas albedo 1024x1024, emission off); `start_light` (emissive atlas albedo 1024x1024, emission off)
-- **Pivot:** track centre on the ground under the beam; beam spans local Y (16 m between column centres); lights and timing display face -X toward cars approaching in +X
+- **Size (X along track, Y depth, Z height in Blender):** 2.40 x 24.20 x 9.28 m
+- **Triangles:** LOD0 7558, LOD1 1940, LOD2 364
+- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_contact` (); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM)); `lamp_lens` (emissive atlas albedo 1024x1024, emission off); `start_gantry_screen` (no texture, flat dark colour; the game draws the live timing screen on it); `start_light` (emissive atlas albedo 1024x1024, emission off)
+- **Pivot:** track centre on the ground under the beam; beam spans local Y (21.8 m between leg centres); lights and the screen face -X toward cars approaching in +X
 - **Tiling:** single prop; span set by SPAN in build_buildings.py
-- **Special meshes:** `start_gantry_col` (collision, 24 triangles), `start_light_1` (20 triangles), `start_light_2` (20 triangles), `start_light_3` (20 triangles), `start_light_4` (20 triangles), `start_light_5` (20 triangles), `timing_display` (2 triangles)
+- **Special meshes:** `start_gantry_col` (collision, 24 triangles), `start_light_1` (28 triangles), `start_light_2` (28 triangles), `start_light_3` (28 triangles), `start_light_4` (28 triangles), `start_light_5` (28 triangles), `start_gantry_screen` (2 triangles)
 
 ### marshal_post
 
 - **File:** `game/env/hd/marshal_post.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 3.77 x 2.66 x 3.00 m
-- **Triangles:** LOD0 1296, LOD1 384, LOD2 128
-- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM)); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
-- **Pivot:** front-left corner on the ground; open front faces -Y (track)
+- **Size (X along track, Y depth, Z height in Blender):** 6.60 x 5.00 x 5.06 m
+- **Triangles:** LOD0 998, LOD1 887, LOD2 318
+- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_contact` (); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM)); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
+- **Pivot:** front-left corner on the ground; the debris fence on local Y=0 faces -Y (track); the light panel on its mast at the -X end is two-sided along X
 - **Tiling:** single prop
-- **Special meshes:** `marshal_post_col` (collision, 36 triangles), `marshal_light_panel` (2 triangles)
+- **Special meshes:** `marshal_post_col` (collision, 48 triangles), `marshal_post_num_1` (12 triangles), `marshal_post_num_2` (12 triangles), `marshal_post_num_3` (12 triangles), `marshal_post_num_4` (12 triangles), `marshal_post_num_5` (12 triangles), `marshal_post_num_6` (12 triangles), `marshal_post_num_7` (12 triangles), `marshal_post_num_8` (12 triangles), `marshal_light_panel` (4 triangles)
 
 ### flag_pole
 

@@ -44,6 +44,12 @@ struct ContentView: View {
         .onChange(of: menu.visible) { _, visible in
             if visible { releaseInputs() }
         }
+        .onChange(of: game.garage) { _, inGarage in
+            if inGarage {
+                releaseInputs()
+                showingSettings = true
+            }
+        }
         .onAppear {
             link.start()
             if let saved = savedPayload {
@@ -69,7 +75,7 @@ struct ContentView: View {
                 onCancel: { scanning = false }
             )
         }
-        .sheet(isPresented: $showingSettings) {
+        .sheet(isPresented: $showingSettings, onDismiss: { if game.garage { tuning.leaveGarage() } }) {
             SettingsSheet(
                 tuning: tuning,
                 menuAvailable: game.menu != nil && !menu.visible,

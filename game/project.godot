@@ -41,6 +41,34 @@ gfx_dither={
 "type": "float",
 "value": 0.0
 }
+flood_map_a={
+"type": "sampler2D",
+"value": ""
+}
+flood_map_b={
+"type": "sampler2D",
+"value": ""
+}
+flood_masts={
+"type": "sampler2D",
+"value": ""
+}
+flood_cars={
+"type": "sampler2D",
+"value": ""
+}
+flood_grid={
+"type": "sampler2D",
+"value": ""
+}
+flood_params={
+"type": "vec4",
+"value": Vector4(0, 0, 1, 0)
+}
+flood_tint={
+"type": "vec4",
+"value": Vector4(1, 1, 1, 0)
+}
 
 [importer_defaults]
 

@@ -1,0 +1,51 @@
+[gd_resource type="Resource" script_class="SkyPreset" format=3]
+
+[ext_resource type="Script" path="res://scripts/world/sky_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Night"
+key = "night"
+tiles = 2
+tile_core = 8192
+tile_pad = 16
+band_bottom_deg = 10.0
+sun_azimuth_deg = 215.637
+sun_elevation_deg = 17.03
+yaw_deg = 180.6
+sky_energy = 0.004
+sun_clamp = 2.0
+ground_albedo = Color(0.06, 0.06, 0.065, 1)
+sun_color = Color(0.62, 0.72, 1, 1)
+sun_energy = 0.12
+sun_angular_deg = 0.53
+exposure = 1.0
+fog_density = 0.0006
+fog_aerial = 0.0
+fog_light_color = Color(0.05, 0.055, 0.07, 1)
+glow_intensity = 0.6
+glow_threshold = 2.5
+glow_screen = true
+sky_irradiance = Color(0.4224, 0.5391, 0.7447, 1)
+sun_irradiance = Color(0, 0, 0, 1)
+sun_shadows = false
+sky_warmth = Color(1, 1, 1, 0)
+warmth_height = 0.05
+lamp_energy = 70.0
+panel_scale = 3.0
+flood_energy = 2.3
+flood_color = Color(0.97, 0.985, 0.985, 1)
+headlights = true
+visible_clamp = 3.0
+sky_base = Color(0.0035, 0.0045, 0.0075, 1)
+sky_dome = Color(0.022, 0.017, 0.013, 1)
+dome_height = 0.12
+halo_energy = 10.0
+grade_mix = 1.0
+grade_sun = Color(0.022, 0.024, 0.03, 1)
+grade_side = Color(0.022, 0.024, 0.03, 1)
+grade_opp = Color(0.022, 0.024, 0.03, 1)
+grade_zenith = Color(0.0012, 0.0018, 0.0045, 1)
+grade_height = 0.25
+grade_detail = 0.0
+ssao_intensity = 0.0

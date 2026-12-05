@@ -1,4 +1,4 @@
-use crate::elevation::{build_profile, ElevationParams, Terrain};
+use crate::elevation::{build_profile, ElevationParams, RectPad, Terrain};
 use glam::{DVec3, Vec3};
 use std::sync::Arc;
 
@@ -36,9 +36,33 @@ pub const PIT_TAPER: f64 = 30.0;
 pub const PIT_LANE_MIN: f64 = 100.0;
 pub const PIT_LANE_MAX_BEFORE: f64 = 110.0;
 pub const PIT_LANE_MAX_AFTER: f64 = 50.0;
-pub const PADDOCK_DEPTH: f64 = 24.0;
+pub const PADDOCK_DEPTH: f64 = 60.0;
 pub const STAND_DEPTH: f64 = 28.0;
 pub const PAD_MARGIN: f64 = 10.0;
+pub const GRAVEL_TAPER: f64 = 12.0;
+pub const RUNOFF_TAPER: f64 = 16.0;
+pub const EDGE_DILATE: i64 = 4;
+pub const EDGE_BLUR: i64 = 4;
+pub const PIT_ROAD_WIDTH: f64 = 6.0;
+pub const PIT_DIVERGE: f64 = 26.0;
+pub const PIT_DECEL: f64 = 12.0;
+pub const PIT_SWING: f64 = 32.0;
+pub const PIT_JOIN: f64 = 12.0;
+pub const PIT_FLARE: f64 = 10.0;
+pub const PIT_ACCEL: f64 = 45.0;
+pub const PIT_MERGE: f64 = 30.0;
+pub const PIT_NOSE_CLEAR: f64 = 1.2;
+pub const PIT_SWING_START: f64 = 0.25;
+pub const PIT_NOSE_ROUND: f64 = 3.0;
+pub const PIT_ROAD_PAD: f64 = 24.0;
+pub const PIT_CURB_CLEAR: f64 = 3.0;
+pub const KERB_GAP_FILL: usize = 6;
+pub const PIT_BUILDING_LENGTH: f64 = 130.0;
+pub const PADDOCK_PAD_EXTRA: f64 = 15.0;
+pub const GRAVEL_SINK: f64 = 0.13;
+pub const GRAVEL_LIP: f64 = 0.6;
+pub const GRAVEL_WANDER_IN: f64 = 0.9;
+pub const GRAVEL_WANDER_OUT: f64 = 0.3;
 
 pub const DEFAULT_CONTROL_POINTS: [(f64, f64); 23] = [
     (-200.0, 0.0), (150.0, 0.0), (230.0, -15.0), (260.0, -70.0),
@@ -87,20 +111,86 @@ pub struct Paddock {
     pub lane_outer: f64,
     pub pad_outer: f64,
     pub stand_outer: f64,
+    pub entry_full: f64,
+    pub entry_swing: f64,
+    pub entry_join: f64,
+    pub entry_nose: f64,
+    pub exit_swing: f64,
+    pub exit_join: f64,
+    pub exit_nose: f64,
+    pub exit_merge: f64,
+    pub road_width: f64,
+    pub building_length: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PitBand {
+    pub paved_inner: f64,
+    pub paved_outer: f64,
+    pub road_inner: f64,
+    pub road_outer: f64,
+}
+
+fn ease(a: f64, b: f64, x: f64) -> f64 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 impl Paddock {
-    pub fn paved_outer(&self, s: f64) -> f64 {
-        if s < self.entry || s > self.exit {
-            return 0.0;
-        }
-        let rise = ((s - self.entry) / (self.lane_from - self.entry)).min((self.exit - s) / (self.exit - self.lane_to)).clamp(0.0, 1.0);
-        HALF_WIDTH + (self.lane_outer - HALF_WIDTH) * rise
+    pub fn nose_lat(&self) -> f64 {
+        self.wall + PIT_NOSE_CLEAR
     }
 
-    pub fn pads(&self) -> [Pad; 2] {
+    pub fn band(&self, s: f64) -> Option<PitBand> {
+        if s < self.entry || s > self.exit {
+            return None;
+        }
+        let span = self.lane_outer - HALF_WIDTH;
+        let (road_inner, road_outer, nose) = if s < self.lane_from {
+            let inner = HALF_WIDTH + (self.lane_inner - HALF_WIDTH) * ease(self.entry_swing, self.entry_join, s);
+            (inner, HALF_WIDTH + span * ease(self.entry, self.lane_from, s), s - self.entry_nose)
+        } else if s <= self.lane_to {
+            (self.lane_inner, self.lane_outer, PIT_NOSE_ROUND)
+        } else {
+            let inner = HALF_WIDTH + (self.lane_inner - HALF_WIDTH) * (1.0 - ease(self.exit_swing, self.exit_join, s));
+            (inner, HALF_WIDTH + span * (1.0 - ease(self.lane_to, self.exit, s)), self.exit_nose - s)
+        };
+        let paved_inner = if nose <= 0.0 {
+            HALF_WIDTH
+        } else if nose < PIT_NOSE_ROUND {
+            let t = 1.0 - nose / PIT_NOSE_ROUND;
+            HALF_WIDTH + (road_inner - HALF_WIDTH) * (1.0 - t * t).sqrt()
+        } else {
+            road_inner
+        };
+        let apron = if s >= self.lane_from && s <= self.lane_to { HALF_WIDTH } else { road_inner };
+        Some(PitBand { paved_inner: paved_inner.min(road_inner).min(apron), paved_outer: road_outer, road_inner, road_outer })
+    }
+
+    pub fn paved_outer(&self, s: f64) -> f64 {
+        self.band(s).map(|b| b.paved_outer).unwrap_or(0.0)
+    }
+
+    pub fn is_paved(&self, s: f64, lat_p: f64) -> bool {
+        if (s - self.centre()).abs() <= 0.5 * self.building_length && lat_p >= self.lane_outer && lat_p <= self.pad_outer {
+            return true;
+        }
+        self.band(s).is_some_and(|b| lat_p >= b.paved_inner && lat_p <= b.paved_outer)
+    }
+
+    pub fn centre(&self) -> f64 {
+        0.5 * (self.lane_from + self.lane_to)
+    }
+
+    pub fn paddock_span(&self) -> (f64, f64) {
+        let half = (0.5 * self.building_length).max(0.5 * (self.lane_to - self.lane_from));
+        (self.centre() - half - PADDOCK_PAD_EXTRA, self.centre() + half + PADDOCK_PAD_EXTRA)
+    }
+
+    pub fn pads(&self) -> [Pad; 3] {
         [
-            Pad { side: self.side, from: self.entry - PAD_MARGIN, to: self.exit + PAD_MARGIN, outer: self.pad_outer },
+            Pad { side: self.side, from: self.entry - PAD_MARGIN, to: self.lane_from, outer: PIT_ROAD_PAD },
+            Pad { side: self.side, from: self.lane_to, to: self.exit + PAD_MARGIN, outer: PIT_ROAD_PAD },
             Pad { side: -self.side, from: self.lane_from, to: self.lane_to, outer: self.stand_outer },
         ]
     }
@@ -114,7 +204,7 @@ pub struct Pad {
     pub outer: f64,
 }
 
-fn find_paddock(curvature: &[f64], zone: &[Zone], station: &[f64], length: f64) -> Option<Paddock> {
+fn find_paddock(curvature: &[f64], zone: &[Zone], curbed: &[u8], station: &[f64], length: f64) -> Option<Paddock> {
     let n = curvature.len();
     let straight = |i: usize| curvature[i].abs() < STRAIGHT_CURVATURE && zone[i] == Zone::None;
     if !straight(0) {
@@ -143,18 +233,168 @@ fn find_paddock(curvature: &[f64], zone: &[Zone], station: &[f64], length: f64) 
     let wall = HALF_WIDTH + PIT_WALL_GAP;
     let lane_inner = wall + PIT_WALL_DEPTH;
     let lane_outer = lane_inner + PIT_LANE_WIDTH;
+    let rel = |i: usize| if station[i] > length * 0.5 { station[i] - length } else { station[i] };
+    let mut curb_before = -length * 0.5;
+    let mut curb_after = length * 0.5;
+    for i in 0..n {
+        if curbed[i] == 1 {
+            let s = rel(i);
+            if s < 0.0 {
+                curb_before = curb_before.max(s + SAMPLE_SPACING);
+            } else {
+                curb_after = curb_after.min(s - SAMPLE_SPACING);
+            }
+        }
+    }
+    let entry_room = lane_from - PIT_JOIN - (curb_before + PIT_CURB_CLEAR);
+    let entry_need = PIT_SWING + PIT_DECEL + PIT_DIVERGE;
+    let ek = (entry_room / entry_need).clamp(0.3, 1.0);
+    let entry_join = lane_from - PIT_JOIN * ek;
+    let entry = entry_join - (PIT_SWING + PIT_DECEL + PIT_DIVERGE) * ek;
+    let entry_swing = entry + (entry_join - entry) * PIT_SWING_START;
+    let entry_full = entry_swing;
+    let exit_room = (curb_after - PIT_CURB_CLEAR) - (lane_to + PIT_JOIN);
+    let exit_need = PIT_SWING + PIT_ACCEL + PIT_MERGE;
+    let xk = (exit_room / exit_need).clamp(0.3, 1.0);
+    let exit_swing = lane_to + PIT_JOIN * xk;
+    let exit = exit_swing + (PIT_SWING + PIT_ACCEL + PIT_MERGE) * xk;
+    let exit_join = (exit_swing + (entry_join - entry_swing)).min(exit - 6.0);
+    let exit_merge = exit_join;
+    let nose_lat = wall + PIT_NOSE_CLEAR;
+    let swing_at = |frac: f64| {
+        let mut lo = 0.0;
+        let mut hi = 1.0;
+        for _ in 0..40 {
+            let mid = 0.5 * (lo + hi);
+            if mid * mid * (3.0 - 2.0 * mid) < frac {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        0.5 * (lo + hi)
+    };
+    let t = swing_at((nose_lat - HALF_WIDTH) / (lane_inner - HALF_WIDTH));
+    let entry_nose = entry_swing + (entry_join - entry_swing) * t;
+    let exit_nose = exit_join - (exit_join - exit_swing) * t;
     Some(Paddock {
         side,
-        entry: lane_from - PIT_TAPER,
+        entry,
         lane_from,
         lane_to,
-        exit: lane_to + PIT_TAPER,
+        exit,
         wall,
         lane_inner,
         lane_outer,
         pad_outer: lane_outer + PADDOCK_DEPTH,
         stand_outer: wall + STAND_DEPTH,
+        entry_full,
+        entry_swing,
+        entry_join,
+        entry_nose,
+        exit_swing,
+        exit_join,
+        exit_nose,
+        exit_merge,
+        road_width: PIT_ROAD_WIDTH,
+        building_length: PIT_BUILDING_LENGTH,
     })
+}
+
+fn fill_kerb_gaps(curbed: &[u8]) -> Vec<u8> {
+    let n = curbed.len();
+    let mut out = curbed.to_vec();
+    for i in 0..n {
+        if curbed[i] == 0 && curbed[(i + n - 1) % n] == 1 {
+            let mut j = 0;
+            while j <= KERB_GAP_FILL && curbed[(i + j) % n] == 0 {
+                j += 1;
+            }
+            if j <= KERB_GAP_FILL {
+                for k in 0..j {
+                    out[(i + k) % n] = 1;
+                }
+            }
+        }
+    }
+    out
+}
+
+fn zone_edges(curbed: &[u8], zone: &[Zone], zone_side: &[i8], station: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let n = curbed.len();
+    let edge: Vec<f64> = (0..n).map(|i| HALF_WIDTH + if curbed[i] == 1 { CURB_WIDTH } else { 0.0 }).collect();
+    let dilated: Vec<f64> = (0..n).map(|i| (-EDGE_DILATE..=EDGE_DILATE).map(|k| edge[wrapi(i as i64 + k, n)]).fold(f64::MIN, f64::max)).collect();
+    let smooth: Vec<f64> = (0..n).map(|i| (-EDGE_BLUR..=EDGE_BLUR).map(|k| dilated[wrapi(i as i64 + k, n)]).sum::<f64>() / (2 * EDGE_BLUR + 1) as f64).collect();
+    let length = station[n];
+    let mut g_in = vec![0.0; n];
+    let mut g_out = vec![0.0; n];
+    let mut r_out = vec![0.0; n];
+    let mut near_side = vec![0i8; n];
+    for i in 0..n {
+        let mut best = (usize::MAX, 0i8);
+        for k in 0..n as i64 / 2 {
+            for d in [k, -k] {
+                let j = wrapi(i as i64 + d, n);
+                if zone_side[j] != 0 && best.0 == usize::MAX {
+                    best = (k as usize, zone_side[j]);
+                }
+            }
+            if best.0 != usize::MAX {
+                break;
+            }
+        }
+        near_side[i] = if best.1 == 0 { 1 } else { best.1 };
+    }
+    for i in 0..n {
+        let sd = near_side[i] as f64;
+        g_in[i] = sd * (smooth[i] + GRAVEL_GAP);
+        g_out[i] = g_in[i];
+        r_out[i] = sd * HALF_WIDTH;
+    }
+    let mut start = 0;
+    while start < n && zone[start] == zone[wrapi(start as i64 - 1, n)] && zone_side[start] == zone_side[wrapi(start as i64 - 1, n)] {
+        start += 1;
+    }
+    if start == n {
+        start = 0;
+    }
+    let mut i = start;
+    while i < start + n {
+        let a = i;
+        let (kind, sd) = (zone[a % n], zone_side[a % n]);
+        let mut b = a + 1;
+        while b < start + n && zone[b % n] == kind && zone_side[b % n] == sd {
+            b += 1;
+        }
+        i = b;
+        if kind == Zone::None || sd == 0 {
+            continue;
+        }
+        let at = |k: usize| station[k % n] + if k >= n { length } else { 0.0 };
+        let side = sd as f64;
+        for k in a..b {
+            let j = k % n;
+            let u = (at(k) - at(a)).min(at(b - 1) - at(k)).max(0.0);
+            match kind {
+                Zone::Gravel => {
+                    let st = at(k);
+                    let wander_in = GRAVEL_WANDER_IN * (0.5 + 0.3 * (st / 7.3 + 1.1).sin() + 0.2 * (st / 2.9 + 0.4).sin());
+                    let wander_out = GRAVEL_WANDER_OUT * (0.6 * (st / 11.7 + 2.3).sin() + 0.4 * (st / 4.3 + 0.9).sin());
+                    let full = if u <= 1e-6 { 0.0 } else { 0.4 + 0.6 * (u / GRAVEL_TAPER).clamp(0.0, 1.0) };
+                    let inner = smooth[j] + GRAVEL_GAP + wander_in * full;
+                    let w = ((GRAVEL_DEPTH + wander_out) * full - wander_in * full).max(0.0);
+                    g_in[j] = side * inner;
+                    g_out[j] = side * (inner + w);
+                }
+                Zone::Tarmac => {
+                    let w = (smooth[j] - HALF_WIDTH + RUNOFF_DEPTH) * ease(0.0, RUNOFF_TAPER, u);
+                    r_out[j] = side * (HALF_WIDTH + w);
+                }
+                Zone::None => {}
+            }
+        }
+    }
+    (g_in, g_out, r_out)
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -190,6 +430,7 @@ pub struct Track {
     pub sides: Vec<DVec3>,
     pub curvature: Vec<f64>,
     pub curbed: Vec<u8>,
+    pub kerb: Vec<u8>,
     pub zone: Vec<Zone>,
     pub zone_side: Vec<i8>,
     pub length: f64,
@@ -202,6 +443,9 @@ pub struct Track {
     pub terrain: Option<Arc<Terrain>>,
     pub station: Vec<f64>,
     pub paddock: Option<Paddock>,
+    pub gravel_in: Vec<f64>,
+    pub gravel_out: Vec<f64>,
+    pub runoff_out: Vec<f64>,
 }
 
 pub fn grip_of(kind: Surface) -> f64 {
@@ -349,13 +593,16 @@ impl Track {
         for i in 0..count {
             station[i + 1] = station[i] + points[i].distance(points[(i + 1) % count]) as f64;
         }
-        let paddock = find_paddock(&curvature, &zone, &station, length);
+        let kerb = fill_kerb_gaps(&curbed);
+        let paddock = find_paddock(&curvature, &zone, &kerb, &station, length);
+        let (gravel_in, gravel_out, runoff_out) = zone_edges(&kerb, &zone, &zone_side, &station);
         Track {
             points: points.iter().map(|p| p.as_dvec3()).collect(),
             tangents: tangents32.iter().map(|t| t.as_dvec3()).collect(),
             sides,
             curvature,
             curbed,
+            kerb,
             zone,
             zone_side,
             length,
@@ -368,6 +615,9 @@ impl Track {
             terrain: None,
             station,
             paddock,
+            gravel_in,
+            gravel_out,
+            runoff_out,
         }
     }
 
@@ -386,16 +636,62 @@ impl Track {
         let bounds = (b.x, b.y, b.w, b.h);
         let mut prof = build_profile(&self.points, &self.tangents, &self.sides, &self.curvature, bounds, params);
         let pads: Vec<(f64, usize, usize, f64)> = self.paddock.map(|p| p.pads().iter().map(|pad| self.pad_span(pad)).collect()).unwrap_or_default();
-        let terrain = Terrain::build(&self.points, &self.sides, &mut prof, bounds, HALF_WIDTH + CURB_WIDTH + 1.5, &pads, params);
+        let rects: Vec<RectPad> = self.paddock_rect().into_iter().collect();
+        let mut terrain = Terrain::build(&self.points, &self.sides, &mut prof, bounds, HALF_WIDTH + CURB_WIDTH + 1.5, &pads, &rects, params);
         for (i, p) in self.points.iter_mut().enumerate() {
             p.y = prof.heights[i];
         }
+        self.sink_gravel(&mut terrain);
         self.heights = prof.heights;
         self.grade = prof.grade;
         self.vcurv = prof.vcurv;
         self.bank = prof.bank;
         self.elevation_seed = prof.seed;
         self.terrain = Some(Arc::new(terrain));
+    }
+
+    fn sink_gravel(&self, t: &mut Terrain) {
+        let n = self.points.len();
+        let reach = (GRAVEL_DEPTH + HALF_WIDTH + CURB_WIDTH + GRAVEL_GAP + 4.0) / t.cell;
+        let mut best = vec![(f64::MAX, usize::MAX); t.nx * t.nz];
+        for k in 0..n {
+            if self.gravel_out[k].abs() - self.gravel_in[k].abs() < 1e-6 && self.gravel_out[(k + 1) % n].abs() - self.gravel_in[(k + 1) % n].abs() < 1e-6 && self.gravel_out[(k + n - 1) % n].abs() - self.gravel_in[(k + n - 1) % n].abs() < 1e-6 {
+                continue;
+            }
+            let p = self.points[k];
+            let ci = ((p.x - t.x0) / t.cell).round() as i64;
+            let cj = ((p.z - t.z0) / t.cell).round() as i64;
+            let r = reach.ceil() as i64;
+            for j in (cj - r).max(0)..=(cj + r).min(t.nz as i64 - 1) {
+                for i in (ci - r).max(0)..=(ci + r).min(t.nx as i64 - 1) {
+                    let x = t.x0 + i as f64 * t.cell;
+                    let z = t.z0 + j as f64 * t.cell;
+                    let d2 = (x - p.x).powi(2) + (z - p.z).powi(2);
+                    let slot = &mut best[j as usize * t.nx + i as usize];
+                    if d2 < slot.0 {
+                        *slot = (d2, k);
+                    }
+                }
+            }
+        }
+        for j in 0..t.nz {
+            for i in 0..t.nx {
+                let (_, k0) = best[j * t.nx + i];
+                if k0 == usize::MAX {
+                    continue;
+                }
+                let x = t.x0 + i as f64 * t.cell;
+                let z = t.z0 + j as f64 * t.cell;
+                let k = self.nearest(DVec3::new(x, 0.0, z), k0 as i64) as usize;
+                let (lat, fi) = self.locate(DVec3::new(x, self.points[k].y, z), k);
+                let d = self.gravel_depth(lat, fi);
+                if d > 0.0 && lat.abs() > HALF_WIDTH + CURB_WIDTH {
+                    let w = ease(0.0, GRAVEL_LIP, d);
+                    let wave = 0.025 * ((x * 0.37 + z * 0.21).sin() * (x * 0.13 - z * 0.29).cos()) * ease(0.0, 2.0, d);
+                    t.h[j * t.nx + i] -= (GRAVEL_SINK * w + wave) as f32;
+                }
+            }
+        }
     }
 
     fn pad_span(&self, pad: &Pad) -> (f64, usize, usize, f64) {
@@ -479,6 +775,28 @@ impl Track {
         }
     }
 
+    fn mark_pit(&self, t: &Terrain, step: usize, mut mark: impl FnMut(usize, usize)) {
+        let Some(p) = self.paddock else {
+            return;
+        };
+        let size = step as f64 * t.cell;
+        let mut s = p.entry - 2.0;
+        while s <= p.exit + 2.0 {
+            let band = p.band(s.clamp(p.entry, p.exit)).unwrap();
+            let (c, side) = self.frame_at(s);
+            let mut lat = HALF_WIDTH;
+            while lat <= band.paved_outer + 2.0 {
+                let q = c + side * (lat * p.side);
+                let (fx, fz) = ((q.x - t.x0) / size, (q.z - t.z0) / size);
+                if fx >= 0.0 && fz >= 0.0 {
+                    mark(fx as usize, fz as usize);
+                }
+                lat += 0.5;
+            }
+            s += 0.5;
+        }
+    }
+
     pub fn terrain_view(&self, stride: usize) -> Option<TerrainView> {
         let t = self.terrain.as_ref()?;
         let st = stride.max(1);
@@ -490,6 +808,32 @@ impl Track {
                 fine[j * cc + i] = true;
             }
         });
+        self.mark_pit(t, st, |i, j| {
+            if i < cc && j < cr {
+                fine[j * cc + i] = true;
+            }
+        });
+        let size = st as f64 * t.cell;
+        for k in 0..self.points.len() {
+            let w = self.gravel_out[k].abs() - self.gravel_in[k].abs();
+            if w < 1e-6 {
+                continue;
+            }
+            let p = self.points[k];
+            let r = self.gravel_out[k].abs() + 2.0;
+            let (i0, i1) = (((p.x - r - t.x0) / size).floor().max(0.0) as usize, (((p.x + r - t.x0) / size).floor().max(0.0) as usize).min(cc.saturating_sub(1)));
+            let (j0, j1) = (((p.z - r - t.z0) / size).floor().max(0.0) as usize, (((p.z + r - t.z0) / size).floor().max(0.0) as usize).min(cr.saturating_sub(1)));
+            for j in j0..=j1 {
+                for i in i0..=i1 {
+                    let cx = t.x0 + (i as f64 + 0.5) * size - p.x;
+                    let cz = t.z0 + (j as f64 + 0.5) * size - p.z;
+                    let lat = cx * self.sides[k].x + cz * self.sides[k].z;
+                    if cx * cx + cz * cz < r * r && lat * self.gravel_out[k].signum() > 0.0 {
+                        fine[j * cc + i] = true;
+                    }
+                }
+            }
+        }
         let is_fine = |c: i64, r: i64| c >= 0 && r >= 0 && (c as usize) < cc && (r as usize) < cr && fine[r as usize * cc + c as usize];
         for r in 0..cr {
             for c in 0..cc {
@@ -590,35 +934,166 @@ impl Track {
         (p - self.points[index]).dot(self.sides[index])
     }
 
+    pub fn locate(&self, p: DVec3, index: usize) -> (f64, f64) {
+        let n = self.points.len();
+        let q = glam::DVec2::new(p.x, p.z);
+        let at = |i: usize| glam::DVec2::new(self.points[i].x, self.points[i].z);
+        let tan = |i: usize| glam::DVec2::new(self.tangents[i].x, self.tangents[i].z);
+        let f = |a: usize, t: f64| {
+            let b = (a + 1) % n;
+            let pt = at(a).lerp(at(b), t);
+            let tt = tan(a).lerp(tan(b), t);
+            (q - pt).dot(tt)
+        };
+        let along = (q - at(index)).dot(tan(index));
+        let mut a = if along >= 0.0 { index } else { (index + n - 1) % n };
+        for _ in 0..3 {
+            if f(a, 0.0) < 0.0 {
+                a = (a + n - 1) % n;
+            } else if f(a, 1.0) > 0.0 {
+                a = (a + 1) % n;
+            } else {
+                break;
+            }
+        }
+        let (mut lo, mut hi) = (0.0, 1.0);
+        if f(a, 0.0) < 0.0 {
+            hi = 0.0;
+        } else if f(a, 1.0) > 0.0 {
+            lo = 1.0;
+        } else {
+            for _ in 0..24 {
+                let mid = 0.5 * (lo + hi);
+                if f(a, mid) > 0.0 {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+        }
+        let t = 0.5 * (lo + hi);
+        let b = (a + 1) % n;
+        let pt = at(a).lerp(at(b), t);
+        let sd = glam::DVec2::new(self.sides[a].x, self.sides[a].z).lerp(glam::DVec2::new(self.sides[b].x, self.sides[b].z), t).normalize();
+        let lat = (q - pt).dot(sd);
+        let fi = a as f64 + t;
+        let fi = if (fi - index as f64).abs() > n as f64 * 0.5 { fi - n as f64 * (fi - index as f64).signum() } else { fi };
+        (lat, fi)
+    }
+
+    fn lerp_at(&self, v: &[f64], fi: f64) -> f64 {
+        let n = v.len();
+        let f = fi.floor();
+        let t = fi - f;
+        let a = wrapi(f as i64, n);
+        let b = (a + 1) % n;
+        v[a] + (v[b] - v[a]) * t
+    }
+
+    pub fn station_at(&self, fi: f64) -> f64 {
+        let n = self.points.len();
+        let f = fi.floor();
+        let t = fi - f;
+        let a = wrapi(f as i64, n);
+        self.station[a] + (self.station[a + 1] - self.station[a]) * t
+    }
+
+    pub fn s_rel_at(&self, fi: f64) -> f64 {
+        let s = self.station_at(fi);
+        if s > self.length * 0.5 {
+            s - self.length
+        } else {
+            s
+        }
+    }
+
+    pub fn curbed_at(&self, fi: f64) -> bool {
+        self.kerb[wrapi(fi.round() as i64, self.points.len())] == 1
+    }
+
+    pub fn gravel_depth(&self, lat: f64, fi: f64) -> f64 {
+        let gi = self.lerp_at(&self.gravel_in, fi);
+        let go = self.lerp_at(&self.gravel_out, fi);
+        let lz = lat * go.signum();
+        (lz - gi.abs()).min(go.abs() - lz)
+    }
+
+    pub fn runoff_depth(&self, lat: f64, fi: f64) -> f64 {
+        let ro = self.lerp_at(&self.runoff_out, fi);
+        let lz = lat * ro.signum();
+        (lz - HALF_WIDTH).min(ro.abs() - lz)
+    }
+
+    pub fn pit_paved(&self, lat: f64, fi: f64) -> bool {
+        match &self.paddock {
+            Some(p) => lat * p.side > 0.0 && p.is_paved(self.s_rel_at(fi), lat * p.side),
+            None => false,
+        }
+    }
+
+    pub fn paddock_rect(&self) -> Option<RectPad> {
+        let p = self.paddock?;
+        let (a0, a1) = p.paddock_span();
+        let i = self.index_at(p.centre());
+        let (origin, side) = self.frame_at(p.centre());
+        let t = self.tangents[i];
+        Some(RectPad {
+            origin: glam::DVec2::new(origin.x, origin.z),
+            along: glam::DVec2::new(t.x, t.z).normalize(),
+            across: glam::DVec2::new(side.x, side.z).normalize() * p.side,
+            a0: a0 - p.centre(),
+            a1: a1 - p.centre(),
+            c0: HALF_WIDTH + CURB_WIDTH + 1.5,
+            c1: p.pad_outer,
+            height_index: i,
+            own_from: self.index_at(a0),
+            own_len: (self.index_at(a1) + self.n() - self.index_at(a0)) % self.n() + 1,
+        })
+    }
+
+    pub fn in_paddock(&self, p: DVec3) -> bool {
+        let Some(pd) = self.paddock else {
+            return false;
+        };
+        let Some(r) = self.paddock_rect() else {
+            return false;
+        };
+        let q = glam::DVec2::new(p.x, p.z) - r.origin;
+        let (a, c) = (q.dot(r.along), q.dot(r.across));
+        a.abs() <= 0.5 * pd.building_length && c >= pd.lane_outer && c <= pd.pad_outer
+    }
+
     pub fn surface_kind(&self, p: DVec3, index: usize) -> Surface {
-        let lat = self.lateral_offset(p, index);
-        self.surface_at(lat, index, self.bounds.has_point(p.x, p.z))
+        if self.in_paddock(p) {
+            return Surface::Road;
+        }
+        let (lat, fi) = self.locate(p, index);
+        self.surface_at_fi(lat, fi, self.bounds.has_point(p.x, p.z))
     }
 
     pub fn surface_at(&self, lat: f64, index: usize, inside: bool) -> Surface {
+        self.surface_at_fi(lat, index as f64, inside)
+    }
+
+    pub fn surface_at_fi(&self, lat: f64, fi: f64, inside: bool) -> Surface {
         let off = lat.abs();
         if off <= HALF_WIDTH {
             return Surface::Road;
         }
-        let curb = self.curbed[index] == 1;
-        if off <= HALF_WIDTH + CURB_WIDTH && curb {
+        if off <= HALF_WIDTH + CURB_WIDTH && self.curbed_at(fi) {
             return Surface::Curb;
         }
         if !inside {
             return Surface::Road;
         }
-        if let Some(p) = &self.paddock {
-            if lat * p.side > 0.0 && off <= p.paved_outer(self.s_rel(index)) {
-                return Surface::Road;
-            }
+        if self.pit_paved(lat, fi) {
+            return Surface::Road;
         }
-        if self.zone_side[index] != 0 && lat.signum() as i8 == self.zone_side[index] {
-            let edge = HALF_WIDTH + if curb { CURB_WIDTH } else { 0.0 };
-            match self.zone[index] {
-                Zone::Gravel if off >= edge + GRAVEL_GAP && off <= edge + GRAVEL_GAP + GRAVEL_DEPTH => return Surface::Gravel,
-                Zone::Tarmac if off <= edge + RUNOFF_DEPTH => return Surface::Road,
-                _ => {}
-            }
+        if self.gravel_depth(lat, fi) > 0.0 {
+            return Surface::Gravel;
+        }
+        if self.runoff_depth(lat, fi) > 0.0 {
+            return Surface::Road;
         }
         Surface::Grass
     }
@@ -627,21 +1102,7 @@ impl Track {
         grip_of(self.surface_kind(p, index))
     }
 
-    pub fn runoff_mask(&self, lat: f64, index: usize) -> (f32, f32) {
-        let off = lat.abs();
-        if off <= HALF_WIDTH || self.zone_side[index] == 0 || lat.signum() as i8 != self.zone_side[index] {
-            return (0.0, 0.0);
-        }
-        let curb = self.curbed[index] == 1;
-        let edge = HALF_WIDTH + if curb { CURB_WIDTH } else { 0.0 };
-        match self.zone[index] {
-            Zone::Gravel if off >= edge + GRAVEL_GAP && off <= edge + GRAVEL_GAP + GRAVEL_DEPTH => (1.0, 0.0),
-            Zone::Tarmac if off > edge && off <= edge + RUNOFF_DEPTH => (0.0, 1.0),
-            _ => (0.0, 0.0),
-        }
-    }
-
-    pub fn surface_field(&self, cell: f64) -> SurfaceField {
+    fn nearest_field(&self, cell: f64) -> (usize, usize, Vec<(f64, usize)>) {
         let b = self.bounds;
         let nx = (b.w / cell).ceil() as usize + 1;
         let nz = (b.h / cell).ceil() as usize + 1;
@@ -662,6 +1123,12 @@ impl Track {
                 }
             }
         }
+        (nx, nz, best)
+    }
+
+    pub fn surface_field(&self, cell: f64) -> SurfaceField {
+        let b = self.bounds;
+        let (nx, nz, best) = self.nearest_field(cell);
         let mut data = vec![0f32; nx * nz * 4];
         for j in 0..nz {
             for i in 0..nx {
@@ -673,16 +1140,55 @@ impl Track {
                     continue;
                 }
                 let p = DVec3::new(b.x + i as f64 * cell, self.points[k].y, b.y + j as f64 * cell);
-                let lat = self.lateral_offset(p, k);
-                let along = (p - self.points[k]).dot(self.tangents[k]);
-                let (g, r) = self.runoff_mask(lat, k);
+                let (lat, fi) = self.locate(p, k);
+                let off = lat.abs();
+                let road = off <= HALF_WIDTH || (off <= HALF_WIDTH + CURB_WIDTH && self.curbed_at(fi));
                 data[o] = lat as f32;
-                data[o + 1] = (k as f64 + along / SAMPLE_SPACING) as f32;
-                data[o + 2] = g;
-                data[o + 3] = r;
+                data[o + 1] = fi as f32;
+                data[o + 2] = if !road && self.gravel_depth(lat, fi) > 0.0 { 1.0 } else { 0.0 };
+                data[o + 3] = if !road && self.runoff_depth(lat, fi) > 0.0 { 1.0 } else { 0.0 };
             }
         }
         SurfaceField { x0: b.x, z0: b.y, cell, nx, nz, data }
+    }
+
+    pub fn surface_coords(&self, cell: f64) -> SurfaceField {
+        let b = self.bounds;
+        let (nx, nz, best) = self.nearest_field(cell);
+        let mut data = vec![0f32; nx * nz * 2];
+        for j in 0..nz {
+            for i in 0..nx {
+                let o = (j * nx + i) * 2;
+                let (_, k) = best[j * nx + i];
+                if k == usize::MAX {
+                    data[o] = 1000.0;
+                    continue;
+                }
+                let p = DVec3::new(b.x + i as f64 * cell, self.points[k].y, b.y + j as f64 * cell);
+                let (lat, fi) = self.locate(p, k);
+                data[o] = lat as f32;
+                data[o + 1] = fi as f32;
+            }
+        }
+        SurfaceField { x0: b.x, z0: b.y, cell, nx, nz, data }
+    }
+
+    pub fn frame_at(&self, s: f64) -> (DVec3, DVec3) {
+        let n = self.points.len();
+        let t = s.rem_euclid(self.length);
+        let i = self.station.partition_point(|&v| v <= t).saturating_sub(1).min(n - 1);
+        let f = ((t - self.station[i]) / (self.station[i + 1] - self.station[i]).max(1e-6)).clamp(0.0, 1.0);
+        let j = (i + 1) % n;
+        let p = self.points[i].lerp(self.points[j], f);
+        let side = self.sides[i].lerp(self.sides[j], f).normalize();
+        (p, side)
+    }
+
+    pub fn pit_profile(&self, step: f64) -> Option<(f64, Vec<PitBand>)> {
+        let p = self.paddock?;
+        let count = ((p.exit - p.entry) / step).ceil() as usize + 1;
+        let bands = (0..count).map(|k| p.band((p.entry + k as f64 * step).min(p.exit)).unwrap()).collect();
+        Some((p.entry, bands))
     }
 
     pub fn progress(&self, index: usize) -> f64 {

@@ -51,6 +51,10 @@ func _place(i: int, back: float, lateral: float) -> void:
 func _preset(i: int) -> void:
 	if drive.has_method("set_lighting"):
 		drive.set_lighting(i)
+	if OS.get_environment("PRESET_PATH") != "":
+		var p: SkyPreset = load(OS.get_environment("PRESET_PATH"))
+		drive.lighting().apply_preset(p)
+		drive.track.furniture.set_lighting(p)
 
 
 func _spots() -> Array:
@@ -69,8 +73,11 @@ func _go() -> void:
 	drive.hud.visible = false
 	drive.get_node("UI").visible = false
 	drive.line_view.visible = false
-	for preset in [0, 1]:
-		var prefix := "" if preset == 0 else "golden_"
+	var presets := [0, 1, 2]
+	if OS.get_environment("PRESETS") != "":
+		presets = Array(OS.get_environment("PRESETS").split(",", false)).map(func(v: String) -> int: return v.to_int())
+	for preset: int in presets:
+		var prefix: String = ["", "golden_", "night_"][preset]
 		_preset(preset)
 		for spot: Array in _spots():
 			var name: String = prefix + spot[0]
@@ -93,6 +100,11 @@ func _go() -> void:
 			if only != "" and not name.contains(only):
 				continue
 			await _free_shot(name, spot[1], spot[2], spot[3])
+		for spot: Array in _garage_spots():
+			var name: String = prefix + spot[0]
+			if only != "" and not name.contains(only):
+				continue
+			await _garage_shot(name, spot[1], spot[2], spot[3], spot[4], spot[5])
 	quit()
 
 
@@ -156,9 +168,55 @@ func _furniture_spots() -> Array:
 	_close(spots, "close_gantry", "start_gantry", 0.0, Vector3(-14.0, 1.5, 3.0), Vector3(0.0, 6.0, 0.0), 50.0)
 	_close(spots, "close_gantry_leg", "start_gantry", 0.0, Vector3(-5.0, 1.6, 4.0), Vector3(0.0, 2.5, 8.0), 50.0)
 	_close(spots, "close_floodlight", "floodlight", 0.0, Vector3(-6.0, 1.7, 9.0), Vector3(0.0, 5.0, 0.0), 60.0)
+	_close(spots, "modern_pit_building_track", "pit_building", 0.0, Vector3(-25.0, 2.0, 27.0), Vector3(50.0, 7.0, 0.0), 50.0)
+	_close(spots, "modern_pit_building_lane", "pit_building", 0.0, Vector3(-8.0, 1.7, 8.0), Vector3(40.0, 5.0, -2.0), 60.0)
+	_close(spots, "modern_garage_doors", "pit_building", 0.0, Vector3(29.0, 1.6, 9.5), Vector3(40.0, 2.6, 0.0), 55.0)
+	_close(spots, "modern_pit_building_rear", "pit_building", 0.0, Vector3(28.0, 1.7, -27.0), Vector3(52.0, 5.0, -12.5), 60.0)
+	_close(spots, "modern_race_control", "pit_building", 0.0, Vector3(146.0, 1.7, 15.0), Vector3(126.0, 12.0, -6.0), 55.0)
+	_close(spots, "modern_overview", "pit_building", 0.0, Vector3(-55.0, 48.0, 75.0), Vector3(65.0, 2.0, -18.0), 60.0)
+	_close(spots, "modern_grandstand", "grandstand", 0.0, Vector3(-12.0, 1.6, 14.0), Vector3(20.0, 8.0, -8.0), 60.0)
+	_close(spots, "modern_grandstand_wide", "grandstand", 0.0, Vector3(14.0, 2.6, 21.5), Vector3(22.0, 7.5, -4.0), 75.0)
+	_close(spots, "modern_grandstand_seats", "grandstand", 0.0, Vector3(6.0, 7.2, -1.5), Vector3(18.0, 5.0, -8.0), 60.0)
+	_close(spots, "modern_gantry", "start_gantry", 0.0, Vector3(-24.0, 1.6, 2.0), Vector3(0.0, 5.5, 0.0), 55.0)
+	_close(spots, "modern_gantry_plan", "start_gantry", 0.0, Vector3(-6.0, 75.0, -14.0), Vector3(0.0, 0.0, -13.0), 40.0)
+	_close(spots, "modern_gantry_close", "start_gantry", 0.0, Vector3(-9.0, 1.4, -5.0), Vector3(0.0, 6.2, 2.0), 55.0)
+	_close(spots, "modern_paddock", "paddock", 0.0, Vector3(-14.0, 12.0, -6.0), Vector3(60.0, 3.0, -18.0), 65.0)
+	_close(spots, "modern_paddock_lane", "paddock", 0.0, Vector3(4.0, 1.7, -11.0), Vector3(70.0, 4.0, -14.0), 65.0)
+	_close(spots, "modern_paddock_overview", "paddock", 0.0, Vector3(65.0, 52.0, -95.0), Vector3(65.0, 0.0, -18.0), 55.0)
+	_close(spots, "modern_hospitality", "paddock", 0.0, Vector3(40.0, 1.7, -7.0), Vector3(52.0, 5.0, -24.0), 62.0)
+	_close(spots, "modern_marshal_post", "marshal_post", 0.0, Vector3(-5.5, 2.0, 8.5), Vector3(1.6, 2.5, -1.5), 45.0)
+	_close(spots, "modern_marshal_post_rear", "marshal_post", 0.0, Vector3(6.5, 2.2, -7.5), Vector3(1.3, 1.8, -1.5), 45.0)
+	_close(spots, "modern_floodlight", "floodlight", 1.0, Vector3(-8.0, 4.5, 11.0), Vector3(0.0, 9.5, 0.0), 80.0)
+	_close(spots, "modern_floodlight_full", "floodlight", 1.0, Vector3(-20.0, 3.0, 30.0), Vector3(0.0, 16.0, 0.0), 62.0)
+	_close(spots, "modern_floodlight_base", "floodlight", 1.0, Vector3(-5.5, 3.2, 6.5), Vector3(0.8, 2.6, 0.0), 60.0)
+	_close(spots, "modern_floodlight_head", "floodlight", 1.0, Vector3(-9.0, 22.0, 16.0), Vector3(0.0, 30.5, 0.0), 40.0)
+	_close(spots, "modern_pit_wall", "pit_wall", 0.0, Vector3(20.0, 1.7, -7.5), Vector3(33.0, 1.5, -1.2), 55.0)
+	_close(spots, "modern_pit_wall_track", "pit_wall", 0.0, Vector3(12.0, 1.4, 5.5), Vector3(40.0, 2.0, 0.0), 55.0)
 	for d: float in [150.0, 250.0, 350.0]:
-		_close(spots, "far_floodlight_%d" % int(d), "floodlight", 0.0, Vector3(d * 0.6, 3.0, d * 0.8), Vector3(0.0, 20.0, 0.0), 30.0)
+		_far(spots, "far_floodlight_%d" % int(d), d)
 	return spots
+
+
+func _far(spots: Array, name: String, d: float) -> void:
+	var f := drive.track.furniture
+	for it: Array in f.items:
+		if String(it[3]) != "floodlight":
+			continue
+		var xf: Transform3D = (it[2] as Transform3D).orthonormalized()
+		var head := xf * Vector3(0.0, 30.0, 0.0)
+		var best := Vector3.INF
+		for k in 24:
+			var a := TAU * float(k) / 24.0
+			var p := xf.origin + Vector3(cos(a), 0.0, sin(a)) * d
+			p.y = f.ground(PackedVector2Array([Vector2(p.x, p.z)]))[0] + 2.0
+			p.y = maxf(p.y, drive.track.surface_height(p.x, p.z) + 1.6)
+			var hit := drive.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(p, head + (p - head).normalized() * 12.0))
+			var facing := (p - xf.origin).normalized().dot(xf.basis.z)
+			if hit.is_empty() and (best == Vector3.INF or facing > (best - xf.origin).normalized().dot(xf.basis.z)):
+				best = p
+		if best != Vector3.INF:
+			spots.append([name, best, head, 30.0])
+		return
 
 
 func _close(spots: Array, name: String, family: String, frac: float, pos: Vector3, look: Vector3, fov: float) -> void:
@@ -172,6 +230,38 @@ func _close(spots: Array, name: String, family: String, frac: float, pos: Vector
 	var xf: Transform3D = found[int(frac * (found.size() - 1))]
 	xf = xf.orthonormalized()
 	spots.append([name, xf * pos, xf * look, fov])
+
+
+func _garage_spots() -> Array:
+	var f := drive.track.furniture
+	if f == null or f.garages == null:
+		return []
+	return [
+		["modern_garage_closeup", 5, -6.5, Vector3(24.0, 1.5, 11.0), Vector3(34.0, 1.7, -3.0), 55.0],
+		["modern_garage_interior", 5, 4.6, Vector3(34.8, 1.7, 3.8), Vector3(32.6, 1.0, -6.0), 60.0],
+		["modern_garage_inside_out", 5, 4.6, Vector3(35.2, 1.9, -8.6), Vector3(32.4, 0.9, 2.0), 75.0],
+	]
+
+
+func _garage_shot(name: String, bay: int, depth: float, pos: Vector3, look: Vector3, fov: float) -> void:
+	var g := drive.track.furniture.garages
+	var xf := g.bay(bay, depth, depth < 0.0)
+	xf.origin.y = drive.track.surface_height(xf.origin.x, xf.origin.z) + 0.7
+	drive.camera.set_mode(ChaseCamera.CHASE)
+	drive.car.reset_to(xf)
+	drive.car.hold = true
+	drive.car.visible = true
+	var cam := Camera3D.new()
+	drive.add_child(cam)
+	cam.position = g.building * pos
+	cam.look_at(g.building * look, Vector3.UP)
+	cam.fov = fov
+	cam.far = 6000
+	cam.make_current()
+	await _wait(170)
+	await _shot(name)
+	drive.camera.make_current()
+	cam.queue_free()
 
 
 func _free_shot(name: String, pos: Vector3, look: Vector3, fov: float) -> void:

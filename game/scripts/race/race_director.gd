@@ -8,7 +8,7 @@ const ROWS := [
 	["Race", "race", "laps", 1.0, 1.0, 20.0],
 	["Car", "race", "car", 1.0, 0.0, 2.0],
 	["Car", "race", "paint", 1.0, 0.0, 11.0],
-	["World", "race", "lighting", 1.0, 0.0, 1.0],
+	["World", "race", "lighting", 1.0, 0.0, 2.0],
 	["World", "race", "graphics", 1.0, 0.0, 3.0],
 ]
 const NAMES := ["Vega", "Kato", "Reyes", "Novak", "Lind", "Okafor", "Moreau", "Sato", "Brandt", "Ilic", "Costa"]

@@ -125,7 +125,67 @@ impl NativeTrack {
         let Some(p) = self.track.as_ref().and_then(|t| t.paddock) else {
             return PackedFloat64Array::new();
         };
-        PackedFloat64Array::from(&[p.side, p.entry, p.lane_from, p.lane_to, p.exit, p.wall, p.lane_inner, p.lane_outer, p.pad_outer, p.stand_outer][..])
+        PackedFloat64Array::from(
+            &[
+                p.side, p.entry, p.lane_from, p.lane_to, p.exit, p.wall, p.lane_inner, p.lane_outer, p.pad_outer, p.stand_outer, p.entry_full, p.entry_swing, p.entry_join, p.entry_nose, p.exit_swing, p.exit_join,
+                p.exit_nose, p.exit_merge, p.road_width, p.nose_lat(), p.building_length,
+            ][..],
+        )
+    }
+
+    #[func]
+    fn pit_profile(&self, step: f64) -> PackedFloat32Array {
+        let Some((from, bands)) = self.track.as_ref().and_then(|t| t.pit_profile(step.max(0.05))) else {
+            return PackedFloat32Array::new();
+        };
+        let mut out = vec![from as f32, step.max(0.05) as f32, bands.len() as f32, 0.0];
+        for b in bands {
+            out.extend_from_slice(&[b.paved_inner as f32, b.paved_outer as f32, b.road_inner as f32, b.road_outer as f32]);
+        }
+        PackedFloat32Array::from(out.as_slice())
+    }
+
+    #[func]
+    fn kerbs(&self) -> PackedByteArray {
+        self.track.as_ref().map(|t| PackedByteArray::from(t.kerb.as_slice())).unwrap_or_default()
+    }
+
+    #[func]
+    fn zone_edges(&self) -> PackedFloat32Array {
+        let Some(t) = self.track.as_ref() else {
+            return PackedFloat32Array::new();
+        };
+        let mut out = Vec::with_capacity(t.n() * 3);
+        for i in 0..t.n() {
+            out.extend_from_slice(&[t.gravel_in[i] as f32, t.gravel_out[i] as f32, t.runoff_out[i] as f32]);
+        }
+        PackedFloat32Array::from(out.as_slice())
+    }
+
+    #[func]
+    fn surface_kind_point(&self, p: Vector3, index: i64) -> i64 {
+        let Some(t) = self.track.as_ref() else {
+            return 0;
+        };
+        match t.surface_kind(dvec(p), (index.max(0) as usize).min(t.n() - 1)) {
+            Surface::Road => 0,
+            Surface::Curb => 1,
+            Surface::Grass => 2,
+            Surface::Gravel => 3,
+        }
+    }
+
+    #[func]
+    fn surface_coords(&self, cell: f64) -> VarArray {
+        let mut out = VarArray::new();
+        let Some(t) = self.track.as_ref() else {
+            return out;
+        };
+        let f = t.surface_coords(cell);
+        out.push(&Vector4::new(f.x0 as f32, f.z0 as f32, f.cell as f32, 0.0).to_variant());
+        out.push(&Vector2i::new(f.nx as i32, f.nz as i32).to_variant());
+        out.push(&PackedFloat32Array::from(f.data.as_slice()).to_variant());
+        out
     }
 
     #[func]

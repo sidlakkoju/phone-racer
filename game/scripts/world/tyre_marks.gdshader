@@ -18,6 +18,7 @@ void fragment() {
 	float grooves = 0.75 + 0.25 * sin(UV.x * 40.0 + custom.z * 6.28);
 	float edge = 1.0 - smoothstep(0.65, 1.0, across);
 	ALBEDO = rubber;
-	ROUGHNESS = 0.62;
+	ROUGHNESS = 0.88;
+	SPECULAR = 0.2;
 	ALPHA = clamp(custom.y * 0.8, 0.0, 0.85) * life * edge * grooves;
 }

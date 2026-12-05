@@ -15,6 +15,7 @@ extends Resource
 @export var ground_albedo := Color(0.2, 0.22, 0.17)
 @export var sun_color := Color(1, 1, 1)
 @export var sun_energy := 3.0
+@export var sun_specular := 1.0
 @export var sun_angular_deg := 0.53
 @export var exposure := 1.0
 @export var white := 1.0
@@ -23,15 +24,54 @@ extends Resource
 @export var fog_height_density := 0.0
 @export var fog_sun_scatter := 0.0
 @export var fog_aerial := 1.0
+@export var fog_depth_begin := -1.0
+@export var fog_depth_end := 3000.0
 @export var fog_light_color := Color(0.7, 0.76, 0.85)
 @export var ambient_energy := 1.0
+@export var ambient_fill := 0.0
+@export var fill_tint := Color(1.0, 1.02, 1.05)
+@export var agx_contrast := 0.0
 @export var ssao_intensity := 1.6
 @export var glow_intensity := 0.5
 @export var glow_threshold := 1.4
+@export var glow_screen := false
 @export var saturation := 1.0
 @export var contrast := 1.0
 @export var sky_irradiance := Color(1, 1, 1)
 @export var sun_irradiance := Color(1, 1, 1)
+@export var sun_shadows := true
+@export var sky_tint := Color(1, 1, 1)
+@export var sky_warmth := Color(1, 1, 1, 0)
+@export var warmth_height := 0.35
+@export var warmth_base := 0.3
+@export var shadow_normal_bias := 0.0
+@export var visible_clamp := 65000.0
+@export var visible_gain := 1.0
+@export var cube_grade := 1.0
+@export var sky_base := Color(0, 0, 0)
+@export var sky_dome := Color(0, 0, 0, 0)
+@export var dome_height := 0.15
+@export var grade_mix := 0.0
+@export var grade_sun := Color(1, 1, 1)
+@export var grade_side := Color(1, 1, 1)
+@export var grade_opp := Color(1, 1, 1)
+@export var grade_zenith := Color(1, 1, 1)
+@export var grade_height := 0.3
+@export var grade_detail := 1.0
+@export var grade_cube := 1.0
+@export var grade_cube_sat := 1.0
+@export var cube_energy := 1.0
+@export var glow_bloom := 0.02
+@export var halo := Color(0, 0, 0, 0)
+@export var halo_width := Vector2(0.05, 0.3)
+@export var disc := Color(0, 0, 0, 0)
+@export var glow := Color(0, 0, 0, 0)
+@export var lamp_energy := 0.0
+@export var panel_scale := 1.0
+@export var flood_energy := 0.0
+@export var flood_color := Color(1, 0.96, 0.9)
+@export var halo_energy := 0.0
+@export var headlights := false
 
 const HD_DIR := "res://env/hd/sky"
 const LIGHT_DIR := "res://env/sky"
@@ -57,6 +97,13 @@ func band_textures() -> Array[Texture2D]:
 	else:
 		out.append(ImageTexture.create_from_image(load("%s/%s_fallback.res" % [LIGHT_DIR, key])))
 	return out
+
+
+func fill_color() -> Color:
+	var c := sky_irradiance * (sky_energy / PI)
+	c = Color(c.r * sky_tint.r, c.g * sky_tint.g, c.b * sky_tint.b)
+	var l := c.get_luminance()
+	return Color(fill_tint.r * l, fill_tint.g * l, fill_tint.b * l)
 
 
 func ground_color() -> Color:

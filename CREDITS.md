@@ -10,7 +10,8 @@ All environment assets below are CC0 (public domain) from Poly Haven (https://po
 
 Skies (Poly Haven, by Greg Zaal and Jarod Guest):
 - Kloofendal 48d Partly Cloudy (Pure Sky), https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky, 16K HDR, https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/16k%2B/kloofendal_48d_partly_cloudy_puresky_16k.hdr, 262,444,413 bytes. Sunny afternoon preset.
-- Kloppenheim 06 (Pure Sky), https://polyhaven.com/a/kloppenheim_06_puresky, 24K HDR, https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/16k%2B/kloppenheim_06_puresky_24k.hdr, 433,225,600 bytes. Golden hour preset.
+- Qwantani Sunset (Pure Sky), https://polyhaven.com/a/qwantani_sunset_puresky, 16K HDR, https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/16k%2B/qwantani_sunset_puresky_16k.hdr, 205,647,060 bytes. Golden hour preset.
+- Kloppenheim 02 (Pure Sky), https://polyhaven.com/a/kloppenheim_02_puresky, 16K HDR, https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/16k%2B/kloppenheim_02_puresky_16k.hdr, 296,041,508 bytes. Night preset.
 
 Surfaces (Poly Haven, colour, OpenGL normal, AO/roughness/metal and displacement JPGs from https://dl.polyhaven.org/file/ph-assets/Textures/jpg/<resolution>/<id>/):
 - Asphalt Track by Dimitrios Savva, https://polyhaven.com/a/asphalt_track, 4K: 14,847,841 + 15,267,669 + 10,594,366 + 2,996,796 bytes. Track surface.
@@ -22,5 +23,5 @@ Surfaces (Poly Haven, colour, OpenGL normal, AO/roughness/metal and displacement
 Surfaces (ambientCG, 2K JPG zips from https://ambientcg.com/get?file=<id>_2K-JPG.zip):
 - Grass 004, https://ambientcg.com/view?id=Grass004, 39,900,302 bytes. Mown grass near the track.
 - Grass 001, https://ambientcg.com/view?id=Grass001, 38,930,280 bytes. Longer grass further out.
-- Gravel 037, https://ambientcg.com/view?id=Gravel037, 33,773,003 bytes. Gravel traps.
+- Gravel 023, https://ambientcg.com/view?id=Gravel023, 31,379,349 bytes. Gravel traps.
 - Carpet 010, https://ambientcg.com/view?id=Carpet010, 39,335,202 bytes. Artificial turf behind the curbs (fibre detail, normal and roughness; the printed stripes are removed and the colour is set in the terrain shader).

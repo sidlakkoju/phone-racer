@@ -1,0 +1,120 @@
+extends SceneTree
+
+const BAY := 4
+const APPROACH := 12.0
+
+var drive: DriveScene
+var garages: PitGarages
+var t := 0.0
+var stage := 0
+var mark := 0.0
+var failed := false
+var entered_bay := -1
+var reopen_checked := false
+
+
+func _initialize() -> void:
+	drive = load("res://scenes/drive.tscn").instantiate()
+	drive.open_menu = 0
+	get_root().add_child(drive)
+
+
+func _key(code: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.keycode = code
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
+func _check(ok: bool, what: String) -> void:
+	print("%s %s" % ["ok  " if ok else "FAIL", what])
+	if not ok:
+		failed = true
+
+
+func _local() -> Vector3:
+	return garages.building.affine_inverse() * drive.car.global_position
+
+
+func _next() -> void:
+	stage += 1
+	mark = t
+
+
+func _physics_process(delta: float) -> bool:
+	t += delta
+	match stage:
+		0:
+			if t > 0.5:
+				garages = drive.track.furniture.garages
+				_check(garages != null and garages.drive == drive, "pit garages exist and know the drive scene")
+				if garages == null:
+					quit(1)
+					return true
+				garages.entered.connect(func(i: int) -> void: entered_bay = i)
+				var far := garages.bay(BAY, -60.0)
+				far.origin.y = drive.track.surface_height(far.origin.x, far.origin.z) + 0.7
+				drive.car.reset_to(far)
+				_next()
+		1:
+			if t - mark > 1.0:
+				_check(garages.open[BAY] < 0.01, "door shut with the car 60 m away (open %.2f)" % garages.open[BAY])
+				var xf := garages.bay(BAY, -APPROACH)
+				xf.origin.y = drive.track.surface_height(xf.origin.x, xf.origin.z) + 0.7
+				drive.car.reset_to(xf)
+				_next()
+		2:
+			if t - mark > PitGarages.OPEN_TIME + 0.6:
+				_check(garages.open[BAY] > 0.99, "door opened as the car came within %.0f m (open %.2f)" % [APPROACH, garages.open[BAY]])
+				_check(garages.open[0] < 0.01, "a door 24 m along stayed shut (open %.2f)" % garages.open[0])
+				_check(not drive.tuning_panel.visible, "tuning panel still closed outside the garage")
+				_key(KEY_W, true)
+				_next()
+		3:
+			var z := _local().z
+			if z < -2.0:
+				_key(KEY_W, false)
+				_key(KEY_S, drive.car.linear_velocity.length() > 1.0 and z < -3.0)
+			if drive.tuning_panel.visible or t - mark > 20.0:
+				_key(KEY_W, false)
+				_key(KEY_S, false)
+				var p := _local()
+				_check(drive.tuning_panel.visible, "tuning panel opened once the car stopped inside (after %.1f s)" % (t - mark))
+				_check(entered_bay == BAY and garages.inside == BAY, "car is inside bay %d (reported %d, local %.2f, %.2f)" % [BAY, entered_bay, p.x - (BAY + 0.5) * garages.pitch, p.z])
+				_check(p.z < -(drive.car.tuning.body_length * 0.5 + 0.3), "whole car is behind the door line (centre %.2f m in)" % -p.z)
+				var ground := drive.track.surface_height(drive.car.global_position.x, drive.car.global_position.z)
+				_check(absf(drive.car.global_position.y - ground) < 0.8, "car is standing on the garage floor (%.2f m above ground)" % (drive.car.global_position.y - ground))
+				drive.tuning_panel.visible = false
+				_next()
+		4:
+			if t - mark > 1.5:
+				_check(not drive.tuning_panel.visible, "panel stays closed after the player closes it")
+				_check(garages.inside == BAY, "car still parked in the bay")
+				_key(KEY_S, true)
+				_next()
+		5:
+			if _local().z > 9.0 or t - mark > 25.0:
+				_key(KEY_S, false)
+				_check(_local().z > 9.0, "car reversed out under its own power (%.1f m outside after %.1f s)" % [_local().z, t - mark])
+				_check(not drive.tuning_panel.visible and garages.armed, "panel closed and garage re-armed outside")
+				drive.car.reset_to(drive.track.start_transform())
+				_next()
+		6:
+			if t - mark > 0.3 and not reopen_checked:
+				reopen_checked = true
+				var xf := garages.bay(BAY + 1, 5.0)
+				xf.origin.y = drive.track.surface_height(xf.origin.x, xf.origin.z) + 0.7
+				drive.car.reset_to(xf)
+			if reopen_checked and (drive.tuning_panel.visible or t - mark > 6.0):
+				_check(drive.tuning_panel.visible and entered_bay == BAY + 1, "panel opens again after re-entering another bay (bay %d)" % entered_bay)
+				drive.tuning_panel.visible = false
+				drive.goto("race")
+				_next()
+		7:
+			if t - mark > PitGarages.OPEN_TIME + 1.0:
+				_check(garages.open[BAY + 1] < 0.01 and garages.inside == -1, "doors shut and garages idle during a race (open %.2f)" % garages.open[BAY + 1])
+				print("RESULT garage test %s" % ("FAILED" if failed else "passed"))
+				quit(1 if failed else 0)
+				return true
+	return false

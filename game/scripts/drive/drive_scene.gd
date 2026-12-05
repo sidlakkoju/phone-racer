@@ -109,6 +109,8 @@ func _ready() -> void:
 	if track.furniture != null:
 		track.furniture.race = race
 		track.furniture.cars_source = _marking_cars
+		if track.furniture.garages != null:
+			track.furniture.garages.drive = self
 	planner_view = PlannerView.new()
 	planner_view.name = "PlannerView"
 	planner_view.race = race
@@ -133,6 +135,7 @@ func _ready() -> void:
 	remote.on_racing_line = toggle_racing_line
 	remote.on_watch = watch
 	remote.on_overlay = toggle_planner
+	remote.on_garage_close = close_garage_panel
 	camera.target = car
 	camera.receiver = receiver
 	hud.car = car
@@ -280,6 +283,16 @@ func goto(to: String) -> void:
 	camera.snap()
 	_lap_start = -1.0
 	_track_index = -1
+
+
+func in_garage_panel() -> bool:
+	var f := track.furniture
+	return f != null and f.garages != null and f.garages.opened_panel and tuning_panel.visible
+
+
+func close_garage_panel() -> void:
+	if in_garage_panel():
+		tuning_panel.visible = false
 
 
 func _solo_start() -> Transform3D:
@@ -494,7 +507,7 @@ func _apply_lighting() -> void:
 		_lighting_index = i
 		lighting().apply(i)
 		if track.furniture != null:
-			track.furniture.set_lighting(i)
+			track.furniture.set_lighting(lighting().preset)
 		if rig != null:
 			rig.relight()
 

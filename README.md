@@ -43,6 +43,7 @@ Free signing expires after 7 days; rerun the install script to refresh it.
 | [ ] \ | binoculars | watch the next or previous car, back to yours |
 | O / H | binoculars menu / flag menu | AI planner overlay / AI hot lap |
 | Tab | Tune | tuning panel |
+| stop inside a pit garage | | tuning panel, and the settings sheet on the phone; the doors open as you approach |
 
 The tuning panel covers the car, handling, AI level and field size, lighting (sunny afternoon or golden hour) and graphics tier (low, medium, default, max).
 

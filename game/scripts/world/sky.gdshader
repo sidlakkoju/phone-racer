@@ -11,6 +11,30 @@ uniform float yaw = 0.0;
 uniform float energy = 1.0;
 uniform float sun_clamp = 8.0;
 uniform vec3 ground_color = vec3(0.3);
+uniform vec3 tint = vec3(1.0);
+uniform vec4 warmth = vec4(1.0, 1.0, 1.0, 0.0);
+uniform float warmth_height = 0.35;
+uniform float warmth_base = 0.3;
+uniform float visible_clamp = 65000.0;
+uniform float visible_gain = 1.0;
+uniform float cube_grade = 1.0;
+uniform vec3 sky_base = vec3(0.0);
+uniform vec4 dome = vec4(0.0);
+uniform float dome_height = 0.15;
+uniform float grade_mix = 0.0;
+uniform vec3 grade_sun = vec3(1.0);
+uniform vec3 grade_side = vec3(1.0);
+uniform vec3 grade_opp = vec3(1.0);
+uniform vec3 grade_zenith = vec3(1.0);
+uniform float grade_height = 0.3;
+uniform float grade_detail = 1.0;
+uniform float grade_cube = 1.0;
+uniform float grade_cube_sat = 1.0;
+uniform float cube_energy = 1.0;
+uniform vec4 halo = vec4(0.0);
+uniform vec2 halo_width = vec2(0.05, 0.3);
+uniform vec4 disc = vec4(0.0);
+uniform vec4 glow = vec4(0.0);
 
 vec2 polar(vec3 d) {
 	float c = cos(yaw);
@@ -38,15 +62,70 @@ vec3 band(vec2 p, float v) {
 	return t < 0.5 ? textureGrad(band_0, uv, sx, sy).rgb : textureGrad(band_1, uv, sx, sy).rgb;
 }
 
+vec3 band_lod(vec2 p, float v, float lod) {
+	float ft = float(tiles);
+	float t = min(floor(p.x * ft), ft - 1.0);
+	vec2 uv = vec2((p.x * ft - t) * core_frac + pad_frac, v);
+	return t < 0.5 ? textureLod(band_0, uv, lod).rgb : textureLod(band_1, uv, lod).rgb;
+}
+
+vec3 graded(vec3 dir, vec2 p, float v, vec3 raw) {
+	vec3 sun = LIGHT0_ENABLED ? LIGHT0_DIRECTION : vec3(0.0, 0.2, -1.0);
+	vec2 dh = normalize(dir.xz + vec2(1e-5, 0.0));
+	vec2 sh = normalize(sun.xz + vec2(1e-5, 0.0));
+	float phi = acos(clamp(dot(dh, sh), -1.0, 1.0)) / PI;
+	vec3 hz = phi < 0.5 ? mix(grade_sun, grade_side, smoothstep(0.0, 1.0, phi * 2.0)) : mix(grade_side, grade_opp, smoothstep(0.0, 1.0, phi * 2.0 - 1.0));
+	float e = max(p.y, 0.0);
+	float w = exp(-e / grade_height);
+	vec3 c = mix(grade_zenith, hz, w);
+	if (grade_detail > 0.0) {
+		vec3 blur = band_lod(p, v, 5.0);
+		float rl = dot(raw, vec3(0.2126, 0.7152, 0.0722));
+		float bl = dot(blur, vec3(0.2126, 0.7152, 0.0722));
+		float r = rl / max(bl, 1e-5);
+		float hot = smoothstep(2.0, 6.0, max(rl, bl) / max(sun_clamp, 1e-3));
+		c *= mix(1.0, clamp(r, 0.6, 1.4), grade_detail * (1.0 - hot));
+	}
+	float a = acos(clamp(dot(dir, sun), -1.0, 1.0));
+	c += halo.rgb * halo.a * (exp(-a * a / (halo_width.x * halo_width.x)) + 0.35 * exp(-a / halo_width.y));
+	c += disc.rgb * disc.a * (1.0 - smoothstep(0.004, 0.0075, a));
+	c += glow.rgb * exp(-a / max(glow.a, 1e-4));
+	return c;
+}
+
 void sky() {
 	vec2 p = polar(EYEDIR);
 	float v = min((PI * 0.5 - p.y) / (PI * 0.5 + band_bottom), 0.999);
 	vec3 c = band(p, v);
+	vec3 raw = c;
+	if (warmth.a > 0.0) {
+		float toward = LIGHT0_ENABLED ? 0.5 + 0.5 * dot(EYEDIR, LIGHT0_DIRECTION) : 0.5;
+		float h = exp(-max(p.y, 0.0) / warmth_height);
+		c *= mix(vec3(1.0), warmth.rgb, warmth.a * h * (warmth_base + (1.0 - warmth_base) * toward * toward));
+	}
+	c *= tint;
+	if (AT_CUBEMAP_PASS) {
+		c = mix(raw, c, cube_grade);
+	}
 	if (AT_CUBEMAP_PASS) {
 		c = min(c, vec3(sun_clamp));
 		c = mix(c, ground_color, smoothstep(0.0, -0.05, p.y));
 	} else if (p.y < -band_bottom) {
 		c = ground_color;
 	}
-	COLOR = c * energy;
+	vec3 add = sky_base + dome.rgb * dome.a * exp(-max(p.y, 0.0) / dome_height);
+	vec3 g = vec3(0.0);
+	if (grade_mix > 0.0) {
+		g = graded(EYEDIR, p, v, raw);
+		if (p.y < 0.0) {
+			g = mix(g, ground_color, smoothstep(0.0, -0.05, p.y));
+		}
+	}
+	if (!AT_CUBEMAP_PASS) {
+		c = min(c, vec3(visible_clamp));
+		COLOR = mix(c * energy + add, g, grade_mix) * visible_gain;
+	} else {
+		vec3 gc = mix(vec3(dot(g, vec3(0.2126, 0.7152, 0.0722))), g, grade_cube_sat) * grade_cube;
+		COLOR = mix(c * energy + add * cube_grade, clamp(gc, vec3(0.0), vec3(sun_clamp)), grade_mix) * cube_energy;
+	}
 }

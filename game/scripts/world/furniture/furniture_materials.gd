@@ -2,13 +2,20 @@ class_name FurnitureMaterials
 extends RefCounted
 
 const DIR := "res://scripts/world/furniture/"
-const GRIME := FurnitureCatalog.HD_DIR + "/textures/world_grime_mask.png"
-const LAMP_DAY := 0.0
-const LAMP_NIGHT := 14.0
 
+const WINDOW_DAY := 0.45
+const WINDOW_NIGHT := 5.0
+
+static var _window_gain := WINDOW_DAY
+static var _window_night := 0.0
 static var _materials := {}
 static var _by_name := {}
+const LENS_SHARE := 0.5
+
 static var _lamp: ShaderMaterial
+static var _panel: ShaderMaterial
+static var _panel_scale := 1.0
+static var _lamp_energy := 0.0
 static var _fixed := {}
 
 
@@ -38,29 +45,48 @@ static func material_for(src: StandardMaterial3D) -> Material:
 	var m := ShaderMaterial.new()
 	var file := "furniture.gdshader"
 	match key:
-		"env_fence":
+		"env_fence", "env_contact":
 			file = "furniture_fence.gdshader"
-		"env_grass":
+		"env_grass", "env_frond":
 			file = "furniture_cutout.gdshader"
 		"env_flag":
 			file = "furniture_flag.gdshader"
+		"env_glass", "env_glass_room", "env_glass_rail":
+			file = "furniture_glass.gdshader"
 	m.shader = shader(file)
 	m.set_meta("gfx_shader", file)
 	_materials[m.get_instance_id()] = m
 	_copy_textures(src, m)
 	match key:
-		"env_barriers":
-			m.set_shader_parameter("grime_strength", 0.15)
-		"env_buildings":
-			m.set_shader_parameter("grime_strength", 0.12)
-		"env_signage":
-			m.set_shader_parameter("grime_strength", 0.12)
+		"env_glass", "env_glass_room":
+			m.set_shader_parameter("interior_gain", _window_gain)
+			m.set_shader_parameter("window_night", _window_night)
+			if key == "env_glass_room":
+				m.set_shader_parameter("room_boost", 2.6)
+				m.set_shader_parameter("always_lit", 1.0)
+		"env_glass_rail":
+			m.set_shader_parameter("glass_f0", Vector3(0.16, 0.19, 0.2))
+			m.set_shader_parameter("room_boost", 0.0)
+			m.set_shader_parameter("pane_warp", 0.01)
+		"env_frond":
+			m.set_shader_parameter("use_normal", 0.0)
+			m.set_shader_parameter("use_orm", 0.0)
+			m.set_shader_parameter("vertex_ao", 0.0)
+			m.set_shader_parameter("alpha_cut", 0.35)
+		"start_gantry_screen":
+			m.set_shader_parameter("tint", src.albedo_color)
+			m.set_shader_parameter("roughness_scale", 0.3)
 		"env_emissive":
 			m.set_shader_parameter("emission_color", Color(1, 1, 1))
-			m.set_shader_parameter("emission_energy", 1.6)
+			m.set_shader_parameter("emission_energy", lerpf(1.6, 3.4, _window_night))
 		"env_fence":
 			m.set_shader_parameter("use_normal", 0.0)
 			m.set_shader_parameter("vertex_ao", 0.6)
+		"env_contact":
+			m.set_shader_parameter("use_normal", 0.0)
+			m.set_shader_parameter("use_orm", 0.0)
+			m.set_shader_parameter("vertex_ao", 0.0)
+			m.render_priority = -1
 		"env_grass":
 			m.set_shader_parameter("use_normal", 0.0)
 			m.set_shader_parameter("alpha_cut", src.alpha_scissor_threshold)
@@ -69,10 +95,9 @@ static func material_for(src: StandardMaterial3D) -> Material:
 			m.set_shader_parameter("use_orm", 0.0)
 		"lamp_lens", "start_light":
 			m.set_shader_parameter("emission_tex", src.albedo_texture)
-			m.set_shader_parameter("emission_color", Color(1.0, 0.93, 0.8))
-			m.set_shader_parameter("emission_energy", LAMP_DAY)
-	if ResourceLoader.exists(GRIME):
-		m.set_shader_parameter("grime_tex", load(GRIME))
+			m.set_shader_parameter("emission_color", Color(0.94, 0.96, 1.0))
+			m.set_shader_parameter("emission_energy", _lamp_energy)
+			m.set_shader_parameter("emission_facing", 1.0)
 	m.resource_name = key
 	_by_name[key] = m
 	return m
@@ -111,7 +136,44 @@ static func lamp_material(src: Material) -> ShaderMaterial:
 	return _lamp
 
 
-static func set_lamps(on: bool) -> void:
+static func set_windows(lamp_energy: float) -> void:
+	_window_gain = lerpf(WINDOW_DAY, WINDOW_NIGHT, clampf(lamp_energy / 70.0, 0.0, 1.0))
+	_window_night = clampf((lamp_energy - 14.0) / 56.0, 0.0, 1.0)
+	for key in ["env_glass", "env_glass_room"]:
+		var m: ShaderMaterial = _by_name.get(key)
+		if m != null:
+			m.set_shader_parameter("interior_gain", _window_gain)
+			m.set_shader_parameter("window_night", _window_night)
+	var em: ShaderMaterial = _by_name.get("env_emissive")
+	if em != null:
+		em.set_shader_parameter("emission_energy", lerpf(1.6, 3.4, _window_night))
+
+
+static func set_lamps(energy: float, panel_scale: float) -> void:
 	var m: ShaderMaterial = _by_name.get("lamp_lens")
 	if m != null:
-		m.set_shader_parameter("emission_energy", LAMP_NIGHT if on else LAMP_DAY)
+		m.set_shader_parameter("emission_energy", energy * LENS_SHARE)
+	_lamp_energy = energy * LENS_SHARE
+	if _panel != null:
+		_panel.set_shader_parameter("panel_scale", panel_scale)
+	_panel_scale = panel_scale
+
+
+static func panel_material(mesh: Mesh) -> ShaderMaterial:
+	if _panel != null:
+		return _panel
+	_panel = ShaderMaterial.new()
+	_panel.shader = shader("furniture_led.gdshader")
+	_panel.set_meta("gfx_shader", "furniture_led.gdshader")
+	_materials[_panel.get_instance_id()] = _panel
+	var uv: PackedVector2Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+	var lo := Vector2(INF, INF)
+	var hi := -lo
+	for u in uv:
+		lo = lo.min(u)
+		hi = hi.max(u)
+	_panel.set_shader_parameter("led_rect", Vector4(lo.x, lo.y, maxf(hi.x - lo.x, 0.0001), maxf(hi.y - lo.y, 0.0001)))
+	_panel.set_shader_parameter("use_normal", 0.0)
+	_panel.set_shader_parameter("use_orm", 0.0)
+	_panel.set_shader_parameter("panel_scale", _panel_scale)
+	return _panel

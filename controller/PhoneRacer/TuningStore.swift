@@ -91,6 +91,10 @@ final class TuningStore {
         link.sendCommand(["op": "goto", "to": place])
     }
 
+    func leaveGarage() {
+        link.sendCommand(["op": "garage_close"])
+    }
+
     private func apply(_ data: Data) {
         guard let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         let offset = (message["o"] as? NSNumber)?.intValue ?? 0

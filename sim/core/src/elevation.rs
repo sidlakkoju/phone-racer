@@ -400,7 +400,34 @@ fn blended_base(points: &[DVec3], sides: &[DVec3], heights: &[f64], bank: &[f64]
     Some((best, num / den, num_o / den))
 }
 
-pub const PAD_FADE: f64 = 16.0;
+pub const PAD_FADE: f64 = 32.0;
+
+#[derive(Clone, Copy, Debug)]
+pub struct RectPad {
+    pub origin: DVec2,
+    pub along: DVec2,
+    pub across: DVec2,
+    pub a0: f64,
+    pub a1: f64,
+    pub c0: f64,
+    pub c1: f64,
+    pub height_index: usize,
+    pub own_from: usize,
+    pub own_len: usize,
+}
+
+impl RectPad {
+    pub fn weight(&self, x: f64, z: f64) -> f64 {
+        let q = DVec2::new(x, z) - self.origin;
+        let (a, c) = (q.dot(self.along), q.dot(self.across));
+        if c < 0.0 {
+            return 0.0;
+        }
+        let da = (self.a0 - a).max(a - self.a1).max(0.0);
+        let dc = (c - self.c1).max(0.0);
+        1.0 - smoothstep(0.0, PAD_FADE, (da * da + dc * dc).sqrt())
+    }
+}
 
 fn pad_weight(pads: &[(f64, usize, usize, f64)], n: usize, k: usize, lat: f64) -> f64 {
     let mut w: f64 = 0.0;
@@ -417,13 +444,40 @@ fn pad_weight(pads: &[(f64, usize, usize, f64)], n: usize, k: usize, lat: f64) -
     w
 }
 
+fn lattice(ix: i64, iz: i64, seed: u64) -> f64 {
+    let mut h = (ix as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (iz as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ seed.wrapping_mul(0x1656_67B1_9E37_79F9);
+    h ^= h >> 31;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 29;
+    (h >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+}
+
+fn value_noise(x: f64, z: f64, size: f64, seed: u64) -> f64 {
+    let (fx, fz) = (x / size, z / size);
+    let (ix, iz) = (fx.floor(), fz.floor());
+    let (tx, tz) = (fx - ix, fz - iz);
+    let (sx, sz) = (tx * tx * (3.0 - 2.0 * tx), tz * tz * (3.0 - 2.0 * tz));
+    let (ix, iz) = (ix as i64, iz as i64);
+    let a = lattice(ix, iz, seed) + (lattice(ix + 1, iz, seed) - lattice(ix, iz, seed)) * sx;
+    let b = lattice(ix, iz + 1, seed) + (lattice(ix + 1, iz + 1, seed) - lattice(ix, iz + 1, seed)) * sx;
+    a + (b - a) * sz
+}
+
+pub fn rolls(x: f64, z: f64, seed: u64) -> f64 {
+    3.2 * value_noise(x, z, 150.0, seed ^ 0x2B) + 1.6 * value_noise(x, z, 60.0, seed ^ 0x6D)
+}
+
+pub fn micro_relief(x: f64, z: f64, seed: u64) -> f64 {
+    0.32 * value_noise(x, z, 21.0, seed ^ 0x51) + 0.07 * value_noise(x, z, 8.5, seed ^ 0x93)
+}
+
 fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
 impl Terrain {
-    pub fn build(points: &[DVec3], sides: &[DVec3], prof: &mut Profile, bounds: (f64, f64, f64, f64), road_half: f64, pads: &[(f64, usize, usize, f64)], p: &ElevationParams) -> Terrain {
+    pub fn build(points: &[DVec3], sides: &[DVec3], prof: &mut Profile, bounds: (f64, f64, f64, f64), road_half: f64, pads: &[(f64, usize, usize, f64)], rects: &[RectPad], p: &ElevationParams) -> Terrain {
         let n = points.len();
         let (bx, bz, bw, bh) = bounds;
         let x0 = bx - p.margin;
@@ -489,6 +543,14 @@ impl Terrain {
                 } else {
                     let natural = land.eval(x, z) + off * (1.0 - smoothstep(band, 110.0, ad));
                     h[idx] = base + (natural - base) * smoothstep(0.0, 40.0, ad - band) * (1.0 - pad);
+                    for r in rects {
+                        let own = (k + n - r.own_from) % n < r.own_len;
+                        let w = r.weight(x, z) * if own { 1.0 } else { smoothstep(band + 2.0, band + 18.0, ad) };
+                        if w > 0.0 {
+                            h[idx] += (prof.heights[r.height_index] - h[idx]) * w;
+                            flat[idx] = flat[idx].max(w);
+                        }
+                    }
                 }
             }
         }
@@ -507,6 +569,21 @@ impl Terrain {
                 }
             }
             std::mem::swap(&mut h, &mut tmp);
+        }
+        for j in 0..nz {
+            for i in 0..nx {
+                let idx = j * nx + i;
+                if !dist[idx].is_finite() {
+                    continue;
+                }
+                let w = smoothstep(band + 8.0, band + 30.0, dist[idx]) * (1.0 - flat[idx]);
+                if w > 0.0 {
+                    let x = x0 + i as f64 * p.cell;
+                    let z = z0 + j as f64 * p.cell;
+                    let roll = smoothstep(band + 20.0, band + 70.0, dist[idx]);
+                    h[idx] += w * micro_relief(x, z, prof.seed) + w * roll * rolls(x, z, prof.seed);
+                }
+            }
         }
         let lo = h.iter().cloned().fold(f64::INFINITY, f64::min);
         let lift = 0.6 - lo;

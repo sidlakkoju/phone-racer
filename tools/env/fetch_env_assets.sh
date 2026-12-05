@@ -31,7 +31,8 @@ ambientcg_tex() {
 }
 
 polyhaven_hdri kloofendal_48d_partly_cloudy_puresky 16k
-polyhaven_hdri kloppenheim_06_puresky 24k
+polyhaven_hdri qwantani_sunset_puresky 16k
+polyhaven_hdri kloppenheim_02_puresky 16k
 polyhaven_tex asphalt_track 4k
 polyhaven_tex asphalt_pit_lane 4k
 polyhaven_tex grass_ground 2k
@@ -39,5 +40,5 @@ polyhaven_tex aerial_rocks_02 2k
 polyhaven_tex forest_ground_06 2k
 ambientcg_tex Grass004 2K-JPG
 ambientcg_tex Grass001 2K-JPG
-ambientcg_tex Gravel037 2K-JPG
+ambientcg_tex Gravel023 2K-JPG
 ambientcg_tex Carpet010 2K-JPG
