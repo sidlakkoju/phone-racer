@@ -131,10 +131,15 @@ const MAX := {
 	"ssr_half": false,
 	"sky_radiance": 2048,
 	"flood_shadows": 4,
-	"car_probe": true,
+	# Off: the probe re-rendered the scene around the watched car every frame,
+	# with coarse shadows across its 300 m reach. Near shade, such as the pit
+	# building's shadow on the grid, its picture changed from frame to frame
+	# and the car's paint flashed between sunlit and shaded reflections. The
+	# sky, static probes and SSR give nearly the same look without flicker.
+	"car_probe": false,
 	"car_probe_size": 30.0,
 	"car_probe_distance": 300.0,
-	"car_probe_shadows": true,
+	"car_probe_shadows": false,
 	"car_probe_interval": 0,
 	"static_probes": true,
 	"glow": true,
