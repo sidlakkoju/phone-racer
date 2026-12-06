@@ -2,6 +2,29 @@
 
 Newest first. Dimensions are metres at real scale.
 
+## 2026-12-06 (tenth pass): the door card's pad and light, done again
+
+The owner, with a crop of the ninth pass's driver's door: "the door trim looks sloppy, straight angular pieces with even lighting." They were right on all three counts. The grey panel was a flat slab with hard corners, its nose was faceted, and the light was a uniform pale pink.
+
+**What was wrong.**
+
+- **Shape.** The panel was drawn as a polygon with small corner radii and cut into the card's loft station by station, so its raked front edge was a staircase. In the references it is a soft pad with rounded edges and a rounded tip.
+- **Light.** The wash was set to 0.85 of full brightness all over the panel, with emission strength 9. The game (and Blender's preview) tonemap with AgX, which turns a strong pure red into pale pink. So the whole panel clipped to the same pink. The ramp texture was also written as linear values into an sRGB file, which made the falloff steeper than intended and harder to tune.
+- **A crease down the card.** The card stands off the innermost point of the door's inner face, and that point was read at only a few heights. It jumped by up to 5 mm between stations (and by over 1.5 cm at one, where a ray missed), which put a vertical crease through the panel's nose.
+
+**What it is now.**
+
+- The card is a plain dark loft with the pad laid on it. The pad is a strip built along the pocket's lip: 13 rows of vertices from the lip out to an outer edge drawn as a smooth curve through `PAD`. It has a crown, a rolled outer edge and a lit inner wall. Round the bend and the nose the rows fan out, so the curves stay round at any size.
+- Above the pocket the pad thins to a rim toward the rear, as in Tesla's animation, and sits on a dark band that stands 1 cm proud, so the pocket reads as a recess under it.
+- The light is a thin line at the lip (2 to 3 mm) plus a bloom that falls off as a bell curve over the pad: 34 mm reach ahead of the pocket, 16 mm above, 11 mm below. Measured off the animation frame: the bloom is half gone a third of the way across the pad and gone by two thirds.
+- A second ramp, `door_pad.png`, is the pad's base colour, grey going to dark red toward the lip. In the reference the green and blue of the grey drop as the red rises, which an emission alone cannot do.
+- Emission strength is 1.2, down from 9.
+- The reference point of the door's inner face is read at 200 heights and smoothed along the door. The card moved inboard by up to 1 cm between the bend and the dash as a result. Nothing touches it.
+
+**A mistake on the way.** The first two exports still had strength 9, and the first had no `door_pad.png`: the `door_glow` material already existed in the saved blend, and `mat()` returns an existing material untouched. My quick test file deleted the material first, so it looked right there and wrong in the real build. `mat()` now refreshes `door_glow` every time. I caught it because the final renders looked flat again; I now read the strength back out of the GLB.
+
+**Checked.** Renders from the game's eye point with back faces culled and the glass hidden, square-on renders of both doors, and the sweep from the ninth pass: 12 samples of paint and 20 of daylight from the driver's eye, 0 and 5 looking back. Same as before. 95 nodes, same names, extras, transforms and materials. 272,452 triangles, up from 263,408 (the two cards went from about 4,900 to 9,400 each). New in the GLB: the `door_pad` image. The Game Agent was told before the export and had no objection; it does not override `door_glow`.
+
 ## 2026-12-06 (ninth pass): door cards, a cabin audit from the driver's seat, and the camera housing
 
 Two requests from the owner. First, with a press render of the cabin: "the red door lighting shape doesn't match the actual car. the shape of the trim on the door doesnt also match." Then, with four cockpit screenshots from the game and the press render marked at the top of the windscreen: "There are a lot of interior trim cleanups needed… Please audit the interior throughout and clean it up. Also notice the real car has no rear view mirror, rather it's where the autopilot camera housing".

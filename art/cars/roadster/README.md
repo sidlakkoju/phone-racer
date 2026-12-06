@@ -18,7 +18,7 @@ print(len(bpy.data.collections['car'].objects), 'objects')
 "
 ```
 
-That rebuilds in memory and saves nothing. A good build exports 95 nodes and about 263,000 triangles (the cabin and tanks are roughly 102,000 of them).
+That rebuilds in memory and saves nothing. A good build exports 95 nodes and about 272,000 triangles (the cabin and tanks are roughly 111,000 of them).
 
 The build runs in this order, and the order matters: body, wheels, nose, tail, floor and drive unit, **then** the cabin (it ray-casts the finished shell to fit its trim), then tanks and thrusters, then hinges, then the scale step.
 
@@ -71,7 +71,7 @@ The game finds parts by node name and reads their custom properties, so keep the
 - `fan_1..4` with `spin_axis_blender`, `thruster_*` with `exhaust_axis_godot`.
 - **Every thruster is fixed.** None of `thruster_down_*`, `thruster_yaw_*` or `thruster_rear_*` carries `deploy_m`, `deploy_axis` or a hinge, and nothing should move them. See "Thrusters" below.
 - Driver eye point: (-0.409, -0.458, 0.994).
-- `textures/copv_wind.png`, `copv_wind_n.png`, `screen_ui.png` (the centre screen's picture) and `door_glow.png` (the door light's brightness ramp) are written by the build if missing and are embedded in the GLB. Delete one to have it written again after changing how it is made.
+- `textures/copv_wind.png`, `copv_wind_n.png`, `screen_ui.png` (the centre screen's picture), `door_glow.png` and `door_pad.png` (the door light's ramp and the pad's own colour under it) are written by the build if missing and are embedded in the GLB. Delete one to have it written again after changing how it is made.
 - **Every face is drawn from one side.** The game culls back faces, so interior trim must face the cabin. See "What the driver's camera sees" below.
 
 ### Moving parts
@@ -137,11 +137,21 @@ To check a change, render with back-face culling on and the glass hidden from th
 
 ### Door cards
 
-Measured off Tesla's interior animation (`reference/DOOR.md`). From the glass line down: a suede roll, a carbon strip the full length of the door, a dark reveal, a light grey panel, and the dark lower door down to a carbon sill. A long dark pocket is sunk into the grey panel. Its top and bottom edges are straight and parallel and its front end is a raked prow with the nose low. The grey panel's own front edge is raked too and stops short of the dash; below the pocket it is only a ledge, which ends by the seat back. There is no armrest, pull, handle or speaker on the card: the white armrest in the photos belongs to the seat.
+Measured off Tesla's interior animation (`reference/DOOR.md`). From the glass line down: a suede roll, a carbon strip the full length of the door, a dark band, the pocket with its light grey pad, and the dark lower door down to a carbon sill. There is no armrest, pull, handle or speaker on the card: the white armrest in the photos belongs to the seat.
 
-- The outlines are `POCKET`, `PANEL` and `STRIP` in `rd_cabin.py`, as corners (y, z, radius) on the door's inner face, with `CARD_D0..2` for how far each layer stands off the door.
-- The red light runs round the pocket: along its top edge, round the prow and back along the bottom edge. It is brightest at the front and fades toward the rear along the top; the bottom line is dimmer. The pocket's lip is lit and the grey panel carries a wash that dies away from the lip (`GLOW_*`).
-- The light is one material, `door_glow`, whose emission colour is read from `textures/door_glow.png`, a ramp from red to black. Each vertex of the lit panel picks its brightness through its UV, so the shape of the light is in the mesh and the game needs no shader for it.
+The card is two things laid one on the other.
+
+- **The dark card** is a plain loft along the door. It carries the sill, the carbon strip and the roll, and a dark band above the pocket that stands 1 cm proud (`CARD_D0..2`, `STRIP_Z`, `BAND_Y`).
+- **The pad** is a soft, light grey cushion laid round the pocket's lip. Above the pocket it is a band that thins to a rim toward the rear. Ahead of the pocket it is a wide chevron with a raked front edge and a rounded tip. Below, it is a ledge that ends by the seat back. `POCKET` is the pocket's outline as corners (y, z, radius) and `PAD` is a list of points the pad's outer edge is drawn through as a smooth curve. To change the pad's shape, move those points.
+- The pad is built as a strip along the lip: at each point of the lip a row of vertices runs out to the pad's edge. Its crown height follows its width (`PAD_H`), it rolls over toward its outer edge (`PAD_ROLL`) and the edge is sunk into the card (`PAD_SINK`). The pocket is simply the dark card showing inside the pad.
+- The card stands off the innermost point of the door's inner face. That point is read finely and smoothed along the door. Read coarsely it jumps by millimetres between stations and every jump shows as a crease down the card.
+
+The light:
+
+- A thin bright line at the pocket's lip and a bloom that dies away over the pad. It runs along the top edge, round the bend, down the raked front, round the nose and back along the bottom edge. It is brightest and blooms widest at the front, fades toward the rear along the top, and is dimmer along the bottom (`GLOW_LINE`, `GLOW_BLOOM`, and `lamp()` in `build_door_card`).
+- It is one material, `door_glow`, with two small ramp textures read by the same UV: `door_glow.png` is the emission (crimson to black) and `door_pad.png` is the base colour (dark red to grey). Each vertex of the pad picks its place on the ramps by how much light reaches it, so the shape of the light is in the mesh and the game needs no shader for it. The base colour ramp is what keeps the lit lip red rather than pink in daylight.
+- Emission strength is 1.2. The game tonemaps with AgX, which turns a strong pure red pink, so a higher strength makes the light look flatter and paler, not brighter. The old value of 9 did exactly that.
+- `mat()` refreshes `door_glow` on every build (both ramps and the strength), because the material in the saved blend is reused rather than made again.
 - Both cards hang on their door hinges and swing with the doors.
 
 ### Camera housing
