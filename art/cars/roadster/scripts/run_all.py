@@ -1,9 +1,9 @@
-import sys, importlib
-D = '/Users/siddharthlakkoju/Documents/Code/phone-racer/art/cars/roadster'
+import sys, os, importlib
+D = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if D + '/scripts' not in sys.path:
     sys.path.insert(0, D + '/scripts')
-import rd_common, rd_body, rd_wheels, rd_details, rd_interior, rd_split, rd_preview
-MODS = [rd_common, rd_body, rd_wheels, rd_details, rd_interior, rd_split, rd_preview]
+import rd_common, rd_lines, rd_body, rd_body2, rd_wheels, rd_details, rd_ends, rd_rear, rd_under, rd_interior, rd_cabin, rd_split, rd_preview
+MODS = [rd_common, rd_lines, rd_body, rd_body2, rd_wheels, rd_details, rd_ends, rd_rear, rd_under, rd_interior, rd_cabin, rd_split, rd_preview]
 
 
 def reload_all():
@@ -18,14 +18,15 @@ def shots(views, tag='wip'):
 
 def build():
     import bpy
-    for o in list(bpy.data.collections['car'].objects) if 'car' in bpy.data.collections else []:
-        bpy.data.objects.remove(o, do_unlink=True)
-    rd_body.build_body(2)
+    if 'car' in bpy.data.collections:
+        for o in list(bpy.data.collections['car'].objects):
+            bpy.data.objects.remove(o, do_unlink=True)
+    rd_body2.build()
     rd_wheels.build_wheels()
-    rd_details.build_front()
-    rd_details.side_seams()
-    rd_details.build_rear()
-    rd_details.build_wing()
-    rd_interior.build_interior()
+    rd_ends.build_front()
+    rd_rear.build_rear()
+    rd_cabin.build_cabin()
     rd_interior.build_rocket()
-    rd_split.split_panels()
+    rd_under.build_under()
+    rd_under.build_powertrain()
+    rd_ends.hinges()

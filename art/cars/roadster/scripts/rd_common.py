@@ -4,16 +4,16 @@ import math
 from mathutils import Vector, Matrix
 
 WB = 2.825
-FA = WB / 2
-RA = -WB / 2
-FR = 0.340
-RR = 0.368
-FTX = 0.785
-RTX = 0.815
+FA = 1.3768
+RA = -1.5218
+FR = 0.3514
+RR = 0.3766
+FTX = 0.8375
+RTX = 0.86
 FTW = 0.295
-RTW = 0.335
-NOSE = 2.27
-TAIL = -2.25
+RTW = 0.36
+NOSE = 2.293
+TAIL = -2.30
 
 
 def ymap(y):
@@ -34,27 +34,48 @@ def warp_y(o):
         v.co = o.matrix_world.inverted() @ w
 
 MATS = {
-    "paint": dict(color=(0.86, 0.86, 0.84), rough=0.42, metal=0.0, coat=0.25),
-    "glass": dict(color=(0.24, 0.16, 0.08), rough=0.05, metal=0.6, alpha=0.78),
-    "carbon": dict(color=(0.035, 0.035, 0.038), rough=0.38, metal=0.2),
+    "paint": dict(color=(0.86, 0.86, 0.84), rough=0.36, metal=0.0, coat=0.45),
+    "glass": dict(color=(0.20, 0.13, 0.075), rough=0.04, metal=1.0),
+    "carbon": dict(color=(0.035, 0.035, 0.038), rough=0.48, metal=0.25, coat=0.25),
+    "gloss_black": dict(color=(0.012, 0.012, 0.014), rough=0.12, metal=0.0, coat=0.6),
     "trim_black": dict(color=(0.02, 0.02, 0.022), rough=0.55, metal=0.0),
     "rubber": dict(color=(0.018, 0.018, 0.018), rough=0.85, metal=0.0),
+    "tyre_wall": dict(color=(0.018, 0.018, 0.018), rough=0.8, metal=0.0),
     "rim": dict(color=(0.05, 0.05, 0.055), rough=0.35, metal=0.9),
-    "rim_disc": dict(color=(0.84, 0.84, 0.82), rough=0.45, metal=0.0),
+    "rim_disc": dict(color=(0.86, 0.86, 0.84), rough=0.40, metal=0.0),
     "titanium": dict(color=(0.72, 0.60, 0.40), rough=0.3, metal=1.0),
     "metal_dark": dict(color=(0.10, 0.10, 0.11), rough=0.4, metal=1.0),
+    "silver_dark": dict(color=(0.30, 0.31, 0.33), rough=0.38, metal=1.0),
     "aluminium": dict(color=(0.75, 0.76, 0.78), rough=0.3, metal=1.0),
+    "gunmetal": dict(color=(0.40, 0.41, 0.43), rough=0.35, metal=1.0),
     "disc": dict(color=(0.30, 0.30, 0.31), rough=0.45, metal=1.0),
     "caliper": dict(color=(0.07, 0.07, 0.075), rough=0.4, metal=0.6),
-    "light_tail": dict(color=(0.5, 0.01, 0.01), rough=0.2, metal=0.0, emit=(1.0, 0.03, 0.02), estr=3.0),
+    "light_tail": dict(color=(0.35, 0.0, 0.0), rough=0.2, metal=0.0, emit=(1.0, 0.02, 0.01), estr=3.0),
     "light_marker": dict(color=(0.6, 0.12, 0.02), rough=0.2, metal=0.0, emit=(1.0, 0.25, 0.03), estr=1.5),
-    "light_head": dict(color=(0.9, 0.9, 0.9), rough=0.1, metal=0.0, emit=(1.0, 1.0, 1.0), estr=0.0),
+    "lens": dict(color=(0.80, 0.82, 0.86), rough=0.05, metal=0.0, emit=(1.0, 1.0, 1.0), estr=0.25),
+    "light_head": dict(color=(0.9, 0.9, 0.9), rough=0.1, metal=0.0, emit=(1.0, 1.0, 1.0), estr=2.5),
     "interior_white": dict(color=(0.82, 0.82, 0.80), rough=0.6, metal=0.0),
     "suede": dict(color=(0.07, 0.07, 0.075), rough=0.95, metal=0.0),
     "screen": dict(color=(0.012, 0.012, 0.014), rough=0.08, metal=0.0, emit=(0.8, 0.05, 0.03), estr=0.03),
     "copv": dict(color=(0.015, 0.015, 0.017), rough=0.22, metal=0.3, coat=0.8),
-    "plate": dict(color=(0.80, 0.80, 0.79), rough=0.4, metal=0.0),
-    "ground": dict(color=(0.35, 0.35, 0.36), rough=0.7, metal=0.0),
+    "plate": dict(color=(0.72, 0.72, 0.71), rough=0.45, metal=0.0),
+    "pack_lid": dict(color=(0.62, 0.55, 0.45), rough=0.42, metal=0.85),
+    "hv_orange": dict(color=(0.9, 0.33, 0.04), rough=0.5, metal=0.0),
+    "cast_alu": dict(color=(0.62, 0.63, 0.64), rough=0.55, metal=1.0),
+    "glass_dark": dict(color=(0.025, 0.006, 0.006), rough=0.08, metal=0.2),
+    "ground": dict(color=(0.42, 0.40, 0.37), rough=0.35, metal=0.0),
+    "seat_white": dict(color=(0.74, 0.74, 0.72), rough=0.78, metal=0.0),
+    "leather_white": dict(color=(0.80, 0.80, 0.78), rough=0.42, metal=0.0),
+    "seat_grey": dict(color=(0.22, 0.22, 0.22), rough=0.95, metal=0.0),
+    "yoke_suede": dict(color=(0.50, 0.50, 0.49), rough=0.95, metal=0.0),
+    "cabin_grey": dict(color=(0.42, 0.42, 0.42), rough=0.9, metal=0.0),
+    "ambient_red": dict(color=(0.3, 0.0, 0.0), rough=0.4, metal=0.0, emit=(1.0, 0.02, 0.01), estr=6.0),
+    "cabin_suede": dict(color=(0.045, 0.045, 0.047), rough=1.0, metal=0.0),
+    "wheel_frame": dict(color=(0.075, 0.075, 0.08), rough=0.42, metal=1.0),
+    "wheel_hub": dict(color=(0.035, 0.035, 0.038), rough=0.45, metal=0.6),
+    "wheel_gold": dict(color=(0.78, 0.58, 0.34), rough=0.28, metal=1.0),
+    "carbon_ceramic": dict(color=(0.045, 0.045, 0.05), rough=0.6, metal=0.2),
+    "caliper_bronze": dict(color=(0.50, 0.37, 0.21), rough=0.35, metal=1.0),
 }
 
 
@@ -75,11 +96,33 @@ def mat(name):
     if "emit" in p:
         b.inputs["Emission Color"].default_value = (*p["emit"], 1)
         b.inputs["Emission Strength"].default_value = p["estr"]
+    if name == "trim_black":
+        try:
+            b.inputs["Specular IOR Level"].default_value = 0.25
+        except KeyError:
+            pass
     if "alpha" in p:
         b.inputs["Alpha"].default_value = p["alpha"]
         m.surface_render_method = "BLENDED"
         m.use_backface_culling = False
     m.diffuse_color = (*p["color"], p.get("alpha", 1))
+    if name == "tyre_wall":
+        import os
+        tp = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/tyre_sidewall.png"
+        if os.path.exists(tp):
+            img = bpy.data.images.get("tyre_sidewall.png") or bpy.data.images.load(tp)
+            t = m.node_tree.nodes.new("ShaderNodeTexImage")
+            t.image = img
+            t.extension = "CLIP"
+            m.node_tree.links.new(t.outputs["Color"], b.inputs["Base Color"])
+    if name == "carbon":
+        import os
+        tp = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/carbon_weave.png"
+        if os.path.exists(tp):
+            img = bpy.data.images.get("carbon_weave.png") or bpy.data.images.load(tp)
+            t = m.node_tree.nodes.new("ShaderNodeTexImage")
+            t.image = img
+            m.node_tree.links.new(t.outputs["Color"], b.inputs["Base Color"])
     return m
 
 
@@ -100,7 +143,23 @@ def wipe(prefixes):
                 bpy.data.meshes.remove(me)
 
 
+UV_TILES = 18
+
+
+def box_uv(bm):
+    uv = bm.loops.layers.uv.verify()
+    bm.normal_update()
+    for f in bm.faces:
+        n = f.normal
+        ax = max(range(3), key=lambda i: abs(n[i]))
+        i, j = [(1, 2), (0, 2), (0, 1)][ax]
+        for l in f.loops:
+            l[uv].uv = (l.vert.co[i] * UV_TILES, l.vert.co[j] * UV_TILES)
+
+
 def new_obj(name, bm, mats, collection="car", smooth=True, angle=35):
+    if "carbon" in mats:
+        box_uv(bm)
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()

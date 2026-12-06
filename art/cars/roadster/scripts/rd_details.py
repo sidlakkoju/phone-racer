@@ -155,19 +155,36 @@ def side_seams():
     tb.free()
 
 
-def fan(bm, c, r):
+def fan(bm, c, r, part="all"):
     cx, cy, cz = c
-    lathe(bm, [(cy + 0.02, r), (cy - 0.10, r * 0.96)], segs=20, axis="y", center=(cx, 0, cz), mat_index=0)
-    lathe(bm, [(cy - 0.10, r * 0.96), (cy - 0.10, 0.001)], segs=20, axis="y", center=(cx, 0, cz), mat_index=1)
-    lathe(bm, [(cy - 0.09, r * 0.42), (cy - 0.02, r * 0.40), (cy + 0.02, r * 0.22), (cy + 0.05, r * 0.16), (cy + 0.05, 0.001)], segs=14, axis="y", center=(cx, 0, cz), mat_index=2)
-    nb = 7
-    for k in range(nb):
-        a = 2 * math.pi * k / nb
-        a2 = a + 0.55
-        p = []
-        for (ang, rr, yy) in ((a, r * 0.40, cy - 0.03), (a, r * 0.95, cy - 0.03), (a2, r * 0.95, cy - 0.075), (a2, r * 0.40, cy - 0.075)):
-            p.append(bm.verts.new((cx + rr * math.sin(ang), yy, cz + rr * math.cos(ang))))
-        bm.faces.new(p).material_index = 2
+    if part in ("all", "duct"):
+        lathe(bm, [(cy - 0.08, r), (cy + 0.06, r * 0.96)], segs=20, axis="y", center=(cx, 0, cz), mat_index=0)
+        lathe(bm, [(cy + 0.06, r * 0.96), (cy + 0.06, 0.001)], segs=20, axis="y", center=(cx, 0, cz), mat_index=1)
+    if part in ("all", "rotor"):
+        lathe(bm, [(cy + 0.05, r * 0.52), (cy + 0.0, r * 0.52), (cy - 0.035, r * 0.42), (cy - 0.06, r * 0.22), (cy - 0.065, r * 0.14), (cy - 0.095, r * 0.11), (cy - 0.095, 0.001)], segs=16, axis="y", center=(cx, 0, cz), mat_index=2)
+        nb = 9
+        for k in range(nb):
+            a = 2 * math.pi * k / nb
+            a2 = a + 0.45
+            p = []
+            for (ang, rr, yy) in ((a, r * 0.50, cy + 0.0), (a, r * 0.95, cy + 0.0), (a2, r * 0.95, cy + 0.04), (a2, r * 0.50, cy + 0.04)):
+                p.append(bm.verts.new((cx + rr * math.sin(ang), yy, cz + rr * math.cos(ang))))
+            bm.faces.new(p).material_index = 2
+
+
+def thruster_obj(name, pos, direction, r, length, mats, throat=0.45, flange=None):
+    bm = bmesh.new()
+    nozzle(bm, (0, 0, 0), r, length=length, mi=0, axis=(0, -1, 0), throat=throat)
+    if flange:
+        a, fr = flange
+        lathe(bm, [(a, fr), (a + 0.04, fr * 1.16), (a + 0.04, fr)], segs=16, axis="y", mat_index=0)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    o = new_obj(name, bm, mats, angle=40)
+    o.location = pos
+    o.rotation_euler = Vector((0, -1, 0)).rotation_difference(Vector(direction).normalized()).to_euler()
+    o["exhaust_axis_blender"] = "-Y"
+    o["exhaust_axis_godot"] = "+Z"
+    return o
 
 
 def nozzle(bm, c, r, length=0.10, mi=3, axis=(0, -1, 0), throat=0.45):
@@ -301,3 +318,121 @@ def build_wing():
             prev = ring
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     new_obj("wing_mount", bm, ["trim_black"], angle=40)
+
+
+def thruster_tube(name, pos, direction, r):
+    bm = bmesh.new()
+    lathe(bm, [(0.07, r + 0.004), (0.0, r + 0.004)], segs=32, axis="y", mat_index=1)
+    lathe(bm, [(0.0, r + 0.004), (-0.003, r + 0.003), (-0.003, r), (0.003, r - 0.001)], segs=32, axis="y", mat_index=0)
+    lathe(bm, [(0.003, r - 0.001), (0.05, r * 0.80), (0.12, r * 0.45), (0.12, 0.0005)], segs=32, axis="y", mat_index=0)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    o = new_obj(name, bm, ["titanium", "trim_black"], angle=40)
+    o.location = pos
+    o.rotation_euler = Vector((0, -1, 0)).rotation_difference(Vector(direction).normalized()).to_euler()
+    o["exhaust_axis_blender"] = "-Y"
+    o["exhaust_axis_godot"] = "+Z"
+    return o
+
+
+def thruster_bell(name, pos, direction, re, length, rt, pipe_r, pipe_len, ring_r, ring=0.018, mats=None, bezel=0.0):
+    bm = bmesh.new()
+    a1, a2 = math.tan(math.radians(52)), math.tan(math.radians(2))
+
+    def bell(rt_, re_, ln, n=14):
+        tm = (re_ - a2 * ln - rt_) / (a1 - a2)
+        rm = rt_ + a1 * tm
+        out = []
+        for i in range(n + 1):
+            s_ = i / n
+            out.append((ln - (2 * (1 - s_) * s_ * tm + s_ * s_ * ln), (1 - s_) ** 2 * rt_ + 2 * (1 - s_) * s_ * rm + s_ * s_ * re_))
+        return out
+
+    lathe(bm, bell(rt, re, length), segs=32, axis="y", mat_index=1)
+    inner = bell(rt - 0.003, re - 0.002, length - 0.002)
+    lathe(bm, [(0.0, re), (0.0, re - 0.002)] + inner[::-1], segs=32, axis="y", mat_index=0)
+    ln = length
+    lathe(bm, [(ln - 0.002, rt - 0.003), (ln + 0.04, (rt - 0.003) * 0.85), (ln + 0.04, 0.0005)], segs=32, axis="y", mat_index=1)
+    lathe(bm, [(ln, rt), (ln, ring_r), (ln + ring * 0.33, ring_r), (ln + ring * 0.33, ring_r - 0.005), (ln + ring * 0.67, ring_r - 0.005), (ln + ring * 0.67, ring_r), (ln + ring, ring_r), (ln + ring, pipe_r)], segs=32, axis="y", mat_index=2)
+    lathe(bm, [(ln + ring, pipe_r), (ln + ring + pipe_len, pipe_r), (ln + ring + pipe_len, 0.0005)], segs=32, axis="y", mat_index=3)
+    if bezel:
+        lathe(bm, [(0.0, re - 0.002), (-0.0012, re), (-0.0012, re + bezel), (0.004, re + bezel + 0.0015)], segs=32, axis="y", mat_index=2)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    o = new_obj(name, bm, mats or ["titanium", "trim_black", "aluminium", "trim_black"], angle=40)
+    o.location = pos
+    o.rotation_euler = Vector((0, -1, 0)).rotation_difference(Vector(direction).normalized()).to_euler()
+    o["exhaust_axis_blender"] = "-Y"
+    o["exhaust_axis_godot"] = "+Z"
+    return o
+
+
+def cut_port(obj, c, n, R, sides=24):
+    c = Vector(c)
+    n = Vector(n).normalized()
+    t = n.orthogonal().normalized()
+    b = n.cross(t)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    dirs = [t * math.cos(2 * math.pi * k / sides) + b * math.sin(2 * math.pi * k / sides) for k in range(sides)]
+
+    def near(f):
+        ce = f.calc_center_median()
+        if abs((ce - c).dot(n)) > 0.06:
+            return False
+        rad = max((v.co - ce).length for v in f.verts)
+        d = ce - c
+        return (d - n * d.dot(n)).length < rad + R * 1.3
+
+    for r in dirs:
+        fs = [f for f in bm.faces if near(f)]
+        geom = list({v for f in fs for v in f.verts}) + list({e for f in fs for e in f.edges}) + fs
+        bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-5, plane_co=c + r * R, plane_no=r, clear_inner=False, clear_outer=False)
+    kill = []
+    for f in bm.faces:
+        d = f.calc_center_median() - c
+        if abs(d.dot(n)) < 0.06 and all(d.dot(r) < R + 1e-5 for r in dirs):
+            kill.append(f)
+    bmesh.ops.delete(bm, geom=kill, context="FACES")
+    bm.to_mesh(obj.data)
+    bm.free()
+    return len(kill)
+
+
+def cut_side_poly(obj, sx, poly):
+    pts = [Vector((0.0, y, z)) for y, z in poly]
+    cen = sum(pts, Vector()) / len(pts)
+    planes = []
+    for k in range(len(pts)):
+        a, b = pts[k], pts[(k + 1) % len(pts)]
+        e = b - a
+        nrm = Vector((0.0, e.z, -e.y)).normalized()
+        if nrm.dot(cen - a) > 0:
+            nrm = -nrm
+        planes.append((a, nrm))
+    ys = [q.y for q in pts]
+    zs = [q.z for q in pts]
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+
+    def near(f):
+        ce = f.calc_center_median()
+        if ce.x * sx < 0.6:
+            return False
+        rad = max((v.co - ce).length for v in f.verts)
+        return min(ys) - rad < ce.y < max(ys) + rad and min(zs) - rad < ce.z < max(zs) + rad
+
+    for a, nrm in planes:
+        fs = [f for f in bm.faces if near(f)]
+        geom = list({v for f in fs for v in f.verts}) + list({e for f in fs for e in f.edges}) + fs
+        bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-5, plane_co=Vector((0.0, a.y, a.z)), plane_no=nrm, clear_inner=False, clear_outer=False)
+    kill = []
+    for f in bm.faces:
+        ce = f.calc_center_median()
+        if ce.x * sx < 0.6:
+            continue
+        q = Vector((0.0, ce.y, ce.z))
+        if all((q - a).dot(nrm) < 1e-5 for a, nrm in planes):
+            kill.append(f)
+    bmesh.ops.delete(bm, geom=kill, context="FACES")
+    bm.to_mesh(obj.data)
+    bm.free()
+    return len(kill)
