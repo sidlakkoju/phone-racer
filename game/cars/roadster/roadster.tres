@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://scripts/car/car_definition.gd" id="1_def"]
 [ext_resource type="Resource" path="res://cars/roadster/factory_tuning.tres" id="2_tune"]
 [ext_resource type="PackedScene" path="res://cars/roadster/roadster.glb" id="3_model"]
-[ext_resource type="Resource" path="res://cars/gt3rs/engine_sound.tres" id="9_eng"]
+[ext_resource type="Resource" path="res://cars/roadster/engine_sound.tres" id="9_eng"]
 
 [resource]
 script = ExtResource("1_def")

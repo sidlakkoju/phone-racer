@@ -16,7 +16,8 @@ extends RefCounted
 # fast straights) and air brake (tipped up steeply under hard braking). The
 # front flap, bargeboards and skirts follow downforce demand: out with high
 # downforce and the air brake, in for low drag. The thrusters are fixed to the
-# body, as on the real car, so nothing here moves them.
+# body, as on the real car, so nothing here moves them. The ground-effect fans
+# run from a standstill, as on the real car, and speed up as the car does.
 
 const G := 9.81
 const AERO_ON := 80.0 / 3.6
@@ -161,12 +162,10 @@ func update(car: Car, delta: float) -> void:
 	if moved:
 		_apply_all()
 	if not _fans.is_empty():
-		var skirt: float = _state["downforce"]
-		if skirt > 0.0:
-			_fan_angle = wrapf(_fan_angle + skirt * (FAN_IDLE + FAN_PER_MS * v) * delta, -PI, PI)
-			for f in _fans:
-				var rest: Transform3D = f["rest"]
-				(f["node"] as Node3D).transform = Transform3D(rest.basis * Basis(f["axis"], _fan_angle), rest.origin)
+		_fan_angle = wrapf(_fan_angle + (FAN_IDLE + FAN_PER_MS * v) * delta, -PI, PI)
+		for f in _fans:
+			var rest: Transform3D = f["rest"]
+			(f["node"] as Node3D).transform = Transform3D(rest.basis * Basis(f["axis"], _fan_angle), rest.origin)
 
 
 func _update_mode(v: float, braking: float, steer: float, lat_g: float, delta: float) -> void:
