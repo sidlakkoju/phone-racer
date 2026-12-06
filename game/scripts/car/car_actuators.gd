@@ -15,7 +15,8 @@ extends RefCounted
 # (the default when up, and always in corners), low drag (flat and back, on
 # fast straights) and air brake (tipped up steeply under hard braking). The
 # front flap, bargeboards and skirts follow downforce demand: out with high
-# downforce and the air brake, in for low drag.
+# downforce and the air brake, in for low drag. The thrusters are fixed to the
+# body, as on the real car, so nothing here moves them.
 
 const G := 9.81
 const AERO_ON := 80.0 / 3.6
@@ -29,9 +30,6 @@ const STRAIGHT_LAT_G := 0.3
 const STRAIGHT_STEER := 0.1
 const CORNER_LAT_G := 0.5
 const CORNER_STEER := 0.2
-const THRUST_BRAKE := 0.6
-const THRUST_SPEED := 100.0 / 3.6
-const THRUST_LAT_G := 1.2
 const FAN_IDLE := 60.0
 const FAN_PER_MS := 3.0
 const MODE_TRAVEL := 0.45
@@ -40,7 +38,6 @@ const TRAVEL := {
 	"wing": 1.0,
 	"downforce": 0.6,
 	"headlight": 0.45,
-	"thruster": 0.15,
 	"door": 1.2,
 	"trunk": 1.0,
 }
@@ -73,7 +70,7 @@ static func blender_axis(name: String) -> Vector3:
 
 
 static func _group(name: String) -> String:
-	for g in [["wing", "wing"], ["bargeboard", "downforce"], ["flap_front", "downforce"], ["skirt", "downforce"], ["headlight", "headlight"], ["thruster", "thruster"], ["door", "door"], ["trunk", "trunk"]]:
+	for g in [["wing", "wing"], ["bargeboard", "downforce"], ["flap_front", "downforce"], ["skirt", "downforce"], ["headlight", "headlight"], ["door", "door"], ["trunk", "trunk"]]:
 		if name.begins_with(g[0]):
 			return g[1]
 	return ""
@@ -146,8 +143,6 @@ func update(car: Car, delta: float) -> void:
 	_target["wing"] = 1.0 if _aero_up else 0.0
 	_target["downforce"] = 1.0 if _aero_up and mode != "low" else 0.0
 	_target["headlight"] = 1.0 if CarLights.on else 0.0
-	var thrust := (braking > THRUST_BRAKE and v > THRUST_SPEED) or (lat_g > THRUST_LAT_G and v > AERO_OFF)
-	_target["thruster"] = 1.0 if thrust else 0.0
 	_target["door"] = 1.0 if doors_open else 0.0
 	_target["trunk"] = 1.0 if trunk_open else 0.0
 	var moved := false

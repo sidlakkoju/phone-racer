@@ -5,7 +5,7 @@ extends SceneTree
 # - the wing stays stowed when slow, goes to high downforce at speed, to low
 #   drag on a fast straight and to the air brake under hard braking
 # - the front flap, bargeboards and skirts follow downforce demand
-# - the down-thrusters drop under hard braking
+# - the down-thrusters stay fixed, even under hard braking
 # - the headlight covers open with the headlights, with no glow showing over
 #   them by day
 # - the steer-by-wire yoke turns 180 degrees lock to lock
@@ -104,7 +104,7 @@ func _physics_process(delta: float) -> bool:
 				_wing_rest_global = car.global_transform.affine_inverse() * (nodes["wing_pivot"] as Node3D).global_position
 			if t > 0.2:
 				_check(act.state("wing") == 0.0 and _wing_out(0.0) and _at("wing_pivot", ""), "wing stowed at rest")
-				_check(_drop("thruster_down_fl") < 1e-4, "down-thrusters stowed at rest")
+				_check(_drop("thruster_down_fl") < 1e-4, "down-thrusters in place at rest")
 				_check(_lamp_glow_hidden(), "no headlight glow over the closed covers by day")
 				_check(car._model.drl_material.emission_energy_multiplier > 0.0, "light bar lit as the daytime light")
 				stage = "accelerate"
@@ -147,17 +147,14 @@ func _physics_process(delta: float) -> bool:
 				_check(act.mode == "brake", "air brake under hard braking at %.0f km/h" % kmh)
 				_check(_wing_out(1.0) and _at("wing_pivot", "air_brake_deg"), "wing tipped up to the air-brake angle")
 				_check(_at("flap_front_hinge", "open_deg"), "front flap open under braking")
-				var want: float = extras["thruster_down_rl"]["deploy_m"]
-				_check(absf(_drop("thruster_down_rl") - want) < 1e-3, "rear down-thrusters dropped %.3f m of %.3f" % [_drop("thruster_down_rl"), want])
-				var below: Node3D = nodes["thruster_down_fl"]
-				_check(below.position.y < (rests["thruster_down_fl"] as Transform3D).origin.y - 0.05, "front down-thrusters drop downwards")
+				_check(_drop("thruster_down_fl") < 1e-4 and _drop("thruster_down_rl") < 1e-4, "down-thrusters stay fixed under hard braking")
 				stage = "stop"
 				t = 0.0
 		"stop":
 			car.input_brake = 1.0
 			if absf(car.speed) < 0.5 and t > 2.0:
 				_check(act.state("wing") == 0.0 and _wing_out(0.0) and _at("wing_pivot", ""), "wing stowed again when stopped")
-				_check(_at("flap_front_hinge", "") and _drop("thruster_down_fl") < 1e-4, "flap shut and thrusters stowed when stopped")
+				_check(_at("flap_front_hinge", "") and _drop("thruster_down_fl") < 1e-4, "flap shut and thrusters in place when stopped")
 				CarLights.on = true
 				stage = "lights"
 				t = 0.0
