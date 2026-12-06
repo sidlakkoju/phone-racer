@@ -1690,19 +1690,37 @@ CARD = [
 
 K_GR, K_TB, K_RD, K_CA, K_LW, K_GB, K_SU, K_GL = range(8)
 
-# The door card's trim, drawn on the door's inner face as outlines in (y, z): corners are (y, z, radius),
-# front is +y. Measured off Tesla's interior animation (reference/DOOR.md): the card is about 0.30 tall from
-# the light panel's lower ledge to the glass line, and 2.8 times that long from the dash to the B-pillar.
+# The door card's trim, drawn on the door's inner face in (y, z), front is +y. Measured off Tesla's interior
+# animation (reference/DOOR.md): the card is about 0.30 tall from the light pad's lower ledge to the glass line,
+# and 2.8 times that long from the dash to the B-pillar.
 CARD_Y0 = -0.42
 POCKET_Z = (0.584, 0.719)       # the dark pocket's bottom and top edges, straight and parallel
-POCKET = [(CARD_Y0, POCKET_Z[0], 0.0), (CARD_Y0, POCKET_Z[1], 0.0), (0.180, POCKET_Z[1], 0.027), (0.312, POCKET_Z[0], 0.012)]   # a raked prow, nose low
-# the light panel round it: a band above, a ledge below that stops by the seat back, and a raked front edge
-PANEL = [(CARD_Y0, POCKET_Z[0], 0.0), (CARD_Y0, 0.755, 0.0), (0.285, 0.755, 0.016), (0.388, 0.560, 0.014), (-0.170, 0.560, 0.006), (-0.200, POCKET_Z[0], 0.0)]
-STRIP = [(CARD_Y0, 0.764, 0.0), (CARD_Y0, 0.824, 0.0), (1.00, 0.824, 0.0), (1.00, 0.764, 0.0)]     # the carbon strip under the glass-line roll
-CARD_D0, CARD_D1, CARD_D2 = 0.024, 0.036, 0.040     # how far each stands off the door: the dark card and pocket floor, the panel, the carbon
-GLOW_TOP, GLOW_BOT, GLOW_NOSE = 0.036, 0.024, 0.120  # how far the red light washes over the panel: above, below, ahead of the pocket
-GLOW_WASH = 0.85                                    # the wash's brightness at the pocket's edge, against the lit lip itself
+# the pocket's outline, corners as (y, z, radius): a soft bend at the top front, a raked front, a tight nose low down
+POCKET = [(CARD_Y0, POCKET_Z[0], 0.0), (CARD_Y0, POCKET_Z[1], 0.0), (0.180, POCKET_Z[1], 0.045), (0.312, POCKET_Z[0], 0.014)]
+# The light grey pad round the pocket, as points its outer edge is drawn through, from the rear along the top,
+# round the front and back along the bottom. Above the pocket it is a band that thins toward the rear; ahead of
+# the pocket it is a wide soft chevron with a raked front edge and a rounded tip; below, a ledge that stops by
+# the seat back.
+PAD = [
+    (CARD_Y0, 0.7250), (-0.250, 0.7255), (-0.110, 0.7290), (-0.020, 0.7370), (0.060, 0.7460), (0.130, 0.7520), (0.200, 0.7540),
+    (0.250, 0.7500), (0.283, 0.7350), (0.306, 0.7080), (0.334, 0.6680), (0.360, 0.6280), (0.378, 0.6000), (0.384, 0.5830),
+    (0.375, 0.5690), (0.352, 0.5610), (0.300, 0.5575), (0.150, 0.5570), (0.000, 0.5580), (-0.150, 0.5600), (-0.188, 0.5670),
+    (-0.205, POCKET_Z[0]),
+]
+STRIP_Z = (0.764, 0.824)        # the carbon strip under the glass-line roll
+CARD_D0, CARD_D1, CARD_D2 = 0.024, 0.034, 0.040     # how far each stands off the door: the dark card and pocket floor, the dark band above the pocket, the carbon
+BAND_Y = (0.12, 0.27)           # the dark band above the pocket fades into the card between these, under the pad
+PAD_H = (0.006, 0.20, 0.013)    # the pad's crown stands this far off the card: a base, a share of its width, and a cap
+PAD_ROLL = 0.018                # how far in from its outer edge the pad starts to roll over
+PAD_SINK = 0.0015               # the pad's outer edge is sunk this far into the card, so there is no gap under it
+PAD_OVER = 0.003                # where the pad lies on the dark band, its crown stands at least this far over the band
+# The light. A thin line at the pocket's lip and a bloom spreading out over the pad from it.
+GLOW_LINE = (0.45, 0.0020)      # the line's share of the brightness at the lip, and how fast it dies away from the lip
+GLOW_BLOOM = (0.016, 0.011, 0.034)    # the bloom's reach above the pocket, below it and ahead of it
 GLOW_GAMMA = 2.2
+GLOW_RED = (1.0, 0.004, 0.035)
+PAD_GREY = (0.36, 0.36, 0.37)
+PAD_LIT = (0.05, 0.003, 0.006)  # what the grey turns to under the lip's light, so the line stays red in daylight
 
 
 def round_poly(pts, n=8):
@@ -1730,49 +1748,95 @@ def round_poly(pts, n=8):
     return out
 
 
-def poly_span(poly, y):
-    """Where the line at y crosses an outline: (lowest z, highest z), or None if it misses."""
-    zs = []
-    for i in range(len(poly)):
-        a, c = poly[i - 1], poly[i]
-        if (a.x - y) * (c.x - y) <= 0 and a.x != c.x:
-            zs.append(a.y + (c.y - a.y) * (y - a.x) / (c.x - a.x))
-    return (min(zs), max(zs)) if len(zs) > 1 else None
+def catmull(pts, n=12):
+    """A smooth open curve through the points [(y, z)]. Centripetal, so it does not overshoot at a tight turn."""
+    P = [Vector(p[:2]) for p in pts]
+    P = [P[0] * 2 - P[1]] + P + [P[-1] * 2 - P[-2]]
+    out = []
+    for i in range(1, len(P) - 2):
+        p0, p1, p2, p3 = P[i - 1:i + 3]
+        t1 = max((p1 - p0).length, 1e-9) ** 0.5
+        t2 = t1 + max((p2 - p1).length, 1e-9) ** 0.5
+        t3 = t2 + max((p3 - p2).length, 1e-9) ** 0.5
+        for k in range(n):
+            t = t1 + (t2 - t1) * k / n
+            a1 = p0 * ((t1 - t) / t1) + p1 * (t / t1)
+            a2 = p1 * ((t2 - t) / (t2 - t1)) + p2 * ((t - t1) / (t2 - t1))
+            a3 = p2 * ((t3 - t) / (t3 - t2)) + p3 * ((t - t2) / (t3 - t2))
+            b1 = a1 * ((t2 - t) / t2) + a2 * (t / t2)
+            b2 = a2 * ((t3 - t) / (t3 - t1)) + a3 * ((t - t1) / (t3 - t1))
+            out.append(b1 * ((t2 - t) / (t2 - t1)) + b2 * ((t - t1) / (t2 - t1)))
+    out.append(P[-2].copy())
+    return out
 
 
-def poly_near(poly, q):
-    """The point of an outline nearest to q, and how far it is."""
-    best, bp = 1e9, None
-    for i in range(len(poly)):
-        a, c = poly[i - 1], poly[i]
+def ray_hit(p, d, line):
+    """How far from p along d (both 2D) the open polyline is first met, or 0 if it is missed."""
+    best = 0.0
+    for a, c in zip(line, line[1:]):
         e = c - a
-        t = min(1.0, max(0.0, (q - a).dot(e) / max(e.length_squared, 1e-12)))
-        n = a + e * t
-        d = (q - n).length
-        if d < best:
-            best, bp = d, n
-    return bp, best
+        den = d.x * e.y - d.y * e.x
+        if abs(den) < 1e-12:
+            continue
+        ap = a - p
+        t = (ap.x * e.y - ap.y * e.x) / den
+        u = (ap.x * d.y - ap.y * d.x) / den
+        if t > 1e-7 and -1e-6 <= u <= 1 + 1e-6 and (best == 0.0 or t < best):
+            best = t
+    return best
 
 
-def glow_texture():
-    """The door light's brightness ramp: full at v = 0, gone by v = 1. Each vertex of the lit panel picks its brightness by its v."""
+def pocket_path():
+    """The pocket's lit lip as a run of points, from the rear along the top, down the raked front and back along the bottom.
+
+    The points are close together where the pad's outline turns: down the front, round the nose, and at the end of the ledge."""
+    pts = round_poly(POCKET, 40)
+    pts = pts[1:] + [pts[0]]
+    pts[0], pts[-1] = Vector((CARD[0][0], pts[0].y)), Vector((CARD[0][0], pts[-1].y))
+    zmid = sum(POCKET_Z) / 2
+    out = []
+    for a, c in zip(pts, pts[1:]):
+        ln = (c - a).length
+        level = abs(c.y - a.y) < 1e-6
+        t = 0.0
+        while t < ln - 1e-4:
+            q = a + (c - a) * (t / ln)
+            out.append(q)
+            if not level:
+                t += 0.006
+            elif q.y < zmid and -0.245 < q.x < -0.150:
+                t += 0.004
+            else:
+                t += 0.014
+    out.append(pts[-1])
+    return out
+
+
+def glow_textures():
+    """The door light's two ramps, read by the same v: full light at v = 0, none by v = 1.
+
+    door_glow.png is the light itself and door_pad.png the pad's own colour under it, which goes from grey to a dark red
+    toward the lip. Each vertex of the pad picks its place on the ramps by how much light reaches it."""
     import os
     import numpy as np
-    path = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/door_glow.png"
-    if os.path.exists(path):
-        return path
+    td = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/"
+    if os.path.exists(td + "door_glow.png") and os.path.exists(td + "door_pad.png"):
+        return
     W, H = 8, 256
     v = ((np.arange(H) + 0.5) / H)[:, None, None]
     f = np.clip(1.0 - (v - 0.02) / 0.96, 0.0, 1.0) ** GLOW_GAMMA
-    px = np.ones((H, W, 4), dtype=np.float32)
-    px[..., :3] = f * np.array((1.0, 0.035, 0.03), dtype=np.float32)
-    im = bpy.data.images.new("_glow_tmp", W, H, alpha=False)
-    im.pixels.foreach_set(px.ravel())
-    im.filepath_raw = path
-    im.file_format = "PNG"
-    im.save()
-    bpy.data.images.remove(im)
-    return path
+    glow = f * np.array(GLOW_RED, dtype=np.float32)
+    k = (1.0 - f) ** 1.5
+    pad = k * np.array(PAD_GREY, dtype=np.float32) + (1.0 - k) * np.array(PAD_LIT, dtype=np.float32)
+    for nm, lin in (("door_glow.png", glow), ("door_pad.png", pad)):
+        px = np.ones((H, W, 4), dtype=np.float32)
+        px[..., :3] = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * np.maximum(lin, 1e-9) ** (1 / 2.4) - 0.055)   # the file holds sRGB
+        im = bpy.data.images.new("_glow_tmp", W, H, alpha=False)
+        im.pixels.foreach_set(px.ravel())
+        im.filepath_raw = td + nm
+        im.file_format = "PNG"
+        im.save()
+        bpy.data.images.remove(im)
 
 
 def card_at(y):
@@ -1793,80 +1857,85 @@ def card_at(y):
 def build_door_card(name, sx, pr=None):
     bm = bmesh.new()
     dx = door_probe(sx)
-    glow_texture()
-    pocket, panel, belt = round_poly(POCKET), round_poly(PANEL), round_poly(STRIP)
-    tips = [max(q.x for q in o) for o in (pocket, panel)]
-    tipz = [max(o, key=lambda q: q.x).y for o in (pocket, panel)]
-    NL, NU = 3, 10
+    glow_textures()
+    zB, zT = POCKET_Z
+    zmid = (zB + zT) / 2
 
     def ease(t):
         t = min(1.0, max(0.0, t))
         return t * t * (3 - 2 * t)
 
-    def light(y, z):
-        """How bright the door light is at the pocket's lip nearest a point, and how bright its wash is at the point itself.
+    # The door's inner face leans in toward the glass, and the card stands off its innermost point. That point is
+    # read finely and smoothed along the door: read coarsely it jumps by millimetres from one station to the next,
+    # and every jump is a crease down the card.
+    sy0 = CARD[0][0] - 0.02
+    sk = []
+    for i in range(int(round((CARD[-1][0] + 0.02 - sy0) / 0.01)) + 1):
+        zb, zt, _ = card_at(sy0 + 0.01 * i)
+        sk.append(min(dx(sy0 + 0.01 * i, zb + (zt - zb) * j / 200) for j in range(201)))
+    for _ in range(3):
+        sk = [sk[0]] + [(sk[i - 1] + sk[i] * 2 + sk[i + 1]) / 4 for i in range(1, len(sk) - 1)] + [sk[-1]]
 
-        The light runs round the pocket as a C: along the top edge (fading toward the rear), round the bend and
-        down the raked front, where it blooms widest, round the nose and back along the bottom edge, dimmer."""
-        n, dist = poly_near(pocket, Vector((y, z)))
-        top = n.y > (POCKET_Z[0] + POCKET_Z[1]) / 2
-        front = ease((n.x - 0.10) / 0.09) if top else ease((n.x - 0.23) / 0.07)
-        w, br = (GLOW_TOP, 1.0 - 0.75 * ease((-0.03 - n.x) / 0.25)) if top else (GLOW_BOT, 0.5)
-        w += (GLOW_NOSE - w) * front
-        br += (1.0 - br) * front
-        return br, br * GLOW_WASH * max(0.0, 1.0 - dist / w) ** 1.5
+    def at(y, z, dep):
+        """The point of the card at (y, z) that stands dep off the door."""
+        t = min(max((y - sy0) / 0.01, 0.0), len(sk) - 1.001)
+        i = int(t)
+        xm = sk[i] + (sk[i + 1] - sk[i]) * (t - i)
+        return (sx * (min(dx(y, z), xm + 0.05) - 0.006 - dep * card_at(y)[2]), y, z)
+
+    def band(y, z):
+        """How far the dark band above the pocket stands off the card at (y, z). It rises at the pocket's top edge."""
+        return (CARD_D1 - CARD_D0) * (1.0 - ease((y - BAND_Y[0]) / (BAND_Y[1] - BAND_Y[0]))) * min(1.0, max(0.0, (z - zT - 0.001) / 0.004))
 
     def v_of(i):
-        return 1.0 - max(i, 1e-6) ** (1.0 / GLOW_GAMMA)
+        return 1.0 - min(1.0, max(i, 1e-6)) ** (1.0 / GLOW_GAMMA)
 
     def section(y):
-        """One cut through the card at y, bottom to top: (z, depth, material of the band above, glow v or None)."""
+        """One cut through the dark card at y, bottom to top: (z, depth, material of the band above)."""
         zb, zt, k = card_at(y)
-        pn = poly_span(panel, y) if y < tips[1] else None
-        gb, gt = pn if pn else (tipz[1], tipz[1])
-        pk = poly_span(pocket, y) if y < tips[0] else None
-        rb, rt = pk if pk else (tipz[0], tipz[0])
-        rb, rt = min(max(rb, gb), gt), min(max(rt, gb), gt)
-        cb, ct = poly_span(belt, y)
-        rh, ph = rt - rb, gt - gb
-        d1 = CARD_D0 + (CARD_D1 - CARD_D0) * min(1.0, ph / 0.006)           # the panel stands proud, down to nothing at its front tip
-        fd = d1 - (d1 - CARD_D0) * min(1.0, rh / 0.012)                     # the pocket is a cut through the panel
-        lip, wall = min(0.003, rh * 0.2), min(0.006, rh * 0.4)
-        # the last number says what lights the point: 0 nothing, 1 the wash on the panel, 2 the lit lip
-        pts = [(zb, 0.004, K_CA, 0), (zb + 0.03, 0.020, K_CA, 0), (zb + 0.07, 0.022, K_SU, 0), (gb - min(0.003, ph), CARD_D0, K_SU, 0)]
-        pts += [(gb + (rb - gb) * i / NL, d1, K_GL, 1) for i in range(NL)]
-        pts += [(rb, d1, K_GL, 2), (rb + lip, d1 - (d1 - fd) * 0.45, K_TB, 2), (rb + wall, fd, K_SU, 0), (rt - wall, fd, K_TB, 0), (rt - lip, d1 - (d1 - fd) * 0.45, K_GL, 2)]
-        pts += [(rt + (gt - rt) * (i / NU) ** 1.7, d1, K_GL, 2 if i == 0 else 1) for i in range(NU)]
-        pts += [(gt, d1, K_SU, 1), (gt + min(0.003, ph), CARD_D0, K_SU, 0), (cb - 0.004, CARD_D0, K_SU, 0), (cb, CARD_D2, K_CA, 0), (ct, CARD_D2, K_SU, 0),
-                (ct + 0.004, 0.037, K_SU, 0), (zt - 0.006, 0.034, K_SU, 0), (zt, 0.004, K_SU, 0)]
+        cb, ct = STRIP_Z
+        z0 = zb + 0.10
+        d1 = CARD_D0 + band(y, zT + 0.02)
+        pts = [(zb, 0.004, K_CA), (zb + 0.03, 0.020, K_CA), (zb + 0.07, 0.022, K_SU)]
+        pts += [(z0 + (zT + 0.001 - z0) * i / 9, CARD_D0, K_SU) for i in range(10)]
+        pts += [(zT + 0.005, d1, K_SU), (0.742, d1, K_SU), (cb - 0.004, d1, K_SU), (cb, CARD_D2, K_CA), (ct, CARD_D2, K_SU),
+                (ct + 0.004, 0.037, K_SU), (zt - 0.006, 0.034, K_SU), (zt, 0.004, K_SU)]
         # nothing may stand above the card's own top edge, which drops toward the front
         out, zlast = [], zb
-        for i, (z, d, m, g) in enumerate(pts):
+        for i, (z, d, m) in enumerate(pts):
             z = max(min(z, zt - 0.008) if i < len(pts) - 2 else z, zlast)
             zlast = z
-            gv = None
-            if g:
-                br, wash = light(y, z)
-                gv = v_of(br if g == 2 else wash)
-            out.append((z, d * k, m, gv))
+            out.append((z, d, m))
         return out
 
+    def lamp(p, level):
+        """The light at a point of the pocket's lip: how bright it is there and how far its bloom reaches.
+
+        It runs round the pocket as a C: along the top edge (fading toward the rear), round the bend and down the
+        raked front, where it blooms widest, round the nose and back along the bottom edge, dimmer."""
+        if not level:
+            return 1.0, GLOW_BLOOM[2]
+        if p.y > zmid:
+            front = ease((p.x - 0.02) / 0.14)
+            br, reach = 1.0 - 0.65 * ease((-0.03 - p.x) / 0.27), GLOW_BLOOM[0]
+        else:
+            front = ease((p.x - 0.17) / 0.11)
+            br, reach = 0.55 - 0.15 * ease((0.0 - p.x) / 0.20), GLOW_BLOOM[1]
+        return br + (1.0 - br) * front, reach + (GLOW_BLOOM[2] - reach) * front
+
     def card(b):
-        ys = [CARD[0][0] + 0.025 * i for i in range(int((0.10 - CARD[0][0]) / 0.025) + 1)]
-        ys += [0.10 + 0.007 * i for i in range(1, 81)]
-        ys += [0.66 + (CARD[-1][0] - 0.66) * i / 8 for i in range(1, 9)]
-        ys = sorted(set(ys + [t - 1e-4 for t in tips] + [t + 0.004 for t in tips] + [-0.2001, -0.1699]))
         gl = b.verts.layers.float.new("glow")
+        # the dark card under everything
+        ys = [CARD[0][0] + 0.01 * i for i in range(int(round((0.45 - CARD[0][0]) / 0.01)) + 1)]
+        ys += [0.45 + (CARD[-1][0] - 0.45) * i / 20 for i in range(1, 21)]
         rings, mats = [], None
         for y in ys:
             sec = section(y)
-            mats = [m for _, _, m, _ in sec]
-            xs = [dx(y, z) for z, _, _, _ in sec]
-            xm = min(xs)
+            mats = [m for _, _, m in sec]
             ring = []
-            for (z, dep, _, g), xw in zip(sec, xs):
-                v = b.verts.new((sx * (min(xw, xm + 0.05) - 0.006 - dep), y, z))
-                v[gl] = 1.0 if g is None else g
+            for z, dep, _ in sec:
+                v = b.verts.new(at(y, z, dep))
+                v[gl] = 1.0
                 ring.append(v)
             rings.append(ring)
         for k in range(len(rings) - 1):
@@ -1875,6 +1944,53 @@ def build_door_card(name, sx, pr=None):
                 if (q[0].co - q[1].co).length < 1e-6 and (q[3].co - q[2].co).length < 1e-6:
                     continue
                 b.faces.new(q).material_index = mats[i]
+
+        # the pad: a strip laid round the pocket's lip, each station a row of points from the lip out to the pad's edge
+        path = pocket_path()
+        outer = catmull(PAD, 16)
+        n = len(path)
+        rows, wide = [], []
+        for i, p in enumerate(path):
+            t = (path[min(i + 1, n - 1)] - path[max(i - 1, 0)]).normalized()
+            out = Vector((-t.y, t.x))
+            w = ray_hit(p, out, outer)
+            level = abs(t.y) < 1e-3
+            br, reach = lamp(p, level)
+            wide.append(w)
+            if w < 1e-5:
+                rows.append(None)
+                continue
+            thin = min(1.0, w / 0.005)
+            hp = min(PAD_H[2], PAD_H[0] + PAD_H[1] * w) * thin
+            r = min(PAD_ROLL, 0.45 * w)
+            ds = [min(a, w * f) for a, f in zip((0.0, 0.0015, 0.0035, 0.007, 0.012, 0.020), (0.0, 0.04, 0.10, 0.18, 0.28, 0.40))]
+            m0, m1 = ds[-1], w - r
+            ds += [m0 + (m1 - m0) / 3, m0 + (m1 - m0) * 2 / 3] + [w - r * f for f in (1.0, 0.62, 0.32, 0.12, 0.0)]
+            row = []
+            # the lip's inner wall, down to the pocket's floor: this is the lit line seen from below and ahead
+            q = p - out * 0.0025
+            v = b.verts.new(at(q.x, q.y, CARD_D0 - 0.0012))
+            v[gl] = v_of(max(br, 0.8))
+            row.append(v)
+            for d in ds:
+                u = d / w
+                crown = 0.70 + 0.30 * math.sin(min(u / 0.45, 1.0) * math.pi / 2) - 0.12 * max(0.0, (u - 0.45) / 0.55) ** 2
+                roll = math.sqrt(max(0.0, 1.0 - ((d - (w - r)) / r) ** 2)) if d > w - r else 1.0
+                q = p + out * d
+                # where the pad lies on the dark band it stands on the band instead, a little proud, and rolls into it
+                on = band(q.x, q.y)
+                h = on + (max(hp - on, PAD_OVER * thin) + PAD_SINK) * crown * roll - PAD_SINK
+                v = b.verts.new(at(q.x, q.y, CARD_D0 + h))
+                line = max(br, 0.8) * GLOW_LINE[0] * math.exp(-d / GLOW_LINE[1])
+                v[gl] = v_of(line + br * (1.0 - GLOW_LINE[0]) * math.exp(-(d / reach) ** 2))
+                row.append(v)
+            rows.append(row)
+        for i in range(n - 1):
+            a, c = rows[i], rows[i + 1]
+            if a is None or c is None or max(wide[i], wide[i + 1]) < 0.0006:
+                continue
+            for j in range(len(a) - 1):
+                b.faces.new((a[j], a[j + 1], c[j + 1], c[j])).material_index = K_GL
     part(bm, card, 0.0, 1)
 
     def frame(b):
@@ -1924,7 +2040,7 @@ def build_door_card(name, sx, pr=None):
     if pr:
         pr.tuck(bm, clear=0.004)
     o = new_obj(name, bm, ["cabin_grey", "trim_black", "ambient_red", "carbon", "leather_white", "gloss_black", "cabin_suede", "door_glow"], angle=35)
-    # the lit panel reads its brightness from the glow texture: v is the distance from the pocket's edge
+    # the pad reads its light and its own colour off the two ramps: v says how much light reaches each point
     me = o.data
     ga = me.attributes.get("glow")
     if ga is not None and me.uv_layers.active is not None:

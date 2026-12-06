@@ -72,7 +72,7 @@ MATS = {
     "cabin_grey": dict(color=(0.42, 0.42, 0.42), rough=0.9, metal=0.0),
     "ambient_red": dict(color=(0.3, 0.0, 0.0), rough=0.4, metal=0.0, emit=(1.0, 0.02, 0.01), estr=6.0),
     "cabin_suede": dict(color=(0.045, 0.045, 0.047), rough=1.0, metal=0.0),
-    "door_glow": dict(color=(0.40, 0.39, 0.38), rough=0.92, metal=0.0, emit=(1.0, 1.0, 1.0), estr=9.0),
+    "door_glow": dict(color=(0.36, 0.36, 0.37), rough=0.92, metal=0.0, emit=(1.0, 1.0, 1.0), estr=1.2),
     "headliner": dict(color=(0.085, 0.085, 0.09), rough=1.0, metal=0.0),
     "pillar_suede": dict(color=(0.115, 0.115, 0.12), rough=0.97, metal=0.0),
     "wheel_frame": dict(color=(0.075, 0.075, 0.08), rough=0.42, metal=1.0),
@@ -83,9 +83,27 @@ MATS = {
 }
 
 
+def door_glow_ramps(m):
+    """Hook the door light's two ramps to its material: the light itself, and the pad's own colour under it. Both are read by the same v.
+
+    It also sets the light's strength, so a material kept from an older blend follows MATS."""
+    import os
+    td = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/"
+    b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    b.inputs["Emission Strength"].default_value = MATS["door_glow"]["estr"]
+    for fn, sock in (("door_glow.png", "Emission Color"), ("door_pad.png", "Base Color")):
+        if os.path.exists(td + fn) and not b.inputs[sock].is_linked:
+            t = m.node_tree.nodes.new("ShaderNodeTexImage")
+            t.image = bpy.data.images.get(fn) or bpy.data.images.load(td + fn)
+            t.extension = "EXTEND"
+            m.node_tree.links.new(t.outputs["Color"], b.inputs[sock])
+
+
 def mat(name):
     m = bpy.data.materials.get(name)
     if m:
+        if name == "door_glow":
+            door_glow_ramps(m)      # a blend saved before the pad had its own ramp has only the light's, at the old strength
         return m
     p = MATS[name]
     m = bpy.data.materials.new(name)
@@ -129,13 +147,7 @@ def mat(name):
             m.node_tree.links.new(t.outputs["Color"], b.inputs["Base Color"])
             m.node_tree.links.new(t.outputs["Color"], b.inputs["Emission Color"])
     if name == "door_glow":
-        import os
-        tp = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/door_glow.png"
-        if os.path.exists(tp):
-            t = m.node_tree.nodes.new("ShaderNodeTexImage")
-            t.image = bpy.data.images.get("door_glow.png") or bpy.data.images.load(tp)
-            t.extension = "EXTEND"
-            m.node_tree.links.new(t.outputs["Color"], b.inputs["Emission Color"])
+        door_glow_ramps(m)
     if name == "copv":
         import os
         td = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/"
