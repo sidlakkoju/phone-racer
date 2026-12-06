@@ -18,7 +18,7 @@ print(len(bpy.data.collections['car'].objects), 'objects')
 "
 ```
 
-That rebuilds in memory and saves nothing. A good build exports 89 nodes and about 240,000 triangles (the cabin and tanks are roughly 95,000 of them).
+That rebuilds in memory and saves nothing. A good build exports 90 nodes and about 244,000 triangles (the cabin and tanks are roughly 95,000 of them).
 
 The build runs in this order, and the order matters: body, wheels, nose, tail, floor and drive unit, **then** the cabin (it ray-casts the finished shell to fit its trim), then tanks and thrusters, then hinges, then the scale step.
 
@@ -69,7 +69,7 @@ The game finds parts by node name and reads their custom properties, so keep the
 - Trims: `copv_cabin` has `trim = "rocket"`, `seat_r` has `trim = "thrust"`. Only one shows at a time.
 - `fan_1..4` with `spin_axis_blender`, `thruster_*` with `exhaust_axis_godot`.
 - Driver eye point: (-0.409, -0.458, 0.994).
-- `textures/copv_wind.png` and `copv_wind_n.png` are written by the build if missing and are embedded in the GLB.
+- `textures/copv_wind.png`, `copv_wind_n.png` and `screen_ui.png` (the centre screen's picture) are written by the build if missing and are embedded in the GLB.
 
 ### Moving parts
 
@@ -82,31 +82,31 @@ Positions are metres at real scale, in Blender axes (+Y forward, Z up). An axis 
 | `headlight_hinge_l/r` | (∓0.618, 2.239, 0.471) | Y | ∓14° | Headlights on: each cover drops at its rear edge to show the LED row. `light_bar_front` is the running light and stays visible |
 | `flap_front_hinge` | (0, 1.593, 0.735) | X | -12° | Active aero: opens with downforce demand, with the wing in high downforce and air brake |
 | `bargeboard_hinge_l/r` | (∓0.980, 0.994, 0.447) | Z | ∓9° | Active aero; `deploys_with = "wing_pivot"` |
-| `wing_arm_hinge` | (0, -2.159, 0.883) | X | see below | Active aero: the two arms, on pins at the tail edge |
+| `wing_arm_hinge` | (0, -2.159, 0.881) | X | see below | Active aero: the two arms, on pins at the tail edge |
 | `wing_pivot` | (0, -1.901, 0.912) at rest | X | see below | Active aero: the wing's own pitch, at the top of the arms |
 | `skirt_front/rear/side_l/side_r` | slides | Blender -Z (`deploy_axis_blender`) | `deploy_m` 0.0975 | Fan-car mode: skirts drop to seal the floor |
-| `thruster_down_fl/fr` | slides | local -Y (`deploy_axis`), which points down | `deploy_m` 0.0926 | Rocket trim cold-gas thrusters. Stowed inside the sill; the bell drops through a port under it |
-| `thruster_down_rl/rr` | slides | local -Y, down | `deploy_m` 0.1423 | Same. Stowed above the rear blade; the bell drops through a port in it |
+| `thruster_down_fl/fr` | slides | local -Y (`deploy_axis`), which points down | `deploy_m` 0.1121 | Rocket trim cold-gas thrusters. On the body side behind the front wheel, stowed inside the body-colour bullet fairing (`thruster_fairing_f`, fixed); the bell drops below it |
+| `thruster_down_rl/rr` | slides | local -Y, down | `deploy_m` 0.1423 | Same. Stowed above the rear blade; the bell drops through a port in it. Its pipe slides inside a fixed black riser (part of `plumbing`) that runs straight up through the carbon shelf into the body |
 | `fan_1..4` | spins | `spin_axis_blender` | continuous | Fan-car mode |
 | `steering_wheel` | (-0.409, 0.185, 0.692) | the column: its thinnest bounding-box axis | `lock_to_lock_deg` 180 | Steer by wire: 90° each way. The origin is the column centre |
 | `wheel_*` | wheel centre | axle | continuous | |
 
 ### The wing
 
-`wing_arm_hinge` is the parent of `wing_arm_l/r` and of `wing_pivot`; `wing_pivot` is the parent of `wing_main` and `wing_knuckle_l/r`. Stowed, the arms lie forward in the well and the wing sits flush in the tail. To deploy, the arms swing up and over about the pins on the tail edge until they lean back, which carries the wing up and rearward, clear of the tail. `wing_pivot` turns the other way to cancel the arm swing and adds the wing's pitch. There is no separate rise: `raise_m` is 0.
+`wing_arm_hinge` is the parent of `wing_arm_l/r` and of `wing_pivot`; `wing_pivot` is the parent of `wing_main` and `wing_knuckle_l/r`. The wing is the whole top of the tail: it runs to the very back and carries the tail's rear edge and upper corners down to the light bar, so nothing body-coloured is left behind it when it lifts. Stowed, the arms lie forward in the well and the wing sits flush in the tail. To deploy, the arms swing up and over about the pins on the tail edge until they lean back, which carries the wing up and rearward, clear of the tail. `wing_pivot` turns the other way to cancel the arm swing and adds the wing's pitch. There is no separate rise: `raise_m` is 0.
 
 | Position | `wing_arm_hinge` | `wing_pivot` | Arms lean back | Wing pitch |
 | --- | --- | --- | --- | --- |
 | Stowed | 0° | 0° | flat in the well | flush |
-| High downforce | `open_deg` 115.57° | `open_deg` -127.57° | 58° from the ground | -12° (leading edge down) |
-| Low drag | `low_drag_deg` 137.57° | `low_drag_deg` -137.57° | 36° | 0°, a long flat tail |
-| Air brake | `air_brake_deg` 115.57° | `air_brake_deg` -187.57° | 58° | -72° |
+| High downforce | `open_deg` 115.16° | `open_deg` -127.16° | 58° from the ground | -12° (leading edge down) |
+| Low drag | `low_drag_deg` 137.16° | `low_drag_deg` -137.16° | 36° | 0°, a long flat tail |
+| Air brake | `air_brake_deg` 115.16° | `air_brake_deg` -187.16° | 58° | -72° |
 
 `wing_pivot` also carries `pitch_open_deg`, `pitch_low_drag_deg` and `pitch_air_brake_deg` (the net pitch), and `wing_arm_hinge` carries `arm_length_m` (0.260). The real car's modes are Stowed, Low Drag and High Downforce, plus an air brake under hard braking. Tesla has published no speed thresholds; "deploys for traction, stows for speed" is all there is.
 
 ### Dimensions
 
-From `rd_scale.numbers()` on the current build: wheelbase 2.825, track 1.6325 front and 1.6763 rear, wheel radius 0.3425 front and 0.3670 rear, tyre width 0.2875 front and 0.3509 rear, axle midpoint at y = -0.0707, body 4.637 long, 2.068 wide, 1.193 high.
+From `rd_scale.numbers()` on the current build: wheelbase 2.825, track 1.6325 front and 1.6763 rear, wheel radius 0.3425 front and 0.3670 rear, tyre width 0.2875 front and 0.3509 rear (`numbers()` reports 0.2920 and 0.3553, because the wheel's centre cap now stands 4 mm proud of the tyre), axle midpoint at y = -0.0707, body 4.637 long, 2.068 wide, 1.193 high.
 
 ## The bar
 
@@ -125,15 +125,16 @@ Set by the project owner:
 
 ## Open items
 
-- Materials pass: the paint should be a satin white, and the suede, screen and gauge faces want textures. The glass has the Gold Glazed copper tint (`glass` and `glass_ws` in `rd_mats.py`); check it in the game's lighting.
+- Materials pass: the paint should be a satin white, and the suede, screen and gauge faces want textures. The glass is heavily tinted with the Gold Glazed sheen (`glass` and `glass_ws` in `rd_mats.py`): a dark, mostly metallic copper so the colour comes from what it reflects. Check it in the game's lighting.
 - The T-top panels are not separate parts; the roof glass is one piece either side of the spine.
 - The diagonal gussets at the windscreen corners were removed at the owner's request. The real car has them.
-- No photo of the Rocket trim's cabin tank or of any down or yaw thruster exists. Their position and shape are our design, built to fit the space.
+- The front fairing and nozzle and the rear nozzle and riser follow the hangar photo (`to_Tesla-Roadster-Rocket-Nozzles_Max-Power_beffjezos.jpg`) and Tesla's rear launch image. No photo of the cabin tank or the yaw thrusters exists; those are our design, built to fit the space.
 - Front fender crease is softer than the real car.
 - Side repeater lower panel has no step.
-- Wheel blade twist direction is unverified from the rear three-quarter.
+- Wheels: the spokes are ridges (/\ in section) that rise to the hub; the hub is a round cap where the real one is a faceted star boss.
+- Seats are carbon buckets judged against four photos; the stitching and perforation are not modelled.
 - A few hairline slivers of bare shell show past the trim behind the B-pillar from some seat positions.
-- No LODs. Seats (17,500 triangles each), tanks (14,000 each) and wheels (11,300 each) are the first places to save.
+- No LODs. Seats (17,800 triangles each), tanks (14,000 each) and wheels (11,500 each) are the first places to save. The game runs at full frame rate with twelve of these cars, so there is no need yet.
 
 `LOG.md` has the history.
 

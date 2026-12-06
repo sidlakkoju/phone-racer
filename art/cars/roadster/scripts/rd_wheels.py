@@ -7,7 +7,6 @@ from rd_common import *
 NSPOKE = 6
 WHEEL_MATS = ["rubber", "rim", "rim_disc", "wheel_gold", "gloss_black", "wheel_frame", "tyre_wall", "wheel_hub"]
 M_RUB, M_RIM, M_WHITE, M_GOLD, M_BLADE, M_FRAME, M_WALL, M_HUB = range(8)
-TWIST = math.radians(26)
 
 
 def face(bm, vs, mi, want):
@@ -91,7 +90,11 @@ def off(line, rho):
     return line[0] + line[1] * rho
 
 
-DISH = 0.045
+# The face is nearly flat: the white panels dish in only a little. The spokes are ridges (/\ in section)
+# that rise from the rim to a proud hub, so spokes and hub together read as a six-point star.
+DISH = 0.014
+HUB_D = 0.30
+HUB_PROUD = 0.010
 
 
 def dish_at(r, Rf):
@@ -114,8 +117,8 @@ def face_build(bm, Rf, xF):
         return (u[0] - v[0], u[1] - v[1])
 
     o0 = lf(0.142 * Rf, 0.158 * Rf)
-    o1 = sub(o0, lf(0.0125, 0.0055))
-    oc = sub(o1, lf(0.0115, 0.0062))
+    o1 = sub(o0, lf(0.0080, 0.0055))
+    oc = sub(o1, lf(0.0065, 0.0062))
     L = {"o0": o0, "o1": o1, "c": oc, "o2": (oc[0] - bev, oc[1])}
     t30 = math.tan(math.pi / NSPOKE)
     J, M = 8, 10
@@ -186,28 +189,27 @@ def face_build(bm, Rf, xF):
         f = face(bm, backs["L"] + arc + backs["H"][::-1][:-1], M_RIM, (-1, 0, 0))
         bmesh.ops.triangulate(bm, faces=[f], quad_method="BEAUTY", ngon_method="BEAUTY")
 
+    rc = 0.112 * Rf
+    xH = xF + HUB_PROUD
     for m in range(NSPOKE):
         phi = 2 * math.pi * m / NSPOKE + math.pi / NSPOKE
-        n = 8
+        n = 12
         secs = []
         for i in range(n + 1):
-            rho = lin(rA - 0.012, Rext, i / n)
-            sw = min(max((rho - rA) / (Rf - rA), 0.0), 1.0)
-            wb = 0.68 * off(L["o2"], rho)
-            tb = 0.0085
-            tau = TWIST * lin(0.2, 1.0, sw)
-            xc = xF - 0.025 - dish_at(rho, Rf)
-            sec = []
-            for (u, v) in ((-wb, tb), (wb, tb), (wb, -tb), (-wb, -tb)):
-                o = u * math.cos(tau) - v * math.sin(tau)
-                x = xc + u * math.sin(tau) + v * math.cos(tau)
-                sec.append(V(x, pt(phi, rho, o)))
-            secs.append(sec)
+            # the ridges run on under the centre cap; where neighbours cross they make the star's valleys
+            rho = lin(rc * 0.7, Rext, (i / n) ** 1.25)
+            wb = 0.84 * off(L["o2"], max(rho, rA)) * (1.0 + 0.5 * max(0.0, (rA - rho) / rA))
+            xb = xF - 0.007 - dish_at(rho, Rf)
+            t = min(max((rho - rc) / (Rext - rc), 0.0), 1.0)
+            xa = lin(xH - 0.002, xF + 0.0035, t ** 0.8)
+            secs.append([V(x, pt(phi, rho, o)) for (o, x) in ((-wb, xb), (0.0, xa), (wb, xb), (wb, xb - 0.012), (-wb, xb - 0.012))])
         et = Vector((0.0, -math.sin(phi), math.cos(phi)))
         for i in range(n):
             a, b = secs[i], secs[i + 1]
-            for e, mi, want in ((0, M_BLADE, (1, 0, 0)), (1, M_GOLD, tuple(et)), (2, M_BLADE, (-1, 0, 0)), (3, M_GOLD, tuple(-et))):
-                face(bm, (a[e], a[(e + 1) % 4], b[(e + 1) % 4], b[e]), mi, want)
+            for e, mi, want in ((0, M_BLADE, (1, 0, 0)), (1, M_BLADE, (1, 0, 0)), (2, M_GOLD, tuple(et)), (3, M_BLADE, (-1, 0, 0)), (4, M_GOLD, tuple(-et))):
+                face(bm, (a[e], a[(e + 1) % 5], b[(e + 1) % 5], b[e]), mi, want)
+        er = Vector((0.0, math.cos(phi), math.sin(phi)))
+        face(bm, secs[-1][:3], M_BLADE, tuple(er))
 
 
 def hex_ring(bm, x, d, cut):
@@ -254,36 +256,15 @@ def logo_build(bm, xl, s):
 
 
 def hub_build(bm, d, xF, Rf):
+    """Round centre boss and cap. The star around it is the six spoke ridges meeting (see face_build)."""
     rc = 0.112 * Rf
-    xH = xF - 0.011 - dish_at(d, Rf)
-    xC = xH + 0.0065
-    lv = [(0.045, d - 0.003, 0.004), (xH - 0.003, d, 0.005), (xH, d - 0.003, 0.004)]
-    rings = [hex_ring(bm, x, dd, c) for (x, dd, c) in lv]
-    n = len(rings[0])
-    for k in range(len(rings) - 1):
-        for i in range(n):
-            j = (i + 1) % n
-            mid = (rings[k][i].co + rings[k + 1][j].co) / 2
-            face(bm, (rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i]), M_HUB, (0.5 * k, mid.y, mid.z))
-    face(bm, rings[0], M_HUB, (-1, 0, 0))
-    sub = 4
-    hang = [math.atan2(v.co.z, v.co.y) for v in rings[-1]]
-    angs = []
-    for i in range(n):
-        a0, a1 = hang[i], hang[(i + 1) % n]
-        if a1 < a0:
-            a1 += 2 * math.pi
-        angs += [lin(a0, a1, t / sub) for t in range(sub)]
-    prof = [(xH, rc + 0.010), (xH - 0.0015, rc + 0.0075), (xH - 0.0015, rc + 0.0055), (xC + 0.0015, rc + 0.0012),
-            (xC + 0.0035, rc - 0.002), (xC + 0.0048, rc - 0.007), (xC + 0.0052, 0.62 * rc)]
-    crings = rev(bm, prof, angs, [M_HUB, M_HUB, M_FRAME, M_FRAME, M_HUB, M_HUB])[0]
-    c0 = crings[0]
-    for i in range(n):
-        j = (i + 1) % n
-        arc = [c0[(i * sub + t) % (n * sub)] for t in range(sub + 1)]
-        f = face(bm, [rings[-1][i], rings[-1][j]] + arc[::-1], M_HUB, (1, 0, 0))
-        bmesh.ops.triangulate(bm, faces=[f], quad_method="BEAUTY", ngon_method="BEAUTY")
+    xH = xF + HUB_PROUD
+    xC = xH + 0.0045
+    prof = [(0.045, rc + 0.016), (xH - 0.010, rc + 0.016), (xH - 0.002, rc + 0.011), (xH, rc + 0.008), (xH - 0.0015, rc + 0.0055),
+            (xC + 0.0015, rc + 0.0012), (xC + 0.0035, rc - 0.002), (xC + 0.0048, rc - 0.007), (xC + 0.0052, 0.62 * rc)]
+    crings = rev(bm, prof, 36, [M_HUB, M_HUB, M_HUB, M_HUB, M_BLADE, M_HUB, M_HUB, M_HUB])[0]
     face(bm, crings[-1], M_HUB, (1, 0, 0))
+    face(bm, crings[0], M_HUB, (-1, 0, 0))
     logo_build(bm, xC + 0.0052, 0.56 * rc)
 
 
@@ -295,7 +276,7 @@ def wheel_mesh(R, W, side, Rr):
     tyre_build(bm, h, R, Rr, side, 96)
     rim_build(bm, h, Rr, Rf, xF, 96)
     face_build(bm, Rf, xF)
-    hub_build(bm, 0.30 * Rf, xF, Rf)
+    hub_build(bm, HUB_D * Rf, xF, Rf)
     bm.normal_update()
     if side < 0:
         bmesh.ops.scale(bm, vec=(-1, 1, 1), verts=bm.verts)

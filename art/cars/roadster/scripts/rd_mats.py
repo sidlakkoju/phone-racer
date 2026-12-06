@@ -2,9 +2,15 @@ import bpy
 
 SPEC = {
     "paint": dict(color=(0.90, 0.90, 0.885), rough=0.40, metal=0.0, coat=0.30, coat_rough=0.28),
-    # Gold Glazed glass: a copper coating like a spacesuit visor. Warm see-through tint with a gold sheen
-    "glass": dict(color=(0.27, 0.15, 0.075), rough=0.04, metal=0.35, alpha=0.58, coat=0.7, coat_rough=0.02, view=(0.26, 0.15, 0.085)),
-    "glass_ws": dict(color=(0.26, 0.15, 0.08), rough=0.03, metal=0.25, alpha=0.40, coat=0.7, coat_rough=0.02, view=(0.26, 0.15, 0.085)),
+    # Gold Glazed glass: heavily tinted, with the copper coating that gives a gold sheen. From outside the
+    # cabin is only just visible; the windscreen is lighter so the driver can see out
+    # The tint is carried by the reflection, not the surface colour: a mostly metallic copper base has almost
+    # no diffuse part, so sunlight cannot light it up as an orange haze, and what it mirrors comes back gold
+    "glass": dict(color=(0.125, 0.068, 0.030), rough=0.05, metal=0.92, alpha=0.90, coat=0.7, coat_rough=0.02, view=(0.10, 0.06, 0.035)),
+    "glass_ws": dict(color=(0.11, 0.062, 0.030), rough=0.04, metal=0.88, alpha=0.60, coat=0.7, coat_rough=0.02, view=(0.10, 0.06, 0.035)),
+    "screen": dict(color=(0.010, 0.010, 0.012), rough=0.08, metal=0.0, emit=(0.0, 0.0, 0.0), estr=0.0, coat=0.5, coat_rough=0.05),
+    "pillar_suede": dict(color=(0.036, 0.036, 0.039), rough=0.97, metal=0.0),
+    "headliner": dict(color=(0.046, 0.046, 0.050), rough=1.0, metal=0.0),
     "glass_dark": dict(color=(0.012, 0.010, 0.010), rough=0.06, metal=0.0, coat=0.5, coat_rough=0.05),
     "carbon": dict(rough=0.46, metal=0.2, coat=0.3, coat_rough=0.15),
     "gloss_black": dict(color=(0.010, 0.010, 0.012), rough=0.10, metal=0.0, coat=0.6, coat_rough=0.05),
@@ -15,7 +21,7 @@ SPEC = {
     "silver_dark": dict(color=(0.26, 0.27, 0.29), rough=0.34, metal=1.0),
     "titanium": dict(color=(0.70, 0.56, 0.36), rough=0.28, metal=1.0),
     "plate": dict(color=(0.78, 0.78, 0.77), rough=0.4, metal=0.0),
-    "wheel_frame": dict(color=(0.42, 0.43, 0.45), rough=0.22, metal=1.0),
+    "wheel_frame": dict(color=(0.70, 0.71, 0.73), rough=0.42, metal=0.55),
     "wheel_gold": dict(color=(0.80, 0.58, 0.30), rough=0.25, metal=1.0),
 }
 

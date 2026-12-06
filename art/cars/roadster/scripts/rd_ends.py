@@ -183,7 +183,8 @@ def build_wing_parts():
     bm = bmesh.new()
     bm.from_mesh(w.data)
     bm.normal_update()
-    kill = [f for f in bm.faces if f.material_index != 0 or not (f.normal.z > 0.35 or abs(f.normal.x) > 0.75)]
+    # the well follows the wing's top and sides; behind the old tail line only the top of the shelf counts
+    kill = [f for f in bm.faces if f.material_index != 0 or not (f.normal.z > 0.35 or (abs(f.normal.x) > 0.75 and f.calc_center_median().y > RL.Y_TAIL + 0.004))]
     bmesh.ops.delete(bm, geom=kill, context="FACES")
     bm.normal_update()
     for v in bm.verts:

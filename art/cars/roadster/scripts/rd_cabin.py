@@ -291,13 +291,37 @@ def beam_prof(w, d, embed=0.012, r=None):
     return [(-h, -embed), (-h, d - r), (-h + r * 0.3, d - r * 0.3), (-h + r, d), (h - r, d), (h - r * 0.3, d - r * 0.3), (h, d - r), (h, -embed)]
 
 
-def beam(bm, pts, nrm, w, d, mi=0, embed=-0.004, r=None, caps=(None, None), mi_fn=None):
+def beam_round(w, d, embed=0.012, n=10, e=0.62):
+    """A soft pressing: flat-ish face, fully rounded shoulders, no hard edge anywhere."""
+    h = w / 2
+    out = [(-h, -embed)]
+    for k in range(n + 1):
+        a = math.pi * k / n
+        ca, sa = math.cos(a), math.sin(a)
+        out.append((-h * math.copysign(abs(ca) ** e, ca), d * sa ** e))
+    out.append((h, -embed))
+    return out
+
+
+def refine(vals):
+    """Doubles the samples along a path with a four-point curve, so a beam bends instead of kinking."""
+    n = len(vals)
+    out = []
+    for k in range(n - 1):
+        a, b = vals[max(k - 1, 0)], vals[min(k + 2, n - 1)]
+        out.append(vals[k])
+        out.append((vals[k] * 9 + vals[k + 1] * 9 - a - b) / 16)
+    out.append(vals[-1])
+    return out
+
+
+def beam(bm, pts, nrm, w, d, mi=0, embed=-0.004, r=None, caps=(None, None), mi_fn=None, rnd=False):
     fr = frames(pts, nrm)
     secs = []
     for k, (p, t, n, u) in enumerate(fr):
         wk = w[k] if isinstance(w, (list, tuple)) else w
         dk = d[k] if isinstance(d, (list, tuple)) else d
-        secs.append([p + u * a + n * b for a, b in beam_prof(wk, dk, embed, r)])
+        secs.append([p + u * a + n * b for a, b in (beam_round(wk, dk, embed) if rnd else beam_prof(wk, dk, embed, r))])
     return loft(bm, secs, mi=mi_fn or (lambda k, i: mi), caps=caps)
 
 
@@ -390,38 +414,42 @@ def fillet(pts, rad, n=6):
 
 # ---------------------------------------------------------------- seats
 
+# One-piece carbon bucket: a hard shell with a proud rim, and pads set inside it. Each row is
+# (distance up the back, half width, how far the side wings come forward, shell depth behind the pad).
 BACK = [
-    (-0.12, 0.25, 0.10, 0.10),
-    (0.00, 0.258, 0.13, 0.10),
-    (0.11, 0.266, 0.155, 0.10),
-    (0.22, 0.272, 0.150, 0.095),
-    (0.33, 0.277, 0.130, 0.09),
-    (0.42, 0.280, 0.105, 0.085),
-    (0.49, 0.280, 0.090, 0.08),
-    (0.545, 0.258, 0.074, 0.075),
-    (0.595, 0.200, 0.044, 0.07),
-    (0.64, 0.156, 0.028, 0.07),
-    (0.70, 0.160, 0.024, 0.07),
-    (0.77, 0.154, 0.022, 0.068),
-    (0.815, 0.128, 0.016, 0.065),
-    (0.835, 0.09, 0.01, 0.06),
+    (-0.12, 0.240, 0.085, 0.095),
+    (-0.02, 0.250, 0.115, 0.095),
+    (0.09, 0.252, 0.140, 0.092),
+    (0.20, 0.244, 0.142, 0.088),
+    (0.30, 0.240, 0.128, 0.082),
+    (0.38, 0.250, 0.112, 0.076),
+    (0.45, 0.268, 0.098, 0.070),
+    (0.51, 0.276, 0.082, 0.066),
+    (0.555, 0.262, 0.060, 0.062),
+    (0.595, 0.205, 0.036, 0.060),
+    (0.635, 0.152, 0.022, 0.058),
+    (0.72, 0.146, 0.018, 0.056),
+    (0.80, 0.132, 0.016, 0.054),
+    (0.845, 0.100, 0.012, 0.050),
+    (0.862, 0.060, 0.008, 0.044),
 ]
 
 CUSHION = [
-    (-0.05, 0.25, 0.07, 0.09),
-    (0.05, 0.255, 0.085, 0.09),
-    (0.20, 0.26, 0.11, 0.10),
-    (0.34, 0.265, 0.12, 0.11),
-    (0.44, 0.265, 0.11, 0.12),
-    (0.50, 0.26, 0.08, 0.13),
-    (0.53, 0.25, 0.03, 0.13),
+    (-0.06, 0.240, 0.060, 0.085),
+    (0.04, 0.250, 0.085, 0.090),
+    (0.18, 0.256, 0.100, 0.098),
+    (0.32, 0.260, 0.100, 0.106),
+    (0.43, 0.260, 0.085, 0.114),
+    (0.50, 0.254, 0.055, 0.120),
+    (0.535, 0.240, 0.018, 0.118),
 ]
 
 
 def seat_prof(w, b, d):
-    half = [(0.0, 0.0), (w * 0.45, 0.002), (w * 0.58, b * 0.18), (w * 0.70, b * 0.62), (w * 0.80, b * 0.93),
-            (w * 0.88, b), (w * 0.95, b * 0.86), (w, b * 0.45), (w + 0.006, -d * 0.25), (w - 0.006, -d * 0.80),
-            (w - 0.05, -d), (w * 0.5, -d * 1.05), (0.0, -d * 1.07)]
+    wl = min(0.135, w * 0.56)
+    half = [(0.0, 0.0), (wl * 0.5, 0.0), (wl, 0.002), (wl + 0.014, 0.012 + b * 0.05), (w * 0.80, b * 0.80),
+            (w * 0.895, b), (w * 0.950, b * 0.96), (w * 0.962, b * 0.96 + 0.007), (w, b * 0.96 + 0.005), (w + 0.004, b * 0.30),
+            (w - 0.008, -d * 0.70), (w * 0.60, -d), (0.0, -d * 1.04)]
     return half + [(-x, t) for (x, t) in reversed(half[1:-1])]
 
 
@@ -432,12 +460,8 @@ def seat_mat(i, grey, cushion=False):
     e = i if i < SEAT_N // 2 else SEAT_N - 1 - i
     if e in (0, 1):
         return 0
-    if e in (2, 3, 4):
-        return 2 if grey else 0
-    if e in (5, 6):
-        return 2 if cushion else 0
-    if e in (7,):
-        return 1
+    if e in (2, 3, 4, 5):
+        return 2 if (grey or cushion) else 1
     return 5
 
 
@@ -459,35 +483,44 @@ def build_seat(name, xs):
     def bp(s, x, t):
         return p0 + ex * x + ub * s + nb * (t + lum(s))
 
-    ck = [7, 9, SEAT_N - 7, SEAT_N - 9]
+    # hard edges: the pad meets the shell at 6, the shell's rim is 7 and 8; the centre lane has a seam at 2
+    hard = [6, 7, 8, SEAT_N - 6, SEAT_N - 7, SEAT_N - 8]
+    seam = [2, 3, SEAT_N - 2, SEAT_N - 3]
     secs = [[bp(s, x, t) for x, t in seat_prof(w, b, d)] for (s, w, b, d) in BACK]
-    rings = loft(bm, secs, mi=lambda k, i: seat_mat(i, BACK[k][0] < 0.45), caps=(5, 5))
-    crease_rings(bm, rings, ck, 1.0, caps=1.0)
-    crease_rings(bm, rings, [5, SEAT_N - 5], 0.6)
-    for k, (s_, w_, b_, d_) in enumerate(BACK):
-        if s_ in (0.545, 0.64):
-            crease_ring(bm, rings[k], 0.6)
+    rings = loft(bm, secs, mi=lambda k, i: seat_mat(i, BACK[k][0] < 0.42), caps=(5, 5))
+    crease_rings(bm, rings, hard, 1.0, caps=1.0)
+    crease_rings(bm, rings, seam, 0.75)
+    crease_rings(bm, rings, [10, SEAT_N - 10], 0.5)
 
     secs = [[p0 + ex * x + uc * c + nc * t for x, t in seat_prof(w, b, d)] for (c, w, b, d) in CUSHION]
     rings = loft(bm, secs, mi=lambda k, i: seat_mat(i, True, True), caps=(5, 5))
-    crease_rings(bm, rings, ck, 1.0, caps=0.9)
-    crease_rings(bm, rings, [5, SEAT_N - 5], 0.6)
+    crease_rings(bm, rings, hard, 1.0, caps=0.9)
+    crease_rings(bm, rings, seam, 0.75)
 
-    hr = [(0.0, 0.070), (0.062, 0.070), (0.100, 0.054), (0.112, 0.018), (0.100, -0.012), (0.0, -0.014), (-0.100, -0.012), (-0.112, 0.018), (-0.100, 0.054), (-0.062, 0.070)]
-    st = [(0.612, 0.62), (0.634, 0.90), (0.715, 1.0), (0.775, 0.93), (0.806, 0.66), (0.818, 0.40)]
-    secs = [[bp(s, x * k, t * (1.0 if j < 5 else 0.85)) for x, t in hr] for j, (s, k) in enumerate(st)]
-    rings = loft(bm, secs, mi=lambda k, i: 1, caps=(1, 1))
-    crease_rings(bm, rings, [2, 3, 7, 8], 0.8, caps=0.8)
+    # head pad: a faceted leather pad standing off the shell, wide at the shoulders
+    hp = [(0.0, 0.626), (0.066, 0.622), (0.106, 0.640), (0.119, 0.704), (0.094, 0.796), (0.048, 0.830), (0.0, 0.834)]
+    hp = hp + [(-x, s_) for x, s_ in reversed(hp[1:-1])]
+    cs = sum(q[1] for q in hp) / len(hp)
+    lv = [(1.0, 0.004), (1.0, 0.034), (0.90, 0.050), (0.62, 0.054)]
+    rings = loft(bm, [[bp(cs + (s_ - cs) * k, x * k, t + 0.010 * max(0.0, 0.72 - s_)) for x, s_ in hp] for k, t in lv], mi=lambda k, i: 1, caps=(None, 1))
+    crease_ring(bm, rings[1], 0.7)
+    crease_ring(bm, rings[2], 0.55)
+    for i in range(len(hp)):
+        cl = bm.edges.layers.float.get("crease_edge")
+        for ra, rb in zip(rings, rings[1:]):
+            e = bm.edges.get((ra[i], rb[i]))
+            if e and cl:
+                e[cl] = 0.5
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm = subsurf(bm, 2)
 
     def badge(b):
         rr = round_rect(0.074, 0.030, 0.012, 3)
-        c = bp(0.580, 0.0, 0.0105)
+        c = bp(0.578, 0.0, 0.0085)
         f0 = [c + ex * u * (1.0 + 0.18 * (v + 0.03) / 0.06) + ub * v for u, v in rr]
         loft(b, [[p - nb * 0.016 for p in f0], f0], mi=lambda k, i: 3, caps=(None, 3))
-        q = [bp(0.576, -0.046, 0.0112), bp(0.576, 0.046, 0.0112), bp(0.588, 0.046, 0.0112), bp(0.588, -0.046, 0.0112)]
+        q = [bp(0.574, -0.046, 0.0092), bp(0.574, 0.046, 0.0092), bp(0.586, 0.046, 0.0092), bp(0.586, -0.046, 0.0092)]
         quad(b, q, 4)
     part(bm, badge, 0.002, 1)
 
@@ -633,7 +666,96 @@ def build_dash(pr):
     return new_obj("dash", bm, ["cabin_suede", "carbon", "trim_black", "gloss_black", "aluminium", "screen", "cabin_grey"], angle=32)
 
 
+def screen_texture():
+    """The centre screen's picture: a dark map with a route, a car panel and a dock. Written once."""
+    import os
+    import numpy as np
+    path = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/screen_ui.png"
+    if os.path.exists(path):
+        return path
+    W, H = 1024, 640
+    A = W / H
+    X, Y = np.meshgrid((np.arange(W) + 0.5) / H, (np.arange(H) + 0.5) / H)
+    img = np.zeros((H, W, 3), dtype=np.float32)
+    img[:] = (0.010, 0.011, 0.014)
+
+    def put(mask, col):
+        m = np.clip(mask, 0.0, 1.0)[..., None]
+        img[:] = img * (1 - m) + np.array(col, dtype=np.float32) * m
+
+    def box(x0, y0, x1, y1, r=0.0):
+        cx, cy, hx, hy = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2 - r, (y1 - y0) / 2 - r
+        dx, dy = np.maximum(np.abs(X - cx) - hx, 0), np.maximum(np.abs(Y - cy) - hy, 0)
+        return (r - np.sqrt(dx * dx + dy * dy)) * H + 0.5
+
+    def seg(p, q, w):
+        px, py, qx, qy = p[0], p[1], q[0], q[1]
+        vx, vy = qx - px, qy - py
+        t = np.clip(((X - px) * vx + (Y - py) * vy) / (vx * vx + vy * vy), 0, 1)
+        return (w / 2 - np.hypot(X - px - vx * t, Y - py - vy * t)) * H + 0.5
+
+    def line(pts, w, col, clip=None):
+        for p, q in zip(pts, pts[1:]):
+            m = seg(p, q, w)
+            put(np.minimum(m, clip) if clip is not None else m, col)
+
+    mx0 = 0.60
+    mp = box(mx0, 0.105, A - 0.012, 0.925, 0.018)
+    put(mp, (0.052, 0.058, 0.068))
+    rng = np.random.default_rng(11)
+    for k in range(9):
+        x0, y0 = mx0 + 0.05 + rng.random() * 0.80, 0.14 + rng.random() * 0.66
+        put(np.minimum(box(x0, y0, x0 + 0.06 + rng.random() * 0.12, y0 + 0.05 + rng.random() * 0.09, 0.006), mp), (0.070, 0.078, 0.090))
+    put(np.minimum(box(mx0 + 0.52, 0.52, mx0 + 0.80, 0.80, 0.05), mp), (0.040, 0.085, 0.062))
+    road = (0.17, 0.18, 0.20)
+    for pts, w in (([(mx0, 0.30), (0.95, 0.34), (1.25, 0.30), (A, 0.36)], 0.014), ([(mx0, 0.70), (0.90, 0.66), (1.20, 0.74), (A, 0.70)], 0.010),
+                   ([(0.78, 0.10), (0.80, 0.50), (0.74, 0.93)], 0.010), ([(1.10, 0.10), (1.06, 0.45), (1.12, 0.93)], 0.014),
+                   ([(1.38, 0.10), (1.40, 0.60), (1.34, 0.93)], 0.008), ([(mx0, 0.50), (0.80, 0.50), (1.06, 0.45), (1.40, 0.52), (A, 0.50)], 0.007)):
+        line(pts, w, road, mp)
+    route = [(0.80, 0.30), (0.95, 0.34), (1.085, 0.322), (1.06, 0.45), (1.075, 0.60), (1.20, 0.74), (1.36, 0.722)]
+    line(route, 0.016, (0.10, 0.38, 0.90), mp)
+    put(np.minimum((0.016 - np.hypot(X - 0.80, Y - 0.30)) * H + 0.5, mp), (0.75, 0.80, 0.86))
+    put(np.minimum((0.013 - np.hypot(X - 1.36, Y - 0.722)) * H + 0.5, mp), (0.80, 0.22, 0.16))
+    put(box(mx0 + 0.03, 0.80, mx0 + 0.46, 0.895, 0.02), (0.060, 0.064, 0.072))
+    put(box(mx0 + 0.055, 0.835, mx0 + 0.30, 0.858, 0.010), (0.20, 0.21, 0.23))
+
+    # car panel: plan view of the car, a charge bar and a row of controls
+    cxp = 0.30
+    put(box(cxp - 0.105, 0.30, cxp + 0.105, 0.80, 0.085), (0.30, 0.31, 0.33))
+    put(box(cxp - 0.098, 0.307, cxp + 0.098, 0.793, 0.080), (0.022, 0.024, 0.029))
+    put(box(cxp - 0.068, 0.44, cxp + 0.068, 0.66, 0.040), (0.070, 0.050, 0.030))
+    for sx in (-1, 1):
+        put(box(cxp + sx * 0.112 - 0.014, 0.66, cxp + sx * 0.112 + 0.014, 0.74, 0.008), (0.11, 0.115, 0.125))
+        put(box(cxp + sx * 0.114 - 0.016, 0.34, cxp + sx * 0.114 + 0.016, 0.43, 0.008), (0.11, 0.115, 0.125))
+    put(box(0.07, 0.855, 0.53, 0.885, 0.014), (0.060, 0.064, 0.072))
+    put(box(0.07, 0.855, 0.41, 0.885, 0.014), (0.10, 0.52, 0.24))
+    for k in range(4):
+        put(box(0.07 + k * 0.122, 0.135, 0.07 + k * 0.122 + 0.094, 0.225, 0.020), (0.050, 0.054, 0.062))
+        put(box(0.07 + k * 0.122 + 0.030, 0.165, 0.07 + k * 0.122 + 0.064, 0.195, 0.008), (0.26, 0.27, 0.29) if k != 1 else (0.75, 0.42, 0.10))
+
+    # dock and status bar
+    put(box(0.0, 0.0, A, 0.085, 0.0), (0.018, 0.019, 0.023))
+    cols = [(0.20, 0.21, 0.23)] * 3 + [(0.08, 0.34, 0.80), (0.10, 0.50, 0.24), (0.72, 0.20, 0.14)] + [(0.20, 0.21, 0.23)] * 3
+    for k, c in enumerate(cols):
+        x0 = A / 2 + (k - 4.5) * 0.105
+        put(box(x0 + 0.026, 0.016, x0 + 0.079, 0.069, 0.013), c)
+    for k in range(3):
+        put(box(A - 0.06 - k * 0.05, 0.952, A - 0.03 - k * 0.05, 0.972, 0.008), (0.24, 0.25, 0.27))
+    put(box(0.03, 0.952, 0.17, 0.972, 0.008), (0.24, 0.25, 0.27))
+
+    px = np.ones((H, W, 4), dtype=np.float32)
+    px[..., :3] = (np.clip(img, 0, 1) ** 0.8) ** 2.2
+    im = bpy.data.images.new("_screen_tmp", W, H, alpha=False)
+    im.pixels.foreach_set(px.ravel())
+    im.filepath_raw = path
+    im.file_format = "PNG"
+    im.save()
+    bpy.data.images.remove(im)
+    return path
+
+
 def build_screen():
+    screen_texture()
     bm = bmesh.new()
     c = Vector(SCR_C)
     t = math.radians(SCR_TILT)
@@ -659,7 +781,7 @@ def build_screen():
     for fc in bm.faces:
         if fc.material_index == 0 and fc.normal.dot(nrm) < 0:
             fc.normal_flip()
-    return new_obj("screen", bm, ["screen", "gloss_black", "trim_black"], angle=40)
+    return new_obj("screen", bm, ["screen_ui", "gloss_black", "trim_black"], angle=40)
 
 
 # ---------------------------------------------------------------- yoke
@@ -812,13 +934,6 @@ def build_tub(pr):
         strip(b, secs, TB)
     part(bm, toe, 0.0, 1)
 
-    def pods(b):
-        # the front down-thrusters stow in the sill; this is the carbon box over each one in the footwell corner
-        for sx in (-1, 1):
-            xa, xb = sorted((sx * 0.845, sx * 0.957))
-            prism(b, [(0.872, FLOOR - 0.012), (1.06, FLOOR - 0.012), (1.06, 0.405), (1.03, 0.438), (0.905, 0.438), (0.872, 0.405)], "x", xa, xb, mi=C)
-    part(bm, pods, 0.008, 2)
-
     def tunnel(b):
         secs = []
         for y, zt, w in ((BULK_Y + 0.02, 0.455, 0.13), (STEP_Y, 0.455, 0.13), (0.22, 0.455, 0.13), (0.42, 0.52, 0.125), (0.60, 0.585, 0.12), (1.00, 0.60, 0.12)):
@@ -907,21 +1022,22 @@ def build_tub(pr):
                     pts.insert(0, pts[0] + t * 0.08)
                     nr.insert(0, nr[0])
                     ws.insert(0, ws[0])
-                dp = [0.085 if p.y > 0.36 else 0.07 for p in pts]
-                beam(b, pts, nr, ws, dp, mi=PS, caps=(PS, PS))
+                pts, nr, ws = refine(pts), [n.normalized() for n in refine(nr)], refine(ws)
+                dp = [0.07 + 0.015 * min(1.0, max(0.0, (p.y - 0.30) / 0.12)) for p in pts]
+                beam(b, pts, nr, ws, dp, mi=PS, caps=(PS, PS), rnd=True)
         hx = [-0.56 + k * 1.12 / 14 for k in range(15)]
         pts = [Vector((x, HEAD_Y, pr.gz(x, HEAD_Y))) for x in hx]
         nr = [pr.gn(x, HEAD_Y) for x in hx]
-        beam(b, pts, nr, 0.17, 0.068, mi=PS, caps=(None, None))
+        beam(b, refine(pts), [n.normalized() for n in refine(nr)], 0.17, 0.068, mi=PS, caps=(None, None), rnd=True)
         ys = [HEAD_Y - 0.02 - k * (HEAD_Y - 0.02 - HOOP_Y) / 12 for k in range(13)]
         pts = [Vector((0, y, pr.gz(0.0, y))) for y in ys]
         nr = [pr.gn(0.0, y) for y in ys]
-        beam(b, pts, nr, [0.21 - 0.05 * min(1.0, k / 4) for k in range(13)], 0.05, mi=HL, caps=(None, None))
+        beam(b, pts, nr, [0.21 - 0.05 * min(1.0, k / 4) for k in range(13)], 0.05, mi=HL, caps=(None, None), rnd=True)
         hoop = []
         for k in range(15):
             x = -0.56 + k * 1.12 / 14
             hoop.append((Vector((x, HOOP_Y, pr.gz(x, HOOP_Y))), pr.gn(x, HOOP_Y)))
-        beam(b, [p for p, n in hoop], [n for p, n in hoop], 0.14, 0.07, mi=HL, caps=(None, None))
+        beam(b, refine([p for p, n in hoop]), [n.normalized() for n in refine([n for p, n in hoop])], 0.14, 0.07, mi=HL, caps=(None, None), rnd=True)
         # B-pillar trim: one clean pressing from the cant rail down to the sill, never twisting
         for sx in (-1, 1):
             pts = []
@@ -944,7 +1060,7 @@ def build_tub(pr):
                     n = Vector((-sx, 0, 0))
                     n = (n - t * n.dot(t)).normalized()
                     nr.append(n)
-                beam(b, pts, nr, 0.16, 0.050, mi=PS, embed=0.0, caps=(PS, PS))
+                beam(b, refine(pts), [n.normalized() for n in refine(nr)], 0.16, 0.050, mi=PS, embed=0.0, caps=(PS, PS), rnd=True)
     part(bm, structure, 0.0, 1)
 
     def mirror(b):

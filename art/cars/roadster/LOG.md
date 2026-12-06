@@ -2,6 +2,28 @@
 
 Newest first. Dimensions are metres at real scale.
 
+## 2026-12-06 (second pass): wing to the tail edge, bucket seats, wheels, tint, thruster pipes
+
+From the owner's notes on the first export and the game side's in-game renders.
+
+**Wing.** A strip of body colour stayed behind when the wing lifted. The real wing is the whole top of the tail (Instagram photo of the raised wing, `wing_event-rear34R-raised-high.jpg`). The 10 cm shelf from the deck edge to the light bar and the upper corner returns are now part of `wing_main`, with thickness. The light bar, its black surround and the white band under it stay on the body. Same nodes; the hinge is 2 mm lower and the angles moved by 0.4° (`open_deg` 115.16 / -127.16, `low_drag_deg` 137.16 / -137.16, `air_brake_deg` 115.16 / -187.16).
+
+**Front thrusters: a correction.** The first pass moved them inside the sill and deleted `thruster_fairing_f`, on the belief that no photo of them existed. One does (`to_Tesla-Roadster-Rocket-Nozzles_Max-Power_beffjezos.jpg`): a body-colour bullet fairing on the body side behind the front wheel with the nozzle below it. That is restored: `thruster_fairing_f` is back as an ogive, the bells stow inside it, `deploy_m` is 0.1121, and the sill ports and footwell boxes are gone.
+
+**Rear thruster pipes.** The feed lines came out of the body and curved down into each nozzle as a chrome elbow. On the real car (Tesla's rear launch image) a black pipe runs straight up from each nozzle through the carbon shelf into the white body. Now a fixed black riser does that, with collars at the shelf; the nozzle's own pipe slides inside it when it drops, and the feed line joins the riser inside the body. `deploy_m` is unchanged at 0.1423.
+
+**Seats.** Rebuilt as one-piece carbon buckets against `em_tesla-roadster-gallery-65-1920.jpg`, `cb_2028-tesla-roadster-interior-7.jpg`, `tes_seats.jpg` and `ae_New_Tesla_Roadster-7.jpg`: a carbon shell with a proud rim, deep side bolsters and shoulder wings in grey suede, a white centre lane, and a faceted head pad standing off the shell above the badge. Same nodes and trim extras.
+
+**Wheels.** The spokes were flat twisted blades. They are now ridges, /\ in section, low at the rim and rising to a proud hub, so the six together read as a star. The spokes are also wider and nearly parallel, the silver edge strips are thinner and brighter, and the face is flatter. The hub is a round black cap.
+
+**Glass.** The first tint (alpha 0.58 with a mid copper base colour) read as milky orange in the game's daylight, and the owner asked for a heavy tint. The base is now dark and almost fully metallic, so it has next to no diffuse colour and the gold comes from reflection: `glass` (0.125, 0.068, 0.030), metallic 0.92, alpha 0.90; `glass_ws` (0.11, 0.062, 0.030), metallic 0.88, alpha 0.60. Not yet checked in the game.
+
+**Cabin, from the in-game cockpit view.** The pillar, cant rail, header, spine, hoop and B-pillar trims were hard-edged slabs in mid grey. They now have a fully rounded section, twice the samples along their length, and a dark suede (`pillar_suede` 0.036, `headliner` 0.046). The centre screen was a blank dark red: it now shows a dark map with a route, a car panel and a dock (`textures/screen_ui.png`, material `screen_ui`, base colour and emission). The gauge faces (`screen`) are near-black glass.
+
+**Checks.** Shell check: two interior vertices are 2 mm outside the skin at the cant rail (was one at 9 mm); the rest are `body_under` flanges as before. Wing rendered in all four positions. Thrusters rendered stowed and dropped.
+
+**Export.** 90 nodes (adds `thruster_fairing_f` back, removes none), 244,404 triangles, 8.2 MB. New material `screen_ui` and image `screen_ui`.
+
 ## 2026-12-06: interior rebuild, wing kinematics, real scale
 
 Target: the 2026 production Roadster, Rocket trim.

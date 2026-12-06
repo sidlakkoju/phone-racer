@@ -309,49 +309,72 @@ def build_rocket():
     new_obj("copv_trunk", bm, VMATS, angle=40)
 
     # down and yaw thrusters and the lines the cabin tank feeds them through
-    # front pair: inside the sill between the wheel arch and the door, firing through a port underneath
-    ftx, fty = 0.900, 0.925
-    F_STOW, F_DEP = 0.200, 0.095
+    # front pair: on the body side behind the front wheel, under a body-colour bullet fairing, as on the
+    # car shown in the hangar photo (to_Tesla-Roadster-Rocket-Nozzles...). The bell hides in the fairing
+    # at rest and drops below it to fire.
+    fty = 0.925
+    sec = RL.section(RL.unwarp_y(0.97, fty))
+    ftx, ftz = float(sec[3][0]), float(sec[3][2])
+    F_STOW, F_DEP = ftz + 0.004, 0.115
     R_STOW, R_DEP = 0.350, 0.146
     RX, RY = 0.765, -1.998
     body = bpy.data.objects["body"]
     blade = bpy.data.objects.get("body_blade")
     import rd_body2
     for sx, tag in ((-1, "l"), (1, "r")):
-        cut_port(body, (sx * ftx, fty, 0.124), (0, 0, -1), 0.040)
-        under = bpy.data.objects.get("body_under")
-        if under is not None:
-            cut_port(under, (sx * ftx, fty, 0.138), (0, 0, -1), 0.040)
-        o = thruster_bell("thruster_down_f" + tag, (sx * ftx, fty, F_STOW), (0, 0, -1), 0.030, 0.075, 0.018, 0.024, 0.10, 0.030, ring=0.03, mats=["silver_dark", "silver_dark", "silver_dark", "trim_black"])
+        o = thruster_bell("thruster_down_f" + tag, (sx * (ftx - 0.004), fty, F_STOW), (0, 0, -1), 0.030, 0.075, 0.018, 0.022, 0.06, 0.030, ring=0.03, mats=["silver_dark", "silver_dark", "silver_dark", "trim_black"])
         o["deploy_m"], o["deploy_axis"] = F_DEP, "-Y"
         if blade is not None:
             cut_port(blade, (sx * RX, RY, 0.338), (0, 0, -1), 0.045)
-        o = thruster_bell("thruster_down_r" + tag, (sx * RX, RY, R_STOW), (0, 0, -1), 0.039, 0.066, 0.016, 0.029, 0.12, 0.036, ring=0.02, mats=["silver_dark", "silver_dark", "silver_dark", "trim_black"])
+        o = thruster_bell("thruster_down_r" + tag, (sx * RX, RY, R_STOW), (0, 0, -1), 0.039, 0.066, 0.016, 0.029, 0.16, 0.036, ring=0.02, mats=["silver_dark", "silver_dark", "silver_dark", "trim_black"])
         o["deploy_m"], o["deploy_axis"] = R_DEP, "-Y"
     rd_body2.apply_normals(body)
 
 
+    fb = bmesh.new()
+    fr_ = 0.05
+    ft_top = ftz + 0.245
+    fprof = [(ftz + 0.02, fr_ * 0.92), (ftz, fr_ * 0.96), (ftz + 0.002, fr_)]
+    for k in range(1, 15):
+        f = k / 14
+        fprof.append((ftz + 0.002 + (ft_top - ftz - 0.002) * f, max(0.0005, fr_ * (1 - f ** 2.6) ** 0.62)))
+    for sx in (-1, 1):
+        n0 = len(fb.verts)
+        lathe(fb, fprof, segs=32, axis="z", center=(sx * ftx, fty, 0), mat_index=0)
+        fb.verts.ensure_lookup_table()
+        for v in fb.verts[n0:]:
+            v.co.x = sx * (ftx - 0.004) + (v.co.x - sx * ftx) * 0.72
+    bmesh.ops.recalc_face_normals(fb, faces=fb.faces)
+    new_obj("thruster_fairing_f", fb, ["paint"], angle=40)
+
     bm = bmesh.new()
     fy = FA - FR - 0.10
     ftop = F_STOW + 0.205
-    rtop = R_STOW + 0.206
+    # the rear risers run straight up from each nozzle, through the carbon shelf and into the white body,
+    # as on the real car. The nozzle's own pipe slides inside this sleeve when it drops
+    SLV0, RISE = R_STOW + 0.088, 0.815
     px = 0.822
     lines = [
         ([(px, 1.03, floor_z + 0.10), (px, 1.10, 0.34), (0.62, 1.17, 0.34)], 0.021),
         ([(0.62, 1.17, 0.34), (-0.62, 1.17, 0.34)], 0.021),
-        ([(0.62, 1.17, 0.34), (0.82, 1.10, 0.36), (ftx, 1.03, ftop - 0.025), (ftx, fty + 0.015, ftop - 0.025)], 0.017),
-        ([(-0.62, 1.17, 0.34), (-0.82, 1.10, 0.36), (-ftx, 1.03, ftop - 0.025), (-ftx, fty + 0.015, ftop - 0.025)], 0.017),
+        ([(0.62, 1.17, 0.34), (0.86, fy + 0.05, 0.36), (ftx - 0.03, fty + 0.06, ftop - 0.065), (ftx - 0.014, fty + 0.010, ftop - 0.065)], 0.013),
+        ([(-0.62, 1.17, 0.34), (-0.86, fy + 0.05, 0.36), (-(ftx - 0.03), fty + 0.06, ftop - 0.065), (-(ftx - 0.014), fty + 0.010, ftop - 0.065)], 0.013),
         ([(0.62, 1.17, 0.34), (0.66, 1.75, 0.36), (0.78, 1.95, 0.38)], 0.015),
         ([(-0.62, 1.17, 0.34), (-0.66, 1.75, 0.36), (-0.78, 1.95, 0.38)], 0.015),
-        ([(cx, yv, CB.STEP_Z + 0.004), (cx, yv, 0.275), (0.56, -0.95, 0.275), (0.60, -1.72, 0.50), (0.72, -1.92, rtop + 0.07), (RX, RY, rtop + 0.06), (RX, RY, rtop - 0.01)], 0.019),
-        ([(0.56, -0.95, 0.275), (-0.56, -0.95, 0.275), (-0.60, -1.72, 0.50), (-0.72, -1.92, rtop + 0.07), (-RX, RY, rtop + 0.06), (-RX, RY, rtop - 0.01)], 0.019),
+        ([(cx, yv, CB.STEP_Z + 0.004), (cx, yv, 0.275), (0.56, -0.95, 0.275), (0.60, -1.72, 0.50), (0.66, -1.86, RISE - 0.03), (RX - 0.03, RY + 0.03, RISE - 0.02)], 0.019),
+        ([(0.56, -0.95, 0.275), (-0.56, -0.95, 0.275), (-0.60, -1.72, 0.50), (-0.66, -1.86, RISE - 0.03), (-(RX - 0.03), RY + 0.03, RISE - 0.02)], 0.019),
     ]
     for ln, rr in lines:
         pipe(bm, ln, rr, 0, rad=0.05, segs=10, collars=False)
     for c in ((0.62, 1.17, 0.34), (-0.62, 1.17, 0.34), (0.56, -0.95, 0.275)):
         box(bm, (c[0] - 0.035, c[1] - 0.035, c[2] - 0.035), (c[0] + 0.035, c[1] + 0.035, c[2] + 0.035), 1)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    new_obj("plumbing", bm, ["aluminium", "metal_dark"], angle=40)
+    for sx in (-1, 1):
+        CB.tube(bm, [(sx * RX, RY, SLV0), (sx * RX, RY, RISE)], 0.034, 20, 2)
+        for z0, z1, rc in ((SLV0, SLV0 + 0.016, 0.040), (0.606, 0.622, 0.043), (0.574, 0.594, 0.043)):
+            CB.tube(bm, [(sx * RX, RY, z0), (sx * RX, RY, z1)], rc, 20, 2)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    new_obj("plumbing", bm, ["aluminium", "metal_dark", "trim_black"], angle=40)
 
     for sx, tag in ((-1, "l"), (1, "r")):
         tree, tb = body_bvh()

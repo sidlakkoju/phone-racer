@@ -56,7 +56,8 @@ MATS = {
     "light_head": dict(color=(0.9, 0.9, 0.9), rough=0.1, metal=0.0, emit=(1.0, 1.0, 1.0), estr=2.5),
     "interior_white": dict(color=(0.82, 0.82, 0.80), rough=0.6, metal=0.0),
     "suede": dict(color=(0.07, 0.07, 0.075), rough=0.95, metal=0.0),
-    "screen": dict(color=(0.012, 0.012, 0.014), rough=0.08, metal=0.0, emit=(0.8, 0.05, 0.03), estr=0.03),
+    "screen": dict(color=(0.010, 0.010, 0.012), rough=0.08, metal=0.0),
+    "screen_ui": dict(color=(0.010, 0.011, 0.014), rough=0.08, metal=0.0, emit=(1.0, 1.0, 1.0), estr=1.0),
     "copv": dict(color=(0.02, 0.02, 0.022), rough=0.30, metal=0.0, coat=0.7),
     "plate": dict(color=(0.72, 0.72, 0.71), rough=0.45, metal=0.0),
     "pack_lid": dict(color=(0.62, 0.55, 0.45), rough=0.42, metal=0.85),
@@ -117,6 +118,15 @@ def mat(name):
             t.image = img
             t.extension = "CLIP"
             m.node_tree.links.new(t.outputs["Color"], b.inputs["Base Color"])
+    if name == "screen_ui":
+        import os
+        tp = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/screen_ui.png"
+        if os.path.exists(tp):
+            t = m.node_tree.nodes.new("ShaderNodeTexImage")
+            t.image = bpy.data.images.get("screen_ui.png") or bpy.data.images.load(tp)
+            t.extension = "EXTEND"
+            m.node_tree.links.new(t.outputs["Color"], b.inputs["Base Color"])
+            m.node_tree.links.new(t.outputs["Color"], b.inputs["Emission Color"])
     if name == "copv":
         import os
         td = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/"
