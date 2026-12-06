@@ -34,6 +34,7 @@ pub struct CarTuning {
     pub drag_area: f64,
     pub downforce_front: f64,
     pub downforce_rear: f64,
+    pub fan_downforce: f64,
     pub aero_ride_sensitivity: f64,
     pub rolling_resistance: f64,
     pub spring_front: f64,
@@ -73,6 +74,7 @@ pub struct CarTuning {
     pub shift_down_rpm: f64,
     pub lsd_stiffness: f64,
     pub lsd_preload: f64,
+    pub torque_vectoring: f64,
     pub reverse_engage_kmh: f64,
     pub brake_torque: f64,
     pub brake_bias_front: f64,
@@ -109,6 +111,7 @@ impl Default for CarTuning {
             drag_area: 0.52,
             downforce_front: 135.0,
             downforce_rear: 275.0,
+            fan_downforce: 0.0,
             aero_ride_sensitivity: 1.0,
             rolling_resistance: 0.012,
             spring_front: 42000.0,
@@ -148,6 +151,7 @@ impl Default for CarTuning {
             shift_down_rpm: 4800.0,
             lsd_stiffness: 45.0,
             lsd_preload: 120.0,
+            torque_vectoring: 0.0,
             reverse_engage_kmh: 3.0,
             brake_torque: 7500.0,
             brake_bias_front: 0.64,
@@ -278,8 +282,9 @@ impl CarTuning {
         let q = 0.5 * AIR_DENSITY * AERO_REF_SPEED * AERO_REF_SPEED;
         let wf = self.front_weight();
         let g = -GRAVITY.y;
-        let front = (self.mass * g * wf + q * self.front_area()) * 0.5 / self.spring_front.max(1.0);
-        let rear = (self.mass * g * (1.0 - wf) + q * self.rear_area()) * 0.5 / self.spring_rear.max(1.0);
+        let weight = (self.mass + self.fan_downforce) * g;
+        let front = (weight * wf + q * self.front_area()) * 0.5 / self.spring_front.max(1.0);
+        let rear = (weight * (1.0 - wf) + q * self.rear_area()) * 0.5 / self.spring_rear.max(1.0);
         (front, rear)
     }
 
@@ -315,12 +320,12 @@ impl CarTuning {
             }
             set!(
                 wheelbase, track_front, track_rear, wheel_radius_front, wheel_radius_rear, wheel_width_front, wheel_width_rear, mount_height, body_length, body_width, body_height, body_center_y, inertia_length, inertia_width, inertia_height,
-                mass, com_height, com_forward, drag_area, downforce_front, downforce_rear, aero_ride_sensitivity, rolling_resistance, spring_front, spring_rear,
+                mass, com_height, com_forward, drag_area, downforce_front, downforce_rear, fan_downforce, aero_ride_sensitivity, rolling_resistance, spring_front, spring_rear,
                 damper_bump, damper_rebound, rest_length, max_compression, anti_roll_front, anti_roll_rear, tire_grip,
                 rear_grip_scale, peak_slip_ratio, peak_slip_angle_deg, tire_falloff, load_sensitivity, low_speed_slip_floor,
                 max_steer_deg, high_speed_steer_deg, steer_speed_ref, steer_smoothing, countersteer_assist, keyboard_steer_rate,
                 idle_rpm, redline_rpm, peak_torque, peak_torque_rpm, engine_braking, launch_rpm, final_drive, reverse_ratio,
-                drivetrain_efficiency, shift_time, shift_up_rpm, shift_down_rpm, lsd_stiffness, lsd_preload, reverse_engage_kmh,
+                drivetrain_efficiency, shift_time, shift_up_rpm, shift_down_rpm, lsd_stiffness, lsd_preload, torque_vectoring, reverse_engage_kmh,
                 brake_torque, brake_bias_front, abs_enabled, tc_enabled, tc_slip_limit, tc_min_speed, rear_steer_low, rear_steer_high,
                 rear_steer_max_deg
             );

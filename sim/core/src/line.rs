@@ -575,7 +575,7 @@ impl RacingLine {
                 let mu = lim.mu_lat * mu_scale;
                 let help = t.bank[i] * kappa[i].signum();
                 let denom = k - mu * (lim.lateral_df_k + t.vcurv[i]);
-                let num = mu * g + g * help;
+                let num = mu * lim.normal_g + g * help;
                 if denom <= 1e-6 || num <= 0.0 {
                     lim.top_speed
                 } else {
