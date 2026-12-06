@@ -76,7 +76,7 @@ All changes go through pull requests; nobody pushes to `main`. See [CONTRIBUTING
 Things the code doesn't tell you:
 
 - **Don't commit `game/tuning/*.tres`.** They are the owner's saved tuning from the in-game panel.
-- **High-resolution assets are not in git** (`game/env/hd/`, `art/env/source/`). `tools/env/build_env_assets.sh` downloads the CC0 sources and builds them. Without them the game falls back to the small committed versions. New downloads must be CC0 and go in [CREDITS.md](CREDITS.md).
+- **High-resolution sky and ground textures are not in git** (`game/env/hd/sky/`, `game/env/hd/surfaces/`, `art/env/source/`). `tools/env/build_env_assets.sh` downloads the CC0 sources and builds them. Without them the game falls back to the small committed versions. The track furniture models and their textures (`game/env/hd/*.glb`, `game/env/hd/textures/`) are committed, because they are built in Blender from `art/env/scripts/` and have no small fallback. New downloads must be CC0 and go in [CREDITS.md](CREDITS.md).
 - **Phone protocol compatibility.** The phone and the Mac are updated independently, so every change must stay compatible both ways. Old packet sizes keep working, and unknown commands are ignored. The format is defined in `game/scripts/input/phone_receiver.gd` and `controller/PhoneRacer/ControllerLink.swift`.
 - **Keep UDP packets under about 1.2 KB.** Larger ones fragment over Wi-Fi and get lost; the tuning reply is chunked for this reason.
 - **Use `PHONE_RACER_PORT=0` for test runs.** Otherwise a test run takes UDP port 47800 from a running game, and the phone stops controlling it.

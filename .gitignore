@@ -13,7 +13,10 @@ art/cars/gt3rs/hd/work/
 art/cars/gt3rs/hd/renders/
 art/cars/gt3rs/reviews/
 art/env/source/
-game/env/hd/
+game/env/hd/*
+!game/env/hd/*.glb
+!game/env/hd/*.glb.import
+!game/env/hd/textures/
 art/env/renders/
 art/**/renders/
 controller/PhoneRacer/Models/
