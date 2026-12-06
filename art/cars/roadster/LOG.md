@@ -2,6 +2,26 @@
 
 Newest first. Dimensions are metres at real scale.
 
+## 2026-12-06 (eighth pass): the steering column's slot in the dash
+
+The owner sent three press images: "the section where the steering column meets the dash is too dramatic in our model… Its just a slight cut out in the dash for the steering column. The shape of the cutout is trapezoidal and narrow as it goes in."
+
+**What we had.** A well 36 cm wide sunk into the dash top, with an aluminium rim, an angular shroud, two small instrument screens and stalks. None of it is on the car.
+
+**References.** An Opus subagent pulled eight frames of the show car from two walkaround videos (Top Gear and MotorTrend) and wrote `reference/COLUMN.md`. What they agree on: the cut-out is a slot, not a dish, and no floor shows inside it; it is a trapezoid about 1.1 column diameters wide at its inner end and 2 to 2.5 at the dash edge; the door-side wall is nearly straight and the centre-side wall flares; the corners are round; a lip lines it; the column is a plain round drum as big as the hub with a deliberately bare middle stretch; it runs 5 to 10° off level with the yoke close to upright; and there are no stalks or instrument screens.
+
+**Built.**
+
+- The slot, from `notch_depth(x)`: 13.5 cm wide at its inner end, 16.5 cm deep, walls flaring 3.4 cm on the door side and 8 cm on the centre side, 3.5 cm corner radius, 2.5 cm fillets into the dash edge. About 28 cm across at the dash edge.
+- A carbon lip 1.5 cm wide round it, the outline grown by a disc so it keeps its width along the steep wall. The renders show carbon; the show car's reads silver in the videos. I followed the renders.
+- The column: a 12 cm drum behind the hub with one seam, the bare stretch (core, eight-sided plates, six slots on top), a second 12 cm cylinder with a seam ring into the slot, a small bracket on top of it, and a carbon blade underneath.
+- The column and yoke now sit 8° off level (`COL`, was 20°). One angle for both, where the first try had the housing kinked up from the yoke to keep the cut shallow.
+- The rim, shroud, two small screens and stalks are gone, and the vent slats stop short of the slot.
+
+**Not done.** The yoke is still about 28 cm behind the dash edge. The photos put the hub face 12 to 18 cm behind it, so ours sits roughly 10 cm too far back. Moving it changes what the driver sees a good deal, so I left it for the owner to call.
+
+**Checked.** Rendered against the references from the driver's eye, over the dash looking back, from the passenger seat and from above, next to the same views of the old model. Shell check unchanged. 95 nodes, same names and extras; `steering_wheel` keeps its origin and its rest tilt goes from 20° to 8°. The `screen` material is no longer exported (only the two small screens used it; the `screen` node and `screen_ui` are untouched). 256,008 triangles, up from 249,812.
+
 ## 2026-12-06 (seventh pass): pillars around the quarter glass, and one glass shade
 
 The owner sent Tesla's interior press image with the two pillars at the front quarter glass circled, and a cockpit screenshot from the game: "The quarter glass has a pillar before and after it (but in our model the quarter glass has no pillar before it)", and "the quarter glass being a different shade from the other pieces of glass feels weird".
