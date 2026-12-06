@@ -2,6 +2,22 @@
 
 Newest first. Dimensions are metres at real scale.
 
+## 2026-12-06 (third pass): the wing slides out, it does not swing
+
+The owner: "the way the wing opens is wrong. it doesnt swing open like a door. Rather the arms push the wing up and out".
+
+The arms used to turn 115° about pins on the tail edge, carrying the wing over on an arc. Now two telescoping struts each side push the wing along one straight line, 25.6° above horizontal, 0.439 m. The raised wing ends exactly where it did before, so the comparison with the Petersen and press side photos still holds; only the path changed. This is the inclined linear actuator layout of the patent's FIG. 4A to 4C, and it matches the shallow black struts under the wing in `wing_side-raised-door-open.jpeg`.
+
+**Nodes.** `wing_arm_hinge` is gone. New: `wing_strut_slide` (first stage, `deploy_m` 0.2193, `deploy_axis` "-Y") with the tubes `wing_strut_l/r`, and its child `wing_rod_slide` (second stage, `deploy_m` 0.2199) with the rods `wing_rod_l/r`, the arms `wing_arm_l/r` and `wing_pivot`. `wing_pivot` now holds only the pitch: `open_deg` -12, `low_drag_deg` 0, `air_brake_deg` -72. The arms no longer move on their own: they are the beams under the wing between the rod tops and the pivot.
+
+**Two stages, because of space.** Stowed, the struts have to hide under the well floor, and the trunk liner is 0.28 m down the slide line. One 0.44 m rod would come through into the trunk. Two 0.258 m stages fit with 13 mm to spare.
+
+**Low drag** is now the wing fully out and flat. It used to sit 7 cm lower and further back on a second arm angle; a single slide line cannot do that.
+
+**`pose()`** in `rd_tools.py` now also moves parts that slide (`deploy_m`): keys `wing`, `thruster`, `skirt`.
+
+**Checked.** Rendered at 0, 33, 66 and 100 % and in all three deployed positions, from the side and the rear three-quarter: nothing clips, and nothing shows when stowed. 95 nodes, 245,124 triangles.
+
 ## 2026-12-06 (second pass): wing to the tail edge, bucket seats, wheels, tint, thruster pipes
 
 From the owner's notes on the first export and the game side's in-game renders.

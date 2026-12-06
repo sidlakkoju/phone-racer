@@ -18,7 +18,7 @@ print(len(bpy.data.collections['car'].objects), 'objects')
 "
 ```
 
-That rebuilds in memory and saves nothing. A good build exports 90 nodes and about 244,000 triangles (the cabin and tanks are roughly 95,000 of them).
+That rebuilds in memory and saves nothing. A good build exports 95 nodes and about 245,000 triangles (the cabin and tanks are roughly 95,000 of them).
 
 The build runs in this order, and the order matters: body, wheels, nose, tail, floor and drive unit, **then** the cabin (it ray-casts the finished shell to fit its trim), then tanks and thrusters, then hinges, then the scale step.
 
@@ -33,7 +33,7 @@ In a live Blender session with `roadster.blend` open, run the same three setup l
 | `rebuild()` | Reloads every script and rebuilds the `car` collection |
 | `shots(names, tag)` | Renders the named views to `renders/wip/<tag>_<name>.jpg` |
 | `wb(names, tag)` | Same views in the Workbench solid look |
-| `pose(door=1, wing=1, ...)` | Opens moving parts, 0 to 1. Keys: `door`, `trunk`, `wing`, `flap_front`, `headlight`, `bargeboard`, `all`. `wing_state="open"`, `"low_drag"` or `"air_brake"` picks which wing position `wing=1` means |
+| `pose(door=1, wing=1, ...)` | Opens moving parts, 0 to 1. Keys: `door`, `trunk`, `wing`, `flap_front`, `headlight`, `bargeboard`, `thruster`, `skirt`, `all` (`all` leaves thrusters and skirts alone). `wing_state="open"`, `"low_drag"` or `"air_brake"` picks which wing position `wing=1` means |
 | `trim(rocket=True)` | Shows the cabin tank (Rocket) or the second seat |
 | `view(name, loc, tgt, lens, res)` | Saves a camera view to `scripts/views.json` |
 | `export()` | Writes the GLB into `game/cars/roadster/` and saves the blend |
@@ -82,8 +82,9 @@ Positions are metres at real scale, in Blender axes (+Y forward, Z up). An axis 
 | `headlight_hinge_l/r` | (∓0.618, 2.239, 0.471) | Y | ∓14° | Headlights on: each cover drops at its rear edge to show the LED row. `light_bar_front` is the running light and stays visible |
 | `flap_front_hinge` | (0, 1.593, 0.735) | X | -12° | Active aero: opens with downforce demand, with the wing in high downforce and air brake |
 | `bargeboard_hinge_l/r` | (∓0.980, 0.994, 0.447) | Z | ∓9° | Active aero; `deploys_with = "wing_pivot"` |
-| `wing_arm_hinge` | (0, -2.159, 0.881) | X | see below | Active aero: the two arms, on pins at the tail edge |
-| `wing_pivot` | (0, -1.901, 0.912) at rest | X | see below | Active aero: the wing's own pitch, at the top of the arms |
+| `wing_strut_slide` | (0, -2.159, 0.881) | slides along local -Y (`deploy_axis`), which points up and rearward at 25.6° | `deploy_m` 0.2193 | Active aero: first stage of the two telescoping struts that push the wing out of the tail |
+| `wing_rod_slide` | same point, child of `wing_strut_slide` | slides along local -Y, the same line | `deploy_m` 0.2199 | Second stage. Carries the arms and the wing. `travel_m` 0.4392 is both stages together |
+| `wing_pivot` | (0, -1.901, 0.912) at rest | X | see below | Active aero: the wing's own pitch, at the front of the arms |
 | `skirt_front/rear/side_l/side_r` | slides | Blender -Z (`deploy_axis_blender`) | `deploy_m` 0.0975 | Fan-car mode: skirts drop to seal the floor |
 | `thruster_down_fl/fr` | slides | local -Y (`deploy_axis`), which points down | `deploy_m` 0.1121 | Rocket trim cold-gas thrusters. On the body side behind the front wheel, stowed inside the body-colour bullet fairing (`thruster_fairing_f`, fixed); the bell drops below it |
 | `thruster_down_rl/rr` | slides | local -Y, down | `deploy_m` 0.1423 | Same. Stowed above the rear blade; the bell drops through a port in it. Its pipe slides inside a fixed black riser (part of `plumbing`) that runs straight up through the carbon shelf into the body |
@@ -93,16 +94,24 @@ Positions are metres at real scale, in Blender axes (+Y forward, Z up). An axis 
 
 ### The wing
 
-`wing_arm_hinge` is the parent of `wing_arm_l/r` and of `wing_pivot`; `wing_pivot` is the parent of `wing_main` and `wing_knuckle_l/r`. The wing is the whole top of the tail: it runs to the very back and carries the tail's rear edge and upper corners down to the light bar, so nothing body-coloured is left behind it when it lifts. Stowed, the arms lie forward in the well and the wing sits flush in the tail. To deploy, the arms swing up and over about the pins on the tail edge until they lean back, which carries the wing up and rearward, clear of the tail. `wing_pivot` turns the other way to cancel the arm swing and adds the wing's pitch. There is no separate rise: `raise_m` is 0.
+The wing is the whole top of the tail: it runs to the very back and carries the tail's rear edge and upper corners down to the light bar, so nothing body-coloured is left behind it when it lifts.
 
-| Position | `wing_arm_hinge` | `wing_pivot` | Arms lean back | Wing pitch |
-| --- | --- | --- | --- | --- |
-| Stowed | 0° | 0° | flat in the well | flush |
-| High downforce | `open_deg` 115.16° | `open_deg` -127.16° | 58° from the ground | -12° (leading edge down) |
-| Low drag | `low_drag_deg` 137.16° | `low_drag_deg` -137.16° | 36° | 0°, a long flat tail |
-| Air brake | `air_brake_deg` 115.16° | `air_brake_deg` -187.16° | 58° | -72° |
+It does not swing open. Two telescoping struts, one each side, push it straight up and back along one line that rises 25.6° from horizontal, 0.439 m in all (0.396 back, 0.190 up). Stowed, the struts lie under the well floor, behind the trunk liner, and the wing sits flush in the tail.
 
-`wing_pivot` also carries `pitch_open_deg`, `pitch_low_drag_deg` and `pitch_air_brake_deg` (the net pitch), and `wing_arm_hinge` carries `arm_length_m` (0.260). The real car's modes are Stowed, Low Drag and High Downforce, plus an air brake under hard braking. Tesla has published no speed thresholds; "deploys for traction, stows for speed" is all there is.
+- `wing_strut_slide` is the first stage: the parent of the outer tubes `wing_strut_l/r` and of `wing_rod_slide`.
+- `wing_rod_slide` is the second stage: the parent of the rods `wing_rod_l/r`, of the arms `wing_arm_l/r` (the beams that lie under the wing from the rod tops forward to the pivot) and of `wing_pivot`.
+- `wing_pivot` is the parent of `wing_main` and `wing_knuckle_l/r`. It only pitches the wing.
+
+Both slides carry `deploy_m` and `deploy_axis`, the same keys the thrusters use, and both run 0 to 1 together. The wing is fully out in every deployed position; the positions differ only in pitch.
+
+| Position | Both slides | `wing_pivot` | Wing pitch |
+| --- | --- | --- | --- |
+| Stowed | 0 | 0° | flush |
+| High downforce | full | `open_deg` -12° | -12° (leading edge down) |
+| Low drag | full | `low_drag_deg` 0° | 0°, a long flat tail |
+| Air brake | full | `air_brake_deg` -72° | -72°, standing up above the arms |
+
+`wing_pivot` also carries `pitch_open_deg`, `pitch_low_drag_deg` and `pitch_air_brake_deg`, which now equal the three angles above, and `raise_m` 0. The real car's modes are Stowed, Low Drag and High Downforce, plus an air brake under hard braking. Tesla has published no speed thresholds; "deploys for traction, stows for speed" is all there is. The patent (US 2026/0285418) shows inclined linear actuators that extend the wing "upward and rearward" and a separate actuator that pitches it at the top; that is the layout modelled here.
 
 ### Dimensions
 

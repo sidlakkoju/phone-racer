@@ -176,7 +176,7 @@ def build_headlights():
 
 
 def build_wing_parts():
-    wipe(["wing_well", "wing_strut", "wing_arm", "wing_knuckle"])
+    wipe(["wing_well", "wing_strut", "wing_rod", "wing_arm", "wing_knuckle"])
     w = bpy.data.objects.get("wing_main")
     if w is None:
         return
@@ -226,7 +226,7 @@ def build_wing_parts():
         if f.normal.y > 0:
             f.normal_flip()
         f.material_index = 0
-    new_obj("wing_well", bm, ["carbon", "gloss_black"], smooth=True)
+
     def well_z(x, y):
         h = wt.ray_cast(Vector((x, y, 2.0)), Vector((0, 0, -1)))
         return h[0].z if h[0] is not None else 0.90
@@ -257,8 +257,49 @@ def build_wing_parts():
     zp = well_z(xc0, yp) + 0.012 - 0.022
     B0, P0 = Vector((0, yb, zb)), Vector((0, yp, zp))
     L = (P0 - B0).length
-    psi0 = math.degrees(math.atan2(P0.z - B0.z, P0.y - B0.y))
-    WING_GEO.update(B=B0, P=P0, L=L, psi0=psi0)
+    # The wing does not swing. Two telescoping struts each side push it straight up and back along one
+    # inclined line, from flush in the tail to the raised position (rake of the old swing arm, kept so
+    # the raised wing sits where the photos put it).
+    rk = math.radians(WING_RAKE)
+    slide = B0 + Vector((0, -math.cos(rk), math.sin(rk))) * L - P0
+    travel = slide.length
+    d = slide / travel
+    T1 = T2 = STRUT_LEN
+    L1 = min(T1 - 0.040, travel / 2)
+    L2 = travel - L1
+    assert T2 >= L2 + 0.030, "the second stage would pull out of the first"
+    WING_GEO.update(B=B0, P=P0, L=L, d=d, travel=travel, L1=L1, L2=L2)
+
+    def rod(b, c, t0, t1, r, mi, n=16, cap=True):
+        n1 = Vector((1, 0, 0))
+        n2 = d.cross(n1)
+        ra = [b.verts.new(c + d * t0 + (n1 * math.cos(2 * math.pi * k / n) + n2 * math.sin(2 * math.pi * k / n)) * r) for k in range(n)]
+        rb = [b.verts.new(c + d * t1 + (n1 * math.cos(2 * math.pi * k / n) + n2 * math.sin(2 * math.pi * k / n)) * r) for k in range(n)]
+        for k in range(n):
+            b.faces.new((ra[k], ra[(k + 1) % n], rb[(k + 1) % n], rb[k])).material_index = mi
+        if cap:
+            b.faces.new(ra[::-1]).material_index = mi
+            b.faces.new(rb).material_index = mi
+
+    for sx in (-1, 1):
+        # a boot on the well floor where each strut comes out
+        c = Vector((sx * xc0, yb, zb))
+        rod(bm, c, -0.030, 0.006, 0.026, 1)
+        rod(bm, c, 0.006, 0.012, 0.022, 1)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    new_obj("wing_well", bm, ["carbon", "gloss_black"], smooth=True)
+    for sx, tag in ((-1, "l"), (1, "r")):
+        c = Vector((sx * xc0, yb, zb))
+        sb = bmesh.new()
+        rod(sb, c, -T1, -0.012, 0.0165, 0)
+        rod(sb, c, -0.020, -0.004, 0.0195, 1)
+        bmesh.ops.recalc_face_normals(sb, faces=sb.faces)
+        new_obj("wing_strut_" + tag, sb, ["metal_dark", "aluminium"], smooth=True, angle=40)
+        rb_ = bmesh.new()
+        rod(rb_, c, -T2, 0.0, 0.0105, 1)
+        rod(rb_, c, -0.016, 0.004, 0.0150, 0)
+        bmesh.ops.recalc_face_normals(rb_, faces=rb_.faces)
+        new_obj("wing_rod_" + tag, rb_, ["metal_dark", "aluminium"], smooth=True, angle=40)
     for sx, tag in ((-1, "l"), (1, "r")):
         xc = sx * xc0
         zu = zp + 0.022
@@ -308,7 +349,10 @@ def build_wing_parts():
 
 
 WING_GEO = {}
-WING_RAKE, WING_RAKE_LD = 58.0, 36.0
+WING_RAKE = 58.0
+# Length of each telescoping stage. Stowed, both lie under the well floor behind the trunk liner, which
+# leaves 0.29 along the slide line.
+STRUT_LEN = 0.265
 WING_PITCH = {"open": -12.0, "low_drag": 0.0, "air_brake": -72.0}
 
 
@@ -531,28 +575,34 @@ def hinges():
     build_headlights()
     build_wing_parts()
     g = WING_GEO
-    arm = {"open": 180.0 - WING_RAKE - g["psi0"], "low_drag": 180.0 - WING_RAKE_LD - g["psi0"], "air_brake": 180.0 - WING_RAKE - g["psi0"]}
-    ah = empty("wing_arm_hinge", g["B"])
-    ah["open_axis"] = "X"
-    ah["open_deg"] = arm["open"]
-    ah["low_drag_deg"] = arm["low_drag"]
-    ah["air_brake_deg"] = arm["air_brake"]
-    ah["arm_length_m"] = g["L"]
-    ah["motion"] = "arms lie forward in the well; they swing up and over about the pins on the tail edge until they lean back, carrying the wing up and rearward"
+    wipe(["wing_arm_hinge"])
+    # both slide empties have local -Y along the slide line, so the game's deploy_m + deploy_axis moves them
+    s1 = empty("wing_strut_slide", g["B"], -g["d"])
+    s1["deploy_m"], s1["deploy_axis"] = g["L1"], "-Y"
+    s1["motion"] = "first telescoping stage: slides out of the tail along its local -Y, up and rearward"
+    s2 = empty("wing_rod_slide", g["B"], -g["d"])
+    s2["deploy_m"], s2["deploy_axis"] = g["L2"], "-Y"
+    s2["travel_m"] = g["travel"]
+    s2["rise_deg"] = math.degrees(math.asin(g["d"].z))
+    s2["motion"] = "second stage, child of wing_strut_slide: slides the same way again and carries the arms and the wing. travel_m is both stages together, rise_deg the slope of the slide line above horizontal"
     w = empty("wing_pivot", g["P"])
     w["open_axis"] = "X"
-    w["open_deg"] = WING_PITCH["open"] - arm["open"]
-    w["low_drag_deg"] = WING_PITCH["low_drag"] - arm["low_drag"]
-    w["air_brake_deg"] = WING_PITCH["air_brake"] - arm["air_brake"]
+    w["open_deg"] = WING_PITCH["open"]
+    w["low_drag_deg"] = WING_PITCH["low_drag"]
+    w["air_brake_deg"] = WING_PITCH["air_brake"]
     w["raise_m"] = 0.0
     w["pitch_open_deg"] = WING_PITCH["open"]
     w["pitch_low_drag_deg"] = WING_PITCH["low_drag"]
     w["pitch_air_brake_deg"] = WING_PITCH["air_brake"]
-    w["motion"] = "child of wing_arm_hinge, at the top of the arms; its rotation cancels the arm swing and adds the wing pitch (negative = leading edge down)"
+    w["motion"] = "child of wing_rod_slide, at the front of the arms; the wing's own pitch (negative = leading edge down). It does not move the wing up or back"
     for n in ("wing_main", "wing_knuckle_l", "wing_knuckle_r"):
         if n in ob:
             parent(ob[n], w)
-    parent(w, ah)
-    for n in ("wing_arm_l", "wing_arm_r"):
+    for n in ("wing_strut_l", "wing_strut_r"):
         if n in ob:
-            parent(ob[n], ah)
+            parent(ob[n], s1)
+    parent(s2, s1)
+    for n in ("wing_arm_l", "wing_arm_r", "wing_rod_l", "wing_rod_r"):
+        if n in ob:
+            parent(ob[n], s2)
+    parent(w, s2)

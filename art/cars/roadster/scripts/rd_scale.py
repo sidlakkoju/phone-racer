@@ -5,7 +5,7 @@ from mathutils import Matrix
 # (wheelbase 2.8986 against the real 2.825 m). This last build step brings every part
 # to real size about the ground origin, so the wheels stay on the ground.
 REAL = 2.825 / 2.8986
-LENGTHS = ("raise_m", "deploy_m", "arm_length_m")
+LENGTHS = ("raise_m", "deploy_m", "arm_length_m", "travel_m")
 
 
 def apply(s=REAL):
@@ -43,7 +43,7 @@ def numbers():
         bb = [o.matrix_world @ Vector(c) for c in o.bound_box]
         out["radius_" + key] = (max(b.z for b in bb) - min(b.z for b in bb)) / 2
         out["width_" + key] = max(b.x for b in bb) - min(b.x for b in bb)
-    skip = ("wing_arm", "skirt", "thruster_down")
+    skip = ("wing_arm", "wing_strut", "wing_rod", "skirt", "thruster_down")
     lo, hi = Vector((9, 9, 9)), Vector((-9, -9, -9))
     for o in car:
         if o.name.startswith(skip):
