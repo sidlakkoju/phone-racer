@@ -72,6 +72,7 @@ MATS = {
     "cabin_grey": dict(color=(0.42, 0.42, 0.42), rough=0.9, metal=0.0),
     "ambient_red": dict(color=(0.3, 0.0, 0.0), rough=0.4, metal=0.0, emit=(1.0, 0.02, 0.01), estr=6.0),
     "cabin_suede": dict(color=(0.045, 0.045, 0.047), rough=1.0, metal=0.0),
+    "door_glow": dict(color=(0.40, 0.39, 0.38), rough=0.92, metal=0.0, emit=(1.0, 1.0, 1.0), estr=9.0),
     "headliner": dict(color=(0.085, 0.085, 0.09), rough=1.0, metal=0.0),
     "pillar_suede": dict(color=(0.115, 0.115, 0.12), rough=0.97, metal=0.0),
     "wheel_frame": dict(color=(0.075, 0.075, 0.08), rough=0.42, metal=1.0),
@@ -126,6 +127,14 @@ def mat(name):
             t.image = bpy.data.images.get("screen_ui.png") or bpy.data.images.load(tp)
             t.extension = "EXTEND"
             m.node_tree.links.new(t.outputs["Color"], b.inputs["Base Color"])
+            m.node_tree.links.new(t.outputs["Color"], b.inputs["Emission Color"])
+    if name == "door_glow":
+        import os
+        tp = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/door_glow.png"
+        if os.path.exists(tp):
+            t = m.node_tree.nodes.new("ShaderNodeTexImage")
+            t.image = bpy.data.images.get("door_glow.png") or bpy.data.images.load(tp)
+            t.extension = "EXTEND"
             m.node_tree.links.new(t.outputs["Color"], b.inputs["Emission Color"])
     if name == "copv":
         import os

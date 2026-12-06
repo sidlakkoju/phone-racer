@@ -38,6 +38,11 @@ HOOP_Y = -0.63
 HEAD_Y = 0.335
 A_SLIM_Y = 0.44
 DP_W, DP_D, DP_BACK = 0.108, 0.064, 0.034
+# the camera housing at the top of the windscreen: where its rear end sits ahead of the header's centre line, its
+# length along the glass, its depth at the rear, its half width at the rear and at the front, the plate's half
+# width and half height, how far the plate sits toward the driver and how it is turned and tipped (degrees)
+CAM_Y, CAM_L, CAM_T, CAM_W0, CAM_W1 = 0.080, 0.44, 0.135, 0.080, 0.120
+CAM_PW, CAM_PH, CAM_OFF, CAM_YAW, CAM_TILT = 0.105, 0.029, -0.022, 8.0, 7.0
 
 CABIN = ["interior", "steering_wheel", "screen", "seat_l", "seat_r", "dash", "door_card_l", "door_card_r"]
 
@@ -437,10 +442,10 @@ BACK = [
     (0.555, 0.262, 0.060, 0.062),
     (0.595, 0.205, 0.036, 0.060),
     (0.635, 0.152, 0.022, 0.058),
-    (0.72, 0.146, 0.018, 0.056),
-    (0.80, 0.132, 0.016, 0.054),
-    (0.845, 0.100, 0.012, 0.050),
-    (0.862, 0.060, 0.008, 0.044),
+    (0.72, 0.143, 0.014, 0.056),
+    (0.79, 0.130, 0.008, 0.054),
+    (0.835, 0.116, 0.005, 0.050),
+    (0.858, 0.100, 0.004, 0.044),
 ]
 
 CUSHION = [
@@ -456,7 +461,7 @@ CUSHION = [
 
 def seat_prof(w, b, d):
     wl = min(0.135, w * 0.56)
-    half = [(0.0, 0.0), (wl * 0.5, 0.0), (wl, 0.002), (wl + 0.014, 0.012 + b * 0.05), (w * 0.80, b * 0.80),
+    half = [(0.0, 0.0), (wl * 0.5, 0.0), (wl, 0.002), (wl + 0.014, min(0.012 + b * 0.05, b * 0.7)), (w * 0.80, b * 0.80),
             (w * 0.895, b), (w * 0.950, b * 0.96), (w * 0.962, b * 0.96 + 0.007), (w, b * 0.96 + 0.005), (w + 0.004, b * 0.30),
             (w - 0.008, -d * 0.70), (w * 0.60, -d), (0.0, -d * 1.04)]
     return half + [(-x, t) for (x, t) in reversed(half[1:-1])]
@@ -496,8 +501,15 @@ def build_seat(name, xs):
     hard = [6, 7, 8, SEAT_N - 6, SEAT_N - 7, SEAT_N - 8]
     seam = [2, 3, SEAT_N - 2, SEAT_N - 3]
     secs = [[bp(s, x, t) for x, t in seat_prof(w, b, d)] for (s, w, b, d) in BACK]
-    rings = loft(bm, secs, mi=lambda k, i: seat_mat(i, BACK[k][0] < 0.42), caps=(5, 5))
-    crease_rings(bm, rings, hard, 1.0, caps=1.0)
+    # the top closes in a low crown, so the shell's rim rolls over the pad instead of ending in a cut
+    top = secs[-1]
+    ct = sum(top, Vector()) / len(top)
+    secs.append([ct + (q - ct) * 0.72 + ub * 0.010 for q in top])
+    secs.append([ct + (q - ct) * 0.34 + ub * 0.014 for q in top])
+    rings = loft(bm, secs, mi=lambda k, i: seat_mat(i, BACK[min(k, len(BACK) - 1)][0] < 0.42) if k < len(BACK) - 1 else 5, caps=(5, 5))
+    crease_rings(bm, rings[:len(BACK)], hard, 1.0)
+    crease_ring(bm, rings[0], 1.0)
+    crease_ring(bm, rings[len(BACK) - 1], 0.6)
     crease_rings(bm, rings, seam, 0.75)
     crease_rings(bm, rings, [10, SEAT_N - 10], 0.5)
 
@@ -507,7 +519,7 @@ def build_seat(name, xs):
     crease_rings(bm, rings, seam, 0.75)
 
     # head pad: a faceted leather pad standing off the shell, wide at the shoulders
-    hp = [(0.0, 0.626), (0.066, 0.622), (0.106, 0.640), (0.119, 0.704), (0.094, 0.796), (0.048, 0.830), (0.0, 0.834)]
+    hp = [(0.0, 0.626), (0.066, 0.622), (0.104, 0.640), (0.112, 0.704), (0.092, 0.790), (0.052, 0.822), (0.0, 0.826)]
     hp = hp + [(-x, s_) for x, s_ in reversed(hp[1:-1])]
     cs = sum(q[1] for q in hp) / len(hp)
     lv = [(1.0, 0.004), (1.0, 0.034), (0.90, 0.050), (0.62, 0.054)]
@@ -1013,6 +1025,13 @@ def build_tub(pr):
         strip(b, secs, TB)
     part(bm, toe, 0.0, 1)
 
+    def kick(b):
+        # a kick panel at the hinge pillar, between the door card's front end and the toe board: the front
+        # thruster's fairing comes through the body side here, as far in as 0.955
+        for sx in (-1, 1):
+            prism(b, [(sx * 0.925, FLOOR - 0.01), (sx * 0.968, FLOOR - 0.01), (sx * 0.968, 0.60), (sx * 0.940, 0.60), (sx * 0.925, 0.57)][::sx], "y", 0.884, 0.992, mi=TB)
+    part(bm, kick, 0.004, 1)
+
     def tunnel(b):
         secs = []
         for y, zt, w in ((BULK_Y + 0.02, 0.455, 0.13), (STEP_Y, 0.455, 0.13), (0.22, 0.455, 0.13), (0.42, 0.52, 0.125), (0.60, 0.585, 0.12), (1.00, 0.60, 0.12)):
@@ -1271,7 +1290,8 @@ def build_tub(pr):
         ys = [HEAD_Y - 0.02 - k * (HEAD_Y - 0.02 - HOOP_Y) / 12 for k in range(13)]
         pts = [Vector((0, y, pr.gz(0.0, y))) for y in ys]
         nr = [pr.gn(0.0, y) for y in ys]
-        beam(b, pts, nr, [0.21 - 0.05 * min(1.0, k / 4) for k in range(13)], 0.05, mi=HL, caps=(None, None), rnd=True)
+        # the roof's centre pad: wide enough to carry the seams between the three roof panes (reference/CABIN.md)
+        beam(b, pts, nr, 0.40, 0.05, mi=HL, caps=(None, None), rnd=True)
         hoop = []
         for k in range(15):
             x = -0.56 + k * 1.12 / 14
@@ -1302,13 +1322,41 @@ def build_tub(pr):
                 beam(b, refine(pts), [n.normalized() for n in refine(nr)], 0.16, 0.050, mi=PS, embed=0.0, caps=(PS, PS), rnd=True)
     part(bm, structure, 0.0, 1)
 
-    def mirror(b):
-        z = pr.gz(0.0, HEAD_Y) - 0.06
-        prism(b, [(-0.060, z + 0.01), (0.060, z + 0.01), (0.020, z - 0.075), (-0.020, z - 0.075)], "y", HEAD_Y - 0.035, HEAD_Y + 0.005, mi=GB)
-        c = Vector((0.0, HEAD_Y - 0.045, z - 0.085))
-        tl = math.radians(8)
-        slab(b, c, Vector((1, 0, 0)), Vector((0, math.sin(tl), math.cos(tl))), Vector((0, -math.cos(tl), math.sin(tl))), 0.105, 0.030, 0.008, 0.022, GB, TB, n=3)
-    part(bm, mirror, 0.004, 2)
+    def housing(b):
+        """The driver-assist camera housing at the top of the windscreen. There is no rear-view mirror.
+
+        A gloss wedge lies under the glass ahead of the header, deep at the back and running out to a chisel edge
+        forward, with bevelled sides. A flat dark plate hangs on its cut-off rear end, turned a little toward the
+        driver, and one neck carries it to the roof spine (reference/CABIN.md).
+        """
+        y0 = HEAD_Y + CAM_Y
+        zg = lambda x, y: pr.gz(x, y) - 0.005
+        secs = []
+        for k in range(15):
+            t = k / 14
+            y = y0 + CAM_L * t
+            th = max(CAM_T * (1 - t) ** 0.8, 0.0015)
+            f = min(1.0, t / 0.8)
+            hw = CAM_W0 + (CAM_W1 - CAM_W0) * f * f * (3 - 2 * f)
+            hb = max(hw - 0.55 * th, hw * 0.45)
+            zt = min(zg(-hw, y), zg(hw, y), zg(0.0, y))
+            secs.append([(-hw, y, zt), (hw, y, zt), (hw, y, zt - th * 0.25), (hb, y, zt - th), (-hb, y, zt - th), (-hw, y, zt - th * 0.25)])
+        loft(b, secs, mi=lambda k, i: GB, caps=(GB, GB))
+        zu = secs[0][3][2]
+        # the plate
+        yw, tl = math.radians(CAM_YAW), math.radians(CAM_TILT)
+        nrm = Vector((-math.sin(yw) * math.cos(tl), -math.cos(yw) * math.cos(tl), -math.sin(tl)))
+        ux = Vector((math.cos(yw), -math.sin(yw), 0.0))
+        uz = nrm.cross(ux).normalized()
+        uz = -uz if uz.z < 0 else uz
+        c = Vector((CAM_OFF, y0 - 0.020, zu + CAM_PH + 0.004))
+        slab(b, c, ux, uz, nrm, CAM_PW, CAM_PH, 0.007, 0.020, GB, AL, lip=0.0, n=4)
+        # the neck: a wide stub out of the roof spine, narrowing to the plate
+        zr = pr.gz(0.0, HEAD_Y) - 0.040
+        zh = c.z + CAM_PH * 0.5
+        zn = max(zr - 0.050, zh + 0.012)
+        prism(b, [(-0.044, zr), (0.044, zr), (0.044, zn + 0.020), (0.022, zn), (0.022 + CAM_OFF * 0.5, zh), (-0.022 + CAM_OFF * 0.5, zh), (-0.022, zn), (-0.044, zn + 0.020)], "y", y0 - 0.055, y0 - 0.012, mi=TB)
+    part(bm, housing, 0.003, 2)
 
     def bulkhead(b):
         for sx in (-1, 1):
@@ -1342,7 +1390,8 @@ def build_tub(pr):
                         z = zlo + (1.17 - zlo) * i / 24
                         p, n, kind = pr.cast((sx * 0.30, y, z), (sx, 0, 0), 1.5)
                         x = (abs(p.x) - 0.030) if p is not None else 0.95
-                        rx.append(min(max(x, 0.62), 0.96))
+                        # the footwell's panel stays inboard of the front thruster's fairing, which reaches in to 0.955
+                        rx.append(min(max(x, 0.62), 0.96 if y0 < 0 else 0.944))
                         # past the pillar foot the dash top closes the side; above it the rays only find the scuttle
                         ro.append(kind == "B" and x > 0.625 and z < 1.12 and not (y > 1.12 and z > DASH_TOP - 0.006))
                     xs.append(rx)
@@ -1405,7 +1454,194 @@ def build_tub(pr):
 
     pr.tuck(bm)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    # recalculation guesses at open sheets: the side panels, the trunk liner and the partition came out facing the
+    # shell, which the game does not draw
+    face_toward(bm, cabin_side, tol=0.15, open_only=True)
     return new_obj("interior", bm, TUB_MATS, angle=35)
+
+
+# ---------------------------------------------------------------- facing, and the glass surrounds
+
+
+def cabin_side(c):
+    """The way a trim surface at c has to face to be seen: into the cabin, or into the trunk behind the bulkhead."""
+    if c.y < BULK_Y - 0.10:
+        return Vector((0.0, c.y, 0.80)) - c
+    return Vector((0.0, min(max(c.y, -0.45), 0.45), 0.75)) - c
+
+
+def face_toward(bm, want, tol=0.0, open_only=False):
+    """Turn each connected piece of a mesh to face the way want(centre) points.
+
+    The game draws one side of every face, so a trim sheet that faces away from the driver is simply not there, and
+    Blender's own normal recalculation cannot know which side of an open sheet is the cabin. With open_only, closed
+    solids are left as they are; tol is how far (0..1) a piece must face the wrong way before it is turned.
+    """
+    bm.normal_update()
+    left = set(bm.faces)
+    while left:
+        f0 = left.pop()
+        isle, stack = [f0], [f0]
+        while stack:
+            f = stack.pop()
+            for e in f.edges:
+                for g in e.link_faces:
+                    if g in left:
+                        left.discard(g)
+                        isle.append(g)
+                        stack.append(g)
+        if open_only and not any(len(e.link_faces) == 1 for f in isle for e in f.edges):
+            continue
+        area = sum(f.calc_area() for f in isle)
+        score = 0.0
+        for f in isle:
+            w = Vector(want(f.calc_center_median()))
+            if w.length > 1e-9:
+                score += f.calc_area() * f.normal.dot(w.normalized())
+        if score < -tol * area:
+            bmesh.ops.reverse_faces(bm, faces=isle)
+    bm.normal_update()
+
+
+def glass_surround(name, win=0.030, wout=0.060, inset=0.006, wide=None, skirt=None):
+    """A dark band round the edge of every pane in a glass object, just inside the glass: the printed border of a real car's glass.
+
+    From the cabin it hides the painted edge of the body's opening, which otherwise shows as a bright line round every
+    window. Returns quads that face into the car. wide(point, outward) may return a broader inner width for some edges."""
+    o = bpy.data.objects.get(name)
+    if not o or o.type != "MESH":
+        return []
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bm.transform(o.matrix_world)
+    bm.normal_update()
+    tree = BVHTree.FromBMesh(bm)
+    nxt = {}
+    for e in bm.edges:
+        if len(e.link_faces) == 1:
+            for v in e.verts:
+                nxt.setdefault(v, []).append(e)
+    quads, seen = [], set()
+    for e0 in [e for e in bm.edges if len(e.link_faces) == 1]:
+        if e0 in seen:
+            continue
+        loop, edges, v, e = [], [], e0.verts[0], e0
+        while e not in seen:
+            seen.add(e)
+            loop.append(v)
+            edges.append(e)
+            v = e.other_vert(v)
+            e = next((x for x in nxt[v] if x not in seen), e)
+        n = len(loop)
+        if n < 8:
+            continue
+        P = [x.co.copy() for x in loop]
+        N, T = [], []
+        for i in range(n):
+            nin = loop[i].normal.copy()
+            if nin.dot(Vector((0.0, min(max(P[i].y, -1.4), 0.6), 0.70)) - P[i]) < 0:
+                nin = -nin
+            t = (P[(i + 1) % n] - P[i - 1]).cross(nin)
+            if t.length < 1e-9:
+                t = Vector((0, 0, 1))
+            t.normalize()
+            if t.dot(edges[i].link_faces[0].calc_center_median() - P[i]) > 0:
+                t = -t
+            N.append(nin)
+            T.append(t)
+        for _ in range(2):
+            T = [(T[i - 1] + T[i] * 2 + T[(i + 1) % n]).normalized() for i in range(n)]
+            N = [(N[i - 1] + N[i] * 2 + N[(i + 1) % n]).normalized() for i in range(n)]
+        ws = [(wide(P[i], T[i]) if wide else None) or win for i in range(n)]
+        for _ in range(6):
+            ws = [max(win, (ws[i - 1] + ws[i] * 2 + ws[(i + 1) % n]) / 4) for i in range(n)]
+        wo = [(skirt(P[i], T[i]) if skirt else None) or wout for i in range(n)]
+        for _ in range(6):
+            wo = [max(wout, (wo[i - 1] + wo[i] * 2 + wo[(i + 1) % n]) / 4) for i in range(n)]
+        rows = []
+        for i in range(n):
+            wi = ws[i]
+            cabin = Vector((0.0, min(max(P[i].y, -1.4), 0.6), 0.45))
+            row = []
+            def stand(q):
+                # off the glass along its own normal there, not the edge's: the two differ where a pane turns under
+                near = tree.find_nearest(q, 0.03)
+                nl = near[1].normalized() if near[1] is not None else N[i]
+                return q + (nl if nl.dot(cabin - q) > 0 else -nl) * inset
+
+            if wi > win * 1.3:
+                # a deep band: walk up the glass in short steps, each laid on the surface where it stands. A straight
+                # step falls short wherever the pane turns under at its edge, as the windscreen does along its foot
+                q, walk = P[i].copy(), []
+                for step in range(6):
+                    near = tree.find_nearest(q, 0.05)
+                    nl = near[1].normalized() if near[1] is not None else N[i]
+                    d = -T[i] - nl * (-T[i]).dot(nl)
+                    if d.length < 0.2:
+                        d = (cabin - q) - nl * (cabin - q).dot(nl)
+                    hit = tree.find_nearest(q + d.normalized() * wi / 6, 0.05)
+                    q = hit[0] if hit[0] is not None else q + d.normalized() * wi / 6
+                    walk.append(stand(q))
+                row = [walk[5], walk[3], walk[1]]
+            else:
+                for k in (1.0, 0.66, 0.33):
+                    tg = P[i] - T[i] * wi * k
+                    hit = tree.find_nearest(tg, 0.06)
+                    row.append(stand(hit[0] if hit[0] is not None else tg))
+            # past the pane's edge the band stays close under the shell: leaning it into the car opens a gap behind it
+            row += [P[i] + N[i] * inset, P[i] + T[i] * wo[i] + N[i] * (inset + 0.004)]
+            rows.append(row)
+        for i in range(n):
+            a, c = rows[i], rows[(i + 1) % n]
+            for k in range(4):
+                q = [a[k], a[k + 1], c[k + 1], c[k]]
+                nq = (q[2] - q[0]).cross(q[3] - q[1])
+                mid = (q[0] + q[1] + q[2] + q[3]) / 4
+                if nq.dot(Vector((0.0, min(max(mid.y, -1.4), 0.6), 0.45)) - mid) < 0:
+                    q.reverse()
+                quads.append(q)
+    bm.free()
+    return quads
+
+
+def add_quads(o, quads, mat):
+    """Add loose quads to an object's mesh in one of its materials."""
+    if not o or not quads:
+        return
+    names = [m.name for m in o.data.materials]
+    if mat not in names:
+        o.data.materials.append(bpy.data.materials.get(mat) or globals()["mat"](mat))
+        names.append(mat)
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    inv = o.matrix_world.inverted()
+    made = {}
+
+    def vert(p):
+        k = (round(p.x, 5), round(p.y, 5), round(p.z, 5))
+        if k not in made:
+            made[k] = bm.verts.new(inv @ p)
+        return made[k]
+
+    for q in quads:
+        vs = [vert(p) for p in q]
+        if len(set(vs)) == len(vs) and bm.faces.get(vs) is None:
+            bm.faces.new(vs).material_index = names.index(mat)
+    bm.to_mesh(o.data)
+    bm.free()
+
+
+def glass_surrounds():
+    """Dark surrounds for the fixed glass (windscreen, quarter lights, roof panes) and the trunk lid's glass."""
+    def base(pt, out):
+        # the foot of the windscreen: a deep band, as on any car, hiding the scuttle ahead of the dash
+        return 0.125 if pt.y > 1.30 and pt.z < 0.84 else None
+
+    def foot(pt, out):
+        # along the foot of the quarter lights and the windscreen's ends the band hangs down behind the dash's ends
+        return 0.11 if pt.y > 0.80 and pt.z < 0.90 else None
+    add_quads(bpy.data.objects.get("interior"), glass_surround("glass", wide=base, skirt=foot), "trim_black")
+    add_quads(bpy.data.objects.get("trunk"), glass_surround("glass_trunk"), "trim_black")
 
 
 # ---------------------------------------------------------------- door cards
@@ -1452,52 +1688,200 @@ CARD = [
     (0.880, 0.285, 0.74, 0.2),
 ]
 
-K_GR, K_TB, K_RD, K_CA, K_LW, K_GB = range(6)
+K_GR, K_TB, K_RD, K_CA, K_LW, K_GB, K_SU, K_GL = range(8)
+
+# The door card's trim, drawn on the door's inner face as outlines in (y, z): corners are (y, z, radius),
+# front is +y. Measured off Tesla's interior animation (reference/DOOR.md): the card is about 0.30 tall from
+# the light panel's lower ledge to the glass line, and 2.8 times that long from the dash to the B-pillar.
+CARD_Y0 = -0.42
+POCKET_Z = (0.584, 0.719)       # the dark pocket's bottom and top edges, straight and parallel
+POCKET = [(CARD_Y0, POCKET_Z[0], 0.0), (CARD_Y0, POCKET_Z[1], 0.0), (0.180, POCKET_Z[1], 0.027), (0.312, POCKET_Z[0], 0.012)]   # a raked prow, nose low
+# the light panel round it: a band above, a ledge below that stops by the seat back, and a raked front edge
+PANEL = [(CARD_Y0, POCKET_Z[0], 0.0), (CARD_Y0, 0.755, 0.0), (0.285, 0.755, 0.016), (0.388, 0.560, 0.014), (-0.170, 0.560, 0.006), (-0.200, POCKET_Z[0], 0.0)]
+STRIP = [(CARD_Y0, 0.764, 0.0), (CARD_Y0, 0.824, 0.0), (1.00, 0.824, 0.0), (1.00, 0.764, 0.0)]     # the carbon strip under the glass-line roll
+CARD_D0, CARD_D1, CARD_D2 = 0.024, 0.036, 0.040     # how far each stands off the door: the dark card and pocket floor, the panel, the carbon
+GLOW_TOP, GLOW_BOT, GLOW_NOSE = 0.036, 0.024, 0.120  # how far the red light washes over the panel: above, below, ahead of the pocket
+GLOW_WASH = 0.85                                    # the wash's brightness at the pocket's edge, against the lit lip itself
+GLOW_GAMMA = 2.2
 
 
-def card_prof(zb, zt, k):
-    h = zt - zb
-    return [
-        (zb, 0.004, K_CA), (zb + 0.03, 0.020, K_CA), (zb + h * 0.22, 0.024, K_LW), (zb + h * 0.30, 0.060, K_LW), (zb + h * 0.335, 0.074, K_LW),
-        (zb + h * 0.40, 0.074, K_GR), (zb + h * 0.43, 0.040, K_RD), (zb + h * 0.445, 0.022, K_GB), (zb + h * 0.60, 0.020, K_GB), (zb + h * 0.625, 0.040, K_GR),
-        (zb + h * 0.70, 0.046, K_GR), (zb + h * 0.80, 0.050, K_CA), (zb + h * 0.93, 0.056, K_CA), (zt - 0.006, 0.036, K_CA), (zt, 0.004, K_CA),
-    ]
+def round_poly(pts, n=8):
+    """A closed outline [(y, z, radius)] as a dense list of points, each corner rounded to its radius."""
+    out = []
+    m = len(pts)
+    for i in range(m):
+        q, a, c = Vector(pts[i][:2]), Vector(pts[i - 1][:2]), Vector(pts[(i + 1) % m][:2])
+        r = pts[i][2]
+        da, dc = a - q, c - q
+        la, lc = da.length, dc.length
+        da.normalize()
+        dc.normalize()
+        ang = da.angle(dc)
+        if r <= 0 or ang > math.pi - 1e-3:
+            out.append(q)
+            continue
+        t = min(r / math.tan(ang / 2), la * 0.45, lc * 0.45)
+        rr = t * math.tan(ang / 2)
+        cen = q + (da + dc).normalized() * (rr / math.sin(ang / 2))
+        p0, p1 = q + da * t, q + dc * t
+        a0 = math.atan2(p0.y - cen.y, p0.x - cen.x)
+        dl = (math.atan2(p1.y - cen.y, p1.x - cen.x) - a0 + math.pi) % (2 * math.pi) - math.pi
+        out += [cen + Vector((math.cos(a0 + dl * k / n), math.sin(a0 + dl * k / n))) * rr for k in range(n + 1)]
+    return out
+
+
+def poly_span(poly, y):
+    """Where the line at y crosses an outline: (lowest z, highest z), or None if it misses."""
+    zs = []
+    for i in range(len(poly)):
+        a, c = poly[i - 1], poly[i]
+        if (a.x - y) * (c.x - y) <= 0 and a.x != c.x:
+            zs.append(a.y + (c.y - a.y) * (y - a.x) / (c.x - a.x))
+    return (min(zs), max(zs)) if len(zs) > 1 else None
+
+
+def poly_near(poly, q):
+    """The point of an outline nearest to q, and how far it is."""
+    best, bp = 1e9, None
+    for i in range(len(poly)):
+        a, c = poly[i - 1], poly[i]
+        e = c - a
+        t = min(1.0, max(0.0, (q - a).dot(e) / max(e.length_squared, 1e-12)))
+        n = a + e * t
+        d = (q - n).length
+        if d < best:
+            best, bp = d, n
+    return bp, best
+
+
+def glow_texture():
+    """The door light's brightness ramp: full at v = 0, gone by v = 1. Each vertex of the lit panel picks its brightness by its v."""
+    import os
+    import numpy as np
+    path = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/door_glow.png"
+    if os.path.exists(path):
+        return path
+    W, H = 8, 256
+    v = ((np.arange(H) + 0.5) / H)[:, None, None]
+    f = np.clip(1.0 - (v - 0.02) / 0.96, 0.0, 1.0) ** GLOW_GAMMA
+    px = np.ones((H, W, 4), dtype=np.float32)
+    px[..., :3] = f * np.array((1.0, 0.035, 0.03), dtype=np.float32)
+    im = bpy.data.images.new("_glow_tmp", W, H, alpha=False)
+    im.pixels.foreach_set(px.ravel())
+    im.filepath_raw = path
+    im.file_format = "PNG"
+    im.save()
+    bpy.data.images.remove(im)
+    return path
+
+
+def card_at(y):
+    """The card's bottom, top and depth factor at y, eased between the rows of CARD."""
+    def raw(yy):
+        yy = min(max(yy, CARD[0][0]), CARD[-1][0])
+        for a, c in zip(CARD, CARD[1:]):
+            if yy <= c[0]:
+                t = (yy - a[0]) / (c[0] - a[0])
+                return [a[i] + (c[i] - a[i]) * t for i in (1, 2, 3)]
+        return list(CARD[-1][1:])
+    acc = [0.0, 0.0, 0.0]
+    for d, w in ((-0.04, 1), (-0.02, 2), (0.0, 2), (0.02, 2), (0.04, 1)):
+        acc = [u + v * w / 8 for u, v in zip(acc, raw(y + d))]
+    return acc
 
 
 def build_door_card(name, sx, pr=None):
     bm = bmesh.new()
     dx = door_probe(sx)
+    glow_texture()
+    pocket, panel, belt = round_poly(POCKET), round_poly(PANEL), round_poly(STRIP)
+    tips = [max(q.x for q in o) for o in (pocket, panel)]
+    tipz = [max(o, key=lambda q: q.x).y for o in (pocket, panel)]
+    NL, NU = 3, 10
+
+    def ease(t):
+        t = min(1.0, max(0.0, t))
+        return t * t * (3 - 2 * t)
+
+    def light(y, z):
+        """How bright the door light is at the pocket's lip nearest a point, and how bright its wash is at the point itself.
+
+        The light runs round the pocket as a C: along the top edge (fading toward the rear), round the bend and
+        down the raked front, where it blooms widest, round the nose and back along the bottom edge, dimmer."""
+        n, dist = poly_near(pocket, Vector((y, z)))
+        top = n.y > (POCKET_Z[0] + POCKET_Z[1]) / 2
+        front = ease((n.x - 0.10) / 0.09) if top else ease((n.x - 0.23) / 0.07)
+        w, br = (GLOW_TOP, 1.0 - 0.75 * ease((-0.03 - n.x) / 0.25)) if top else (GLOW_BOT, 0.5)
+        w += (GLOW_NOSE - w) * front
+        br += (1.0 - br) * front
+        return br, br * GLOW_WASH * max(0.0, 1.0 - dist / w) ** 1.5
+
+    def v_of(i):
+        return 1.0 - max(i, 1e-6) ** (1.0 / GLOW_GAMMA)
+
+    def section(y):
+        """One cut through the card at y, bottom to top: (z, depth, material of the band above, glow v or None)."""
+        zb, zt, k = card_at(y)
+        pn = poly_span(panel, y) if y < tips[1] else None
+        gb, gt = pn if pn else (tipz[1], tipz[1])
+        pk = poly_span(pocket, y) if y < tips[0] else None
+        rb, rt = pk if pk else (tipz[0], tipz[0])
+        rb, rt = min(max(rb, gb), gt), min(max(rt, gb), gt)
+        cb, ct = poly_span(belt, y)
+        rh, ph = rt - rb, gt - gb
+        d1 = CARD_D0 + (CARD_D1 - CARD_D0) * min(1.0, ph / 0.006)           # the panel stands proud, down to nothing at its front tip
+        fd = d1 - (d1 - CARD_D0) * min(1.0, rh / 0.012)                     # the pocket is a cut through the panel
+        lip, wall = min(0.003, rh * 0.2), min(0.006, rh * 0.4)
+        # the last number says what lights the point: 0 nothing, 1 the wash on the panel, 2 the lit lip
+        pts = [(zb, 0.004, K_CA, 0), (zb + 0.03, 0.020, K_CA, 0), (zb + 0.07, 0.022, K_SU, 0), (gb - min(0.003, ph), CARD_D0, K_SU, 0)]
+        pts += [(gb + (rb - gb) * i / NL, d1, K_GL, 1) for i in range(NL)]
+        pts += [(rb, d1, K_GL, 2), (rb + lip, d1 - (d1 - fd) * 0.45, K_TB, 2), (rb + wall, fd, K_SU, 0), (rt - wall, fd, K_TB, 0), (rt - lip, d1 - (d1 - fd) * 0.45, K_GL, 2)]
+        pts += [(rt + (gt - rt) * (i / NU) ** 1.7, d1, K_GL, 2 if i == 0 else 1) for i in range(NU)]
+        pts += [(gt, d1, K_SU, 1), (gt + min(0.003, ph), CARD_D0, K_SU, 0), (cb - 0.004, CARD_D0, K_SU, 0), (cb, CARD_D2, K_CA, 0), (ct, CARD_D2, K_SU, 0),
+                (ct + 0.004, 0.037, K_SU, 0), (zt - 0.006, 0.034, K_SU, 0), (zt, 0.004, K_SU, 0)]
+        # nothing may stand above the card's own top edge, which drops toward the front
+        out, zlast = [], zb
+        for i, (z, d, m, g) in enumerate(pts):
+            z = max(min(z, zt - 0.008) if i < len(pts) - 2 else z, zlast)
+            zlast = z
+            gv = None
+            if g:
+                br, wash = light(y, z)
+                gv = v_of(br if g == 2 else wash)
+            out.append((z, d * k, m, gv))
+        return out
 
     def card(b):
-        secs, mats = [], None
-        for y, zb, zt, k in CARD:
-            pf = card_prof(zb, zt, k)
-            mats = [m for _, _, m in pf]
-            xs = [dx(y, z) for z, _, _ in pf]
+        ys = [CARD[0][0] + 0.025 * i for i in range(int((0.10 - CARD[0][0]) / 0.025) + 1)]
+        ys += [0.10 + 0.007 * i for i in range(1, 81)]
+        ys += [0.66 + (CARD[-1][0] - 0.66) * i / 8 for i in range(1, 9)]
+        ys = sorted(set(ys + [t - 1e-4 for t in tips] + [t + 0.004 for t in tips] + [-0.2001, -0.1699]))
+        gl = b.verts.layers.float.new("glow")
+        rings, mats = [], None
+        for y in ys:
+            sec = section(y)
+            mats = [m for _, _, m, _ in sec]
+            xs = [dx(y, z) for z, _, _, _ in sec]
             xm = min(xs)
-            sec = []
-            for (z, dep, _), xw in zip(pf, xs):
-                f = (z - zb) / (zt - zb)
-                xb = min(xw, xm + 0.05) - 0.006
-                dk = dep * k
-                if 0.40 < f < 0.62:
-                    dk = dep * (k if k < 0.6 else 1.0) * (1.0 if 0.0 < y < 0.60 or dep > 0.03 else 2.0)
-                sec.append((sx * (xb - dk), y, z))
-            secs.append(sec)
-        rings = strip(b, secs, lambda k, i: mats[i])
-        cl = b.edges.layers.float.get("crease_edge") or b.edges.layers.float.new("crease_edge")
+            ring = []
+            for (z, dep, _, g), xw in zip(sec, xs):
+                v = b.verts.new((sx * (min(xw, xm + 0.05) - 0.006 - dep), y, z))
+                v[gl] = 1.0 if g is None else g
+                ring.append(v)
+            rings.append(ring)
         for k in range(len(rings) - 1):
-            for i in (4, 6, 7, 8, 9):
-                e = b.edges.get((rings[k][i], rings[k + 1][i]))
-                if e:
-                    e[cl] = 0.7
-    soft(bm, card, 2)
+            for i in range(len(mats) - 1):
+                q = (rings[k][i], rings[k][i + 1], rings[k + 1][i + 1], rings[k + 1][i])
+                if (q[0].co - q[1].co).length < 1e-6 and (q[3].co - q[2].co).length < 1e-6:
+                    continue
+                b.faces.new(q).material_index = mats[i]
+    part(bm, card, 0.0, 1)
 
     def frame(b):
         # liner on the door's inner skin from the card up to the glass: its top edge is found exactly, so it is a clean line
         cols = []
-        for j in range(61):
-            y = -0.365 + 1.25 * j / 60
+        for j in range(73):
+            y = -0.500 + 1.46 * j / 72
             if not dx(y, 0.80, True)[1]:
                 cols.append(None)
                 continue
@@ -1530,19 +1914,27 @@ def build_door_card(name, sx, pr=None):
                     if z1 < 0.815:
                         continue
                     secs.append([(sx * (dx(y, 0.80 + (z1 - 0.80) * i / 5) - 0.036), y, 0.80 + (z1 - 0.80) * i / 5) for i in range(6)])
+                    # and a cap from the liner's top out to the glass, over the door's painted top lip
+                    secs[-1].append((sx * (dx(y, z1 + 0.014) - 0.002), y, z1 + 0.014))
                 if len(secs) > 1:
                     strip(b, secs, K_TB)
             run = []
     part(bm, frame, 0.0, 1)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bm.normal_update()
-    cx = sum(v.co.x for v in bm.verts) / max(len(bm.verts), 1)
-    flip = sum(1 for f in bm.faces if f.normal.x * sx > 0)
-    if flip > len(bm.faces) / 2:
-        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+    face_toward(bm, lambda c: Vector((-sx, 0.0, 0.0)))
     if pr:
         pr.tuck(bm, clear=0.004)
-    return new_obj(name, bm, ["cabin_grey", "trim_black", "ambient_red", "carbon", "leather_white", "gloss_black"], angle=35)
+    o = new_obj(name, bm, ["cabin_grey", "trim_black", "ambient_red", "carbon", "leather_white", "gloss_black", "cabin_suede", "door_glow"], angle=35)
+    # the lit panel reads its brightness from the glow texture: v is the distance from the pocket's edge
+    me = o.data
+    ga = me.attributes.get("glow")
+    if ga is not None and me.uv_layers.active is not None:
+        uv = me.uv_layers.active.data
+        for p in me.polygons:
+            if p.material_index == K_GL:
+                for li in p.loop_indices:
+                    uv[li].uv = (0.5, 0.02 + 0.96 * ga.data[me.loops[li].vertex_index].value)
+        me.attributes.remove(ga)
+    return o
 
 
 def build_cabin():
@@ -1556,4 +1948,5 @@ def build_cabin():
     build_screen()
     build_door_card("door_card_l", -1, pr)
     build_door_card("door_card_r", 1, pr)
+    glass_surrounds()
     return EYE

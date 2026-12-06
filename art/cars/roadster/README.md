@@ -18,7 +18,7 @@ print(len(bpy.data.collections['car'].objects), 'objects')
 "
 ```
 
-That rebuilds in memory and saves nothing. A good build exports 95 nodes and about 256,000 triangles (the cabin and tanks are roughly 95,000 of them).
+That rebuilds in memory and saves nothing. A good build exports 95 nodes and about 263,000 triangles (the cabin and tanks are roughly 102,000 of them).
 
 The build runs in this order, and the order matters: body, wheels, nose, tail, floor and drive unit, **then** the cabin (it ray-casts the finished shell to fit its trim), then tanks and thrusters, then hinges, then the scale step.
 
@@ -50,7 +50,7 @@ Paths are relative to this folder, so a git worktree exports into its own `game/
 | `rd_rear.py` | Tail, diffuser, rear lights, fans, rear thrusters |
 | `rd_under.py` | Floor, skirts, battery pack, drive unit |
 | `rd_wheels.py` | Wheels, tyres, brakes |
-| `rd_cabin.py` | Seats, dash, yoke, screen, door cards, and the tub: floor, tunnel, pillars, headliner, roof spine, bulkhead, glass partition, trunk liner |
+| `rd_cabin.py` | Seats, dash, yoke, screen, door cards, and the tub: floor, tunnel, pillars, headliner, roof spine, camera housing, bulkhead, glass partition, trunk liner, and the dark surrounds of the fixed glass |
 | `rd_interior.py` | Both tanks with their mounts and valves, down and yaw thrusters, plumbing |
 | `rd_scale.py` | The real-scale step and the tuning numbers |
 | `rd_details.py` | Shared helpers: thruster bells, cut-outs |
@@ -71,7 +71,8 @@ The game finds parts by node name and reads their custom properties, so keep the
 - `fan_1..4` with `spin_axis_blender`, `thruster_*` with `exhaust_axis_godot`.
 - **Every thruster is fixed.** None of `thruster_down_*`, `thruster_yaw_*` or `thruster_rear_*` carries `deploy_m`, `deploy_axis` or a hinge, and nothing should move them. See "Thrusters" below.
 - Driver eye point: (-0.409, -0.458, 0.994).
-- `textures/copv_wind.png`, `copv_wind_n.png` and `screen_ui.png` (the centre screen's picture) are written by the build if missing and are embedded in the GLB.
+- `textures/copv_wind.png`, `copv_wind_n.png`, `screen_ui.png` (the centre screen's picture) and `door_glow.png` (the door light's brightness ramp) are written by the build if missing and are embedded in the GLB. Delete one to have it written again after changing how it is made.
+- **Every face is drawn from one side.** The game culls back faces, so interior trim must face the cabin. See "What the driver's camera sees" below.
 
 ### Moving parts
 
@@ -124,6 +125,35 @@ Each side has a fixed triangle of quarter glass between the windscreen and the d
 
 The two meet at the header corner, so the quarter glass shows as a triangle that is widest at the dash.
 
+### What the driver's camera sees
+
+The game draws one side of every face and hides the glass objects in the cockpit view. From the driver's seat the body shell is therefore invisible, except where a painted face happens to point at the eye, and an open trim sheet that faces the shell is not there at all: the driver sees the track through it. An ordinary Blender render hides both faults. Three things in `rd_cabin.py` deal with this:
+
+- `face_toward()` turns each open sheet of `interior` and of the door cards to face the cabin (or the trunk, behind the bulkhead). Blender's own normal recalculation cannot know which side of an open sheet is the cabin; it had the rear side panels, the footwell side panels, the trunk liner and the glass partition facing out.
+- `glass_surrounds()` builds a dark band round every pane of the fixed glass and of the trunk lid's glass, 6 mm inside the glass: 3 cm in from the pane's edge and 6 cm out past it. It hides the painted edge of the body's opening, which otherwise shows as a bright line round each window. Along the foot of the windscreen the band is 12.5 cm deep, and along the foot of the quarter lights it hangs 11 cm down behind the ends of the dash. The bands are part of `interior` and `trunk`, never of a `glass…` object.
+- The door liner (`frame()` in `build_door_card`) runs the whole length of the door and has a cap from its top edge out to the glass, over the door's painted top lip.
+
+To check a change, render with back-face culling on and the glass hidden from the game's eye point, or cast rays from it and count the ones that reach paint or leave the car without passing glass. At the last check a quarter-degree sweep found 12 samples of paint and 20 of daylight, all slivers at the foot of the left A-pillar and at the rear hoop.
+
+### Door cards
+
+Measured off Tesla's interior animation (`reference/DOOR.md`). From the glass line down: a suede roll, a carbon strip the full length of the door, a dark reveal, a light grey panel, and the dark lower door down to a carbon sill. A long dark pocket is sunk into the grey panel. Its top and bottom edges are straight and parallel and its front end is a raked prow with the nose low. The grey panel's own front edge is raked too and stops short of the dash; below the pocket it is only a ledge, which ends by the seat back. There is no armrest, pull, handle or speaker on the card: the white armrest in the photos belongs to the seat.
+
+- The outlines are `POCKET`, `PANEL` and `STRIP` in `rd_cabin.py`, as corners (y, z, radius) on the door's inner face, with `CARD_D0..2` for how far each layer stands off the door.
+- The red light runs round the pocket: along its top edge, round the prow and back along the bottom edge. It is brightest at the front and fades toward the rear along the top; the bottom line is dimmer. The pocket's lip is lit and the grey panel carries a wash that dies away from the lip (`GLOW_*`).
+- The light is one material, `door_glow`, whose emission colour is read from `textures/door_glow.png`, a ramp from red to black. Each vertex of the lit panel picks its brightness through its UV, so the shape of the light is in the mesh and the game needs no shader for it.
+- Both cards hang on their door hinges and swing with the doors.
+
+### Camera housing
+
+There is no rear-view mirror. At the top centre of the windscreen is the driver-assist camera housing (`housing()` in `build_tub`, sizes in the `CAM_*` constants, photo notes in `reference/CABIN.md`):
+
+- A gloss black wedge under the glass ahead of the header: 44 cm long, 13.5 cm deep at its cut-off rear end and running out to a chisel edge forward, 16 cm wide at the rear and 24 cm at the front, with bevelled sides.
+- A flat dark plate on its rear end, 21 cm by 6 cm with a thin bright rim, set 2 cm toward the driver and turned 8° toward them.
+- One neck from the plate up into the roof's centre pad.
+
+It is part of `interior`. Tesla's renders do not settle whether the plate is a mirror or a cover; it is modelled as a dark gloss plate, which is right either way.
+
 ### Steering column and its slot in the dash
 
 The column meets the dash through a narrow slot cut into the dash's rear edge, as on the show car (`reference/COLUMN.md` has the photo measurements). There is no binnacle, hood or instrument screen: the centre screen is the only display.
@@ -174,7 +204,10 @@ Set by the project owner:
 - Side repeater lower panel has no step.
 - Wheels: the spokes are ridges (/\ in section) that rise to the hub; the hub is a round cap where the real one is a faceted star boss.
 - Seats are carbon buckets judged against four photos; the stitching and perforation are not modelled.
-- A few hairline slivers of bare shell show past the trim behind the B-pillar from some seat positions.
+- The roof's centre pad is one pad 40 cm wide. The real one is three pads, 60 to 75 cm across in all, with slot lights in its sides.
+- The dash top runs straight to the windscreen's dark band. The show car has a raised suede lip, a strip of carbon weave and two small red readouts (speed and lap) there; the press renders do not show the readouts.
+- Top Gear's car carries its pressure tank behind the seats under the rear hatch, with both seats in place. Ours has one tank there and one where the passenger seat would be (the `rocket` trim).
+- The headrest is a plain shield; the real seat has a dark slot under it with a lit red ROADSTER script.
 - No LODs. Seats (17,800 triangles each), tanks (14,000 each) and wheels (11,500 each) are the first places to save. The game runs at full frame rate with twelve of these cars, so there is no need yet.
 
 `LOG.md` has the history.

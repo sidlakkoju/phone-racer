@@ -2,6 +2,33 @@
 
 Newest first. Dimensions are metres at real scale.
 
+## 2026-12-06 (ninth pass): door cards, a cabin audit from the driver's seat, and the camera housing
+
+Two requests from the owner. First, with a press render of the cabin: "the red door lighting shape doesn't match the actual car. the shape of the trim on the door doesnt also match." Then, with four cockpit screenshots from the game and the press render marked at the top of the windscreen: "There are a lot of interior trim cleanups needed… Please audit the interior throughout and clean it up. Also notice the real car has no rear view mirror, rather it's where the autopilot camera housing".
+
+**References.** Two Opus subagents pulled frames from Tesla's interior animation and the Top Gear and MotorTrend walkarounds and wrote `reference/DOOR.md` and `reference/CABIN.md`.
+
+**Door cards.** The old card was a set of straight bands with an armrest and a red strip. The real one has no armrest (the white one in the photos is the seat's). Rebuilt from outlines drawn on the door's inner face: a suede roll, a full-length carbon strip, a light grey panel with a long dark pocket sunk into it whose front end is a raked prow, a ledge below the pocket that ends by the seat back, and a dark lower door. The red light now runs round the pocket (top edge, prow, bottom edge), brightest at the front, with a wash over the grey panel that dies away from the lip. It is one material, `door_glow`, reading its colour from a small ramp texture, `textures/door_glow.png`, through each vertex's UV.
+
+**Why the cockpit looked broken.** The game draws one side of each face and hides the glass. Ordinary Blender renders do neither, so they hid all of this. I built a check that renders from the game's eye point with back faces culled and the glass hidden, and a ray-cast sweep that counts the directions in which the driver sees body paint, or sees out of the car without passing glass. At the start the sweep found 295 samples of paint and about 3,200 of daylight on a quarter-degree grid. Causes, in order of size:
+
+- **Trim facing the wrong way.** Both rear side panels, both footwell side panels, the trunk liner, the glass partition behind the seats, half the bulkhead and the centre tray's floor faced the shell, so the game did not draw them: looking back, the driver saw the track through the body. `face_toward()` now turns every open sheet in `interior` to face the cabin.
+- **Painted edges of the body's openings.** Every window showed a bright line round it. `glass_surrounds()` adds a dark band round each pane of the fixed glass and the trunk glass, just inside the glass, deeper along the foot of the windscreen and hanging down behind the dash's ends at the quarter lights.
+- **The door's painted top.** The liner above the door card stopped short of both ends of the door and left the door's top lip bare. It now runs the door's length with a cap out to the glass.
+- **The front thruster's fairing** came through the body side into the footwell by the door's front edge. A kick panel covers it. The thruster is not moved.
+- **The headrest's top.** The seat's section has fixed-size features that fold over each other when the back narrows to nothing, which left jagged pieces at the top. The headrest now keeps its width to the top, as a shield, and closes in a low carbon crown; the side wings fade out up the headrest.
+- **The roof's centre pad** was narrower than the seams between the three roof panes, which showed as lines across the glass. It is now 40 cm wide. The real one is wider still.
+
+After: 12 samples of paint and 20 of daylight, all slivers at the foot of the left A-pillar and the rear hoop. One thing I tried and took out: leaning the surround's outer edge 2 cm into the car to shroud the opening's lip. It opened a gap behind the band and put the count back up to 442 and 650.
+
+**A change the driver will notice.** Looking back, the dark glass partition behind the seats is now drawn. Before, it faced away and the driver saw the trunk tank and, past the missing liner, the track.
+
+**Camera housing.** The mirror is gone. In its place: a gloss wedge under the glass ahead of the header, a flat dark plate on its rear end turned toward the driver, and one neck into the roof. The subagent could not tell from any source whether the plate is a mirror or a cover; a dark gloss plate is right either way.
+
+**Not done.** The dash top's raised front lip, carbon strip and two red readouts at the windscreen's foot (show car only); the three-pad roof lining and its slot lights; the lit ROADSTER slot under the headrest; the thin red line across the dash face. Top Gear's car has its tank behind the seats with both seats fitted, which is not how our `rocket` trim is laid out; left for the owner to call.
+
+**Checked.** The sweep above from three eye positions (straight, leaning to look back, and a taller driver), and renders at eleven headings and three pitches. 95 nodes, same names, extras and transforms. New in the GLB: the `door_glow` material and the `door_glow.png` texture; `cabin_grey` is no longer exported (only the old door card used it). 263,408 triangles, up from 256,008. The Game Agent was told before the export.
+
 ## 2026-12-06 (eighth pass): the steering column's slot in the dash
 
 The owner sent three press images: "the section where the steering column meets the dash is too dramatic in our model… Its just a slight cut out in the dash for the steering column. The shape of the cutout is trapezoidal and narrow as it goes in."
