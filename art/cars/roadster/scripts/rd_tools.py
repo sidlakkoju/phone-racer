@@ -154,7 +154,7 @@ def pose(**amt):
     for h in bpy.data.objects:
         if "deploy_m" not in h or "open_axis" in h:
             continue
-        key = next((k for k in ("wing", "thruster", "skirt") if h.name.startswith(k)), None)
+        key = next((k for k in ("wing", "skirt") if h.name.startswith(k)), None)
         a = amt.get(key) if key else None
         if a is None:
             a = amt.get("all", 0.0) if key == "wing" else 0.0
