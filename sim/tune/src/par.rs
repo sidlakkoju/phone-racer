@@ -46,6 +46,13 @@ impl Control {
                 libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
             }
         }
+        // Linux niceness is per thread, so this only lowers the calling worker.
+        #[cfg(target_os = "linux")]
+        if self.background.load(Ordering::Relaxed) {
+            unsafe {
+                libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t, 10);
+            }
+        }
     }
 
     fn wait_if_paused(&self) {

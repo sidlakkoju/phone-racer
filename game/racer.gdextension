@@ -6,3 +6,7 @@ reloadable = true
 [libraries]
 macos.debug = "res://bin/libracer_godot.dylib"
 macos.release = "res://bin/libracer_godot.dylib"
+linux.debug.x86_64 = "res://bin/libracer_godot.so"
+linux.release.x86_64 = "res://bin/libracer_godot.so"
+linux.debug.arm64 = "res://bin/libracer_godot.so"
+linux.release.arm64 = "res://bin/libracer_godot.so"

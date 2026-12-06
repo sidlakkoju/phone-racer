@@ -1,10 +1,10 @@
 # Phone Racer
 
-A racing game for the Mac, driven by an iPhone held like a steering wheel. You race a Porsche 911 GT3 RS against up to 11 AI opponents on a generated circuit, with live tuning, synthesized engine sound, 3D audio and haptics on the phone.
+A racing game for the Mac and Linux, driven by an iPhone held like a steering wheel. You race a Porsche 911 GT3 RS against up to 11 AI opponents on a generated circuit, with live tuning, synthesized engine sound, 3D audio and haptics on the phone.
 
 ## Quick start
 
-Requires Godot 4.7, Rust, and Xcode with XcodeGen for the phone app.
+Requires Godot 4.7 and Rust. Building the phone app needs a Mac with Xcode and XcodeGen; once installed, the phone can drive the game on either platform.
 
 ```bash
 tools/build_native.sh
@@ -17,6 +17,10 @@ godot --path game
 `build_native.sh` builds the Rust simulation library; rerun it after changing anything in `sim/`.
 
 Without a phone, drive with the keyboard or send fake input with `python3 tools/fake_phone.py`.
+
+### Linux
+
+Install Godot 4.7 from your distribution (on Arch: `pacman -S godot`), then build and run as above; the script installs `game/bin/libracer_godot.so`. The game renders with Vulkan, and the MetalFX upscaler setting falls back to FSR2. The phone reaches the game on UDP port 47800, so allow that through the firewall from your LAN, for example `ufw allow from 192.168.0.0/24 to any port 47800 proto udp`. The Blender export scripts look for `blender` on `PATH`, or set `BLENDER`.
 
 ### iPhone (first time)
 
@@ -62,6 +66,10 @@ The tuning panel covers the car, handling, AI level and field size, lighting (su
   - [max graphics spec](docs/GRAPHICS_MAX_SPEC.md)
   - [game review](docs/GAME_REVIEW.md)
   - [GT3 RS model](docs/cars/GT3RS_PLAN.md)
+
+## Contributing
+
+All changes go through pull requests; nobody pushes to `main`. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Notes for agents
 
