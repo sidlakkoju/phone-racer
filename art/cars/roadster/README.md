@@ -33,7 +33,7 @@ In a live Blender session with `roadster.blend` open, run the same three setup l
 | `rebuild()` | Reloads every script and rebuilds the `car` collection |
 | `shots(names, tag)` | Renders the named views to `renders/wip/<tag>_<name>.jpg` |
 | `wb(names, tag)` | Same views in the Workbench solid look |
-| `pose(door=1, wing=1, ...)` | Opens moving parts, 0 to 1. Keys: `door`, `trunk`, `wing`, `flap_front`, `headlight`, `bargeboard`, `thruster`, `skirt`, `all` (`all` leaves thrusters and skirts alone). `wing_state="open"`, `"low_drag"` or `"air_brake"` picks which wing position `wing=1` means |
+| `pose(door=1, wing=1, ...)` | Opens moving parts, 0 to 1. Keys: `door`, `trunk`, `wing`, `flap_front`, `headlight`, `bargeboard`, `skirt`, `all` (`all` leaves the skirts alone). `wing_state="open"`, `"low_drag"` or `"air_brake"` picks which wing position `wing=1` means |
 | `trim(rocket=True)` | Shows the cabin tank (Rocket) or the second seat |
 | `view(name, loc, tgt, lens, res)` | Saves a camera view to `scripts/views.json` |
 | `export()` | Writes the GLB into `game/cars/roadster/` and saves the blend |
@@ -68,6 +68,7 @@ The game finds parts by node name and reads their custom properties, so keep the
 - Wheels `wheel_fl/fr/rl/rr`, origins at the wheel centres. Discs `disc_*` and calipers `caliper_*` are separate.
 - Trims: `copv_cabin` has `trim = "rocket"`, `seat_r` has `trim = "thrust"`. Only one shows at a time.
 - `fan_1..4` with `spin_axis_blender`, `thruster_*` with `exhaust_axis_godot`.
+- **Every thruster is fixed.** None of `thruster_down_*`, `thruster_yaw_*` or `thruster_rear_*` carries `deploy_m`, `deploy_axis` or a hinge, and nothing should move them. See "Thrusters" below.
 - Driver eye point: (-0.409, -0.458, 0.994).
 - `textures/copv_wind.png`, `copv_wind_n.png` and `screen_ui.png` (the centre screen's picture) are written by the build if missing and are embedded in the GLB.
 
@@ -86,8 +87,6 @@ Positions are metres at real scale, in Blender axes (+Y forward, Z up). An axis 
 | `wing_rod_slide` | same point, child of `wing_strut_slide` | slides along local -Y, the same line | `deploy_m` 0.2114 | Second stage. Carries the necks and the wing. `travel_m` 0.4473 is both stages together |
 | `wing_pivot` | (0, -1.991, 0.905) at rest | X | see below | Active aero: the wing's own pitch, about the bolt in the head of each arm |
 | `skirt_front/rear/side_l/side_r` | slides | Blender -Z (`deploy_axis_blender`) | `deploy_m` 0.0975 | Fan-car mode: skirts drop to seal the floor |
-| `thruster_down_fl/fr` | slides | local -Y (`deploy_axis`), which points down | `deploy_m` 0.1121 | Rocket trim cold-gas thrusters. On the body side behind the front wheel, stowed inside the body-colour bullet fairing (`thruster_fairing_f`, fixed); the bell drops below it |
-| `thruster_down_rl/rr` | slides | local -Y, down | `deploy_m` 0.1423 | Same. Stowed above the rear blade; the bell drops through a port in it. Its pipe slides inside a fixed black riser (part of `plumbing`) that runs straight up through the carbon shelf into the body |
 | `fan_1..4` | spins | `spin_axis_blender` | continuous | Fan-car mode |
 | `steering_wheel` | (-0.409, 0.185, 0.692) | the column: its thinnest bounding-box axis | `lock_to_lock_deg` 180 | Steer by wire: 90° each way. The origin is the column centre |
 | `wheel_*` | wheel centre | axle | continuous | |
@@ -104,7 +103,7 @@ Each arm is a gloss black swan-neck, after the press detail of the real one: a r
 - `wing_rod_slide` is the second stage: the parent of `wing_rod_l/r` (the actuator rod), of `wing_arm_l/r` (the neck: kink, post and head) and of `wing_pivot`.
 - `wing_pivot` is the parent of `wing_main` and `wing_knuckle_l/r` (the pad and lugs on the wing that the head bolts between). It only pitches the wing.
 
-Both slides carry `deploy_m` and `deploy_axis`, the same keys the thrusters use, and both run 0 to 1 together. The wing is fully out in every deployed position; the positions differ only in pitch.
+Both slides carry `deploy_m` and `deploy_axis`, and both run 0 to 1 together. The wing is fully out in every deployed position; the positions differ only in pitch.
 
 | Position | Both slides | `wing_pivot` | Wing pitch |
 | --- | --- | --- | --- |
@@ -114,6 +113,19 @@ Both slides carry `deploy_m` and `deploy_axis`, the same keys the thrusters use,
 | Air brake | full | `air_brake_deg` -72° | -72°, standing up above the arms |
 
 `wing_pivot` also carries `pitch_open_deg`, `pitch_low_drag_deg` and `pitch_air_brake_deg`, which now equal the three angles above, and `raise_m` 0. The real car's modes are Stowed, Low Drag and High Downforce, plus an air brake under hard braking. Tesla has published no speed thresholds; "deploys for traction, stows for speed" is all there is. The patent (US 2026/0285418) shows inclined linear actuators that extend the wing "upward and rearward" and a separate actuator that pitches it at the top; that is the layout modelled here.
+
+### Thrusters
+
+All ten are fixed to the car and never move, parked or firing. Positions are the node origins (the centre of the nozzle's exit), metres at real scale.
+
+| Node | Position | Points | What it is |
+| --- | --- | --- | --- |
+| `thruster_down_fl/fr` | (∓0.966, 0.902, 0.164) | down | Rocket trim cold-gas thrusters. On the body side behind the front wheel; the bell hangs below the body-colour bullet fairing (`thruster_fairing_f`) |
+| `thruster_down_rl/rr` | (∓0.746, -1.947, 0.199) | down | Same. The bell hangs below the rear blade on a pipe that passes through a port in it and ends inside a black riser (part of `plumbing`), which runs straight up through the carbon shelf into the body |
+| `thruster_yaw_l/r` | (∓0.896, 1.813, 0.209) | outward | Yaw thrusters, flush in the body side ahead of the front wheel |
+| `thruster_rear_1..4` | (∓0.361 and ∓0.120, -2.264, 0.504) | rearward | The four nozzles across the tail |
+
+The down-thrusters slid up out of sight until 2026-12-06. The owner pointed out that the real ones are fixed, and the hangar photo of the parked car shows all four hanging in view.
 
 ### Dimensions
 

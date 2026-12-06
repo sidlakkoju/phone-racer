@@ -2,6 +2,16 @@
 
 Newest first. Dimensions are metres at real scale.
 
+## 2026-12-06 (sixth pass): thrusters fixed
+
+The owner: "the rear thrusters shouldnt actuate (pop in and out). They are fixed. This applies to all the thrusters (they are fixed)".
+
+**What was wrong.** The four down-thrusters carried `deploy_m` and `deploy_axis`, rested hidden (the front pair inside the fairing, the rear pair above the blade) and the game slid them down to fire. The hangar photo of the parked car (`to_Tesla-Roadster-Rocket-Nozzles_Max-Power_beffjezos.jpg`) shows all four hanging in view with nothing firing, so I had read a mechanism into the car that is not there.
+
+**Changed.** `thruster_down_fl/fr/rl/rr` are built where they used to end up when dropped, and no longer carry `deploy_m` or `deploy_axis`. Their origins moved down by the old travel: the front pair to z 0.164 (was 0.276), the rear pair to z 0.199 (was 0.341). The geometry is the same as the old dropped pose. `pose()` lost its `thruster` key. The yaw and rear thrusters never moved and are unchanged.
+
+**For the game.** This removes extras, so the game side was told before the export. Same 95 nodes, same names.
+
 ## 2026-12-06 (fifth pass): header and A-pillar joined
 
 The owner sent a crop of the driver's-eye view: the windscreen header and the A-pillar "doesnt look solid" where they meet.

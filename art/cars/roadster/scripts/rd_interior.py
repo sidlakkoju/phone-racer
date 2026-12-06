@@ -310,8 +310,9 @@ def build_rocket():
 
     # down and yaw thrusters and the lines the cabin tank feeds them through
     # front pair: on the body side behind the front wheel, under a body-colour bullet fairing, as on the
-    # car shown in the hangar photo (to_Tesla-Roadster-Rocket-Nozzles...). The bell hides in the fairing
-    # at rest and drops below it to fire.
+    # car shown in the hangar photo (to_Tesla-Roadster-Rocket-Nozzles...). All four down-thrusters are
+    # fixed: the bell hangs below the fairing (front) or below the blade (rear), parked or firing.
+    # F_STOW/R_STOW are where the top of the assembly sits; F_DEP/R_DEP how far below it the bell hangs.
     fty = 0.925
     sec = RL.section(RL.unwarp_y(0.97, fty))
     ftx, ftz = float(sec[3][0]), float(sec[3][2])
@@ -322,12 +323,10 @@ def build_rocket():
     blade = bpy.data.objects.get("body_blade")
     import rd_body2
     for sx, tag in ((-1, "l"), (1, "r")):
-        o = thruster_bell("thruster_down_f" + tag, (sx * (ftx - 0.004), fty, F_STOW), (0, 0, -1), 0.030, 0.075, 0.018, 0.022, 0.06, 0.030, ring=0.03, mats=["silver_dark", "silver_dark", "silver_dark", "trim_black"])
-        o["deploy_m"], o["deploy_axis"] = F_DEP, "-Y"
+        thruster_bell("thruster_down_f" + tag, (sx * (ftx - 0.004), fty, F_STOW - F_DEP), (0, 0, -1), 0.030, 0.075, 0.018, 0.022, 0.06, 0.030, ring=0.03, mats=["silver_dark", "silver_dark", "silver_dark", "trim_black"])
         if blade is not None:
             cut_port(blade, (sx * RX, RY, 0.338), (0, 0, -1), 0.045)
-        o = thruster_bell("thruster_down_r" + tag, (sx * RX, RY, R_STOW), (0, 0, -1), 0.039, 0.066, 0.016, 0.029, 0.16, 0.036, ring=0.02, mats=["silver_dark", "silver_dark", "silver_dark", "trim_black"])
-        o["deploy_m"], o["deploy_axis"] = R_DEP, "-Y"
+        thruster_bell("thruster_down_r" + tag, (sx * RX, RY, R_STOW - R_DEP), (0, 0, -1), 0.039, 0.066, 0.016, 0.029, 0.16, 0.036, ring=0.02, mats=["silver_dark", "silver_dark", "silver_dark", "trim_black"])
     rd_body2.apply_normals(body)
 
 
@@ -351,7 +350,7 @@ def build_rocket():
     fy = FA - FR - 0.10
     ftop = F_STOW + 0.205
     # the rear risers run straight up from each nozzle, through the carbon shelf and into the white body,
-    # as on the real car. The nozzle's own pipe slides inside this sleeve when it drops
+    # as on the real car. The nozzle's own pipe ends inside this sleeve
     SLV0, RISE = R_STOW + 0.088, 0.815
     px = 0.822
     lines = [
