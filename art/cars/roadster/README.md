@@ -18,7 +18,7 @@ print(len(bpy.data.collections['car'].objects), 'objects')
 "
 ```
 
-That rebuilds in memory and saves nothing. A good build exports 95 nodes and about 248,000 triangles (the cabin and tanks are roughly 95,000 of them).
+That rebuilds in memory and saves nothing. A good build exports 95 nodes and about 250,000 triangles (the cabin and tanks are roughly 95,000 of them).
 
 The build runs in this order, and the order matters: body, wheels, nose, tail, floor and drive unit, **then** the cabin (it ray-casts the finished shell to fit its trim), then tanks and thrusters, then hinges, then the scale step.
 
@@ -67,6 +67,7 @@ The game finds parts by node name and reads their custom properties, so keep the
 
 - Wheels `wheel_fl/fr/rl/rr`, origins at the wheel centres. Discs `disc_*` and calipers `caliper_*` are separate.
 - Trims: `copv_cabin` has `trim = "rocket"`, `seat_r` has `trim = "thrust"`. Only one shows at a time.
+- **The glass objects hold only glass.** `glass`, `glass_door_l/r` and `glass_trunk` have no opaque surface, because the game hides a glass mesh in the cockpit view only when every one of its surfaces is transparent. `split_windshield()` in `rd_mats.py` turns any stray face in `glass` back into glass.
 - `fan_1..4` with `spin_axis_blender`, `thruster_*` with `exhaust_axis_godot`.
 - **Every thruster is fixed.** None of `thruster_down_*`, `thruster_yaw_*` or `thruster_rear_*` carries `deploy_m`, `deploy_axis` or a hinge, and nothing should move them. See "Thrusters" below.
 - Driver eye point: (-0.409, -0.458, 0.994).
@@ -113,6 +114,15 @@ Both slides carry `deploy_m` and `deploy_axis`, and both run 0 to 1 together. Th
 | Air brake | full | `air_brake_deg` -72° | -72°, standing up above the arms |
 
 `wing_pivot` also carries `pitch_open_deg`, `pitch_low_drag_deg` and `pitch_air_brake_deg`, which now equal the three angles above, and `raise_m` 0. The real car's modes are Stowed, Low Drag and High Downforce, plus an air brake under hard braking. Tesla has published no speed thresholds; "deploys for traction, stows for speed" is all there is. The patent (US 2026/0285418) shows inclined linear actuators that extend the wing "upward and rearward" and a separate actuator that pitches it at the top; that is the layout modelled here.
+
+### Pillars around the front quarter glass
+
+Each side has a fixed triangle of quarter glass between the windscreen and the door glass, with a pillar on each side of it, as in Tesla's interior press image:
+
+- A slim diagonal pillar at the windscreen's side edge, from the header corner down to the dash top. It is the front of the cant rail trim, narrowed ahead of `A_SLIM_Y`.
+- A thick pillar at the leading edge of the door glass (`door_pillar()` in `rd_cabin.py`), from the belt line up into the cant rail. It is part of `interior` and stays put when the door opens. It is found from the door glass itself, so it follows the seam if the body changes.
+
+The two meet at the header corner, so the quarter glass shows as a triangle that is widest at the dash.
 
 ### Thrusters
 

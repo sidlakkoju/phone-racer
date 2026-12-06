@@ -2,6 +2,24 @@
 
 Newest first. Dimensions are metres at real scale.
 
+## 2026-12-06 (seventh pass): pillars around the quarter glass, and one glass shade
+
+The owner sent Tesla's interior press image with the two pillars at the front quarter glass circled, and a cockpit screenshot from the game: "The quarter glass has a pillar before and after it (but in our model the quarter glass has no pillar before it)", and "the quarter glass being a different shade from the other pieces of glass feels weird".
+
+**Read of the image.** From the door forward: door glass, a thick suede pillar from the roof down to the belt line, a triangle of quarter glass, a slim diagonal pillar down to the dash, then the windscreen. The two pillars meet at the header corner.
+
+**What we had.** One thick pillar, at the windscreen's side edge, where the real car has the slim one. Nothing at the door glass's leading edge, so the quarter glass ran straight into the door glass.
+
+**Built.**
+
+- `door_pillar()` adds the thick pillar. It finds the leading edge of the door glass by ray casting `glass_door_l`, sits 3.4 cm behind that seam so the quarter glass stays clear, and runs up into the cant rail like the branch of a Y. 10.5 cm wide, 6.2 cm deep, wider at the foot.
+- The old pillar is slimmed ahead of the header corner to about 6.5 cm wide and 5 cm deep.
+- The quarter glass that shows between them is about 12 cm across at the dash and closes by two thirds of the way up, because on our body the door seam and the windscreen edge are only 25° apart. The press image shows a bigger triangle.
+
+**The shade.** Not a material difference. The game hides glass meshes in the cockpit view, but only those whose surfaces are all transparent. Our `glass` object (windscreen, quarter glass, roof and rear glass) carried twelve tiny paint faces at its corners, so it stayed visible while the door glass was hidden. From the driver's seat that gave three shades: no glass (door), windscreen tint, and the darker side tint on the quarter glass. `split_windshield()` now turns those faces into glass. In the cockpit view the whole `glass` object will now be hidden like the door glass. From outside nothing changes.
+
+**Checked.** Rendered from the press image's angle, the driver's eye, close up at the foot and the top, from outside, and with the door open. Shell check unchanged. 95 nodes, no names or extras changed; 249,812 triangles.
+
 ## 2026-12-06 (sixth pass): thrusters fixed
 
 The owner: "the rear thrusters shouldnt actuate (pop in and out). They are fixed. This applies to all the thrusters (they are fixed)".

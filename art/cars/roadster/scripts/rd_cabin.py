@@ -29,6 +29,8 @@ POD = (-0.60, -0.24)
 EYE = (DX, -0.47, 1.02)
 HOOP_Y = -0.63
 HEAD_Y = 0.335
+A_SLIM_Y = 0.44
+DP_W, DP_D, DP_BACK = 0.108, 0.064, 0.034
 
 CABIN = ["interior", "steering_wheel", "screen", "seat_l", "seat_r", "dash", "door_card_l", "door_card_r"]
 
@@ -1001,6 +1003,76 @@ def build_tub(pr):
         pedal(b, -0.305, 0.058, 0.185, 30.0)
     part(bm, pedals, 0.0, 1)
 
+    def door_seam(sx):
+        """The leading edge of the door glass, bottom to top: (point on the glass, inward normal)."""
+        o = bpy.data.objects.get("glass_door_l")
+        if o is None:
+            return []
+        vs = [o.matrix_world @ v.co for v in o.data.vertices]
+        vs = [Vector((-v.x if sx > 0 else v.x, v.y, v.z)) for v in vs]
+        tree = BVHTree.FromPolygons(vs, [tuple(p.vertices) for p in o.data.polygons])
+        out = []
+        for k in range(20):
+            z = 0.80 + 0.025 * k
+
+            def hit(y):
+                return tree.ray_cast(Vector((sx * 0.3, y, z)), Vector((sx, 0, 0)), 1.2)
+
+            ys = [y for y in (-0.3 + 0.02 * j for j in range(80)) if hit(y)[0] is not None]
+            if not ys:
+                continue
+            a, c = max(ys), max(ys) + 0.02
+            for _ in range(8):
+                m = (a + c) / 2
+                a, c = (m, c) if hit(m)[0] is not None else (a, m)
+            h = hit(a - 0.004)
+            if h[0] is None:
+                continue
+            n = h[1].normalized()
+            out.append((h[0], -n if n.x * sx > 0 else n))
+        return out
+
+    def door_pillar(b, rails):
+        """The thick pillar at the leading edge of the door glass, fixed to the body.
+
+        On the real car the front quarter glass has a pillar each side: this one behind it, and the
+        slim diagonal one at the windscreen edge ahead of it. It follows the door seam up from the
+        belt line and runs into the cant rail like the branch of a Y.
+        """
+        for sx in (-1, 1):
+            seam = [(h, n) for h, n in door_seam(sx) if h.z < 1.105]
+            if len(seam) < 6 or sx not in rails:
+                continue
+            rp, rn, rd = rails[sx]
+            pts, nr, ws, dp = [], [], [], []
+            for k, (h, n) in enumerate(seam):
+                t = (seam[min(k + 1, len(seam) - 1)][0] - seam[max(k - 1, 0)][0]).normalized()
+                u = t.cross(n).normalized()
+                u = -u if u.y > 0 else u
+                pts.append(h + u * DP_BACK)
+                nr.append(n)
+                ws.append(DP_W + 0.035 * max(0.0, 1 - k / 3.0) ** 2)
+                dp.append(DP_D)
+            t = (pts[0] - pts[1]).normalized()
+            for d in (0.035, 0.07):
+                pts.insert(0, pts[0] + t * 0.035)
+                nr.insert(0, nr[0])
+                ws.insert(0, ws[0] + 0.012)
+                dp.insert(0, DP_D)
+            for j, y in enumerate((0.33, 0.27, 0.21, 0.15)):
+                k = next((i for i in range(len(rp) - 1) if rp[i].y >= y > rp[i + 1].y), None)
+                if k is None:
+                    continue
+                f = (rp[k].y - y) / (rp[k].y - rp[k + 1].y)
+                pts.append(rp[k].lerp(rp[k + 1], f))
+                nr.append(rn[k].lerp(rn[k + 1], f).normalized())
+                ws.append(DP_W - 0.012 * (j + 1))
+                dp.append(rd[k] + (rd[k + 1] - rd[k]) * f - 0.006 - 0.004 * j)
+            for _ in range(2):
+                pts = [pts[0]] + [(pts[k - 1] + pts[k] * 2 + pts[k + 1]) / 4 for k in range(1, len(pts) - 1)] + [pts[-1]]
+                nr = [nr[0]] + [(nr[k - 1] + nr[k] * 2 + nr[k + 1]).normalized() for k in range(1, len(nr) - 1)] + [nr[-1]]
+            beam(b, refine(pts), [n.normalized() for n in refine(nr)], refine(ws), refine(dp), mi=PS, embed=0.0, caps=(PS, PS), rnd=True)
+
     def header(b, rails):
         """The windscreen header and its two corner pieces, as one skin.
 
@@ -1108,9 +1180,17 @@ def build_tub(pr):
                     ws.insert(0, ws[0])
                 pts, nr, ws = refine(pts), [n.normalized() for n in refine(nr)], refine(ws)
                 dp = [0.07 + 0.015 * min(1.0, max(0.0, (p.y - 0.30) / 0.12)) for p in pts]
+                # ahead of the door pillar this is the slim diagonal pillar between the quarter glass and
+                # the windscreen; behind it, the cant rail
+                for k, p in enumerate(pts):
+                    f = min(1.0, max(0.0, (p.y - A_SLIM_Y) / 0.22))
+                    f = f * f * (3 - 2 * f)
+                    ws[k] += (max(ws[k] - 0.026, 0.064) - ws[k]) * f
+                    dp[k] += (0.050 - dp[k]) * f
                 beam(b, pts, nr, ws, dp, mi=PS, caps=(PS, PS), rnd=True)
                 rails[sx] = (pts, nr, dp)
         header(b, rails)
+        door_pillar(b, rails)
         ys = [HEAD_Y - 0.02 - k * (HEAD_Y - 0.02 - HOOP_Y) / 12 for k in range(13)]
         pts = [Vector((0, y, pr.gz(0.0, y))) for y in ys]
         nr = [pr.gn(0.0, y) for y in ys]
