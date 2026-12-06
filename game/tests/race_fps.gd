@@ -80,6 +80,9 @@ func _process(delta: float) -> bool:
 				drive.race.settings.laps = 5.0
 				drive.race.settings.ai_level = 3.0
 				drive.race.bot_level = 3
+				if OS.get_environment("CAR").is_valid_int():
+					drive.race.settings.car = OS.get_environment("CAR").to_float()
+					drive._refresh_car()
 				drive.set_physics_process(false)
 				drive.line_view.visible = true
 				drive.goto("race")

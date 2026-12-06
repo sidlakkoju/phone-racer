@@ -3,7 +3,7 @@ extends RefCounted
 
 const PATHS := ["res://cars/gt3rs/gt3rs.tres", "res://cars/classic/classic.tres", "res://cars/roadster/roadster.tres"]
 
-const HELD_BACK := ["roadster"]
+const HELD_BACK := []
 
 static var _cache := {}
 

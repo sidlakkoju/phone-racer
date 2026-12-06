@@ -10,6 +10,8 @@ extends Resource
 @export var detailed_model_path := ""
 @export var show_branding := true
 @export var driver_eye := Vector3.ZERO
+@export var model_offset := Vector3.ZERO
+@export var trim := ""
 @export var paints: Array[Color] = []
 @export var paint_names: PackedStringArray = []
 
