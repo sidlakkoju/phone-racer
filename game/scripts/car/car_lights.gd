@@ -10,6 +10,8 @@ const DRL_DAY := 6.0
 const DRL_NIGHT := 22.0
 const PROJECTOR_NIGHT := 10.0
 const HEAD_GLARE := 8.0
+const BAR_DAY := 10.0
+const BAR_NIGHT := 12.0
 const TAIL_GLARE := 2.2
 const REFLECT_ENERGY := 0.7
 const REAR_FADE_BEGIN := 18.0
@@ -29,6 +31,11 @@ var _head_glare: Array[MeshInstance3D] = []
 var _tail_glare: Array[MeshInstance3D] = []
 var _shown := -1
 var _model: CarModel
+var _drl_bar: StandardMaterial3D
+# Cars whose headlights sit under covers light them only as the covers open;
+# their daytime light is the light bar.
+var _covered := false
+var _cover := -1.0
 var _rear_goal := 0.0
 var _rear_level := 0.0
 var _rear_snap := true
@@ -61,6 +68,8 @@ func setup(car: Car, model: CarModel) -> void:
 	if model != null:
 		if model.head_material != null:
 			head.append(model.head_material)
+		_drl_bar = model.drl_material
+		_covered = model.actuators != null and model.actuators.has_group("headlight")
 		if model.tail_material != null:
 			model.tail_material.emission = TAIL_COLOR
 			tail.append(model.tail_material)
@@ -110,7 +119,7 @@ func setup(car: Car, model: CarModel) -> void:
 
 
 func _process(delta: float) -> void:
-	if (1 if on else 0) != _shown:
+	if (1 if on else 0) != _shown or (_covered and _cover_open() != _cover):
 		_apply()
 	if not on or rear == null:
 		return
@@ -139,21 +148,30 @@ static func _rank(cam: Camera3D) -> void:
 		live[k]._rear_goal = 1.0 if k < REAR_KEEP else 0.0
 
 
+func _cover_open() -> float:
+	return _model.actuators.state("headlight") if _covered else 1.0
+
+
 func _apply() -> void:
 	_shown = 1 if on else 0
+	_cover = _cover_open()
+	var c := _cover
 	for m in head:
-		m.emission_energy_multiplier = HEAD_NIGHT if on else HEAD_DAY
+		m.emission_energy_multiplier = (HEAD_NIGHT if on else HEAD_DAY) * c
+	if _drl_bar != null:
+		_drl_bar.emission_energy_multiplier = BAR_NIGHT if on else BAR_DAY
 	for m in tail:
 		m.emission_energy_multiplier = TAIL_NIGHT if on else TAIL_DAY
 	if rear != null:
 		rear.visible = false
 		_rear_snap = true
 	for mi in _drl:
-		mi.set_instance_shader_parameter("drl_energy", DRL_NIGHT if on else DRL_DAY)
-		mi.set_instance_shader_parameter("beam_energy", PROJECTOR_NIGHT if on else 0.0)
+		mi.set_instance_shader_parameter("drl_energy", (DRL_NIGHT if on else DRL_DAY) * c)
+		mi.set_instance_shader_parameter("beam_energy", (PROJECTOR_NIGHT if on else 0.0) * c)
+		mi.visible = c > 0.0
 	for mi in _head_glare:
-		mi.set_instance_shader_parameter("glare_energy", HEAD_GLARE if on else 0.0)
-		mi.visible = on
+		mi.set_instance_shader_parameter("glare_energy", HEAD_GLARE * c if on else 0.0)
+		mi.visible = on and c > 0.0
 	for mi in _tail_glare:
 		mi.set_instance_shader_parameter("glare_energy", TAIL_GLARE if on else 0.0)
 		mi.visible = on

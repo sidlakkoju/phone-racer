@@ -94,6 +94,13 @@ func build(scene: Node) -> void:
 	_apply_all()
 
 
+func has_group(group: String) -> bool:
+	for p in _parts:
+		if p["group"] == group:
+			return true
+	return false
+
+
 func is_empty() -> bool:
 	return _parts.is_empty() and _fans.is_empty()
 

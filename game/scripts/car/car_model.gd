@@ -25,6 +25,8 @@ var brake_material: StandardMaterial3D
 var reverse_material: StandardMaterial3D
 var tail_material: StandardMaterial3D
 var head_material: StandardMaterial3D
+# Daytime running light strip (light_bar_*), driven by CarLights.
+var drl_material: StandardMaterial3D
 var steering_wheel: Node3D
 var tach_needle: Node3D
 var needle_rpm := 0.0
@@ -221,6 +223,14 @@ func _attach(n: Node3D, parent: Node3D, centre: Vector3) -> void:
 func _setup_materials(paint: Color) -> void:
 	for mi in _meshes(scene):
 		var light := _light_kind(mi)
+		if String(mi.name).begins_with("light_bar"):
+			for s in mi.mesh.get_surface_count():
+				var base := mi.get_active_material(s) as StandardMaterial3D
+				if base != null:
+					if drl_material == null:
+						drl_material = _lamp(base, Color(0.92, 0.94, 0.97), Color(0.93, 0.96, 1.0), 0.0)
+					mi.set_surface_override_material(s, drl_material)
+			continue
 		for s in mi.mesh.get_surface_count():
 			var m := mi.get_active_material(s) as StandardMaterial3D
 			if m == null:
@@ -384,7 +394,7 @@ func _fade_materials(mi: MeshInstance3D, near: float, far: float) -> void:
 	for s in mi.mesh.get_surface_count():
 		var own: Material = bases[s]
 		var base := (own if own != null else mi.mesh.surface_get_material(s)) as StandardMaterial3D
-		if far <= 0.0 or base == null or base in [paint_material, brake_material, reverse_material, tail_material, head_material]:
+		if far <= 0.0 or base == null or base in [paint_material, brake_material, reverse_material, tail_material, head_material, drl_material]:
 			mi.set_surface_override_material(s, own)
 			continue
 		var key := "%d|%.2f|%.2f" % [base.get_instance_id(), near, far]
