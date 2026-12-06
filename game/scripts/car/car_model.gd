@@ -32,6 +32,11 @@ var readout: Label3D
 var actuators: CarActuators
 var _steering_rest: Transform3D
 var _steering_axis := Vector3.FORWARD
+# Half the lock-to-lock turn of a steer-by-wire yoke, from the model's
+# lock_to_lock_deg extra; 0 keeps the mechanical STEERING_RATIO rule.
+var _yoke_half := 0.0
+var _yoke := 0.0
+var _steer_smoothing := 0.035
 var _tach_rest: Transform3D
 var _tach_axis := Vector3.UP
 var _needle_vel := 0.0
@@ -70,6 +75,8 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -
 		_steering_axis = _thin_axis(steering_wheel)
 		if _steering_axis.z < 0.0:
 			_steering_axis = -_steering_axis
+		read_steering_lock()
+	_steer_smoothing = tuning.steer_smoothing
 	tach_needle = _find(scene, "tach_needle")
 	if tach_needle != null:
 		_tach_rest = tach_needle.transform
@@ -80,6 +87,11 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -
 			n.visible = false
 	_setup_materials(paint)
 	_setup_visibility()
+
+
+func read_steering_lock() -> void:
+	var extras = steering_wheel.get_meta("extras", {})
+	_yoke_half = deg_to_rad(float(extras.get("lock_to_lock_deg", 0.0)) * 0.5) if extras is Dictionary else 0.0
 
 
 func set_paint(color: Color) -> void:
@@ -115,6 +127,12 @@ func update(car: Car, delta: float) -> void:
 	actuators.update(car, delta)
 	if steering_wheel != null:
 		var angle := -car.steer_angle * STEERING_RATIO
+		if _yoke_half > 0.0:
+			# Steer-by-wire: the yoke follows the driver's input, not the road
+			# wheels, so speed-dependent lock and countersteer assist don't turn it.
+			var want := -clampf(car.input_steer, -1.0, 1.0) * _yoke_half
+			_yoke = want if delta <= 0.0 else lerpf(_yoke, want, 1.0 - exp(-delta / maxf(_steer_smoothing, 0.001)))
+			angle = _yoke
 		steering_wheel.transform = Transform3D(Basis(_steering_axis, angle) * _steering_rest.basis, _steering_rest.origin)
 	if tach_needle != null:
 		_update_needle(car.engine_rpm, delta)

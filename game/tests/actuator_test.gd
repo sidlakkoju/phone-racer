@@ -36,6 +36,12 @@ func _check(ok: bool, what: String) -> void:
 		failures.append(what)
 
 
+func _yoke_deg() -> float:
+	var m: CarModel = car._model
+	var rel := m._steering_rest.basis.inverse() * m.steering_wheel.transform.basis
+	return rad_to_deg(rel.get_rotation_quaternion().get_angle())
+
+
 func _physics_process(delta: float) -> bool:
 	t += delta
 	var kmh := car.speed * 3.6
@@ -96,6 +102,33 @@ func _physics_process(delta: float) -> bool:
 		"lights_off":
 			if t > 1.0:
 				_check(act.state("headlight") == 0.0 and cover.transform.is_equal_approx(cover_rest), "headlight covers close again")
+				var yoke: Node3D = car._model.steering_wheel
+				var extras: Dictionary = yoke.get_meta("extras", {}).duplicate()
+				extras["lock_to_lock_deg"] = 180.0
+				yoke.set_meta("extras", extras)
+				car._model.read_steering_lock()
+				stage = "yoke_still"
+				t = 0.0
+		"yoke_still":
+			car.input_steer = 1.0
+			if t > 1.0:
+				var deg := _yoke_deg()
+				_check(absf(deg - 90.0) < 1.0, "yoke at 90 deg with full input at a standstill (%.1f)" % deg)
+				_check(car.steer_angle > 0.0, "road wheels steer the same way")
+				stage = "yoke_speed"
+				t = 0.0
+		"yoke_speed":
+			car.input_steer = 0.0
+			car.input_throttle = 1.0
+			if kmh > 120.0:
+				stage = "yoke_speed_turn"
+				t = 0.0
+		"yoke_speed_turn":
+			car.input_steer = 0.4
+			if t > 0.5:
+				var deg := _yoke_deg()
+				_check(absf(deg - 36.0) < 1.0, "yoke at 36 deg with 0.4 input at %.0f km/h (%.1f)" % [kmh, deg])
+				car.input_steer = 0.0
 				stage = "done"
 		"done":
 			print("actuator_test: %d failures" % failures.size())
