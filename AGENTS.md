@@ -8,4 +8,5 @@ The short version:
 - Every change goes through a pull request. Keep it to one topic.
 - Before merging, rebase onto `main` and rerun the build and headless tests (with `PHONE_RACER_PORT=0`). Then squash-merge with `gh pr merge --squash --delete-branch`.
 - Leave risky changes open for review: handling, AI tuning and the phone protocol.
+- Visual changes need images from the game in the PR description, pushed to an `evidence/<branch>` branch. Don't merge a visual change you haven't seen.
 - Don't touch other agents' branches or PRs.

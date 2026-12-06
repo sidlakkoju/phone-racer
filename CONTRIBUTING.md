@@ -34,14 +34,50 @@ Several people and agents work on this repo at the same time, so every change go
      done
      ```
 
-   - Run any other test under `game/tests/` that covers what you changed. For visual changes, look at a screenshot.
+   - Run any other test under `game/tests/` that covers what you changed.
+   - For a visual change, capture images of the result. See [Visual changes need images](#visual-changes-need-images).
 
-5. **Open a pull request** against `main` with `gh pr create`. Say what changed, why, and how you tested it, including anything you could not test (for example, on a real iPhone).
+5. **Open a pull request** against `main` with `gh pr create`. Say what changed, why, and how you tested it, including anything you could not test (for example, on a real iPhone). A visual PR must include its images in the description.
 
 6. **Merge it yourself** once it is ready:
+   - A visual PR is only ready once its description shows the images.
    - Rebase onto the current `main` first (`git fetch origin && git rebase origin/main`), rerun the checks, and push with `git push --force-with-lease`.
    - Squash-merge and delete the branch: `gh pr merge --squash --delete-branch`.
    - If a change is risky, large, or changes behaviour the owner cares about (the car's handling, AI tuning, the phone protocol), leave the PR open for review instead of merging it.
+
+## Visual changes need images
+
+Any PR that changes how the game looks must attach images in its description as evidence that the change is right. That includes models, materials, textures, lighting, shaders, cameras, graphics settings and UI. A description of the change is not enough, and a Blender render is not enough for a model change: the evidence must come from the game.
+
+**What to capture:**
+
+- **The views the change affects,** rendered by the game: the chase camera, the cockpit, the menu, or a close-up.
+- **Before and after,** from the same camera position, when you change something that already exists.
+- **Each sky preset that matters** (sunny, golden, night) for lighting, material or emission changes.
+- **Several frames in a row,** or a short clip, for anything that moves, animates or might flicker. One still frame cannot show these.
+- **A caption under each image** saying what to look at.
+
+Capture from a real window. Godot renders nothing with `--headless`, and nothing while the display is asleep or locked. The screenshot scripts in `game/tests/` (`*_shots.gd`, `*_screenshots.gd`) show how to place a camera and save a frame. `tools/play.sh <branch>` launches a branch to check by eye.
+
+**How to attach images.** `gh` cannot upload images, so push them to a branch named `evidence/<your-branch>` that is never merged. The commands below build that branch from the files alone, without touching your checkout:
+
+```bash
+branch=$(git branch --show-current)
+tree=$(for f in shots/*.png; do
+  printf '100644 blob %s\t%s\n' "$(git hash-object -w "$f")" "$(basename "$f")"
+done | git mktree)
+git push --force origin "$(git commit-tree "$tree" -m "Evidence for $branch"):refs/heads/evidence/$branch"
+```
+
+Then link each image in the PR description:
+
+```markdown
+![Cockpit, golden hour](https://raw.githubusercontent.com/sidlakkoju/phone-racer/evidence/<your-branch>/cockpit_golden.png)
+```
+
+Keep the evidence branch after merging, so the links keep working.
+
+**If you can't capture images,** for example because there is no display, say so in the PR and leave it open for review. Don't merge a visual change you haven't seen.
 
 ## Rules
 
