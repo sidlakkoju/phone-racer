@@ -859,39 +859,41 @@ impl EngineVoice {
 // the ground-effect fans keep up a soft airy hum whether the car moves or not.
 // A stopped motor makes no sound, so there is no idle.
 //
-// The orders are chosen to sit on one harmonic series (3, 6, 9, 12) so the
-// whine reads as a chord rather than a set of beeping tones, with one
-// inharmonic gear-mesh order on top for the metallic edge. Everything above
-// MOTOR_ROLLOFF_HZ rolls off steeply, which keeps the top end from turning
-// shrill near top speed.
+// Like the Plaid, the whine is a thin, high line rather than a low hum: the
+// main order sits around 2 kHz at 200 km/h. The orders share one harmonic
+// series (6, 12, 18, 24) so they read as one voice rather than a set of
+// beeping tones, with one inharmonic gear-mesh order on top for the metallic
+// edge. Nothing below MOTOR_LOW_CUT_HZ, so there is no rumble, and a steep
+// rolloff above MOTOR_ROLLOFF_HZ keeps top speed from turning shrill.
 const MOTOR_N: usize = 5;
-const MOTOR_ORDERS: [f32; MOTOR_N] = [3.0, 6.0, 9.0, 12.0, 20.0];
-const MOTOR_DRIVE_G: [f32; MOTOR_N] = [0.5, 1.0, 0.22, 0.32, 0.12];
-const MOTOR_REGEN_G: [f32; MOTOR_N] = [0.28, 1.0, 0.14, 0.42, 0.07];
+const MOTOR_ORDERS: [f32; MOTOR_N] = [6.0, 12.0, 18.0, 24.0, 31.0];
+const MOTOR_DRIVE_G: [f32; MOTOR_N] = [0.35, 1.0, 0.38, 0.16, 0.07];
+const MOTOR_REGEN_G: [f32; MOTOR_N] = [0.3, 1.0, 0.28, 0.2, 0.04];
 const MOTOR_MAIN: usize = 1;
-const MOTOR_ROLLOFF_HZ: f32 = 2400.0;
-const MOTOR_LOW_CUT_HZ: f32 = 60.0;
-const MOTOR_LEVEL: f32 = 0.16;
+const MOTOR_ROLLOFF_HZ: f32 = 4200.0;
+const MOTOR_LOW_CUT_HZ: f32 = 180.0;
+const MOTOR_LEVEL: f32 = 0.115;
 const MOTOR_COAST: f32 = 0.14;
 const MOTOR_REGEN: f32 = 0.42;
-const CHORUS_DETUNE: f32 = 0.0022;
-const CHORUS_MIX: f32 = 0.3;
+const CHORUS_DETUNE: f32 = 0.0012;
+const CHORUS_MIX: f32 = 0.2;
 const BAND_HZ: f32 = 35.0;
-const BAND_MIX: f32 = 0.35;
-const PWM_HZ: f32 = 3000.0;
-const PWM_ORDER: f32 = 6.0;
+const BAND_MIX: f32 = 0.2;
+const PWM_HZ: f32 = 4800.0;
+const PWM_ORDER: f32 = 12.0;
 const PWM_LEVEL: f32 = 0.16;
-const FAN_BODY_HZ: f32 = 220.0;
-const FAN_AIR_HZ: f32 = 650.0;
+const FAN_BODY_HZ: f32 = 420.0;
+const FAN_AIR_HZ: f32 = 1500.0;
 const FAN_AIR_MIX: f32 = 0.35;
-const FAN_LOW_CUT_HZ: f32 = 60.0;
-const FAN_TAME_HZ: f32 = 1300.0;
-const FAN_BLADE_HZ: f32 = 105.0;
+const FAN_LOW_CUT_HZ: f32 = 140.0;
+const FAN_TAME_HZ: f32 = 2600.0;
+const FAN_BLADE_HZ: f32 = 190.0;
 const FAN_LEVEL: f32 = 0.1;
 const FAN_NOISE_GAIN: f32 = 3.9;
-const FAN_BLADE_MIX: f32 = 0.2;
+const FAN_BLADE_MIX: f32 = 0.1;
 
-// Steep above MOTOR_ROLLOFF_HZ so nothing turns shrill, and a gentle low cut so
+// Steep above MOTOR_ROLLOFF_HZ so nothing turns shrill as the whine climbs into
+// the ear's most sensitive band, and a gentle low cut so
 // the first orders off the line don't thump.
 fn rolloff(f: f32) -> f32 {
     let x = f / MOTOR_ROLLOFF_HZ;
@@ -929,9 +931,9 @@ struct MotorVoice {
     pwm_amp: [f32; 3],
     fan_amp: f32,
     wobble: [f32; MOTOR_N + 2],
-    band: [f32; 2],
-    band_k: f32,
+    band: [[Biquad; 2]; 2],
     band_norm: f32,
+    out: f32,
     fan_body: [Biquad; 2],
     fan_air: [Biquad; 2],
     fan_low_cut: [Biquad; 2],
@@ -941,7 +943,6 @@ struct MotorVoice {
 impl MotorVoice {
     fn new(model: &EngineModel, seed: u32) -> MotorVoice {
         let rate = model.rate;
-        let band_k = 1.0 - (-TAU * BAND_HZ / rate).exp();
         let mut v = MotorVoice {
             rate,
             p: model.profile,
@@ -963,15 +964,27 @@ impl MotorVoice {
             pwm_amp: [0.0; 3],
             fan_amp: 0.0,
             wobble: [0.0; MOTOR_N + 2],
-            band: [0.0; 2],
-            band_k,
-            band_norm: (3.0 * (2.0 - band_k) / band_k).sqrt(),
+            band: [[Biquad::lowpass(BAND_HZ, 0.7, rate); 2]; 2],
+            band_norm: 1.0,
+            out: 0.0,
             fan_body: [Biquad::default(); 2],
             fan_air: [Biquad::default(); 2],
             fan_low_cut: [Biquad::highpass(FAN_LOW_CUT_HZ, 0.7, rate); 2],
             fan_tame: [Biquad::lowpass(FAN_TAME_HZ, 0.6, rate); 2],
         };
         v.tune_fan(1.0, 0.0);
+        // Unit-variance band noise: measure the two lowpasses on uniform noise once.
+        let mut probe = [Biquad::lowpass(BAND_HZ, 0.7, rate); 2];
+        let mut rng = Rng(12345);
+        let (mut acc, n) = (0.0f64, (rate * 4.0) as usize);
+        for i in 0..n {
+            let x = probe[0].run(rng.bipolar());
+            let y = probe[1].run(x);
+            if i > n / 4 {
+                acc += (y * y) as f64;
+            }
+        }
+        v.band_norm = 1.0 / ((acc / (n - n / 4) as f64).sqrt() as f32).max(1e-6);
         v
     }
 
@@ -1029,7 +1042,7 @@ impl MotorVoice {
         let torque = self.drive;
         let w_regen = self.regen * (1.0 - torque);
         let pull = MOTOR_COAST + (1.0 - MOTOR_COAST) * torque.powf(0.8);
-        let level = lerp(pull, MOTOR_REGEN, w_regen) * smooth(0.0, 0.1, lin) * (0.6 + 0.4 * lin) * p.whine * MOTOR_LEVEL;
+        let level = lerp(pull, MOTOR_REGEN, w_regen) * smooth(0.0, 0.1, lin) * (1.0 - 0.3 * lin) * p.whine * MOTOR_LEVEL;
         let mut amp = [0.0; MOTOR_N];
         for i in 0..MOTOR_N {
             let g = lerp(MOTOR_DRIVE_G[i], MOTOR_REGEN_G[i], w_regen);
@@ -1037,9 +1050,9 @@ impl MotorVoice {
         }
 
         let sweep = PWM_ORDER * rot_hz;
-        let launch = smooth(0.003, 0.012, lin) * (1.0 - smooth(0.05, 0.3, lin));
+        let launch = smooth(0.01, 0.03, lin) * (1.0 - smooth(0.1, 0.4, lin));
         let pwm = p.inverter * PWM_LEVEL * MOTOR_LEVEL * torque.powf(0.7) * launch;
-        let pwm_amp = [0.3 * pwm * rolloff(PWM_HZ), pwm * rolloff(PWM_HZ + sweep), pwm * rolloff((PWM_HZ - sweep).abs())];
+        let pwm_amp = [0.12 * pwm * rolloff(PWM_HZ), pwm * rolloff(PWM_HZ + sweep), pwm * rolloff((PWM_HZ - sweep).abs())];
 
         let speed = 0.9 + 0.2 * lin + 0.05 * torque;
         let fk = 1.0 - (-dt / 0.6).exp();
@@ -1068,8 +1081,8 @@ impl MotorVoice {
                 dpwm[i] = (pwm_amp[i] - self.pwm_amp[i]) * inv;
             }
             let dfan = (fan_amp - self.fan_amp) * inv;
-            let out = self.gain * (1.0 - 0.15 * self.cabin);
-            let blade_inc = FAN_BLADE_HZ * self.fan_speed * inv_rate;
+            let dout = (self.gain * (1.0 - 0.15 * self.cabin) - self.out) * inv;
+            let blade_inc = FAN_BLADE_HZ * self.fan_speed * (1.0 + 0.012 * self.wobble[MOTOR_N + 1]) * inv_rate;
             for s in 0..count {
                 self.inc += dinc;
                 self.rot += self.inc as f64;
@@ -1083,6 +1096,8 @@ impl MotorVoice {
                     self.pwm_amp[i] += dpwm[i];
                 }
                 self.fan_amp += dfan;
+                self.out += dout;
+                let out = self.out;
                 let ph = self.rot as f32;
                 let mut tone = 0.0;
                 for i in 0..MOTOR_N {
@@ -1110,13 +1125,14 @@ impl MotorVoice {
                 let mut y = [0.0f32; 2];
                 for c in 0..2 {
                     let white = self.rng.bipolar();
-                    self.band[c] += (white - self.band[c]) * self.band_k;
+                    let first = self.band[c][0].run(white);
+                    let narrow = self.band[c][1].run(first);
                     let body = self.rng.bipolar();
                     let air = self.rng.bipolar();
                     let whoosh = self.fan_body[c].run(body) + FAN_AIR_MIX * self.fan_air[c].run(air);
                     let whoosh = self.fan_low_cut[c].run(self.fan_tame[c].run(whoosh));
                     let chorus = CHORUS_MIX * fast_sin(self.twin[c]);
-                    let band = BAND_MIX * self.band[c] * self.band_norm * carrier;
+                    let band = BAND_MIX * narrow * self.band_norm * carrier;
                     let fan = self.fan_amp * (whoosh * FAN_NOISE_GAIN + FAN_BLADE_MIX * blade);
                     y[c] = (tone + main * (chorus + band) + pwm + fan) * out;
                 }
@@ -1221,7 +1237,8 @@ mod tests {
         let level = rms(&fans[12000..]);
         assert!(level > 0.01 && level < 0.04, "fan bed {level}");
         let x = &fans[12000..];
-        assert!(tone_power(x, 3000.0) < tone_power(x, 300.0), "fan bed is bright");
+        assert!(tone_power(x, 6000.0) < tone_power(x, 600.0) * 0.2, "fan bed hisses");
+        assert!(tone_power(x, 80.0) < tone_power(x, 600.0), "fan bed rumbles");
     }
 
     #[test]
@@ -1237,8 +1254,8 @@ mod tests {
         assert!(pull_rms > cruise_rms * 3.0, "pull {pull_rms} cruise {cruise_rms}");
         assert!(regen_rms > cruise_rms && regen_rms < pull_rms, "regen {regen_rms}");
         let x = &pull[12000..];
-        let main = tone_power(x, rpm / 60.0 * 6.0);
-        for order in [3.0, 9.0, 12.0, 20.0, 4.5] {
+        let main = tone_power(x, rpm / 60.0 * MOTOR_ORDERS[MOTOR_MAIN]);
+        for order in [6.0, 18.0, 24.0, 31.0, 9.0] {
             assert!(tone_power(x, rpm / 60.0 * order) < main, "order {order} beats the main whine");
         }
     }

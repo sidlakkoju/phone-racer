@@ -136,7 +136,7 @@ func _next() -> void:
 func _speed(v: float, gear := 0) -> void:
 	if gear == 0:
 		gear = 1
-		while gear < 6 and v / car.tuning.wheel_radius_rear * car.tuning.gear_ratios[gear - 1] * car.tuning.final_drive * 60.0 / TAU > 5800.0:
+		while gear < mini(6, car.tuning.gear_ratios.size()) and v / car.tuning.wheel_radius_rear * car.tuning.gear_ratios[gear - 1] * car.tuning.final_drive * 60.0 / TAU > 5800.0:
 			gear += 1
 	car.gear = gear
 	car.linear_velocity = -car.global_transform.basis.z * v
@@ -284,7 +284,7 @@ func _physics_process(delta: float) -> bool:
 			if _once("s%d" % int(target)):
 				_speed(target / 3.6)
 				if target > 100.0:
-					car.gear = 4 if target < 150.0 else 6
+					car.gear = mini(4 if target < 150.0 else 6, car.tuning.gear_ratios.size())
 			throttle = _hold(target / 3.6)
 		"09_wheelspin_launch":
 			car.tuning.tc_enabled = 0.0
