@@ -88,10 +88,7 @@ def main():
     state, _, _ = p.ask({"op": "menu_set", "key": "paint", "value": 3})
     p.check(state is not None and state["paint"] == 3, "paint 3")
     state, _, _ = p.ask({"op": "menu_set", "key": "track", "value": "ground"})
-    p.check(state is not None and state["track"] == "ground" and state["mode"] == "free", "track ground forces free drive")
-    state, _, _ = p.ask({"op": "menu_set", "key": "mode", "value": "race"})
-    p.check(state is not None and state["mode"] == "free", "race refused on the test ground")
-    state, _, _ = p.ask({"op": "menu_set", "key": "track", "value": "circuit"})
+    p.check(state is not None and state["track"] == "circuit", "the removed test ground is refused")
     for key, value in [("mode", "hotlap"), ("lighting", 1), ("ai_level", 4), ("opponents", 5), ("laps", 4), ("graphics", 1), ("lighting", 0), ("graphics", 2)]:
         state, _, _ = p.ask({"op": "menu_set", "key": key, "value": value}, 0.6 if key == "graphics" else 0.25)
         p.check(state is not None and state[key] == value, "menu_set %s=%s" % (key, value))

@@ -80,13 +80,8 @@ func _initialize() -> void:
 			_queue(150, _shot.bind("%s_%s" % [screen, ["sunny", "golden", "night"][lighting]]))
 	_queue(5, func() -> void:
 		drive.menu.set_value("lighting", 0)
-		drive.menu.set_value("track", "ground")
-		drive.menu.set_screen("track")
+		_check(TrackCatalog.count() == 1 and not drive.menu.set_value("track", "ground") and drive.menu.track_id() == "circuit", "the test ground is gone and can't be picked")
 	)
-	_queue(150, _shot.bind("track_ground"))
-	_queue(1, func() -> void: drive.menu.set_screen("mode"))
-	_queue(150, _shot.bind("mode_ground"))
-	_queue(1, func() -> void: drive.menu.set_value("track", "circuit"))
 	_queue(5, func() -> void:
 		drive.menu.set_value("mode", "race")
 		drive.menu.set_value("opponents", 3)
@@ -116,14 +111,9 @@ func _initialize() -> void:
 		drive.menu.open("track")
 	)
 	_queue(10, func() -> void:
-		drive.menu.set_value("track", "ground")
-		_check(drive.menu.mode() == "free", "test ground only offers free drive")
-		drive.menu.start()
-	)
-	_queue(60, func() -> void:
-		_check(drive.place == "ground" and drive.car.global_position.distance_to(DriveScene.GROUND_SPAWN.origin) < 3.0, "free drive on the test ground")
+		drive.goto("ground")
+		_check(drive.place == "track" and drive.car.global_position.distance_to(drive.track.start_transform().origin) < 3.0, "an old phone's test ground request goes to the circuit")
 		drive.menu.open("mode")
-		drive.menu.set_value("track", "circuit")
 		drive.menu.set_value("mode", "hotlap")
 		drive.menu.start()
 	)

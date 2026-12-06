@@ -49,7 +49,7 @@ Free signing expires after 7 days; rerun the install script to refresh it.
 | X | Reset view | reset the camera |
 | V | road button | racing line |
 | P, hold Backspace | Pause, Hold to rewind | pause, rewind up to 30 s |
-| R / T / G | | reset car / go to track / go to test ground |
+| R / T | | reset car / go to track |
 | [ ] \ | binoculars | watch the next or previous car, back to yours |
 | O / H | binoculars menu / flag menu | AI planner overlay / AI hot lap |
 | Tab | Tune | tuning panel |

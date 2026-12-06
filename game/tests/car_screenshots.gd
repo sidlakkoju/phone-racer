@@ -33,7 +33,7 @@ func _process(_delta: float) -> bool:
 	if frame == 30 and OS.get_environment("CAR") != "":
 		drive.race.settings.car = float(OS.get_environment("CAR"))
 	if frame == 90:
-		drive.goto("ground")
+		drive.goto("track")
 		drive.set_physics_process(false)
 	if frame < 240:
 		return false

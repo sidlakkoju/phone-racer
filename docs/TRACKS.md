@@ -23,7 +23,7 @@ Tracks get their hills from a landscape, not from random bumps along the road. T
 6. **Terrain.** A 1 m height grid covers the track and 250 m around it. Away from the track (from 17 m out, faded in by 40 m, and not on flattened pads) the ground gets a low micro-relief of up to about 0.5 m at 4–21 m wavelengths (`micro_relief` in `elevation.rs`), after the track profile is built, so the road and the AI are unaffected.
    - Within the road and kerbs it is the banked road surface. Where several stretches of road are close (the inside of a hairpin), their surfaces are blended smoothly by distance, so there are no steps; the road, line and kerb meshes are placed on this same surface, so what you see is what you drive on.
    - Next to the road it blends into the landscape.
-   - Towards the edge it fades gently to the flat test ground.
+   - Towards the edge it fades gently to the flat meadow around it.
 
    The whole landscape is solid: within 80 m of the track the collision surface uses the 1 m grid, and everywhere else 4 m blocks, which is plenty for open grass. Godot gets the same triangles for Jolt, and the native car raycasts them directly (`tests/terrain_probe.gd` checks the two agree across the track and the whole landscape; `tests/infield_drop.gd` drops a car far out in the infield).
 

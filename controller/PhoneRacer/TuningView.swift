@@ -48,7 +48,6 @@ struct TuningView: View {
                 Menu {
                     Button("Start race") { store.go(to: "race") }
                     Button("Go to track") { store.go(to: "track") }
-                    Button("Go to test ground") { store.go(to: "ground") }
                 } label: {
                     Label("Teleport", systemImage: "location")
                 }
