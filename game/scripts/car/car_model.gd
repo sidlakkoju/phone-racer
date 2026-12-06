@@ -13,6 +13,9 @@ const READOUT_OFFSET := Vector3(-0.0016, 0.0025, 0.0187)
 const READOUT_SIZE := Vector2(0.0245, 0.0092)
 const REACH_FADE := 0.15
 const LOD_BIAS_OTHER := 0.5
+const CABIN_PARTS := ["interior", "steering", "tach", "seat_", "dash", "screen", "door_card", "copv_cabin"]
+const SMALL_PARTS := ["branding", "caliper_", "disc_", "thruster_", "fan_", "copv_trunk", "plumbing", "wing_arm", "wing_knuckle"]
+const UNDER_PARTS := ["body_under", "drive_unit", "battery_pack", "skirt"]
 
 static var _faded := {}
 
@@ -42,18 +45,22 @@ var _glass: Array[MeshInstance3D] = []
 
 func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -> void:
 	scene = def.model_scene().instantiate() as Node3D
+	scene.position = def.model_offset
 	add_child(scene)
+	apply_trim(scene, def.trim)
 	position = Vector3(0, tuning.ground_offset(), 0)
 	for i in 4:
 		var w = wheels[i]
 		var key: String = WHEEL_KEYS[i]
+		var hub := _find(scene, "wheel_" + key)
+		var centre := hub.global_position if hub != null else Vector3.ZERO
 		for prefix in ["wheel_", "disc_", "branding_wheel_"]:
 			var n := _find(scene, prefix + key)
 			if n != null:
-				_attach(n, w.spinner)
+				_attach(n, w.spinner, centre)
 		var caliper := _find(scene, "caliper_" + key)
 		if caliper != null:
-			_attach(caliper, w.steered)
+			_attach(caliper, w.steered, centre)
 	steering_wheel = _find(scene, "steering_wheel")
 	if steering_wheel != null:
 		_steering_rest = steering_wheel.transform
@@ -173,11 +180,20 @@ func _update_needle(rpm: float, delta: float) -> void:
 	tach_needle.transform = Transform3D(Basis(_tach_axis, angle) * _tach_rest.basis, _tach_rest.origin)
 
 
-func _attach(n: Node3D, parent: Node3D) -> void:
+static func apply_trim(root: Node, trim: String) -> void:
+	for n in root.find_children("*", "Node3D", true, false):
+		var extras = n.get_meta("extras", {})
+		if extras is Dictionary and extras.has("trim"):
+			(n as Node3D).visible = String(extras["trim"]) == trim
+
+
+func _attach(n: Node3D, parent: Node3D, centre: Vector3) -> void:
 	var basis := n.global_transform.basis
+	var inv := parent.global_transform.basis.inverse()
+	var offset := inv * (n.global_position - centre)
 	n.get_parent().remove_child(n)
 	parent.add_child(n)
-	n.transform = Transform3D(parent.global_transform.basis.inverse() * basis, Vector3.ZERO)
+	n.transform = Transform3D(inv * basis, offset)
 
 
 func _setup_materials(paint: Color) -> void:
@@ -198,7 +214,7 @@ func _setup_materials(paint: Color) -> void:
 					paint_material.clearcoat = 1.0
 					paint_material.clearcoat_roughness = 0.04
 				mi.set_surface_override_material(s, paint_material)
-			elif key.begins_with("lights") and light != "":
+			elif key.begins_with("light") and light != "":
 				mi.set_surface_override_material(s, _light_material(light, m))
 
 
@@ -276,25 +292,42 @@ func _thin_axis(n: Node3D) -> Vector3:
 func _setup_visibility() -> void:
 	for mi in _meshes(scene):
 		var n := String(mi.name)
-		var no_shadow := n.begins_with("interior") or n.begins_with("steering") or n.begins_with("tach") or n.begins_with("glass") or n.begins_with("branding") or n.begins_with("light_") or n.begins_with("disc_") or n.begins_with("caliper_") or n.begins_with("body_under")
-		if no_shadow:
+		var cabin := _named(n, CABIN_PARTS)
+		var small := _named(n, SMALL_PARTS)
+		var under := _named(n, UNDER_PARTS)
+		if cabin or small or under or n.begins_with("glass") or n.begins_with("light_"):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var reach := 0.0
-		if n.begins_with("interior") or n.begins_with("steering") or n.begins_with("tach"):
+		if cabin:
 			reach = 45.0
-		elif n.begins_with("branding") or n.begins_with("caliper_") or n.begins_with("disc_"):
+		elif small:
 			reach = 70.0
-		elif n.begins_with("body_under") or n.begins_with("light_reverse"):
+		elif under or n.begins_with("light_reverse"):
 			reach = 120.0
-		if n.begins_with("glass"):
+		if n.begins_with("glass") and _all_glass(mi):
 			_glass.append(mi)
-		if n.begins_with("interior") or n.begins_with("steering"):
+		if cabin and not n.begins_with("tach"):
 			_cabin.append(mi)
 			_cabin_reach.append(reach)
 		if reach > 0.0:
 			mi.set_meta("gfx_reach", reach)
 			_reach(mi)
 			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+
+
+static func _all_glass(mi: MeshInstance3D) -> bool:
+	for s in mi.mesh.get_surface_count():
+		var m := mi.get_active_material(s) as BaseMaterial3D
+		if m == null or m.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
+			return false
+	return true
+
+
+static func _named(n: String, prefixes: Array) -> bool:
+	for p: String in prefixes:
+		if n.begins_with(p):
+			return true
+	return false
 
 
 func apply_graphics(watched := true) -> void:

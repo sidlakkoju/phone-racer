@@ -14,7 +14,7 @@ static func shape_for(def: CarDefinition, tuning: CarTuning) -> ConvexPolygonSha
 	var key := "%s|%.3f|%.3f|%.3f" % [def.model_scene().resource_path, tuning.body_width, floor_height(tuning), tuning.ground_offset()]
 	if _cache.has(key):
 		return _cache[key]
-	var points := build_points(def.model_scene(), tuning)
+	var points := build_points(def.model_scene(), tuning, def.model_offset, def.trim)
 	var shape: ConvexPolygonShape3D = null
 	if points.size() >= 4:
 		shape = ConvexPolygonShape3D.new()
@@ -27,10 +27,11 @@ static func floor_height(tuning: CarTuning) -> float:
 	return tuning.body_center_y - tuning.body_height * 0.5
 
 
-static func build_points(scene: PackedScene, tuning: CarTuning) -> PackedVector3Array:
+static func build_points(scene: PackedScene, tuning: CarTuning, offset := Vector3.ZERO, trim := "") -> PackedVector3Array:
 	var root := scene.instantiate() as Node3D
+	CarModel.apply_trim(root, trim)
 	var raw := PackedVector3Array()
-	_collect(root, Transform3D.IDENTITY, raw)
+	_collect(root, Transform3D(Basis.IDENTITY, offset), raw)
 	root.free()
 	if raw.size() < 4:
 		return PackedVector3Array()
@@ -52,6 +53,8 @@ static func _collect(node: Node, parent: Transform3D, out: PackedVector3Array) -
 	for prefix: String in SKIP_PREFIXES:
 		if String(node.name).begins_with(prefix):
 			return
+	if node is Node3D and not (node as Node3D).visible:
+		return
 	var xf := parent
 	if node is Node3D:
 		xf = parent * (node as Node3D).transform

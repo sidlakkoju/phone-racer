@@ -35,7 +35,7 @@ func _initialize() -> void:
 		_key(KEY_RIGHT)
 	)
 	_queue(3, func() -> void:
-		_check(drive.menu.car_def().id == "gt3rs", "Right arrow skips the held-back Roadster")
+		_check(drive.menu.car_def().id == "roadster", "Right arrow reaches the Roadster")
 		_key(KEY_DOWN)
 		_key(KEY_RIGHT)
 	)
