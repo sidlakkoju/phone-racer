@@ -36,6 +36,14 @@ func _check(ok: bool, what: String) -> void:
 		failures.append(what)
 
 
+func _lamp_glow_hidden() -> bool:
+	var lights: CarLights = car._lights
+	for mi in lights._drl + lights._head_glare:
+		if mi.visible:
+			return false
+	return car._model.head_material.emission_energy_multiplier == 0.0
+
+
 func _yoke_deg() -> float:
 	var m: CarModel = car._model
 	var rel := m._steering_rest.basis.inverse() * m.steering_wheel.transform.basis
@@ -60,6 +68,8 @@ func _physics_process(delta: float) -> bool:
 		"launch":
 			if t < 0.5:
 				_check(act.state("aero") == 0.0 and wing.transform.is_equal_approx(wing_rest), "wing stowed at rest")
+				_check(_lamp_glow_hidden(), "no headlight glow over the closed covers by day")
+				_check(car._model.drl_material.emission_energy_multiplier > 0.0, "light bar lit as the daytime light")
 				stage = "accelerate"
 		"accelerate":
 			car.input_throttle = 1.0
@@ -96,12 +106,14 @@ func _physics_process(delta: float) -> bool:
 			if t > 1.0:
 				_check(act.state("headlight") == 1.0, "headlight covers open with the headlights on")
 				_check(not cover.transform.is_equal_approx(cover_rest), "headlight cover moved")
+				_check(not _lamp_glow_hidden(), "headlight glow shows with the covers open")
 				CarLights.on = false
 				stage = "lights_off"
 				t = 0.0
 		"lights_off":
 			if t > 1.0:
 				_check(act.state("headlight") == 0.0 and cover.transform.is_equal_approx(cover_rest), "headlight covers close again")
+				_check(_lamp_glow_hidden(), "headlight glow hidden again once the covers close")
 				var yoke: Node3D = car._model.steering_wheel
 				var extras: Dictionary = yoke.get_meta("extras", {}).duplicate()
 				extras["lock_to_lock_deg"] = 180.0
