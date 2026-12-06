@@ -2,6 +2,21 @@
 
 Newest first. Dimensions are metres at real scale.
 
+## 2026-12-06 (fifth pass): header and A-pillar joined
+
+The owner sent a crop of the driver's-eye view: the windscreen header and the A-pillar "doesnt look solid" where they meet.
+
+**What was wrong.** The header was a straight bar that stopped at x = ±0.56 with an open square end, lying over the side of the cant rail. Its end showed as a step, with a sliver of light above it.
+
+**Built.** The header and its two corners are now one skin (`header()` in `rd_cabin.py`). Each end flares fore and aft in a fillet about 10 cm in radius and runs onto the rail along the rail's own centreline, 1.5 mm under its crown, so the rail's inboard shoulder is covered and the two read as one pressing.
+
+**Also at the pillar foot.** Two things the same crop showed:
+
+- The pillar ran straight on past the windscreen base, out of the skin, and the tuck step crumpled its end. It now turns down and inboard and ends under the dash top.
+- The jagged dark pieces beside the foot were the front kick panel. Above the dash top its rays found the scuttle, not the body side, and built faces there. It now stops at the dash top forward of y = 1.12.
+
+**Checked.** Rendered from the driver's eye, from below the corner, from the passenger side and from outside through the glass. Shell check as before: the same two vertices 2 mm out at the cant rail. 95 nodes, nothing renamed, no extras changed; 248,280 triangles.
+
 ## 2026-12-06 (fourth pass): wing arms after the press photo
 
 The owner sent a crop of the real arm from `ae_New_Tesla_Roadster-2.jpg` and asked for the arms to look proper. Ours were a plain tube, a rod and a flat beam.

@@ -18,7 +18,7 @@ print(len(bpy.data.collections['car'].objects), 'objects')
 "
 ```
 
-That rebuilds in memory and saves nothing. A good build exports 95 nodes and about 246,000 triangles (the cabin and tanks are roughly 95,000 of them).
+That rebuilds in memory and saves nothing. A good build exports 95 nodes and about 248,000 triangles (the cabin and tanks are roughly 95,000 of them).
 
 The build runs in this order, and the order matters: body, wheels, nose, tail, floor and drive unit, **then** the cabin (it ray-casts the finished shell to fit its trim), then tanks and thrusters, then hinges, then the scale step.
 

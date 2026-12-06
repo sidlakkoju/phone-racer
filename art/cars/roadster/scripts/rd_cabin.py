@@ -1001,7 +1001,87 @@ def build_tub(pr):
         pedal(b, -0.305, 0.058, 0.185, 30.0)
     part(bm, pedals, 0.0, 1)
 
+    def header(b, rails):
+        """The windscreen header and its two corner pieces, as one skin.
+
+        Each end flares fore and aft in a fillet and runs onto the cant rail along the
+        rail's own centreline, level with its crown, so the two read as one pressing.
+        """
+        HW, HD, EMB, LF, LR, RUN, NT = 0.085, 0.068, 0.004, 0.21, 0.23, 0.24, 14
+        prof = beam_round(2.0, 1.0, 0.0, n=20)[1:-1]
+
+        def ring(base, nrm, d):
+            return [base(a) + nrm(a) * (EMB + d(a) * max(bb, 0.0)) for a, bb in prof]
+
+        def corner(sx):
+            pts, nr, dp = rails[sx]
+            L = [0.0]
+            for p, q in zip(pts, pts[1:]):
+                L.append(L[-1] + (q - p).length)
+
+            def samp(vals, s):
+                s = min(max(s, 0.0), L[-1] - 1e-6)
+                i = max(k for k in range(len(L) - 1) if L[k] <= s)
+                return vals[i] + (vals[i + 1] - vals[i]) * ((s - L[i]) / max(L[i + 1] - L[i], 1e-9))
+
+            def s_at(y):
+                for k in range(len(pts) - 1):
+                    if pts[k].y >= y > pts[k + 1].y:
+                        return L[k] + (L[k + 1] - L[k]) * (pts[k].y - y) / (pts[k].y - pts[k + 1].y)
+                return L[-1] / 2
+
+            sj = s_at(HEAD_Y)
+            J = samp(pts, sj)
+            xa = abs(J.x) - RUN
+            A = Vector((sx * xa, HEAD_Y, pr.gz(sx * xa, HEAD_Y)))
+            nA = pr.gn(sx * xa, HEAD_Y)
+            nA = Vector((0.0, nA.y, nA.z)).normalized()
+            uf = Vector((1, 0, 0)).cross(nA).normalized()
+            if uf.y < 0:
+                uf = -uf
+
+            def rail_s(v):
+                return sj - v * (LF if v > 0 else LR)
+
+            def bez(p0, p1, p2, t):
+                return p0 * (1 - t) ** 2 + p1 * 2 * t * (1 - t) + p2 * t * t
+
+            f0, b0 = A + uf * HW, A - uf * HW
+            f1, b1 = samp(pts, s_at(HEAD_Y + HW)), samp(pts, s_at(HEAD_Y - HW))
+            f2, b2 = samp(pts, rail_s(1.0)), samp(pts, rail_s(-1.0))
+            out = []
+            for k in range(NT + 1):
+                t = k / NT
+                e = t * t * (3 - 2 * t)
+                ef, eb = bez(f0, f1, f2, t), bez(b0, b1, b2, t)
+
+                def base(a, t=t, ef=ef, eb=eb):
+                    w = (a + 1) / 2
+                    lin = (A + uf * (a * HW)) * (1 - t) + samp(pts, rail_s(a)) * t
+                    cor = (b0 * (1 - w) + f0 * w) * (1 - t) + (b2 * (1 - w) + f2 * w) * t
+                    return lin + eb * (1 - w) + ef * w - cor
+
+                def nrm(a, e=e):
+                    return (nA * (1 - e) + samp(nr, rail_s(a)) * e).normalized()
+
+                out.append(ring(base, nrm, lambda a, e=e: HD + (samp(dp, rail_s(a)) - EMB - 0.0015 - HD) * e))
+            return xa, out
+
+        xl, left = corner(-1)
+        xr, right = corner(1)
+        mid = []
+        for k in range(1, 28):
+            x = -xl + (xl + xr) * k / 28
+            n = pr.gn(x, HEAD_Y)
+            n = Vector((0.0, n.y, n.z)).normalized()
+            u = Vector((1, 0, 0)).cross(n).normalized()
+            u = -u if u.y < 0 else u
+            c = Vector((x, HEAD_Y, pr.gz(x, HEAD_Y)))
+            mid.append(ring(lambda a, c=c, u=u: c + u * (a * HW), lambda a, n=n: n, lambda a: HD))
+        loft(b, left[::-1] + mid + right, mi=lambda k, i: PS, caps=(None, None))
+
     def structure(b):
+        rails = {}
         for sx in (-1, 1):
             pts, nr, ws = [], [], []
             for y in (1.20, 1.14, 1.07, 1.0, 0.86, 0.72, 0.58, 0.46, 0.36, 0.26, 0.12, -0.04, -0.20, -0.36, -0.50, -0.62, -0.72, -0.82):
@@ -1017,18 +1097,20 @@ def build_tub(pr):
                     pts = [pts[0]] + [(pts[k - 1] + pts[k] * 2 + pts[k + 1]) / 4 for k in range(1, len(pts) - 1)] + [pts[-1]]
                     nr = [nr[0]] + [(nr[k - 1] + nr[k] * 2 + nr[k + 1]).normalized() for k in range(1, len(nr) - 1)] + [nr[-1]]
                     ws = [ws[0]] + [(ws[k - 1] + ws[k] * 2 + ws[k + 1]) / 4 for k in range(1, len(ws) - 1)] + [ws[-1]]
+                # the foot turns down and inboard and ends under the dash top, inside the skin
                 t = (pts[0] - pts[1]).normalized()
-                for d in (0.07, 0.15, 0.23, 0.31):
-                    pts.insert(0, pts[0] + t * 0.08)
+                p0 = pts[0]
+                p1, p2 = p0 + t * 0.10, p0 + t * 0.13 + Vector((-sx * 0.03, 0.0, -0.10))
+                for k in range(1, 5):
+                    f = k / 4
+                    pts.insert(0, p0 * (1 - f) ** 2 + p1 * 2 * f * (1 - f) + p2 * f * f)
                     nr.insert(0, nr[0])
                     ws.insert(0, ws[0])
                 pts, nr, ws = refine(pts), [n.normalized() for n in refine(nr)], refine(ws)
                 dp = [0.07 + 0.015 * min(1.0, max(0.0, (p.y - 0.30) / 0.12)) for p in pts]
                 beam(b, pts, nr, ws, dp, mi=PS, caps=(PS, PS), rnd=True)
-        hx = [-0.56 + k * 1.12 / 14 for k in range(15)]
-        pts = [Vector((x, HEAD_Y, pr.gz(x, HEAD_Y))) for x in hx]
-        nr = [pr.gn(x, HEAD_Y) for x in hx]
-        beam(b, refine(pts), [n.normalized() for n in refine(nr)], 0.17, 0.068, mi=PS, caps=(None, None), rnd=True)
+                rails[sx] = (pts, nr, dp)
+        header(b, rails)
         ys = [HEAD_Y - 0.02 - k * (HEAD_Y - 0.02 - HOOP_Y) / 12 for k in range(13)]
         pts = [Vector((0, y, pr.gz(0.0, y))) for y in ys]
         nr = [pr.gn(0.0, y) for y in ys]
@@ -1104,7 +1186,8 @@ def build_tub(pr):
                         p, n, kind = pr.cast((sx * 0.30, y, z), (sx, 0, 0), 1.5)
                         x = (abs(p.x) - 0.030) if p is not None else 0.95
                         rx.append(min(max(x, 0.62), 0.96))
-                        ro.append(kind == "B" and x > 0.625 and z < 1.12)
+                        # past the pillar foot the dash top closes the side; above it the rays only find the scuttle
+                        ro.append(kind == "B" and x > 0.625 and z < 1.12 and not (y > 1.12 and z > DASH_TOP - 0.006))
                     xs.append(rx)
                     oks.append(ro)
                 # a trim panel is a smooth pressing: iron out the dents the shell behind it has, only ever inward
