@@ -125,7 +125,7 @@ Set by the project owner:
 
 ## Open items
 
-- Materials pass: the glass should be a near-opaque gold-brown, the paint a satin white, and the suede, screen and gauge faces want textures.
+- Materials pass: the paint should be a satin white, and the suede, screen and gauge faces want textures. The glass has the Gold Glazed copper tint (`glass` and `glass_ws` in `rd_mats.py`); check it in the game's lighting.
 - The T-top panels are not separate parts; the roof glass is one piece either side of the spine.
 - The diagonal gussets at the windscreen corners were removed at the owner's request. The real car has them.
 - No photo of the Rocket trim's cabin tank or of any down or yaw thruster exists. Their position and shape are our design, built to fit the space.

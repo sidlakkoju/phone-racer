@@ -18,10 +18,12 @@ Checked by ray sweeps from the driver's eye (about 14,000 rays): looking up and 
 
 **Wing.** The arms used to lean forward. They now swing up and over to lean back 58°, carrying the wing up and behind the tail, matching the Petersen and cut-out photos. Three positions besides stowed: high downforce, low drag (arms at 36°, wing flat) and air brake (wing at -72°). One `wing_arm_hinge` replaces `wing_arm_hinge_l/_r` and `wing_arm_base_l/_r`; `wing_pivot` is now its child and `raise_m` is 0.
 
+**Glass.** Gold Glazed tint, from Tesla's own top-down press image: a warm copper see-through tint with a slight metallic sheen. `glass` is base colour (0.27, 0.15, 0.075), alpha 0.58, metallic 0.35; the windscreen (`glass_ws`) is (0.26, 0.15, 0.08), alpha 0.40, metallic 0.25. It was a near-opaque dark brown before.
+
 **Removed at the owner's request.** The diagonal braces at the windscreen corners and the logo on the yoke.
 
 **Export.** 89 nodes, 239,986 triangles (was 93 nodes, 156,718), 8.0 MB. The growth is the cabin: seats +26,000, tanks +23,000, tub +10,500, door cards +8,500, yoke +6,300.
 
 **Render against photo.** Interior judged against `evd_1.webp`, `tes_steering-yoke.jpg` and the `cb_…interior` set; wing against `wing_petersen-photo-side-raised.jpeg` and `dtc_rear34-doors-open-wing-up-cutout.jpg`. Photo overlays for the front, rear and top were not redone at the new scale; the side overlay camera in `out/cams_side.json` is in design units.
 
-**Not done.** See Open items in the README: materials, T-tops, wheel faces, overlays at the new scale.
+**Not done.** See Open items in the README: paint and cabin materials, T-tops, wheel faces, overlays at the new scale.

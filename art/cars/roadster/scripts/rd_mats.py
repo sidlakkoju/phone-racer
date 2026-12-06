@@ -2,8 +2,9 @@ import bpy
 
 SPEC = {
     "paint": dict(color=(0.90, 0.90, 0.885), rough=0.40, metal=0.0, coat=0.30, coat_rough=0.28),
-    "glass": dict(color=(0.030, 0.022, 0.016), rough=0.03, metal=0.0, alpha=0.84, coat=0.6, coat_rough=0.02, view=(0.09, 0.065, 0.045)),
-    "glass_ws": dict(color=(0.040, 0.030, 0.022), rough=0.03, metal=0.0, alpha=0.58, coat=0.6, coat_rough=0.02, view=(0.09, 0.065, 0.045)),
+    # Gold Glazed glass: a copper coating like a spacesuit visor. Warm see-through tint with a gold sheen
+    "glass": dict(color=(0.27, 0.15, 0.075), rough=0.04, metal=0.35, alpha=0.58, coat=0.7, coat_rough=0.02, view=(0.26, 0.15, 0.085)),
+    "glass_ws": dict(color=(0.26, 0.15, 0.08), rough=0.03, metal=0.25, alpha=0.40, coat=0.7, coat_rough=0.02, view=(0.26, 0.15, 0.085)),
     "glass_dark": dict(color=(0.012, 0.010, 0.010), rough=0.06, metal=0.0, coat=0.5, coat_rough=0.05),
     "carbon": dict(rough=0.46, metal=0.2, coat=0.3, coat_rough=0.15),
     "gloss_black": dict(color=(0.010, 0.010, 0.012), rough=0.10, metal=0.0, coat=0.6, coat_rough=0.05),
