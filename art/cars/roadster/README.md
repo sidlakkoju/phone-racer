@@ -18,7 +18,7 @@ print(len(bpy.data.collections['car'].objects), 'objects')
 "
 ```
 
-That rebuilds in memory and saves nothing. A good build exports 95 nodes and about 250,000 triangles (the cabin and tanks are roughly 95,000 of them).
+That rebuilds in memory and saves nothing. A good build exports 95 nodes and about 256,000 triangles (the cabin and tanks are roughly 95,000 of them).
 
 The build runs in this order, and the order matters: body, wheels, nose, tail, floor and drive unit, **then** the cabin (it ray-casts the finished shell to fit its trim), then tanks and thrusters, then hinges, then the scale step.
 
@@ -89,7 +89,7 @@ Positions are metres at real scale, in Blender axes (+Y forward, Z up). An axis 
 | `wing_pivot` | (0, -1.991, 0.905) at rest | X | see below | Active aero: the wing's own pitch, about the bolt in the head of each arm |
 | `skirt_front/rear/side_l/side_r` | slides | Blender -Z (`deploy_axis_blender`) | `deploy_m` 0.0975 | Fan-car mode: skirts drop to seal the floor |
 | `fan_1..4` | spins | `spin_axis_blender` | continuous | Fan-car mode |
-| `steering_wheel` | (-0.409, 0.185, 0.692) | the column: its thinnest bounding-box axis | `lock_to_lock_deg` 180 | Steer by wire: 90° each way. The origin is the column centre |
+| `steering_wheel` | (-0.409, 0.185, 0.692) | the column: its thinnest bounding-box axis | `lock_to_lock_deg` 180 | Steer by wire: 90° each way. The origin is the column centre. It rests tilted 8° back, square to the column |
 | `wheel_*` | wheel centre | axle | continuous | |
 
 ### The wing
@@ -123,6 +123,14 @@ Each side has a fixed triangle of quarter glass between the windscreen and the d
 - A thick pillar at the leading edge of the door glass (`door_pillar()` in `rd_cabin.py`), from the belt line up into the cant rail. It is part of `interior` and stays put when the door opens. It is found from the door glass itself, so it follows the seam if the body changes.
 
 The two meet at the header corner, so the quarter glass shows as a triangle that is widest at the dash.
+
+### Steering column and its slot in the dash
+
+The column meets the dash through a narrow slot cut into the dash's rear edge, as on the show car (`reference/COLUMN.md` has the photo measurements). There is no binnacle, hood or instrument screen: the centre screen is the only display.
+
+- The slot is a trapezoid that narrows as it goes in. Its inner end barely clears the column (13.5 cm against a 12 cm column) and it is about 28 cm wide at the dash edge and 16.5 cm deep. It is lopsided: the door-side wall runs nearly straight fore and aft, the centre-side wall flares. The inner corners are round and both walls sweep out into the dash edge. `notch_depth(x)` in `rd_cabin.py` is the outline and the `NOTCH_*` constants are its sizes.
+- A carbon lip 1.5 cm wide lines it (`notch_lip()`). Inside it is plain black, with a floor just under the column that cannot be seen from any seat.
+- The column runs 8° below level (`COL`), and the yoke stands square on it. From the hub forward it is a plain round drum with one seam, then a bare stretch (a core, angular plates and a slotted body on top), then a second cylinder with a seam ring that goes into the slot. A carbon blade runs under it to the dash's lower edge. Nothing on it moves; it is part of `dash`. There are no stalks: the controls are on the yoke.
 
 ### Thrusters
 

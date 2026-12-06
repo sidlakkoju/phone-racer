@@ -17,7 +17,7 @@ SEAT_Z = 0.31
 RECLINE = 20.0
 CUSH = 9.0
 HUB = (DX, 0.19, 0.71)
-COL = 20.0
+COL = 8.0                       # the column runs close to level, and the yoke stands close to upright on it
 SCR_C = (0.0, 0.405, 0.695)
 SCR_W = 0.372
 SCR_H = 0.232
@@ -25,7 +25,14 @@ SCR_TILT = 14.0
 DASH_R = 0.47
 DASH_TOP = 0.772
 DASH_X = 0.905
-POD = (-0.60, -0.24)
+# the steering column: the housing runs from the back of the yoke into a slight cut-out in the dash
+# top. The cut-out is a trapezoid in plan, narrowing as it goes into the dash.
+COL_R = 0.060                   # the drum behind the hub, and the cylinder that runs into the dash
+NOTCH_W2 = 0.135                # the slot's width at its inner end, where it barely clears the column
+NOTCH_FO, NOTCH_FI = 0.034, 0.080   # how far each wall flares out by the dash edge: door side, centre side
+NOTCH_D = 0.165                 # how far the slot reaches into the dash
+NOTCH_RC, NOTCH_RF = 0.035, 0.025   # radius of its inner corners, and of the fillets where it meets the dash edge
+NOTCH_BZ = 0.015                # width of the carbon lip round it
 EYE = (DX, -0.47, 1.02)
 HOOP_Y = -0.63
 HEAD_Y = 0.335
@@ -564,23 +571,84 @@ def dash_sec(x):
     ax = abs(x)
     yf = dash_front(ax)
     zt = DASH_TOP
+    e0 = DASH_R + 0.012
     s = [
-        (DASH_R + 0.012, zt), (DASH_R - 0.008, zt - 0.010), (DASH_R - 0.012, zt - 0.030), (DASH_R + 0.006, zt - 0.046),
+        (e0, zt), (DASH_R - 0.008, zt - 0.010), (DASH_R - 0.012, zt - 0.030), (DASH_R + 0.006, zt - 0.046),
         (DASH_R + 0.040, zt - 0.050), (DASH_R + 0.040, zt - 0.074), (DASH_R - 0.004, zt - 0.080), (DASH_R - 0.008, zt - 0.118),
         (DASH_R + 0.030, zt - 0.176), (DASH_R + 0.085, zt - 0.200), (DASH_R + 0.20, zt - 0.212), (1.02, zt - 0.215),
-        (yf, zt - 0.16), (yf, zt - 0.008), (1.05, zt - 0.002),
+        (yf, zt - 0.16), (yf, zt - 0.008), (1.05, zt - 0.002), (e0 + max(notch_lip(x), 0.002), zt),
     ]
-    if POD[0] < x < POD[1]:
-        s[0] = (0.660, zt)
-        s[1] = (0.648, zt - 0.006)
-        s[2] = (0.640, zt - 0.030)
-        s[3] = (0.628, zt - 0.150)
-        s[4] = (0.600, zt - 0.168)
-        s[5] = (0.520, zt - 0.176)
-        s[6] = (0.490, zt - 0.180)
-        s[7] = (0.482, zt - 0.186)
-        s[8] = (0.500, zt - 0.200)
+    nd = notch_depth(x)
+    if nd > 0.0:
+        # the slot: a carbon lip, a wall straight down, and a floor that follows the column just under it
+        ye = e0 + nd
+        yw = max(ye - 0.006, e0 - 0.002)
+        zw = max(col_axis(yw).z - COL_R - 0.008, zt - 0.206)
+        z0 = col_axis(DASH_R).z - COL_R - 0.008
+        cutp = [
+            (ye, zt), (ye - 0.004, zt - 0.002), (ye - 0.006, zt - 0.012), (yw, zt - 0.080),
+            (yw, zw + 0.004), (max(yw - 0.006, e0 - 0.004), zw), (DASH_R + 0.004, z0), (DASH_R - 0.006, z0 - 0.006),
+        ]
+        f = notch_blend(x)
+        for k, (cy, cz) in enumerate(cutp):
+            s[k] = (s[k][0] + (cy - s[k][0]) * f, s[k][1] + (min(cz, s[k][1]) - s[k][1]) * f)
     return s
+
+
+def col_axis(y):
+    """The point on the column's centre line at a given y."""
+    a = math.radians(COL)
+    return Vector(HUB) + Vector((0, 1, -math.tan(a))) * (y - HUB[1])
+
+
+def notch_depth(x):
+    """How far the slot for the column reaches into the dash at x.
+
+    A trapezoid that narrows as it goes in, and lopsided: the door-side wall runs nearly straight fore and aft
+    and the centre-side wall flares. The inner corners are round and each wall sweeps out into the dash edge."""
+    a = abs(x - DX)
+    fl = NOTCH_FO if x < DX else NOTCH_FI
+    sl = NOTCH_D / fl
+    h = math.hypot(sl, 1.0)
+    a1 = NOTCH_W2 / 2 + fl
+    ac = a1 - (NOTCH_D - NOTCH_RC + NOTCH_RC * h) / sl
+    at = ac + NOTCH_RC * sl / h
+    af = a1 + NOTCH_RF * (h - 1.0) / sl
+    aw = af - NOTCH_RF * sl / h
+    if a <= ac:
+        return NOTCH_D
+    if a <= at:
+        return NOTCH_D - NOTCH_RC + math.sqrt(max(NOTCH_RC ** 2 - (a - ac) ** 2, 0.0))
+    if a <= aw:
+        return sl * (a1 - a)
+    if a < af:
+        return NOTCH_RF - math.sqrt(max(NOTCH_RF ** 2 - (a - af) ** 2, 0.0))
+    return 0.0
+
+
+def notch_span():
+    """The slot's two ends along the dash edge."""
+    out = []
+    for fl, sg in ((NOTCH_FO, -1), (NOTCH_FI, 1)):
+        sl = NOTCH_D / fl
+        out.append(DX + sg * (NOTCH_W2 / 2 + fl + NOTCH_RF * (math.hypot(sl, 1.0) - 1.0) / sl))
+    return out
+
+
+def notch_blend(x):
+    f = min(1.0, notch_depth(x) / 0.016)
+    return f * f * (3 - 2 * f)
+
+
+def notch_lip(x):
+    """How far forward of the dash edge the outside of the slot's carbon lip is at x: the slot grown by the lip's width."""
+    best = 0.0
+    for k in range(-12, 13):
+        t = NOTCH_BZ * k / 12
+        nd = notch_depth(x + t)
+        if nd > 0.0:
+            best = max(best, nd + math.sqrt(max(NOTCH_BZ ** 2 - t * t, 0.0)))
+    return best
 
 
 D_SU, D_CA, D_TB, D_GB, D_AL, D_SC, D_GR = range(7)
@@ -590,51 +658,60 @@ def build_dash(pr):
     bm = bmesh.new()
 
     def body(b):
-        e = 0.004
-        xs = [-DASH_X, -0.80, POD[0] - e, POD[0] + e, POD[1] - e, POD[1] + e, -0.08, 0.08, 0.80, DASH_X]
-        idx = [D_SU, D_SU, D_SU, D_SU, D_GB, D_GB, D_CA, D_CA, D_CA, D_TB, D_TB, D_TB, D_TB, D_SU, D_SU]
+        n0, n1 = notch_span()
+        n0, n1 = n0 - NOTCH_BZ - 0.012, n1 + NOTCH_BZ + 0.012
+        nx = [n0 + (n1 - n0) * k / 96 for k in range(97)]
+        xs = [-DASH_X, -0.80] + nx + [-0.08, 0.08, 0.80, DASH_X]
+        idx = [D_SU, D_SU, D_SU, D_SU, D_GB, D_GB, D_CA, D_CA, D_CA, D_TB, D_TB, D_TB, D_TB, D_SU, D_SU, D_SU]
 
         def mi(k, i):
-            if POD[0] < (xs[k] + xs[k + 1]) / 2 < POD[1]:
-                return D_SU if i in (13, 14, 0) else D_TB
+            x0, x1 = xs[k], xs[k + 1]
+            if i in (15, 0, 1) and max(notch_lip(x0), notch_lip(x1)) > 0.004:
+                return D_CA
+            if 2 <= i <= 6 and min(notch_blend(x0), notch_blend(x1)) > 0.5:
+                return D_TB
             return idx[i]
         loft(b, [[(x, y, z) for y, z in dash_sec(x)] for x in xs], mi=mi, caps=(D_SU, D_SU))
     part(bm, body, 0.005, 2, 30)
 
-    def rim(b):
-        z = DASH_TOP + 0.001
-        path = fillet([(POD[0] - 0.006, DASH_R - 0.012, z), (POD[0] - 0.006, 0.668, z), (POD[1] + 0.006, 0.668, z), (POD[1] + 0.006, DASH_R - 0.012, z)], 0.035, 5)
-        tube(b, path, 0.0055, 8, D_AL)
-        for sx in (-1, 1):
-            xe = POD[0] - 0.006 if sx < 0 else POD[1] + 0.006
-            tube(b, [(xe, DASH_R - 0.012, z), (xe, DASH_R - 0.016, z - 0.19)], 0.0055, 8, D_AL)
-    part(bm, rim, 0.0, 1)
+    def column(b):
+        p0 = col_axis(HUB[1] + 0.05 * math.cos(math.radians(COL)))
+        d = (col_axis(p0.y + 1.0) - p0).normalized()
+        u = Vector((1, 0, 0))
+        up = u.cross(d).normalized()
+        R = COL_R
 
-    def pod(b):
-        hub = Vector(HUB)
-        d = Vector((0, math.cos(math.radians(COL)), -math.sin(math.radians(COL))))
-        up = Vector((0, math.sin(math.radians(COL)), math.cos(math.radians(COL))))
-        ex = Vector((1, 0, 0))
-        shr = [(-0.058, -0.040), (0.058, -0.040), (0.066, 0.006), (0.050, 0.044), (-0.050, 0.044), (-0.066, 0.006)]
-        loft(b, [[hub + d * t + ex * u * k + up * v * k for u, v in shr] for t, k in ((0.085, 0.80), (0.14, 1.0), (0.46, 1.10))], mi=lambda k, i: D_TB, caps=(D_TB, D_TB))
+        def ring(t, r, n=28, rot=0.0):
+            c = p0 + d * t
+            return [c + (u * math.cos(rot + 2 * math.pi * i / n) + up * math.sin(rot + 2 * math.pi * i / n)) * r for i in range(n)]
+
+        def turn(prof, mats=None, n=28, rot=0.0):
+            loft(b, [ring(t, r, n, rot) for t, r in prof], mi=lambda k, i: (mats or {}).get(k, D_TB), caps=(None, None))
+
+        def box(t0, t1, x0, x1, h0, h1, m):
+            loft(b, [[p0 + d * t + u * x + up * h for x, h in ((x0, h0), (x1, h0), (x1, h1), (x0, h1))] for t in (t0, t1)], mi=lambda k, i: m, caps=(m, m))
+
+        # the plain round drum the hub's back steps onto, with its one seam
+        turn([(0.000, 0.0005), (0.000, R), (0.046, R), (0.047, R - 0.0025), (0.050, R - 0.0025), (0.051, R), (0.076, R), (0.076, 0.0005)], {3: D_GB})
+        # the stretch Tesla leaves bare: a core, angular plates round it, a slotted body on top
+        turn([(0.070, 0.036), (0.180, 0.036)])
+        turn([(0.084, 0.0005), (0.084, 0.046), (0.090, 0.053), (0.150, 0.053), (0.158, 0.044), (0.158, 0.0005)], n=8, rot=math.pi / 8)
+        for k in range(6):
+            t = 0.096 + k * 0.009
+            box(t, t + 0.0045, -0.017, 0.017, 0.047, 0.0535, D_GB)
         for sx in (-1, 1):
-            c = Vector((DX + sx * 0.118, 0.612, 0.706))
-            tl = math.radians(18)
-            yaw = math.radians(-sx * 14)
-            ux = Vector((math.cos(yaw), math.sin(yaw), 0))
-            nr = Vector((-math.sin(yaw) * math.cos(tl), -math.cos(yaw) * math.cos(tl), math.sin(tl)))
-            uz = ux.cross(nr) * -1
-            if uz.z < 0:
-                uz = -uz
-            slab(b, c, ux, uz, nr, 0.050, 0.030, 0.007, 0.012, D_SC, D_GB, n=3)
-        for sx in (-1, 1):
-            for dz, ln in ((0.006, 0.062), (-0.016, 0.054)):
-                c = hub + d * 0.115 + ex * sx * 0.066 + up * dz
-                prism(b, [(c.y - 0.008, c.z - 0.005), (c.y + 0.008, c.z - 0.008), (c.y + 0.008, c.z + 0.004), (c.y - 0.008, c.z + 0.006)], "x", c.x, c.x + sx * ln, mi=D_GB)
-    part(bm, pod, 0.003, 2)
+            box(0.100, 0.142, sx * 0.047, sx * 0.058, -0.012, 0.012, D_TB)
+        # the cylinder that goes into the slot, with a seam ring where it starts and a small bracket on top
+        turn([(0.166, 0.0005), (0.166, R + 0.003), (0.176, R + 0.003), (0.178, R), (0.47, R), (0.47, 0.0005)], {1: D_GB})
+        box(0.296, 0.316, -0.010, 0.010, R - 0.003, R + 0.004, D_AL)
+        # the carbon blade under it, running down to the dash's lower edge
+        loft(b, [[p0 + d * t + u * x + up * h for x, h in ((-w, hb), (w, hb), (w, hb - 0.006), (-w, hb - 0.006))]
+                 for t, w, hb in ((0.060, 0.040, -0.062), (0.160, 0.052, -0.068), (0.262, 0.060, -0.071))], mi=lambda k, i: D_CA, caps=(D_CA, D_CA))
+    part(bm, column, 0.0015, 1, 35)
 
     def vents(b):
-        for x0, x1 in ((-DASH_X + 0.03, POD[0] - 0.03), (POD[1] + 0.03, -0.21), (0.21, DASH_X - 0.03)):
+        n0, n1 = notch_span()
+        for x0, x1 in ((-DASH_X + 0.03, n0 - 0.045), (0.21, DASH_X - 0.03)):
             z0 = DASH_TOP - 0.071
             for k in range(3):
                 z = z0 + 0.006 + k * 0.0065
