@@ -29,6 +29,7 @@ var steering_wheel: Node3D
 var tach_needle: Node3D
 var needle_rpm := 0.0
 var readout: Label3D
+var actuators: CarActuators
 var _steering_rest: Transform3D
 var _steering_axis := Vector3.FORWARD
 var _tach_rest: Transform3D
@@ -48,6 +49,8 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -
 	scene.position = def.model_offset
 	add_child(scene)
 	apply_trim(scene, def.trim)
+	actuators = CarActuators.new()
+	actuators.build(scene)
 	position = Vector3(0, tuning.ground_offset(), 0)
 	for i in 4:
 		var w = wheels[i]
@@ -109,6 +112,7 @@ func update(car: Car, delta: float) -> void:
 	if reversing != _reverse_lit and reverse_material != null:
 		_reverse_lit = reversing
 		reverse_material.emission_energy_multiplier = 4.0 if reversing == 1 else 0.0
+	actuators.update(car, delta)
 	if steering_wheel != null:
 		var angle := -car.steer_angle * STEERING_RATIO
 		steering_wheel.transform = Transform3D(Basis(_steering_axis, angle) * _steering_rest.basis, _steering_rest.origin)
