@@ -24,7 +24,7 @@ func _initialize() -> void:
 func _process(_delta: float) -> bool:
 	frame += 1
 	if frame == 60:
-		drive.goto("ground")
+		drive.goto("track")
 		drive.set_physics_process(false)
 		drive.get_node("UI").visible = false
 	if frame < 240:

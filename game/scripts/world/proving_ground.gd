@@ -4,6 +4,9 @@ extends Node3D
 const GROUND_SIZE := 4000.0
 
 @export var decorate := true
+# The asphalt pad with its grid and paint. Without it the plane is all meadow,
+# the flat land the circuit's terrain fades into at its edges.
+@export var pad := true
 
 var lighting: Lighting
 
@@ -42,6 +45,8 @@ func _build_ground() -> void:
 	material.set_shader_parameter("meadow_ar", TrackSurfaces.texture("meadow_ar"))
 	material.set_shader_parameter("lawn_ar", TrackSurfaces.texture("lawn_ar"))
 	material.set_shader_parameter("noise_map", load(TrackSurfaces.LITE_DIR + "/noise.webp"))
+	if not pad:
+		material.set_shader_parameter("pad_rect", Vector4(1e7, 1e7, 0.0, 0.0))
 	plane.material = material
 	mesh.mesh = plane
 	body.add_child(mesh)

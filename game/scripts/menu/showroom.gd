@@ -8,9 +8,6 @@ const CAMERA_EASE := 3.2
 const FLY_SPEED := 0.05
 const FLY_RADIUS := 340.0
 const FLY_HEIGHT := 210.0
-const GROUND_CENTRE := Vector3(-40.0, 0.0, -170.0)
-const GROUND_FLY_RADIUS := 190.0
-const GROUND_FLY_HEIGHT := 110.0
 const GRID_FIRST := 8.0
 const GRID_STEP := 7.5
 const GRID_SIDE := 2.8
@@ -187,18 +184,17 @@ func _process(delta: float) -> void:
 	_t += delta
 	_sync_display()
 	var screen := drive.menu.screen
-	var ground := drive.menu.track_id() == "ground"
 	var target := camera.global_transform
 	key_light.visible = screen == "car"
 	match screen:
 		"car":
-			target = _turntable(delta, ground)
+			target = _turntable(delta)
 		"track":
 			display.visible = false
 			camera.h_offset = lerpf(camera.h_offset, 0.0, 1.0 - exp(-delta * CAMERA_EASE))
-			target = _flyover(ground)
+			target = _flyover()
 		"mode":
-			target = _grid(ground)
+			target = _grid()
 	if screen != "mode":
 		_show_grid(0)
 	if _snap:
@@ -208,21 +204,13 @@ func _process(delta: float) -> void:
 		camera.global_transform = camera.global_transform.interpolate_with(target, 1.0 - exp(-delta * CAMERA_EASE))
 
 
-func _turntable(delta: float, ground: bool) -> Transform3D:
+func _turntable(delta: float) -> Transform3D:
 	spin = lerpf(spin, AUTO_SPIN, 1.0 - exp(-delta * SPIN_DECAY))
 	yaw = wrapf(yaw + spin * delta, -PI, PI)
-	var spot: Vector3
-	var fwd: Vector3
-	var side: Vector3
-	if ground:
-		spot = Vector3(0.0, 0.0, -120.0)
-		fwd = Vector3.FORWARD
-		side = Vector3.RIGHT
-	else:
-		var fr := _track_frame(drive.track.surfaces.s_at[SPOT_INDEX])
-		spot = _surface(fr[0])
-		fwd = fr[1]
-		side = fr[2]
+	var fr := _track_frame(drive.track.surfaces.s_at[SPOT_INDEX])
+	var spot: Vector3 = _surface(fr[0])
+	var fwd: Vector3 = fr[1]
+	var side: Vector3 = fr[2]
 	display.visible = true
 	_place(display, spot, fwd.rotated(Vector3.UP, yaw))
 	key_light.global_transform = Transform3D(Basis.looking_at(Vector3.DOWN, fwd), spot + Vector3(0, 9.0, 0) - side * 2.0)
@@ -232,29 +220,17 @@ func _turntable(delta: float, ground: bool) -> Transform3D:
 	return Transform3D(Basis.looking_at(spot + Vector3(0, 0.55, 0) - eye, Vector3.UP), eye)
 
 
-func _flyover(ground: bool) -> Transform3D:
-	var centre: Vector3
-	var radius := FLY_RADIUS
-	var height := FLY_HEIGHT
-	if ground:
-		centre = GROUND_CENTRE
-		radius = GROUND_FLY_RADIUS
-		height = GROUND_FLY_HEIGHT
-	else:
-		var b := drive.track.bounds
-		var c2 := b.get_center()
-		centre = Vector3(c2.x, drive.track.surface_height(c2.x, c2.y), c2.y)
+func _flyover() -> Transform3D:
+	var c2 := drive.track.bounds.get_center()
+	var centre := Vector3(c2.x, drive.track.surface_height(c2.x, c2.y), c2.y)
 	var a := _t * FLY_SPEED + 2.2
-	var eye := centre + Vector3(cos(a) * radius, height, sin(a) * radius)
+	var eye := centre + Vector3(cos(a) * FLY_RADIUS, FLY_HEIGHT, sin(a) * FLY_RADIUS)
 	return Transform3D(Basis.looking_at(centre - eye, Vector3.UP), eye)
 
 
-func _grid(ground: bool) -> Transform3D:
+func _grid() -> Transform3D:
 	display.visible = true
 	camera.h_offset = lerpf(camera.h_offset, -1.2, 1.0 - exp(-get_process_delta_time() * CAMERA_EASE))
-	if ground:
-		_show_grid(0)
-		return _turntable(get_process_delta_time(), true)
 	var length := drive.track.surfaces.s_at[drive.track.points.size()]
 	var slots := 1 + (int(drive.menu.settings().opponents) if drive.menu.mode() == "race" else 0)
 	var pole := _slot(length, 0)

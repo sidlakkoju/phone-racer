@@ -312,10 +312,7 @@ func _track_step(r: Rect2) -> void:
 	label(card.position + Vector2(24, 44), TrackCatalog.display_name(id), 26, TEXT, 850, card.size.x - 48)
 	label(card.position + Vector2(24, 68), TrackCatalog.detail(id, drive.track), 14, DIM)
 	var map := Rect2(card.position + Vector2(24, 88), card.size - Vector2(48, 108))
-	if id == "circuit":
-		_track_map(map)
-	else:
-		_ground_map(map)
+	_track_map(map)
 
 
 func _track_map(r: Rect2) -> void:
@@ -336,14 +333,6 @@ func _track_map(r: Rect2) -> void:
 	var nrm := Vector2(-t.z, t.x).normalized() * 9.0
 	draw_line(sp - nrm, sp + nrm, ACCENT, 4.0)
 
-
-func _ground_map(r: Rect2) -> void:
-	var pad := Rect2(r.get_center() - Vector2(70, r.size.y * 0.45), Vector2(140, r.size.y * 0.9))
-	draw_rect(pad, Color(1, 1, 1, 0.08))
-	draw_rect(pad, TEXT, false, 2.0)
-	draw_arc(pad.position + Vector2(36, pad.size.y * 0.78), 26.0, 0, TAU, 40, ACCENT, 2.0, true)
-	for x in [pad.get_center().x - 18, pad.get_center().x + 18]:
-		draw_line(Vector2(x, pad.position.y + 8), Vector2(x, pad.end.y - 8), Color(1, 0.8, 0.25, 0.7), 1.5)
 
 
 func _mode_step(r: Rect2) -> void:

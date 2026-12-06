@@ -2,7 +2,8 @@ class_name DriveScene
 extends Node3D
 
 const PAIRING_DELAY_USEC := 2000000
-const GROUND_SPAWN := Transform3D(Basis(), Vector3(0, 0.7, 0))
+# Where the player's car waits, hidden, while the menu or an AI hot lap runs.
+const PARK_SPAWN := Transform3D(Basis(), Vector3(0, 0.7, 0))
 const HOT_LAP_LEVEL := 5.0
 const SOLO_RUN_UP := 60
 
@@ -202,7 +203,7 @@ func start_mode(mode: String, track_id: String) -> void:
 		"hotlap":
 			goto("solo")
 		_:
-			goto("ground" if track_id == "ground" else "track")
+			goto("track")
 
 
 func enter_menu() -> void:
@@ -215,7 +216,7 @@ func enter_menu() -> void:
 	line_view.visible = false
 	tuning_panel.visible = false
 	settings_panel.close()
-	car.reset_to(GROUND_SPAWN)
+	car.reset_to(PARK_SPAWN)
 	car.hold = true
 	car.visible = false
 	car.freeze = true
@@ -257,6 +258,9 @@ func goto(to: String) -> void:
 	time.clear()
 	_watch(null)
 	car.visible = true
+	# The test ground is gone, but an older phone app can still ask for it.
+	if to == "ground":
+		to = "track"
 	place = to
 	solo_hot_lap = false
 	if to == "hotlap" or to == "hotlap_level":
@@ -279,7 +283,7 @@ func goto(to: String) -> void:
 		_track_index = -1
 		return
 	race.end_race()
-	car.reset_to(track.start_transform() if to == "track" else GROUND_SPAWN)
+	car.reset_to(track.start_transform())
 	camera.snap()
 	_lap_start = -1.0
 	_track_index = -1
@@ -321,7 +325,7 @@ func start_hot_lap(lvl: float) -> void:
 	time.clear()
 	_watch(null)
 	race.end_race()
-	car.reset_to(GROUND_SPAWN)
+	car.reset_to(PARK_SPAWN)
 	car.hold = true
 	car.visible = false
 	var ghost := race.start_hot_lap(car.tuning, lvl)
@@ -614,8 +618,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				goto("track")
 			elif not time.paused:
 				time.pause()
-		KEY_G:
-			goto("ground")
 		KEY_C:
 			camera.cycle_mode()
 		KEY_TAB:

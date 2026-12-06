@@ -45,7 +45,7 @@ func _process(delta: float) -> bool:
 	match phase:
 		"settle":
 			if frame == 60:
-				drive.goto("ground")
+				drive.goto("track")
 				drive.set_physics_process(false)
 				drive.get_node("UI").visible = false
 			if frame == 240:
