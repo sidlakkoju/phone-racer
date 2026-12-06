@@ -18,7 +18,7 @@ print(len(bpy.data.collections['car'].objects), 'objects')
 "
 ```
 
-That rebuilds in memory and saves nothing. A good build exports 95 nodes and about 245,000 triangles (the cabin and tanks are roughly 95,000 of them).
+That rebuilds in memory and saves nothing. A good build exports 95 nodes and about 246,000 triangles (the cabin and tanks are roughly 95,000 of them).
 
 The build runs in this order, and the order matters: body, wheels, nose, tail, floor and drive unit, **then** the cabin (it ray-casts the finished shell to fit its trim), then tanks and thrusters, then hinges, then the scale step.
 
@@ -82,9 +82,9 @@ Positions are metres at real scale, in Blender axes (+Y forward, Z up). An axis 
 | `headlight_hinge_l/r` | (∓0.618, 2.239, 0.471) | Y | ∓14° | Headlights on: each cover drops at its rear edge to show the LED row. `light_bar_front` is the running light and stays visible |
 | `flap_front_hinge` | (0, 1.593, 0.735) | X | -12° | Active aero: opens with downforce demand, with the wing in high downforce and air brake |
 | `bargeboard_hinge_l/r` | (∓0.980, 0.994, 0.447) | Z | ∓9° | Active aero; `deploys_with = "wing_pivot"` |
-| `wing_strut_slide` | (0, -2.159, 0.881) | slides along local -Y (`deploy_axis`), which points up and rearward at 25.6° | `deploy_m` 0.2193 | Active aero: first stage of the two telescoping struts that push the wing out of the tail |
-| `wing_rod_slide` | same point, child of `wing_strut_slide` | slides along local -Y, the same line | `deploy_m` 0.2199 | Second stage. Carries the arms and the wing. `travel_m` 0.4392 is both stages together |
-| `wing_pivot` | (0, -1.901, 0.912) at rest | X | see below | Active aero: the wing's own pitch, at the front of the arms |
+| `wing_strut_slide` | (0, -2.159, 0.881) | slides along local -Y (`deploy_axis`), which points up and rearward at 27.8° | `deploy_m` 0.2359 | Active aero: first stage of the two telescoping arms that push the wing out of the tail |
+| `wing_rod_slide` | same point, child of `wing_strut_slide` | slides along local -Y, the same line | `deploy_m` 0.2114 | Second stage. Carries the necks and the wing. `travel_m` 0.4473 is both stages together |
+| `wing_pivot` | (0, -1.991, 0.905) at rest | X | see below | Active aero: the wing's own pitch, about the bolt in the head of each arm |
 | `skirt_front/rear/side_l/side_r` | slides | Blender -Z (`deploy_axis_blender`) | `deploy_m` 0.0975 | Fan-car mode: skirts drop to seal the floor |
 | `thruster_down_fl/fr` | slides | local -Y (`deploy_axis`), which points down | `deploy_m` 0.1121 | Rocket trim cold-gas thrusters. On the body side behind the front wheel, stowed inside the body-colour bullet fairing (`thruster_fairing_f`, fixed); the bell drops below it |
 | `thruster_down_rl/rr` | slides | local -Y, down | `deploy_m` 0.1423 | Same. Stowed above the rear blade; the bell drops through a port in it. Its pipe slides inside a fixed black riser (part of `plumbing`) that runs straight up through the carbon shelf into the body |
@@ -96,11 +96,13 @@ Positions are metres at real scale, in Blender axes (+Y forward, Z up). An axis 
 
 The wing is the whole top of the tail: it runs to the very back and carries the tail's rear edge and upper corners down to the light bar, so nothing body-coloured is left behind it when it lifts.
 
-It does not swing open. Two telescoping struts, one each side, push it straight up and back along one line that rises 25.6° from horizontal, 0.439 m in all (0.396 back, 0.190 up). Stowed, the struts lie under the well floor, behind the trunk liner, and the wing sits flush in the tail.
+It does not swing open. Two telescoping arms, one each side, push it straight up and back along one line that rises 27.8° from horizontal, 0.447 m in all (0.396 back, 0.209 up). Stowed, the arms lie under the well floor, behind the trunk liner, and the wing sits flush in the tail.
 
-- `wing_strut_slide` is the first stage: the parent of the outer tubes `wing_strut_l/r` and of `wing_rod_slide`.
-- `wing_rod_slide` is the second stage: the parent of the rods `wing_rod_l/r`, of the arms `wing_arm_l/r` (the beams that lie under the wing from the rod tops forward to the pivot) and of `wing_pivot`.
-- `wing_pivot` is the parent of `wing_main` and `wing_knuckle_l/r`. It only pitches the wing.
+Each arm is a gloss black swan-neck, after the press detail of the real one: a raked lower link of two plates with the actuator between them comes out of the deck at the tail edge, kinks to a vertical post, and the post's head is bolted to the underside of the wing. That bolt is the pitch pivot.
+
+- `wing_strut_slide` is the first stage: the parent of `wing_strut_l/r` (the plates and the actuator barrel) and of `wing_rod_slide`.
+- `wing_rod_slide` is the second stage: the parent of `wing_rod_l/r` (the actuator rod), of `wing_arm_l/r` (the neck: kink, post and head) and of `wing_pivot`.
+- `wing_pivot` is the parent of `wing_main` and `wing_knuckle_l/r` (the pad and lugs on the wing that the head bolts between). It only pitches the wing.
 
 Both slides carry `deploy_m` and `deploy_axis`, the same keys the thrusters use, and both run 0 to 1 together. The wing is fully out in every deployed position; the positions differ only in pitch.
 

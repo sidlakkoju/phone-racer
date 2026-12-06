@@ -236,123 +236,179 @@ def build_wing_parts():
         r = Vector(q) - Vector(WING_PIVOT)
         return Vector(WING_PIVOT) + Vector((r.x, r.y * math.cos(th) - r.z * math.sin(th), r.y * math.sin(th) + r.z * math.cos(th) + WING_RAISE))
 
-    def bar(bm, a, b, x0, x1, h, mi):
-        a, b = Vector(a), Vector(b)
-        t = (b - a).normalized()
-        nrm = Vector((0, -t.z, t.y)) * (h / 2)
-        vs = [bm.verts.new((x, q.y + sg * nrm.y, q.z + sg * nrm.z)) for q in (a, b) for x, sg in ((x0, -1), (x1, -1), (x1, 1), (x0, 1))]
-        for idx in ((0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)):
-            bm.faces.new([vs[i] for i in idx]).material_index = mi
+    # ---- the arms, after the press detail of the real one (ae_New_Tesla_Roadster-2): a gloss black
+    # swan-neck. A raked lower link of two plates with the actuator between them comes out of the deck at the
+    # tail edge; at its top the neck kinks to a vertical post, and the post's head is bolted to the wing's
+    # underside. That bolt is the wing's pitch pivot.
+    #
+    # The wing does not swing. The lower link telescopes: stage 1 (plates and barrel) slides out of the tail,
+    # stage 2 (rod, neck, post and head) slides out of stage 1, both along one line. Stowed, everything lies
+    # under the well floor between the tail edge and the trunk liner.
+    wbm = bmesh.new()
+    wbm.from_mesh(w.data)
+    wing_t = BVHTree.FromBMesh(wbm)
 
-    def pin(bm, c, r, x0, x1, mi, n=12):
-        ra = [bm.verts.new((x0, c[0] + r * math.cos(2 * math.pi * k / n), c[1] + r * math.sin(2 * math.pi * k / n))) for k in range(n)]
-        rb = [bm.verts.new((x1, c[0] + r * math.cos(2 * math.pi * k / n), c[1] + r * math.sin(2 * math.pi * k / n))) for k in range(n)]
-        for k in range(n):
-            bm.faces.new((ra[k], ra[(k + 1) % n], rb[(k + 1) % n], rb[k])).material_index = mi
-        bm.faces.new(ra[::-1]).material_index = mi
-        bm.faces.new(rb).material_index = mi
+    def under(x, y):
+        h = wing_t.ray_cast(Vector((x, y, 0.60)), Vector((0, 0, 1)))
+        return h[0].z if h[0] is not None else 0.94
 
-    xc0, yb, yp = 0.44, -2.215, -1.950
+    xc0, yb = 0.44, -2.215
     zb = well_z(xc0, yb) + 0.006
-    zp = well_z(xc0, yp) + 0.012 - 0.022
-    B0, P0 = Vector((0, yb, zb)), Vector((0, yp, zp))
-    L = (P0 - B0).length
-    # The wing does not swing. Two telescoping struts each side push it straight up and back along one
-    # inclined line, from flush in the tail to the raised position (rake of the old swing arm, kept so
-    # the raised wing sits where the photos put it).
+    X0 = Vector((0, yb, zb))
+    # where the raised wing has to end up: the position the photos gave the old swing arm (58 degrees of rake)
+    yp = -1.950
+    P_old = Vector((0, yp, well_z(xc0, yp) + 0.012 - 0.022))
+    L_old = (P_old - X0).length
     rk = math.radians(WING_RAKE)
-    slide = B0 + Vector((0, -math.cos(rk), math.sin(rk))) * L - P0
-    travel = slide.length
-    d = slide / travel
-    T1 = T2 = STRUT_LEN
-    L1 = min(T1 - 0.040, travel / 2)
-    L2 = travel - L1
-    assert T2 >= L2 + 0.030, "the second stage would pull out of the first"
-    WING_GEO.update(B=B0, P=P0, L=L, d=d, travel=travel, L1=L1, L2=L2)
+    D_old = X0 + Vector((0, -math.cos(rk), math.sin(rk))) * L_old
+    th = math.radians(WING_PITCH["open"])
 
-    def rod(b, c, t0, t1, r, mi, n=16, cap=True):
-        n1 = Vector((1, 0, 0))
-        n2 = d.cross(n1)
-        ra = [b.verts.new(c + d * t0 + (n1 * math.cos(2 * math.pi * k / n) + n2 * math.sin(2 * math.pi * k / n)) * r) for k in range(n)]
-        rb = [b.verts.new(c + d * t1 + (n1 * math.cos(2 * math.pi * k / n) + n2 * math.sin(2 * math.pi * k / n)) * r) for k in range(n)]
+    def rot(v, a):
+        return Vector((0, v.y * math.cos(a) - v.z * math.sin(a), v.y * math.sin(a) + v.z * math.cos(a)))
+
+    d = (D_old - P_old).normalized()
+    for _ in range(6):
+        K0 = X0 - d * S_KINK
+        H0 = Vector((0, K0.y, under(xc0, K0.y) - 0.013))
+        slide = D_old + rot(H0 - P_old, th) - H0
+        d = slide.normalized()
+    travel = slide.length
+    nrm = Vector((0, d.z, -d.y))
+    if nrm.z < 0:
+        nrm = -nrm
+    S1, T1 = 0.012, STRUT_LEN
+    T2 = STRUT_LEN + S1 - S_KINK
+    L1 = T1 + S1 - 0.032
+    L2 = travel - L1
+    assert L2 > 0 and (travel - S_KINK) - T2 < L1 - S1 - 0.03, "the second stage would pull out of the first"
+    WING_GEO.update(B=X0, P=H0, K=K0, d=d, travel=travel, L1=L1, L2=L2)
+    wbm.free()
+
+    def ring(b, c, t, n, hx, hn, r=0.004, seg=3):
+        """A rounded rectangle across the car (x) and along n, centred on c, facing t."""
+        r = min(r, hx * 0.95, hn * 0.95)
+        out = []
+        for cx, cn, a0 in ((hx - r, hn - r, 0.0), (-(hx - r), hn - r, 90.0), (-(hx - r), -(hn - r), 180.0), (hx - r, -(hn - r), 270.0)):
+            for k in range(seg + 1):
+                a = math.radians(a0 + 90.0 * k / seg)
+                out.append(b.verts.new(c + Vector((cx + r * math.cos(a), 0, 0)) + n * (cn + r * math.sin(a))))
+        return out
+
+    def sweep(b, path, mi, r=0.004):
+        """path: (centre, tangent, half width in x, half depth). Lofts rounded rectangles along it."""
+        rings = []
+        for c, t, hx, hn in path:
+            t = t.normalized()
+            n = Vector((0, t.z, -t.y))
+            if n.dot(nrm) < 0:
+                n = -n
+            rings.append(ring(b, c, t, n, hx, hn, r))
+        m = len(rings[0])
+        for ra, rb2 in zip(rings, rings[1:]):
+            for k in range(m):
+                b.faces.new((ra[k], ra[(k + 1) % m], rb2[(k + 1) % m], rb2[k])).material_index = mi
+        b.faces.new(rings[0][::-1]).material_index = mi
+        b.faces.new(rings[-1]).material_index = mi
+
+    def cyl(b, c0, c1, r, mi, n=16):
+        ax = (c1 - c0).normalized()
+        n1 = ax.orthogonal().normalized()
+        n2 = ax.cross(n1)
+        ra = [b.verts.new(c0 + (n1 * math.cos(2 * math.pi * k / n) + n2 * math.sin(2 * math.pi * k / n)) * r) for k in range(n)]
+        rb2 = [b.verts.new(c1 + (n1 * math.cos(2 * math.pi * k / n) + n2 * math.sin(2 * math.pi * k / n)) * r) for k in range(n)]
         for k in range(n):
-            b.faces.new((ra[k], ra[(k + 1) % n], rb[(k + 1) % n], rb[k])).material_index = mi
-        if cap:
-            b.faces.new(ra[::-1]).material_index = mi
-            b.faces.new(rb).material_index = mi
+            b.faces.new((ra[k], ra[(k + 1) % n], rb2[(k + 1) % n], rb2[k])).material_index = mi
+        b.faces.new(ra[::-1]).material_index = mi
+        b.faces.new(rb2).material_index = mi
 
     for sx in (-1, 1):
-        # a boot on the well floor where each strut comes out
+        # a boot on the well floor where each link comes out
         c = Vector((sx * xc0, yb, zb))
-        rod(bm, c, -0.030, 0.006, 0.026, 1)
-        rod(bm, c, 0.006, 0.012, 0.022, 1)
+        sweep(bm, [(c - d * 0.030, d, 0.040, 0.030), (c + d * 0.004, d, 0.040, 0.030), (c + d * 0.010, d, 0.036, 0.026)], 1, r=0.008)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     new_obj("wing_well", bm, ["carbon", "gloss_black"], smooth=True)
+
+    AM = ["gloss_black", "aluminium", "silver_dark"]
     for sx, tag in ((-1, "l"), (1, "r")):
-        c = Vector((sx * xc0, yb, zb))
+        ex = Vector((1, 0, 0))
+        X = Vector((sx * xc0, yb, zb))
+        K = X - d * S_KINK
+        H = Vector((sx * xc0, H0.y, H0.z))
+
+        # stage 1: two plates, deepest in the middle, and the actuator barrel between them
         sb = bmesh.new()
-        rod(sb, c, -T1, -0.012, 0.0165, 0)
-        rod(sb, c, -0.020, -0.004, 0.0195, 1)
+        def spl(f):
+            # the plates stand closest at the top and splay towards the deck, which shows the actuator
+            return 0.0165 + 0.0125 * f
+
+        for sg in (-1, 1):
+            path = []
+            for f, hn in ((0.0, 0.010), (0.10, 0.018), (0.30, 0.022), (0.70, 0.022), (0.92, 0.018), (1.0, 0.012)):
+                path.append((X - d * (S1 + T1 * f) + ex * sg * spl(f) + nrm * 0.002, d, 0.0032, hn))
+            sweep(sb, path, 0, r=0.0025)
+        cyl(sb, X - d * (S1 + T1), X - d * (S1 + 0.056), 0.0150, 2)
+        cyl(sb, X - d * (S1 + 0.064), X - d * (S1 + 0.050), 0.0170, 0)
+        cyl(sb, X - d * (S1 + T1 * 0.72), X - d * (S1 + T1 * 0.66), 0.0170, 0)
+        for f in (0.50, 0.88):
+            c = X - d * (S1 + T1 * f) + nrm * 0.002
+            cyl(sb, c - ex * (spl(f) + 0.006), c + ex * (spl(f) + 0.006), 0.0048, 1, n=10)
         bmesh.ops.recalc_face_normals(sb, faces=sb.faces)
-        new_obj("wing_strut_" + tag, sb, ["metal_dark", "aluminium"], smooth=True, angle=40)
+        new_obj("wing_strut_" + tag, sb, AM, smooth=True, angle=40)
+
+        # stage 2: the actuator rod up to its eye at the kink
         rb_ = bmesh.new()
-        rod(rb_, c, -T2, 0.0, 0.0105, 1)
-        rod(rb_, c, -0.016, 0.004, 0.0150, 0)
+        cyl(rb_, K - d * T2, K - d * 0.012, 0.0068, 1)
+        cyl(rb_, K - ex * 0.0095, K + ex * 0.0095, 0.0125, 0, n=14)
         bmesh.ops.recalc_face_normals(rb_, faces=rb_.faces)
-        new_obj("wing_rod_" + tag, rb_, ["metal_dark", "aluminium"], smooth=True, angle=40)
-    for sx, tag in ((-1, "l"), (1, "r")):
-        xc = sx * xc0
-        zu = zp + 0.022
-        kb = bmesh.new()
-        box(kb, (xc - 0.042, yp - 0.060, zu - 0.005), (xc + 0.042, yp + 0.060, zu + 0.001), 0)
-        for off in (-0.026, 0.020):
-            x0, x1 = xc + off, xc + off + 0.006
-            bar(kb, (0, yp - 0.050, zu - 0.003), (0, yp, zp), x0, x1, 0.014, 0)
-            bar(kb, (0, yp + 0.050, zu - 0.003), (0, yp, zp), x0, x1, 0.014, 0)
-        pin(kb, (yp, zp), 0.010, xc - 0.032, xc + 0.032, 1)
-        bmesh.ops.recalc_face_normals(kb, faces=kb.faces)
-        new_obj("wing_knuckle_" + tag, kb, ["metal_dark", "aluminium"], smooth=True, angle=40)
-        B, P = Vector((xc, yb, zb)), Vector((xc, yp, zp))
-        t = (P - B).normalized()
-        up = Vector((0, -t.z, t.y))
+        new_obj("wing_rod_" + tag, rb_, AM, smooth=True, angle=40)
+
+        # stage 2: the neck. A stub between the plates, the kink, the post and the head
         ab = bmesh.new()
-        prof = [(0.0, -0.016, 0.016), (0.10, -0.020, 0.020), (0.55, -0.013, 0.024), (0.90, -0.010, 0.016), (1.0, -0.010, 0.012)]
-        for off in (-0.018, 0.010):
-            ra = []
-            for f, lo, hi in prof:
-                q = B.lerp(P, f)
-                ra.append([ab.verts.new((xc + off + dx_, q.y + up.y * h, q.z + up.z * h)) for dx_, h in ((0, lo), (0.008, lo), (0.008, hi), (0, hi))])
-            for k in range(len(ra) - 1):
-                for i in range(4):
-                    j = (i + 1) % 4
-                    ab.faces.new((ra[k][i], ra[k][j], ra[k + 1][j], ra[k + 1][i])).material_index = 0
-            ab.faces.new(ra[0][::-1]).material_index = 0
-            ab.faces.new(ra[-1]).material_index = 0
-        for f in (0.22, 0.48, 0.74):
-            q = B.lerp(P, f)
-            bar(ab, (0, q.y - 0.007 * t.y, q.z - 0.007 * t.z), (0, q.y + 0.007 * t.y, q.z + 0.007 * t.z), xc - 0.012, xc + 0.012, 0.016, 0)
-        c0, c1, c2 = B.lerp(P, 0.10) + up * 0.004, B.lerp(P, 0.56) + up * 0.004, B.lerp(P, 0.90) + up * 0.002
-        for (qa, qb, rr, mi) in ((c0, c1, 0.0105, 0), (c1, c2, 0.0055, 1)):
-            tt = (qb - qa).normalized()
-            n1 = Vector((1, 0, 0))
-            n2 = tt.cross(n1)
-            ra = [ab.verts.new(qa + (n1 * math.cos(2 * math.pi * k / 10) + n2 * math.sin(2 * math.pi * k / 10)) * rr) for k in range(10)]
-            rb = [ab.verts.new(qb + (n1 * math.cos(2 * math.pi * k / 10) + n2 * math.sin(2 * math.pi * k / 10)) * rr) for k in range(10)]
-            for k in range(10):
-                ab.faces.new((ra[k], ra[(k + 1) % 10], rb[(k + 1) % 10], rb[k])).material_index = mi
-            ab.faces.new(ra[::-1]).material_index = mi
-            ab.faces.new(rb).material_index = mi
-        pin(ab, (B.y, B.z), 0.012, xc - 0.028, xc + 0.028, 1)
-        pin(ab, (P.y, P.z), 0.0085, xc - 0.026, xc + 0.026, 1)
+        up = Vector((0, 0, 1))
+        path = [(K - d * 0.062 + nrm * 0.002, d, 0.0105, 0.012), (K - d * 0.030 + nrm * 0.003, d, 0.0115, 0.017)]
+        # the kink: a short curve from the slide line onto the post
+        a_in = K - d * 0.020
+        a_out = K + up * 0.030
+        for k in range(1, 6):
+            f = k / 6
+            q = a_in.lerp(K, f).lerp(K.lerp(a_out, f), f)
+            t = (K - a_in).lerp(a_out - K, f)
+            path.append((q + nrm * 0.003 * (1 - f), t, 0.0118 + 0.002 * f, 0.018 + 0.004 * f))
+        zl = H.z - K.z
+        for f, hx, hn in ((0.30, 0.0138, 0.0220), (0.52, 0.0138, 0.0205), (0.70, 0.0142, 0.0205), (0.80, 0.0170, 0.0245), (0.87, 0.0190, 0.0290), (1.12, 0.0190, 0.0290), (1.18, 0.0160, 0.0250)):
+            path.append((Vector((K.x, K.y, K.z + max(zl * f, 0.034))), up, hx, hn))
+        sweep(ab, path, 0, r=0.0055)
+        cyl(ab, H - ex * 0.0275, H + ex * 0.0275, 0.0075, 1, n=14)
+        for sg in (-1, 1):
+            cyl(ab, H + ex * sg * 0.0275, H + ex * sg * 0.0300, 0.0125, 1, n=16)
+            cyl(ab, H + ex * sg * 0.0300, H + ex * sg * 0.0315, 0.0065, 2, n=6)
         bmesh.ops.recalc_face_normals(ab, faces=ab.faces)
-        new_obj("wing_arm_" + tag, ab, ["metal_dark", "aluminium"], smooth=True, angle=40)
+        new_obj("wing_arm_" + tag, ab, AM, smooth=True, angle=40)
+
+        # on the wing: the pad and the two lugs the head bolts between
+        kb = bmesh.new()
+        zu = H.z + 0.013
+        box(kb, (H.x - 0.040, H.y - 0.050, zu - 0.004), (H.x + 0.040, H.y + 0.050, zu + 0.002), 0)
+        for sg in (-1, 1):
+            x0, x1 = sorted((H.x + sg * 0.0205, H.x + sg * 0.0260))
+            lug = [(H.y - 0.030, zu), (H.y + 0.030, zu), (H.y + 0.016, H.z - 0.014), (H.y - 0.016, H.z - 0.014)]
+            va = [kb.verts.new((x0, y, z)) for y, z in lug]
+            vb = [kb.verts.new((x1, y, z)) for y, z in lug]
+            kb.faces.new(va[::-1])
+            kb.faces.new(vb)
+            for k in range(4):
+                kb.faces.new((va[k], va[(k + 1) % 4], vb[(k + 1) % 4], vb[k]))
+        bmesh.ops.recalc_face_normals(kb, faces=kb.faces)
+        new_obj("wing_knuckle_" + tag, kb, ["gloss_black", "aluminium"], smooth=True, angle=40)
 
 
 WING_GEO = {}
 WING_RAKE = 58.0
-# Length of each telescoping stage. Stowed, both lie under the well floor behind the trunk liner, which
-# leaves 0.29 along the slide line.
-STRUT_LEN = 0.265
+# Length of the first telescoping stage. Stowed, it lies under the well floor behind the trunk liner, which
+# leaves 0.29 along the slide line. S_KINK is how far down that line the neck's kink sits when stowed; the
+# further down, the taller the post, and the shorter the second stage has to be to fit.
+STRUT_LEN = 0.262
+S_KINK = 0.195
 WING_PITCH = {"open": -12.0, "low_drag": 0.0, "air_brake": -72.0}
 
 

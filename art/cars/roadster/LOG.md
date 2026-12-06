@@ -2,6 +2,18 @@
 
 Newest first. Dimensions are metres at real scale.
 
+## 2026-12-06 (fourth pass): wing arms after the press photo
+
+The owner sent a crop of the real arm from `ae_New_Tesla_Roadster-2.jpg` and asked for the arms to look proper. Ours were a plain tube, a rod and a flat beam.
+
+**Read of the photo.** A gloss black swan-neck: two plates rake up out of the deck at the tail edge with a cylinder and rod between them; they meet at a kink; above the kink a single thick post stands vertical; its head is a rounded block with a bolt through it, against the underside of the wing. The dead-rear launch image shows the same arm as a slim upright from behind.
+
+**Built.** `wing_strut_l/r` are the two plates (splayed towards the deck) and the actuator barrel; `wing_rod_l/r` the rod and its eye at the kink; `wing_arm_l/r` the neck, post and head with its bolt; `wing_knuckle_l/r` the pad and lugs on the wing. The plates and barrel are the first telescoping stage, the rod and neck the second, so the motion is still one straight slide. On the real car the lower link probably turns about its base while the actuator pushes it; ours telescopes, because a turning link cannot follow a straight slide.
+
+**The pivot moved** to the bolt in the head, 9 cm behind where it was, so the slide line changed a little to leave the raised wing where it was: 27.8° and 0.447 m (was 25.6° and 0.439 m). `deploy_m` is 0.2359 and 0.2114. The post is as tall as the space under the well floor allows, about 11 cm.
+
+**Checked.** Rendered from the photo's angle, and the slide at 0, 33, 66 and 100 % and in the three deployed positions. Nothing shows stowed. At the air-brake angle the wing's leading edge meets the top of the post under the wing; it is hidden from behind. 95 nodes, same names.
+
 ## 2026-12-06 (third pass): the wing slides out, it does not swing
 
 The owner: "the way the wing opens is wrong. it doesnt swing open like a door. Rather the arms push the wing up and out".
