@@ -22,6 +22,16 @@ After pulling, re-import once before running, so Godot picks up new models, text
 godot --headless --path game --import
 ```
 
+`tools/play.sh` does all of this in one go: it builds the native library, re-imports and launches. Give it a branch or a pull request number to try someone's change without touching your own checkout:
+
+```bash
+tools/play.sh                              # this checkout
+tools/play.sh modeling-agent/door-cards    # a branch
+tools/play.sh 17                           # a pull request
+```
+
+A branch or PR is checked out in a separate `../phone-racer-play` worktree, which is reset on every run, and your menu settings are copied into it.
+
 Without a phone, drive with the keyboard or send fake input with `python3 tools/fake_phone.py`.
 
 ### Linux
