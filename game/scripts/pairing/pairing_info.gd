@@ -12,7 +12,7 @@ static func local_hosts() -> PackedStringArray:
 		for ip: String in iface["addresses"]:
 			if not _usable(ip):
 				continue
-			if name.begins_with("en") and _is_private_lan(ip):
+			if _is_lan_interface(name) and _is_private_lan(ip):
 				if not preferred.has(ip):
 					preferred.append(ip)
 			elif not others.has(ip) and not preferred.has(ip):
@@ -23,6 +23,11 @@ static func local_hosts() -> PackedStringArray:
 
 static func pairing_url(port: int) -> String:
 	return "phoneracer://pair?hosts=%s&port=%d" % [",".join(local_hosts()), port]
+
+
+# en* is wired or Wi-Fi on macOS and wired on Linux; wl* and eth* cover the rest of Linux.
+static func _is_lan_interface(name: String) -> bool:
+	return name.begins_with("en") or name.begins_with("wl") or name.begins_with("eth")
 
 
 static func _usable(ip: String) -> bool:

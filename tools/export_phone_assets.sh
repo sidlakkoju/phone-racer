@@ -2,7 +2,13 @@
 set -euo pipefail
 
 root=${0:A:h:h}
-blender=${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}
+if [[ -n "${BLENDER:-}" ]]; then
+  blender=$BLENDER
+elif [[ -x /Applications/Blender.app/Contents/MacOS/Blender ]]; then
+  blender=/Applications/Blender.app/Contents/MacOS/Blender
+else
+  blender=blender
+fi
 godot_bin=${GODOT:-godot}
 models="$root/controller/PhoneRacer/Models"
 stage="$root/controller/build/phone_export"
