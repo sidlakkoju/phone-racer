@@ -12,6 +12,7 @@ pub const TABLE_STEP: f64 = 1.0;
 pub struct CarLimits {
     pub mu_lat: f64,
     pub mu_brake: f64,
+    pub normal_g: f64,
     pub downforce_k: f64,
     pub lateral_df_k: f64,
     pub aero_front_share: f64,
@@ -34,6 +35,7 @@ impl CarLimits {
         let traction_df_k = downforce_k * (1.0 - aero_front_share) / (1.0 - front_weight);
         let drag_k = 0.5 * AIR_DENSITY * t.total_drag_area() / t.mass;
         let rolling = t.rolling_resistance * G;
+        let normal_g = G * (1.0 + t.fan_downforce / t.mass).powf(t.load_sensitivity);
         let mut table = vec![0.0f64; 121];
         let mut top_speed = 0.0;
         for (i, slot) in table.iter_mut().enumerate() {
@@ -42,13 +44,13 @@ impl CarLimits {
             for &r in &t.gear_ratios {
                 let ratio = r as f32 as f64;
                 let rpm = v / t.wheel_radius_rear * ratio * t.final_drive * 60.0 / TAU;
-                if rpm > t.shift_up_rpm + 150.0 {
+                if rpm > t.shift_up_rpm + 150.0 || rpm > t.redline_rpm {
                     continue;
                 }
                 let force = torque_at(t, maxf(rpm, t.launch_rpm)) * ratio * t.final_drive * t.drivetrain_efficiency / t.wheel_radius_rear;
                 best = maxf(best, force);
             }
-            let traction = t.tire_grip * TRACTION_FACTOR * (G + traction_df_k * v * v);
+            let traction = t.tire_grip * TRACTION_FACTOR * (normal_g + traction_df_k * v * v);
             let a = minf(best / t.mass, traction) - drag_k * v * v - rolling;
             *slot = a as f32 as f64;
             if a > 0.05 {
@@ -58,6 +60,7 @@ impl CarLimits {
         CarLimits {
             mu_lat: t.tire_grip * LAT_FACTOR,
             mu_brake: t.tire_grip * BRAKE_FACTOR,
+            normal_g,
             downforce_k,
             lateral_df_k,
             aero_front_share,
@@ -73,12 +76,12 @@ impl CarLimits {
 
     #[inline]
     pub fn lateral(&self, v: f64) -> f64 {
-        self.mu_lat * (G + self.lateral_df_k * v * v)
+        self.mu_lat * (self.normal_g + self.lateral_df_k * v * v)
     }
 
     #[inline]
     pub fn braking(&self, v: f64) -> f64 {
-        self.mu_brake * (G + self.downforce_k * v * v) + self.drag_k * v * v + self.rolling
+        self.mu_brake * (self.normal_g + self.downforce_k * v * v) + self.drag_k * v * v + self.rolling
     }
 
     #[inline]
@@ -108,7 +111,7 @@ impl CarLimits {
         if denom <= 1e-6 {
             return self.top_speed;
         }
-        minf((mu * G / denom).sqrt(), self.top_speed)
+        minf((mu * self.normal_g / denom).sqrt(), self.top_speed)
     }
 }
 

@@ -286,11 +286,13 @@ impl Car {
         let drag = -vel * vel.length() * 0.5 * AIR_DENSITY * t.total_drag_area() * (1.0 - self.draft);
         let tow = TOW_ACCEL * self.draft * (self.speed * self.speed / (TOW_FULL_SPEED * TOW_FULL_SPEED)).clamp(0.0, 1.0);
         let mass = t.mass;
+        let sealed = self.wheels.iter().filter(|w| w.grounded).count() as f64 / 4.0;
+        let fan = up * (t.fan_downforce * GRAVITY.y * sealed);
         let front_at = self.to_global(DVec3::new(0.0, t.mount_height, t.axle_front()));
         let rear_at = self.to_global(DVec3::new(0.0, t.mount_height, t.axle_rear()));
         self.apply_force(-up * self.aero_front, front_at);
         self.apply_force(-up * self.aero_rear, rear_at);
-        self.apply_central_force(drag + fwd * mass * tow);
+        self.apply_central_force(drag + fan + fwd * mass * tow);
     }
 
     pub fn ride_multipliers(&self) -> (f64, f64) {
@@ -490,7 +492,23 @@ impl Car {
         self.torque += torque_sum;
     }
 
+    fn vectoring(&self) -> f64 {
+        let t = &self.tuning;
+        if t.torque_vectoring <= 0.0 || self.gear < 1 || self.speed < 3.0 {
+            return 0.0;
+        }
+        let load: f64 = self.wheels.iter().map(|w| w.load).sum();
+        let mu = t.tire_grip * (load.max(400.0) / 4.0 / NOMINAL_LOAD).powf(t.load_sensitivity - 1.0);
+        let max_yaw = mu * 0.8 * load / t.mass / self.speed;
+        let target = (-self.speed * self.steer_angle.tan() / t.wheelbase).clamp(-max_yaw, max_yaw);
+        let actual = self.angular_velocity.dot(self.up());
+        let error = actual - target;
+        let gain = if error * actual > 0.0 { t.torque_vectoring } else { t.torque_vectoring * 0.3 };
+        (error * gain).clamp(-1.0, 1.0)
+    }
+
     fn update_drivetrain(&mut self) {
+        let vectoring = self.vectoring();
         let (throttle, mut brake) = self.pedals();
         let wheel_rpm = self.wheel_rpm().abs();
         let ratio = self.ratio();
@@ -513,10 +531,17 @@ impl Car {
         }
         self.engine_load = torque / t.peak_torque;
         let axle_torque = torque * ratio * t.final_drive * t.drivetrain_efficiency;
-        let lock_limit = t.lsd_preload + axle_torque.abs() * 0.5;
-        let lock = ((self.wheels[2].spin - self.wheels[3].spin) * t.lsd_stiffness).clamp(-lock_limit, lock_limit);
-        self.wheels[2].drive_torque = axle_torque * 0.5 - lock;
-        self.wheels[3].drive_torque = axle_torque * 0.5 + lock;
+        if t.torque_vectoring > 0.0 {
+            let cap = t.peak_torque * ratio.abs() * t.final_drive * t.drivetrain_efficiency * 0.5;
+            let shift = vectoring * cap * throttle * (1.0 - brake);
+            self.wheels[2].drive_torque = (axle_torque * 0.5 + shift).clamp(-cap, cap);
+            self.wheels[3].drive_torque = (axle_torque * 0.5 - shift).clamp(-cap, cap);
+        } else {
+            let lock_limit = t.lsd_preload + axle_torque.abs() * 0.5;
+            let lock = ((self.wheels[2].spin - self.wheels[3].spin) * t.lsd_stiffness).clamp(-lock_limit, lock_limit);
+            self.wheels[2].drive_torque = axle_torque * 0.5 - lock;
+            self.wheels[3].drive_torque = axle_torque * 0.5 + lock;
+        }
         self.wheels[0].drive_torque = 0.0;
         self.wheels[1].drive_torque = 0.0;
         self.tc_active = false;

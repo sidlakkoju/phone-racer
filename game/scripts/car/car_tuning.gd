@@ -32,6 +32,7 @@ const WING_LD_REAR := 5.0
 @export var drag_area := 0.52
 @export var downforce_front := 135.0
 @export var downforce_rear := 275.0
+@export var fan_downforce := 0.0
 @export var aero_ride_sensitivity := 1.0
 @export var rolling_resistance := 0.012
 
@@ -82,6 +83,7 @@ const WING_LD_REAR := 5.0
 @export var shift_down_rpm := 4800.0
 @export var lsd_stiffness := 45.0
 @export var lsd_preload := 120.0
+@export var torque_vectoring := 0.0
 @export var reverse_engage_kmh := 3.0
 
 @export_group("Brakes")
@@ -126,7 +128,7 @@ func wheel_width(front: bool) -> float:
 func static_compression(front: bool) -> float:
 	var wf := (wheelbase * 0.5 + com_forward) / wheelbase
 	var share := wf if front else 1.0 - wf
-	return mass * 9.8 * share * 0.5 / (spring_front if front else spring_rear)
+	return (mass + fan_downforce) * 9.8 * share * 0.5 / (spring_front if front else spring_rear)
 
 
 func ground_offset() -> float:
