@@ -41,6 +41,11 @@ def split_windshield():
         o.data.materials.append(w)
         names.append("glass_ws")
     wi, gi = names.index("glass_ws"), names.index("glass")
+    # the glass panels carry a few slivers of paint at their corners. The game hides the glass in the
+    # cockpit view only if every surface of the object is transparent, so they must not stay paint
+    for p in o.data.polygons:
+        if p.material_index not in (wi, gi):
+            p.material_index = gi
     for p in o.data.polygons:
         if p.material_index == gi and p.center.y > RL.Y_ROOF_F and abs(p.normal.x) < 0.6:
             p.material_index = wi
