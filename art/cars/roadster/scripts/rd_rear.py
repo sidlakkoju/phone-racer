@@ -145,6 +145,35 @@ def jet_fan(bm, r):
     lathe(bm, hole, segs=32, axis="y", center=(0, 0, 0), mat_index=1)
 
 
+def wing_tail(wl, thick=0.012):
+    """Give the tail lip thickness and join it into wing_main."""
+    w = bpy.data.objects.get("wing_main")
+    if w is None:
+        wl.free()
+        return
+    bmesh.ops.recalc_face_normals(wl, faces=wl.faces)
+    wl.normal_update()
+    if sum(f.normal.z - f.normal.y for f in wl.faces) < 0:
+        bmesh.ops.reverse_faces(wl, faces=wl.faces)
+        wl.normal_update()
+    outer = list(wl.faces)
+    vmap = {v: wl.verts.new(v.co - v.normal * thick) for v in list(wl.verts)}
+    for f in outer:
+        wl.faces.new([vmap[v] for v in reversed(f.verts)]).material_index = 0
+    for e in [e for e in wl.edges if len(e.link_faces) == 1 and e.verts[0] in vmap and e.verts[1] in vmap]:
+        a, b = e.verts
+        wl.faces.new((a, b, vmap[b], vmap[a])).material_index = 0
+    bmesh.ops.recalc_face_normals(wl, faces=wl.faces)
+    o = new_obj("_tmp_wing_tail", wl, ["paint"], angle=35)
+    for s in bpy.context.selected_objects:
+        s.select_set(False)
+    o.select_set(True)
+    w.select_set(True)
+    bpy.context.view_layer.objects.active = w
+    bpy.ops.object.join()
+    w.select_set(False)
+
+
 def build_rear():
     wipe(["body_rear", "body_blade", "body_blade_back", "light_tail", "light_brake", "branding_plate", "branding_text", "thruster_rear", "bumper_rear", "fan_"])
     tsec = RL.section(RL.Y_TAIL)
@@ -194,27 +223,36 @@ def build_rear():
         return pts, True
 
     bm = bmesh.new()
-    top = [bm.verts.new((x, ty(x) - 0.001, zt(x) - 0.001)) for x in xs]
-    lip = [bm.verts.new((x, yc(x) + 0.004, zt(x) - 0.012)) for x in xs]
-    lip2 = [bm.verts.new((x, yc(x) + 0.03, zt(x) - 0.022)) for x in xs]
-    strip(bm, top, lip, 0)
-    strip(bm, lip, lip2, 0)
+    # The wing runs to the very back of the car: the shelf from the deck edge to the light bar and the
+    # corner returns beside the bar are the wing's trailing edge, so they are built into wing_main and
+    # lift with it. Only the fascia under the bar stays on the body.
+    wl = bmesh.new()
+    tops = [(x, ty(x) - 0.001, zt(x) - 0.001) for x in xs]
+    lips = [(x, yc(x) + 0.004, zt(x) - 0.012) for x in xs]
+    lip2s = [(x, yc(x) + 0.03, zt(x) - 0.022) for x in xs]
+    wt_, wp_, wq_ = ([wl.verts.new(q) for q in row] for row in (tops, lips, lip2s))
+    strip(wl, wt_, wp_, 0)
+    strip(wl, wp_, wq_, 0)
     rows = []
     for z, dy in ((0.817, 0.018), (0.790, -0.002), (0.778, 0.0)):
         rows.append([bm.verts.new((x, yc(x) + dy, z)) for x in xs])
     for a, b in zip(rows, rows[1:]):
         strip(bm, a, b, 0)
     for s_, sg in ((0, -1), (-1, 1)):
-        col = [top[s_], lip[s_], lip2[s_]] + [r[s_] for r in rows]
+        colp = [tops[s_], lips[s_], lip2s[s_]] + [tuple(r[s_].co) for r in rows]
         zt_, zb_ = float(deck[3][2]), float(l3[2])
         if zb_ < 0.776:
-            col.append(bm.verts.new((xs[s_], yc(xs[s_]) + 0.02 * (0.778 - zb_) / 0.06, zb_)))
+            colp.append((xs[s_], yc(xs[s_]) + 0.02 * (0.778 - zb_) / 0.06, zb_))
         xt_, xb_ = float(deck[3][0]), float(l3[0])
-        side = []
-        for v in col:
-            w = min(max((zt_ - v.co.z) / (zt_ - zb_), 0.0), 1.0)
-            side.append(bm.verts.new((sg * (xt_ + (xb_ - xt_) * w), float(deck[3][1]) + (float(l3[1]) - float(deck[3][1])) * w, zt_ + (zb_ - zt_) * w)))
-        strip(bm, col, side, 0)
+        sidep = []
+        for q in colp:
+            w = min(max((zt_ - q[2]) / (zt_ - zb_), 0.0), 1.0)
+            sidep.append((sg * (xt_ + (xb_ - xt_) * w), float(deck[3][1]) + (float(l3[1]) - float(deck[3][1])) * w, zt_ + (zb_ - zt_) * w))
+        strip(wl, [wl.verts.new(q) for q in colp[:4]], [wl.verts.new(q) for q in sidep[:4]], 0)
+        strip(bm, [bm.verts.new(q) for q in colp[3:]], [bm.verts.new(q) for q in sidep[3:]], 0)
+        # black return behind the wing's corner, seen when the wing is up
+        strip(bm, [bm.verts.new((q[0] - sg * 0.006, q[1] + 0.016, q[2] - 0.004)) for q in colp[:4]], [bm.verts.new((q[0] - sg * 0.006, q[1] + 0.016, q[2] - 0.004)) for q in sidep[:4]], 1)
+    wing_tail(wl)
     hst = side_table()
     skin_x = lambda y: float(np.interp(y, hst[:, 1], hst[:, 0])) - 0.004
     hcols = []
@@ -242,6 +280,8 @@ def build_rear():
     h2 = [bm.verts.new((x, yc(x) + 0.022, 0.851)) for x in xl]
     h3 = [bm.verts.new((x, yc(x) + 0.022, 0.827)) for x in xl]
     h4 = [bm.verts.new((x, yc(x) + 0.018, 0.817)) for x in xl]
+    hr = [bm.verts.new((x, yc(x) + 0.006, zt(x) - 0.062)) for x in xl]
+    strip(bm, hr, ht, 1)
     strip(bm, ht, h0, 1)
     strip(bm, h0, h1, 1)
     strip(bm, h1, h2, 1)

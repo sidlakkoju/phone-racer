@@ -146,8 +146,22 @@ def pose(**amt):
         if h.name not in _REST:
             _REST[h.name] = (h.rotation_euler.to_quaternion(), h.location.copy())
         q0, l0 = _REST[h.name]
-        h.rotation_euler = (q0 @ Quaternion(axes[h["open_axis"]], math.radians(h["open_deg"]) * a)).to_euler()
+        deg = h.get(str(amt.get("wing_state", "open")) + "_deg", h["open_deg"]) if h.name.startswith("wing") else h["open_deg"]
+        h.rotation_euler = (q0 @ Quaternion(axes[h["open_axis"]], math.radians(deg) * a)).to_euler()
         h.location = l0 + Vector((0, 0, h.get("raise_m", 0.0) * a))
+    signed = {"X": Vector((1, 0, 0)), "Y": Vector((0, 1, 0)), "Z": Vector((0, 0, 1)), "+X": Vector((1, 0, 0)), "+Y": Vector((0, 1, 0)), "+Z": Vector((0, 0, 1)),
+              "-X": Vector((-1, 0, 0)), "-Y": Vector((0, -1, 0)), "-Z": Vector((0, 0, -1))}
+    for h in bpy.data.objects:
+        if "deploy_m" not in h or "open_axis" in h:
+            continue
+        key = next((k for k in ("wing", "thruster", "skirt") if h.name.startswith(k)), None)
+        a = amt.get(key) if key else None
+        if a is None:
+            a = amt.get("all", 0.0) if key == "wing" else 0.0
+        if h.name not in _REST:
+            _REST[h.name] = (h.rotation_euler.to_quaternion(), h.location.copy())
+        q0, l0 = _REST[h.name]
+        h.location = l0 + (q0 @ signed[str(h.get("deploy_axis", h.get("deploy_axis_blender", "-Z")))]) * h["deploy_m"] * a
     bpy.context.view_layer.update()
 
 

@@ -1,0 +1,94 @@
+# Roadster model log
+
+Newest first. Dimensions are metres at real scale.
+
+## 2026-12-06 (fifth pass): header and A-pillar joined
+
+The owner sent a crop of the driver's-eye view: the windscreen header and the A-pillar "doesnt look solid" where they meet.
+
+**What was wrong.** The header was a straight bar that stopped at x = ±0.56 with an open square end, lying over the side of the cant rail. Its end showed as a step, with a sliver of light above it.
+
+**Built.** The header and its two corners are now one skin (`header()` in `rd_cabin.py`). Each end flares fore and aft in a fillet about 10 cm in radius and runs onto the rail along the rail's own centreline, 1.5 mm under its crown, so the rail's inboard shoulder is covered and the two read as one pressing.
+
+**Also at the pillar foot.** Two things the same crop showed:
+
+- The pillar ran straight on past the windscreen base, out of the skin, and the tuck step crumpled its end. It now turns down and inboard and ends under the dash top.
+- The jagged dark pieces beside the foot were the front kick panel. Above the dash top its rays found the scuttle, not the body side, and built faces there. It now stops at the dash top forward of y = 1.12.
+
+**Checked.** Rendered from the driver's eye, from below the corner, from the passenger side and from outside through the glass. Shell check as before: the same two vertices 2 mm out at the cant rail. 95 nodes, nothing renamed, no extras changed; 248,280 triangles.
+
+## 2026-12-06 (fourth pass): wing arms after the press photo
+
+The owner sent a crop of the real arm from `ae_New_Tesla_Roadster-2.jpg` and asked for the arms to look proper. Ours were a plain tube, a rod and a flat beam.
+
+**Read of the photo.** A gloss black swan-neck: two plates rake up out of the deck at the tail edge with a cylinder and rod between them; they meet at a kink; above the kink a single thick post stands vertical; its head is a rounded block with a bolt through it, against the underside of the wing. The dead-rear launch image shows the same arm as a slim upright from behind.
+
+**Built.** `wing_strut_l/r` are the two plates (splayed towards the deck) and the actuator barrel; `wing_rod_l/r` the rod and its eye at the kink; `wing_arm_l/r` the neck, post and head with its bolt; `wing_knuckle_l/r` the pad and lugs on the wing. The plates and barrel are the first telescoping stage, the rod and neck the second, so the motion is still one straight slide. On the real car the lower link probably turns about its base while the actuator pushes it; ours telescopes, because a turning link cannot follow a straight slide.
+
+**The pivot moved** to the bolt in the head, 9 cm behind where it was, so the slide line changed a little to leave the raised wing where it was: 27.8° and 0.447 m (was 25.6° and 0.439 m). `deploy_m` is 0.2359 and 0.2114. The post is as tall as the space under the well floor allows, about 11 cm.
+
+**Checked.** Rendered from the photo's angle, and the slide at 0, 33, 66 and 100 % and in the three deployed positions. Nothing shows stowed. At the air-brake angle the wing's leading edge meets the top of the post under the wing; it is hidden from behind. 95 nodes, same names.
+
+## 2026-12-06 (third pass): the wing slides out, it does not swing
+
+The owner: "the way the wing opens is wrong. it doesnt swing open like a door. Rather the arms push the wing up and out".
+
+The arms used to turn 115° about pins on the tail edge, carrying the wing over on an arc. Now two telescoping struts each side push the wing along one straight line, 25.6° above horizontal, 0.439 m. The raised wing ends exactly where it did before, so the comparison with the Petersen and press side photos still holds; only the path changed. This is the inclined linear actuator layout of the patent's FIG. 4A to 4C, and it matches the shallow black struts under the wing in `wing_side-raised-door-open.jpeg`.
+
+**Nodes.** `wing_arm_hinge` is gone. New: `wing_strut_slide` (first stage, `deploy_m` 0.2193, `deploy_axis` "-Y") with the tubes `wing_strut_l/r`, and its child `wing_rod_slide` (second stage, `deploy_m` 0.2199) with the rods `wing_rod_l/r`, the arms `wing_arm_l/r` and `wing_pivot`. `wing_pivot` now holds only the pitch: `open_deg` -12, `low_drag_deg` 0, `air_brake_deg` -72. The arms no longer move on their own: they are the beams under the wing between the rod tops and the pivot.
+
+**Two stages, because of space.** Stowed, the struts have to hide under the well floor, and the trunk liner is 0.28 m down the slide line. One 0.44 m rod would come through into the trunk. Two 0.258 m stages fit with 13 mm to spare.
+
+**Low drag** is now the wing fully out and flat. It used to sit 7 cm lower and further back on a second arm angle; a single slide line cannot do that.
+
+**`pose()`** in `rd_tools.py` now also moves parts that slide (`deploy_m`): keys `wing`, `thruster`, `skirt`.
+
+**Checked.** Rendered at 0, 33, 66 and 100 % and in all three deployed positions, from the side and the rear three-quarter: nothing clips, and nothing shows when stowed. 95 nodes, 245,124 triangles.
+
+## 2026-12-06 (second pass): wing to the tail edge, bucket seats, wheels, tint, thruster pipes
+
+From the owner's notes on the first export and the game side's in-game renders.
+
+**Wing.** A strip of body colour stayed behind when the wing lifted. The real wing is the whole top of the tail (Instagram photo of the raised wing, `wing_event-rear34R-raised-high.jpg`). The 10 cm shelf from the deck edge to the light bar and the upper corner returns are now part of `wing_main`, with thickness. The light bar, its black surround and the white band under it stay on the body. Same nodes; the hinge is 2 mm lower and the angles moved by 0.4° (`open_deg` 115.16 / -127.16, `low_drag_deg` 137.16 / -137.16, `air_brake_deg` 115.16 / -187.16).
+
+**Front thrusters: a correction.** The first pass moved them inside the sill and deleted `thruster_fairing_f`, on the belief that no photo of them existed. One does (`to_Tesla-Roadster-Rocket-Nozzles_Max-Power_beffjezos.jpg`): a body-colour bullet fairing on the body side behind the front wheel with the nozzle below it. That is restored: `thruster_fairing_f` is back as an ogive, the bells stow inside it, `deploy_m` is 0.1121, and the sill ports and footwell boxes are gone.
+
+**Rear thruster pipes.** The feed lines came out of the body and curved down into each nozzle as a chrome elbow. On the real car (Tesla's rear launch image) a black pipe runs straight up from each nozzle through the carbon shelf into the white body. Now a fixed black riser does that, with collars at the shelf; the nozzle's own pipe slides inside it when it drops, and the feed line joins the riser inside the body. `deploy_m` is unchanged at 0.1423.
+
+**Seats.** Rebuilt as one-piece carbon buckets against `em_tesla-roadster-gallery-65-1920.jpg`, `cb_2028-tesla-roadster-interior-7.jpg`, `tes_seats.jpg` and `ae_New_Tesla_Roadster-7.jpg`: a carbon shell with a proud rim, deep side bolsters and shoulder wings in grey suede, a white centre lane, and a faceted head pad standing off the shell above the badge. Same nodes and trim extras.
+
+**Wheels.** The spokes were flat twisted blades. They are now ridges, /\ in section, low at the rim and rising to a proud hub, so the six together read as a star. The spokes are also wider and nearly parallel, the silver edge strips are thinner and brighter, and the face is flatter. The hub is a round black cap.
+
+**Glass.** The first tint (alpha 0.58 with a mid copper base colour) read as milky orange in the game's daylight, and the owner asked for a heavy tint. The base is now dark and almost fully metallic, so it has next to no diffuse colour and the gold comes from reflection: `glass` (0.125, 0.068, 0.030), metallic 0.92, alpha 0.90; `glass_ws` (0.11, 0.062, 0.030), metallic 0.88, alpha 0.60. Not yet checked in the game.
+
+**Cabin, from the in-game cockpit view.** The pillar, cant rail, header, spine, hoop and B-pillar trims were hard-edged slabs in mid grey. They now have a fully rounded section, twice the samples along their length, and a dark suede (`pillar_suede` 0.036, `headliner` 0.046). The centre screen was a blank dark red: it now shows a dark map with a route, a car panel and a dock (`textures/screen_ui.png`, material `screen_ui`, base colour and emission). The gauge faces (`screen`) are near-black glass.
+
+**Checks.** Shell check: two interior vertices are 2 mm outside the skin at the cant rail (was one at 9 mm); the rest are `body_under` flanges as before. Wing rendered in all four positions. Thrusters rendered stowed and dropped.
+
+**Export.** 90 nodes (adds `thruster_fairing_f` back, removes none), 244,404 triangles, 8.2 MB. New material `screen_ui` and image `screen_ui`.
+
+## 2026-12-06: interior rebuild, wing kinematics, real scale
+
+Target: the 2026 production Roadster, Rocket trim.
+
+**Scale.** The model was 2.6% too big (wheelbase 2.8986 against the real 2.825). The build now ends with `rd_scale.apply()`, which scales everything by 0.9746 about the ground origin. Wheelbase 2.825, track 1.6325 / 1.6763, wheel radius 0.3425 / 0.3670, tyre width 0.2875 / 0.3509, axle midpoint y -0.0707, body 4.637 × 2.068 × 1.193. Driver eye (-0.409, -0.458, 0.994).
+
+**Cabin.** Rebuilt in `rd_cabin.py`. The pillars, cant rails, windscreen header, roof spine, hoop and B-pillar trims are solid sections that follow the shell (the build ray-casts the body and glass to place them). New: toe board, kick panels and quarter panels, suede bulkhead, a dark glass partition between cabin and trunk, a carbon trunk liner that wraps the wheel-arch tubs and the drive unit, door cards to the full door length with a liner up to the glass, seat belts, pedals further back, and a new yoke (squircle rim, shield pad, no logo, no paddles) with `lock_to_lock_deg = 180`. A last pass pulls any trim vertex that reaches the outer skin back inside it. Build order changed so the cabin is built after the floor and drive unit and can see them.
+
+Checked by ray sweeps from the driver's eye (about 14,000 rays): looking up and down nothing but cabin is visible. To the sides and rear about 70 rays still reach the bare inside of the shell or the door edge behind the B-pillar, 4 reach the floor pan in the footwell, and 2 slip through hairline gaps at the front of the doors. None reaches the ground or the drive unit.
+
+**Tanks.** Both rebuilt in `rd_interior.py` with a filament-wound surface (generated textures in `textures/`), aluminium polar bosses, saddles, straps, valves and thicker lines. The 400 L cabin tank lies fore-aft in the passenger seat position on two saddles and no longer cuts the dash. The trunk tank is transverse, fills the trunk, and feeds the four rear thrusters through one actuated valve and a manifold.
+
+**Thrusters.** The four down-thrusters stow out of sight and carry `deploy_m` and `deploy_axis`. The front pair moved from the fender (where they needed a paint blister, `thruster_fairing_f`, now gone) to inside the sill between the wheel arch and the door, with a port underneath and a carbon box over each in the footwell corner. The rear pair sit above the blade and drop through ports in it.
+
+**Wing.** The arms used to lean forward. They now swing up and over to lean back 58°, carrying the wing up and behind the tail, matching the Petersen and cut-out photos. Three positions besides stowed: high downforce, low drag (arms at 36°, wing flat) and air brake (wing at -72°). One `wing_arm_hinge` replaces `wing_arm_hinge_l/_r` and `wing_arm_base_l/_r`; `wing_pivot` is now its child and `raise_m` is 0.
+
+**Glass.** Gold Glazed tint, from Tesla's own top-down press image: a warm copper see-through tint with a slight metallic sheen. `glass` is base colour (0.27, 0.15, 0.075), alpha 0.58, metallic 0.35; the windscreen (`glass_ws`) is (0.26, 0.15, 0.08), alpha 0.40, metallic 0.25. It was a near-opaque dark brown before.
+
+**Removed at the owner's request.** The diagonal braces at the windscreen corners and the logo on the yoke.
+
+**Export.** 89 nodes, 239,986 triangles (was 93 nodes, 156,718), 8.0 MB. The growth is the cabin: seats +26,000, tanks +23,000, tub +10,500, door cards +8,500, yoke +6,300.
+
+**Render against photo.** Interior judged against `evd_1.webp`, `tes_steering-yoke.jpg` and the `cb_…interior` set; wing against `wing_petersen-photo-side-raised.jpeg` and `dtc_rear34-doors-open-wing-up-cutout.jpg`. Photo overlays for the front, rear and top were not redone at the new scale; the side overlay camera in `out/cams_side.json` is in design units.
+
+**Not done.** See Open items in the README: paint and cabin materials, T-tops, wheel faces, overlays at the new scale.

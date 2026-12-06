@@ -5,6 +5,7 @@ from mathutils import Vector, Matrix
 from rd_common import *
 from rd_details import nozzle, mirror_x, thruster_obj, thruster_bell, body_bvh, project, cut_port
 import rd_lines as RL
+import rd_cabin as CB
 
 YAW_Y, YAW_Z, YAW_R = 1.86, 0.215, 0.030
 
@@ -88,77 +89,255 @@ def build_interior():
     warp_y(new_obj("screen", bm, ["screen", "trim_black"], smooth=False))
 
 
-def copv(bm, c, r, L, axis, segs=28, mi=0, band=1, boss=2):
-    prof = []
-    nd = 8
-    for k in range(nd + 1):
-        a = math.pi / 2 * k / nd
-        prof.append((-L / 2 - r * 0.72 * math.cos(a), max(r * math.sin(a), 0.0005) if k else 0.05))
-    prof2 = [(-a, rr) for (a, rr) in prof[::-1]]
-    lathe(bm, prof + prof2, segs=segs, axis=axis, center=c, mat_index=mi)
-    for a in (-L / 2 + 0.01, L / 2 - 0.01, 0.0):
-        w = 0.022
-        lathe(bm, [(a - w, r + 0.001), (a - w, r + 0.006), (a + w, r + 0.006), (a + w, r + 0.001)], segs=segs, axis=axis, center=c, mat_index=band)
-    e = L / 2 + r * 0.72
-    for s in (-1, 1):
-        pr = [(s * (e - 0.01), 0.05), (s * (e + 0.03), 0.05), (s * (e + 0.03), 0.03), (s * (e + 0.07), 0.03), (s * (e + 0.07), 0.0005)]
-        lathe(bm, pr, segs=12, axis=axis, center=c, mat_index=boss)
+TANK_C = (0.53, -0.15, 0.685)
+TANK_R, TANK_L, TANK_D = 0.365, 0.56, 0.292
+REAR_C = (0.0, -1.27, 0.755)
+REAR_R, REAR_L, REAR_D = 0.355, 0.30, 0.30
+V_CF, V_BK, V_AL, V_RB = range(4)
+VMATS = ["copv", "metal_dark", "aluminium", "trim_black"]
+POLE = 0.046
+
+
+def copv_textures():
+    import os
+    import numpy as np
+    d = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures"
+    pc, pn = d + "/copv_wind.png", d + "/copv_wind_n.png"
+    if not (os.path.exists(pc) and os.path.exists(pn)):
+        N = 512
+        rng = np.random.default_rng(7)
+        v = np.arange(N) / N
+        h = np.zeros(N)
+        for f, a in ((16, 0.45), (48, 0.30), (128, 0.30), (200, 0.15)):
+            h += a * np.sin(2 * np.pi * (f * v + rng.random()))
+        h += 0.7 * (((v * 16) % 1.0) < 0.07)
+        h += 0.2 * np.repeat(rng.standard_normal(64), 8)
+        H = np.tile(h[:, None], (1, N)) + 0.06 * rng.standard_normal((N, N))
+        t = (H - H.min()) / (H.max() - H.min())
+        col = np.ones((N, N, 4), dtype=np.float32)
+        base = 0.045 + 0.075 * t
+        col[..., 0], col[..., 1], col[..., 2] = base, base, base * 1.06
+        dh = (np.roll(H, -1, 0) - np.roll(H, 1, 0)) * 0.9
+        nx = np.zeros_like(dh)
+        ln = np.sqrt(dh * dh + 1.0)
+        nrm = np.ones((N, N, 4), dtype=np.float32)
+        nrm[..., 0], nrm[..., 1], nrm[..., 2] = 0.5, 0.5 - 0.5 * dh / ln, 0.5 + 0.5 / ln
+        for path, px, cs in ((pc, col, "sRGB"), (pn, nrm, "Non-Color")):
+            img = bpy.data.images.new("_copv_tmp", N, N, alpha=False)
+            img.colorspace_settings.name = cs
+            img.pixels.foreach_set(px.ravel())
+            img.filepath_raw = path
+            img.file_format = "PNG"
+            img.save()
+            bpy.data.images.remove(img)
+    m = bpy.data.materials.get("copv")
+    if m and not any(n.type == "TEX_IMAGE" for n in m.node_tree.nodes):
+        bpy.data.materials.remove(m)
+    return pc, pn
+
+
+def axp(axis, c, a, u, w):
+    return Vector(c) + (Vector((u, a, w)) if axis == "y" else Vector((a, u, w)))
+
+
+def vessel(bm, c, r, L, depth, axis, segs=56, step=0.005, mi=V_CF):
+    rd = r - step
+    t0 = math.asin(POLE / rd)
+    half = []
+    for k in range(15):
+        t = t0 + (math.pi / 2 - t0) * k / 14
+        half.append((-L / 2 - depth * math.cos(t), rd * math.sin(t)))
+    prof = half + [(-L / 2 + 0.008, r), (-L / 6, r), (L / 6, r), (L / 2 - 0.008, r)] + [(-a, rr) for a, rr in half[::-1]]
+    s = [0.0]
+    for (a0, r0), (a1, r1) in zip(prof, prof[1:]):
+        s.append(s[-1] + math.hypot(a1 - a0, r1 - r0))
+    uv = bm.loops.layers.uv.verify()
+    rings = [[bm.verts.new(axp(axis, c, a, rr * math.cos(2 * math.pi * i / segs), rr * math.sin(2 * math.pi * i / segs))) for i in range(segs)] for a, rr in prof]
+    for k in range(len(rings) - 1):
+        for i in range(segs):
+            j = (i + 1) % segs
+            f = bm.faces.new((rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i]))
+            f.material_index = mi
+            for l, (uu, vv) in zip(f.loops, ((i, k), (i + 1, k), (i + 1, k + 1), (i, k + 1))):
+                l[uv].uv = (uu / segs * 6.0, s[vv] * 3.2)
+    e = L / 2 + depth * math.cos(t0)
+    for sg in (-1, 1):
+        lathe(bm, [(sg * (e - 0.010), POLE + 0.020), (sg * (e + 0.008), POLE + 0.020), (sg * (e + 0.012), POLE + 0.014), (sg * (e + 0.012), POLE - 0.006), (sg * (e + 0.030), POLE - 0.006), (sg * (e + 0.030), 0.0005)], segs=28, axis=axis, center=c, mat_index=V_AL)
+        for k in range(8):
+            a = 2 * math.pi * k / 8
+            q = axp(axis, c, sg * (e + 0.012), (POLE + 0.006) * math.cos(a), (POLE + 0.006) * math.sin(a))
+            lathe(bm, [(-0.002, 0.0055), (0.004, 0.0055), (0.004, 0.0005)] if sg > 0 else [(-0.004, 0.0005), (-0.004, 0.0055), (0.002, 0.0055)], segs=6, axis=axis, center=q, mat_index=V_BK)
+    return e
+
+
+def saddle(bm, c, r, a, w, axis, zb, half=50.0, mi=V_BK, n=12):
+    secs = []
+    for k in range(n + 1):
+        th = math.radians(-90 - half + 2 * half * k / n)
+        u, z = (r + 0.005) * math.cos(th), (r + 0.005) * math.sin(th)
+        secs.append([axp(axis, c, a - w / 2, u, z), axp(axis, c, a + w / 2, u, z), axp(axis, c, a + w / 2 + 0.012, u * 1.04, zb - c[2]), axp(axis, c, a - w / 2 - 0.012, u * 1.04, zb - c[2])])
+    CB.loft(bm, secs, mi=lambda k, i: mi, caps=(mi, mi))
+    secs = []
+    for k in range(n + 1):
+        th = math.radians(-90 - half - 2 + 2 * (half + 2) * k / n)
+        cs, sn = math.cos(th), math.sin(th)
+        secs.append([axp(axis, c, a - w / 2 - 0.006, (r + 0.0005) * cs, (r + 0.0005) * sn), axp(axis, c, a + w / 2 + 0.006, (r + 0.0005) * cs, (r + 0.0005) * sn), axp(axis, c, a + w / 2 + 0.006, (r + 0.0065) * cs, (r + 0.0065) * sn), axp(axis, c, a - w / 2 - 0.006, (r + 0.0065) * cs, (r + 0.0065) * sn)])
+    CB.loft(bm, secs, mi=lambda k, i: V_RB, caps=(V_RB, V_RB))
+
+
+def strap(bm, c, r, a, w, axis, half=50.0, t=0.0035, mi=V_BK, n=30):
+    secs = []
+    for k in range(n + 1):
+        th = math.radians(-90 + half - 4 + (360 - 2 * half + 8) * k / n)
+        cs, sn = math.cos(th), math.sin(th)
+        secs.append([axp(axis, c, a - w / 2, (r + 0.001) * cs, (r + 0.001) * sn), axp(axis, c, a + w / 2, (r + 0.001) * cs, (r + 0.001) * sn), axp(axis, c, a + w / 2, (r + 0.001 + t) * cs, (r + 0.001 + t) * sn), axp(axis, c, a - w / 2, (r + 0.001 + t) * cs, (r + 0.001 + t) * sn)])
+    CB.loft(bm, secs, mi=lambda k, i: mi, caps=(mi, mi))
+    th = math.radians(62)
+    secs = []
+    for dth, rr in ((-5.5, 0.004), (-4.5, 0.016), (4.5, 0.016), (5.5, 0.004)):
+        cs, sn = math.cos(th + math.radians(dth)), math.sin(th + math.radians(dth))
+        secs.append([axp(axis, c, a - w / 2 - 0.004, (r + rr) * cs, (r + rr) * sn), axp(axis, c, a + w / 2 + 0.004, (r + rr) * cs, (r + rr) * sn), axp(axis, c, a + w / 2 + 0.004, (r + 0.002) * cs, (r + 0.002) * sn), axp(axis, c, a - w / 2 - 0.004, (r + 0.002) * cs, (r + 0.002) * sn)])
+    CB.loft(bm, secs, mi=lambda k, i: V_AL, caps=(V_AL, V_AL))
+
+
+def oriented(bm, fn, origin, direction, side=(1, 0, 0)):
+    tmp = bmesh.new()
+    fn(tmp)
+    z = Vector(direction).normalized()
+    x = Vector(side) - z * Vector(side).dot(z)
+    x.normalize()
+    y = z.cross(x)
+    M = Matrix((x, y, z)).transposed().to_4x4()
+    M.translation = Vector(origin)
+    bmesh.ops.transform(tmp, matrix=M, verts=tmp.verts)
+    CB.merge(bm, tmp)
+
+
+def pipe(bm, pts, r, mi=V_BK, rad=0.06, segs=14, collars=True):
+    path = CB.fillet(pts, rad, 6) if len(pts) > 2 else [Vector(p) for p in pts]
+    CB.tube(bm, path, r, segs, mi)
+    if collars:
+        for a, b in ((path[0], path[1]), (path[-1], path[-2])):
+            d = (Vector(b) - Vector(a)).normalized()
+            oriented(bm, lambda t: lathe(t, [(0.0, 0.0005), (0.0, r + 0.007), (0.018, r + 0.007), (0.022, r + 0.002), (0.022, 0.0005)], segs=12, axis="z", mat_index=V_AL), a, d, (0.3, 0.5, 0.8))
+
+
+def actuator(t):
+    box(t, (-0.030, -0.020, 0.0), (0.030, 0.020, 0.028), V_BK)
+    lathe(t, [(0.028, 0.0005), (0.028, 0.036), (0.165, 0.036), (0.172, 0.031), (0.192, 0.031), (0.192, 0.0005)], segs=24, axis="z", mat_index=V_RB)
+    lathe(t, [(0.082, 0.0365), (0.082, 0.0385), (0.100, 0.0385), (0.100, 0.0365)], segs=24, axis="z", mat_index=V_AL)
+    lathe(t, [(0.192, 0.012), (0.246, 0.012), (0.246, 0.0005)], segs=14, axis="z", mat_index=V_AL)
+    box(t, (-0.020, -0.012, 0.240), (0.020, 0.012, 0.268), V_BK)
+    for sx in (-1, 1):
+        box(t, (sx * 0.047 - 0.003, -0.022, -0.004), (sx * 0.047 + 0.003, 0.022, 0.272), V_BK)
+        lathe(t, [(-0.008, 0.0005), (-0.008, 0.007), (0.008, 0.007), (0.008, 0.0005)], segs=10, axis="x", center=(sx * 0.047, 0, 0.254), mat_index=V_AL)
+        lathe(t, [(-0.008, 0.0005), (-0.008, 0.007), (0.008, 0.007), (0.008, 0.0005)], segs=10, axis="x", center=(sx * 0.047, 0, 0.012), mat_index=V_AL)
+    box(t, (-0.050, -0.013, 0.248), (0.050, 0.013, 0.260), V_BK)
+    box(t, (-0.050, -0.016, 0.004), (0.050, 0.016, 0.018), V_BK)
+
+
+def valve(t, w=0.075, d=0.052, h=0.075):
+    box(t, (-w / 2, -d / 2, -h / 2), (w / 2, d / 2, h / 2), V_BK)
+    lathe(t, [(h / 2, 0.0005), (h / 2, 0.022), (h / 2 + 0.050, 0.022), (h / 2 + 0.056, 0.017), (h / 2 + 0.066, 0.017), (h / 2 + 0.066, 0.0005)], segs=16, axis="z", mat_index=V_AL)
+    lathe(t, [(h / 2 + 0.066, 0.008), (h / 2 + 0.078, 0.008), (h / 2 + 0.078, 0.0005)], segs=8, axis="z", mat_index=V_RB)
 
 
 def build_rocket():
     wipe(["copv_", "plumbing", "thruster_down", "thruster_yaw", "thruster_fairing"])
-    bm = bmesh.new()
-    rp, Lp = 0.265, 1.02
-    TX = 0.47
-    cp = (TX, 0.14, 0.525)
-    copv(bm, cp, rp, Lp, "y")
-    for y in (-0.26, 0.54):
-        tube(bm, [(TX - 0.30, y, 0.26), (TX - 0.30, y, 0.50), (TX - 0.18, y, 0.755), (TX, y, 0.80), (TX + 0.18, y, 0.755), (TX + 0.30, y, 0.50), (TX + 0.30, y, 0.26)], 0.012, segs=8, mat_index=3)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    warp_y(new_obj("copv_cabin", bm, ["copv", "metal_dark", "aluminium", "trim_black"], angle=40))
+    copv_textures()
+    floor_z = CB.FLOOR
 
+    # 400 L cabin tank (Rocket): lies fore-aft in the passenger seat position on two saddles
     bm = bmesh.new()
-    rt, Lt = 0.32, 0.04
-    ct = (0.0, -1.20, 0.74)
-    copv(bm, ct, rt, Lt, "x")
-    for x in (-0.33, 0.33):
-        tube(bm, [(x * 0.6, ct[1] + 0.332 * math.cos(math.radians(a)), ct[2] + 0.332 * math.sin(math.radians(a))) for a in range(-40, 221, 20)], 0.012, segs=8, mat_index=3)
-    tube(bm, [(-0.62, -0.99, 0.80), (-0.25, -0.86, 0.86), (0.25, -0.86, 0.86), (0.62, -0.99, 0.80)], 0.018, segs=8, mat_index=3)
-    box(bm, (0.30, -1.25, 0.70), (0.42, -1.15, 0.80), 1)
-    lathe(bm, [(0.42, 0.035), (0.56, 0.035), (0.56, 0.0005)], segs=12, axis="x", center=(0, -1.20, 0.75), mat_index=1)
-    box(bm, (-0.56, -1.45, 0.50), (-0.40, -0.95, 0.53), 3)
-    box(bm, (0.40, -1.45, 0.50), (0.56, -0.95, 0.53), 3)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    new_obj("copv_trunk", bm, ["copv", "metal_dark", "aluminium", "carbon"], angle=40)
+    e = vessel(bm, TANK_C, TANK_R, TANK_L, TANK_D, "y")
+    cx, cy, cz = TANK_C
 
+    def mounts(b):
+        for a in (-0.19, 0.19):
+            saddle(b, TANK_C, TANK_R, a, 0.062, "y", floor_z + 0.028)
+            strap(b, TANK_C, TANK_R, a, 0.044, "y")
+        for sx in (-1, 1):
+            box(b, (cx + sx * 0.235 - 0.030, cy - 0.30, floor_z), (cx + sx * 0.235 + 0.030, cy + 0.30, floor_z + 0.030), V_AL)
+            for a in (-0.27, -0.11, 0.11, 0.27):
+                lathe(b, [(floor_z + 0.030, 0.0005), (floor_z + 0.036, 0.008), (floor_z + 0.030, 0.008)][::-1], segs=6, axis="z", center=(cx + sx * 0.235, cy + a, 0), mat_index=V_BK)
+    CB.part(bm, mounts, 0.004, 2)
+
+    yv = cy - e - 0.030 - 0.026
+
+    def fittings(b):
+        oriented(b, valve, (cx, yv, cz), (0, 0, 1))
+        lathe(b, [(-0.004, 0.0005), (-0.004, 0.020), (0.012, 0.020), (0.014, 0.017), (0.014, 0.0005)], segs=16, axis="x", center=(cx - 0.0375 - 0.012, yv, cz + 0.012), mat_index=V_RB)
+        pipe(b, [(cx, yv, cz - 0.0375), (cx, yv, CB.STEP_Z + 0.004)], 0.024, V_AL, collars=True)
+        lathe(b, [(CB.STEP_Z, 0.0005), (CB.STEP_Z, 0.050), (CB.STEP_Z + 0.008, 0.050), (CB.STEP_Z + 0.008, 0.0005)], segs=20, axis="z", center=(cx, yv, 0), mat_index=V_BK)
+        px = 0.822
+        pipe(b, [(cx + 0.0375, yv, cz), (px, yv, cz), (px, yv, CB.STEP_Z + 0.040), (px, CB.STEP_Y + 0.03, CB.STEP_Z + 0.040), (px, CB.STEP_Y + 0.11, floor_z + 0.034), (px, 0.955, floor_z + 0.034), (px, 1.03, floor_z + 0.10)], 0.021, V_AL, rad=0.05)
+        for y in (-0.42, -0.05, 0.32, 0.69):
+            box(b, (px - 0.030, y - 0.014, floor_z), (px + 0.030, y + 0.014, floor_z + 0.060), V_BK)
+        pipe(b, [(cx, yv, cz + 0.0375 + 0.078), (cx - 0.05, yv - 0.01, cz + 0.16), (cx - 0.10, yv - 0.03, cz + 0.17)], 0.006, V_AL, rad=0.03, segs=8, collars=False)
+    CB.part(bm, fittings, 0.0025, 1)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    new_obj("copv_cabin", bm, VMATS, angle=40)
+
+    # trunk tank: transverse, feeds the four rear thrusters through one actuated valve
     bm = bmesh.new()
-    fy = FA - FR - 0.10
+    e = vessel(bm, REAR_C, REAR_R, REAR_L, REAR_D, "x")
+    rx, ry, rz = REAR_C
+    tz = 0.398
+
+    def rmounts(b):
+        for a in (-0.105, 0.105):
+            saddle(b, REAR_C, REAR_R, a, 0.066, "x", tz, half=46.0)
+            strap(b, REAR_C, REAR_R, a, 0.046, "x", half=46.0)
+    CB.part(bm, rmounts, 0.004, 2)
+    xv = -(e + 0.030 + 0.024)
+    thr = sorted(o.location.x for o in bpy.data.objects if o.name.startswith("thruster_rear_"))
+    thy = min([o.location.y for o in bpy.data.objects if o.name.startswith("thruster_rear_")] or [-2.32]) + 0.15
+    thz = ([o.location.z for o in bpy.data.objects if o.name.startswith("thruster_rear_")] or [0.517])[0]
+
+    def rfit(b):
+        oriented(b, lambda t: valve(t, 0.048, 0.090, 0.090), (xv, ry, rz), (0, 0, 1))
+        oriented(b, actuator, (xv + 0.005, ry - 0.055, rz + 0.030), (0.10, -0.50, 0.86), (1, 0, 0))
+        my = thy + 0.055
+        pipe(b, [(xv + 0.01, ry - 0.045, rz + 0.01), (xv + 0.05, -1.50, rz + 0.07), (-0.36, -1.70, 0.66), (-0.20, -1.725, 0.615), (0.0, -1.725, 0.605), (0.0, -1.93, 0.56), (0.0, my, thz)], 0.031, V_RB, rad=0.085, segs=16)
+        if thr:
+            CB.tube(b, [(thr[0] - 0.03, my, thz), (thr[-1] + 0.03, my, thz)], 0.027, 14, V_RB)
+            for x in thr:
+                CB.tube(b, [(x, my, thz), (x, thy - 0.005, thz)], 0.019, 12, V_AL)
+                lathe(b, [(my - 0.02, 0.0005), (my - 0.02, 0.033), (my + 0.02, 0.033), (my + 0.02, 0.0005)], segs=14, axis="y", center=(x, 0, thz), mat_index=V_RB)
+    CB.part(bm, rfit, 0.0025, 1)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    new_obj("copv_trunk", bm, VMATS, angle=40)
+
+    # down and yaw thrusters and the lines the cabin tank feeds them through
+    # front pair: on the body side behind the front wheel, under a body-colour bullet fairing, as on the
+    # car shown in the hangar photo (to_Tesla-Roadster-Rocket-Nozzles...). The bell hides in the fairing
+    # at rest and drops below it to fire.
     fty = 0.925
-    ftx = float(RL.section(RL.unwarp_y(0.97, fty))[3][0])
-    ftz = float(RL.section(RL.unwarp_y(0.97, fty))[3][2])
-    ry = RA - RR - 0.10
-    lines = [
-        [(0.56, -1.20, 0.75), (0.60, -1.50, 0.70), (0.62, -1.70, 0.78), (0.70, -1.86, 0.82), (0.765, -1.998, 0.82), (0.765, -1.998, 0.76)],
-        [(0.56, -1.20, 0.75), (0.56, -1.60, 0.62), (0.0, -1.80, 0.58), (-0.60, -1.70, 0.60), (-0.62, -1.70, 0.78), (-0.70, -1.86, 0.82), (-0.765, -1.998, 0.82), (-0.765, -1.998, 0.76)],
-        [(0.56, -1.60, 0.62), (0.50, -1.95, 0.52), (0.46, -2.04, 0.505)],
-        [(0.0, -1.80, 0.58), (0.0, -2.04, 0.505)],
-        [(-0.46, -2.04, 0.505), (0.46, -2.04, 0.505)],
-        [(PX, -0.60, 0.53), (PX, -0.72, 0.56), (0.50, -0.95, 0.66), (0.56, -1.20, 0.75)],
-        [(PX, 0.93, 0.53), (PX, 1.04, 0.42), (0.62, 1.16, 0.34), (0.86, fy + 0.05, 0.34), (ftx - 0.03, fty, 0.36), (ftx - 0.005, fty, 0.33)],
-        [(0.62, 1.16, 0.34), (-0.62, 1.16, 0.34), (-0.86, fy + 0.05, 0.34), (-(ftx - 0.03), fty, 0.36), (-(ftx - 0.005), fty, 0.33)],
-        [(0.62, 1.16, 0.34), (0.66, 1.75, 0.36), (0.78, 1.95, 0.38)],
-        [(-0.62, 1.16, 0.34), (-0.66, 1.75, 0.36), (-0.78, 1.95, 0.38)],
-    ]
-    for ln in lines:
-        tube(bm, ln, 0.013, segs=6, mat_index=0)
-    for c in ((PX, -0.60, 0.53), (PX, 0.93, 0.53)):
-        box(bm, (c[0] - 0.03, c[1] - 0.03, c[2] - 0.03), (c[0] + 0.03, c[1] + 0.03, c[2] + 0.03), 1)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    new_obj("plumbing", bm, ["aluminium", "metal_dark"], angle=40)
+    sec = RL.section(RL.unwarp_y(0.97, fty))
+    ftx, ftz = float(sec[3][0]), float(sec[3][2])
+    F_STOW, F_DEP = ftz + 0.004, 0.115
+    R_STOW, R_DEP = 0.350, 0.146
+    RX, RY = 0.765, -1.998
+    body = bpy.data.objects["body"]
+    blade = bpy.data.objects.get("body_blade")
+    import rd_body2
+    for sx, tag in ((-1, "l"), (1, "r")):
+        o = thruster_bell("thruster_down_f" + tag, (sx * (ftx - 0.004), fty, F_STOW), (0, 0, -1), 0.030, 0.075, 0.018, 0.022, 0.06, 0.030, ring=0.03, mats=["silver_dark", "silver_dark", "silver_dark", "trim_black"])
+        o["deploy_m"], o["deploy_axis"] = F_DEP, "-Y"
+        if blade is not None:
+            cut_port(blade, (sx * RX, RY, 0.338), (0, 0, -1), 0.045)
+        o = thruster_bell("thruster_down_r" + tag, (sx * RX, RY, R_STOW), (0, 0, -1), 0.039, 0.066, 0.016, 0.029, 0.16, 0.036, ring=0.02, mats=["silver_dark", "silver_dark", "silver_dark", "trim_black"])
+        o["deploy_m"], o["deploy_axis"] = R_DEP, "-Y"
+    rd_body2.apply_normals(body)
+
 
     fb = bmesh.new()
     fr_ = 0.05
-    fprof = [(ftz - 0.006, 0.0005), (ftz - 0.006, fr_ * 0.92), (ftz + 0.004, fr_ * 1.04), (0.33, fr_), (0.40, fr_ * 0.97), (0.44, fr_ * 0.88), (0.47, fr_ * 0.72), (0.495, fr_ * 0.48), (0.510, fr_ * 0.24), (0.519, 0.0005)]
+    ft_top = ftz + 0.245
+    fprof = [(ftz + 0.02, fr_ * 0.92), (ftz, fr_ * 0.96), (ftz + 0.002, fr_)]
+    for k in range(1, 15):
+        f = k / 14
+        fprof.append((ftz + 0.002 + (ft_top - ftz - 0.002) * f, max(0.0005, fr_ * (1 - f ** 2.6) ** 0.62)))
     for sx in (-1, 1):
         n0 = len(fb.verts)
         lathe(fb, fprof, segs=32, axis="z", center=(sx * ftx, fty, 0), mat_index=0)
@@ -167,10 +346,35 @@ def build_rocket():
             v.co.x = sx * (ftx - 0.004) + (v.co.x - sx * ftx) * 0.72
     bmesh.ops.recalc_face_normals(fb, faces=fb.faces)
     new_obj("thruster_fairing_f", fb, ["paint"], angle=40)
-    for sx, tag in ((-1, "l"), (1, "r")):
-        thruster_bell("thruster_down_f" + tag, (sx * (ftx - 0.004), fty, 0.122), (0, 0, -1), 0.034, 0.075, 0.020, 0.026, 0.10, 0.034, ring=0.03, mats=["silver_dark", "silver_dark", "silver_dark", "trim_black"])
-        thruster_bell("thruster_down_r" + tag, (sx * 0.765, -1.998, 0.204), (0, 0, -1), 0.039, 0.066, 0.016, 0.029, 0.53, 0.036, ring=0.02, mats=["silver_dark", "silver_dark", "silver_dark", "trim_black"])
 
+    bm = bmesh.new()
+    fy = FA - FR - 0.10
+    ftop = F_STOW + 0.205
+    # the rear risers run straight up from each nozzle, through the carbon shelf and into the white body,
+    # as on the real car. The nozzle's own pipe slides inside this sleeve when it drops
+    SLV0, RISE = R_STOW + 0.088, 0.815
+    px = 0.822
+    lines = [
+        ([(px, 1.03, floor_z + 0.10), (px, 1.10, 0.34), (0.62, 1.17, 0.34)], 0.021),
+        ([(0.62, 1.17, 0.34), (-0.62, 1.17, 0.34)], 0.021),
+        ([(0.62, 1.17, 0.34), (0.86, fy + 0.05, 0.36), (ftx - 0.03, fty + 0.06, ftop - 0.065), (ftx - 0.014, fty + 0.010, ftop - 0.065)], 0.013),
+        ([(-0.62, 1.17, 0.34), (-0.86, fy + 0.05, 0.36), (-(ftx - 0.03), fty + 0.06, ftop - 0.065), (-(ftx - 0.014), fty + 0.010, ftop - 0.065)], 0.013),
+        ([(0.62, 1.17, 0.34), (0.66, 1.75, 0.36), (0.78, 1.95, 0.38)], 0.015),
+        ([(-0.62, 1.17, 0.34), (-0.66, 1.75, 0.36), (-0.78, 1.95, 0.38)], 0.015),
+        ([(cx, yv, CB.STEP_Z + 0.004), (cx, yv, 0.275), (0.56, -0.95, 0.275), (0.60, -1.72, 0.50), (0.66, -1.86, RISE - 0.03), (RX - 0.03, RY + 0.03, RISE - 0.02)], 0.019),
+        ([(0.56, -0.95, 0.275), (-0.56, -0.95, 0.275), (-0.60, -1.72, 0.50), (-0.66, -1.86, RISE - 0.03), (-(RX - 0.03), RY + 0.03, RISE - 0.02)], 0.019),
+    ]
+    for ln, rr in lines:
+        pipe(bm, ln, rr, 0, rad=0.05, segs=10, collars=False)
+    for c in ((0.62, 1.17, 0.34), (-0.62, 1.17, 0.34), (0.56, -0.95, 0.275)):
+        box(bm, (c[0] - 0.035, c[1] - 0.035, c[2] - 0.035), (c[0] + 0.035, c[1] + 0.035, c[2] + 0.035), 1)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    for sx in (-1, 1):
+        CB.tube(bm, [(sx * RX, RY, SLV0), (sx * RX, RY, RISE)], 0.034, 20, 2)
+        for z0, z1, rc in ((SLV0, SLV0 + 0.016, 0.040), (0.606, 0.622, 0.043), (0.574, 0.594, 0.043)):
+            CB.tube(bm, [(sx * RX, RY, z0), (sx * RX, RY, z1)], rc, 20, 2)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    new_obj("plumbing", bm, ["aluminium", "metal_dark", "trim_black"], angle=40)
 
     for sx, tag in ((-1, "l"), (1, "r")):
         tree, tb = body_bvh()
@@ -181,8 +385,6 @@ def build_rocket():
         nrm = Vector(nrm).normalized()
         if nrm.x * sx < 0:
             nrm = -nrm
-        body = bpy.data.objects["body"]
         cut_port(body, h, nrm, YAW_R + 0.003)
-        import rd_body2
         rd_body2.apply_normals(body)
         thruster_bell("thruster_yaw_" + tag, Vector(h) + nrm * 0.0005, nrm, YAW_R, 0.058, 0.013, 0.017, 0.05, 0.022, ring=0.018, mats=["silver_dark", "silver_dark", "silver_dark", "trim_black"], bezel=0.006)

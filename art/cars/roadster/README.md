@@ -6,10 +6,10 @@ The car is **built by the scripts in `scripts/`, not edited by hand**. `roadster
 
 ## Rebuild and export
 
-Needs Blender 5.3. From this folder:
+Needs Blender 5.3. From this folder (on macOS the binary is `/Applications/Blender.app/Contents/MacOS/Blender`):
 
 ```bash
-/Applications/Blender.app/Contents/MacOS/Blender -b roadster.blend --python-expr "
+blender -b roadster.blend --python-expr "
 import sys, os, bpy
 sys.path.insert(0, os.path.join(os.path.dirname(bpy.data.filepath), 'scripts'))
 import rd_tools
@@ -18,7 +18,13 @@ print(len(bpy.data.collections['car'].objects), 'objects')
 "
 ```
 
-That rebuilds in memory and saves nothing. A good build has 93 objects and about 157,000 triangles.
+That rebuilds in memory and saves nothing. A good build exports 95 nodes and about 248,000 triangles (the cabin and tanks are roughly 95,000 of them).
+
+The build runs in this order, and the order matters: body, wheels, nose, tail, floor and drive unit, **then** the cabin (it ray-casts the finished shell to fit its trim), then tanks and thrusters, then hinges, then the scale step.
+
+### Scale
+
+The scripts work in design units, in which the wheelbase is 2.8986. The last build step, `rd_scale.apply()`, scales the whole car by 2.825 / 2.8986 = 0.9746 about the ground origin, so the built and exported car has the real 2,825 mm wheelbase. Every number in a script is in design units; every number in this README, in the GLB and in the game is in metres at real scale. `rd_scale.numbers()` prints the dimensions the game's tuning needs.
 
 In a live Blender session with `roadster.blend` open, run the same three setup lines once, then `rd_tools.install()` to get these as plain names:
 
@@ -27,7 +33,7 @@ In a live Blender session with `roadster.blend` open, run the same three setup l
 | `rebuild()` | Reloads every script and rebuilds the `car` collection |
 | `shots(names, tag)` | Renders the named views to `renders/wip/<tag>_<name>.jpg` |
 | `wb(names, tag)` | Same views in the Workbench solid look |
-| `pose(door=1, wing=1, ...)` | Opens moving parts, 0 to 1. Keys: `door`, `trunk`, `wing`, `flap_front`, `headlight`, `bargeboard`, `all` |
+| `pose(door=1, wing=1, ...)` | Opens moving parts, 0 to 1. Keys: `door`, `trunk`, `wing`, `flap_front`, `headlight`, `bargeboard`, `thruster`, `skirt`, `all` (`all` leaves thrusters and skirts alone). `wing_state="open"`, `"low_drag"` or `"air_brake"` picks which wing position `wing=1` means |
 | `trim(rocket=True)` | Shows the cabin tank (Rocket) or the second seat |
 | `view(name, loc, tgt, lens, res)` | Saves a camera view to `scripts/views.json` |
 | `export()` | Writes the GLB into `game/cars/roadster/` and saves the blend |
@@ -44,8 +50,9 @@ Paths are relative to this folder, so a git worktree exports into its own `game/
 | `rd_rear.py` | Tail, diffuser, rear lights, fans, rear thrusters |
 | `rd_under.py` | Floor, skirts, battery pack, drive unit |
 | `rd_wheels.py` | Wheels, tyres, brakes |
-| `rd_cabin.py` | Seats, dash, yoke, screen, door cards |
-| `rd_interior.py` | Down and yaw thrusters, tanks, plumbing |
+| `rd_cabin.py` | Seats, dash, yoke, screen, door cards, and the tub: floor, tunnel, pillars, headliner, roof spine, bulkhead, glass partition, trunk liner |
+| `rd_interior.py` | Both tanks with their mounts and valves, down and yaw thrusters, plumbing |
+| `rd_scale.py` | The real-scale step and the tuning numbers |
 | `rd_details.py` | Shared helpers: thruster bells, cut-outs |
 | `rd_common.py`, `rd_mats.py` | Materials. `rd_mats.py` holds the tuned values |
 | `rd_preview.py`, `rd_tools.py` | Studio, cameras, renders, the helpers above |
@@ -56,13 +63,61 @@ Axes in Blender: +Y forward, Z up, origin on the ground at the centreline.
 
 ## What the game depends on
 
-The game finds parts by node name and reads their custom properties, so keep these stable. Tell whoever owns the game code after any export that changes them.
+The game finds parts by node name and reads their custom properties, so keep these stable. Tell whoever owns the game code before any export that changes them.
 
 - Wheels `wheel_fl/fr/rl/rr`, origins at the wheel centres. Discs `disc_*` and calipers `caliper_*` are separate.
-- Hinge empties with `open_axis` (local axis) and `open_deg` (full travel): `door_hinge_l/r`, `trunk_hinge`, `flap_front_hinge`, `headlight_hinge_l/r`, `wing_pivot` (also `raise_m`), `wing_arm_hinge_l/r` and `bargeboard_hinge_l/r` (both have `deploys_with`).
-- `skirt_*` with `deploy_m`, `fan_1..4` with `spin_axis_blender`, `thruster_*` with `exhaust_axis_godot`.
 - Trims: `copv_cabin` has `trim = "rocket"`, `seat_r` has `trim = "thrust"`. Only one shows at a time.
-- Driver eye point: (-0.42, -0.47, 1.02).
+- `fan_1..4` with `spin_axis_blender`, `thruster_*` with `exhaust_axis_godot`.
+- Driver eye point: (-0.409, -0.458, 0.994).
+- `textures/copv_wind.png`, `copv_wind_n.png` and `screen_ui.png` (the centre screen's picture) are written by the build if missing and are embedded in the GLB.
+
+### Moving parts
+
+Positions are metres at real scale, in Blender axes (+Y forward, Z up). An axis is the node's own local axis. Angles are full travel from the closed pose.
+
+| Node | Pivot | Axis | Travel | What moves it on the real car |
+| --- | --- | --- | --- | --- |
+| `door_hinge_l/r` | (∓0.838, 0.860, 0.840) | Y | -66° | Door release; the doors swing up and out |
+| `trunk_hinge` | (0, -1.871, 0.956) | X | 48° | Hatch release |
+| `headlight_hinge_l/r` | (∓0.618, 2.239, 0.471) | Y | ∓14° | Headlights on: each cover drops at its rear edge to show the LED row. `light_bar_front` is the running light and stays visible |
+| `flap_front_hinge` | (0, 1.593, 0.735) | X | -12° | Active aero: opens with downforce demand, with the wing in high downforce and air brake |
+| `bargeboard_hinge_l/r` | (∓0.980, 0.994, 0.447) | Z | ∓9° | Active aero; `deploys_with = "wing_pivot"` |
+| `wing_strut_slide` | (0, -2.159, 0.881) | slides along local -Y (`deploy_axis`), which points up and rearward at 27.8° | `deploy_m` 0.2359 | Active aero: first stage of the two telescoping arms that push the wing out of the tail |
+| `wing_rod_slide` | same point, child of `wing_strut_slide` | slides along local -Y, the same line | `deploy_m` 0.2114 | Second stage. Carries the necks and the wing. `travel_m` 0.4473 is both stages together |
+| `wing_pivot` | (0, -1.991, 0.905) at rest | X | see below | Active aero: the wing's own pitch, about the bolt in the head of each arm |
+| `skirt_front/rear/side_l/side_r` | slides | Blender -Z (`deploy_axis_blender`) | `deploy_m` 0.0975 | Fan-car mode: skirts drop to seal the floor |
+| `thruster_down_fl/fr` | slides | local -Y (`deploy_axis`), which points down | `deploy_m` 0.1121 | Rocket trim cold-gas thrusters. On the body side behind the front wheel, stowed inside the body-colour bullet fairing (`thruster_fairing_f`, fixed); the bell drops below it |
+| `thruster_down_rl/rr` | slides | local -Y, down | `deploy_m` 0.1423 | Same. Stowed above the rear blade; the bell drops through a port in it. Its pipe slides inside a fixed black riser (part of `plumbing`) that runs straight up through the carbon shelf into the body |
+| `fan_1..4` | spins | `spin_axis_blender` | continuous | Fan-car mode |
+| `steering_wheel` | (-0.409, 0.185, 0.692) | the column: its thinnest bounding-box axis | `lock_to_lock_deg` 180 | Steer by wire: 90° each way. The origin is the column centre |
+| `wheel_*` | wheel centre | axle | continuous | |
+
+### The wing
+
+The wing is the whole top of the tail: it runs to the very back and carries the tail's rear edge and upper corners down to the light bar, so nothing body-coloured is left behind it when it lifts.
+
+It does not swing open. Two telescoping arms, one each side, push it straight up and back along one line that rises 27.8° from horizontal, 0.447 m in all (0.396 back, 0.209 up). Stowed, the arms lie under the well floor, behind the trunk liner, and the wing sits flush in the tail.
+
+Each arm is a gloss black swan-neck, after the press detail of the real one: a raked lower link of two plates with the actuator between them comes out of the deck at the tail edge, kinks to a vertical post, and the post's head is bolted to the underside of the wing. That bolt is the pitch pivot.
+
+- `wing_strut_slide` is the first stage: the parent of `wing_strut_l/r` (the plates and the actuator barrel) and of `wing_rod_slide`.
+- `wing_rod_slide` is the second stage: the parent of `wing_rod_l/r` (the actuator rod), of `wing_arm_l/r` (the neck: kink, post and head) and of `wing_pivot`.
+- `wing_pivot` is the parent of `wing_main` and `wing_knuckle_l/r` (the pad and lugs on the wing that the head bolts between). It only pitches the wing.
+
+Both slides carry `deploy_m` and `deploy_axis`, the same keys the thrusters use, and both run 0 to 1 together. The wing is fully out in every deployed position; the positions differ only in pitch.
+
+| Position | Both slides | `wing_pivot` | Wing pitch |
+| --- | --- | --- | --- |
+| Stowed | 0 | 0° | flush |
+| High downforce | full | `open_deg` -12° | -12° (leading edge down) |
+| Low drag | full | `low_drag_deg` 0° | 0°, a long flat tail |
+| Air brake | full | `air_brake_deg` -72° | -72°, standing up above the arms |
+
+`wing_pivot` also carries `pitch_open_deg`, `pitch_low_drag_deg` and `pitch_air_brake_deg`, which now equal the three angles above, and `raise_m` 0. The real car's modes are Stowed, Low Drag and High Downforce, plus an air brake under hard braking. Tesla has published no speed thresholds; "deploys for traction, stows for speed" is all there is. The patent (US 2026/0285418) shows inclined linear actuators that extend the wing "upward and rearward" and a separate actuator that pitches it at the top; that is the layout modelled here.
+
+### Dimensions
+
+From `rd_scale.numbers()` on the current build: wheelbase 2.825, track 1.6325 front and 1.6763 rear, wheel radius 0.3425 front and 0.3670 rear, tyre width 0.2875 front and 0.3509 rear (`numbers()` reports 0.2920 and 0.3553, because the wheel's centre cap now stands 4 mm proud of the tyre), axle midpoint at y = -0.0707, body 4.637 long, 2.068 wide, 1.193 high.
 
 ## The bar
 
@@ -81,12 +136,18 @@ Set by the project owner:
 
 ## Open items
 
+- Materials pass: the paint should be a satin white, and the suede, screen and gauge faces want textures. The glass is heavily tinted with the Gold Glazed sheen (`glass` and `glass_ws` in `rd_mats.py`): a dark, mostly metallic copper so the colour comes from what it reflects. Check it in the game's lighting.
+- The T-top panels are not separate parts; the roof glass is one piece either side of the spine.
+- The diagonal gussets at the windscreen corners were removed at the owner's request. The real car has them.
+- The front fairing and nozzle and the rear nozzle and riser follow the hangar photo (`to_Tesla-Roadster-Rocket-Nozzles_Max-Power_beffjezos.jpg`) and Tesla's rear launch image. No photo of the cabin tank or the yaw thrusters exists; those are our design, built to fit the space.
 - Front fender crease is softer than the real car.
-- Small slivers at the tail corners when the wing is raised.
 - Side repeater lower panel has no step.
-- Seats are softer than the real ones; no seat belts; headliner is partial.
-- Wheel blade twist direction is unverified from the rear three-quarter.
-- No LODs.
+- Wheels: the spokes are ridges (/\ in section) that rise to the hub; the hub is a round cap where the real one is a faceted star boss.
+- Seats are carbon buckets judged against four photos; the stitching and perforation are not modelled.
+- A few hairline slivers of bare shell show past the trim behind the B-pillar from some seat positions.
+- No LODs. Seats (17,800 triangles each), tanks (14,000 each) and wheels (11,500 each) are the first places to save. The game runs at full frame rate with twelve of these cars, so there is no need yet.
+
+`LOG.md` has the history.
 
 ## Working on it with others
 
