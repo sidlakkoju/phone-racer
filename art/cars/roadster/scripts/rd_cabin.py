@@ -9,6 +9,7 @@ FLOOR = 0.248
 STEP_Y = -0.60
 STEP_Z = 0.335
 BULK_Y = -0.805
+BULK_Z = 0.80
 DX = -0.42
 SEAT_X = (-0.42, 0.42)
 SEAT_Y = -0.42
@@ -17,40 +18,19 @@ RECLINE = 20.0
 CUSH = 9.0
 HUB = (DX, 0.19, 0.71)
 COL = 20.0
-SCR_C = (0.0, 0.40, 0.69)
-SCR_W = 0.352
-SCR_H = 0.22
+SCR_C = (0.0, 0.405, 0.695)
+SCR_W = 0.372
+SCR_H = 0.232
 SCR_TILT = 14.0
-DASH_R = 0.45
-DASH_TOP = 0.768
+DASH_R = 0.47
+DASH_TOP = 0.772
+DASH_X = 0.905
+POD = (-0.60, -0.24)
 EYE = (DX, -0.47, 1.02)
+HOOP_Y = -0.63
+HEAD_Y = 0.335
 
-BACK = [
-    (-0.12, 0.25, 0.10, 0.10),
-    (0.00, 0.258, 0.13, 0.10),
-    (0.11, 0.264, 0.15, 0.10),
-    (0.22, 0.27, 0.145, 0.095),
-    (0.33, 0.275, 0.125, 0.09),
-    (0.42, 0.278, 0.10, 0.085),
-    (0.49, 0.278, 0.085, 0.08),
-    (0.545, 0.255, 0.07, 0.075),
-    (0.595, 0.195, 0.042, 0.07),
-    (0.64, 0.152, 0.026, 0.07),
-    (0.70, 0.158, 0.022, 0.07),
-    (0.77, 0.152, 0.02, 0.068),
-    (0.805, 0.124, 0.015, 0.065),
-    (0.82, 0.09, 0.01, 0.06),
-]
-
-CUSHION = [
-    (-0.05, 0.25, 0.07, 0.09),
-    (0.05, 0.255, 0.085, 0.09),
-    (0.20, 0.26, 0.11, 0.10),
-    (0.34, 0.265, 0.12, 0.11),
-    (0.44, 0.265, 0.11, 0.12),
-    (0.50, 0.26, 0.08, 0.13),
-    (0.53, 0.25, 0.03, 0.13),
-]
+CABIN = ["interior", "steering_wheel", "screen", "seat_l", "seat_r", "dash", "door_card_l", "door_card_r"]
 
 
 def loft(bm, secs, mi=None, caps=(0, 0)):
@@ -64,6 +44,16 @@ def loft(bm, secs, mi=None, caps=(0, 0)):
     for r, c in ((rings[0], caps[0]), (rings[-1], caps[1])):
         if c is not None:
             bm.faces.new(r[::-1] if r is rings[0] else r).material_index = c
+    return rings
+
+
+def strip(bm, secs, mi=0):
+    rings = [[bm.verts.new(Vector(p)) for p in s] for s in secs]
+    n = len(secs[0])
+    for k in range(len(rings) - 1):
+        for i in range(n - 1):
+            f = bm.faces.new((rings[k][i], rings[k][i + 1], rings[k + 1][i + 1], rings[k + 1][i]))
+            f.material_index = mi(k, i) if callable(mi) else mi
     return rings
 
 
@@ -86,55 +76,34 @@ def ring_loop(bm, ring, mi=0):
     return f
 
 
-def clamp_floor(bm, z=FLOOR + 0.002):
-    for v in bm.verts:
-        if v.co.z < z:
-            v.co.z = z
+def quad(bm, pts, mi=0):
+    return ring_loop(bm, [bm.verts.new(Vector(p)) for p in pts], mi)
 
 
-def glass_probe():
-    dg = bpy.context.evaluated_depsgraph_get()
-    vs, ps = [], []
-    for n in ("glass", "glass_trunk", "body", "body_under"):
-        o = bpy.data.objects.get(n)
-        if not o or o.type != "MESH":
-            continue
-        e = o.evaluated_get(dg)
-        m = e.to_mesh()
-        k = len(vs)
-        vs += [o.matrix_world @ v.co for v in m.vertices]
-        ps += [tuple(i + k for i in p.vertices) for p in m.polygons]
-        e.to_mesh_clear()
-    t = BVHTree.FromPolygons(vs, ps) if ps else None
-
-    def gz(x, y):
-        if t:
-            h = t.ray_cast(Vector((x, y, 0.95)), Vector((0, 0, 1)), 1.0)
-            if h[0] is not None:
-                return h[0].z
-        return 1.20 - 0.35 * max(0.0, y - 0.25) ** 1.2 - 0.04 * x * x
-    return gz
+def bevel(bm, off=0.006, segs=2, ang=25.0, profile=0.6):
+    bm.normal_update()
+    es = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0.0) > math.radians(ang)]
+    if es:
+        bmesh.ops.bevel(bm, geom=es, offset=off, segments=segs, profile=profile, affect="EDGES", clamp_overlap=True)
+    return bm
 
 
-def seat_prof(w, b, d):
-    half = [(0.0, 0.0), (w * 0.45, 0.002), (w * 0.58, b * 0.18), (w * 0.70, b * 0.62), (w * 0.80, b * 0.93),
-            (w * 0.88, b), (w * 0.95, b * 0.86), (w, b * 0.45), (w + 0.006, -d * 0.25), (w - 0.006, -d * 0.80),
-            (w - 0.05, -d), (w * 0.5, -d * 1.05), (0.0, -d * 1.07)]
-    return half + [(-x, t) for (x, t) in reversed(half[1:-1])]
+def merge(dst, src):
+    me = bpy.data.meshes.new("_cab_merge")
+    src.to_mesh(me)
+    src.free()
+    dst.from_mesh(me)
+    bpy.data.meshes.remove(me)
 
 
-SEAT_N = 24
-
-
-def seat_mat(i, grey, cushion=False):
-    e = i if i < SEAT_N // 2 else SEAT_N - 1 - i
-    if e in (0, 1):
-        return 0
-    if e in (2, 3, 4):
-        return 2 if grey else 0
-    if e in (5, 6):
-        return 2 if cushion else 0
-    return 1
+def part(dst, fn, off=0.006, segs=2, ang=25.0):
+    bm = bmesh.new()
+    fn(bm)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.00005)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    if off:
+        bevel(bm, off, segs, ang)
+    merge(dst, bm)
 
 
 def crease_rings(bm, rings, idx, val=1.0, caps=0.0):
@@ -188,6 +157,290 @@ def subsurf(bm, levels=1):
     return out
 
 
+def soft(dst, fn, levels=1):
+    bm = bmesh.new()
+    fn(bm)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    merge(dst, subsurf(bm, levels))
+
+
+def clamp_floor(bm, z=FLOOR + 0.002):
+    for v in bm.verts:
+        if v.co.z < z:
+            v.co.z = z
+
+
+class Probe:
+    SHELL = ("body", "glass", "door_l", "door_r", "glass_door_l", "glass_door_r", "trunk", "glass_trunk", "body_under", "drive_unit")
+
+    def __init__(self):
+        dg = bpy.context.evaluated_depsgraph_get()
+        vs, ps, self.kind = [], [], []
+        gv, gp, ep = [], [], []
+        for n in self.SHELL:
+            o = bpy.data.objects.get(n)
+            if not o or o.type != "MESH":
+                continue
+            e = o.evaluated_get(dg)
+            m = e.to_mesh()
+            k = len(vs)
+            w = [o.matrix_world @ v.co for v in m.vertices]
+            vs += w
+            for p in m.polygons:
+                g = bool(m.materials) and m.materials[p.material_index].name.startswith("glass")
+                ps.append(tuple(i + k for i in p.vertices))
+                self.kind.append("G" if g else "B")
+                if g:
+                    gp.append(tuple(i + k for i in p.vertices))
+                if n not in ("body_under", "drive_unit"):
+                    ep.append(tuple(i + k for i in p.vertices))
+            e.to_mesh_clear()
+        self.all = BVHTree.FromPolygons(vs, ps) if ps else None
+        self.glass = BVHTree.FromPolygons(vs, gp) if gp else None
+        self.ext = BVHTree.FromPolygons(vs, ep) if ep else None
+
+    def tuck(self, bm, clear=0.007, zmin=0.62):
+        """Pull any vertex that sits on or outside the outer skin back inside it."""
+        if not self.ext:
+            return 0
+        n = 0
+        for v in bm.verts:
+            if v.co.z < zmin:
+                continue
+            loc, nor, idx, dist = self.ext.find_nearest(v.co, 0.16)
+            if loc is None:
+                continue
+            out = loc - Vector((0.0, v.co.y, 0.70))
+            if out.length < 1e-6:
+                continue
+            out.normalize()
+            d = (v.co - loc).dot(out)
+            if d > -clear:
+                v.co -= out * (d + clear)
+                n += 1
+        return n
+
+    def cast(self, o, d, dist=3.0):
+        if not self.all:
+            return None, None, None
+        h = self.all.ray_cast(Vector(o), Vector(d).normalized(), dist)
+        if h[0] is None:
+            return None, None, None
+        return h[0], h[1], self.kind[h[2]]
+
+    def gz(self, x, y):
+        if self.glass:
+            h = self.glass.ray_cast(Vector((x, y, 0.80)), Vector((0, 0, 1)), 1.0)
+            if h[0] is not None:
+                return h[0].z
+        return 1.20 - 0.35 * max(0.0, y - 0.25) ** 1.2 - 0.04 * x * x
+
+    def gn(self, x, y):
+        if self.glass:
+            h = self.glass.ray_cast(Vector((x, y, 0.80)), Vector((0, 0, 1)), 1.0)
+            if h[0] is not None:
+                n = h[1].normalized()
+                return -n if n.z > 0 else n
+        return Vector((0, 0, -1))
+
+    def side(self, sx, y, z):
+        p, n, k = self.cast((sx * 0.45, y, z), (sx, 0, 0), 1.2)
+        return abs(p.x) if p is not None else 0.975
+
+    def rail(self, y, z0=0.80):
+        o = Vector((0.0, y, z0))
+        hits = []
+        for k in range(0, 172):
+            a = math.radians(88.0 - 0.5 * k)
+            p, n, kind = self.cast(o, (math.cos(a), 0.0, math.sin(a)))
+            hits.append((p, n, kind))
+        i = 0
+        while i < len(hits) and hits[i][2] != "G":
+            i += 1
+        while i < len(hits) and hits[i][2] == "G":
+            i += 1
+        if i >= len(hits) or hits[i][0] is None:
+            return None
+        a = i
+        while i < len(hits) and hits[i][2] == "B" and hits[i][0] is not None and (hits[i][0] - hits[a][0]).length < 0.13:
+            i += 1
+        b = max(a, i - 1)
+        pa, pb = hits[a][0], hits[b][0]
+        mid = hits[(a + b) // 2]
+        c = (pa + pb) / 2
+        n = mid[1].normalized()
+        if n.dot(Vector((0.0, y, 0.75)) - c) < 0:
+            n = -n
+        return c, n, (pa - pb).length
+
+
+def frames(pts, nrm):
+    out = []
+    n = len(pts)
+    for k in range(n):
+        t = (Vector(pts[min(k + 1, n - 1)]) - Vector(pts[max(k - 1, 0)])).normalized()
+        nn = Vector(nrm[k]) - t * Vector(nrm[k]).dot(t)
+        nn.normalize()
+        out.append((Vector(pts[k]), t, nn, t.cross(nn).normalized()))
+    return out
+
+
+def beam_prof(w, d, embed=0.012, r=None):
+    r = r if r is not None else min(w, d) * 0.32
+    h = w / 2
+    return [(-h, -embed), (-h, d - r), (-h + r * 0.3, d - r * 0.3), (-h + r, d), (h - r, d), (h - r * 0.3, d - r * 0.3), (h, d - r), (h, -embed)]
+
+
+def beam(bm, pts, nrm, w, d, mi=0, embed=-0.004, r=None, caps=(None, None), mi_fn=None):
+    fr = frames(pts, nrm)
+    secs = []
+    for k, (p, t, n, u) in enumerate(fr):
+        wk = w[k] if isinstance(w, (list, tuple)) else w
+        dk = d[k] if isinstance(d, (list, tuple)) else d
+        secs.append([p + u * a + n * b for a, b in beam_prof(wk, dk, embed, r)])
+    return loft(bm, secs, mi=mi_fn or (lambda k, i: mi), caps=caps)
+
+
+def resample(pts, n):
+    pts = [Vector(p) for p in pts]
+    L = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        L.append(L[-1] + (b - a).length)
+    out = []
+    for k in range(n):
+        s = L[-1] * k / (n - 1)
+        i = max(j for j in range(len(L)) if L[j] <= s + 1e-9)
+        i = min(i, len(pts) - 2)
+        f = (s - L[i]) / max(L[i + 1] - L[i], 1e-9)
+        out.append(pts[i].lerp(pts[i + 1], f))
+    return out
+
+
+def smooth_path(pts, it=2):
+    pts = [Vector(p) for p in pts]
+    for _ in range(it):
+        q = [pts[0]]
+        for a, b in zip(pts, pts[1:]):
+            q += [a.lerp(b, 0.25), a.lerp(b, 0.75)]
+        q.append(pts[-1])
+        pts = q
+    return pts
+
+
+def round_rect(hw, hh, r, n=5):
+    out = []
+    for cx, cz, a0 in ((hw - r, hh - r, 0), (-hw + r, hh - r, 90), (-hw + r, -hh + r, 180), (hw - r, -hh + r, 270)):
+        for k in range(n + 1):
+            a = math.radians(a0 + 90 * k / n)
+            out.append((cx + r * math.cos(a), cz + r * math.sin(a)))
+    return out
+
+
+def slab(bm, c, ux, uz, nrm, hw, hh, r, thick, mi_face=0, mi_edge=1, lip=0.0, n=5):
+    c, ux, uz, nrm = Vector(c), Vector(ux), Vector(uz), Vector(nrm)
+    out = round_rect(hw, hh, r, n)
+    f0 = [c + ux * u + uz * v for u, v in out]
+    secs = [f0]
+    if lip:
+        secs.append([p + nrm * lip + (p - c).normalized() * lip for p in f0])
+    secs.append([p - nrm * thick for p in (secs[-1] if lip else f0)])
+    rings = loft(bm, secs[::-1], mi=lambda k, i: mi_edge, caps=(mi_edge, None))
+    f = bm.faces.new(rings[-1])
+    f.material_index = mi_face
+    return f
+
+
+def tube(bm, pts, r, segs=10, mi=0, caps=True):
+    pts = [Vector(p) for p in pts]
+    n = len(pts)
+    rings = []
+    up0 = None
+    for k, p in enumerate(pts):
+        t = (pts[min(k + 1, n - 1)] - pts[max(k - 1, 0)]).normalized()
+        if up0 is None:
+            up0 = Vector((0, 0, 1)) if abs(t.z) < 0.9 else Vector((1, 0, 0))
+        u = t.cross(up0).normalized()
+        v = t.cross(u).normalized()
+        up0 = u.cross(t).normalized()
+        rk = r[k] if isinstance(r, (list, tuple)) else r
+        rings.append([bm.verts.new(p + rk * (math.cos(2 * math.pi * i / segs) * u + math.sin(2 * math.pi * i / segs) * v)) for i in range(segs)])
+    for k in range(n - 1):
+        for i in range(segs):
+            j = (i + 1) % segs
+            bm.faces.new((rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i])).material_index = mi
+    if caps:
+        bm.faces.new(rings[0][::-1]).material_index = mi
+        bm.faces.new(rings[-1]).material_index = mi
+    return rings
+
+
+def fillet(pts, rad, n=6):
+    pts = [Vector(p) for p in pts]
+    out = [pts[0]]
+    for a, b, c in zip(pts, pts[1:], pts[2:]):
+        d0, d1 = (a - b), (c - b)
+        r = min(rad, d0.length * 0.45, d1.length * 0.45)
+        p0, p1 = b + d0.normalized() * r, b + d1.normalized() * r
+        for k in range(n + 1):
+            t = k / n
+            out.append(p0.lerp(b, t).lerp(b.lerp(p1, t), t))
+    out.append(pts[-1])
+    return out
+
+
+# ---------------------------------------------------------------- seats
+
+BACK = [
+    (-0.12, 0.25, 0.10, 0.10),
+    (0.00, 0.258, 0.13, 0.10),
+    (0.11, 0.266, 0.155, 0.10),
+    (0.22, 0.272, 0.150, 0.095),
+    (0.33, 0.277, 0.130, 0.09),
+    (0.42, 0.280, 0.105, 0.085),
+    (0.49, 0.280, 0.090, 0.08),
+    (0.545, 0.258, 0.074, 0.075),
+    (0.595, 0.200, 0.044, 0.07),
+    (0.64, 0.156, 0.028, 0.07),
+    (0.70, 0.160, 0.024, 0.07),
+    (0.77, 0.154, 0.022, 0.068),
+    (0.815, 0.128, 0.016, 0.065),
+    (0.835, 0.09, 0.01, 0.06),
+]
+
+CUSHION = [
+    (-0.05, 0.25, 0.07, 0.09),
+    (0.05, 0.255, 0.085, 0.09),
+    (0.20, 0.26, 0.11, 0.10),
+    (0.34, 0.265, 0.12, 0.11),
+    (0.44, 0.265, 0.11, 0.12),
+    (0.50, 0.26, 0.08, 0.13),
+    (0.53, 0.25, 0.03, 0.13),
+]
+
+
+def seat_prof(w, b, d):
+    half = [(0.0, 0.0), (w * 0.45, 0.002), (w * 0.58, b * 0.18), (w * 0.70, b * 0.62), (w * 0.80, b * 0.93),
+            (w * 0.88, b), (w * 0.95, b * 0.86), (w, b * 0.45), (w + 0.006, -d * 0.25), (w - 0.006, -d * 0.80),
+            (w - 0.05, -d), (w * 0.5, -d * 1.05), (0.0, -d * 1.07)]
+    return half + [(-x, t) for (x, t) in reversed(half[1:-1])]
+
+
+SEAT_N = 24
+
+
+def seat_mat(i, grey, cushion=False):
+    e = i if i < SEAT_N // 2 else SEAT_N - 1 - i
+    if e in (0, 1):
+        return 0
+    if e in (2, 3, 4):
+        return 2 if grey else 0
+    if e in (5, 6):
+        return 2 if cushion else 0
+    if e in (7,):
+        return 1
+    return 5
+
+
 def build_seat(name, xs):
     bm = bmesh.new()
     r = math.radians(RECLINE)
@@ -198,6 +451,7 @@ def build_seat(name, xs):
     nb = Vector((0, math.cos(r), math.sin(r)))
     uc = Vector((0, math.cos(a), math.sin(a)))
     nc = Vector((0, -math.sin(a), math.cos(a)))
+    inb = -1.0 if xs > 0 else 1.0
 
     def lum(s):
         return 0.022 * math.exp(-((s - 0.2) / 0.14) ** 2)
@@ -207,7 +461,7 @@ def build_seat(name, xs):
 
     ck = [7, 9, SEAT_N - 7, SEAT_N - 9]
     secs = [[bp(s, x, t) for x, t in seat_prof(w, b, d)] for (s, w, b, d) in BACK]
-    rings = loft(bm, secs, mi=lambda k, i: seat_mat(i, BACK[k][0] < 0.45), caps=(1, 1))
+    rings = loft(bm, secs, mi=lambda k, i: seat_mat(i, BACK[k][0] < 0.45), caps=(5, 5))
     crease_rings(bm, rings, ck, 1.0, caps=1.0)
     crease_rings(bm, rings, [5, SEAT_N - 5], 0.6)
     for k, (s_, w_, b_, d_) in enumerate(BACK):
@@ -215,90 +469,168 @@ def build_seat(name, xs):
             crease_ring(bm, rings[k], 0.6)
 
     secs = [[p0 + ex * x + uc * c + nc * t for x, t in seat_prof(w, b, d)] for (c, w, b, d) in CUSHION]
-    rings = loft(bm, secs, mi=lambda k, i: seat_mat(i, True, True), caps=(1, 1))
+    rings = loft(bm, secs, mi=lambda k, i: seat_mat(i, True, True), caps=(5, 5))
     crease_rings(bm, rings, ck, 1.0, caps=0.9)
     crease_rings(bm, rings, [5, SEAT_N - 5], 0.6)
 
-    hr = [(0.0, 0.066), (0.07, 0.066), (0.104, 0.050), (0.114, 0.016), (0.100, -0.012), (0.0, -0.014), (-0.100, -0.012), (-0.114, 0.016), (-0.104, 0.050), (-0.07, 0.066)]
-    st = [(0.618, 0.66), (0.636, 0.88), (0.72, 1.0), (0.77, 0.95), (0.796, 0.68), (0.806, 0.42)]
+    hr = [(0.0, 0.070), (0.062, 0.070), (0.100, 0.054), (0.112, 0.018), (0.100, -0.012), (0.0, -0.014), (-0.100, -0.012), (-0.112, 0.018), (-0.100, 0.054), (-0.062, 0.070)]
+    st = [(0.612, 0.62), (0.634, 0.90), (0.715, 1.0), (0.775, 0.93), (0.806, 0.66), (0.818, 0.40)]
     secs = [[bp(s, x * k, t * (1.0 if j < 5 else 0.85)) for x, t in hr] for j, (s, k) in enumerate(st)]
     rings = loft(bm, secs, mi=lambda k, i: 1, caps=(1, 1))
-    crease_rings(bm, rings, [2, 3, 7, 8], 0.7, caps=0.8)
+    crease_rings(bm, rings, [2, 3, 7, 8], 0.8, caps=0.8)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bm = subsurf(bm, 1)
+    bm = subsurf(bm, 2)
 
-    bd = [(0.548, 0.066), (0.615, 0.084)]
-    q = [bp(bd[0][0], -bd[0][1], 0.003), bp(bd[0][0], bd[0][1], 0.003), bp(bd[1][0], bd[1][1], 0.003), bp(bd[1][0], -bd[1][1], 0.003)]
-    qb = [v - nb * 0.012 for v in q]
-    loft(bm, [qb, q], mi=lambda k, i: 3, caps=(3, 3))
-    q = [bp(0.578, -0.038, 0.0045), bp(0.578, 0.038, 0.0045), bp(0.585, 0.038, 0.0045), bp(0.585, -0.038, 0.0045)]
-    ring_loop(bm, [bm.verts.new(v) for v in q], 4)
+    def badge(b):
+        rr = round_rect(0.074, 0.030, 0.012, 3)
+        c = bp(0.580, 0.0, 0.0105)
+        f0 = [c + ex * u * (1.0 + 0.18 * (v + 0.03) / 0.06) + ub * v for u, v in rr]
+        loft(b, [[p - nb * 0.016 for p in f0], f0], mi=lambda k, i: 3, caps=(None, 3))
+        q = [bp(0.576, -0.046, 0.0112), bp(0.576, 0.046, 0.0112), bp(0.588, 0.046, 0.0112), bp(0.588, -0.046, 0.0112)]
+        quad(b, q, 4)
+    part(bm, badge, 0.002, 1)
+
+    def belt(b):
+        top = Vector((xs - inb * 0.30, HOOP_Y + 0.05, 0.985))
+        sh = bp(0.60, -inb * 0.185, 0.085)
+        ch = bp(0.36, -inb * 0.03, 0.150)
+        hip = p0 + ex * inb * 0.215 + uc * 0.10 + nc * 0.150
+        lap = p0 - ex * inb * 0.265 + uc * 0.10 + nc * 0.115
+        anchor = Vector((xs - inb * 0.30, SEAT_Y - 0.05, FLOOR + 0.07))
+        path = smooth_path([top, sh, ch, hip], 2)
+        nr = [(Vector((0, 0.9, 0.3))) for _ in path]
+        fr = frames(path, nr)
+        secs = [[p + u * 0.024 + n * 0.002, p + u * 0.024 - n * 0.001, p - u * 0.024 - n * 0.001, p - u * 0.024 + n * 0.002] for p, t, n, u in fr]
+        loft(b, secs, mi=lambda k, i: 3, caps=(3, 3))
+        path = smooth_path([hip, p0 + uc * 0.12 + nc * 0.172, lap, anchor], 2)
+        fr = frames(path, [Vector((0, 0.2, 1)) for _ in path])
+        secs = [[p + u * 0.024 + n * 0.002, p + u * 0.024 - n * 0.001, p - u * 0.024 - n * 0.001, p - u * 0.024 + n * 0.002] for p, t, n, u in fr]
+        loft(b, secs, mi=lambda k, i: 3, caps=(3, 3))
+        bk = hip
+        prism(b, [(bk.y - 0.028, bk.z - 0.05), (bk.y + 0.012, bk.z - 0.05), (bk.y + 0.020, bk.z + 0.012), (bk.y - 0.020, bk.z + 0.012)], "x", bk.x - 0.008, bk.x + 0.008, mi=6)
+        stalk = [bk + Vector((0, -0.005, -0.045)), Vector((xs + inb * 0.235, SEAT_Y - 0.02, FLOOR + 0.10)), Vector((xs + inb * 0.235, SEAT_Y - 0.03, FLOOR + 0.02))]
+        tube(b, stalk, 0.009, 8, 3)
+    part(bm, belt, 0.0, 1)
 
     clamp_floor(bm)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return new_obj(name, bm, ["seat_white", "leather_white", "seat_grey", "trim_black", "ambient_red"], angle=40)
+    return new_obj(name, bm, ["seat_white", "leather_white", "seat_grey", "trim_black", "ambient_red", "carbon", "aluminium"], angle=40)
+
+
+# ---------------------------------------------------------------- dash
+
+
+def dash_front(ax):
+    return 1.592 if ax <= 0.50 else 1.592 - (ax - 0.50) * (1.592 - 1.375) / 0.36
 
 
 def dash_sec(x):
     ax = abs(x)
-    yb = 1.50 if ax <= 0.47 else 1.30
-    s = [(DASH_R, DASH_TOP), (yb, DASH_TOP), (yb, DASH_TOP - 0.02), (1.00, 0.715), (0.62, 0.635), (0.50, 0.625),
-         (0.47, 0.648), (0.50, 0.672), (0.505, 0.700), (0.455, 0.712), (DASH_R - 0.01, DASH_TOP - 0.023)]
-    if -0.47 <= x <= -0.33:
-        s[0] = (0.535, DASH_TOP)
-        s[3] = (1.00, 0.50)
-        s[4] = (0.60, 0.48)
-        s[5] = (0.56, 0.50)
-        s[6] = (0.555, 0.53)
-        s[7] = (0.57, 0.56)
-        s[8] = (0.575, 0.68)
-        s[9] = (0.55, 0.712)
-        s[10] = (0.53, 0.745)
-    if ax > 0.5:
-        s[5] = (0.47, 0.622)
-        s[6] = (0.425, 0.646)
-    if ax >= 0.84:
-        s[1] = (1.02, DASH_TOP)
-        s[2] = (1.02, DASH_TOP - 0.02)
-        s[3] = (0.95, 0.715)
-        f = (ax - 0.84) / 0.03
-        s = [(y + 0.03 * f, z - (z - 0.69) * 0.25 * f) for y, z in s]
+    yf = dash_front(ax)
+    zt = DASH_TOP
+    s = [
+        (DASH_R + 0.012, zt), (DASH_R - 0.008, zt - 0.010), (DASH_R - 0.012, zt - 0.030), (DASH_R + 0.006, zt - 0.046),
+        (DASH_R + 0.040, zt - 0.050), (DASH_R + 0.040, zt - 0.074), (DASH_R - 0.004, zt - 0.080), (DASH_R - 0.008, zt - 0.118),
+        (DASH_R + 0.030, zt - 0.176), (DASH_R + 0.085, zt - 0.200), (DASH_R + 0.20, zt - 0.212), (1.02, zt - 0.215),
+        (yf, zt - 0.16), (yf, zt - 0.008), (1.05, zt - 0.002),
+    ]
+    if POD[0] < x < POD[1]:
+        s[0] = (0.660, zt)
+        s[1] = (0.648, zt - 0.006)
+        s[2] = (0.640, zt - 0.030)
+        s[3] = (0.628, zt - 0.150)
+        s[4] = (0.600, zt - 0.168)
+        s[5] = (0.520, zt - 0.176)
+        s[6] = (0.490, zt - 0.180)
+        s[7] = (0.482, zt - 0.186)
+        s[8] = (0.500, zt - 0.200)
     return s
 
 
-def build_dash():
+D_SU, D_CA, D_TB, D_GB, D_AL, D_SC, D_GR = range(7)
+
+
+def build_dash(pr):
     bm = bmesh.new()
-    xs = [-0.87, -0.84, -0.52, -0.48, -0.47, -0.33, -0.32, 0.48, 0.52, 0.84, 0.87]
-    mats = [0, 0, 2, 2, 1, 1, 2, 2, 0, 0, 1]
-    loft(bm, [[(x, y, z) for y, z in dash_sec(x)] for x in xs], mi=lambda k, i: 1 if k in (3, 5) and i in (6, 7, 8, 9, 10) else (2 if k == 4 and i in (8, 9, 10) else mats[i]), caps=(0, 0))
 
-    hub = Vector(HUB)
-    d = Vector((0, math.cos(math.radians(COL)), -math.sin(math.radians(COL))))
-    up = Vector((0, math.sin(math.radians(COL)), math.cos(math.radians(COL))))
-    ex = Vector((1, 0, 0))
-    prof = [(0.07, 0.034), (0.10, 0.046), (0.20, 0.046), (0.215, 0.040), (0.30, 0.040), (0.31, 0.044), (0.52, 0.044)]
-    n = 16
-    rings = []
-    for t, rr in prof:
-        rings.append([hub + d * t + (ex * math.cos(2 * math.pi * i / n) + up * math.sin(2 * math.pi * i / n)) * rr for i in range(n)])
-    loft(bm, rings, mi=lambda k, i: 3 if k in (1, 3) else 2, caps=(2, 2))
+    def body(b):
+        e = 0.004
+        xs = [-DASH_X, -0.80, POD[0] - e, POD[0] + e, POD[1] - e, POD[1] + e, -0.08, 0.08, 0.80, DASH_X]
+        idx = [D_SU, D_SU, D_SU, D_SU, D_GB, D_GB, D_CA, D_CA, D_CA, D_TB, D_TB, D_TB, D_TB, D_SU, D_SU]
 
-    c0 = hub + d * 0.415
-    fr = []
-    for (u, v) in ((-0.085, -0.075), (0.085, -0.075), (0.085, 0.10), (-0.085, 0.10)):
-        fr.append(c0 + ex * u + up * v)
-    inner = [c0 + (p - c0) * 0.8 for p in fr]
-    loft(bm, [inner, fr, [p + d * 0.03 for p in fr], [p + d * 0.03 for p in inner]], mi=lambda k, i: 1, caps=(None, None))
-    wing = [(0.452, -0.86), (0.372, -0.86), (0.362, -0.70), (0.418, -0.535), (0.452, -0.525)]
-    prism(bm, [(x, y) for y, x in wing], "z", 0.716, 0.754, mi=0, side=[1, 1, 1, 1, 0])
-    box(bm, (-0.82, 0.392, 0.700), (-0.62, 0.452, 0.716), 3)
-    box(bm, (-0.825, 0.389, 0.6985), (-0.615, 0.393, 0.7175), 4)
-    for sx in (-1, 1):
-        box(bm, (min(sx * 0.60, sx * 0.84), 0.441, 0.716), (max(sx * 0.60, sx * 0.84), 0.462, 0.737), 3)
-        box(bm, (min(sx * 0.60, sx * 0.84), 0.438, 0.7145), (max(sx * 0.60, sx * 0.84), 0.452, 0.717), 4)
+        def mi(k, i):
+            if POD[0] < (xs[k] + xs[k + 1]) / 2 < POD[1]:
+                return D_SU if i in (13, 14, 0) else D_TB
+            return idx[i]
+        loft(b, [[(x, y, z) for y, z in dash_sec(x)] for x in xs], mi=mi, caps=(D_SU, D_SU))
+    part(bm, body, 0.005, 2, 30)
+
+    def rim(b):
+        z = DASH_TOP + 0.001
+        path = fillet([(POD[0] - 0.006, DASH_R - 0.012, z), (POD[0] - 0.006, 0.668, z), (POD[1] + 0.006, 0.668, z), (POD[1] + 0.006, DASH_R - 0.012, z)], 0.035, 5)
+        tube(b, path, 0.0055, 8, D_AL)
+        for sx in (-1, 1):
+            xe = POD[0] - 0.006 if sx < 0 else POD[1] + 0.006
+            tube(b, [(xe, DASH_R - 0.012, z), (xe, DASH_R - 0.016, z - 0.19)], 0.0055, 8, D_AL)
+    part(bm, rim, 0.0, 1)
+
+    def pod(b):
+        hub = Vector(HUB)
+        d = Vector((0, math.cos(math.radians(COL)), -math.sin(math.radians(COL))))
+        up = Vector((0, math.sin(math.radians(COL)), math.cos(math.radians(COL))))
+        ex = Vector((1, 0, 0))
+        shr = [(-0.058, -0.040), (0.058, -0.040), (0.066, 0.006), (0.050, 0.044), (-0.050, 0.044), (-0.066, 0.006)]
+        loft(b, [[hub + d * t + ex * u * k + up * v * k for u, v in shr] for t, k in ((0.085, 0.80), (0.14, 1.0), (0.46, 1.10))], mi=lambda k, i: D_TB, caps=(D_TB, D_TB))
+        for sx in (-1, 1):
+            c = Vector((DX + sx * 0.118, 0.612, 0.706))
+            tl = math.radians(18)
+            yaw = math.radians(-sx * 14)
+            ux = Vector((math.cos(yaw), math.sin(yaw), 0))
+            nr = Vector((-math.sin(yaw) * math.cos(tl), -math.cos(yaw) * math.cos(tl), math.sin(tl)))
+            uz = ux.cross(nr) * -1
+            if uz.z < 0:
+                uz = -uz
+            slab(b, c, ux, uz, nr, 0.050, 0.030, 0.007, 0.012, D_SC, D_GB, n=3)
+        for sx in (-1, 1):
+            for dz, ln in ((0.006, 0.062), (-0.016, 0.054)):
+                c = hub + d * 0.115 + ex * sx * 0.066 + up * dz
+                prism(b, [(c.y - 0.008, c.z - 0.005), (c.y + 0.008, c.z - 0.008), (c.y + 0.008, c.z + 0.004), (c.y - 0.008, c.z + 0.006)], "x", c.x, c.x + sx * ln, mi=D_GB)
+    part(bm, pod, 0.003, 2)
+
+    def vents(b):
+        for x0, x1 in ((-DASH_X + 0.03, POD[0] - 0.03), (POD[1] + 0.03, -0.21), (0.21, DASH_X - 0.03)):
+            z0 = DASH_TOP - 0.071
+            for k in range(3):
+                z = z0 + 0.006 + k * 0.0065
+                quad(b, [(x0, DASH_R + 0.012, z), (x1, DASH_R + 0.012, z), (x1, DASH_R + 0.038, z + 0.003), (x0, DASH_R + 0.038, z + 0.003)], D_TB)
+            quad(b, [(x0, DASH_R - 0.0045, DASH_TOP - 0.0795), (x1, DASH_R - 0.0045, DASH_TOP - 0.0795), (x1, DASH_R - 0.0045, DASH_TOP - 0.083), (x0, DASH_R - 0.0045, DASH_TOP - 0.083)], D_AL)
+    part(bm, vents, 0.0, 1)
+
+    def cowl(b):
+        secs = []
+        for k in range(25):
+            x = -0.86 + k * 1.72 / 24
+            yf = dash_front(abs(x))
+            z = min(pr.gz(x, yf - 0.012) - 0.004, DASH_TOP + 0.05)
+            secs.append([(x, yf - 0.085, DASH_TOP - 0.003), (x, yf - 0.03, DASH_TOP + 0.004), (x, yf + 0.004, max(z, DASH_TOP - 0.002)), (x, yf + 0.012, DASH_TOP - 0.03)])
+        strip(b, secs, D_TB)
+        for sx in (-1, 1):
+            c = Vector((sx * 0.60, 1.30, DASH_TOP + 0.0015))
+            for j in range(7):
+                y = 1.22 + j * 0.022
+                quad(b, [(c.x - 0.11, y, c.z), (c.x + 0.11, y, c.z), (c.x + 0.11, y + 0.010, c.z), (c.x - 0.11, y + 0.010, c.z)], D_GB)
+    part(bm, cowl, 0.0, 1)
+
+    def knee(b):
+        for sx in (-1, 1):
+            xo, xi = sx * (DASH_X - 0.012), sx * 0.16
+            poly = [(DASH_R + 0.075, DASH_TOP - 0.205), (DASH_R + 0.05, DASH_TOP - 0.215), (0.80, DASH_TOP - 0.33), (1.02, DASH_TOP - 0.36), (1.02, DASH_TOP - 0.21)]
+            prism(b, poly, "x", min(xo, xi), max(xo, xi), mi=D_CA)
+    part(bm, knee, 0.008, 2)
+
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return new_obj("dash", bm, ["cabin_suede", "carbon", "trim_black", "gloss_black", "aluminium"], angle=30)
+    return new_obj("dash", bm, ["cabin_suede", "carbon", "trim_black", "gloss_black", "aluminium", "screen", "cabin_grey"], angle=32)
 
 
 def build_screen():
@@ -308,58 +640,62 @@ def build_screen():
     ux = Vector((1, 0, 0))
     uz = Vector((0, math.sin(t), math.cos(t)))
     nrm = Vector((0, -math.cos(t), math.sin(t)))
-    hw, hh = SCR_W / 2, SCR_H / 2
-    face = [bm.verts.new(c + ux * sx * hw + uz * sz * hh) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    f = bm.faces.new(face)
-    f.material_index = 0
-    uv = bm.loops.layers.uv.verify()
-    for l, (u, v) in zip(f.loops, ((0, 0), (1, 0), (1, 1), (0, 1))):
-        l[uv].uv = (u, v)
-    b = 0.008
-    outer = [bm.verts.new(c + ux * sx * (hw + b) + uz * sz * (hh + b) + nrm * 0.002) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    for k in range(4):
-        bm.faces.new((face[k], face[(k + 1) % 4], outer[(k + 1) % 4], outer[k])).material_index = 1
-    back = [bm.verts.new(c + ux * sx * (hw + b - 0.004) + uz * sz * (hh + b - 0.004) - nrm * 0.016) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    for k in range(4):
-        bm.faces.new((outer[k], outer[(k + 1) % 4], back[(k + 1) % 4], back[k])).material_index = 1
-    bm.faces.new(back[::-1]).material_index = 1
-    m0 = c - nrm * 0.016 - uz * 0.02
-    sq = [(-0.05, -0.04), (0.05, -0.04), (0.05, 0.04), (-0.05, 0.04)]
-    r0 = [m0 + ux * u + uz * v for u, v in sq]
-    r1 = [p + Vector((0, 0.05, 0)) for p in r0]
-    loft(bm, [r0, r1], mi=lambda k, i: 1, caps=(None, 1))
+
+    def panel(b):
+        f = slab(b, c, ux, uz, nrm, SCR_W / 2 + 0.006, SCR_H / 2 + 0.006, 0.012, 0.011, 1, 1, n=4)
+        rr = round_rect(SCR_W / 2, SCR_H / 2, 0.008, 3)
+        vs = [b.verts.new(c + ux * u + uz * v + nrm * 0.0006) for u, v in rr]
+        fc = b.faces.new(vs)
+        fc.material_index = 0
+        uv = b.loops.layers.uv.verify()
+        for l in fc.loops:
+            q = l.vert.co - c
+            l[uv].uv = (0.5 + q.dot(ux) / SCR_W, 0.5 + q.dot(uz) / SCR_H)
+        m0 = c - nrm * 0.011 - uz * 0.03
+        neck = [(-0.055, -0.050), (0.055, -0.050), (0.040, 0.045), (-0.040, 0.045)]
+        loft(b, [[m0 + ux * u + uz * v for u, v in neck], [m0 + ux * u * 0.8 + uz * v + Vector((0, 0.075, -0.02)) for u, v in neck]], mi=lambda k, i: 2, caps=(None, 2))
+    part(bm, panel, 0.0, 1)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     for fc in bm.faces:
         if fc.material_index == 0 and fc.normal.dot(nrm) < 0:
             fc.normal_flip()
-    return new_obj("screen", bm, ["screen", "gloss_black"], smooth=False)
+    return new_obj("screen", bm, ["screen", "gloss_black", "trim_black"], angle=40)
+
+
+# ---------------------------------------------------------------- yoke
 
 
 def rim_path():
-    top, bot, hw = 0.112, -0.122, 0.150
-    corners = [((hw, top), 0.050, 0), ((-hw, top), 0.050, 90), ((-hw, bot), 0.085, 180), ((hw, bot), 0.085, 270)]
-    pts = []
-    for (cx, cz), r, a0 in corners:
-        ox = cx - math.copysign(r, cx)
-        oz = cz - math.copysign(r, cz)
-        for k in range(7):
-            a = math.radians(a0 + 90 * k / 6)
-            pts.append((ox + r * math.cos(a), oz + r * math.sin(a)))
-        if a0 in (0, 180):
-            pts.append((0.0, cz))
-        else:
-            for f in ((0.3, 0.6) if a0 == 90 else (0.6, 0.3)):
-                sx = -1 if a0 == 90 else 1
-                z = top - 0.05 - (top - 0.05 - bot - 0.085) * f
-                pts.append((sx * (hw + 0.010 * math.sin(math.pi * f)), z))
-    return pts
+    top, bot, hw = 0.104, -0.116, 0.166
+    rt, rb = 0.056, 0.078
+    out = []
+
+    def arc(cx, cz, r, a0):
+        for k in range(9):
+            a = math.radians(a0 + 90 * k / 8)
+            out.append((cx + r * math.cos(a), cz + r * math.sin(a)))
+
+    arc(hw - rt, top - rt, rt, 0)
+    out.extend([(0.055, top), (0.0, top), (-0.055, top)])
+    arc(-hw + rt, top - rt, rt, 90)
+    z0, z1 = top - rt, bot + rb
+    out.extend([(-hw - 0.004, z0 + (z1 - z0) * f) for f in (0.33, 0.67)])
+    arc(-hw + rb, bot + rb, rb, 180)
+    out.extend([(-0.045, bot), (0.0, bot), (0.045, bot)])
+    arc(hw - rb, bot + rb, rb, 270)
+    out.extend([(hw + 0.004, z1 + (z0 - z1) * f) for f in (0.33, 0.67)])
+    return out
+
+
+Y_LS, Y_DK, Y_AL, Y_GB, Y_CH = range(5)
+RIM_SEC = [(1.0, 0.15), (0.80, -0.70), (0.15, -1.0), (-0.40, -0.93), (-0.54, -0.86), (-1.0, -0.10), (-0.75, 0.75), (0.0, 1.0), (0.75, 0.80)]
+RIM_MAT = [Y_LS, Y_LS, Y_LS, Y_AL, Y_DK, Y_DK, Y_DK, Y_LS, Y_LS]
 
 
 def build_yoke():
     bm = bmesh.new()
     path = rim_path()
     n = len(path)
-    sec_shape = [(1.0, 0.0), (0.8, 0.75), (0.2, 1.0), (-0.6, 0.85), (-1.0, 0.0), (-0.6, -0.85), (0.2, -1.0), (0.8, -0.75)]
     secs = []
     for k in range(n):
         x, z = path[k]
@@ -370,142 +706,360 @@ def build_yoke():
         ox, oz = tz / L, -tx / L
         if ox * x + oz * z < 0:
             ox, oz = -ox, -oz
-        g = min(1.0, max(0.0, (abs(x) - 0.07) / 0.06))
-        rw = 0.014 + 0.011 * g
-        ry = 0.020 + 0.014 * g
-        secs.append([Vector((x + ox * rr * rw, aa * ry, z + oz * rr * rw)) for rr, aa in sec_shape])
-
-    def rim_mat(k, i):
-        x, z = path[k]
-        if z > 0.08 and abs(x) < 0.085:
-            return 1
-        if z < -0.10 and abs(x) < 0.05:
-            return 1
-        return 0 if i in (7, 0, 1, 6) else 1
-    rings = loft(bm, secs, mi=rim_mat, caps=(None, None))
-    m = len(rings[0])
+        g = min(1.0, max(0.0, (abs(x) - 0.06) / 0.075))
+        g = g * g * (3 - 2 * g)
+        base_w, base_d = (0.0095, 0.014) if z > 0 else (0.0125, 0.018)
+        rw = base_w + (0.0175 - base_w) * g
+        ry = base_d + (0.0225 - base_d) * g
+        secs.append([Vector((x + ox * rr * rw, dd * ry, z + oz * rr * rw)) for rr, dd in RIM_SEC])
+    m = len(RIM_SEC)
+    rings = loft(bm, secs, mi=lambda k, i: RIM_MAT[i], caps=(None, None))
     for i in range(m):
         j = (i + 1) % m
-        bm.faces.new((rings[-1][i], rings[-1][j], rings[0][j], rings[0][i])).material_index = rim_mat(n - 1, i)
-    crease_rings(bm, rings + [rings[0]], [2, 6], 0.6)
-
-    pad = [(-0.052, 0.060), (0.052, 0.060), (0.068, 0.030), (0.062, -0.026), (0.030, -0.066), (-0.030, -0.066), (-0.062, -0.026), (-0.068, 0.030)]
-    r0 = [Vector((x * 1.04, 0.035, z * 1.04)) for x, z in pad]
-    r1 = [Vector((x, -0.048, z)) for x, z in pad]
-    r2 = [Vector((x * 0.90, -0.062, z * 0.90)) for x, z in pad]
-    rings = loft(bm, [r0, r1, r2], mi=lambda k, i: 1, caps=(1, 1))
-    crease_rings(bm, rings, range(8), 1.0, caps=0.9)
+        bm.faces.new((rings[-1][i], rings[-1][j], rings[0][j], rings[0][i])).material_index = RIM_MAT[i]
+    crease_rings(bm, rings + [rings[0]], [3, 4], 1.0)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm = subsurf(bm, 1)
-    lathe(bm, [(0.03, 0.058), (0.085, 0.055)], segs=16, axis="y", mat_index=1, cap=True)
 
-    for sx in (-1, 1):
-        prism(bm, [(-0.012, -0.002), (0.024, -0.002), (0.024, 0.036), (-0.012, 0.036)], "x", sx * 0.07, sx * 0.14, mi=1)
-        prism(bm, [(-0.006, -0.072), (0.018, -0.072), (0.018, -0.052), (-0.006, -0.052)], "x", sx * 0.05, sx * 0.136, mi=1)
-        pl = [(0.072, 0.040), (0.118, 0.040), (0.128, 0.082), (0.090, 0.082)]
-        prism(bm, [(sx * u, v) for u, v in pl], "y", 0.026, 0.034, mi=2)
-        pl = [(0.08, -0.020), (0.125, -0.020), (0.115, -0.068), (0.085, -0.052)]
-        prism(bm, [(sx * u, v) for u, v in pl], "y", 0.026, 0.034, mi=2)
-        prism(bm, [(sx * 0.094, 0.004), (sx * 0.12, 0.004), (sx * 0.12, 0.028), (sx * 0.094, 0.028)], "y", -0.017, -0.011, mi=2)
-        q = [Vector((sx * u, -0.0205, v)) for u, v in ((0.088, 0.044), (0.128, 0.044), (0.128, 0.074), (0.088, 0.074))]
-        ring_loop(bm, [bm.verts.new(v) for v in (q if sx > 0 else q[::-1])], 3)
-        prism(bm, [(sx * 0.084, 0.040), (sx * 0.132, 0.040), (sx * 0.132, 0.078), (sx * 0.084, 0.078)], "y", -0.020, 0.0, mi=1)
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0002)
+    def pad(b):
+        sh = [(0.0, 0.066), (0.050, 0.064), (0.080, 0.040), (0.084, 0.000), (0.066, -0.046), (0.034, -0.076), (0.0, -0.088), (-0.034, -0.076), (-0.066, -0.046), (-0.084, 0.000), (-0.080, 0.040), (-0.050, 0.064)]
+        lv = [(0.034, 1.02, 1), (-0.012, 1.0, 1), (-0.036, 0.93, 1), (-0.048, 0.78, 1), (-0.050, 0.66, 1), (-0.044, 0.63, 1), (-0.044, 0.30, 1)]
+        rings = loft(b, [[Vector((x * k, y, (z + 0.008) * k - 0.008)) for x, z in sh] for y, k, _ in lv], mi=lambda k, i: Y_DK, caps=(Y_DK, Y_DK))
+        crease_ring(b, rings[4], 1.0)
+        crease_ring(b, rings[5], 1.0)
+        crease_ring(b, rings[0], 0.6)
+    soft(bm, pad, 2)
+
+    def spokes(b):
+        for sx in (-1, 1):
+            sp = [(0.019, 0.004), (0.014, -0.011), (-0.014, -0.011), (-0.019, 0.004), (-0.012, 0.014), (0.012, 0.014)]
+            rings = loft(b, [[Vector((sx * x, d - 0.004, 0.012 + zz * kz)) for zz, d in sp] for x, kz in ((0.060, 1.15), (0.105, 1.0), (0.152, 0.9))], mi=lambda k, i: Y_DK, caps=(None, None))
+            crease_rings(b, rings, range(6), 0.45)
+            a0, a1 = Vector((sx * 0.046, -0.002, -0.052)), Vector((sx * 0.128, -0.002, -0.098))
+            dd = (a1 - a0).normalized()
+            nn = Vector((dd.z, 0, -dd.x))
+            sq = [(0.011, 0.004), (0.008, -0.009), (-0.008, -0.009), (-0.011, 0.004), (-0.007, 0.011), (0.007, 0.011)]
+            rings = loft(b, [[p + nn * zz + Vector((0, d, 0)) for zz, d in sq] for p in (a0, a0.lerp(a1, 0.5), a1)], mi=lambda k, i: Y_DK, caps=(None, None))
+            crease_rings(b, rings, range(6), 0.6)
+    soft(bm, spokes, 2)
+
+    def bits(b):
+        lathe(b, [(0.024, 0.052), (0.070, 0.046), (0.070, 0.0005)], segs=24, axis="y", mat_index=Y_DK)
+        for sx in (-1, 1):
+            lathe(b, [(-0.0075, 0.0005), (-0.0075, 0.0105), (0.0075, 0.0105), (0.0075, 0.0005)], segs=14, axis="x", center=(sx * 0.118, -0.016, 0.012), mat_index=Y_AL)
+            for dz in (0.012, -0.012):
+                lathe(b, [(-0.0165, 0.0005), (-0.0165, 0.0058), (-0.013, 0.0064), (-0.008, 0.0064)], segs=12, axis="y", center=(sx * 0.094, 0, 0.012 + dz * 0.0), mat_index=Y_GB) if dz > 0 else None
+            for cx in (0.082, 0.098):
+                lathe(b, [(-0.0168, 0.0005), (-0.0168, 0.0052), (-0.012, 0.0058), (-0.008, 0.0058)], segs=12, axis="y", center=(sx * cx, 0, 0.012), mat_index=Y_GB)
+    part(bm, bits, 0.0012, 1)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0001)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    o = new_obj("steering_wheel", bm, ["yoke_suede", "trim_black", "titanium", "glass_dark"], angle=35)
+    o = new_obj("steering_wheel", bm, ["yoke_suede", "cabin_suede", "aluminium", "gloss_black", "titanium"], angle=38)
     o.location = HUB
     o.rotation_euler = (math.radians(-COL), 0, 0)
+    o["lock_to_lock_deg"] = 180.0
     return o
 
 
-def pedal(bm, x, w, h, ribs=3):
-    t = math.radians(28)
-    base = Vector((x, 0.905, FLOOR + 0.012))
+# ---------------------------------------------------------------- tub, console, structure
+
+C, TB, LW, GR, SU, AL, GB, RD, HL, PS, GD = range(11)
+TUB_MATS = ["carbon", "trim_black", "leather_white", "seat_grey", "cabin_suede", "aluminium", "gloss_black", "ambient_red", "headliner", "pillar_suede", "glass_dark"]
+
+
+def pedal(b, x, w, h, lean=28.0, y0=0.855):
+    t = math.radians(lean)
+    base = Vector((x, y0, FLOOR + 0.03))
     up = Vector((0, -math.sin(t), math.cos(t)))
     nrm = Vector((0, -math.cos(t), -math.sin(t)))
     ex = Vector((1, 0, 0))
-    q = [base + ex * u + up * v for u, v in ((-w / 2, 0), (w / 2, 0), (w / 2, h), (-w / 2, h))]
-    q2 = [p - nrm * 0.014 for p in q]
-    loft(bm, [q2, q], mi=lambda k, i: 1, caps=(1, 1))
-    for r in range(ribs):
-        u0 = -w / 2 + 0.008 + r * (w - 0.016) / ribs
-        u1 = u0 + (w - 0.016) / ribs * 0.55
-        q = [base + ex * u + up * v + nrm * 0.0005 for u, v in ((u0, 0.02), (u1, 0.02), (u1, h - 0.02), (u0, h - 0.02))]
-        q2 = [p + nrm * 0.006 for p in q]
-        loft(bm, [q, q2], mi=lambda k, i: 5, caps=(None, 5))
-    loft(bm, [[base + ex * u + Vector((0, 0.03, 0)) * v for u, v in ((-0.02, -0.4), (0.02, -0.4), (0.02, 0.4), (-0.02, 0.4))],
-              [base + ex * u + Vector((0, 0.03, 0)) * v + Vector((0, 0, 0.03)) for u, v in ((-0.02, -0.4), (0.02, -0.4), (0.02, 0.4), (-0.02, 0.4))]],
-         mi=lambda k, i: 1, caps=(1, 1))
+    slab(b, base + up * h / 2, ex, up, nrm, w / 2, h / 2, 0.012, 0.012, AL, AL, n=3)
+    nr = max(3, int(w / 0.018))
+    for r in range(nr):
+        u = -w / 2 + 0.012 + r * (w - 0.024) / max(nr - 1, 1)
+        q = [base + ex * (u + a) + up * v + nrm * 0.0006 for a, v in ((-0.004, 0.02), (0.004, 0.02), (0.004, h - 0.02), (-0.004, h - 0.02))]
+        loft(b, [q, [p + nrm * 0.004 for p in q]], mi=lambda k, i: TB, caps=(None, TB))
+    tube(b, [base + up * h * 0.5 - nrm * 0.012, base + up * h * 0.7 + Vector((0, 0.10, 0.02)), base + Vector((0, 0.16, h))], 0.008, 6, TB)
 
 
-def build_tub():
+def build_tub(pr):
     bm = bmesh.new()
-    C, TB, LW, GR, SU, AL, GB, RD = range(8)
-    box(bm, (-0.955, STEP_Y, FLOOR - 0.008), (0.955, 0.91, FLOOR), C)
-    box(bm, (-0.495, 0.90, FLOOR - 0.008), (0.495, 1.0, FLOOR), C)
-    prism(bm, [(-0.82, 0.327), (STEP_Y - 0.005, 0.327), (STEP_Y - 0.005, FLOOR - 0.006), (STEP_Y + 0.005, FLOOR - 0.006), (STEP_Y + 0.005, STEP_Z), (-0.82, STEP_Z)], "x", -0.955, 0.955, mi=C)
-    prism(bm, [(-0.82, 0.33), (BULK_Y, 0.33), (BULK_Y, 0.80), (-0.82, 0.815)], "x", -0.95, 0.95, mi=C)
-    for sx in (-1, 1):
-        prism(bm, [(sx * 0.875, FLOOR - 0.004), (sx * 0.965, FLOOR - 0.004), (sx * 0.965, 0.272), (sx * 0.875, 0.272)][::sx], "y", STEP_Y, 0.93, mi=C)
-        prism(bm, [(sx * 0.50, FLOOR - 0.004), (sx * 0.95, FLOOR - 0.004), (sx * 0.95, 0.70), (sx * 0.50, 0.70)][::sx], "y", 0.895, 0.91, mi=TB)
-        prism(bm, [(0.90, FLOOR - 0.004), (1.135, FLOOR - 0.004), (1.135, 0.715), (0.90, 0.70)], "x", sx * 0.488, sx * 0.497, mi=TB)
-    prism(bm, [(0.995, FLOOR - 0.008), (1.015, FLOOR - 0.008), (1.145, 0.72), (1.125, 0.72)], "x", -0.49, 0.49, mi=TB)
 
-    secs = []
-    for y, zt, zb in ((BULK_Y + 0.002, 0.46, STEP_Z - 0.002), (STEP_Y - 0.006, 0.46, STEP_Z - 0.002), (STEP_Y - 0.004, 0.46, FLOOR - 0.004), (0.30, 0.46, FLOOR - 0.004), (0.52, 0.60, FLOOR - 0.004), (0.64, 0.63, FLOOR - 0.004)):
-        secs.append([(-0.12, y, zb), (0.12, y, zb), (0.12, y, zt - 0.03), (0.10, y, zt), (-0.10, y, zt), (-0.12, y, zt - 0.03)])
-    loft(bm, secs, mi=lambda k, i: TB if i in (3,) or k == 4 else C, caps=(C, C))
-    secs = []
-    for y, zt in ((-0.66, 0.565), (-0.05, 0.565), (0.03, 0.50)):
-        secs.append([(-0.126, y, 0.455), (0.126, y, 0.455), (0.126, y, zt - 0.03), (0.104, y, zt), (-0.104, y, zt), (-0.126, y, zt - 0.03)])
-    loft(bm, secs, mi=lambda k, i: GR if i in (1, 5) else LW, caps=(LW, LW))
-    for sx in (-1, 1):
-        prism(bm, [(-0.30, 0.488), (-0.27, 0.488), (-0.27, 0.502), (-0.30, 0.502)], "x", sx * 0.126, sx * 0.1275, mi=RD)
-    box(bm, (-0.085, 0.06, 0.459), (0.085, 0.28, 0.4635), GB)
+    def floor(b):
+        box(b, (-0.955, STEP_Y, FLOOR - 0.02), (0.955, 1.0, FLOOR), C)
+        prism(b, [(-0.83, FLOOR - 0.02), (STEP_Y, FLOOR - 0.02), (STEP_Y, STEP_Z), (-0.83, STEP_Z)], "x", -0.955, 0.955, mi=C)
+        prism(b, [(-0.86, STEP_Z - 0.01), (BULK_Y, STEP_Z - 0.01), (BULK_Y + 0.012, 0.56), (BULK_Y - 0.035, BULK_Z), (-0.90, BULK_Z)], "x", -0.955, 0.955, mi=C)
+        for sx in (-1, 1):
+            prism(b, [(sx * 0.872, FLOOR - 0.01), (sx * 0.968, FLOOR - 0.01), (sx * 0.968, 0.292), (sx * 0.945, 0.335), (sx * 0.895, 0.335), (sx * 0.872, 0.30)][::sx], "y", STEP_Y, 1.0, mi=C)
+            prism(b, [(sx * 0.80, FLOOR - 0.01), (sx * 0.968, FLOOR - 0.01), (sx * 0.968, 0.70), (sx * 0.86, 0.70)][::sx], "y", 0.99, 1.02, mi=TB)
+            prism(b, [(sx * 0.905, STEP_Z - 0.01), (sx * 0.968, STEP_Z - 0.01), (sx * 0.968, BULK_Z - 0.02), (sx * 0.905, BULK_Z - 0.02)][::sx], "y", BULK_Y - 0.02, STEP_Y + 0.14, mi=C)
+            quad(b, [(sx * 0.14, 0.02, FLOOR + 0.0012), (sx * 0.86, 0.02, FLOOR + 0.0012), (sx * 0.86, 0.94, FLOOR + 0.0012), (sx * 0.14, 0.94, FLOOR + 0.0012)][::sx], SU)
+    part(bm, floor, 0.007, 2)
 
-    a0 = Vector((0.0, 0.03, 0.465))
-    a1 = Vector((0.0, 0.405, 0.575))
-    d = (a1 - a0).normalized()
-    ex = Vector((1, 0, 0))
-    nz = d.cross(ex) * -1
-    if nz.z < 0:
-        nz = -nz
-    sec = [(-0.075, -0.02), (0.075, -0.02), (0.075, 0.012), (0.062, 0.02), (-0.062, 0.02), (-0.075, 0.012)]
-    r0 = [a0 + ex * u + nz * v for u, v in sec]
-    r1 = [a1 + ex * u + nz * v for u, v in sec]
-    loft(bm, [r0, r1], mi=lambda k, i: TB if i in (3,) else GB, caps=(GB, GB))
-    q = [a0 + d * 0.03 + ex * -0.055 + nz * 0.0205, a0 + d * 0.03 + ex * 0.055 + nz * 0.0205, a1 - d * 0.03 + ex * 0.055 + nz * 0.0205, a1 - d * 0.03 + ex * -0.055 + nz * 0.0205]
-    ring_loop(bm, [bm.verts.new(v) for v in q], SU)
-
-    for x, w, h in ((-0.625, 0.09, 0.15), (-0.465, 0.085, 0.20), (-0.32, 0.06, 0.22)):
-        pedal(bm, x, w, h)
-
-    gz = glass_probe()
-    secs = []
-    for k in range(13):
-        y = -0.56 + k * 0.08
-        z = min(gz(-0.075, y), gz(0.0, y), gz(0.075, y))
-        secs.append([(-0.06, y, z - 0.034), (0.06, y, z - 0.034), (0.075, y, z - 0.014), (-0.075, y, z - 0.014)])
-    loft(bm, secs, mi=lambda k, i: SU, caps=(SU, SU))
-    for y0, y1 in ((0.30, 0.42), (-0.63, -0.53)):
+    def toe(b):
         secs = []
-        for k in range(13):
-            x = -0.46 + k * 0.92 / 12
-            za = gz(x, y0)
-            zb = gz(x, y1)
-            secs.append([(x, y0 + 0.01, za - 0.036), (x, y1 - 0.01, zb - 0.036), (x, y1, zb - 0.014), (x, y0, za - 0.014)])
-        loft(bm, secs, mi=lambda k, i: SU, caps=(SU, SU))
-    zh = gz(0.0, 0.40)
-    prism(bm, [(0.37, zh - 0.02), (0.40, zh - 0.02), (0.385, 1.125), (0.36, 1.125)], "x", -0.02, 0.02, mi=GB)
-    prism(bm, [(0.345, 1.085), (0.375, 1.085), (0.375, 1.13), (0.345, 1.13)], "x", -0.095, 0.095, mi=GB)
+        for i in range(33):
+            x = -0.96 + 1.92 * i / 32
+            row = []
+            for k in range(12):
+                z = FLOOR - 0.02 + (0.64 - FLOOR + 0.02) * k / 11
+                y = 0.93 + (z - FLOOR) * 0.60
+                p, n, kind = pr.cast((x, 0.50, max(z, FLOOR + 0.01)), (0, 1, 0), 1.2)
+                if p is not None:
+                    y = min(y, p.y - 0.02)
+                row.append((x, max(y, 0.80), z))
+            secs.append(row)
+        strip(b, secs, TB)
+    part(bm, toe, 0.0, 1)
+
+    def pods(b):
+        # the front down-thrusters stow in the sill; this is the carbon box over each one in the footwell corner
+        for sx in (-1, 1):
+            xa, xb = sorted((sx * 0.845, sx * 0.957))
+            prism(b, [(0.872, FLOOR - 0.012), (1.06, FLOOR - 0.012), (1.06, 0.405), (1.03, 0.438), (0.905, 0.438), (0.872, 0.405)], "x", xa, xb, mi=C)
+    part(bm, pods, 0.008, 2)
+
+    def tunnel(b):
+        secs = []
+        for y, zt, w in ((BULK_Y + 0.02, 0.455, 0.13), (STEP_Y, 0.455, 0.13), (0.22, 0.455, 0.13), (0.42, 0.52, 0.125), (0.60, 0.585, 0.12), (1.00, 0.60, 0.12)):
+            zb = FLOOR - 0.01
+            secs.append([(-w - 0.012, y, zb), (w + 0.012, y, zb), (w, y, zt - 0.03), (w - 0.03, y, zt), (-w + 0.03, y, zt), (-w, y, zt - 0.03)])
+        loft(b, secs, mi=lambda k, i: C, caps=(C, C))
+    part(bm, tunnel, 0.006, 2)
+
+    def armrest(b):
+        w = 0.128
+        st = [(-0.78, 0.48, 0.60), (-0.70, 0.455, 0.92), (-0.56, 0.452, 1.0), (-0.20, 0.452, 1.0), (0.02, 0.452, 1.0), (0.16, 0.452, 0.97), (0.26, 0.452, 0.88)]
+        zt = [0.555, 0.578, 0.585, 0.585, 0.578, 0.548, 0.500]
+        secs = []
+        for (y, zb, k), z in zip(st, zt):
+            ww = w * k
+            secs.append([(-ww, y, zb), (ww, y, zb), (ww + 0.004, y, z - 0.035), (ww - 0.012, y, z - 0.004), (ww - 0.045, y, z), (-ww + 0.045, y, z), (-ww + 0.012, y, z - 0.004), (-ww - 0.004, y, z - 0.035)])
+        rings = loft(b, secs, mi=lambda k, i: GR if i == 4 and 1 <= k <= 3 else LW, caps=(LW, LW))
+        crease_rings(b, rings, [0, 1], 1.0, caps=0.7)
+        crease_rings(b, rings, [4, 5], 0.55)
+    soft(bm, armrest, 2)
+
+    def tray(b):
+        c = Vector((0.0, 0.215, 0.5225))
+        dy = Vector((0, 0.10, -0.048)).normalized()
+        ex = Vector((1, 0, 0))
+        nr = ex.cross(dy)
+        if nr.z < 0:
+            nr = -nr
+        rr = round_rect(0.082, 0.062, 0.020, 4)
+        outer = [c + ex * u + dy * v + nr * 0.004 for u, v in rr]
+        inner = [c + ex * u * 0.90 + dy * v * 0.88 + nr * 0.004 for u, v in rr]
+        base = [c + ex * u * 0.88 + dy * v * 0.86 - nr * 0.010 for u, v in rr]
+        skirt = [c + ex * u * 1.02 + dy * v * 1.02 - nr * 0.012 for u, v in rr]
+        loft(b, [skirt, outer, inner, base], mi=lambda k, i: AL if k < 2 else GB, caps=(None, None))
+        b.faces.new([b.verts.new(p) for p in base]).material_index = SU
+    part(bm, tray, 0.0, 1)
+
+    def stack(b):
+        a0 = Vector((0.0, 0.305, 0.498))
+        a1 = Vector((0.0, 0.452, 0.585))
+        d = (a1 - a0).normalized()
+        ex = Vector((1, 0, 0))
+        nz = ex.cross(d)
+        if nz.z < 0:
+            nz = -nz
+        sec = [(-0.082, -0.03), (0.082, -0.03), (0.082, 0.012), (0.066, 0.022), (-0.066, 0.022), (-0.082, 0.012)]
+        loft(b, [[a0 + ex * u + nz * v for u, v in sec], [a1 + ex * u * 0.92 + nz * v for u, v in sec]], mi=lambda k, i: GB, caps=(GB, GB))
+        q = [a0 + d * 0.022 - ex * 0.052 + nz * 0.0228, a0 + d * 0.022 + ex * 0.052 + nz * 0.0228, a1 - d * 0.03 + ex * 0.048 + nz * 0.0228, a1 - d * 0.03 - ex * 0.048 + nz * 0.0228]
+        quad(b, q, SU)
+        prism(b, [(-0.075, 0.585), (0.075, 0.585), (0.055, 0.70), (-0.055, 0.70)], "y", 0.452, 0.62, mi=TB)
+    part(bm, stack, 0.005, 2)
+
+    def bin_(b):
+        rr = round_rect(0.085, 0.060, 0.022, 4)
+        c = Vector((0.0, -0.715, 0.586))
+        outer = [c + Vector((u, v, 0)) for u, v in rr]
+        inner = [c + Vector((u * 0.9, v * 0.86, 0)) for u, v in rr]
+        base = [c + Vector((u * 0.86, v * 0.82, -0.07)) for u, v in rr]
+        loft(b, [[p + Vector((0, 0, -0.008)) for p in outer], outer, inner, base], mi=lambda k, i: AL if k < 2 else TB, caps=(None, TB))
+    part(bm, bin_, 0.0, 1)
+
+    def pedals(b):
+        pedal(b, -0.655, 0.085, 0.24, 24.0, 0.885)
+        pedal(b, -0.455, 0.105, 0.115, 30.0)
+        pedal(b, -0.305, 0.058, 0.185, 30.0)
+    part(bm, pedals, 0.0, 1)
+
+    def structure(b):
+        for sx in (-1, 1):
+            pts, nr, ws = [], [], []
+            for y in (1.20, 1.14, 1.07, 1.0, 0.86, 0.72, 0.58, 0.46, 0.36, 0.26, 0.12, -0.04, -0.20, -0.36, -0.50, -0.62, -0.72, -0.82):
+                r = pr.rail(y)
+                if r is None:
+                    continue
+                c, n, wd = r
+                pts.append(Vector((sx * c.x, c.y, c.z)))
+                nr.append(Vector((sx * n.x, n.y, n.z)))
+                ws.append(min(max(wd + 0.03, 0.085), 0.125))
+            if len(pts) > 3:
+                for _ in range(2):
+                    pts = [pts[0]] + [(pts[k - 1] + pts[k] * 2 + pts[k + 1]) / 4 for k in range(1, len(pts) - 1)] + [pts[-1]]
+                    nr = [nr[0]] + [(nr[k - 1] + nr[k] * 2 + nr[k + 1]).normalized() for k in range(1, len(nr) - 1)] + [nr[-1]]
+                    ws = [ws[0]] + [(ws[k - 1] + ws[k] * 2 + ws[k + 1]) / 4 for k in range(1, len(ws) - 1)] + [ws[-1]]
+                t = (pts[0] - pts[1]).normalized()
+                for d in (0.07, 0.15, 0.23, 0.31):
+                    pts.insert(0, pts[0] + t * 0.08)
+                    nr.insert(0, nr[0])
+                    ws.insert(0, ws[0])
+                dp = [0.085 if p.y > 0.36 else 0.07 for p in pts]
+                beam(b, pts, nr, ws, dp, mi=PS, caps=(PS, PS))
+        hx = [-0.56 + k * 1.12 / 14 for k in range(15)]
+        pts = [Vector((x, HEAD_Y, pr.gz(x, HEAD_Y))) for x in hx]
+        nr = [pr.gn(x, HEAD_Y) for x in hx]
+        beam(b, pts, nr, 0.17, 0.068, mi=PS, caps=(None, None))
+        ys = [HEAD_Y - 0.02 - k * (HEAD_Y - 0.02 - HOOP_Y) / 12 for k in range(13)]
+        pts = [Vector((0, y, pr.gz(0.0, y))) for y in ys]
+        nr = [pr.gn(0.0, y) for y in ys]
+        beam(b, pts, nr, [0.21 - 0.05 * min(1.0, k / 4) for k in range(13)], 0.05, mi=HL, caps=(None, None))
+        hoop = []
+        for k in range(15):
+            x = -0.56 + k * 1.12 / 14
+            hoop.append((Vector((x, HOOP_Y, pr.gz(x, HOOP_Y))), pr.gn(x, HOOP_Y)))
+        beam(b, [p for p, n in hoop], [n for p, n in hoop], 0.14, 0.07, mi=HL, caps=(None, None))
+        # B-pillar trim: one clean pressing from the cant rail down to the sill, never twisting
+        for sx in (-1, 1):
+            pts = []
+            top = pr.rail(HOOP_Y + 0.10)
+            if top is not None:
+                pts.append(Vector((sx * (top[0].x - 0.012), top[0].y, top[0].z - 0.012)))
+            for z in (1.00, 0.94, 0.88, 0.80, 0.70, 0.58, 0.46, 0.335):
+                f = min(1.0, max(0.0, (z - 0.84) / 0.22))
+                y = HOOP_Y + 0.17 - 0.075 * f * f * (3 - 2 * f)
+                p, n, kd = pr.cast((sx * 0.30, y, z), (sx, 0, 0), 1.2)
+                if p is None:
+                    continue
+                pts.append(Vector((sx * (abs(p.x) - 0.030), y, z)))
+            if len(pts) > 3:
+                for _ in range(3):
+                    pts = [pts[0]] + [(pts[k - 1] + pts[k] * 2 + pts[k + 1]) / 4 for k in range(1, len(pts) - 1)] + [pts[-1]]
+                nr = []
+                for k in range(len(pts)):
+                    t = (pts[min(k + 1, len(pts) - 1)] - pts[max(k - 1, 0)]).normalized()
+                    n = Vector((-sx, 0, 0))
+                    n = (n - t * n.dot(t)).normalized()
+                    nr.append(n)
+                beam(b, pts, nr, 0.16, 0.050, mi=PS, embed=0.0, caps=(PS, PS))
+    part(bm, structure, 0.0, 1)
+
+    def mirror(b):
+        z = pr.gz(0.0, HEAD_Y) - 0.06
+        prism(b, [(-0.060, z + 0.01), (0.060, z + 0.01), (0.020, z - 0.075), (-0.020, z - 0.075)], "y", HEAD_Y - 0.035, HEAD_Y + 0.005, mi=GB)
+        c = Vector((0.0, HEAD_Y - 0.045, z - 0.085))
+        tl = math.radians(8)
+        slab(b, c, Vector((1, 0, 0)), Vector((0, math.sin(tl), math.cos(tl))), Vector((0, -math.cos(tl), math.sin(tl))), 0.105, 0.030, 0.008, 0.022, GB, TB, n=3)
+    part(bm, mirror, 0.004, 2)
+
+    def bulkhead(b):
+        for sx in (-1, 1):
+            quad(b, [(sx * 0.16, BULK_Y + 0.0135, 0.36), (sx * 0.86, BULK_Y + 0.0135, 0.36), (sx * 0.86, BULK_Y - 0.030, BULK_Z - 0.03), (sx * 0.16, BULK_Y - 0.030, BULK_Z - 0.03)][::-sx], SU)
+        prism(b, [(BULK_Y - 0.030, BULK_Z - 0.004), (BULK_Y - 0.105, BULK_Z - 0.004), (BULK_Y - 0.105, BULK_Z + 0.016), (BULK_Y - 0.030, BULK_Z + 0.016)], "x", -0.94, 0.94, mi=SU)
+    part(bm, bulkhead, 0.006, 2)
+
+    def partition(b):
+        y = BULK_Y - 0.07
+        O = Vector((0.0, y, BULK_Z))
+        vs = []
+        for k in range(103):
+            th = math.radians(-12 + 204 * k / 102)
+            d = Vector((math.cos(th), 0.0, math.sin(th)))
+            p, n, kind = pr.cast(O, d, 2.0)
+            t = ((p - O).length - 0.022) if p is not None else 1.0
+            vs.append(b.verts.new(O + d * t))
+        vc = b.verts.new(O)
+        for v0, v1 in zip(vs, vs[1:]):
+            b.faces.new((vc, v0, v1)).material_index = GD
+    part(bm, partition, 0.0, 1)
+
+    def sides(b):
+        for sx in (-1, 1):
+            for y0, y1, ny, zlo in ((BULK_Y - 0.06, -0.340, 12, STEP_Z - 0.03), (0.862, 1.44, 12, FLOOR - 0.012)):
+                xs, oks = [], []
+                for j in range(ny + 1):
+                    y = y0 + (y1 - y0) * j / ny
+                    rx, ro = [], []
+                    for i in range(25):
+                        z = zlo + (1.17 - zlo) * i / 24
+                        p, n, kind = pr.cast((sx * 0.30, y, z), (sx, 0, 0), 1.5)
+                        x = (abs(p.x) - 0.030) if p is not None else 0.95
+                        rx.append(min(max(x, 0.62), 0.96))
+                        ro.append(kind == "B" and x > 0.625 and z < 1.12)
+                    xs.append(rx)
+                    oks.append(ro)
+                # a trim panel is a smooth pressing: iron out the dents the shell behind it has, only ever inward
+                for _ in range(6):
+                    nx = [r[:] for r in xs]
+                    for j in range(ny + 1):
+                        for i in range(25):
+                            nb = [xs[jj][ii] for jj, ii in ((j - 1, i), (j + 1, i), (j, i - 1), (j, i + 1)) if 0 <= jj <= ny and 0 <= ii < 25]
+                            nx[j][i] = min(xs[j][i], sum(nb) / len(nb) + 0.002)
+                    xs = nx
+                grid = []
+                for j in range(ny + 1):
+                    y = y0 + (y1 - y0) * j / ny
+                    grid.append([(b.verts.new((sx * xs[j][i], y, zlo + (1.17 - zlo) * i / 24)), oks[j][i]) for i in range(25)])
+                for j in range(ny):
+                    for i in range(24):
+                        q = (grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i])
+                        if sum(1 for v, ok in q if ok) >= 3:
+                            b.faces.new([v for v, ok in q]).material_index = PS
+        for v in [v for v in b.verts if not v.link_faces]:
+            b.verts.remove(v)
+    part(bm, sides, 0.0, 1)
+
+    def trunk(b):
+        import rd_interior as RI
+        rc, rr = Vector(RI.REAR_C), RI.REAR_R
+        secs = []
+        for j in range(23):
+            y = BULK_Y - 0.05 - j * 0.05
+            O = Vector((0.0, y, 0.86))
+            zf = 0.40 if y > rc.y - rr - 0.02 else 0.47
+            half = []
+            for k in range(61):
+                th = math.radians(3.0 * k)
+                d = Vector((math.sin(th), 0.0, -math.cos(th)))
+                p, n, kind = pr.cast(O, d, 2.0)
+                if kind == "G" and k > 20 and abs(n.normalized().z) > 0.55:
+                    break
+                q = (O + d * ((p - O).length - 0.026)) if p is not None else (O + d * 3.0)
+                if q.z < 0.70 and q.x > 0.56:
+                    q = O + d * (0.56 / d.x)
+                if q.z < zf:
+                    q = O + d * ((zf - O.z) / d.z)
+                half.append(q)
+            half = resample(half, 34)
+            secs.append([Vector((-q.x, q.y, q.z)) for q in half[::-1]] + half[1:])
+        rings = strip(b, secs, C)
+        b.faces.new(rings[-1]).material_index = C
+        u0, w0 = (rr + 0.022) * math.cos(math.radians(195)), (rr + 0.022) * math.sin(math.radians(195))
+        cov = []
+        for k in range(9):
+            th = math.radians(195 + 72 * k / 8)
+            cov.append([(-0.66, rc.y + (rr + 0.022) * math.cos(th), rc.z + (rr + 0.022) * math.sin(th)), (0.66, rc.y + (rr + 0.022) * math.cos(th), rc.z + (rr + 0.022) * math.sin(th))])
+        strip(b, cov, C)
+        quad(b, [(-0.66, rc.y + u0, rc.z + w0), (0.66, rc.y + u0, rc.z + w0), (0.66, rc.y + u0 - 0.035, 0.47), (-0.66, rc.y + u0 - 0.035, 0.47)], C)
+        quad(b, [(-0.10, -1.80, 0.4712), (0.10, -1.80, 0.4712), (0.10, -1.83, 0.4712), (-0.10, -1.83, 0.4712)], TB)
+    part(bm, trunk, 0.0, 1)
+
+    pr.tuck(bm)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return new_obj("interior", bm, ["carbon", "trim_black", "leather_white", "seat_grey", "cabin_suede", "aluminium", "gloss_black", "ambient_red"], angle=30)
+    return new_obj("interior", bm, TUB_MATS, angle=35)
+
+
+# ---------------------------------------------------------------- door cards
 
 
 def door_probe(sx):
     tag = "l" if sx < 0 else "r"
     dg = bpy.context.evaluated_depsgraph_get()
     vs, ps = [], []
+    nd = 0
     for n in ("door_" + tag, "glass_door_" + tag):
         o = bpy.data.objects.get(n)
         if not o or o.type != "MESH":
@@ -515,69 +1069,135 @@ def door_probe(sx):
         k = len(vs)
         vs += [o.matrix_world @ v.co for v in m.vertices]
         ps += [tuple(i + k for i in p.vertices) for p in m.polygons]
+        if n.startswith("door_"):
+            nd = len(ps)
         e.to_mesh_clear()
     t = BVHTree.FromPolygons(vs, ps) if ps else None
 
-    def dx(y, z):
+    def dx(y, z, kind=False):
         if t:
             h = t.ray_cast(Vector((sx * 0.5, y, z)), Vector((sx, 0, 0)), 1.0)
             if h[0] is not None:
-                return abs(h[0].x)
-        return 0.975
+                return (abs(h[0].x), h[2] < nd) if kind else abs(h[0].x)
+        return (0.975, False) if kind else 0.975
     return dx
 
 
 CARD = [
-    (-0.29, 0.47, 0.77, None, 1.0),
-    (-0.21, 0.37, 0.785, (0.445, 0.600), 1.0),
-    (-0.10, 0.36, 0.785, (0.435, 0.605), 1.0),
-    (0.20, 0.36, 0.78, (0.435, 0.605), 1.0),
-    (0.42, 0.345, 0.765, (0.455, 0.585), 0.8),
-    (0.58, 0.34, 0.735, (0.49, 0.545), 0.45),
-    (0.68, 0.35, 0.715, None, 0.35),
-    (0.745, 0.42, 0.67, None, 0.3),
+    (-0.362, 0.285, 0.855, 0.25),
+    (-0.29, 0.285, 0.86, 0.8),
+    (-0.18, 0.285, 0.865, 1.0),
+    (0.00, 0.285, 0.865, 1.0),
+    (0.20, 0.285, 0.86, 1.0),
+    (0.40, 0.285, 0.845, 0.95),
+    (0.56, 0.285, 0.825, 0.75),
+    (0.68, 0.285, 0.80, 0.5),
+    (0.745, 0.285, 0.76, 0.35),
+    (0.880, 0.285, 0.74, 0.2),
 ]
 
-
-def card_prof(zb, zt, pk):
-    za0 = zt - 0.115
-    za1 = zt - 0.035
-    if pk is None:
-        m = (za0 + zb) / 2 - 0.02
-        pk = (m - 0.002, m + 0.002)
-    p0, p1 = pk
-    return [(zb, 0.0), (zb, 0.016), (p0 - 0.012, 0.022), (p0, 0.026), (p0 + 0.006, 0.010), (p1 - 0.006, 0.010),
-            (p1, 0.029), (p1 + 0.009, 0.031), (p1 + 0.016, 0.036), (za0, 0.040), (za0 + 0.028, 0.062), (za1, 0.058), (zt, 0.024), (zt, 0.0)]
+K_GR, K_TB, K_RD, K_CA, K_LW, K_GB = range(6)
 
 
-def build_door_card(name, sx):
+def card_prof(zb, zt, k):
+    h = zt - zb
+    return [
+        (zb, 0.004, K_CA), (zb + 0.03, 0.020, K_CA), (zb + h * 0.22, 0.024, K_LW), (zb + h * 0.30, 0.060, K_LW), (zb + h * 0.335, 0.074, K_LW),
+        (zb + h * 0.40, 0.074, K_GR), (zb + h * 0.43, 0.040, K_RD), (zb + h * 0.445, 0.022, K_GB), (zb + h * 0.60, 0.020, K_GB), (zb + h * 0.625, 0.040, K_GR),
+        (zb + h * 0.70, 0.046, K_GR), (zb + h * 0.80, 0.050, K_CA), (zb + h * 0.93, 0.056, K_CA), (zt - 0.006, 0.036, K_CA), (zt, 0.004, K_CA),
+    ]
+
+
+def build_door_card(name, sx, pr=None):
     bm = bmesh.new()
     dx = door_probe(sx)
-    secs = []
-    for y, zb, zt, pk, ds in CARD:
-        xb = dx(y, zb) - 0.008
-        xt = dx(y, zt) - 0.008
-        xm = dx(y, (zb + zt) / 2) - 0.008
-        sec = []
-        for z, dep in card_prof(zb, zt, pk):
-            f = (z - zb) / (zt - zb)
-            xback = min(xb + (xt - xb) * f, xm if 0.2 < f < 0.8 else 9.0)
-            sec.append((sx * (xback - dep * ds), y, z))
-        secs.append(sec)
-    mats = [0, 0, 0, 1, 1, 1, 2, 0, 0, 0, 0, 0, 0, 0]
-    loft(bm, secs, mi=lambda k, i: mats[i], caps=(0, 0))
+
+    def card(b):
+        secs, mats = [], None
+        for y, zb, zt, k in CARD:
+            pf = card_prof(zb, zt, k)
+            mats = [m for _, _, m in pf]
+            xs = [dx(y, z) for z, _, _ in pf]
+            xm = min(xs)
+            sec = []
+            for (z, dep, _), xw in zip(pf, xs):
+                f = (z - zb) / (zt - zb)
+                xb = min(xw, xm + 0.05) - 0.006
+                dk = dep * k
+                if 0.40 < f < 0.62:
+                    dk = dep * (k if k < 0.6 else 1.0) * (1.0 if 0.0 < y < 0.60 or dep > 0.03 else 2.0)
+                sec.append((sx * (xb - dk), y, z))
+            secs.append(sec)
+        rings = strip(b, secs, lambda k, i: mats[i])
+        cl = b.edges.layers.float.get("crease_edge") or b.edges.layers.float.new("crease_edge")
+        for k in range(len(rings) - 1):
+            for i in (4, 6, 7, 8, 9):
+                e = b.edges.get((rings[k][i], rings[k + 1][i]))
+                if e:
+                    e[cl] = 0.7
+    soft(bm, card, 2)
+
+    def frame(b):
+        # liner on the door's inner skin from the card up to the glass: its top edge is found exactly, so it is a clean line
+        cols = []
+        for j in range(61):
+            y = -0.365 + 1.25 * j / 60
+            if not dx(y, 0.80, True)[1]:
+                cols.append(None)
+                continue
+            z0, z1 = 0.80, None
+            for k in range(1, 38):
+                z = 0.80 + 0.01 * k
+                if not dx(y, z, True)[1]:
+                    z1 = z
+                    break
+                z0 = z
+            if z1 is not None:
+                for _ in range(7):
+                    zm = (z0 + z1) / 2
+                    if dx(y, zm, True)[1]:
+                        z0 = zm
+                    else:
+                        z1 = zm
+            cols.append((y, z0 - 0.003))
+        run = []
+        for c in cols + [None]:
+            if c is not None:
+                run.append(c)
+                continue
+            if len(run) > 1:
+                zt = [z for y, z in run]
+                for _ in range(2):
+                    zt = [zt[0]] + [min(zt[k], (zt[k - 1] + zt[k] * 2 + zt[k + 1]) / 4) for k in range(1, len(zt) - 1)] + [zt[-1]]
+                secs = []
+                for (y, _), z1 in zip(run, zt):
+                    if z1 < 0.815:
+                        continue
+                    secs.append([(sx * (dx(y, 0.80 + (z1 - 0.80) * i / 5) - 0.036), y, 0.80 + (z1 - 0.80) * i / 5) for i in range(6)])
+                if len(secs) > 1:
+                    strip(b, secs, K_TB)
+            run = []
+    part(bm, frame, 0.0, 1)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return new_obj(name, bm, ["cabin_grey", "trim_black", "ambient_red"], angle=30)
+    bm.normal_update()
+    cx = sum(v.co.x for v in bm.verts) / max(len(bm.verts), 1)
+    flip = sum(1 for f in bm.faces if f.normal.x * sx > 0)
+    if flip > len(bm.faces) / 2:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+    if pr:
+        pr.tuck(bm, clear=0.004)
+    return new_obj(name, bm, ["cabin_grey", "trim_black", "ambient_red", "carbon", "leather_white", "gloss_black"], angle=35)
 
 
 def build_cabin():
-    wipe(["interior", "steering_wheel", "screen", "seat_l", "seat_r", "dash", "door_card_l", "door_card_r"])
-    build_tub()
+    wipe(CABIN)
+    pr = Probe()
+    build_tub(pr)
     build_seat("seat_l", SEAT_X[0])
     build_seat("seat_r", SEAT_X[1])
-    build_dash()
+    build_dash(pr)
     build_yoke()
     build_screen()
-    build_door_card("door_card_l", -1)
-    build_door_card("door_card_r", 1)
+    build_door_card("door_card_l", -1, pr)
+    build_door_card("door_card_r", 1, pr)
     return EYE

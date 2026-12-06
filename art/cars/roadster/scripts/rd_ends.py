@@ -251,68 +251,64 @@ def build_wing_parts():
         bm.faces.new(ra[::-1]).material_index = mi
         bm.faces.new(rb).material_index = mi
 
-    from rd_split import empty, parent
+    xc0, yb, yp = 0.44, -2.215, -1.950
+    zb = well_z(xc0, yb) + 0.006
+    zp = well_z(xc0, yp) + 0.012 - 0.022
+    B0, P0 = Vector((0, yb, zb)), Vector((0, yp, zp))
+    L = (P0 - B0).length
+    psi0 = math.degrees(math.atan2(P0.z - B0.z, P0.y - B0.y))
+    WING_GEO.update(B=B0, P=P0, L=L, psi0=psi0)
     for sx, tag in ((-1, "l"), (1, "r")):
-        xc = sx * 0.44
-        yk = -1.99
-        zu = well_z(xc, yk) + 0.012
-        P = Vector((xc, yk + 0.006, zu - 0.064))
+        xc = sx * xc0
+        zu = zp + 0.022
         kb = bmesh.new()
-        box(kb, (xc - 0.040, yk - 0.055, zu - 0.006), (xc + 0.040, yk + 0.055, zu), 0)
-        for off in (-0.022, 0.016):
+        box(kb, (xc - 0.042, yp - 0.060, zu - 0.005), (xc + 0.042, yp + 0.060, zu + 0.001), 0)
+        for off in (-0.026, 0.020):
             x0, x1 = xc + off, xc + off + 0.006
-            bar(kb, (0, yk - 0.048, zu - 0.004), (0, P.y, P.z), x0, x1, 0.012, 0)
-            bar(kb, (0, yk + 0.048, zu - 0.004), (0, P.y, P.z), x0, x1, 0.012, 0)
-            bar(kb, (0, yk - 0.030, zu - 0.034), (0, yk + 0.034, zu - 0.034), x0, x1, 0.008, 0)
-            bar(kb, (0, yk - 0.030, zu - 0.034), (0, yk + 0.020, zu - 0.004), x0, x1, 0.007, 0)
-        pin(kb, (P.y, P.z), 0.011, xc - 0.030, xc + 0.030, 1)
-        pin(kb, (yk - 0.048, zu - 0.008), 0.006, xc - 0.028, xc + 0.028, 1)
-        pin(kb, (yk + 0.048, zu - 0.008), 0.006, xc - 0.028, xc + 0.028, 1)
+            bar(kb, (0, yp - 0.050, zu - 0.003), (0, yp, zp), x0, x1, 0.014, 0)
+            bar(kb, (0, yp + 0.050, zu - 0.003), (0, yp, zp), x0, x1, 0.014, 0)
+        pin(kb, (yp, zp), 0.010, xc - 0.032, xc + 0.032, 1)
         bmesh.ops.recalc_face_normals(kb, faces=kb.faces)
         new_obj("wing_knuckle_" + tag, kb, ["metal_dark", "aluminium"], smooth=True, angle=40)
-        yb = -2.185
-        B = Vector((xc, yb, well_z(xc, yb) + 0.022))
-        T = raised(P)
-        L = math.hypot(T.y - B.y, T.z - B.z)
-        a1 = math.atan2(T.z - B.z, T.y - B.y)
-        yf = yb + L * 0.92
-        a0 = math.atan2(well_z(xc, yf) + 0.024 - B.z, yf - yb)
-        tip = Vector((xc, B.y + L * math.cos(a0), B.z + L * math.sin(a0)))
+        B, P = Vector((xc, yb, zb)), Vector((xc, yp, zp))
+        t = (P - B).normalized()
+        up = Vector((0, -t.z, t.y))
         ab = bmesh.new()
-        for off, hh in ((-0.019, 0.022), (0.011, 0.022)):
-            bar(ab, (0, B.y, B.z), (0, tip.y, tip.z), xc + off, xc + off + 0.008, hh, 0)
-        for f in (0.30, 0.62):
-            q = B.lerp(tip, f)
-            bar(ab, (0, q.y - 0.006 * math.cos(a0), q.z - 0.006 * math.sin(a0)), (0, q.y + 0.006 * math.cos(a0), q.z + 0.006 * math.sin(a0)), xc - 0.011, xc + 0.011, 0.014, 0)
-        dn = Vector((0, math.sin(a0), -math.cos(a0))) * 0.020
-        c0, c1, c2 = B.lerp(tip, 0.06) + dn, B.lerp(tip, 0.52) + dn, B.lerp(tip, 0.90) + dn * 0.4
-        for (qa, qb, rr, mi) in ((c0, c1, 0.011, 0), (c1, c2, 0.0055, 1)):
-            t = (qb - qa).normalized()
+        prof = [(0.0, -0.016, 0.016), (0.10, -0.020, 0.020), (0.55, -0.013, 0.024), (0.90, -0.010, 0.016), (1.0, -0.010, 0.012)]
+        for off in (-0.018, 0.010):
+            ra = []
+            for f, lo, hi in prof:
+                q = B.lerp(P, f)
+                ra.append([ab.verts.new((xc + off + dx_, q.y + up.y * h, q.z + up.z * h)) for dx_, h in ((0, lo), (0.008, lo), (0.008, hi), (0, hi))])
+            for k in range(len(ra) - 1):
+                for i in range(4):
+                    j = (i + 1) % 4
+                    ab.faces.new((ra[k][i], ra[k][j], ra[k + 1][j], ra[k + 1][i])).material_index = 0
+            ab.faces.new(ra[0][::-1]).material_index = 0
+            ab.faces.new(ra[-1]).material_index = 0
+        for f in (0.22, 0.48, 0.74):
+            q = B.lerp(P, f)
+            bar(ab, (0, q.y - 0.007 * t.y, q.z - 0.007 * t.z), (0, q.y + 0.007 * t.y, q.z + 0.007 * t.z), xc - 0.012, xc + 0.012, 0.016, 0)
+        c0, c1, c2 = B.lerp(P, 0.10) + up * 0.004, B.lerp(P, 0.56) + up * 0.004, B.lerp(P, 0.90) + up * 0.002
+        for (qa, qb, rr, mi) in ((c0, c1, 0.0105, 0), (c1, c2, 0.0055, 1)):
+            tt = (qb - qa).normalized()
             n1 = Vector((1, 0, 0))
-            n2 = t.cross(n1)
+            n2 = tt.cross(n1)
             ra = [ab.verts.new(qa + (n1 * math.cos(2 * math.pi * k / 10) + n2 * math.sin(2 * math.pi * k / 10)) * rr) for k in range(10)]
             rb = [ab.verts.new(qb + (n1 * math.cos(2 * math.pi * k / 10) + n2 * math.sin(2 * math.pi * k / 10)) * rr) for k in range(10)]
             for k in range(10):
                 ab.faces.new((ra[k], ra[(k + 1) % 10], rb[(k + 1) % 10], rb[k])).material_index = mi
             ab.faces.new(ra[::-1]).material_index = mi
             ab.faces.new(rb).material_index = mi
-        pin(ab, (B.y, B.z), 0.011, xc - 0.026, xc + 0.026, 1)
-        pin(ab, (tip.y, tip.z), 0.009, xc - 0.024, xc + 0.024, 1)
+        pin(ab, (B.y, B.z), 0.012, xc - 0.028, xc + 0.028, 1)
+        pin(ab, (P.y, P.z), 0.0085, xc - 0.026, xc + 0.026, 1)
         bmesh.ops.recalc_face_normals(ab, faces=ab.faces)
-        arm = new_obj("wing_arm_" + tag, ab, ["metal_dark", "aluminium"], smooth=True, angle=40)
-        bb = bmesh.new()
-        box(bb, (xc - 0.034, yb - 0.030, B.z - 0.024), (xc + 0.034, yb + 0.030, B.z - 0.008), 0)
-        for off in (-0.031, 0.025):
-            bar(bb, (0, yb - 0.022, B.z - 0.010), (0, yb, B.z + 0.004), xc + off, xc + off + 0.006, 0.012, 0)
-            bar(bb, (0, yb + 0.022, B.z - 0.010), (0, yb, B.z + 0.004), xc + off, xc + off + 0.006, 0.012, 0)
-        bmesh.ops.recalc_face_normals(bb, faces=bb.faces)
-        new_obj("wing_arm_base_" + tag, bb, ["metal_dark"], smooth=True, angle=40)
-        h = empty("wing_arm_hinge_" + tag, B)
-        h["open_axis"] = "X"
-        h["open_deg"] = math.degrees(a1 - a0)
-        h["deploys_with"] = "wing_pivot"
-        h["motion"] = "arm lies flat in the well when stowed and swings up about its rear pin to meet the wing bracket"
-        parent(arm, h)
+        new_obj("wing_arm_" + tag, ab, ["metal_dark", "aluminium"], smooth=True, angle=40)
+
+
+WING_GEO = {}
+WING_RAKE, WING_RAKE_LD = 58.0, 36.0
+WING_PITCH = {"open": -12.0, "low_drag": 0.0, "air_brake": -72.0}
 
 
 def build_repeater():
@@ -533,11 +529,29 @@ def hinges():
         parent(bo, bh)
     build_headlights()
     build_wing_parts()
-    w = empty("wing_pivot", WING_PIVOT)
+    g = WING_GEO
+    arm = {"open": 180.0 - WING_RAKE - g["psi0"], "low_drag": 180.0 - WING_RAKE_LD - g["psi0"], "air_brake": 180.0 - WING_RAKE - g["psi0"]}
+    ah = empty("wing_arm_hinge", g["B"])
+    ah["open_axis"] = "X"
+    ah["open_deg"] = arm["open"]
+    ah["low_drag_deg"] = arm["low_drag"]
+    ah["air_brake_deg"] = arm["air_brake"]
+    ah["arm_length_m"] = g["L"]
+    ah["motion"] = "arms lie forward in the well; they swing up and over about the pins on the tail edge until they lean back, carrying the wing up and rearward"
+    w = empty("wing_pivot", g["P"])
     w["open_axis"] = "X"
-    w["open_deg"] = WING_DEG
-    w["raise_m"] = WING_RAISE
-    w["motion"] = "rises raise_m along Z, then pitches open_deg about X (leading edge down)"
+    w["open_deg"] = WING_PITCH["open"] - arm["open"]
+    w["low_drag_deg"] = WING_PITCH["low_drag"] - arm["low_drag"]
+    w["air_brake_deg"] = WING_PITCH["air_brake"] - arm["air_brake"]
+    w["raise_m"] = 0.0
+    w["pitch_open_deg"] = WING_PITCH["open"]
+    w["pitch_low_drag_deg"] = WING_PITCH["low_drag"]
+    w["pitch_air_brake_deg"] = WING_PITCH["air_brake"]
+    w["motion"] = "child of wing_arm_hinge, at the top of the arms; its rotation cancels the arm swing and adds the wing pitch (negative = leading edge down)"
     for n in ("wing_main", "wing_knuckle_l", "wing_knuckle_r"):
         if n in ob:
             parent(ob[n], w)
+    parent(w, ah)
+    for n in ("wing_arm_l", "wing_arm_r"):
+        if n in ob:
+            parent(ob[n], ah)

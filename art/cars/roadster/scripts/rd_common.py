@@ -57,7 +57,7 @@ MATS = {
     "interior_white": dict(color=(0.82, 0.82, 0.80), rough=0.6, metal=0.0),
     "suede": dict(color=(0.07, 0.07, 0.075), rough=0.95, metal=0.0),
     "screen": dict(color=(0.012, 0.012, 0.014), rough=0.08, metal=0.0, emit=(0.8, 0.05, 0.03), estr=0.03),
-    "copv": dict(color=(0.015, 0.015, 0.017), rough=0.22, metal=0.3, coat=0.8),
+    "copv": dict(color=(0.02, 0.02, 0.022), rough=0.30, metal=0.0, coat=0.7),
     "plate": dict(color=(0.72, 0.72, 0.71), rough=0.45, metal=0.0),
     "pack_lid": dict(color=(0.62, 0.55, 0.45), rough=0.42, metal=0.85),
     "hv_orange": dict(color=(0.9, 0.33, 0.04), rough=0.5, metal=0.0),
@@ -71,6 +71,8 @@ MATS = {
     "cabin_grey": dict(color=(0.42, 0.42, 0.42), rough=0.9, metal=0.0),
     "ambient_red": dict(color=(0.3, 0.0, 0.0), rough=0.4, metal=0.0, emit=(1.0, 0.02, 0.01), estr=6.0),
     "cabin_suede": dict(color=(0.045, 0.045, 0.047), rough=1.0, metal=0.0),
+    "headliner": dict(color=(0.085, 0.085, 0.09), rough=1.0, metal=0.0),
+    "pillar_suede": dict(color=(0.115, 0.115, 0.12), rough=0.97, metal=0.0),
     "wheel_frame": dict(color=(0.075, 0.075, 0.08), rough=0.42, metal=1.0),
     "wheel_hub": dict(color=(0.035, 0.035, 0.038), rough=0.45, metal=0.6),
     "wheel_gold": dict(color=(0.78, 0.58, 0.34), rough=0.28, metal=1.0),
@@ -115,6 +117,20 @@ def mat(name):
             t.image = img
             t.extension = "CLIP"
             m.node_tree.links.new(t.outputs["Color"], b.inputs["Base Color"])
+    if name == "copv":
+        import os
+        td = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/"
+        if os.path.exists(td + "copv_wind.png") and os.path.exists(td + "copv_wind_n.png"):
+            t = m.node_tree.nodes.new("ShaderNodeTexImage")
+            t.image = bpy.data.images.get("copv_wind.png") or bpy.data.images.load(td + "copv_wind.png")
+            m.node_tree.links.new(t.outputs["Color"], b.inputs["Base Color"])
+            tn = m.node_tree.nodes.new("ShaderNodeTexImage")
+            tn.image = bpy.data.images.get("copv_wind_n.png") or bpy.data.images.load(td + "copv_wind_n.png")
+            tn.image.colorspace_settings.name = "Non-Color"
+            nm = m.node_tree.nodes.new("ShaderNodeNormalMap")
+            nm.inputs["Strength"].default_value = 0.8
+            m.node_tree.links.new(tn.outputs["Color"], nm.inputs["Color"])
+            m.node_tree.links.new(nm.outputs["Normal"], b.inputs["Normal"])
     if name == "carbon":
         import os
         tp = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/carbon_weave.png"

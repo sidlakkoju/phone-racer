@@ -146,7 +146,8 @@ def pose(**amt):
         if h.name not in _REST:
             _REST[h.name] = (h.rotation_euler.to_quaternion(), h.location.copy())
         q0, l0 = _REST[h.name]
-        h.rotation_euler = (q0 @ Quaternion(axes[h["open_axis"]], math.radians(h["open_deg"]) * a)).to_euler()
+        deg = h.get(str(amt.get("wing_state", "open")) + "_deg", h["open_deg"]) if h.name.startswith("wing") else h["open_deg"]
+        h.rotation_euler = (q0 @ Quaternion(axes[h["open_axis"]], math.radians(deg) * a)).to_euler()
         h.location = l0 + Vector((0, 0, h.get("raise_m", 0.0) * a))
     bpy.context.view_layer.update()
 
