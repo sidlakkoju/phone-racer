@@ -4,27 +4,42 @@ extends RefCounted
 # Moves a car model's active parts from the motion data its Blender source
 # exports as glTF extras, so any car that carries them animates the same way:
 #   open_axis + open_deg (+ raise_m)   hinge, matching rd_tools.pose() in Blender
+#     low_drag_deg, air_brake_deg      extra wing positions (open_deg is high downforce)
 #   deploy_m + deploy_axis(_blender)   slide along a local axis
 #   spin_axis_blender                  spin about a local axis
 # Parts are grouped by node name, and each group follows one 0..1 state that
 # eases towards its target at a fixed travel time. Purely visual: nothing here
 # feeds back into the physics.
+#
+# The wing has three deployed positions, as on the real car: high downforce
+# (the default when up, and always in corners), low drag (flat and back, on
+# fast straights) and air brake (tipped up steeply under hard braking). The
+# front flap, bargeboards and skirts follow downforce demand: out with high
+# downforce and the air brake, in for low drag.
 
+const G := 9.81
 const AERO_ON := 80.0 / 3.6
 const AERO_OFF := 60.0 / 3.6
 const AIRBRAKE := 0.5
+const AIRBRAKE_SPEED := 100.0 / 3.6
+const LOW_DRAG_ON := 200.0 / 3.6
+const LOW_DRAG_OFF := 180.0 / 3.6
+const LOW_DRAG_HOLD := 0.5
+const STRAIGHT_LAT_G := 0.3
+const STRAIGHT_STEER := 0.1
+const CORNER_LAT_G := 0.5
+const CORNER_STEER := 0.2
 const THRUST_BRAKE := 0.6
 const THRUST_SPEED := 100.0 / 3.6
+const THRUST_LAT_G := 1.2
 const FAN_IDLE := 60.0
 const FAN_PER_MS := 3.0
-# The wing rises first, then pitches; the arms follow the rise to stay on the
-# wing brackets.
-const WING_RISE_END := 0.7
-const WING_PITCH_START := 0.4
+const MODE_TRAVEL := 0.45
+const MODES := ["high", "low", "brake"]
 const TRAVEL := {
-	"aero": 0.9,
+	"wing": 1.0,
+	"downforce": 0.6,
 	"headlight": 0.45,
-	"skirt": 0.6,
 	"thruster": 0.15,
 	"door": 1.2,
 	"trunk": 1.0,
@@ -33,9 +48,12 @@ const TRAVEL := {
 var _parts: Array[Dictionary] = []
 var _state := {}
 var _target := {}
+var _weight := {"high": 1.0, "low": 0.0, "brake": 0.0}
 var _fans: Array[Dictionary] = []
 var _fan_angle := 0.0
 var _aero_up := false
+var _low_time := 0.0
+var mode := "high"
 # Doors and trunk stay shut until the game has a reason to open them.
 var doors_open := false
 var trunk_open := false
@@ -55,7 +73,7 @@ static func blender_axis(name: String) -> Vector3:
 
 
 static func _group(name: String) -> String:
-	for g in [["wing_arm", "wing_arm"], ["wing", "wing"], ["bargeboard", "aero"], ["flap_front", "aero"], ["headlight", "headlight"], ["skirt", "skirt"], ["thruster", "thruster"], ["door", "door"], ["trunk", "trunk"]]:
+	for g in [["wing", "wing"], ["bargeboard", "downforce"], ["flap_front", "downforce"], ["skirt", "downforce"], ["headlight", "headlight"], ["thruster", "thruster"], ["door", "door"], ["trunk", "trunk"]]:
 		if name.begins_with(g[0]):
 			return g[1]
 	return ""
@@ -67,15 +85,19 @@ func build(scene: Node) -> void:
 		if not (extras is Dictionary):
 			continue
 		var node := n as Node3D
-		var name := String(node.name)
-		var group := _group(name)
+		var group := _group(String(node.name))
 		if extras.has("open_axis") and group != "":
+			var open := deg_to_rad(float(extras.get("open_deg", 0.0)))
 			_parts.append({
 				"node": node,
 				"rest": node.transform,
 				"group": group,
 				"axis": blender_axis(String(extras["open_axis"])),
-				"angle": deg_to_rad(float(extras.get("open_deg", 0.0))),
+				"angles": {
+					"high": open,
+					"low": deg_to_rad(float(extras["low_drag_deg"])) if extras.has("low_drag_deg") else open,
+					"brake": deg_to_rad(float(extras["air_brake_deg"])) if extras.has("air_brake_deg") else open,
+				},
 				"raise": Vector3(0, float(extras.get("raise_m", 0.0)), 0),
 			})
 		elif extras.has("deploy_m") and group != "":
@@ -114,14 +136,18 @@ func update(car: Car, delta: float) -> void:
 		return
 	var v := absf(car.speed)
 	var braking := car.input_brake
+	var steer := absf(car.input_steer)
+	var lat_g := absf(car.angular_velocity.y * v) / G
 	if v > AERO_ON or (braking > AIRBRAKE and v > AERO_OFF):
 		_aero_up = true
 	elif v < AERO_OFF:
 		_aero_up = false
-	_target["aero"] = 1.0 if _aero_up else 0.0
-	_target["skirt"] = _target["aero"]
+	_update_mode(v, braking, steer, lat_g, delta)
+	_target["wing"] = 1.0 if _aero_up else 0.0
+	_target["downforce"] = 1.0 if _aero_up and mode != "low" else 0.0
 	_target["headlight"] = 1.0 if CarLights.on else 0.0
-	_target["thruster"] = 1.0 if braking > THRUST_BRAKE and v > THRUST_SPEED else 0.0
+	var thrust := (braking > THRUST_BRAKE and v > THRUST_SPEED) or (lat_g > THRUST_LAT_G and v > AERO_OFF)
+	_target["thruster"] = 1.0 if thrust else 0.0
 	_target["door"] = 1.0 if doors_open else 0.0
 	_target["trunk"] = 1.0 if trunk_open else 0.0
 	var moved := false
@@ -131,10 +157,16 @@ func update(car: Car, delta: float) -> void:
 		if s != t:
 			_state[g] = move_toward(s, t, delta / TRAVEL[g])
 			moved = true
+	for m in MODES:
+		var w: float = _weight[m]
+		var want := 1.0 if m == mode else 0.0
+		if w != want:
+			_weight[m] = move_toward(w, want, delta / MODE_TRAVEL)
+			moved = true
 	if moved:
 		_apply_all()
 	if not _fans.is_empty():
-		var skirt: float = _state["skirt"]
+		var skirt: float = _state["downforce"]
 		if skirt > 0.0:
 			_fan_angle = wrapf(_fan_angle + skirt * (FAN_IDLE + FAN_PER_MS * v) * delta, -PI, PI)
 			for f in _fans:
@@ -142,8 +174,26 @@ func update(car: Car, delta: float) -> void:
 				(f["node"] as Node3D).transform = Transform3D(rest.basis * Basis(f["axis"], _fan_angle), rest.origin)
 
 
-# Sets every group to its open state at once, for previews and tests.
-func pose(amount: float) -> void:
+func _update_mode(v: float, braking: float, steer: float, lat_g: float, delta: float) -> void:
+	var straight := lat_g < STRAIGHT_LAT_G and steer < STRAIGHT_STEER
+	_low_time = _low_time + delta if v > LOW_DRAG_ON and straight else 0.0
+	if braking > AIRBRAKE and v > AIRBRAKE_SPEED:
+		mode = "brake"
+	elif mode == "low":
+		if v < LOW_DRAG_OFF or lat_g > CORNER_LAT_G or steer > CORNER_STEER:
+			mode = "high"
+	elif _low_time > LOW_DRAG_HOLD:
+		mode = "low"
+	else:
+		mode = "high"
+
+
+# Sets every group to its open state at once, in one wing position, for
+# previews and tests.
+func pose(amount: float, wing_mode := "high") -> void:
+	mode = wing_mode
+	for m in MODES:
+		_weight[m] = 1.0 if m == wing_mode else 0.0
 	for g in TRAVEL:
 		_state[g] = amount
 		_target[g] = amount
@@ -151,30 +201,27 @@ func pose(amount: float) -> void:
 
 
 func _apply_all() -> void:
+	var total := 0.0
+	for m in MODES:
+		total += _weight[m]
 	for p in _parts:
 		var node: Node3D = p["node"]
 		var rest: Transform3D = p["rest"]
 		var group: String = p["group"]
+		var amount := _ease(_state[group])
 		if p.has("slide"):
-			node.transform = Transform3D(rest.basis, rest.origin + rest.basis * (p["slide"] as Vector3) * _ease(_state[group]))
+			node.transform = Transform3D(rest.basis, rest.origin + rest.basis * (p["slide"] as Vector3) * amount)
 			continue
-		var turn := 0.0
-		var rise := 0.0
-		match group:
-			"wing":
-				var a: float = _state["aero"]
-				rise = _ease(clampf(a / WING_RISE_END, 0.0, 1.0))
-				turn = _ease(clampf((a - WING_PITCH_START) / (1.0 - WING_PITCH_START), 0.0, 1.0))
-			"wing_arm":
-				var a: float = _state["aero"]
-				turn = _ease(clampf(a / WING_RISE_END, 0.0, 1.0))
-			_:
-				turn = _ease(_state[group])
-				rise = turn
+		var angles: Dictionary = p["angles"]
+		var angle: float = angles["high"]
+		if group == "wing" and total > 0.0:
+			angle = 0.0
+			for m in MODES:
+				angle += angles[m] * _weight[m] / total
 		var basis := rest.basis
-		if p["angle"] != 0.0 and p["axis"] != Vector3.ZERO:
-			basis = rest.basis * Basis(p["axis"], p["angle"] * turn)
-		node.transform = Transform3D(basis, rest.origin + (p["raise"] as Vector3) * rise)
+		if p["axis"] != Vector3.ZERO:
+			basis = rest.basis * Basis(p["axis"], angle * amount)
+		node.transform = Transform3D(basis, rest.origin + (p["raise"] as Vector3) * amount)
 
 
 static func _ease(x: float) -> float:
