@@ -16,6 +16,12 @@ godot --path game
 
 `build_native.sh` builds the Rust simulation library; rerun it after changing anything in `sim/`.
 
+After pulling, re-import once before running, so Godot picks up new models, textures and script classes. Running the game without the editor doesn't do this, and a stale import can leave cars without models:
+
+```bash
+godot --headless --path game --import
+```
+
 Without a phone, drive with the keyboard or send fake input with `python3 tools/fake_phone.py`.
 
 ### Linux

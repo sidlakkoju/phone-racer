@@ -1,6 +1,10 @@
 class_name CarModel
 extends Node3D
 
+# Loaded by path rather than by class name: a checkout that pulls a new class
+# without reopening the editor has a stale class cache, and a missing name here
+# stops every car from getting a model.
+const Actuators := preload("res://scripts/car/car_actuators.gd")
 const WHEEL_KEYS := ["fl", "fr", "rl", "rr"]
 const STEERING_RATIO := 13.0
 const BRAKE_ON := 0.15
@@ -31,7 +35,7 @@ var steering_wheel: Node3D
 var tach_needle: Node3D
 var needle_rpm := 0.0
 var readout: Label3D
-var actuators: CarActuators
+var actuators: Actuators
 var _steering_rest: Transform3D
 var _steering_axis := Vector3.FORWARD
 # Half the lock-to-lock turn of a steer-by-wire yoke, from the model's
@@ -56,7 +60,7 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -
 	scene.position = def.model_offset
 	add_child(scene)
 	apply_trim(scene, def.trim)
-	actuators = CarActuators.new()
+	actuators = Actuators.new()
 	actuators.build(scene)
 	position = Vector3(0, tuning.ground_offset(), 0)
 	for i in 4:
