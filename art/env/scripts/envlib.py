@@ -632,7 +632,8 @@ def write_import(name):
             f.write(IMPORT_STUB)
 
 
-def export_glb(name, objs):
+def export_glb(name, objs, extras=False):
+    """extras=True also writes the objects' custom properties as glTF extras."""
     for o in bpy.context.scene.objects:
         o.hide_set(False)
         o.select_set(False)
@@ -642,7 +643,7 @@ def export_glb(name, objs):
     tmp = tempfile.mkdtemp(prefix="envexp_")
     gl = os.path.join(tmp, name + ".gltf")
     kw = dict(filepath=gl, export_format="GLTF_SEPARATE", use_selection=True, export_apply=True, export_keep_originals=True,
-              export_yup=True, export_animations=False, export_cameras=False, export_lights=False, export_tangents=False)
+              export_yup=True, export_animations=False, export_cameras=False, export_lights=False, export_tangents=False, export_extras=extras)
     try:
         bpy.ops.export_scene.gltf(export_vertex_color="MATERIAL", **kw)
     except TypeError:

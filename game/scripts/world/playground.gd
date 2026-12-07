@@ -53,6 +53,12 @@ const LIGHT_RED := Color(1.0, 0.08, 0.05)
 # The paint the lights follow (relative to CENTER): the run-up lane to the ramp
 # (x half width, z from/to) and the two drift circles (x, z, radius).
 const LANE := Vector3(6.0, 30.0, 165.0)
+const SPOT_ENERGY := 9.0
+const SPOT_CONE := 22.0
+const SPOT_RANGE := 40.0
+const SPOT_FADE_BEGIN := 220.0
+const SPOT_FADE_LENGTH := 60.0
+const SPOT_COLOR := Color(1.0, 0.95, 0.88)
 # Billboarded additive halo: 1.6 m across up close, never under about 0.35%
 # of the distance (a few pixels), fading out by day.
 const GLOW_SHADER := """shader_type spatial;
@@ -90,6 +96,12 @@ var lineup: Array[Car] = []
 var _lineup_root: Node3D
 var _light_material: ShaderMaterial
 var _glow_material: ShaderMaterial
+# Real spot lights on the pieces' stage-light fixtures, one per
+# `<piece>_spot_<NN>` marker in the models (local -Z is the beam). They are
+# off by day, dim at golden hour and full at night, have no shadows, and fade
+# out with distance so only the ones near the camera cost anything.
+var spots: Array[SpotLight3D] = []
+var _spot_energy: Array[float] = []
 
 
 func _ready() -> void:
@@ -234,11 +246,15 @@ func _build_ground_lights() -> void:
 
 
 func set_lighting(preset: SkyPreset) -> void:
+	# 0 by day, 0.2 at golden hour, 1 at night.
+	var dark := clampf(preset.lamp_energy / 70.0, 0.0, 1.0)
 	if _light_material != null:
-		# 1.2 by day, about 2.2 at golden hour, 4.2 at night.
-		var dark := clampf(preset.lamp_energy / 70.0, 0.0, 1.0)
+		# 1.2 by day, about 1.8 at golden hour, 4.2 at night.
 		_light_material.set_shader_parameter("gain", 1.2 + 3.0 * dark)
 		_glow_material.set_shader_parameter("strength", dark * dark)
+	for i in spots.size():
+		spots[i].visible = dark > 0.05
+		spots[i].light_energy = _spot_energy[i] * dark
 
 
 # Edge lights every RUNWAY_LIGHT_SPACING m, green across the west (start)
@@ -372,7 +388,34 @@ func _place(model: String, offset: Vector3, yaw_deg: float) -> void:
 	root.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), CENTER + offset)
 	add_child(root)
 	_wire_collision(root, root)
+	_wire_spots(root)
 	pieces.append(root)
+
+
+func _wire_spots(node: Node) -> void:
+	for child in node.get_children():
+		_wire_spots(child)
+	var marker := node as Node3D
+	if marker == null or node is MeshInstance3D or not String(node.name).to_lower().contains("_spot_"):
+		return
+	var extras: Dictionary = marker.get_meta("extras", {})
+	var light := SpotLight3D.new()
+	light.name = "Light"
+	light.light_color = SPOT_COLOR
+	light.spot_angle = float(extras.get("cone_deg", SPOT_CONE))
+	light.spot_range = float(extras.get("range_m", SPOT_RANGE))
+	light.spot_attenuation = 1.0
+	light.spot_angle_attenuation = 1.5
+	light.shadow_enabled = false
+	light.light_specular = 0.4
+	light.distance_fade_enabled = true
+	light.distance_fade_begin = SPOT_FADE_BEGIN
+	light.distance_fade_length = SPOT_FADE_LENGTH
+	light.visible = false
+	marker.add_child(light)
+	spots.append(light)
+	# Longer throws get more power so the far end of the beam isn't dimmer.
+	_spot_energy.append(SPOT_ENERGY * pow(light.spot_range / SPOT_RANGE, 1.2))
 
 
 func _wire_collision(node: Node, piece: Node3D) -> void:
