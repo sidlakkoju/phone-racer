@@ -1,5 +1,5 @@
 use crate::race::DRAFT;
-use crate::track::{Surface, Track, GRAVEL_DRAG};
+use crate::track::{rolling_of, sinkage_of, Surface, Track};
 use crate::tuning::{lerp, move_toward, torque_at, CarTuning};
 use glam::{DMat3, DQuat, DVec3};
 use std::f64::consts::{PI, TAU};
@@ -577,7 +577,8 @@ impl Car {
         for i in 0..4 {
             let (grounded, load) = (self.wheels[i].grounded, self.wheels[i].load);
             let radius = self.wheels[i].radius;
-            let resist = self.wheels[i].brake_torque + t.rolling_resistance * load * radius;
+            let rolling = t.rolling_resistance + rolling_of(self.wheels[i].surface_kind);
+            let resist = self.wheels[i].brake_torque + rolling * load * radius;
             {
                 let w = &mut self.wheels[i];
                 w.fx = 0.0;
@@ -628,12 +629,11 @@ impl Car {
             w.slip_angle = (vy / floor_v).atan();
             w.grip_usage = s;
             let mut force = f * w.fx + right * w.fy;
-            if w.surface_kind == Surface::Gravel {
-                let planar = v - n * v.dot(n);
-                let sp = planar.length();
-                if sp > 1e-3 {
-                    force -= planar / sp * (w.load * GRAVEL_DRAG * (sp / 3.0).min(1.0));
-                }
+            let planar = v - n * v.dot(n);
+            let sp = planar.length();
+            let sinkage = sinkage_of(w.surface_kind, sp);
+            if sinkage > 0.0 && sp > 1e-3 {
+                force -= planar / sp * (w.load * sinkage);
             }
             force_sum += force;
             torque_sum += (w.contact - com).cross(force);

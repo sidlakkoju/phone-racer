@@ -293,7 +293,7 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 	pitch[GRASS] = 0.75 + 0.6 * minf(1.0, f.speed_kmh / 150.0)
 	var gravel_g := sqrt(f.gravel) * (0.35 + 0.65 * minf(1.0, sn * 2.5))
 	_follow(GRAVEL, gravel_g * GRAVEL_LEVEL, dt, 0.02, 0.1)
-	pitch[GRAVEL] = 0.8 + 0.45 * minf(1.0, f.speed_kmh / 120.0)
+	pitch[GRAVEL] = 0.85 + 0.25 * minf(1.0, f.speed_kmh / 120.0)
 	var curb_g := minf(1.0, sqrt(f.curb * 2.0)) * CURB_LEVEL
 	var hz := clampf(f.curb_hz, 4.0, 260.0)
 	var rates := SfxSynth.CURB_RATES
