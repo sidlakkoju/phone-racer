@@ -316,6 +316,9 @@ func _track_step(r: Rect2) -> void:
 
 
 func _track_map(r: Rect2) -> void:
+	if menu().track_id() == "playground":
+		_playground_map(r)
+		return
 	var track := drive.track
 	var b := track.bounds.grow(-RaceTrack.VERGE_WIDTH + 6.0)
 	var fit := minf(r.size.x / b.size.x, r.size.y / b.size.y)
@@ -333,6 +336,25 @@ func _track_map(r: Rect2) -> void:
 	var nrm := Vector2(-t.z, t.x).normalized() * 9.0
 	draw_line(sp - nrm, sp + nrm, ACCENT, 4.0)
 
+
+# The playground lot from above: its outline and each piece's footprint, with
+# the start marked.
+func _playground_map(r: Rect2) -> void:
+	var half := Playground.PAD_SIZE * 0.5
+	var fit := minf(r.size.x / Playground.PAD_SIZE.x, r.size.y / Playground.PAD_SIZE.y)
+	var c := r.get_center()
+	draw_rect(Rect2(c - half * fit, half * 2.0 * fit), Color(1, 1, 1, 0.18), false, 3.0)
+	for entry in Playground.LAYOUT:
+		var at: Vector3 = entry[1]
+		var size: Vector2 = entry[3] if entry.size() > 3 else Vector2(8, 20)
+		var rot := -deg_to_rad(float(entry[2]))
+		var pts := PackedVector2Array()
+		for k: Vector2 in [Vector2(-0.5, 0.0), Vector2(0.5, 0.0), Vector2(0.5, -1.0), Vector2(-0.5, -1.0), Vector2(-0.5, 0.0)]:
+			pts.append(c + (Vector2(at.x, at.z) + (k * size).rotated(rot)) * fit)
+		draw_colored_polygon(pts, Color(TEXT, 0.25))
+		draw_polyline(pts, TEXT, 2.0, true)
+	var s := Playground.SPAWN
+	draw_circle(c + Vector2(s.x, s.z) * fit, 5.0, ACCENT)
 
 
 func _mode_step(r: Rect2) -> void:

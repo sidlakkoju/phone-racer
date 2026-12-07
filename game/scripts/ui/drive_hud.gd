@@ -82,9 +82,11 @@ func _draw() -> void:
 			_draw_wheels(Vector2(24, 24))
 		if drive != null and drive.solo_hot_lap:
 			_draw_solo_lap(drive)
-		else:
+		elif drive == null or drive.place != "playground":
 			_draw_lap(Vector2(size.x * 0.5 - 170, 20))
-	if not tuning_open and minimap_overview:
+	if drive != null and drive.place == "playground":
+		pass
+	elif not tuning_open and minimap_overview:
 		_draw_minimap(Rect2(Vector2(size.x - 24 - 340, size.y - 120 - 14 - 250), Vector2(340, 250)))
 	elif not tuning_open:
 		_draw_minimap(Rect2(Vector2(size.x - 24 - 290, size.y - 120 - 14 - 290), Vector2(290, 290)))

@@ -80,7 +80,7 @@ func _initialize() -> void:
 			_queue(150, _shot.bind("%s_%s" % [screen, ["sunny", "golden", "night"][lighting]]))
 	_queue(5, func() -> void:
 		drive.menu.set_value("lighting", 0)
-		_check(TrackCatalog.count() == 1 and not drive.menu.set_value("track", "ground") and drive.menu.track_id() == "circuit", "the test ground is gone and can't be picked")
+		_check(TrackCatalog.index_of("ground") < 0 and not drive.menu.set_value("track", "ground") and drive.menu.track_id() == "circuit", "the test ground is gone and can't be picked")
 	)
 	_queue(5, func() -> void:
 		drive.menu.set_value("mode", "race")
