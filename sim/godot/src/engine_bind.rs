@@ -45,6 +45,7 @@ pub fn profile_from(dict: &VarDictionary) -> EngineProfile {
         whine: number(dict, "whine", d.whine),
         inverter: number(dict, "inverter", d.inverter),
         fan: number(dict, "fan", d.fan),
+        rush: number(dict, "rush", d.rush),
     }
 }
 

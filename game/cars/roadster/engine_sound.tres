@@ -14,5 +14,6 @@ overrun_crackle = 0.0
 scream = 0.0
 electric = 1.0
 motor_whine = 1.0
+gear_rush = 1.0
 inverter_sing = 0.5
 fan_hum = 1.0

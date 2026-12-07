@@ -22,6 +22,7 @@ const ENGINE_ROWS := [
 	["Engine sound", "engine", "overrun_crackle", 0.05, 0.0, 1.5],
 	["Engine sound", "engine", "scream", 0.05, 0.0, 1.0],
 	["Electric sound", "engine", "motor_whine", 0.05, 0.0, 2.0],
+	["Electric sound", "engine", "gear_rush", 0.05, 0.0, 2.0],
 	["Electric sound", "engine", "inverter_sing", 0.05, 0.0, 2.0],
 	["Electric sound", "engine", "fan_hum", 0.05, 0.0, 2.0],
 ]

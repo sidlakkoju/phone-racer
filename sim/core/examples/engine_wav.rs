@@ -32,6 +32,7 @@ fn main() {
             "whine" => profile.whine = v,
             "inverter" => profile.inverter = v,
             "fan" => profile.fan = v,
+            "rush" => profile.rush = v,
             _ => panic!("unknown key {k}"),
         }
     }

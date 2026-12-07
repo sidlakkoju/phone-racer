@@ -29,6 +29,7 @@ static func engine_params(sound: EngineSound, idle: float, redline: float) -> Di
 		"scream": clampf(sound.scream, 0.0, 1.0),
 		"electric": sound.electric > 0.5,
 		"whine": clampf(sound.motor_whine, 0.0, 2.0),
+		"rush": clampf(sound.gear_rush, 0.0, 2.0),
 		"inverter": clampf(sound.inverter_sing, 0.0, 2.0),
 		"fan": clampf(sound.fan_hum, 0.0, 2.0),
 	}
