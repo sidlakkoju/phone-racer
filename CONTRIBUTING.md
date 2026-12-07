@@ -59,6 +59,15 @@ Any PR that changes how the game looks must attach images in its description as 
 
 Capture from a real window. Godot renders nothing with `--headless`, and nothing while the display is asleep or locked. The screenshot scripts in `game/tests/` (`*_shots.gd`, `*_screenshots.gd`) show how to place a camera and save a frame. `tools/play.sh <branch>` launches a branch to check by eye.
 
+On Linux with KDE, you can still capture while the desktop is locked or the display is off. Run the game on the real GPU inside a virtual compositor, which leaves the locked session alone:
+
+```bash
+dbus-run-session kwin_wayland --virtual --width 1600 --height 900 --socket wl-shots \
+  --no-lockscreen --no-global-shortcuts --exit-with-session ./capture.sh
+```
+
+where `capture.sh` runs `unset DISPLAY`, then `PHONE_RACER_PORT=0 godot --display-driver wayland --path game --script /abs/path/to/capture.gd`. The capture script can live outside the repo.
+
 **How to attach images.** `gh` cannot upload images, so push them to a branch named `evidence/<your-branch>` that is never merged. The commands below build that branch from the files alone, without touching your checkout:
 
 ```bash
@@ -77,7 +86,7 @@ Then link each image in the PR description:
 
 Keep the evidence branch after merging, so the links keep working.
 
-**If you can't capture images,** for example because there is no display, say so in the PR and leave it open for review. Don't merge a visual change you haven't seen.
+**If you can't capture images** by any of these means, say so in the PR and leave it open for review. Don't merge a visual change you haven't seen.
 
 ## Rules
 
