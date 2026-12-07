@@ -66,7 +66,10 @@ func _setup() -> void:
 	director.seed_value = int(_env("SEED", "1"))
 	director.bot_level = int(_env("BOT", "0"))
 	max_time = float(_env("MAX_TIME", "900"))
-	director.start_race(null)
+	# CAR picks the car the field drives (its factory tuning); the default is the GT3 RS.
+	var def := CarCatalog.find(_env("CAR", "gt3rs"))
+	director.start_race(null, def.factory_tuning.duplicate() if def != null else null)
+	print("car %s" % director.competitors[0].car.tuning.car_id if not director.competitors.is_empty() else "")
 	print("track %.0f m  model lap %.2f s  level %s  cars %d  laps %d" % [director.line.length, director.line.lap_time, AiSkill.level_name(director.level), director.competitors.size(), director.laps])
 	started_usec = Time.get_ticks_usec()
 
