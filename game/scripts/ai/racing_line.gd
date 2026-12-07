@@ -92,7 +92,7 @@ func _compute_wmax() -> void:
 
 
 func signature() -> String:
-	return "%d:%.3f:%.3f:%s:%.1f:v5" % [n, length, wmax, str(RaceTrack.CONTROL_POINTS.hash()), RaceTrack.START_SHIFT]
+	return "%d:%.3f:%.3f:%s:%.1f:v5" % [n, length, wmax, str(track.layout_hash()), RaceTrack.START_SHIFT]
 
 
 func build(use_cache := true) -> void:

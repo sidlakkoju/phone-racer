@@ -30,6 +30,15 @@ const TERRAIN_TILE := 128.0
 
 @export var origin_offset := Vector3(0, 0, 520)
 
+## A hand-drawn stroke to build instead of the built-in circuit (set by the sketch screen
+## before the scene loads). `SKETCH_TRACK=/path/stroke.json` does the same for tests:
+## a JSON array of [x, y] points in any units.
+static var sketch_stroke := PackedVector2Array()
+static var sketch_length := 2400.0
+## Where a drawn track goes: its control points start at z = 0, and this keeps it clear
+## of the proving ground at the origin, like the built-in circuit.
+const SKETCH_OFFSET := Vector3(0, 0, 240)
+
 var points := PackedVector3Array()
 var tangents := PackedVector3Array()
 var curvature := PackedFloat32Array()
@@ -39,16 +48,21 @@ var bounds := Rect2()
 var bank := PackedFloat64Array()
 var elevated := true
 var native: NativeTrack
+var control_points := PackedVector2Array()
+var custom := false
+## Five numbers per crossing (see NativeTrack.crossings) and the per-point deck mask.
+var crossings := PackedFloat64Array()
+var deck := PackedByteArray()
+var structures: TrackStructures
 var surfaces: TrackSurfaces
 var furniture: TrackFurniture
 
 
 func _ready() -> void:
-	_sample()
 	native = NativeTrack.new()
-	var cps := PackedVector2Array()
-	for c: Vector2 in CONTROL_POINTS:
-		cps.append(c)
+	control_points = _resolve_control_points()
+	_sample()
+	var cps := control_points
 	var count: int = native.build_elevated(cps, origin_offset, ELEVATION_SEED) if elevated else native.build(cps, origin_offset)
 	if count != points.size():
 		push_error("native track sampling differs from RaceTrack")
@@ -63,8 +77,16 @@ func _ready() -> void:
 		bank = native.bank()
 		for i in points.size():
 			points[i].y = heights[i]
+		crossings = native.crossings() if native.has_method("crossings") else PackedFloat64Array()
+		deck = native.deck_mask() if crossings.size() > 0 else PackedByteArray()
 		_build_terrain()
 	_build_meshes()
+	if crossings.size() > 0:
+		structures = TrackStructures.new()
+		structures.name = "Structures"
+		structures.track = self
+		add_child(structures)
+		structures.build()
 	if OS.get_environment("FURNITURE") != "0":
 		furniture = TrackFurniture.new()
 		furniture.name = "Furniture"
@@ -73,6 +95,37 @@ func _ready() -> void:
 		furniture.build()
 		if furniture.garages != null:
 			surfaces.set_pit_boxes(furniture.garages)
+
+
+func _resolve_control_points() -> PackedVector2Array:
+	var stroke := sketch_stroke
+	var path := OS.get_environment("SKETCH_TRACK")
+	if stroke.is_empty() and path != "" and FileAccess.file_exists(path):
+		var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if data is Array:
+			for p in data:
+				stroke.append(Vector2(float(p[0]), float(p[1])))
+	if stroke.size() >= 8 and native.has_method("clean_sketch"):
+		var cps: PackedVector2Array = native.clean_sketch(stroke, sketch_length)
+		if cps.size() >= 8:
+			custom = true
+			origin_offset = SKETCH_OFFSET
+			return cps
+		push_warning("sketch could not be cleaned; using the built-in circuit")
+	var out := PackedVector2Array()
+	for c: Vector2 in CONTROL_POINTS:
+		out.append(c)
+	return out
+
+
+## Identifies the layout for caches (racing line, AI tunes). The built-in circuit keeps
+## the hash its shipped caches were saved with.
+func layout_hash() -> int:
+	return Array(control_points).hash() if custom else CONTROL_POINTS.hash()
+
+
+func on_deck(i: int) -> bool:
+	return not deck.is_empty() and deck[i] == 1
 
 
 func surface_height(x: float, z: float) -> float:
@@ -87,6 +140,8 @@ func start_transform() -> Transform3D:
 
 
 func nearest(p: Vector3, hint: int) -> int:
+	if crossings.size() > 0:
+		return _nearest_layered(p, hint)
 	var n := points.size()
 	var best := hint if hint >= 0 and hint < n else 0
 	var best_d := _flat_dist2(points[best], p)
@@ -107,6 +162,36 @@ func nearest(p: Vector3, hint: int) -> int:
 				best = j
 				improved = true
 	return best
+
+
+## Matches Track::nearest_layered in sim/core: a stretch of road far above or below
+## does not count as near, so a car on a bridge never snaps to the road under it.
+func _nearest_layered(p: Vector3, hint: int) -> int:
+	var n := points.size()
+	var best := hint if hint >= 0 and hint < n else 0
+	var best_d := _layer_dist2(points[best], p)
+	if hint < 0 or best_d > 900.0:
+		for i in range(0, n, 2):
+			var d := _layer_dist2(points[i], p)
+			if d < best_d:
+				best_d = d
+				best = i
+	var moved := true
+	while moved:
+		moved = false
+		for step in [-1, 1]:
+			var j := wrapi(best + step, 0, n)
+			var d := _layer_dist2(points[j], p)
+			if d < best_d:
+				best_d = d
+				best = j
+				moved = true
+	return best
+
+
+static func _layer_dist2(a: Vector3, b: Vector3) -> float:
+	var dy := maxf(absf(a.y - b.y) - 3.0, 0.0)
+	return _flat_dist2(a, b) + 16.0 * dy * dy
 
 
 func lateral_offset(p: Vector3, index: int) -> float:
@@ -144,7 +229,7 @@ static func _flat_dist2(a: Vector3, b: Vector3) -> float:
 
 func _sample() -> void:
 	var cps: Array[Vector3] = []
-	for c: Vector2 in CONTROL_POINTS:
+	for c: Vector2 in control_points:
 		cps.append(Vector3(c.x, 0, c.y) + origin_offset)
 	var dense := PackedVector3Array()
 	var n := cps.size()

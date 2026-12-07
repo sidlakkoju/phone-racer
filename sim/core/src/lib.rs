@@ -7,6 +7,7 @@ pub mod line;
 pub mod plan_view;
 pub mod race;
 pub mod rng;
+pub mod sketch;
 pub mod skill;
 pub mod spatial_audio;
 pub mod track;

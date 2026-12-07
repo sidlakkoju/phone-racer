@@ -47,6 +47,49 @@ impl NativeTrack {
         n
     }
 
+    /// Cleans a hand-drawn stroke (any units) into control points for `build_elevated`.
+    #[func]
+    fn clean_sketch(&self, stroke: PackedVector2Array, length: f64) -> PackedVector2Array {
+        let pts: Vec<(f64, f64)> = stroke.as_slice().iter().map(|p| (p.x as f64, p.y as f64)).collect();
+        let params = racer_core::sketch::SketchParams { target_length: if length > 0.0 { length } else { 2400.0 }, ..Default::default() };
+        match racer_core::sketch::clean_sketch(&pts, &params) {
+            Ok(c) => {
+                for n in &c.notes {
+                    godot_print!("sketch: {n}");
+                }
+                PackedVector2Array::from(c.control_points.iter().map(|&(x, z)| Vector2::new(x as f32, z as f32)).collect::<Vec<_>>().as_slice())
+            }
+            Err(e) => {
+                godot_warn!("sketch rejected: {e:?}");
+                PackedVector2Array::new()
+            }
+        }
+    }
+
+    /// Five numbers per crossing: over index, under index, structure (0 bridge, 1 tunnel),
+    /// half-span in track points, crossing angle in radians.
+    #[func]
+    fn crossings(&self) -> PackedFloat64Array {
+        let Some(t) = self.track.as_ref() else {
+            return PackedFloat64Array::new();
+        };
+        let mut out = Vec::new();
+        for c in &t.crossings {
+            let kind = if c.kind == racer_core::sketch::Structure::Bridge { 0.0 } else { 1.0 };
+            out.extend_from_slice(&[c.over as f64, c.under as f64, kind, c.span as f64, c.angle]);
+        }
+        PackedFloat64Array::from(out.as_slice())
+    }
+
+    /// 1 for every track point whose road is carried by a bridge deck or tunnel roof.
+    #[func]
+    fn deck_mask(&self) -> PackedByteArray {
+        let Some(t) = self.track.as_ref() else {
+            return PackedByteArray::new();
+        };
+        PackedByteArray::from(t.on_deck().iter().map(|&b| b as u8).collect::<Vec<u8>>().as_slice())
+    }
+
     #[func]
     fn length(&self) -> f64 {
         self.track.as_ref().map(|t| t.length).unwrap_or(0.0)
@@ -78,6 +121,25 @@ impl NativeTrack {
             return PackedFloat64Array::new();
         };
         let v: Vec<f64> = points.as_slice().iter().map(|p| t.surface_height(p.x as f64, p.y as f64)).collect();
+        PackedFloat64Array::from(v.as_slice())
+    }
+
+    /// Driving-surface heights for points given with a rough height: the first surface
+    /// found from 2.5 m above that height. On a crossing this picks the bridge deck for
+    /// the road on top and the ground for the road underneath.
+    #[func]
+    fn layered_heights_at(&self, points: PackedVector3Array) -> PackedFloat64Array {
+        let Some(t) = self.track.as_ref() else {
+            return PackedFloat64Array::new();
+        };
+        let v: Vec<f64> = points
+            .as_slice()
+            .iter()
+            .map(|p| {
+                let o = glam::DVec3::new(p.x as f64, p.y as f64 + 2.5, p.z as f64);
+                t.ground_ray(o, glam::DVec3::NEG_Y, 40.0).map(|h| h.0.y).unwrap_or_else(|| t.surface_height(p.x as f64, p.z as f64))
+            })
+            .collect();
         PackedFloat64Array::from(v.as_slice())
     }
 
@@ -220,7 +282,8 @@ impl NativeTrack {
         let Some(terrain) = self.track.as_ref().and_then(|t| t.terrain.clone()) else {
             return faces;
         };
-        for tri in terrain.collision_triangles() {
+        let deck = self.track.as_ref().map(|t| t.deck.clone()).unwrap_or_default();
+        for tri in terrain.collision_triangles().into_iter().chain(deck) {
             if flip {
                 faces.push(vec3(tri[0]));
                 faces.push(vec3(tri[2]));
