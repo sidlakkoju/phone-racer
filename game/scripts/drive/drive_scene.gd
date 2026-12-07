@@ -545,6 +545,8 @@ func _apply_lighting() -> void:
 		lighting().apply(i)
 		if track.furniture != null:
 			track.furniture.set_lighting(lighting().preset)
+		if playground != null:
+			playground.set_lighting(lighting().preset)
 		if rig != null:
 			rig.relight()
 

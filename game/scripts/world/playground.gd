@@ -40,6 +40,38 @@ const RUNWAY_Z := -240.0
 const TAXIWAY_X := 60.0
 const TAXIWAY_WIDTH := 18.0
 const RUNWAY_LIGHT_SPACING := 60.0
+const RUNWAY_CENTRE_SPACING := 30.0
+# Airfield-style ground lights on the lot and the taxiway: blue edge lights
+# (raised), green centreline and amber guide lights (flush with the ground).
+const EDGE_SPACING := 15.0
+const TAXI_SPACING := 7.5
+const LIGHT_WHITE := Color(1.0, 0.92, 0.78)
+const LIGHT_BLUE := Color(0.12, 0.32, 1.0)
+const LIGHT_GREEN := Color(0.1, 1.0, 0.35)
+const LIGHT_AMBER := Color(1.0, 0.62, 0.08)
+const LIGHT_RED := Color(1.0, 0.08, 0.05)
+# The paint the lights follow (relative to CENTER): the run-up lane to the ramp
+# (x half width, z from/to) and the two drift circles (x, z, radius).
+const LANE := Vector3(6.0, 30.0, 165.0)
+# Billboarded additive halo: 1.6 m across up close, never under about 0.35%
+# of the distance (a few pixels), fading out by day.
+const GLOW_SHADER := """shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+uniform float strength = 1.0;
+varying vec3 tint;
+void vertex() {
+	tint = COLOR.rgb;
+	vec3 at = MODEL_MATRIX[3].xyz;
+	float size = max(1.6, distance(at, CAMERA_POSITION_WORLD) * 0.0035);
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0] * size, INV_VIEW_MATRIX[1] * size, INV_VIEW_MATRIX[2], vec4(at, 1.0));
+}
+void fragment() {
+	float r = length(UV - 0.5) * 2.0;
+	float a = pow(max(1.0 - r, 0.0), 2.2);
+	ALBEDO = tint * a * strength * 1.6;
+}
+"""
+const CIRCLES := [Vector3(-120, 125, 24), Vector3(120, 125, 24)]
 # A top speed run starts just inside the west threshold, heading east.
 const RUNWAY_START_IN := 40.0
 
@@ -56,6 +88,8 @@ const LINEUP_VISIBLE := 900.0
 var pieces: Array[Node3D] = []
 var lineup: Array[Car] = []
 var _lineup_root: Node3D
+var _light_material: ShaderMaterial
+var _glow_material: ShaderMaterial
 
 
 func _ready() -> void:
@@ -124,6 +158,12 @@ func _build_pad() -> void:
 	material.set_shader_parameter("center", Vector2(CENTER.x, CENTER.z))
 	material.set_shader_parameter("half_size", PAD_SIZE * 0.5)
 	material.set_shader_parameter("taxiway", Vector2(TAXIWAY_X, TAXIWAY_WIDTH))
+	material.set_shader_parameter("lane_x", Vector2(-LANE.x, LANE.x))
+	material.set_shader_parameter("lane_y", Vector2(LANE.y, LANE.z))
+	material.set_shader_parameter("circle_a", Vector4(CIRCLES[0].x, CIRCLES[0].y, CIRCLES[0].z, 0.0))
+	material.set_shader_parameter("circle_b", Vector4(CIRCLES[1].x, CIRCLES[1].y, CIRCLES[1].z, 0.0))
+	var box := LINEUP_AT + Vector3(0, 0, LINEUP_RUN_UP)
+	material.set_shader_parameter("jump_box", Vector4(box.x, box.z, 1.6, 3.0))
 	plane.material = material
 	mesh.mesh = plane
 	mesh.position = CENTER + Vector3(0, PAD_LIFT, 0)
@@ -166,41 +206,130 @@ func _build_runway() -> void:
 	taxi.position = CENTER + Vector3(TAXIWAY_X, PAD_LIFT * 0.5, -PAD_SIZE.y * 0.5 - gap * 0.5)
 	taxi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(taxi)
-	_build_runway_lights()
+	_build_ground_lights()
 
 
-# Edge lights every RUNWAY_LIGHT_SPACING m: white along the sides, green at the
-# west (start) threshold, red at the east end. Lit only by their emission.
-func _build_runway_lights() -> void:
-	var box := BoxMesh.new()
-	box.size = Vector3(0.5, 0.35, 0.5)
-	var material := ShaderMaterial.new()
-	material.shader = Shader.new()
-	# Unshaded and over-bright, so each lamp reads at night and blooms a little.
-	material.shader.code = "shader_type spatial;\nrender_mode unshaded;\nvoid fragment() { ALBEDO = COLOR.rgb * 4.0; }\n"
-	box.material = material
-	var spots: Array = []
+# All the ground lights, as two MultiMeshes of small unshaded boxes (raised
+# edge lights and flush inset lights) whose brightness follows the lighting
+# preset (set_lighting). They mark the way; they don't light the ground.
+func _build_ground_lights() -> void:
+	_light_material = ShaderMaterial.new()
+	_light_material.shader = Shader.new()
+	_light_material.shader.code = "shader_type spatial;\nrender_mode unshaded;\nuniform float gain = 1.5;\nvoid fragment() { ALBEDO = COLOR.rgb * gain; }\n"
+	var raised: Array = []
+	var inset: Array = []
+	_runway_lights(raised, inset)
+	_taxiway_lights(raised, inset)
+	_lot_lights(raised, inset)
+	_add_lights("EdgeLights", raised, Vector3(0.5, 0.35, 0.5), 0.175)
+	_add_lights("InsetLights", inset, Vector3(0.45, 0.05, 0.45), 0.045)
+	# A soft halo round every light, which keeps a few pixels across however
+	# far off it is, so the airfield reads from a distance after dark.
+	_glow_material = ShaderMaterial.new()
+	_glow_material.shader = Shader.new()
+	_glow_material.shader.code = GLOW_SHADER
+	var quad := QuadMesh.new()
+	quad.material = _glow_material
+	_add_lights("LightGlow", raised + inset, Vector3.ZERO, 0.3, quad)
+
+
+func set_lighting(preset: SkyPreset) -> void:
+	if _light_material != null:
+		# 1.2 by day, about 2.2 at golden hour, 4.2 at night.
+		var dark := clampf(preset.lamp_energy / 70.0, 0.0, 1.0)
+		_light_material.set_shader_parameter("gain", 1.2 + 3.0 * dark)
+		_glow_material.set_shader_parameter("strength", dark * dark)
+
+
+# Edge lights every RUNWAY_LIGHT_SPACING m, green across the west (start)
+# threshold, red across the east end, and centreline lights every 30 m: white,
+# then alternating red and white over the last 900 m, red over the last 300 m.
+func _runway_lights(raised: Array, inset: Array) -> void:
 	var half := RUNWAY_LENGTH * 0.5
 	var edge := RUNWAY_WIDTH * 0.5 + 1.5
 	var n := int(RUNWAY_LENGTH / RUNWAY_LIGHT_SPACING)
 	for i in n + 1:
 		var x := -half + RUNWAY_LENGTH * i / float(n)
 		for side in [-1.0, 1.0]:
-			spots.append([Vector3(x, 0.15, RUNWAY_Z + side * edge), Color(1.0, 0.92, 0.78)])
+			raised.append([Vector3(x, 0, RUNWAY_Z + side * edge), LIGHT_WHITE])
 	for k in 12:
 		var z := RUNWAY_Z - RUNWAY_WIDTH * 0.5 + RUNWAY_WIDTH * (k + 0.5) / 12.0
-		spots.append([Vector3(-half - 2.0, 0.15, z), Color(0.1, 1.0, 0.3)])
-		spots.append([Vector3(half + 2.0, 0.15, z), Color(1.0, 0.08, 0.05)])
+		raised.append([Vector3(-half - 2.0, 0, z), LIGHT_GREEN])
+		raised.append([Vector3(half + 2.0, 0, z), LIGHT_RED])
+	var m := int(RUNWAY_LENGTH / RUNWAY_CENTRE_SPACING)
+	for i in range(1, m):
+		var x := -half + RUNWAY_LENGTH * i / float(m)
+		var left := half - x
+		var c := LIGHT_WHITE
+		if left < 300.0:
+			c = LIGHT_RED
+		elif left < 900.0 and i % 2 == 0:
+			c = LIGHT_RED
+		inset.append([Vector3(x, 0, RUNWAY_Z + 1.0), c])
+
+
+# Blue edge lights both sides of the taxiway and a green centreline from the
+# lot onto the runway's centreline.
+func _taxiway_lights(raised: Array, inset: Array) -> void:
+	var z0 := -PAD_SIZE.y * 0.5
+	var z1 := RUNWAY_Z + RUNWAY_WIDTH * 0.5 + RUNWAY_SHOULDER
+	var n := int(ceil((z0 - z1) / TAXI_SPACING))
+	for i in n + 1:
+		var z := lerpf(z0, z1, i / float(n))
+		for side in [-1.0, 1.0]:
+			raised.append([Vector3(TAXIWAY_X + side * (TAXIWAY_WIDTH * 0.5 + 0.5), 0, z), LIGHT_BLUE])
+		inset.append([Vector3(TAXIWAY_X, 0, z), LIGHT_GREEN])
+	var z := z1 - TAXI_SPACING
+	while z > RUNWAY_Z + 2.0:
+		inset.append([Vector3(TAXIWAY_X, 0, z), LIGHT_GREEN if int((z1 - z) / TAXI_SPACING) % 2 == 0 else LIGHT_AMBER])
+		z -= TAXI_SPACING
+
+
+# Blue edge lights round the lot (with a gap for the taxiway), a green
+# centreline up the run-up lane turning amber near the ramp, and amber guide
+# lights round the drift circles and the car line's start box.
+func _lot_lights(raised: Array, inset: Array) -> void:
+	var half := PAD_SIZE * 0.5
+	var n := int(PAD_SIZE.x / EDGE_SPACING)
+	for i in n + 1:
+		var t := -half.x + PAD_SIZE.x * i / float(n)
+		for side in [-1.0, 1.0]:
+			var north := Vector3(t, 0, -half.y) if side < 0.0 else Vector3(t, 0, half.y)
+			if not (side < 0.0 and absf(t - TAXIWAY_X) < TAXIWAY_WIDTH * 0.5 + 1.0):
+				raised.append([north, LIGHT_BLUE])
+			if i > 0 and i < n:
+				raised.append([Vector3(side * half.x, 0, t), LIGHT_BLUE])
+	var z := LANE.z
+	while z > LANE.y:
+		inset.append([Vector3(0, 0, z), LIGHT_AMBER if z < LANE.y + 30.0 else LIGHT_GREEN])
+		z -= TAXI_SPACING
+	for c: Vector3 in CIRCLES:
+		var k := int(TAU * c.z / 6.0)
+		for i in k:
+			var a := TAU * i / float(k)
+			inset.append([Vector3(c.x + cos(a) * c.z, 0, c.y + sin(a) * c.z), LIGHT_AMBER])
+	var box := LINEUP_AT + Vector3(0, 0, LINEUP_RUN_UP)
+	for dz in [-3.0, -1.5, 0.0, 1.5, 3.0]:
+		for dx in [-1.6, 1.6]:
+			inset.append([box + Vector3(dx, 0, dz), LIGHT_AMBER])
+
+
+func _add_lights(node_name: String, spots: Array, size: Vector3, lift: float, mesh: Mesh = null) -> void:
+	if mesh == null:
+		var box := BoxMesh.new()
+		box.size = size
+		box.material = _light_material
+		mesh = box
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
-	mm.mesh = box
+	mm.mesh = mesh
 	mm.instance_count = spots.size()
 	for i in spots.size():
-		mm.set_instance_transform(i, Transform3D(Basis(), CENTER + (spots[i][0] as Vector3)))
+		mm.set_instance_transform(i, Transform3D(Basis(), CENTER + (spots[i][0] as Vector3) + Vector3(0, lift, 0)))
 		mm.set_instance_color(i, spots[i][1])
 	var mmi := MultiMeshInstance3D.new()
-	mmi.name = "RunwayLights"
+	mmi.name = node_name
 	mmi.multimesh = mm
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mmi)
