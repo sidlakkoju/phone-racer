@@ -365,6 +365,27 @@ def thruster_bell(name, pos, direction, re, length, rt, pipe_r, pipe_len, ring_r
     return o
 
 
+def thruster_stack(name, pos, direction, mats=None, extra=None):
+    # the front down-thruster as it hangs under its fairing: a wide collar, a beaded neck and a short
+    # bell that flares a little to the exit. The origin is the centre of the exit, as in thruster_bell.
+    # extra(bm) can add brackets in the nozzle's own frame (y up the nozzle from the exit)
+    bm = bmesh.new()
+    lathe(bm, [(0.0, 0.0355), (0.012, 0.0338), (0.028, 0.0322), (0.044, 0.0311), (0.058, 0.0305)], segs=32, axis="y", mat_index=1)
+    lathe(bm, [(0.058, 0.0305), (0.058, 0.0335), (0.064, 0.0335), (0.064, 0.0290), (0.071, 0.0290), (0.072, 0.0325), (0.076, 0.0325), (0.077, 0.0290), (0.084, 0.0290)], segs=32, axis="y", mat_index=2)
+    lathe(bm, [(0.084, 0.0290), (0.084, 0.0385), (0.086, 0.0405), (0.112, 0.0405), (0.114, 0.0385), (0.114, 0.022)], segs=32, axis="y", mat_index=2)
+    lathe(bm, [(0.114, 0.022), (0.175, 0.022), (0.175, 0.0005)], segs=32, axis="y", mat_index=3)
+    lathe(bm, [(0.0, 0.0355), (0.0, 0.0335), (0.012, 0.0318), (0.030, 0.0300), (0.056, 0.0285), (0.074, 0.016), (0.090, 0.012), (0.090, 0.0005)], segs=32, axis="y", mat_index=0)
+    if extra is not None:
+        extra(bm)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    o = new_obj(name, bm, mats or ["titanium", "trim_black", "aluminium", "trim_black"], angle=40)
+    o.location = pos
+    o.rotation_euler = Vector((0, -1, 0)).rotation_difference(Vector(direction).normalized()).to_euler()
+    o["exhaust_axis_blender"] = "-Y"
+    o["exhaust_axis_godot"] = "+Z"
+    return o
+
+
 def cut_port(obj, c, n, R, sides=24):
     c = Vector(c)
     n = Vector(n).normalized()
@@ -397,7 +418,7 @@ def cut_port(obj, c, n, R, sides=24):
     return len(kill)
 
 
-def cut_side_poly(obj, sx, poly):
+def cut_side_poly(obj, sx, poly, xmin=0.6):
     pts = [Vector((0.0, y, z)) for y, z in poly]
     cen = sum(pts, Vector()) / len(pts)
     planes = []
@@ -415,7 +436,7 @@ def cut_side_poly(obj, sx, poly):
 
     def near(f):
         ce = f.calc_center_median()
-        if ce.x * sx < 0.6:
+        if ce.x * sx < xmin:
             return False
         rad = max((v.co - ce).length for v in f.verts)
         return min(ys) - rad < ce.y < max(ys) + rad and min(zs) - rad < ce.z < max(zs) + rad
@@ -427,7 +448,7 @@ def cut_side_poly(obj, sx, poly):
     kill = []
     for f in bm.faces:
         ce = f.calc_center_median()
-        if ce.x * sx < 0.6:
+        if ce.x * sx < xmin:
             continue
         q = Vector((0.0, ce.y, ce.z))
         if all((q - a).dot(nrm) < 1e-5 for a, nrm in planes):

@@ -3,7 +3,7 @@ import bmesh
 import math
 from mathutils import Vector, Matrix
 from rd_common import *
-from rd_details import nozzle, mirror_x, thruster_obj, thruster_bell, body_bvh, project, cut_port
+from rd_details import nozzle, mirror_x, thruster_obj, thruster_bell, thruster_stack, body_bvh, project, cut_port, cut_side_poly
 import rd_lines as RL
 import rd_cabin as CB
 
@@ -242,6 +242,47 @@ def valve(t, w=0.075, d=0.052, h=0.075):
     lathe(t, [(h / 2 + 0.066, 0.008), (h / 2 + 0.078, 0.008), (h / 2 + 0.078, 0.0005)], segs=8, axis="z", mat_index=V_RB)
 
 
+def front_gap(body, under, sx, y0, y1, zt, xw, xd, zs):
+    # open the sill from y0 forward to the wheel arch: the carbon panel and the black shell under it go,
+    # and a black recess (end wall, a shallow wall behind the collar, a shelf and a deeper wall behind
+    # the bell) closes what is left, so nothing shows through from the cabin
+    poly = [(y0, 0.08), (y1 + 0.02, 0.08), (y1 + 0.02, zt), (y0, zt)]
+    cut_side_poly(body, sx, poly)
+    edge = [v.co.copy() for v in body.data.vertices if abs(v.co.y - y0) < 2e-4 and v.co.x * sx > 0.6 and v.co.z < zt + 0.002]
+    if under is None or len(edge) < 3:
+        return
+    cut_side_poly(under, sx, poly, xmin=0.80)   # leaves the wheel arch liner alone
+    out = [c for c in edge if abs(c.x) > max(abs(e.x) for e in edge) - 0.008]
+    top_out = max(out, key=lambda c: c.z)
+    knee = min(out, key=lambda c: c.z)
+    bot_in = min(edge, key=lambda c: abs(c.x))
+    hi = [c for c in edge if c.z > top_out.z - 0.006]
+    top_in = min(hi, key=lambda c: abs(c.x))
+    X = lambda c: abs(c.x)
+    bm = bmesh.new()
+    bm.from_mesh(under.data)
+
+    def face(pts, want):
+        f = bm.faces.new([bm.verts.new((sx * x, y, z)) for x, y, z in pts])
+        f.normal_update()
+        if f.normal.dot(Vector(want)) < 0:
+            f.normal_flip()
+        f.material_index = 0
+        f.smooth = False
+
+    xb, zb = X(bot_in) + 0.008, bot_in.z
+    # the panel's square end
+    face([(xw, y0, zt), (X(top_in), y0, top_in.z), (X(top_out), y0, top_out.z), (X(knee), y0, knee.z), (xw, y0, zs)], (0, 1, 0))
+    face([(X(knee), y0, knee.z), (X(bot_in), y0, zb), (xd, y0, zs), (xw, y0, zs)], (0, 1, 0))
+    # the recess
+    face([(xw, y0, zs), (xw, y1, zs), (xw, y1, zt), (xw, y0, zt)], (sx, 0, 0))
+    face([(xw, y0, zt), (xw, y1, zt), (X(top_out) - 0.004, y1, zt), (X(top_out) - 0.004, y0, zt)], (0, 0, -1))
+    face([(xd, y0, zs), (xd, y1, zs), (xw, y1, zs), (xw, y0, zs)], (0, 0, -1))
+    face([(xb, y0, zb), (xb, y1, zb), (xd, y1, zs), (xd, y0, zs)], (sx, 0, 0))
+    bm.to_mesh(under.data)
+    bm.free()
+
+
 def build_rocket():
     wipe(["copv_", "plumbing", "thruster_down", "thruster_yaw", "thruster_fairing"])
     copv_textures()
@@ -312,6 +353,9 @@ def build_rocket():
     # front pair: on the body side behind the front wheel, under a body-colour bullet fairing, as on the
     # car shown in the hangar photo (to_Tesla-Roadster-Rocket-Nozzles...). All four down-thrusters are
     # fixed: the bell hangs below the fairing (front) or below the blade (rear), parked or firing.
+    # The black sill panel is not notched for the front nozzle: it stops with a square end just behind
+    # the nozzle's collar, and the nozzle hangs in the open gap between that end and the tyre
+    # (reference/THRUSTER.md). GAP_Y is where the panel ends; the recess behind the nozzle is black.
     # F_STOW/R_STOW are where the top of the assembly sits; F_DEP/R_DEP how far below it the bell hangs.
     fty = 0.925
     sec = RL.section(RL.unwarp_y(0.97, fty))
@@ -322,8 +366,16 @@ def build_rocket():
     body = bpy.data.objects["body"]
     blade = bpy.data.objects.get("body_blade")
     import rd_body2
+    GAP_Y, GAP_F = fty - 0.046, 1.012
+    WALL_X, DEEP_X, SHELF_Z = 0.972, 0.905, 0.232
+    under = bpy.data.objects.get("body_under")
     for sx, tag in ((-1, "l"), (1, "r")):
-        thruster_bell("thruster_down_f" + tag, (sx * (ftx - 0.004), fty, F_STOW - F_DEP), (0, 0, -1), 0.030, 0.075, 0.018, 0.022, 0.06, 0.030, ring=0.03, mats=["silver_dark", "silver_dark", "silver_dark", "trim_black"])
+        def brackets(b, sx=sx):
+            for y0, y1 in ((0.078, 0.062), (0.066, 0.036)):
+                CB.tube(b, [(0.0, y0, -0.027), (-sx * 0.022, (y0 + y1) / 2, -0.046), (-sx * 0.050, y1, -0.064)], 0.0032, 6, 2)
+            box(b, (-0.007, 0.004, 0.030), (0.007, 0.016, 0.040), 2)
+        thruster_stack("thruster_down_f" + tag, (sx * (ftx - 0.004), fty, F_STOW - F_DEP), (0, 0, -1), mats=["silver_dark", "silver_dark", "silver_dark", "trim_black"], extra=brackets)
+        front_gap(body, under, sx, GAP_Y, GAP_F, ftz - 0.0005, WALL_X, DEEP_X, SHELF_Z)
         if blade is not None:
             cut_port(blade, (sx * RX, RY, 0.338), (0, 0, -1), 0.045)
         thruster_bell("thruster_down_r" + tag, (sx * RX, RY, R_STOW - R_DEP), (0, 0, -1), 0.039, 0.066, 0.016, 0.029, 0.16, 0.036, ring=0.02, mats=["silver_dark", "silver_dark", "silver_dark", "trim_black"])
@@ -333,16 +385,19 @@ def build_rocket():
     fb = bmesh.new()
     fr_ = 0.05
     ft_top = ftz + 0.245
-    fprof = [(ftz + 0.02, fr_ * 0.92), (ftz, fr_ * 0.96), (ftz + 0.002, fr_)]
+    fprof = [(ftz + 0.002, 0.0005), (ftz + 0.002, fr_ * 0.93), (ftz, fr_ * 0.97), (ftz + 0.003, fr_)]
     for k in range(1, 15):
         f = k / 14
-        fprof.append((ftz + 0.002 + (ft_top - ftz - 0.002) * f, max(0.0005, fr_ * (1 - f ** 2.6) ** 0.62)))
+        fprof.append((ftz + 0.003 + (ft_top - ftz - 0.003) * f, max(0.0005, fr_ * (1 - f ** 2.6) ** 0.62)))
     for sx in (-1, 1):
         n0 = len(fb.verts)
         lathe(fb, fprof, segs=32, axis="z", center=(sx * ftx, fty, 0), mat_index=0)
         fb.verts.ensure_lookup_table()
+        # stands 39 mm proud of the body at its base; the half inside the body is kept thin so that it
+        # stays inside the body's skin and out of the footwell
         for v in fb.verts[n0:]:
-            v.co.x = sx * (ftx - 0.004) + (v.co.x - sx * ftx) * 0.72
+            d = v.co.x - sx * ftx
+            v.co.x = sx * (ftx - 0.004) + d * (0.86 if d * sx > 0 else 0.50)
     bmesh.ops.recalc_face_normals(fb, faces=fb.faces)
     new_obj("thruster_fairing_f", fb, ["paint"], angle=40)
 

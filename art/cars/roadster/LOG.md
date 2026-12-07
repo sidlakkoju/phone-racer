@@ -2,6 +2,28 @@
 
 Newest first. Dimensions are metres at real scale.
 
+## 2026-12-06 (eleventh pass): the sill stops for the front thrusters
+
+The owner, with a side photo of the real car and a crop of ours: "the cars front thrusters are inside the bottom trim which is incorrect, properly carve the trim for the thruster."
+
+**What was wrong.** The carbon sill panel ran at full height all the way to the front wheel arch, and the front nozzle's centre sat just inside its outer face. So half of each bell was buried in the panel, and the nozzle read as a relief stuck on the trim.
+
+**What the real car does.** An Opus subagent gathered and measured photos (`reference/THRUSTER.md`, images `thr_*`). There is no notch. The black panel simply ends with a square, vertical face about 10 mm behind the nozzle's collar, roughly 140 mm behind the wheel arch. From there to the tyre the side is open from the white body's lower edge to the ground, and the nozzle hangs in that gap under its fairing. The nozzle is a wide collar, a beaded neck and a short bell that flares slightly, in satin metal.
+
+**What it is now.**
+
+- **The gap.** `front_gap()` in `rd_interior.py` removes the sill from y = 0.857 forward to the arch, on both sides, from `body` (the carbon panel) and from `body_under` (the black shell 14 mm behind it). The nozzle's centre is at y = 0.902, so the panel ends 45 mm behind it.
+- **The recess.** With the sill gone the footwell would show through, so `body_under` gets a black recess: the panel's square end face, a wall about 23 mm in behind the collar (the footwell's kick panel is right behind it), a shelf at z = 0.226, and a wall about 90 mm in behind the bell. The arch liner is left alone (`cut_side_poly` has a new `xmin` for that).
+- **The nozzle.** `thruster_stack()` in `rd_details.py` replaces the old bell for the front pair: collar 79 mm across and 29 mm tall, a 57 mm neck with one bead, and a 57 mm bell from 59 mm to 69 mm across at the exit. Two thin bracket rods run forward and inboard from the neck and a small clip sits at the back of the bell, as in the photo. Same materials, same origin (the centre of the exit), same axis extras.
+- **The fairing.** It now stands 38 mm proud of the body at its base (it was 31; the photos give 40 to 60), which also covers the collar, and its base is closed so you cannot look up into it. The half of it inside the body is thinner than before. The first try widened both halves, and the cabin audit caught the inner half showing as paint in the footwell (7 pixels from the leaning eye point, against 1 before).
+
+**Checked.** Cabin audit unchanged from the tenth pass: 12 paint and 20 leak pixels from the eye point, 0 and 5 sitting back, 1 and 3 leaning. The export has the same 95 nodes, transforms, materials and images; 270,799 triangles (272,452 before). In the game the nozzle hangs clear in the gap in the sunny, golden and night presets, from the side and from both three-quarter views.
+
+**Not done.**
+
+- The thin low blade that runs forward under the gap on the real car and sweeps up ahead of the nozzle. In the photos it lies outboard of the nozzle. Our nozzle hangs further out than the sill's face (its centre is on the body's surface, which the fairing's position sets), so a blade at the sill's face would cut through the bell.
+- The tan shapes that show in the wheel arch ahead of the recess in low sun are the battery pack's lid and casing seen under the car. They were visible before this change too.
+
 ## 2026-12-06 (tenth pass): the door card's pad and light, done again
 
 The owner, with a crop of the ninth pass's driver's door: "the door trim looks sloppy, straight angular pieces with even lighting." They were right on all three counts. The grey panel was a flat slab with hard corners, its nose was faceted, and the light was a uniform pale pink.
