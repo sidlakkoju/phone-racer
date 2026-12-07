@@ -51,7 +51,7 @@ pub fn strokes() -> Vec<(&'static str, Vec<(f64, f64)>)> {
 fn main() {
     let out = std::env::var("OUT").unwrap_or("/tmp/sketch".into());
     std::fs::create_dir_all(&out).unwrap();
-    let params = SketchParams::default();
+    let params = SketchParams { target_length: std::env::var("LENGTH").ok().and_then(|v| v.parse().ok()).unwrap_or(2400.0), ..Default::default() };
     for (name, stroke) in strokes() {
         let json: Vec<String> = stroke.iter().map(|(x, y)| format!("[{x:.1},{y:.1}]")).collect();
         std::fs::write(format!("{out}/{name}.json"), format!("[{}]", json.join(","))).unwrap();
@@ -85,6 +85,17 @@ fn main() {
             let low = et.ground_ray(q + glam::DVec3::new(0.0, 1.0, 0.0), glam::DVec3::NEG_Y, 3.0).map(|h| h.0.y).unwrap_or(f64::NAN);
             format!("deck {:+.2} road {:+.2}", top - et.heights[c.over], low - et.heights[c.under])
         }).collect();
+        {
+            let n = et.n();
+            let st = |i: usize| et.curvature[i].abs() < racer_core::track::STRAIGHT_CURVATURE;
+            let mut a = 0; while a < n && st((n - 1 - a) % n) { a += 1; }
+            let mut b = 0; while b < n && st((b + 1) % n) { b += 1; }
+            println!("   start straight: at0 {} before {} m after {} m  zone0 {:?}", st(0), a * 2, b * 2, et.zone[0]);
+        }
+        match et.paddock {
+            Some(p) => println!("   venue {}  side {:+}  lane {:.0}..{:.0}  paddock {}  stands {}", ["S", "M", "L"][p.size as usize], p.side, p.lane_from, p.lane_to, p.pad_outer > p.lane_outer + 30.0, p.stand_outer > 0.0),
+            None => println!("   venue none"),
+        }
         println!("   elevation {built:.2}s  range {:.1} m  grade {:.1}%  crest {:.2} g  sag {:.2} g  crossings {:?}  probes {:?}", hi - lo, grade * 100.0, crest, sag, gaps, probes);
         std::fs::write(format!("{out}/{name}.svg"), svg(&stroke, &et)).unwrap();
         std::fs::write(format!("{out}/{name}_profile.svg"), profile_svg(&et)).unwrap();

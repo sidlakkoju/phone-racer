@@ -255,6 +255,11 @@ fn straighten_start(p: &mut [DVec2], length: f64, avoid: &[usize]) -> (usize, us
             choice = Some((best.1, w));
             break;
         }
+        // A circuit needs somewhere to start and a pit lane: as a last resort, straighten the
+        // shortest stretch even if that bends the drawing a little more.
+        if frac == 0.55 && best.0 < 0.25 * length * frac {
+            choice = Some((best.1, w));
+        }
     }
     let Some((s, w)) = choice else {
         // Nothing in the drawing is close to straight: keep it as drawn and start on
@@ -456,11 +461,15 @@ pub fn clean_sketch(stroke: &[(f64, f64)], params: &SketchParams) -> Result<Clea
     if residual >= 0.02 {
         notes.push(format!("relaxation stopped with {:.0}% of a rule still broken", residual * 100.0));
     }
-    // Track::new starts the lap START_SHIFT metres after the first control point, and the
-    // grid sits just behind it, so put the first control point that far before the line.
-    let lead = ((0.5 * w as f64 * STEP - START_SHIFT).max(0.0) / STEP) as usize;
+    // Track::new starts the lap START_SHIFT metres after the first control point. Put the
+    // line late on the straight: the pit lane needs about 145 m before it (its entry also
+    // has to clear the run-off of the corner before) and about 120 m after it.
+    let straight = w as f64 * STEP;
+    let line = straight - (0.45 * straight).min(120.0);
+    let lead = ((line - START_SHIFT) / STEP).round() as i64;
     let mut lap = p.clone();
-    lap.rotate_left(lead.min(w));
+    let k = lead.rem_euclid(lap.len() as i64) as usize;
+    lap.rotate_left(k);
     let mut cps = resample(&lap, params.control_spacing);
     // Centre the drawing on x = 0 and start it at z = 0, so the game can place it away
     // from the proving ground the same way whatever the drawing's units were.

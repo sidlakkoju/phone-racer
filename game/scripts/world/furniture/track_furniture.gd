@@ -41,6 +41,22 @@ const PIT_WALL_LENGTH := 126.0
 const PIT_WALL_PITCH := 14.0
 const BUILDING_LENGTH := 130.0
 const STAND_DEPTH := 18.6
+## Venue sizes, matching VENUE_BUILDING in sim/core/src/track.rs. `FurnitureCatalog.VENUES`
+## (with the models) takes precedence; this is the contract it follows.
+const VENUE_FALLBACK := {
+	"S": {"pit_building": "pit_building_s", "pit_wall": "pit_wall_s", "pit_wall_length": 54.0, "paddock": "paddock_s", "garages": 8,
+		"stands": ["grandstand_small"], "stand_length": 24.0},
+	"M": {"pit_building": "pit_building_m", "pit_wall": "pit_wall_m", "pit_wall_length": 90.0, "paddock": "paddock_m", "garages": 14,
+		"stands": ["grandstand_small", "grandstand_small"], "stand_length": 24.0},
+	"L": {"pit_building": "pit_building", "pit_wall": "pit_wall", "pit_wall_length": PIT_WALL_LENGTH, "paddock": "paddock", "garages": 20,
+		"stands": ["grandstand", "grandstand"], "stand_length": 40.0},
+}
+const SIZE_NAMES := ["S", "M", "L"]
+## Gap either side of the start gantry's leg between two grandstands.
+const STAND_GAP := 7.6
+## A drawn track with a straight at least this long gets the covered main stand.
+const MAIN_STAND_STRAIGHT := 300.0
+const MAIN_STAND_LENGTH := 64.0
 
 const LOD_FADE := 0.1
 const LOD_FADE_MIN := 3.0
@@ -83,6 +99,7 @@ var probe_boxes: Array = []
 var lit_count := -1
 var garages: PitGarages
 var pit_half := BUILDING_LENGTH * 0.5
+var venue: Dictionary = VENUE_FALLBACK["L"]
 
 var _grid := {}
 var _rng := RandomNumberGenerator.new()
@@ -184,6 +201,7 @@ func _prep() -> void:
 	pad = track.native.paddock() if track.native != null and track.native.has_method("paddock") else PackedFloat64Array()
 	pit_side = pad[0] if pad.size() >= 10 else 0.0
 	pit_half = (pad[20] if pad.size() > 20 else BUILDING_LENGTH) * 0.5
+	venue = _venue(SIZE_NAMES[int(pad[21])] if pad.size() > 21 else "L")
 	var straight := func(i: int) -> bool: return absf(track.curvature[i]) < STRAIGHT_CURVATURE and zone_kind[i] == 0
 	var a := 0
 	while a < n and straight.call(posmod(-a - 1, n)):
@@ -592,7 +610,7 @@ func _class_of(family: String) -> String:
 		return "barrier"
 	if family.contains("board"):
 		return "board"
-	if family in ["pit_building", "grandstand", "pit_wall", "start_gantry", "paddock"]:
+	if family == "start_gantry" or ["pit_building", "grandstand", "pit_wall", "paddock"].any(func(f: String) -> bool: return family.begins_with(f)):
 		return "building"
 	if family == "floodlight":
 		return "tower"
@@ -675,25 +693,38 @@ func _free_behind(i: int, sd: int, from: float, depth: float, along: float) -> b
 	return true
 
 
+func _venue(size: String) -> Dictionary:
+	var table: Dictionary = (FurnitureCatalog as Script).get_script_constant_map().get("VENUES", VENUE_FALLBACK)
+	return table.get(size, VENUE_FALLBACK[size])
+
+
+## Whether a model exists (the S and M venue models come with FurnitureCatalog.VENUES).
+static func _known(asset: String) -> bool:
+	return FurnitureCatalog.BOXES.has(asset)
+
+
 func _complex() -> void:
 	var g := frame_at(0.0)
 	var gxf := Transform3D(Basis(g[1], Vector3.UP, (g[1] as Vector3).cross(Vector3.UP)), g[0])
 	gxf = _seat_centre(gxf, 1.0, 0.02)
 	_add("start_gantry", "building", gxf, "start_gantry", false)
 	if pad.size() < 10:
+		_start_stands()
 		return
 	var ps := int(pit_side)
 	var wall: float = pad[5]
 	var c := _pit_centre()
-	var wh := PIT_WALL_LENGTH * 0.5
+	var wall_len: float = venue["pit_wall_length"]
+	var wh := wall_len * 0.5
 	var edge := -(c - wh) if ps < 0 else c + wh
 	var shift := roundf(edge / PIT_WALL_PITCH) * PIT_WALL_PITCH - edge
-	if edge < 0.0 or edge > PIT_WALL_LENGTH:
+	if edge < 0.0 or edge > wall_len:
 		shift = 0.0
 	var wc := c - shift if ps < 0 else c + shift
 	var pw := _prop_span(wc - wh, wc + wh, ps, wall)
-	pw = _seat(pw, Vector3(PIT_WALL_LENGTH, 0.0, 2.5), 0.03)
-	_add("pit_wall", "stand", pw, "pit_wall", false)
+	pw = _seat(pw, Vector3(wall_len, 0.0, 2.5), 0.03)
+	if _known(venue["pit_wall"]):
+		_add(venue["pit_wall"], "stand", pw, venue["pit_wall"], false)
 	var open_from: float = pad[13] + PIT_NOSE_GAP if pad.size() >= 20 else pad[1] + PIT_WALL_OPEN
 	var open_to: float = pad[16] - PIT_NOSE_GAP if pad.size() >= 20 else pad[4] - PIT_WALL_OPEN
 	_wall_segment(open_from, wc - wh, ps, wall)
@@ -701,27 +732,15 @@ func _complex() -> void:
 	var has_paddock := pad[8] - pad[7] >= PIT_DEPTH + PADDOCK_DEPTH
 	var pb := _prop_span(c - pit_half, c + pit_half, ps, pad[7])
 	pb = _seat(pb, Vector3(pit_half * 2.0, 0.0, PIT_DEPTH), 0.05)
-	_add("pit_building", "building", pb, "pit_building", false)
-	if has_paddock:
+	if _known(venue["pit_building"]):
+		_add(venue["pit_building"], "building", pb, venue["pit_building"], false)
+	if has_paddock and _known(venue["paddock"]):
 		for k in 5:
 			_flag(pb * Vector3(-3.5, 0.0, -(PIT_DEPTH + 9.5 + k * 2.6)))
-		_add("paddock", "stand", pb * Transform3D(Basis(), Vector3(0.0, 0.0, -PIT_DEPTH)), "paddock", false)
+		_add(venue["paddock"], "stand", pb * Transform3D(Basis(), Vector3(0.0, 0.0, -PIT_DEPTH)), venue["paddock"], false)
 	var far := -ps
-	var stand_front := 0.0
-	var k0 := index_at(-46.0)
-	for k in posmod(index_at(46.0) - k0, n) + 1:
-		stand_front = maxf(stand_front, _barrier_back(k0 + k, far))
-	stand_front += WALK
-	for centre in [-27.6, 27.6]:
-		var st := _prop_span(centre - 21.4, centre + 21.4, far, stand_front)
-		st.origin += st.basis.x * 1.4
-		st = _seat(st, Vector3(40.0, 0.0, STAND_DEPTH), 0.05)
-		_add("grandstand", "stand", st, "grandstand", false)
-	for k in 4:
-		var s := -50.0 - k * 5.5
-		var f := frame_at(s)
-		var lat := _barrier_back(index_at(s), far) + 2.2
-		_flag(f[0] + (f[2] as Vector3) * float(far) * lat)
+	if pad[9] > 0.0:
+		_grandstands(far, venue["stands"], venue["stand_length"])
 	for k in 3:
 		var s: float = c + pit_half + 5.0 + k * 5.5
 		var f := frame_at(s)
@@ -731,12 +750,58 @@ func _complex() -> void:
 		var f := frame_at(s)
 		var q: Vector3 = f[0] + (f[2] as Vector3) * float(ps) * (pad[8] + 8.0)
 		_tower(q, -(f[2] as Vector3) * float(ps))
-	for s in [-50.0, 50.0]:
-		var f := frame_at(s)
-		var q: Vector3 = f[0] + (f[2] as Vector3) * float(far) * (stand_front + STAND_DEPTH + 3.0)
-		_tower(q, -(f[2] as Vector3) * float(far))
 	probe_boxes.append(_probe_box(c, float(ps) * (wall + pad[7] + 1.5) * 0.5, Vector3(pit_half * 2.0 + 6.0, 12.0, pad[7] - wall + 0.5)))
-	probe_boxes.append(_probe_box(0.0, float(far) * (stand_front + 9.0), Vector3(90.0, 20.0, 20.0)))
+
+
+## Grandstands facing the start/finish line from across the track: two either side of
+## the gantry's leg, or one just before the line. A drawn track with a long straight gets
+## the covered main stand instead (the built-in circuit keeps its pair).
+func _grandstands(sd: int, stands: Array, stand_len: float) -> void:
+	if track.custom and straight_to - straight_from >= MAIN_STAND_STRAIGHT and _known("grandstand_large"):
+		stands = ["grandstand_large"]
+		stand_len = MAIN_STAND_LENGTH
+	var half := stand_len * 0.5
+	var centres: Array = [-(half + STAND_GAP), half + STAND_GAP] if stands.size() >= 2 else [-(half + STAND_GAP)]
+	if stands.size() == 1 and stand_len > 50.0:
+		centres = [0.0]
+	var reach: float = absf(centres[0]) + half - 1.6
+	var stand_front := 0.0
+	var k0 := index_at(-reach)
+	for k in posmod(index_at(reach) - k0, n) + 1:
+		stand_front = maxf(stand_front, _barrier_back(k0 + k, sd))
+	stand_front += WALK
+	for j in centres.size():
+		var centre: float = centres[j]
+		var asset: String = stands[mini(j, stands.size() - 1)]
+		if not _known(asset):
+			continue
+		var st := _prop_span(centre - half - 1.4, centre + half + 1.4, sd, stand_front)
+		st.origin += st.basis.x * 1.4
+		st = _seat(st, Vector3(stand_len, 0.0, STAND_DEPTH), 0.05)
+		_add(asset, "stand", st, asset, false)
+	for k in 4:
+		var s := -reach - 4.0 - k * 5.5
+		var f := frame_at(s)
+		var lat := _barrier_back(index_at(s), sd) + 2.2
+		_flag(f[0] + (f[2] as Vector3) * float(sd) * lat)
+	for s in [-reach - 4.0, reach + 4.0]:
+		var f := frame_at(s)
+		var q: Vector3 = f[0] + (f[2] as Vector3) * float(sd) * (stand_front + STAND_DEPTH + 3.0)
+		_tower(q, -(f[2] as Vector3) * float(sd))
+	probe_boxes.append(_probe_box(0.0, float(sd) * (stand_front + 9.0), Vector3(reach * 2.0 - 2.0, 20.0, 20.0)))
+
+
+## A track with no room for a pit lane still gets a grandstand at the line, on whichever
+## side has room behind the barrier.
+func _start_stands() -> void:
+	var i0 := index_at(-(VENUE_FALLBACK["S"]["stand_length"] * 0.5 + STAND_GAP))
+	for sd in [1, -1]:
+		var back := _barrier_back(i0, sd)
+		if back < 0.0:
+			continue
+		if _free_behind(i0, sd, back + WALK, STAND_DEPTH + 6.0, VENUE_FALLBACK["S"]["stand_length"] + 6.0):
+			_grandstands(sd, ["grandstand_small"], VENUE_FALLBACK["S"]["stand_length"])
+			return
 
 
 func _probe_box(s: float, lateral: float, size: Vector3) -> Array:
@@ -1010,9 +1075,11 @@ func _build_collision() -> void:
 
 func _build_garages() -> void:
 	for it: Array in items:
-		if it[3] == "pit_building":
+		if (it[3] as String).begins_with("pit_building"):
 			garages = PitGarages.new()
 			garages.name = "Garages"
+			if "count" in garages:
+				garages.set("count", venue["garages"])
 			add_child(garages)
 			garages.setup(it[2])
 			return

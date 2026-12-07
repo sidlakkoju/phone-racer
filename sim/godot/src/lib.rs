@@ -190,7 +190,7 @@ impl NativeTrack {
         PackedFloat64Array::from(
             &[
                 p.side, p.entry, p.lane_from, p.lane_to, p.exit, p.wall, p.lane_inner, p.lane_outer, p.pad_outer, p.stand_outer, p.entry_full, p.entry_swing, p.entry_join, p.entry_nose, p.exit_swing, p.exit_join,
-                p.exit_nose, p.exit_merge, p.road_width, p.nose_lat(), p.building_length,
+                p.exit_nose, p.exit_merge, p.road_width, p.nose_lat(), p.building_length, p.size as f64,
             ][..],
         )
     }

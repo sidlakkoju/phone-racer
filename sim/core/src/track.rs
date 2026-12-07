@@ -59,6 +59,15 @@ pub const PIT_ROAD_PAD: f64 = 24.0;
 pub const PIT_CURB_CLEAR: f64 = 3.0;
 pub const KERB_GAP_FILL: usize = 6;
 pub const PIT_BUILDING_LENGTH: f64 = 130.0;
+/// Venue sizes S, M, L (`FurnitureCatalog.VENUES` in the game holds the matching models):
+/// pit building length and the shortest pit lane each needs: the garages must face the lane,
+/// not the entry or exit road. L is the built-in circuit's.
+pub const VENUE_BUILDING: [f64; 3] = [58.0, 94.0, PIT_BUILDING_LENGTH];
+pub const VENUE_LANE_MIN: [f64; 3] = [60.0, 96.0, 132.0];
+/// Depth of the pit side without the paddock behind the garages (lane, building, a service road).
+pub const PIT_ONLY_DEPTH: f64 = 20.0;
+/// How close another stretch of track may come to the venue: road, kerb and room for a barrier.
+pub const VENUE_CLEAR: f64 = HALF_WIDTH + CURB_WIDTH + 8.0;
 pub const PADDOCK_PAD_EXTRA: f64 = 15.0;
 pub const GRAVEL_SINK: f64 = 0.13;
 pub const GRAVEL_LIP: f64 = 0.6;
@@ -122,6 +131,8 @@ pub struct Paddock {
     pub exit_merge: f64,
     pub road_width: f64,
     pub building_length: f64,
+    /// 0 = S, 1 = M, 2 = L (see `VENUE_BUILDING`).
+    pub size: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -205,9 +216,17 @@ pub struct Pad {
     pub outer: f64,
 }
 
+/// A pit lane may follow a gentle bend (radius over 300 m) when the track has no straight
+/// long enough; many real pit lanes do.
+pub const GENTLE_CURVATURE: f64 = 1.0 / 300.0;
+
 fn find_paddock(curvature: &[f64], zone: &[Zone], curbed: &[u8], station: &[f64], length: f64) -> Option<Paddock> {
+    find_paddock_within(curvature, zone, curbed, station, length, STRAIGHT_CURVATURE).or_else(|| find_paddock_within(curvature, zone, curbed, station, length, GENTLE_CURVATURE))
+}
+
+fn find_paddock_within(curvature: &[f64], zone: &[Zone], curbed: &[u8], station: &[f64], length: f64, max_curvature: f64) -> Option<Paddock> {
     let n = curvature.len();
-    let straight = |i: usize| curvature[i].abs() < STRAIGHT_CURVATURE && zone[i] == Zone::None;
+    let straight = |i: usize| curvature[i].abs() < max_curvature && zone[i] == Zone::None;
     if !straight(0) {
         return None;
     }
@@ -226,9 +245,14 @@ fn find_paddock(curvature: &[f64], zone: &[Zone], curbed: &[u8], station: &[f64]
     let after = station[b];
     let lane_from = -(before - 5.0 - PIT_TAPER).min(PIT_LANE_MAX_BEFORE);
     let lane_to = (after - 40.0 - PIT_TAPER).min(PIT_LANE_MAX_AFTER);
-    if lane_to - lane_from < PIT_LANE_MIN {
+    let lane_len = lane_to - lane_from;
+    // The pit building is centred on the lane and must stay on the straight (the built-in
+    // circuit's 130 m building reaches 3 m past the lane at the start end, and fits).
+    let centre = 0.5 * (lane_from + lane_to);
+    let room = 2.0 * (centre + before - 20.0).min(after - 20.0 - centre);
+    let Some(size) = (0..3).rev().find(|&k| lane_len >= VENUE_LANE_MIN[k] && VENUE_BUILDING[k] <= room) else {
         return None;
-    }
+    };
     let turning: f64 = curvature.iter().sum();
     let side = if turning >= 0.0 { -1.0 } else { 1.0 };
     let wall = HALF_WIDTH + PIT_WALL_GAP;
@@ -298,7 +322,8 @@ fn find_paddock(curvature: &[f64], zone: &[Zone], curbed: &[u8], station: &[f64]
         exit_nose,
         exit_merge,
         road_width: PIT_ROAD_WIDTH,
-        building_length: PIT_BUILDING_LENGTH,
+        building_length: VENUE_BUILDING[size],
+        size: size as u8,
     })
 }
 
@@ -633,6 +658,69 @@ impl Track {
             deck: Vec::new(),
         }
         .with_crossings()
+        .with_fitted_venue()
+    }
+
+    /// A drawn track can bend back close to its own start straight. Shrinks or moves the
+    /// venue until nothing else on the track runs through it: first the largest size on the
+    /// inside of the lap, then the other side, then without the paddock behind the garages,
+    /// then smaller sizes. Grandstands across the track are dropped (`stand_outer` = 0) if
+    /// they would not fit. The built-in circuit fits at the first try and is unchanged.
+    fn with_fitted_venue(mut self) -> Track {
+        let Some(first) = self.paddock else {
+            return self;
+        };
+        let lane_outer = first.lane_outer;
+        let mut tries = Vec::new();
+        for size in (0..=first.size).rev() {
+            for side in [first.side, -first.side] {
+                for outer in [first.pad_outer, lane_outer + PIT_ONLY_DEPTH] {
+                    tries.push(Paddock { size, building_length: VENUE_BUILDING[size as usize], side, pad_outer: outer, ..first });
+                }
+            }
+        }
+        self.paddock = tries.into_iter().find(|p| self.venue_clear(p, true));
+        if let Some(p) = self.paddock {
+            if !self.venue_clear(&p, false) {
+                self.paddock = Some(Paddock { stand_outer: 0.0, ..p });
+            }
+        }
+        self
+    }
+
+    /// Whether the pit side (`pit = true`) or the grandstand side of a venue is clear of
+    /// every other part of the track.
+    fn venue_clear(&self, p: &Paddock, pit: bool) -> bool {
+        let (a0, a1) = p.paddock_span();
+        // (from, to, side, inner, outer) rectangles in the track frame.
+        let rects = if pit {
+            vec![(p.entry, p.exit, p.side, HALF_WIDTH, p.lane_outer + 2.0), (a0, a1, p.side, p.lane_outer, p.pad_outer)]
+        } else {
+            vec![(p.lane_from.min(-50.0), p.lane_to.max(50.0), -p.side, HALF_WIDTH, p.stand_outer)]
+        };
+        let (s_lo, s_hi) = rects.iter().fold((f64::MAX, f64::MIN), |(lo, hi), r| (lo.min(r.0), hi.max(r.1)));
+        // Our own straight is allowed to be near, of course.
+        let own = |k: usize| {
+            let s = self.s_rel(k);
+            s > s_lo - 80.0 && s < s_hi + 80.0
+        };
+        let others: Vec<DVec3> = (0..self.n()).filter(|&k| !own(k)).map(|k| self.points[k]).collect();
+        for (s0, s1, sd, lat0, lat1) in rects {
+            let mut s = s0;
+            while s <= s1 {
+                let (c, side) = self.frame_at(s);
+                let mut lat = lat0;
+                while lat <= lat1 {
+                    let q = c + side * (lat * sd);
+                    if others.iter().any(|o| Self::flat_dist2(*o, q) < VENUE_CLEAR * VENUE_CLEAR) {
+                        return false;
+                    }
+                    lat += 4.0;
+                }
+                s += 4.0;
+            }
+        }
+        true
     }
 
     fn with_crossings(mut self) -> Track {

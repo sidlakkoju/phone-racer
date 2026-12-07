@@ -381,7 +381,7 @@ fn separate(h: &mut [f64], h0: &[f64], cross: &mut [Crossing], speed: &[f64], ds
         .collect();
     let mut deficit_left = 0.0;
     let mut worst = 0.0;
-    for _round in 0..24 {
+    for _round in 0..60 {
         let mut any = false;
         for c in cross.iter() {
             let gap = h[c.over] - h[c.under];
