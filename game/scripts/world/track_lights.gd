@@ -84,12 +84,13 @@ func build(f: TrackFurniture) -> void:
 		var xf: Transform3D = it[2]
 		if fam == "floodlight":
 			_tower_mast(xf)
-		elif fam == "grandstand":
-			for x in [6.0, 20.0, 34.0]:
-				var p := xf * Vector3(x, ROOF_HEIGHT, 0.6)
+		elif FurnitureCatalog.kind(fam) == "grandstand":
+			var stand: Dictionary = FurnitureCatalog.STANDS[fam]
+			for x: float in stand["lights"]:
+				var p := xf * Vector3(x, stand["roof"], 0.6)
 				_roof_mast(p, _track_point(p), ROOF_POWER)
-		elif fam == "pit_building":
-			_building_lights(xf)
+		elif FurnitureCatalog.kind(fam) == "pit_building":
+			_building_lights(xf, fam)
 	_place_poles()
 	_build_poles()
 	_build_tower_halos()
@@ -139,10 +140,10 @@ func _add_mast(head: Vector3, target: Vector3, cone: float, power: float, reach:
 	masts.append([head, (target - head).normalized(), cone, power, reach, facing, line])
 
 
-func _building_lights(xf: Transform3D) -> void:
+func _building_lights(xf: Transform3D, family: String) -> void:
 	var from := 0.0
 	var length := 0.0
-	for b: Array in FurnitureCatalog.boxes("pit_building"):
+	for b: Array in FurnitureCatalog.boxes(family):
 		var size: Vector3 = b[1]
 		if size.x > length:
 			from = (b[0] as Vector3).x
@@ -155,7 +156,7 @@ func _building_lights(xf: Transform3D) -> void:
 	var roofs := maxi(1, roundi(length / ROOF_SPACING))
 	for k in roofs:
 		var x := from + (float(k) + 0.5) * length / roofs
-		var p := xf * Vector3(x, ROOF_HEIGHT, 1.0)
+		var p := xf * Vector3(x, FurnitureCatalog.PIT_ROOF.get(family, ROOF_HEIGHT), 1.0)
 		_roof_mast(p, _track_point(p), ROOF_POWER)
 
 
@@ -224,12 +225,12 @@ func _place_truss(taken: Array[Vector3]) -> void:
 
 func _in_pit_wall(p: Vector3) -> bool:
 	for it: Array in furniture.items:
-		if String(it[3]) != "pit_wall":
+		if FurnitureCatalog.kind(it[3]) != "pit_wall":
 			continue
 		var xf: Transform3D = it[2]
 		var d := p - xf.origin
 		var dx := d.dot(xf.basis.x.normalized())
-		if dx > -3.0 and dx < TrackFurniture.PIT_WALL_LENGTH + 3.0 and absf(d.dot(xf.basis.z.normalized())) < 8.0:
+		if dx > -3.0 and dx < FurnitureCatalog.pit_wall_length(it[3]) + 3.0 and absf(d.dot(xf.basis.z.normalized())) < 8.0:
 			return true
 	return false
 

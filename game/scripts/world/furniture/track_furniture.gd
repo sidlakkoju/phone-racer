@@ -592,7 +592,7 @@ func _class_of(family: String) -> String:
 		return "barrier"
 	if family.contains("board"):
 		return "board"
-	if family in ["pit_building", "grandstand", "pit_wall", "start_gantry", "paddock"]:
+	if FurnitureCatalog.kind(family) in ["pit_building", "grandstand", "pit_wall", "start_gantry", "paddock"]:
 		return "building"
 	if family == "floodlight":
 		return "tower"
@@ -1010,11 +1010,11 @@ func _build_collision() -> void:
 
 func _build_garages() -> void:
 	for it: Array in items:
-		if it[3] == "pit_building":
+		if FurnitureCatalog.kind(it[3]) == "pit_building":
 			garages = PitGarages.new()
 			garages.name = "Garages"
 			add_child(garages)
-			garages.setup(it[2])
+			garages.setup(it[2], FurnitureCatalog.garage_count(it[3]))
 			return
 
 
@@ -1114,8 +1114,8 @@ func apply_graphics() -> void:
 
 
 func _specials(asset: String, xfs: Array, root: Node3D) -> void:
-	var a := FurnitureCatalog.asset(asset)
-	match asset:
+	var a := FurnitureCatalog.asset(FurnitureCatalog.kind(asset))
+	match FurnitureCatalog.kind(asset):
 		"start_gantry":
 			for xf: Transform3D in xfs:
 				for k in 5:
@@ -1192,7 +1192,7 @@ func _render_stand_ins() -> void:
 		var mesh := BoxMesh.new()
 		mesh.size = size
 		var mat := StandardMaterial3D.new()
-		mat.albedo_color = FurnitureCatalog.STAND_IN.get(fam, Color(0.6, 0.6, 0.6))
+		mat.albedo_color = FurnitureCatalog.stand_in(fam)
 		mat.roughness = 0.75
 		mesh.material = mat
 		var off := Transform3D(Basis(), pos + size * 0.5)
