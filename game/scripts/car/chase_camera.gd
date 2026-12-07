@@ -60,6 +60,16 @@ const TILT_FOLLOW := 0.75
 const LOOK_INTO_TURN := 0.12
 const LOOK_LIMIT := 0.12
 const LOOK_RATE := 3.0
+# On a deck steep enough to be a wall or a ceiling (the playground's ramp and
+# loop), the external cameras take their "up" from the car's roof instead of
+# the sky, so they stay behind the car all the way round. Below FLIP_START the
+# camera is level as everywhere else; the car's up is followed fully from
+# FLIP_FULL (about 63 degrees of tilt) onwards.
+const FLIP_START := 0.75
+const FLIP_FULL := 0.45
+const FLIP_RATE := 7.0
+const FLIP_SETTLE := 2.5
+const FLIP_CLEARANCE := 0.4
 
 @export var target: Car
 @export var distance := 6.0
@@ -83,6 +93,8 @@ var _key_back := false
 var _phone_back := false
 
 var _dir := Vector3.FORWARD
+var _up := Vector3.UP
+var _space_ray := PhysicsRayQueryParameters3D.new()
 var _chase_pos := Vector3.ZERO
 var _yaw_s := 0.0
 var _pitch_s := 0.0
@@ -247,7 +259,8 @@ func snap() -> void:
 	if target == null:
 		return
 	var xf := target.get_global_transform_interpolated()
-	_dir = _flat(-xf.basis.z, Vector3.FORWARD)
+	_up = _flip_target(xf)
+	_dir = _across(-xf.basis.z, _up, Vector3.FORWARD)
 	_vel_lag = target.linear_velocity
 	_head = Vector3.ZERO
 	_tilt = _body_tilt(xf)
@@ -265,13 +278,14 @@ func _process(delta: float) -> void:
 		set_mode(HOOD)
 	var xf := target.get_global_transform_interpolated()
 	var vel := target.linear_velocity
-	var heading := _flat(-xf.basis.z, _dir)
-	var travel := _flat(vel, heading)
+	_update_up(xf, delta)
+	var heading := _across(-xf.basis.z, _up, _dir)
+	var travel := _across(vel, _up, heading)
 	var spd := vel.length()
 	var aim := heading
 	if spd > 4.0 and vel.dot(heading) > 0.0:
 		aim = heading.slerp(travel, 0.35)
-	_dir = _dir.slerp(aim, 1.0 - exp(-delta * follow_rate)).normalized()
+	_dir = _across(_dir.slerp(aim, 1.0 - exp(-delta * follow_rate)), _up, aim)
 	_update_head(xf, vel, delta)
 	var k := 1.0 - exp(-delta * ORBIT_RATE)
 	_yaw_s = lerpf(_yaw_s, orbit_yaw, k)
@@ -449,7 +463,7 @@ func _in_place(m: int) -> bool:
 
 
 func _car_frame(xf: Transform3D) -> Transform3D:
-	return Transform3D(Basis.looking_at(_dir, Vector3.UP), xf.origin)
+	return Transform3D(Basis.looking_at(_dir, _up), xf.origin)
 
 
 func _default_pitch() -> float:
@@ -489,7 +503,8 @@ func _desired(xf: Transform3D, follow: float) -> Transform3D:
 		return _orbit_transform(xf.origin)
 	_chase_pos = _chase_pos.lerp(_chase_target(xf.origin), follow)
 	var ahead := OVERHEAD_LOOK if mode == OVERHEAD else 3.0
-	return Transform3D(Basis.looking_at(xf.origin + Vector3.UP * 0.8 + _dir * ahead - _chase_pos, Vector3.UP), _chase_pos)
+	var pos := _clear_of_decks(xf.origin + _up * 0.8, _chase_pos)
+	return Transform3D(Basis.looking_at(xf.origin + _up * 0.8 + _dir * ahead - pos, _up), pos)
 
 
 func _look_back_transform(xf: Transform3D) -> Transform3D:
@@ -499,24 +514,71 @@ func _look_back_transform(xf: Transform3D) -> Transform3D:
 		return Transform3D(behind, xf * tail)
 	var car_pos := xf.origin
 	var pos: Vector3
-	var look_at := car_pos + Vector3.UP * 0.8
+	var look_at := car_pos + _up * 0.8
 	if mode == OVERHEAD:
-		pos = car_pos + _dir * OVERHEAD_BACK + Vector3.UP * OVERHEAD_UP
+		pos = car_pos + _dir * OVERHEAD_BACK + _up * OVERHEAD_UP
 		look_at -= _dir * OVERHEAD_LOOK
 	else:
 		var far := mode == FAR_CHASE
-		pos = car_pos + _dir * distance * (1.6 if far else 1.0) + Vector3.UP * height * (1.4 if far else 1.0)
+		pos = car_pos + _dir * distance * (1.6 if far else 1.0) + _up * height * (1.4 if far else 1.0)
 		look_at -= _dir * 3.0
-	if target.track != null:
+	if target.track != null and _up == Vector3.UP:
 		pos.y = maxf(pos.y, target.track.surface_height(pos.x, pos.z) + ORBIT_GROUND_CLEARANCE)
-	return Transform3D(Basis.looking_at(look_at - pos, Vector3.UP), pos)
+	pos = _clear_of_decks(car_pos + _up * 0.8, pos)
+	return Transform3D(Basis.looking_at(look_at - pos, _up), pos)
 
 
 func _chase_target(car_pos: Vector3) -> Vector3:
 	if mode == OVERHEAD:
-		return car_pos - _dir * OVERHEAD_BACK + Vector3.UP * OVERHEAD_UP
+		return car_pos - _dir * OVERHEAD_BACK + _up * OVERHEAD_UP
 	var far := mode == FAR_CHASE
-	return car_pos - _dir * distance * (1.6 if far else 1.0) + Vector3.UP * height * (1.4 if far else 1.0)
+	return car_pos - _dir * distance * (1.6 if far else 1.0) + _up * height * (1.4 if far else 1.0)
+
+
+# The up the external cameras want for this car pose: the sky, unless the car
+# is on its wheels on a deck tilted past FLIP_START, when it leans towards the
+# car's own up. In the air the camera rights itself.
+func _flip_target(xf: Transform3D) -> Vector3:
+	var car_up := xf.basis.y.normalized()
+	var grounded := 0
+	for w in target.wheels:
+		if w.grounded:
+			grounded += 1
+	if grounded < 2:
+		return Vector3.UP
+	var w := smoothstep(FLIP_START, FLIP_FULL, car_up.y)
+	if w <= 0.0:
+		return Vector3.UP
+	if car_up.dot(Vector3.UP) < -0.999:
+		return car_up
+	return Vector3.UP.slerp(car_up, w).normalized()
+
+
+func _update_up(xf: Transform3D, delta: float) -> void:
+	var want := _flip_target(xf)
+	var rate := FLIP_RATE if want != Vector3.UP else FLIP_SETTLE
+	if _up.dot(want) < -0.999:
+		_up = (_up + _dir * 0.05).normalized()
+	_up = _up.slerp(want, 1.0 - exp(-delta * rate)).normalized()
+	# Back to exactly level once close, so normal driving is untouched.
+	if want == Vector3.UP and _up.dot(Vector3.UP) > 0.99999:
+		_up = Vector3.UP
+
+
+# While the camera is tipped, a deck between the car and the camera (the far
+# wall of a loop) would hide the car: bring the camera in front of it.
+func _clear_of_decks(from: Vector3, pos: Vector3) -> Vector3:
+	if _up == Vector3.UP or not is_inside_tree():
+		return pos
+	_space_ray.from = from
+	_space_ray.to = pos
+	_space_ray.collision_mask = Car.GROUND_LAYER | Car.WALL_LAYER
+	_space_ray.exclude = [target.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(_space_ray)
+	if hit.is_empty():
+		return pos
+	var at: Vector3 = hit.position
+	return at + (from - at).normalized() * FLIP_CLEARANCE
 
 
 func _orbit_transform(car_pos: Vector3) -> Transform3D:
@@ -562,6 +624,15 @@ func _update_lens(spd: float, k: float) -> void:
 		next = rad_to_deg(2.0 * atan(tan(deg_to_rad(_lens_fov) * 0.5) / _zoom_s))
 	if absf(next - fov) >= LENS_DEADBAND:
 		fov = next
+
+
+# v with its component along up removed, normalised (the heading in the
+# camera's ground plane); fallback where v is nearly parallel to up.
+static func _across(v: Vector3, up: Vector3, fallback: Vector3) -> Vector3:
+	if up == Vector3.UP:
+		return _flat(v, fallback)
+	var f := v - up * v.dot(up)
+	return f.normalized() if f.length_squared() > 1e-4 else fallback
 
 
 static func _flat(v: Vector3, fallback: Vector3) -> Vector3:
