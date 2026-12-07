@@ -151,8 +151,15 @@ func _physics_process(delta: float) -> bool:
 				stage = "stop"
 				t = 0.0
 		"stop":
-			car.input_brake = 1.0
-			if absf(car.speed) < 0.5 and t > 2.0:
+			# The Roadster's fans can stop it before the wing, which starts down
+			# below the aero speed, has finished travelling. So once stopped,
+			# wait a full wing travel, holding the car with a light brake that
+			# stays under the reverse threshold (holding the brake at a standstill
+			# selects reverse).
+			car.input_brake = 1.0 if absf(car.speed) >= 0.5 else 0.2
+			if absf(car.speed) >= 0.5:
+				t = 0.0
+			elif t > CarActuators.TRAVEL["wing"] + 0.3:
 				_check(act.state("wing") == 0.0 and _wing_out(0.0) and _at("wing_pivot", ""), "wing stowed again when stopped")
 				_check(_at("flap_front_hinge", "") and _drop("thruster_down_fl") < 1e-4, "flap shut and thrusters in place when stopped")
 				CarLights.on = true
