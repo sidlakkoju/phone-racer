@@ -304,7 +304,8 @@ impl Race {
         for w in car.wheels.iter_mut() {
             w.spin = v0 / w.radius;
         }
-        car.gear = 4;
+        // A flying start in 4th, or the top gear on a car with fewer (the Roadster has one).
+        car.gear = (tuning.gear_ratios.len() as i32).clamp(1, 4);
         let mut c = Competitor::new(name);
         c.idx = idx as i64;
         c.s = start_s;

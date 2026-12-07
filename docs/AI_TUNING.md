@@ -8,7 +8,7 @@ Adding a track should not need anyone, human or LLM, to hand-tune the AI. Almost
 tools/tune_track.sh
 ```
 
-The pipeline is native Rust (`sim/tune`, binary `racer_tune`) built on the same simulation core the game runs (`sim/core`), and it tunes for the car as saved in `game/tuning/car_tuning.tres` (retune after changing the car, for example its tyre grip): the car model, racing line, planner, controller and race rules. Each candidate is driven as a solo ghost lap in its own simulation, so a whole generation is evaluated in parallel on every core. On an M1 Max the full pipeline takes about 70 seconds; the GDScript tuner it replaced took 1.5–2 hours.
+The pipeline is native Rust (`sim/tune`, binary `racer_tune`) built on the same simulation core the game runs (`sim/core`), and it tunes for one car's factory tuning, `game/cars/$CAR/factory_tuning.tres` (`CAR` defaults to `gt3rs`; retune after changing the car, for example its tyre grip): the car model, racing line, planner, controller and race rules. Each candidate is driven as a solo ghost lap in its own simulation, so a whole generation is evaluated in parallel on every core. On an M1 Max the full pipeline takes about 70 seconds; the GDScript tuner it replaced took 1.5–2 hours.
 
 1. **Racing line seed.** A minimum-curvature line: the track's lateral offsets are smoothed at several scales (48 down to 2 samples) with a fourth-order energy, clamped to the usable width, then refined against a quasi-static lap-time model. Cached in `game/ai/racing_line.tres`.
 2. **Evolution, conservative margins** (stage s1, 4 islands × 16 × 40 generations). CMA-ES over a genome of:
@@ -21,7 +21,7 @@ The pipeline is native Rust (`sim/tune`, binary `racer_tune`) built on the same 
 4. **Robust stage** (s4). Each candidate drives two laps on each of four seeds with a little pace noise, plus one lap each at Rookie-like and Pro-like grip (factors 0.75 and 0.88, `LEVEL_CHECKS`), plus a short 4-car race at Alien level (`TRAFFIC`). Fitness is the worst lap plus heavy penalties for grass, spins, resets and contacts at any of those, so the setup also works for the slower levels and in traffic, not just alone at the limit.
 5. **Verification.** The winner drives 3 laps on 10 seeds; every lap must be clean.
 6. **Level calibration.** The tuned car drives laps at a sweep of grip factors (0.72 to 1.0), and the level factors are interpolated so that Rookie, Amateur, Pro, Expert and Alien sit 15%, 10%, 6%, 3% and 0% off the AI-optimal lap.
-7. **Install.** `game/ai/track_tune.tres` (the previous one is kept in `logs/tune/`).
+7. **Install** (with `INSTALL=1`). `game/ai/$CAR/track_tune.tres` (the previous one is kept in `logs/tune/`). Each car has its own tune, so retuning one car never changes another car's AI.
 
 `racer_tune` also has `stage`, `verify` and `levels` modes for running one step; settings come from environment variables (`OPT=cem|cma`, `POP`, `ISLANDS`, `GEN_SCALE`, `ROBUST_SEEDS`, `THREADS`, `SEED`). Runs are deterministic for a given seed.
 

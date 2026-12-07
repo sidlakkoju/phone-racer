@@ -87,10 +87,10 @@ func build_line(tuning: CarTuning) -> void:
 	line_built.emit()
 
 
-func start_race(player_target: Car) -> void:
+func start_race(player_target: Car, ai_tuning: CarTuning = null) -> void:
 	end_race()
 	player_car = player_target
-	var base_tuning: CarTuning = player_car.tuning if player_car != null else CarTuning.new()
+	var base_tuning: CarTuning = player_car.tuning if player_car != null else (ai_tuning if ai_tuning != null else CarTuning.new())
 	build_line(base_tuning)
 	laps = int(settings.laps)
 	level = settings.ai_level
