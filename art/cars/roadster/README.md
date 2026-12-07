@@ -18,7 +18,7 @@ print(len(bpy.data.collections['car'].objects), 'objects')
 "
 ```
 
-That rebuilds in memory and saves nothing. A good build exports 95 nodes and about 272,000 triangles (the cabin and tanks are roughly 111,000 of them).
+That rebuilds in memory and saves nothing. A good build exports 95 nodes and about 271,000 triangles (the cabin and tanks are roughly 111,000 of them).
 
 The build runs in this order, and the order matters: body, wheels, nose, tail, floor and drive unit, **then** the cabin (it ray-casts the finished shell to fit its trim), then tanks and thrusters, then hinges, then the scale step.
 
@@ -178,12 +178,20 @@ All ten are fixed to the car and never move, parked or firing. Positions are the
 
 | Node | Position | Points | What it is |
 | --- | --- | --- | --- |
-| `thruster_down_fl/fr` | (∓0.966, 0.902, 0.164) | down | Rocket trim cold-gas thrusters. On the body side behind the front wheel; the bell hangs below the body-colour bullet fairing (`thruster_fairing_f`) |
+| `thruster_down_fl/fr` | (∓0.966, 0.902, 0.164) | down | Rocket trim cold-gas thrusters. On the body side behind the front wheel. A collar, a beaded neck and a short bell hang below the body-colour bullet fairing (`thruster_fairing_f`), in the gap where the black sill panel stops (see below) |
 | `thruster_down_rl/rr` | (∓0.746, -1.947, 0.199) | down | Same. The bell hangs below the rear blade on a pipe that passes through a port in it and ends inside a black riser (part of `plumbing`), which runs straight up through the carbon shelf into the body |
 | `thruster_yaw_l/r` | (∓0.896, 1.813, 0.209) | outward | Yaw thrusters, flush in the body side ahead of the front wheel |
 | `thruster_rear_1..4` | (∓0.361 and ∓0.120, -2.264, 0.504) | rearward | The four nozzles across the tail |
 
 The down-thrusters slid up out of sight until 2026-12-06. The owner pointed out that the real ones are fixed, and the hangar photo of the parked car shows all four hanging in view.
+
+**The sill stops for the front nozzles.** The black sill panel is not notched around the front nozzle. It ends with a square, vertical face 45 mm behind the nozzle's centre (y = 0.857), just behind the collar, and from there to the wheel arch the side of the car is open from the white body's lower edge down to the ground. The nozzle hangs in that gap. This is how the real car is built (`reference/THRUSTER.md` has the measurements and the photos they came from).
+
+- `front_gap()` in `rd_interior.py` cuts the gap out of `body` (the carbon panel) and `body_under` (the black shell behind it), then adds a black recess to `body_under`: the panel's end face, a shallow wall behind the collar, a shelf, and a deeper wall behind the bell. The recess is what stops the footwell showing through, so keep it if the gap moves.
+- The upper wall is only about 23 mm in from the sill's face, because the footwell's kick panel is right behind it. The collar sinks into that wall; the bell hangs clear in front of the deeper wall.
+- The nozzle is built by `thruster_stack()` in `rd_details.py`. Two thin bracket rods and a clip are part of the nozzle's own mesh. The node's origin and axis are unchanged.
+- Only the outer half of the fairing is visible. The half inside the body is kept thin so that it stays out of the footwell (the cabin audit counts its paint if it does not).
+- Not modelled: the thin low blade that runs forward under the gap on the real car and sweeps up ahead of the nozzle. In the photos it lies outboard of the nozzle, and our nozzle hangs further out than the sill's face, so a blade there would cut through the bell.
 
 ### Dimensions
 
@@ -209,7 +217,7 @@ Set by the project owner:
 - Materials pass: the paint should be a satin white, and the suede, screen and gauge faces want textures. The glass is heavily tinted with the Gold Glazed sheen (`glass` and `glass_ws` in `rd_mats.py`): a dark, mostly metallic copper so the colour comes from what it reflects. Check it in the game's lighting.
 - The T-top panels are not separate parts; the roof glass is one piece either side of the spine.
 - The diagonal gussets at the windscreen corners were removed at the owner's request. The real car has them.
-- The front fairing and nozzle and the rear nozzle and riser follow the hangar photo (`to_Tesla-Roadster-Rocket-Nozzles_Max-Power_beffjezos.jpg`) and Tesla's rear launch image. No photo of the cabin tank or the yaw thrusters exists; those are our design, built to fit the space.
+- The front fairing, nozzle and sill gap and the rear nozzle and riser follow the hangar photo (`to_Tesla-Roadster-Rocket-Nozzles_Max-Power_beffjezos.jpg`, measured in `reference/THRUSTER.md`) and Tesla's rear launch image. The low blade under the front gap is missing, and the front nozzle may sit further outboard than the real one. No photo of the cabin tank or the yaw thrusters exists; those are our design, built to fit the space.
 - Front fender crease is softer than the real car.
 - Side repeater lower panel has no step.
 - Wheels: the spokes are ridges (/\ in section) that rise to the hub; the hub is a round cap where the real one is a faceted star boss.
