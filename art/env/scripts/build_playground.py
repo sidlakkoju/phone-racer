@@ -5,6 +5,9 @@
 
 Each piece exports to game/env/hd/playground_<name>.glb with three meshes: the visible model,
 <name>_col_ground (drivable tops) and <name>_col_wall (everything else a car body can hit).
+Every stage light also exports an empty <name>_spot_<NN> at its lens for the game to hang a SpotLight3D
+on: the empty's local +Y in Blender is the beam, which the Y-up glTF export turns into the node's local
+-Z in Godot. Its extras are cone_deg (half angle), range_m and target (what the beam is aimed at).
 Blender +Y is the direction of travel; a piece's origin is the ground-level centre of its entry edge.
 """
 import bpy
@@ -217,6 +220,25 @@ def fixture(mb, pos, aim, size=0.36, hang=0.0):
     quad(mb, c - u * k - v * k, c + u * k - v * k, c + u * k + v * k, c - u * k + v * k, LED_W)
     if hang:
         tube(mb, pos, pos + Z * hang, 0.025, DARK)
+
+
+def spot(p, pos, target, tag, radius=2.5, size=0.36, hang=0.0):
+    """A stage light aimed at a point on the deck, with a marker for the game's spot light. The cone covers
+    `radius` metres round the target (clamped to 12-35 degrees); the range is the throw plus 30%, plus the
+    radius so the far side of the pool isn't cut off."""
+    pos, target = Vector(pos), Vector(target)
+    f = (target - pos).normalized()
+    fixture(p.vis, pos, f, size, hang)
+    lens = pos + f * (size * 0.6 + 0.004)
+    throw = (target - lens).length
+    cone = max(12.0, min(35.0, math.degrees(math.atan2(radius, throw))))
+    p.spots.append(dict(pos=lens, aim=f, cone_deg=round(cone, 1), range_m=round(throw * 1.3 + radius, 1), target=tag))
+
+
+def deck_point(fr, s, a=0.0):
+    """The point on a deck's surface at path length s, a metres across from the centreline (along L)."""
+    f = min(fr, key=lambda f: abs(f.s - s))
+    return f.P + f.L * a
 
 
 def uplight(mb, x, y, s=0.32):
@@ -450,6 +472,7 @@ class Piece:
     def __init__(self, name):
         self.name = name
         self.vis, self.gnd, self.wall = MB(), MB(), MB()
+        self.spots = []
         self.info = {}
 
 
@@ -532,15 +555,16 @@ def build_ramp(report):
             for e in (-1, 1):
                 q = back + f.L * (e * edge)
                 tube(p.vis, q, (e * (cx - a / 2 + 0.05), y1 - a / 2 + 0.05, q.z + (0.0 if f.th > math.radians(60) else 1.5)), 0.05, STEEL)
-    # stage lights
-    for x in (-2.4, -0.8, 0.8, 2.4):
-        fixture(p.vis, (x, cross[0] - 0.1, gz - a / 2 - 0.45), (0, -0.55, -1), hang=0.5)
-    for y in (cross[1], cross[2]):
-        for x in (-cx, cx):
-            fixture(p.vis, (x * 1.0, y + 0.8, gz - a / 2 - 0.4), (-x * 0.25, -0.2, -1), hang=0.45)
-    for x in (-cx, cx):
-        for z in levels:
-            fixture(p.vis, (x, y1 - a / 2 - 0.3, z + 0.6), (-x * 0.35, -1, -0.25), size=0.3)
+    # stage lights. The car rides the inside of the curl, which nothing above the plank can see, so the
+    # gantry lights hang outside the deck's edges at the front, ahead of the raking braces, and look down
+    # past the plank at the run-up and the curl as far as it stays in view (a little past vertical). The
+    # tower lights look up from behind the foot at the underside of the plank.
+    for e in (-1, 1):
+        spot(p, (e * 3.0, cross[0] - 0.1, gz - a / 2 - 0.45), deck_point(fr, 1.0, e * 0.9), "apron", 3.0, hang=0.5)
+        for dy, s, tag in ((0.9, 17.0, "curl"), (2.2, 9.5, "foot")):
+            spot(p, (e * cx, cross[0] + dy, gz - a / 2 - 0.4), deck_point(fr, s, e * 1.0), tag, 3.0, hang=0.45)
+        spot(p, (e * cx, y1 - a / 2 - 0.3, levels[0] + 0.6), deck_point(fr, 26.5, -e * 0.6), "overhang", 3.0, size=0.3)
+        spot(p, (e * cx, y1 - a / 2 - 0.3, 1.6), deck_point(fr, 32.5, -e * 0.6), "lip", 3.0, size=0.3)
     # ground: red outline round the tower footprint, uplights along the approach and by the tower
     ox = cx + 1.3
     ground_led(p.vis, [(-ox, yf + 1.0), (-ox, y2 + 1.3), (ox, y2 + 1.3), (ox, yf + 1.0)])
@@ -576,13 +600,16 @@ def kicker_frames(turn, radius, line, height, b=1.2, reverse=False, yend=0.0, cr
     return frames_from_profile(prof, reverse=reverse, yend=yend), q
 
 
-def lip_posts(p, y, x, h, aim):
-    """A short truss post each side of a lip, with a light and a red cap."""
-    for e in (-1, 1):
+def lip_posts(p, y, x, h, lights):
+    """A short truss post each side of a lip, with a red cap and lights on stub arms. `lights` gives the
+    left and the right post's lights from the top down, each as (target point, tag, radius)."""
+    for e, side in zip((-1, 1), lights):
         truss(p.vis, (e * x, y, 0), (e * x, y, h), 0.5, rc=0.035, rd=0.022, col=p.wall)
         box(p.vis, e * x - 0.3, y - 0.3, h, e * x + 0.3, y + 0.3, h + 0.08, LED_R)
-        fixture(p.vis, (e * (x - 0.45), y, h - 0.25), (-e * 0.5, aim, -0.8), size=0.28)
-        tube(p.vis, (e * (x - 0.45), y, h - 0.25), (e * x, y, h - 0.25), 0.025, DARK)
+        for k, (target, tag, radius) in enumerate(side):
+            q = Vector((e * (x - 0.45), y, h - 0.25 - 0.6 * k))
+            spot(p, q, target, tag, radius, size=0.28)
+            tube(p.vis, q, (e * x, y, q.z), 0.025, DARK)
 
 
 def build_kicker(report):
@@ -595,7 +622,9 @@ def build_kicker(report):
     ribbon(p.vis, p.gnd, p.wall, fr, W, z, z, led, "solid", kw_l=0.12, kw_r=0.12, cap_end=True, flush_l=True, flush_r=True)
     check_frames(p.name, fr, W, report)
     end = fr[-1]
-    lip_posts(p, end.P.y - 0.3, W / 2 + 0.75, 2.2, -1.0)
+    # one light on the lip and one on the face below it, each aimed across the deck
+    lip_posts(p, end.P.y - 0.3, W / 2 + 0.75, 2.2, [[(deck_point(fr, end.s - 1.1, 0.8), "lip", 2.2)],
+                                                    [(deck_point(fr, end.s - 4.2, -0.8), "face", 2.8)]])
     ground_led(p.vis, [(-W / 2 - 0.12, end.P.y + 0.12), (W / 2 + 0.12, end.P.y + 0.12)])
     p.info = dict(deck_width=W, length=round(end.P.y, 2), lip_z=round(end.P.z, 3), exit_deg=round(math.degrees(end.th), 1), radius=round(r, 1))
     return p
@@ -621,8 +650,13 @@ def build_jump(report):
     led = [LED_R if i < m * 0.5 else LED_W for i in range(m - 1)]
     ribbon(p.vis, p.gnd, p.wall, fl, W, z, z, led, "solid", kw_l=0.12, kw_r=0.12, cap_start=True, flush_l=True, flush_r=True)
     check_frames(p.name, fl, W, report)
-    lip_posts(p, lip.P.y - 0.3, W / 2 + 0.75, 3.6, -1.0)
-    lip_posts(p, y_table + 0.3, W / 2 + 0.75, 3.6, 1.0)
+    # takeoff posts: the lip, the face below it, and a lower pair shining level across the gap at the
+    # front of the landing, so the car flies through their beams. Landing posts: the table and the crest.
+    lip_posts(p, lip.P.y - 0.3, W / 2 + 0.75, 3.6,
+              [[(deck_point(fr, lip.s - 1.3, 0.8), "lip", 2.5), (deck_point(fl, 0.0, -1.0), "gap", 4.0)],
+               [(deck_point(fr, lip.s - 5.5, -0.8), "takeoff", 3.0), (deck_point(fl, 0.0, 1.0), "gap", 4.0)]])
+    lip_posts(p, y_table + 0.3, W / 2 + 0.75, 3.6, [[(deck_point(fl, 1.3, 0.8), "landing", 2.5)],
+                                                   [(deck_point(fl, 3.6, -0.8), "landing", 3.0)]])
     ground_led(p.vis, [(-W / 2 - 0.9, lip.P.y + 0.2), (-W / 2 - 0.9, y_table - 0.2)])
     ground_led(p.vis, [(W / 2 + 0.9, lip.P.y + 0.2), (W / 2 + 0.9, y_table - 0.2)])
     # red bar across the face of the landing so the target reads from the kicker
@@ -714,9 +748,20 @@ def build_loop(report):
             sg = -1 if f.P.y < yc else 1
             tube(p.vis, back + f.L * -edge, (xl + a / 2 - 0.05, y - sg * (a / 2 - 0.05), back.z), 0.05, STEEL)
             tube(p.vis, back + f.L * edge, (xr - a / 2 + 0.05, y - sg * (a / 2 - 0.05), back.z), 0.05, STEEL)
-    for x in (xl + 2.5, (xl + xr) / 2, xr - 2.5):
-        fixture(p.vis, (x, ya - 0.2, ht - a - 0.45), (0, -0.5, -1), hang=0.5)
-        fixture(p.vis, (x, yb + 0.2, ht - a - 0.45), (0, 0.5, -1), hang=0.5)
+    # stage lights. The top frame is above the loop and its middle is over the legs, so its lights hang
+    # towards the ends and reach in from beside the legs: on the front bar the left ones (the entry's
+    # side) light the way in and the climbing leg and the right one the foot of the way out, and the
+    # back bar mirrors that. The crown's underside only shows from below, so a light on each side
+    # truss at half height shines up at it.
+    fz = ht - a - 0.45
+    for x, y, s, tag in ((xl + 1.0, ya - 0.2, 4.0, "entry"), (xl + 2.5, ya - 0.2, RUN + 22.0, "loop_up"),
+                         (xr - 2.5, ya - 0.2, total - RUN - 10.5, "loop_foot"), (xl + 2.5, yb + 0.2, RUN + 10.5, "loop_foot"),
+                         (xr - 2.5, yb + 0.2, total - RUN - 22.0, "loop_down"), (xr - 1.0, yb + 0.2, total - 4.0, "exit")):
+        spot(p, (x, y, fz), deck_point(fr, s), tag, 3.0, hang=0.5)
+    for x, e in ((xl, 1), (xr, -1)):
+        q = Vector((x + e * 0.75, yc, ht / 2))
+        spot(p, q, deck_point(fr, top.s + e * 1.5, -e * 0.6), "loop_top", 3.5, size=0.32)
+        tube(p.vis, q, (x, yc, ht / 2), 0.025, DARK)
     ground_led(p.vis, [(xl - 1.0, ya - 1.0), (xl - 1.0, yb + 1.0)])
     ground_led(p.vis, [(xr + 1.0, ya - 1.0), (xr + 1.0, yb + 1.0)])
     for y in (ya - 3.0, yc, yb + 3.0):
@@ -765,7 +810,9 @@ def build_bank(report):
         h = edge.z + 3.5
         truss(p.vis, base, base + Z * h, 0.8, col=p.wall)
         tube(p.vis, base + Z * (edge.z - 0.3), edge - Z * 0.3, 0.04, STEEL)
-        fixture(p.vis, base + Z * (h - 0.2) - r * 0.6, -r * 0.8 - Z, size=0.32)
+        # aimed at the middle of the banking; the end posts look back along the run-in and the run-out
+        aim_deg = {30: 22, 150: 158}.get(deg, deg)
+        spot(p, base + Z * (h - 0.2) - r * 0.6, deck_point(fr, RC * math.radians(aim_deg), -1.0), "banking", 5.0, size=0.32)
         tube(p.vis, base + Z * (h - 0.2) - r * 0.6, base + Z * (h - 0.2), 0.025, DARK)
         box(p.vis, base.x - 0.34, base.y - 0.34, h, base.x + 0.34, base.y + 0.34, h + 0.08, LED_R)
     arc = []
@@ -833,10 +880,23 @@ def realise(p, mats, report):
     for o in (gnd, wall):
         o.display_type = "WIRE"
         o.hide_render = True
+    marks = []
+    for i, s in enumerate(p.spots):
+        e = bpy.data.objects.new("%s_spot_%02d" % (p.name, i + 1), None)
+        e.empty_display_type = "SINGLE_ARROW"
+        e.empty_display_size = 0.5
+        e.parent = vis
+        e.location = s["pos"]
+        # +Y down the beam: the Y-up export maps Blender's +Y to glTF's -Z, a SpotLight3D's forward
+        e.rotation_euler = s["aim"].to_track_quat("Y", "Z").to_euler()
+        e["cone_deg"], e["range_m"], e["target"] = s["cone_deg"], s["range_m"], s["target"]
+        coll.objects.link(e)
+        marks.append(e)
     r = report.setdefault(p.name, {})
     r.update(info=p.info, tris_visual=tri_count(vis), tris_col_ground=tri_count(gnd), tris_col_wall=tri_count(wall),
-             bounds_min=bounds(vis)[0], bounds_max=bounds(vis)[1], ground_mesh=ground_mesh_check(gnd))
-    return [vis, gnd, wall]
+             bounds_min=bounds(vis)[0], bounds_max=bounds(vis)[1], ground_mesh=ground_mesh_check(gnd),
+             spots=[dict(name=e.name, cone_deg=e["cone_deg"], range_m=e["range_m"], target=e["target"]) for e in marks])
+    return [vis, gnd, wall] + marks
 
 
 LAYOUT = dict(ramp=(0, 0), jump=(30, 0), kicker=(50, 0), loop=(70, 0), bank=(140, 0))
@@ -944,7 +1004,7 @@ def main():
         objs[p.name] = realise(p, mats, report)
     os.makedirs(os.path.join(envlib.OUT, "textures"), exist_ok=True)
     for name, obs in objs.items():
-        export_glb("playground_" + name, obs)
+        export_glb("playground_" + name, obs, extras=True)
         report[name]["glb_kb"] = round(os.path.getsize(os.path.join(envlib.OUT, "playground_" + name + ".glb")) / 1024)
     os.makedirs(RENDERS, exist_ok=True)
     with open(os.path.join(RENDERS, "stats.json"), "w") as f:
@@ -953,10 +1013,10 @@ def main():
     if "render" in argv:
         render_all(objs, report)
     for name, obs in objs.items():
-        for o in obs:
+        for o in obs[:3]:
             o.location = (LAYOUT[name][0], LAYOUT[name][1], 0)
             o.hide_render = False
-        for o in obs[1:]:
+        for o in obs[1:3]:
             o.hide_set(True)
             o.hide_render = True
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(envlib.ENV, "playground.blend"), relative_remap=True)

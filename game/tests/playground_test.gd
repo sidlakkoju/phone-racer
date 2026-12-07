@@ -77,6 +77,17 @@ func _physics_process(delta: float) -> bool:
 						elif body.collision_layer == Car.WALL_LAYER:
 							wall += 1
 					_check(ground > 0 and wall > 0, "%s has ground (%d) and wall (%d) collision" % [piece.name, ground, wall])
+				_check(pg.spots.size() >= 20, "%d spot lights on the pieces' fixtures" % pg.spots.size())
+				# Every beam lands on a deck (ground collision) within its range.
+				var space := car.get_world_3d().direct_space_state
+				var missed: Array[String] = []
+				for s in pg.spots:
+					var from := s.global_position
+					var q := PhysicsRayQueryParameters3D.create(from, from - s.global_basis.z * s.spot_range, Car.GROUND_LAYER)
+					if space.intersect_ray(q).is_empty():
+						missed.append(String(s.get_parent().name))
+				_check(missed.is_empty(), "every spot light's beam lands on a deck (missed: %s)" % ", ".join(missed))
+				_check(pg.spots.all(func(s: SpotLight3D) -> bool: return not s.visible), "the spot lights are off by day")
 				var start := Playground.spawn_transform().origin
 				var p := car.global_position
 				_check(Vector2(p.x - start.x, p.z - start.z).length() < 1.0 and absf(p.y) < 1.0, "car waits at the start on the lot (%s)" % p)
