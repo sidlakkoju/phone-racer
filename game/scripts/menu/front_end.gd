@@ -3,11 +3,12 @@ extends Node
 
 const AI_LEVELS := AiSkill.LEVEL_NAMES
 const SCREENS := ["car", "track", "mode"]
-const MODE_NAMES := {"race": "Race", "free": "Free drive", "hotlap": "Hot lap"}
+const MODE_NAMES := {"race": "Race", "free": "Free drive", "hotlap": "Hot lap", "topspeed": "Top speed"}
 const MODE_DETAILS := {
 	"race": "Grid start and lights against AI opponents",
 	"free": "Drive freely with timed laps",
 	"hotlap": "Alone on track: timed laps, live delta to your best",
+	"topspeed": "Standing start at the end of a 4-mile runway",
 }
 const TYPE_MENU := 7
 const BEAT := 1.0

@@ -14,6 +14,12 @@ uniform vec2 lane_x = vec2(-6.0, 6.0);
 uniform vec2 lane_y = vec2(30.0, 165.0);
 uniform vec4 circle_a = vec4(-120.0, 125.0, 24.0, 0.0);
 uniform vec4 circle_b = vec4(120.0, 125.0, 24.0, 0.0);
+// The start box behind the parked cars (centre x, y; half size), and the row
+// the cars stand in, outlined so the jump reads from the box.
+// The taxiway north to the runway leaves the lot here: centre x and width.
+uniform vec2 taxiway = vec2(60.0, 18.0);
+uniform vec4 jump_box = vec4(135.0, 22.0, 1.6, 3.0);
+uniform vec4 jump_row = vec4(135.0, 4.6, 3.0, 7.4);
 uniform sampler2D asphalt_ar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 asphalt_tint : source_color = vec3(0.8, 0.85, 0.95);
 uniform float asphalt_gain = 4.2;
@@ -58,11 +64,20 @@ void fragment() {
 	float band = fract((chev_y + abs(p.x) * 0.6) / 3.0);
 	col = mix(col, line_color, max(edge, lane));
 	col = mix(col, mix(red_color, line_color, step(0.5, band)), chev * 0.85);
+	vec2 bd = abs(p - jump_box.xy) - jump_box.zw;
+	float box = stripe(max(bd.x, bd.y), 0.12);
+	vec2 rd = abs(p - jump_row.xy) - jump_row.zw;
+	float row = stripe(max(rd.x, rd.y), 0.1) * step(0.5, fract((p.x + p.y) / 2.0));
+	col = mix(col, line_color, box);
+	col = mix(col, red_color, row);
 	float rings = max(ring(p, circle_a), ring(p, circle_b));
 	col = mix(col, paint_color, rings);
 	float speckle = fract(sin(dot(floor(w * 4.0), vec2(12.9898, 78.233))) * 43758.5453);
 	col *= 0.96 + speckle * 0.06;
 	vec2 out_d = max(abs(p) - half_size, vec2(0.0));
+	if (p.y < -half_size.y && abs(p.x - taxiway.x) < taxiway.y * 0.5) {
+		out_d = vec2(0.0);
+	}
 	float grass = smoothstep(0.0, 3.0, length(out_d) + (texture(noise_map, w * 0.05).a - 0.5) * 4.0);
 	vec3 g = vec3(0.0);
 	if (grass > 0.001) {

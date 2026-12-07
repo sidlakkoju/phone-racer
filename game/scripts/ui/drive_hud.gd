@@ -82,9 +82,11 @@ func _draw() -> void:
 			_draw_wheels(Vector2(24, 24))
 		if drive != null and drive.solo_hot_lap:
 			_draw_solo_lap(drive)
-		elif drive == null or drive.place != "playground":
+		elif drive != null and drive.in_playground():
+			_draw_top_speed(Vector2(size.x * 0.5 - 170, 20))
+		else:
 			_draw_lap(Vector2(size.x * 0.5 - 170, 20))
-	if drive != null and drive.place == "playground":
+	if drive != null and drive.in_playground():
 		pass
 	elif not tuning_open and minimap_overview:
 		_draw_minimap(Rect2(Vector2(size.x - 24 - 340, size.y - 120 - 14 - 250), Vector2(340, 250)))
@@ -223,6 +225,17 @@ func _draw_lap(pos: Vector2) -> void:
 		var refs := drive.race.tune.reference_laps if drive.race != null and drive.race.tune != null else PackedFloat32Array()
 		var lvl := AiSkill.suggest(drive.best_lap, refs)
 		_text(pos + Vector2(16, 66), "Your pace ≈ AI level %.2f (%s) · L to race" % [lvl, AiSkill.level_name(roundf(lvl))], 13, ACCENT, r.size.x - 32.0)
+
+
+# On the playground: the fastest speed of this run (since the start or the last
+# reset) and of the session, in km/h and mph.
+func _draw_top_speed(pos: Vector2) -> void:
+	var r := Rect2(pos, Vector2(340, 74))
+	draw_rect(r, PANEL)
+	_text(pos + Vector2(16, 24), "TOP SPEED", 13, DIM)
+	_text(pos + Vector2(16, 60), "%d km/h" % roundi(drive.run_top * 3.6), 30, TEXT, 176.0)
+	_text(pos + Vector2(200, 28), "%d mph" % roundi(drive.run_top * 2.23694), 15, DIM, r.size.x - 214.0)
+	_text(pos + Vector2(200, 52), "best %d km/h" % roundi(drive.best_top * 3.6), 15, GOOD if drive.best_top > 0.0 else DIM, r.size.x - 214.0)
 
 
 func _draw_race(race: RaceDirector) -> void:

@@ -254,7 +254,7 @@ func _grid() -> Transform3D:
 # the ramp ahead of it.
 func _playground_start() -> Transform3D:
 	_show_grid(0)
-	var start := Playground.spawn_transform()
+	var start := Playground.runway_start() if drive.menu.mode() == "topspeed" else Playground.spawn_transform()
 	var ground := Vector3(start.origin.x, 0.0, start.origin.z)
 	_place(display, ground, -start.basis.z)
 	var eye := ground + start.basis.z * 9.0 + start.basis.x * (5.0 + sin(_t * 0.15) * 0.8) + Vector3(0, 2.4, 0)

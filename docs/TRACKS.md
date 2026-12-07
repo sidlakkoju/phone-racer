@@ -114,7 +114,7 @@ Pieces are 4 m tiles laid along the line (stretched by up to a few per cent so a
 
 # Roadster playground
 
-A second entry in the track list, free drive only: a 360 m paved lot on the flat meadow north of the circuit (`Playground.CENTER`, 450 m north of the origin, where the circuit's landscape is flat at height 0 and drives as road). It is built by `Playground` (`game/scripts/world/playground.gd`) and its lot by `playground_pad.gdshader` (asphalt, a run-up lane with chevrons, two drift circles, a boundary line, fading into meadow drawn exactly as `ground.gdshader` draws it).
+A second entry in the track list, with two modes: free drive (on the lot) and top speed (a standing start on the runway). It is a 360 m paved lot on the flat meadow north of the circuit (`Playground.CENTER`, 450 m north of the origin, where the circuit's landscape is flat at height 0 and drives as road). It is built by `Playground` (`game/scripts/world/playground.gd`) and its lot by `playground_pad.gdshader` (asphalt, a run-up lane with chevrons, two drift circles, a boundary line, fading into meadow drawn exactly as `ground.gdshader` draws it).
 
 The pieces are Blender models from `art/env/scripts/build_playground.py` (`blender -b -P art/env/scripts/build_playground.py`), exported to `game/env/hd/playground_*.glb` and placed from `Playground.LAYOUT`:
 
@@ -127,3 +127,8 @@ The pieces are Blender models from `art/env/scripts/build_playground.py` (`blend
 | `bank` | a 180° hairpin banked up to 45° |
 
 Each GLB carries its collision as meshes named `*_col_ground` (trimesh on the ground layer, so the wheels drive on it) and `*_col_wall` (wall layer, so the car slides along it); the loader builds the bodies and hides those meshes. The Roadster's fans (`fan_downforce`, about twice its weight while the wheels touch) hold it to any deck, so it can climb the curl and hang upside down at the lip; other cars fall off past vertical. A reset (R) puts the car on the first surface below it, so a car under the lip lands on the lot, not on the lip. `tests/playground_test.gd` drives the Roadster up the ramp.
+
+**Runway.** A 4-mile (6437 m) by 45 m runway runs east-west 240 m north of the lot's centre, with 7.5 m shoulders and a 60 m paved overrun at each end, joined to the lot by an 18 m taxiway. It is drawn by `playground_runway.gdshader`: threshold bars and aiming-point blocks at both ends, a dashed centreline, edge lines and a bar across the runway every quarter mile from the start, with launch rubber near the west end. Edge lights every 60 m (white), green across the west threshold and red across the east end are one MultiMesh of small unshaded boxes, so they read at night. Top speed mode starts the car 40 m inside the west threshold heading east, and the HUD replaces the lap timer with the fastest speed of the run (since the start or the last reset) and of the session, in km/h and mph. `ProvingGround.GROUND_SIZE` is 8 km so the meadow reaches past both ends.
+
+**Jump line.** Five parked cars stand side by side east of the loop (`Playground.LINEUP`: the GT3 RS, the Classic and three Roadsters), facing east, 2.7 m apart, inside a dashed red outline, with a painted start box 12 m south of the row for jumping the whole line lengthwise. They are frozen `Car` bodies (solid, no physics or audio running), hidden while the camera is more than 900 m away.
+

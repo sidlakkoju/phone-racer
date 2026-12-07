@@ -39,6 +39,10 @@ var open_menu := -1
 var place := "track"
 var solo_hot_lap := false
 
+# Fastest speed (m/s) since the car last started or reset, and the best of the
+# session, shown on the playground.
+var run_top := 0.0
+var best_top := 0.0
 var lap_time := -1.0
 var last_lap := -1.0
 var best_lap := -1.0
@@ -202,7 +206,7 @@ func start_mode(mode: String, track_id: String) -> void:
 	best_lap = -1.0
 	_best_trace = PackedFloat32Array()
 	if track_id == "playground":
-		goto("playground")
+		goto("runway" if mode == "topspeed" else "playground")
 		return
 	match mode:
 		"race":
@@ -283,9 +287,10 @@ func goto(to: String) -> void:
 		_trace = PackedFloat32Array()
 		solo_hot_lap = true
 		return
-	if to == "playground":
+	run_top = 0.0
+	if to == "playground" or to == "runway":
 		race.end_race()
-		car.reset_to(Playground.spawn_transform())
+		car.reset_to(Playground.runway_start() if to == "runway" else Playground.spawn_transform())
 		camera.snap()
 		_lap_start = -1.0
 		_track_index = -1
@@ -306,7 +311,11 @@ func goto(to: String) -> void:
 # Where free driving restarts: the playground while the car is there,
 # otherwise the circuit's start line.
 func home() -> String:
-	return "playground" if place == "playground" else "track"
+	return place if in_playground() else "track"
+
+
+func in_playground() -> bool:
+	return place == "playground" or place == "runway"
 
 
 func in_garage_panel() -> bool:
@@ -448,6 +457,10 @@ func _physics_process(delta: float) -> void:
 	_last_buttons = receiver.buttons
 	if pressed & 1:
 		_reset_car()
+	if in_playground():
+		run_top = maxf(run_top, car.linear_velocity.length())
+		best_top = maxf(best_top, run_top)
+		return
 	_update_lap()
 
 
@@ -664,6 +677,7 @@ func _reset_car() -> void:
 	if Playground.contains(xf.origin, 20.0):
 		ground = playground.ground_height(xf.origin.x, xf.origin.z, xf.origin.y + 1.5)
 	car.reset_to(Transform3D(basis, Vector3(xf.origin.x, ground + 0.7, xf.origin.z)))
+	run_top = 0.0
 	car.hold = held
 	camera.snap()
 	_lap_start = -1.0

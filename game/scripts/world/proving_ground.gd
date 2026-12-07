@@ -1,7 +1,8 @@
 class_name ProvingGround
 extends Node3D
 
-const GROUND_SIZE := 4000.0
+# Wide enough for the playground's 4-mile runway (6.4 km east-west).
+const GROUND_SIZE := 8000.0
 
 @export var decorate := true
 # The asphalt pad with its grid and paint. Without it the plane is all meadow,

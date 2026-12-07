@@ -3,9 +3,13 @@ extends SceneTree
 # Drives the Roadster at the playground's ramp: the lot loads with every piece
 # and its collision, the car starts on the run-up, climbs the curl on its fans
 # until it is upside down near the top, and a reset puts it back on a surface.
+# Then the parked cars stand in their row, and a top speed run starts on the
+# runway and stays on it at full throttle.
 
 const CLIMB := 15.0
 const RAMP_TIME := 25.0
+const RUN_TIME := 30.0
+const RUN_SPEED := 70.0
 
 var drive: DriveScene
 var t := 0.0
@@ -48,7 +52,7 @@ func _physics_process(delta: float) -> bool:
 		0:
 			if t > 0.5:
 				_check(TrackCatalog.index_of("playground") >= 0, "the playground is in the track list")
-				_check(TrackCatalog.modes("playground") == ["free"], "the playground offers free drive only")
+				_check(TrackCatalog.modes("playground") == ["free", "topspeed"], "the playground offers free drive and top speed")
 				drive.race.settings.car = float(CarCatalog.index_of("roadster"))
 				_next()
 		1:
@@ -108,6 +112,31 @@ func _physics_process(delta: float) -> bool:
 				var ground := drive.playground.ground_height(p.x, p.z, p.y + 1.5)
 				_check(p.y < 1.5 and car.global_transform.basis.y.y > 0.9, "a reset under the lip puts the car upright on the lot (%.2f m, surface %.2f m)" % [p.y, ground])
 				_check(car.linear_velocity.length() < 3.0, "and it stays there (%.1f m/s)" % car.linear_velocity.length())
+				var pg := drive.playground
+				_check(pg.lineup.size() == Playground.LINEUP.size(), "%d parked cars in the jump line" % pg.lineup.size())
+				var ids := pg.lineup.map(func(c: Car) -> String: return c.definition.id)
+				_check(ids.has("gt3rs") and ids.has("classic") and ids.count("roadster") >= 2, "the line has the GT3 RS, the Classic and Roadsters (%s)" % ", ".join(ids))
+				_check(pg.lineup.all(func(c: Car) -> bool: return c.freeze and c.collision_layer & Car.CAR_LAYER), "the parked cars are fixed and solid")
+				drive.start_mode("topspeed", "playground")
+				_next()
+		6:
+			if t - mark > 1.0 and stage == 6:
+				var start := Playground.runway_start().origin
+				_check(drive.place == "runway", "top speed goes to the runway (place %s)" % drive.place)
+				_check(car.global_position.distance_to(start) < 1.0, "car waits at the runway threshold")
+				_key(KEY_W, true)
+				_next()
+		7:
+			if not Playground.contains(car.global_position):
+				_key(KEY_W, false)
+				_check(false, "stayed on the runway (left it at %s after %.1f s)" % [car.global_position, t - mark])
+				quit(1)
+				return true
+			if t - mark > RUN_TIME:
+				_key(KEY_W, false)
+				var gone := car.global_position.x - Playground.runway_start().origin.x
+				_check(drive.run_top > RUN_SPEED, "top speed run reached %d km/h in %.0f s and %.0f m" % [roundi(drive.run_top * 3.6), RUN_TIME, gone])
+				_check(gone < Playground.RUNWAY_LENGTH, "with runway to spare (%.0f of %.0f m)" % [gone, Playground.RUNWAY_LENGTH])
 				print("playground_test: %s" % ("FAILED" if failed else "passed"))
 				quit(1 if failed else 0)
 				return true

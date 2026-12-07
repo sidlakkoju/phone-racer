@@ -3,7 +3,7 @@ extends RefCounted
 
 const TRACKS := [
 	{"id": "circuit", "name": "Hillside circuit", "modes": ["race", "free", "hotlap"]},
-	{"id": "playground", "name": "Roadster playground", "modes": ["free"], "detail": "Open lot · ramps and jumps"},
+	{"id": "playground", "name": "Roadster playground", "modes": ["free", "topspeed"], "detail": "Ramps, jumps and a 4-mile runway"},
 ]
 const CORNER_CURVATURE := 1.0 / 400.0
 const CORNER_TURN_DEG := 15.0
