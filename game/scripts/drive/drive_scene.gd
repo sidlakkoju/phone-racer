@@ -27,6 +27,7 @@ var time: TimeControl
 var line_view: RacingLineView
 var planner_view: PlannerView
 var ai_tuner: AiTuner
+var playground: Playground
 var watched: Competitor
 var rig: GraphicsRig
 var menu: FrontEnd
@@ -87,6 +88,9 @@ func _ready() -> void:
 	race.track = track
 	race.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(race)
+	playground = Playground.new()
+	playground.name = "Playground"
+	add_child(playground)
 	audio.race = race
 	_apply_car_choice()
 	race.build_line(car.tuning)
@@ -197,6 +201,9 @@ func start_mode(mode: String, track_id: String) -> void:
 	last_lap = -1.0
 	best_lap = -1.0
 	_best_trace = PackedFloat32Array()
+	if track_id == "playground":
+		goto("playground")
+		return
 	match mode:
 		"race":
 			goto("race")
@@ -276,6 +283,13 @@ func goto(to: String) -> void:
 		_trace = PackedFloat32Array()
 		solo_hot_lap = true
 		return
+	if to == "playground":
+		race.end_race()
+		car.reset_to(Playground.spawn_transform())
+		camera.snap()
+		_lap_start = -1.0
+		_track_index = -1
+		return
 	if to == "race":
 		race.start_race(car)
 		camera.snap()
@@ -287,6 +301,12 @@ func goto(to: String) -> void:
 	camera.snap()
 	_lap_start = -1.0
 	_track_index = -1
+
+
+# Where free driving restarts: the playground while the car is there,
+# otherwise the circuit's start line.
+func home() -> String:
+	return "playground" if place == "playground" else "track"
 
 
 func in_garage_panel() -> bool:
@@ -569,7 +589,7 @@ func _process(delta: float) -> void:
 	elif watched == null and planner_view.competitor != race.player:
 		planner_view.follow(race.player)
 	if not race.in_race() and not menu.active and _refresh_car():
-		goto("track")
+		goto(home())
 	_apply_lighting()
 	_apply_graphics()
 	rig.watched = showroom.display if menu.active else watched_car()
@@ -587,7 +607,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	match key.physical_keycode:
 		KEY_R:
 			if key.shift_pressed:
-				goto("track")
+				goto(home())
 			else:
 				_reset_car()
 		KEY_T:
@@ -640,7 +660,10 @@ func _reset_car() -> void:
 	var xf := car.global_transform
 	var heading := Vector3(-xf.basis.z.x, 0, -xf.basis.z.z)
 	var basis := Basis.looking_at(heading.normalized(), Vector3.UP) if heading.length() > 0.1 else Basis()
-	car.reset_to(Transform3D(basis, Vector3(xf.origin.x, track.surface_height(xf.origin.x, xf.origin.z) + 0.7, xf.origin.z)))
+	var ground := track.surface_height(xf.origin.x, xf.origin.z)
+	if Playground.contains(xf.origin, 20.0):
+		ground = playground.ground_height(xf.origin.x, xf.origin.z, xf.origin.y + 1.5)
+	car.reset_to(Transform3D(basis, Vector3(xf.origin.x, ground + 0.7, xf.origin.z)))
 	car.hold = held
 	camera.snap()
 	_lap_start = -1.0

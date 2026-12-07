@@ -111,3 +111,19 @@ Pieces are 4 m tiles laid along the line (stretched by up to a few per cent so a
 **Collision.** Barriers, the pit wall, buildings, the gantry legs, floodlights, marshal posts and flag poles get box collision from the `_col` proxies (one static body on its own layer, `Car.WALL_LAYER`, friction 0.3). The wheels only raycast the ground layer, so a car slides along a wall instead of climbing it. The boxes come from the committed catalogue, so the physics is the same with or without the high-resolution models. Boards have no collision. The native AI tuner does not simulate walls; in a race a car pinned against one is rescued by the existing stuck detection.
 
 **Drawing.** Repeated pieces are drawn as one MultiMesh per model and 40 m cell, one per detail level, switched by visibility ranges (barriers 70/180/700 m, boards 55/140/420 m, props 90/260/1600 m, buildings 180/520/4000 m). Detail level 0 casts shadows; level 1 only for tyre walls, concrete and buildings; level 2 only for buildings and floodlights. The models use `furniture.gdshader`, which applies the baked vertex AO (there is no grime term); the catch fence is alpha blended (alpha to coverage loses the mesh without MSAA and alpha hash is noisy). Start lights, the marshal panels and the flags are separate instances: the five start-light columns light one by one with the race countdown (`RaceDirector.start_lights()`, shared with the HUD), marshal panels turn from green to yellow while a car is off the track within 110 m, floodlights are lit in the golden-hour preset, and the flags wave in a vertex shader driven by their wave weights. Without `game/env/hd/` the same layout is drawn as plain boxes. `FURNITURE=0` leaves the furniture out (for comparisons), `FURNITURE_HD=0` forces the boxes.
+
+# Roadster playground
+
+A second entry in the track list, free drive only: a 360 m paved lot on the flat meadow north of the circuit (`Playground.CENTER`, 450 m north of the origin, where the circuit's landscape is flat at height 0 and drives as road). It is built by `Playground` (`game/scripts/world/playground.gd`) and its lot by `playground_pad.gdshader` (asphalt, a run-up lane with chevrons, two drift circles, a boundary line, fading into meadow drawn exactly as `ground.gdshader` draws it).
+
+The pieces are Blender models from `art/env/scripts/build_playground.py` (`blender -b -P art/env/scripts/build_playground.py`), exported to `game/env/hd/playground_*.glb` and placed from `Playground.LAYOUT`:
+
+| Piece | What it is |
+| --- | --- |
+| `ramp` | the hero: a 20 m single-lane curl that turns about 160° to an overhanging, upside-down lip, after Tesla's "The Ramp" demo; truss tower and gantry, white and red LED edges |
+| `jump` | a 2.2 m, 15° kicker, an 18 m gap and a landing table with a 12° slope (about 70–90 km/h to land it) |
+| `kicker` | a 1 m kicker |
+| `loop` | a vertical loop, 7.5 m radius at the top, exit offset 6.5 m to the side (about 80 km/h in; much faster bottoms the car out) |
+| `bank` | a 180° hairpin banked up to 45° |
+
+Each GLB carries its collision as meshes named `*_col_ground` (trimesh on the ground layer, so the wheels drive on it) and `*_col_wall` (wall layer, so the car slides along it); the loader builds the bodies and hides those meshes. The Roadster's fans (`fan_downforce`, about twice its weight while the wheels touch) hold it to any deck, so it can climb the curl and hang upside down at the lip; other cars fall off past vertical. A reset (R) puts the car on the first surface below it, so a car under the lip lands on the lot, not on the lip. `tests/playground_test.gd` drives the Roadster up the ramp.
