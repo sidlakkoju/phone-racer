@@ -379,7 +379,7 @@ mod tests {
 
     fn mixer() -> SpatialMixer {
         let mut m = SpatialMixer::new(48000.0);
-        let profile = EngineProfile { cylinders: 6, flat: true, burble: 0.15, tone: 1.3, rasp: 0.8, intake: 1.1, crackle: 0.25, scream: 1.0, idle: 950.0, redline: 9000.0 };
+        let profile = EngineProfile { cylinders: 6, flat: true, burble: 0.15, tone: 1.3, rasp: 0.8, intake: 1.1, crackle: 0.25, scream: 1.0, idle: 950.0, redline: 9000.0, ..Default::default() };
         m.set_engine(Some(EngineModel::new(profile, 48000.0)));
         m.set_voice_count(1);
         m

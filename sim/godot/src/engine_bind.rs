@@ -41,6 +41,11 @@ pub fn profile_from(dict: &VarDictionary) -> EngineProfile {
         scream: number(dict, "scream", d.scream),
         idle: number(dict, "idle", d.idle),
         redline: number(dict, "redline", d.redline),
+        electric: number(dict, "electric", 0.0) > 0.5,
+        whine: number(dict, "whine", d.whine),
+        inverter: number(dict, "inverter", d.inverter),
+        fan: number(dict, "fan", d.fan),
+        rush: number(dict, "rush", d.rush),
     }
 }
 

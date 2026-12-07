@@ -4,13 +4,15 @@ use std::io::Write;
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 4 {
-        eprintln!("usage: engine_wav <gt3rs|classic> <cues.csv> <out.wav> [key=value ...]");
+        eprintln!("usage: engine_wav <gt3rs|classic|roadster> <cues.csv> <out.wav> [key=value ...]");
         return;
     }
     let mut profile = if args[1] == "classic" {
         EngineProfile { idle: 900.0, redline: 7200.0, ..Default::default() }
+    } else if args[1] == "roadster" {
+        EngineProfile { electric: true, fan: 1.0, crackle: 0.0, scream: 0.0, idle: 100.0, redline: 20500.0, ..Default::default() }
     } else {
-        EngineProfile { cylinders: 6, flat: true, burble: 0.15, tone: 1.3, rasp: 0.8, intake: 1.1, crackle: 0.25, scream: 1.0, idle: 950.0, redline: 9000.0 }
+        EngineProfile { cylinders: 6, flat: true, burble: 0.15, tone: 1.3, rasp: 0.8, intake: 1.1, crackle: 0.25, scream: 1.0, idle: 950.0, redline: 9000.0, ..Default::default() }
     };
     for kv in &args[4..] {
         let (k, v) = kv.split_once('=').unwrap();
@@ -26,6 +28,11 @@ fn main() {
             "scream" => profile.scream = v,
             "idle" => profile.idle = v,
             "redline" => profile.redline = v,
+            "electric" => profile.electric = v > 0.5,
+            "whine" => profile.whine = v,
+            "inverter" => profile.inverter = v,
+            "fan" => profile.fan = v,
+            "rush" => profile.rush = v,
             _ => panic!("unknown key {k}"),
         }
     }
@@ -62,7 +69,8 @@ fn main() {
         } else {
             limit *= (-dt / 0.09).exp();
         }
-        let ctl = EngineControl { rpm: r[crpm], load, throttle: r[cthr], limit, gain: 0.85, interior: 0.0, cabin: 0.0 };
+        let cabin = header.iter().position(|h| *h == "cabin").map_or(0.0, |c| r[c]);
+        let ctl = EngineControl { rpm: r[crpm], load, throttle: r[cthr], limit, gain: 0.85, interior: 0.0, cabin };
         voice.render_stereo(&ctl, chunk);
     }
     let render_ms = started.elapsed().as_secs_f64() * 1e3;
