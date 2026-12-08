@@ -19,8 +19,10 @@ from atlas_layout import R
 
 ENV = os.path.dirname(HERE)
 REPO = os.path.dirname(os.path.dirname(ENV))
-TEX = os.path.join(ENV, "source", "textures")
 OUT = os.path.join(REPO, "game", "env", "hd")
+TEX = os.path.join(ENV, "source", "textures")
+if not os.path.isdir(TEX):
+    TEX = os.path.join(OUT, "textures")
 RENDERS = os.path.join(ENV, "renders")
 STATS = os.path.join(ENV, "source", "stats")
 CAR = (4.57, 1.9, 1.32)

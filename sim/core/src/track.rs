@@ -1,4 +1,5 @@
 use crate::elevation::{build_profile, ElevationParams, RectPad, Terrain};
+use crate::sketch::{find_crossings, Crossing};
 use glam::{DVec3, Vec3};
 use std::sync::Arc;
 
@@ -62,6 +63,15 @@ pub const PIT_ROAD_PAD: f64 = 24.0;
 pub const PIT_CURB_CLEAR: f64 = 3.0;
 pub const KERB_GAP_FILL: usize = 6;
 pub const PIT_BUILDING_LENGTH: f64 = 130.0;
+/// Venue sizes S, M, L (`FurnitureCatalog.VENUES` in the game holds the matching models):
+/// pit building length and the shortest pit lane each needs: the garages must face the lane,
+/// not the entry or exit road. L is the built-in circuit's.
+pub const VENUE_BUILDING: [f64; 3] = [58.0, 94.0, PIT_BUILDING_LENGTH];
+pub const VENUE_LANE_MIN: [f64; 3] = [60.0, 96.0, 132.0];
+/// Depth of the pit side without the paddock behind the garages (lane, building, a service road).
+pub const PIT_ONLY_DEPTH: f64 = 20.0;
+/// How close another stretch of track may come to the venue: road, kerb and room for a barrier.
+pub const VENUE_CLEAR: f64 = HALF_WIDTH + CURB_WIDTH + 8.0;
 pub const PADDOCK_PAD_EXTRA: f64 = 15.0;
 pub const GRAVEL_SINK: f64 = 0.13;
 pub const GRAVEL_LIP: f64 = 0.6;
@@ -125,6 +135,8 @@ pub struct Paddock {
     pub exit_merge: f64,
     pub road_width: f64,
     pub building_length: f64,
+    /// 0 = S, 1 = M, 2 = L (see `VENUE_BUILDING`).
+    pub size: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -208,9 +220,17 @@ pub struct Pad {
     pub outer: f64,
 }
 
+/// A pit lane may follow a gentle bend (radius over 300 m) when the track has no straight
+/// long enough; many real pit lanes do.
+pub const GENTLE_CURVATURE: f64 = 1.0 / 300.0;
+
 fn find_paddock(curvature: &[f64], zone: &[Zone], curbed: &[u8], station: &[f64], length: f64) -> Option<Paddock> {
+    find_paddock_within(curvature, zone, curbed, station, length, STRAIGHT_CURVATURE).or_else(|| find_paddock_within(curvature, zone, curbed, station, length, GENTLE_CURVATURE))
+}
+
+fn find_paddock_within(curvature: &[f64], zone: &[Zone], curbed: &[u8], station: &[f64], length: f64, max_curvature: f64) -> Option<Paddock> {
     let n = curvature.len();
-    let straight = |i: usize| curvature[i].abs() < STRAIGHT_CURVATURE && zone[i] == Zone::None;
+    let straight = |i: usize| curvature[i].abs() < max_curvature && zone[i] == Zone::None;
     if !straight(0) {
         return None;
     }
@@ -229,9 +249,14 @@ fn find_paddock(curvature: &[f64], zone: &[Zone], curbed: &[u8], station: &[f64]
     let after = station[b];
     let lane_from = -(before - 5.0 - PIT_TAPER).min(PIT_LANE_MAX_BEFORE);
     let lane_to = (after - 40.0 - PIT_TAPER).min(PIT_LANE_MAX_AFTER);
-    if lane_to - lane_from < PIT_LANE_MIN {
+    let lane_len = lane_to - lane_from;
+    // The pit building is centred on the lane and must stay on the straight (the built-in
+    // circuit's 130 m building reaches 3 m past the lane at the start end, and fits).
+    let centre = 0.5 * (lane_from + lane_to);
+    let room = 2.0 * (centre + before - 20.0).min(after - 20.0 - centre);
+    let Some(size) = (0..3).rev().find(|&k| lane_len >= VENUE_LANE_MIN[k] && VENUE_BUILDING[k] <= room) else {
         return None;
-    }
+    };
     let turning: f64 = curvature.iter().sum();
     let side = if turning >= 0.0 { -1.0 } else { 1.0 };
     let wall = HALF_WIDTH + PIT_WALL_GAP;
@@ -301,7 +326,8 @@ fn find_paddock(curvature: &[f64], zone: &[Zone], curbed: &[u8], station: &[f64]
         exit_nose,
         exit_merge,
         road_width: PIT_ROAD_WIDTH,
-        building_length: PIT_BUILDING_LENGTH,
+        building_length: VENUE_BUILDING[size],
+        size: size as u8,
     })
 }
 
@@ -429,6 +455,8 @@ impl Rect2 {
 
 #[derive(Clone, Debug)]
 pub struct Track {
+    /// The layout this track was built from (its hash identifies caches and AI tunes).
+    pub control_points: Vec<(f64, f64)>,
     pub points: Vec<DVec3>,
     pub tangents: Vec<DVec3>,
     pub sides: Vec<DVec3>,
@@ -450,6 +478,10 @@ pub struct Track {
     pub gravel_in: Vec<f64>,
     pub gravel_out: Vec<f64>,
     pub runoff_out: Vec<f64>,
+    /// Where the track passes over itself (empty for a track that never crosses).
+    pub crossings: Vec<Crossing>,
+    /// Driving surface of the over roads at the crossings, which the terrain cannot carry.
+    pub deck: Vec<[DVec3; 3]>,
 }
 
 /// Extra rolling resistance coefficient of a surface, on top of the tyre's own.
@@ -467,6 +499,9 @@ pub fn sinkage_of(kind: Surface, speed: f64) -> f64 {
         _ => 0.0,
     }
 }
+
+/// Half-width of a bridge or tunnel-roof deck: road, kerb and a 1 m strip to the parapet.
+pub const DECK_HALF: f64 = HALF_WIDTH + CURB_WIDTH + 1.0;
 
 pub fn grip_of(kind: Surface) -> f64 {
     match kind {
@@ -617,6 +652,7 @@ impl Track {
         let paddock = find_paddock(&curvature, &zone, &kerb, &station, length);
         let (gravel_in, gravel_out, runoff_out) = zone_edges(&kerb, &zone, &zone_side, &station);
         Track {
+            control_points: control_points.to_vec(),
             points: points.iter().map(|p| p.as_dvec3()).collect(),
             tangents: tangents32.iter().map(|t| t.as_dvec3()).collect(),
             sides,
@@ -638,7 +674,116 @@ impl Track {
             gravel_in,
             gravel_out,
             runoff_out,
+            crossings: Vec::new(),
+            deck: Vec::new(),
         }
+        .with_crossings()
+        .with_fitted_venue()
+    }
+
+    /// A drawn track can bend back close to its own start straight. Shrinks or moves the
+    /// venue until nothing else on the track runs through it: first the largest size on the
+    /// inside of the lap, then the other side, then without the paddock behind the garages,
+    /// then smaller sizes. Grandstands across the track are dropped (`stand_outer` = 0) if
+    /// they would not fit. The built-in circuit fits at the first try and is unchanged.
+    fn with_fitted_venue(mut self) -> Track {
+        let Some(first) = self.paddock else {
+            return self;
+        };
+        let lane_outer = first.lane_outer;
+        let mut tries = Vec::new();
+        for size in (0..=first.size).rev() {
+            for side in [first.side, -first.side] {
+                for outer in [first.pad_outer, lane_outer + PIT_ONLY_DEPTH] {
+                    tries.push(Paddock { size, building_length: VENUE_BUILDING[size as usize], side, pad_outer: outer, ..first });
+                }
+            }
+        }
+        self.paddock = tries.into_iter().find(|p| self.venue_clear(p, true));
+        if let Some(p) = self.paddock {
+            if !self.venue_clear(&p, false) {
+                self.paddock = Some(Paddock { stand_outer: 0.0, ..p });
+            }
+        }
+        self
+    }
+
+    /// Whether the pit side (`pit = true`) or the grandstand side of a venue is clear of
+    /// every other part of the track.
+    fn venue_clear(&self, p: &Paddock, pit: bool) -> bool {
+        let (a0, a1) = p.paddock_span();
+        // (from, to, side, inner, outer) rectangles in the track frame.
+        let rects = if pit {
+            vec![(p.entry, p.exit, p.side, HALF_WIDTH, p.lane_outer + 2.0), (a0, a1, p.side, p.lane_outer, p.pad_outer)]
+        } else {
+            vec![(p.lane_from.min(-50.0), p.lane_to.max(50.0), -p.side, HALF_WIDTH, p.stand_outer)]
+        };
+        let (s_lo, s_hi) = rects.iter().fold((f64::MAX, f64::MIN), |(lo, hi), r| (lo.min(r.0), hi.max(r.1)));
+        // Our own straight is allowed to be near, of course.
+        let own = |k: usize| {
+            let s = self.s_rel(k);
+            s > s_lo - 80.0 && s < s_hi + 80.0
+        };
+        let others: Vec<DVec3> = (0..self.n()).filter(|&k| !own(k)).map(|k| self.points[k]).collect();
+        for (s0, s1, sd, lat0, lat1) in rects {
+            let mut s = s0;
+            while s <= s1 {
+                let (c, side) = self.frame_at(s);
+                let mut lat = lat0;
+                while lat <= lat1 {
+                    let q = c + side * (lat * sd);
+                    if others.iter().any(|o| Self::flat_dist2(*o, q) < VENUE_CLEAR * VENUE_CLEAR) {
+                        return false;
+                    }
+                    lat += 4.0;
+                }
+                s += 4.0;
+            }
+        }
+        true
+    }
+
+    fn with_crossings(mut self) -> Track {
+        self.crossings = find_crossings(&self, 0);
+        self
+    }
+
+    /// Track points carried by a structure (the over road at each crossing).
+    pub fn on_deck(&self) -> Vec<bool> {
+        let n = self.n();
+        let mut skip = vec![false; n];
+        for c in &self.crossings {
+            for k in -(c.span as i64)..=c.span as i64 {
+                skip[wrapi(c.over as i64 + k, n)] = true;
+            }
+        }
+        skip
+    }
+
+    fn build_deck(&mut self) {
+        let n = self.n();
+        let mut tris = Vec::new();
+        for c in &self.crossings {
+            // Two extra points each end so the deck overlaps the approach embankment.
+            let reach = c.span as i64 + 2;
+            let row = |k: i64| -> Vec<DVec3> {
+                let i = wrapi(c.over as i64 + k, n);
+                let (p, side) = (self.points[i], self.sides[i]);
+                [-DECK_HALF, -HALF_WIDTH, 0.0, HALF_WIDTH, DECK_HALF]
+                    .iter()
+                    .map(|&lat| DVec3::new(p.x + side.x * lat, self.heights[i] + lat * self.bank[i], p.z + side.z * lat))
+                    .collect()
+            };
+            for k in -reach..reach {
+                let (r0, r1) = (row(k), row(k + 1));
+                for j in 0..r0.len() - 1 {
+                    // Wound like the terrain (normal up), so `collision_faces` flips both alike.
+                    tris.push([r0[j], r1[j + 1], r1[j]]);
+                    tris.push([r0[j], r0[j + 1], r1[j + 1]]);
+                }
+            }
+        }
+        self.deck = tris;
     }
 
     pub fn with_elevation(control_points: &[(f64, f64)], origin_offset: (f64, f64, f64), params: &ElevationParams) -> Track {
@@ -654,10 +799,13 @@ impl Track {
     pub fn apply_elevation(&mut self, params: &ElevationParams) {
         let b = self.bounds;
         let bounds = (b.x, b.y, b.w, b.h);
-        let mut prof = build_profile(&self.points, &self.tangents, &self.sides, &self.curvature, bounds, params);
+        let mut crossings = self.crossings.clone();
+        let mut prof = build_profile(&self.points, &self.tangents, &self.sides, &self.curvature, bounds, params, &mut crossings);
+        self.crossings = crossings;
+        let skip = if self.crossings.is_empty() { Vec::new() } else { self.on_deck() };
         let pads: Vec<(f64, usize, usize, f64)> = self.paddock.map(|p| p.pads().iter().map(|pad| self.pad_span(pad)).collect()).unwrap_or_default();
         let rects: Vec<RectPad> = self.paddock_rect().into_iter().collect();
-        let mut terrain = Terrain::build(&self.points, &self.sides, &mut prof, bounds, HALF_WIDTH + CURB_WIDTH + 1.5, &pads, &rects, params);
+        let mut terrain = Terrain::build(&self.points, &self.sides, &mut prof, bounds, HALF_WIDTH + CURB_WIDTH + 1.5, &pads, &rects, params, &skip);
         for (i, p) in self.points.iter_mut().enumerate() {
             p.y = prof.heights[i];
         }
@@ -668,6 +816,9 @@ impl Track {
         self.bank = prof.bank;
         self.elevation_seed = prof.seed;
         self.terrain = Some(Arc::new(terrain));
+        if !self.crossings.is_empty() {
+            self.build_deck();
+        }
     }
 
     fn sink_gravel(&self, t: &mut Terrain) {
@@ -738,10 +889,17 @@ impl Track {
     }
 
     pub fn ground_ray(&self, origin: DVec3, dir: DVec3, max_dist: f64) -> Option<(DVec3, DVec3)> {
+        let deck = self.deck_ray(origin, dir, max_dist);
         if let Some(t) = &self.terrain {
             if let Some(hit) = t.ray(origin, dir, max_dist) {
-                return Some(hit);
+                return match deck {
+                    Some(d) if d.0.distance_squared(origin) < hit.0.distance_squared(origin) => Some(d),
+                    _ => Some(hit),
+                };
             }
+        }
+        if deck.is_some() {
+            return deck;
         }
         if dir.y < -1e-6 && origin.y >= 0.0 {
             let d = origin.y / -dir.y;
@@ -752,6 +910,18 @@ impl Track {
             }
         }
         None
+    }
+
+    pub fn deck_ray(&self, origin: DVec3, dir: DVec3, max_dist: f64) -> Option<(DVec3, DVec3)> {
+        let mut best: Option<(f64, DVec3)> = None;
+        for tri in &self.deck {
+            if let Some((t, nrm)) = crate::elevation::ray_triangle(origin, dir, tri) {
+                if t <= max_dist && best.map_or(true, |b| t < b.0) {
+                    best = Some((t, nrm));
+                }
+            }
+        }
+        best.map(|(t, nrm)| (origin + dir * t, nrm))
     }
 
     fn visual_terrain_heights(&self, stride: usize) -> Option<Vec<f32>> {
@@ -920,6 +1090,9 @@ impl Track {
     }
 
     pub fn nearest(&self, p: DVec3, hint: i64) -> i64 {
+        if !self.crossings.is_empty() {
+            return self.nearest_layered(p, hint);
+        }
         let n = self.points.len();
         let mut best = if hint >= 0 && (hint as usize) < n { hint as usize } else { 0 };
         let mut best_d = Self::flat_dist2(self.points[best], p);
@@ -948,6 +1121,42 @@ impl Track {
             }
         }
         best as i64
+    }
+
+    /// Like `nearest`, but a point far above or below a stretch of road does not count as
+    /// near it, so a car on a bridge never snaps to the road underneath.
+    fn nearest_layered(&self, p: DVec3, hint: i64) -> i64 {
+        let n = self.points.len();
+        let d = |q: DVec3| {
+            let dy = ((p.y - q.y).abs() - 3.0).max(0.0);
+            Self::flat_dist2(q, p) + 16.0 * dy * dy
+        };
+        let mut best = if hint >= 0 && (hint as usize) < n { hint as usize } else { 0 };
+        let mut best_d = d(self.points[best]);
+        if hint < 0 || best_d > 900.0 {
+            for i in (0..n).step_by(2) {
+                let di = d(self.points[i]);
+                if di < best_d {
+                    best_d = di;
+                    best = i;
+                }
+            }
+        }
+        loop {
+            let mut moved = false;
+            for step in [-1i64, 1] {
+                let j = wrapi(best as i64 + step, n);
+                let dj = d(self.points[j]);
+                if dj < best_d {
+                    best_d = dj;
+                    best = j;
+                    moved = true;
+                }
+            }
+            if !moved {
+                return best as i64;
+            }
+        }
     }
 
     pub fn lateral_offset(&self, p: DVec3, index: usize) -> f64 {

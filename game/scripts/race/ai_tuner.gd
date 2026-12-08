@@ -7,6 +7,8 @@ const THREADS := 6
 const BUDGET := 0.5
 const SHOW_RESULT := 6.0
 
+signal tuned(ok: bool)
+
 var car: Car
 var race: RaceDirector
 var budget := BUDGET
@@ -19,6 +21,12 @@ var _done_keys := {}
 var _message := ""
 var _message_left := 0.0
 var _apply_frame := -1
+var _active_out := ""
+
+## Tuners for a drawn track the player switched away from. They keep running (a tune takes
+## a minute or more) and save their result on their own thread; coming back to that track
+## and car adopts the running one instead of starting again.
+static var _orphans: Array[Dictionary] = []
 
 
 static func tuning_key(t: CarTuning) -> String:
@@ -60,7 +68,8 @@ static func covered(t: CarTuning, line: RacingLine = null) -> bool:
 	defaults.tire_grip = grip
 	if tuning_key(defaults) != tuning_key(t):
 		return false
-	if absf(grip - 1.15) < 0.001:
+	# The shipped tune at grip 1.15 covers the built-in circuit only; a drawn track has none.
+	if absf(grip - 1.15) < 0.001 and (line == null or not line.track.custom):
 		return true
 	if line != null:
 		for tune in TrackTune.grip_table(line, t.car_id):
@@ -89,11 +98,39 @@ func _racing() -> bool:
 
 
 func _exit_tree() -> void:
+	if _native.is_running() and _active_out != "" and race != null and race.track.custom and car != null:
+		_native.set_paused(false)
+		_orphans.append({"native": _native, "out": _active_out, "track": race.track.built_id, "car": car.tuning.car_id})
+		_native = NativeTuner.new()
+		return
 	_native.cancel()
+
+
+## Progress (0..1) of a tuner left running for a track and car, or -1.
+static func orphan_progress(track_id: String, car_id: String) -> float:
+	for o in _orphans:
+		if o["track"] == track_id and o["car"] == car_id and (o["native"] as NativeTuner).is_running():
+			return (o["native"] as NativeTuner).progress()
+	return -1.0
+
+
+## Retires finished orphans (recording the tune on the saved track) and pauses the rest
+## during a race, like the tuner of the track being raced.
+static func poll_orphans(racing: bool) -> void:
+	for k in range(_orphans.size() - 1, -1, -1):
+		var o := _orphans[k]
+		var nt: NativeTuner = o["native"]
+		if nt.is_finished():
+			if nt.succeeded() and UserTracks.is_user_id(o["track"]):
+				UserTracks.mark_tuned(o["track"], o["car"])
+			_orphans.remove_at(k)
+		else:
+			nt.set_paused(racing)
 
 
 func _process(delta: float) -> void:
 	_message_left = maxf(_message_left - delta, 0.0)
+	poll_orphans(_racing())
 	if car == null or race == null or race.line == null:
 		return
 	_native.set_paused(_racing())
@@ -119,18 +156,37 @@ func _process(delta: float) -> void:
 
 
 func _start(key: String) -> void:
-	if race.tune == null:
+	var base := race.tune
+	var cache := ProjectSettings.globalize_path("res://ai/racing_line.tres")
+	if race.track.custom:
+		# A drawn track has no tune to adapt: start from the default parameters on the
+		# solved line (an empty line_offsets keeps it), as racer_tune does for a drawing.
+		cache = ""
+		if base == null:
+			base = TrackTune.new()
+			base.signature = race.line.signature()
+			base.line_offsets = PackedFloat32Array()
+	if base == null:
 		return
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CACHE_DIR))
 	var out := ProjectSettings.globalize_path(cache_path(race.line, car.tuning))
-	var cache := ProjectSettings.globalize_path("res://ai/racing_line.tres")
-	if _native.start(race.track.native, car.tuning, race.tune, cache, out, THREADS, budget):
+	for k in _orphans.size():
+		if _orphans[k]["out"] == out:
+			# Still running from an earlier visit to this track: pick it up.
+			_native = _orphans[k]["native"]
+			_orphans.remove_at(k)
+			_active_key = key
+			_active_out = out
+			return
+	if _native.start(race.track.native, car.tuning, base, cache, out, THREADS, budget):
 		_active_key = key
+		_active_out = out
 
 
 func _finish() -> void:
 	var key := _active_key
 	_active_key = ""
+	_active_out = ""
 	_done_keys[key] = true
 	if _native.succeeded():
 		_message = "AI tuned for your car (Alien %.2f s)" % _native.best_lap()
@@ -139,3 +195,4 @@ func _finish() -> void:
 	else:
 		_message = "AI kept its previous tune (%s)" % _native.phase()
 	_message_left = SHOW_RESULT
+	tuned.emit(_native.succeeded())

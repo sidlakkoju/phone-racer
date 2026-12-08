@@ -21,6 +21,8 @@ uniform float emission_facing = 0.0;
 uniform float alpha_cut = 0.4;
 uniform float alpha_gain = 1.0;
 uniform float base_dark = 0.2;
+// 0 for surfaces the circuit's floodlights cannot reach, such as tunnel linings.
+uniform float flood_gain = 1.0;
 uniform float tone_var = 0.03;
 #ifdef FLAG_WAVE
 uniform float wave_amp = 0.42;
@@ -69,6 +71,10 @@ float lod_dither(vec2 p) {
 
 void vertex() {
 	lod_keep = vec2(1.0);
+	// Joint trim of a barrier tile (TrackFurniture.items): its lean at the start and the
+	// lean's change per metre, then the same for its drop. Zero for everything else.
+	VERTEX.x += VERTEX.z * (INSTANCE_CUSTOM.x + INSTANCE_CUSTOM.y * VERTEX.x);
+	VERTEX.y += INSTANCE_CUSTOM.z + INSTANCE_CUSTOM.w * VERTEX.x;
 	model_pos = vec4((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, VERTEX.y);
 	if (!IN_SHADOW_PASS && lod_fade.z + lod_fade.w > 0.0) {
 		float d = distance(MODEL_MATRIX[3].xyz, CAMERA_POSITION_WORLD);
@@ -215,7 +221,7 @@ void fragment() {
 #ifdef GLASS
 	flood_albedo = mix(ALBEDO, vec3(0.03), pane);
 #endif
-	e += flood_light((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz), flood_albedo, ROUGHNESS, CAMERA_POSITION_WORLD);
+	e += flood_light((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz), flood_albedo, ROUGHNESS, CAMERA_POSITION_WORLD) * flood_gain;
 #endif
 	EMISSION = e;
 #ifdef ALPHA_FENCE

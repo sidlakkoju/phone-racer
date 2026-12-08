@@ -1,6 +1,6 @@
 use crate::limits::{clampf, maxf, minf, CarLimits};
 use crate::rng::Rng;
-use crate::track::{Track, DEFAULT_CONTROL_POINTS, HALF_WIDTH, START_SHIFT};
+use crate::track::{Track, HALF_WIDTH, START_SHIFT};
 use crate::track_tune::{fmt_f32, fmt_float_prop, parse_tres, TresValue};
 use glam::{DVec2, DVec3, Vec2};
 use std::f64::consts::{PI, TAU};
@@ -157,6 +157,7 @@ pub fn control_points_hash(cps: &[(f64, f64)]) -> u32 {
 
 impl RacingLine {
     pub fn new(target: Arc<Track>, car_limits: Arc<CarLimits>) -> RacingLine {
+        let control_hash = control_points_hash(&target.control_points);
         let n = target.points.len();
         let mut pts = vec![DVec2::ZERO; n];
         let mut tan2 = vec![DVec2::ZERO; n];
@@ -214,7 +215,7 @@ impl RacingLine {
             station_loss: Vec::new(),
             apexes: Vec::new(),
             zone_of: Vec::new(),
-            control_hash: control_points_hash(&DEFAULT_CONTROL_POINTS),
+            control_hash,
             line_seed: 0,
         };
         line.compute_wmax();

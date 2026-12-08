@@ -5,28 +5,53 @@ const TRACKS := [
 	{"id": "circuit", "name": "Hillside circuit", "modes": ["race", "free", "hotlap"]},
 	{"id": "playground", "name": "Roadster playground", "modes": ["free", "topspeed"], "detail": "Ramps, jumps and a 4-mile runway"},
 ]
+const DRAWN_MODES := ["race", "free", "hotlap"]
 const CORNER_CURVATURE := 1.0 / 400.0
 const CORNER_TURN_DEG := 15.0
 
+static var _builtin_outline := PackedVector2Array()
+
+
+## The built-in tracks, then the player's saved ones (see UserTracks), in list order.
+static func ids() -> PackedStringArray:
+	var out := PackedStringArray()
+	for t: Dictionary in TRACKS:
+		out.append(t["id"])
+	for rec: Dictionary in UserTracks.list():
+		out.append(UserTracks.catalog_id(rec))
+	return out
+
 
 static func count() -> int:
+	return ids().size()
+
+
+static func builtin_count() -> int:
 	return TRACKS.size()
 
 
 static func index_of(id: String) -> int:
-	for i in TRACKS.size():
-		if TRACKS[i]["id"] == id:
-			return i
-	return -1
+	return ids().find(id)
 
 
 static func id_at(i: int) -> String:
-	return TRACKS[clampi(i, 0, TRACKS.size() - 1)]["id"]
+	var all := ids()
+	return all[clampi(i, 0, all.size() - 1)]
+
+
+static func is_drawn(id: String) -> bool:
+	return UserTracks.is_user_id(id)
 
 
 static func entry(id: String) -> Dictionary:
-	var i := index_of(id)
-	return TRACKS[i] if i >= 0 else TRACKS[0]
+	for t: Dictionary in TRACKS:
+		if t["id"] == id:
+			return t
+	if is_drawn(id):
+		var rec := UserTracks.find(id)
+		if not rec.is_empty():
+			return {"id": id, "name": String(rec.get("name", "Drawn track")), "modes": DRAWN_MODES, "detail": UserTracks.detail(rec), "record": rec}
+	return TRACKS[0]
 
 
 static func modes(id: String) -> Array:
@@ -42,6 +67,26 @@ static func detail(id: String, track: RaceTrack) -> String:
 	if e.has("detail") or track == null:
 		return e.get("detail", "")
 	return "%.1f km · %d turns" % [track.length / 1000.0, turns(track)]
+
+
+## A small outline of the track in metres (x, z), for thumbnails and the map card.
+static func outline(id: String) -> PackedVector2Array:
+	var e := entry(id)
+	if e.has("record"):
+		return UserTracks.outline(e["record"])
+	if _builtin_outline.is_empty():
+		var cps: Array = RaceTrack.CONTROL_POINTS
+		var n := cps.size()
+		for i in n:
+			for k in 4:
+				_builtin_outline.append(_spline(cps[wrapi(i - 1, 0, n)], cps[i], cps[(i + 1) % n], cps[(i + 2) % n], k / 4.0))
+	return _builtin_outline
+
+
+static func _spline(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, t: float) -> Vector2:
+	var t2 := t * t
+	var t3 := t2 * t
+	return 0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
 
 
 static func start(id: String, track: RaceTrack) -> Vector3:

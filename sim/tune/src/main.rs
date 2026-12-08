@@ -54,10 +54,20 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mode = args.get(1).cloned().unwrap_or_else(|| "pipeline".to_string());
     let game = PathBuf::from(env_or("GAME_DIR", format!("{}/../../game", env!("CARGO_MANIFEST_DIR"))));
+    // SKETCH=stroke.json tunes a drawn track instead (JSON array of [x, y] points).
+    let sketch = std::env::var("SKETCH").ok().map(|path| {
+        let text = std::fs::read_to_string(&path).expect("SKETCH file");
+        let nums: Vec<f64> = text.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).filter_map(|v| v.parse().ok()).collect();
+        // Round like the game does (it passes the stroke as 32-bit floats), so the layout hash matches.
+        let stroke: Vec<(f64, f64)> = nums.chunks(2).map(|c| (c[0] as f32 as f64, c[1] as f32 as f64)).collect();
+        let clean = racer_core::sketch::clean_sketch(&stroke, &Default::default()).expect("sketch");
+        Track::with_elevation(&clean.control_points, (0.0, 0.0, 240.0), &Default::default())
+    });
+    let drawn = sketch.is_some();
     let ctx = Ctx {
-        track: Arc::new(Track::default_elevated()),
+        track: Arc::new(sketch.unwrap_or_else(Track::default_elevated)),
         tuning: car_tuning(&game),
-        line_cache: Some(game.join("ai/racing_line.tres")),
+        line_cache: if drawn { None } else { Some(game.join("ai/racing_line.tres")) },
         control: Arc::new(Control::new(env_or("THREADS", std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8)))),
     };
     let work = PathBuf::from(env_or("WORK", format!("{}/../../logs/tune_native", env!("CARGO_MANIFEST_DIR"))));

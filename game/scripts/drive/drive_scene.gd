@@ -28,14 +28,29 @@ var line_view: RacingLineView
 var planner_view: PlannerView
 var ai_tuner: AiTuner
 var playground: Playground
+## The scene being built for the next track (see rebuild_for_track).
+var _next: DriveScene
+var _next_track: RaceTrack
+var _next_line: RacingLine
+var _next_task := -1
+var _next_args := {}
+var _queued := {}
+var _finishing := false
 var watched: Competitor
 var rig: GraphicsRig
 var menu: FrontEnd
 var showroom: Showroom
 var menu_ui: MenuUi
+var track_sketch: TrackSketch
 var pause_menu: PauseMenu
 var settings_panel: SettingsPanel
 var open_menu := -1
+## Set by rebuild_for_track on the scene that replaces this one: the track to build,
+## the settings to keep, the menu step to open on and a mode to start straight away.
+var track_choice := ""
+var carried_settings: RaceSettings
+var menu_screen := "car"
+var start_after := ""
 var place := "track"
 var solo_hot_lap := false
 
@@ -61,6 +76,30 @@ var _graphics_index := -1
 var _line_was := false
 var _trace := PackedFloat32Array()
 var _best_trace := PackedFloat32Array()
+
+## The drive scene in the tree. A different track means a new scene (see
+## rebuild_for_track), so anything that keeps a DriveScene should read this.
+static var current: DriveScene
+
+
+func _enter_tree() -> void:
+	current = self
+	var id := track_choice
+	# The prototype pad and SKETCH_TRACK hand over a drawing directly; they win over
+	# the saved choice when nothing picked a track explicitly. The saved choice only
+	# applies when the front end opens, so scripts and tests that drive straight away
+	# stay on the circuit.
+	var handed := not RaceTrack.sketch_stroke.is_empty() or OS.get_environment("SKETCH_TRACK") != ""
+	if id == "" and not handed and _wants_menu():
+		var s := carried_settings
+		if s == null and ResourceLoader.exists(RaceDirector.SETTINGS_PATH):
+			s = load(RaceDirector.SETTINGS_PATH) as RaceSettings
+		if s != null and UserTracks.is_user_id(s.track) and UserTracks.exists(s.track):
+			id = s.track
+	elif track_choice != "":
+		# A track picked in the menu replaces a drawing handed over by the prototype pad.
+		RaceTrack.sketch_stroke = PackedVector2Array()
+	(get_node("RaceTrack") as RaceTrack).track_id = id
 
 
 func _ready() -> void:
@@ -91,6 +130,8 @@ func _ready() -> void:
 	race.name = "RaceDirector"
 	race.track = track
 	race.process_mode = Node.PROCESS_MODE_PAUSABLE
+	if carried_settings != null:
+		race.settings = carried_settings
 	add_child(race)
 	playground = Playground.new()
 	playground.name = "Playground"
@@ -130,6 +171,7 @@ func _ready() -> void:
 	ai_tuner.car = car
 	ai_tuner.race = race
 	add_child(ai_tuner)
+	ai_tuner.tuned.connect(_on_ai_tuned)
 	time = TimeControl.new()
 	time.name = "TimeControl"
 	time.drive = self
@@ -162,9 +204,186 @@ func _ready() -> void:
 	_apply_graphics()
 	_build_menu()
 	if _wants_menu():
-		menu.open("car")
+		menu.open(menu_screen)
+		if start_after != "":
+			menu.start.call_deferred()
 	else:
 		goto("track")
+
+
+## Which catalogue track this scene was built with: "circuit", "user:<id>", or
+## "sketch" for a drawing from the prototype pad or SKETCH_TRACK.
+func built_track_id() -> String:
+	return track.built_id
+
+
+func drawn_track_id() -> String:
+	return track.built_id if UserTracks.is_user_id(track.built_id) else ""
+
+
+## Builds the scene again around another track: the track, its terrain, furniture,
+## racing line and AI all derive from the layout, so a fresh scene is the one path
+## that resets everything. The settings object carries over, and the menu reopens on
+## `screen` (and starts `mode` straight away when one is given). The old scene is
+## freed before the new one is built, so the two never hold GPU instances at once;
+## the last frame stays on screen in between.
+## Switches to another track. The new scene's track (terrain, road, racing line) is built on
+## a worker thread while this scene and its menu keep running; only the last part
+## (structures, furniture, the scene's own setup) happens on the main thread at the swap.
+## Asking again for the track being built updates where the menu goes afterwards; asking for
+## a different one queues it, and the stale build is dropped when it finishes.
+func rebuild_for_track(id: String, screen := "track", mode := "") -> void:
+	id = id if id != "" else "circuit"
+	menu._flush_save()
+	if _next != null:
+		if _next_args["id"] == id:
+			_next_args["screen"] = screen
+			_next_args["mode"] = mode
+			_queued = {}
+		else:
+			_queued = {"id": id, "screen": screen, "mode": mode}
+		return
+	_begin_build(id, screen, mode)
+
+
+## True while a track is being built for the scene that replaces this one.
+func track_building() -> bool:
+	return _next != null
+
+
+## Which track is being built ("" when none).
+func building_track_id() -> String:
+	if not _queued.is_empty():
+		return _queued["id"]
+	return _next_args.get("id", "") if _next != null else ""
+
+
+## 0..1 progress of the background build and what it is doing.
+func track_build_progress() -> float:
+	if _next == null:
+		return 0.0
+	if _finishing:
+		return 0.95
+	var line := _next_line
+	if line != null:
+		return 0.62 + 0.28 * line.solve_progress
+	return _next_track.build_progress * 0.62 / 0.8
+
+
+func track_build_stage() -> String:
+	if _next == null:
+		return ""
+	if _finishing:
+		return "Finishing up"
+	if _next_line != null:
+		return "Finding the racing line"
+	return _next_track.build_stage
+
+
+func _begin_build(id: String, screen: String, mode: String) -> void:
+	var fresh: DriveScene = load(scene_file_path).instantiate()
+	fresh.track_choice = id
+	var rt := fresh.get_node("RaceTrack") as RaceTrack
+	rt.track_id = id
+	# A track picked in the menu replaces a drawing handed over by the prototype pad.
+	RaceTrack.sketch_stroke = PackedVector2Array()
+	var limits := CarLimits.new(car.tuning)
+	_next = fresh
+	_next_track = rt
+	_next_line = null
+	_next_args = {"id": id, "screen": screen, "mode": mode}
+	_next_task = WorkerThreadPool.add_task(func() -> void:
+		rt.prepare()
+		var line := RacingLine.new(rt, limits)
+		_next_line = line
+		# Loads the line saved for this layout, or solves it and saves it for next time.
+		line.build()
+	, false, "Build track")
+
+
+## Returns true when this scene has just handed over to the new one.
+func _poll_build() -> bool:
+	if _finishing:
+		# One frame has shown "Finishing up"; that frame is held while the swap runs.
+		_finishing = false
+		if not _queued.is_empty():
+			var q := _queued
+			_queued = {}
+			_next.free()
+			_next = null
+			_begin_build(q["id"], q["screen"], q["mode"])
+			return false
+		_swap_to_next()
+		return true
+	if _next_task < 0 or not WorkerThreadPool.is_task_completed(_next_task):
+		return false
+	WorkerThreadPool.wait_for_task_completion(_next_task)
+	_next_task = -1
+	if not _queued.is_empty():
+		var q := _queued
+		_queued = {}
+		_next.free()
+		_next = null
+		_begin_build(q["id"], q["screen"], q["mode"])
+		return false
+	_finishing = true
+	return false
+
+
+func _swap_to_next() -> void:
+	var fresh := _next
+	var args := _next_args
+	_next = null
+	var tree := get_tree()
+	var screen: String = args["screen"]
+	if screen == "track" and menu.active and menu.screen in FrontEnd.SCREENS:
+		screen = menu.screen
+	fresh.carried_settings = race.settings
+	fresh.open_menu = 1
+	fresh.menu_screen = screen
+	fresh.start_after = args["mode"]
+	fresh.name = name
+	var parent := get_parent()
+	var at := get_index()
+	var was_current := tree.current_scene == self
+	# Hold the last frame on screen while the old scene goes and the new one finishes.
+	var still := CanvasLayer.new()
+	still.layer = 100
+	var shot := TextureRect.new()
+	shot.texture = ImageTexture.create_from_image(get_viewport().get_texture().get_image())
+	shot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shot.stretch_mode = TextureRect.STRETCH_SCALE
+	# The image is the window's full pixel size; without this the rect grows to it and
+	# the held frame is drawn zoomed in and cropped.
+	shot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	still.add_child(shot)
+	tree.root.add_child(still)
+	parent.remove_child(self)
+	if current == self:
+		current = null
+	queue_free()
+	tree.process_frame.connect(func() -> void:
+		parent.add_child(fresh)
+		parent.move_child(fresh, mini(at, parent.get_child_count() - 1))
+		if was_current:
+			tree.current_scene = fresh
+		still.queue_free()
+	, CONNECT_ONE_SHOT)
+
+
+func _exit_tree() -> void:
+	# A build still running holds the scene it builds; let it finish before dropping both.
+	if _next_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_next_task)
+		_next_task = -1
+	if _next != null and not _next.is_inside_tree():
+		_next.free()
+		_next = null
+
+
+func _on_ai_tuned(ok: bool) -> void:
+	if ok and drawn_track_id() != "":
+		UserTracks.mark_tuned(drawn_track_id(), car.tuning.car_id)
 
 
 func _build_menu() -> void:
@@ -181,6 +400,10 @@ func _build_menu() -> void:
 	menu_ui.name = "Menu"
 	menu_ui.drive = self
 	ui.add_child(menu_ui)
+	track_sketch = TrackSketch.new()
+	track_sketch.name = "TrackSketch"
+	track_sketch.drive = self
+	ui.add_child(track_sketch)
 	pause_menu = PauseMenu.new()
 	pause_menu.name = "PauseMenu"
 	pause_menu.drive = self
@@ -202,6 +425,8 @@ func _wants_menu() -> bool:
 
 
 func start_mode(mode: String, track_id: String) -> void:
+	if drawn_track_id() != "":
+		UserTracks.mark_raced(drawn_track_id())
 	last_lap = -1.0
 	best_lap = -1.0
 	_best_trace = PackedFloat32Array()
@@ -474,6 +699,8 @@ func _update_lap() -> void:
 		if _track_index > n * 0.9 and idx < n * 0.1:
 			if _lap_start >= 0.0:
 				last_lap = _clock - _lap_start
+				if drawn_track_id() != "":
+					UserTracks.record_lap(drawn_track_id(), car.tuning.car_id, last_lap)
 				var record := best_lap < 0.0 or last_lap < best_lap
 				best_lap = last_lap if best_lap < 0.0 else minf(best_lap, last_lap)
 				if solo_hot_lap and record and _trace.count(-1.0) < n * 0.1:
@@ -549,6 +776,8 @@ func _apply_lighting() -> void:
 			track.furniture.set_lighting(lighting().preset)
 		if playground != null:
 			playground.set_lighting(lighting().preset)
+		if track.structures != null:
+			track.structures.set_lighting(lighting().preset)
 		if rig != null:
 			rig.relight()
 
@@ -570,6 +799,8 @@ func _apply_graphics() -> void:
 		track.surfaces.apply_graphics()
 	if track.furniture != null:
 		track.furniture.apply_graphics()
+	if track.structures != null:
+		track.structures.apply_graphics()
 	rig.apply_graphics()
 
 
@@ -600,6 +831,8 @@ func restore_state(s: Array) -> void:
 
 
 func _process(delta: float) -> void:
+	if _poll_build():
+		return
 	remote.process()
 	if watched != null and (not race.in_race() or not race.competitors.has(watched) or not is_instance_valid(watched.car)):
 		watch_own()
