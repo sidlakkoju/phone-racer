@@ -10,8 +10,8 @@ extends SceneTree
 ## TUNNEL_SECONDS (default 70) is how long to record once the race starts; TUNNEL_VIEW is
 ## chase, cockpit, hood or bumper; TUNNEL_WATCH is which car to follow (0 the leader,
 ## 1 second place...); TUNNEL_OPP is the number of opponents; TUNNEL_OFF=1 records without
-## the tunnel sound (the "before"); TUNNEL_OUT names the output (logs/audio/<name>.wav and
-## <name>.csv).
+## the tunnel sound (the "before"); TUNNEL_BUS records one bus instead of Master (for
+## example Opponents); TUNNEL_OUT names the output (logs/audio/<name>.wav and <name>.csv).
 
 const OUT_DIR := "res://../logs/audio"
 
@@ -26,6 +26,7 @@ var log_rows: PackedStringArray = ["audio_t,watched_index,enclosure,opponent_enc
 var watch_place := 1
 var view := "chase"
 var off := false
+var capture_added := false
 
 
 func _env(key: String, fallback: String) -> String:
@@ -40,9 +41,10 @@ func _initialize() -> void:
 	off = _env("TUNNEL_OFF", "0") == "1"
 	capture = AudioEffectCapture.new()
 	capture.buffer_length = 1.0
-	AudioServer.add_bus_effect(0, capture)
 	drive = load("res://scenes/drive.tscn").instantiate()
 	get_root().add_child(drive)
+	if _env("TUNNEL_BUS", "") == "":
+		AudioServer.add_bus_effect(0, capture)
 
 
 func _process(delta: float) -> bool:
@@ -50,6 +52,11 @@ func _process(delta: float) -> bool:
 	var audio := drive.audio
 	if audio == null or not audio.ready_to_play:
 		return false
+	var bus := _env("TUNNEL_BUS", "")
+	# Last on the bus (after the tunnel effect, which the audio adds once the track is known).
+	if bus != "" and phase == 1 and not capture_added:
+		capture_added = true
+		AudioServer.add_bus_effect(AudioServer.get_bus_index(bus), capture)
 	if off:
 		# Keep the track, drop what the audio knows about its structures: the tunnel
 		# effects are never placed, so they pass the buses through untouched.

@@ -38,6 +38,9 @@ var acoustics: TunnelAcoustics
 var tunnel_ticks: Array = []
 const CHASE_BACK := 6.0
 const CHASE_HEIGHT := 2.3
+## AUDIO_VIEW=cockpit: the listener sits behind the engine's sound point, at head height.
+const COCKPIT_REACH := CarAudio.SOURCE_SPREAD
+const COCKPIT_HEIGHT := 1.1
 
 
 func _initialize() -> void:
@@ -307,7 +310,7 @@ func _physics_process(delta: float) -> bool:
 	car.input_brake = brake
 	if acoustics != null and car.track != null:
 		var here: int = state.get("hint", track.nearest(car.global_position, -1))
-		var at := acoustics.locate(here, -CHASE_BACK)
+		var at := acoustics.locate(here, 0.0 if OS.get_environment("AUDIO_VIEW") == "cockpit" else -CHASE_BACK)
 		tunnel_ticks.append([at[0], at[1], track.lateral_offset(car.global_position, here)])
 	var f: CarFeedback = audio.feedback
 	rows.append("%.4f,%.1f,%.1f,%d,%.3f,%.3f,%.1f,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.1f,%.3f,%.3f,%.3f" % [t, f.rpm, audio.director.rpm, f.gear, f.engine_load, f.throttle, f.speed_kmh, int(f.limiter), f.front_slip, f.rear_slip, f.wheelspin, f.lock, f.curb, f.curb_hz, f.grass, audio.director.slide, rad_to_deg(slip)])
@@ -535,6 +538,8 @@ func _tunnel(tl: AudioTimeline, total: int, out_l: PackedFloat64Array, out_r: Pa
 	if not covered:
 		return
 	var fx := NativeTunnelEffect.new()
+	var cockpit := OS.get_environment("AUDIO_VIEW") == "cockpit"
+	var wet := float(OS.get_environment("TUNNEL_WET")) if OS.get_environment("TUNNEL_WET") != "" else (CarAudio.COCKPIT_WET if cockpit else 1.0)
 	var per_tick := OUT_RATE * TICK
 	# The timeline starts after the settle ticks; tunnel rows are per physics tick of the run.
 	var skip := tunnel_ticks.size() - tl.ticks
@@ -547,7 +552,10 @@ func _tunnel(tl: AudioTimeline, total: int, out_l: PackedFloat64Array, out_r: Pa
 			continue
 		var row: Array = tunnel_ticks[clampi(k + skip, 0, tunnel_ticks.size() - 1)]
 		if row[0] >= 0:
-			fx.place(acoustics.fields[row[0]], row[1], row[2], CHASE_BACK, CHASE_HEIGHT, CarAudio.SOURCE_HEIGHT, 1.0, 1.0)
+			if cockpit:
+				fx.place(acoustics.fields[row[0]], row[1], row[2], COCKPIT_REACH, COCKPIT_HEIGHT, CarAudio.SOURCE_HEIGHT, 1.0, wet)
+			else:
+				fx.place(acoustics.fields[row[0]], row[1], row[2], CHASE_BACK, CHASE_HEIGHT, CarAudio.SOURCE_HEIGHT, 1.0, wet)
 			busy_until = k + int(4.0 / TICK)
 		elif k > busy_until:
 			# Far from any structure and its tail gone: leave the mix untouched.

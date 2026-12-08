@@ -39,10 +39,11 @@ const OWN_OPEN_CUTOFF := 20000.0
 const SIDE_PAN := 0.5
 const EVENT_BUSES := ["Engine", "Tires", "Impacts"]
 const RERENDER_DELAY := 0.5
-## Height of a car's engine and tyres (the sound sources) above the road.
+## Height of a car's engine and tyres (the sound sources) above the road, and the nearest
+## they count as being to the listener: a car's noise comes from all over it (exhaust,
+## four tyres), so even from the driver's seat it is a couple of metres away on average.
 const SOURCE_HEIGHT := 0.45
-## Opponents nearer than this are heard at full level against the tunnel's reflections.
-const OPPONENT_NEAR := 10.0
+const SOURCE_SPREAD := 2.0
 ## The cockpit hears the cabin's muffled engine, but a tunnel sends back the car's outside
 ## noise, which comes in through the glass: in-car recordings lift 2-4 kHz by 5-8 dB.
 const COCKPIT_WET := 2.2
@@ -92,7 +93,8 @@ var _own_gain := 1.0
 var acoustics: TunnelAcoustics
 var tunnel_own: NativeTunnelEffect
 var tunnel_opponents: NativeTunnelEffect
-## The listener's enclosure (0 in the open) and the loudest enclosed opponent's.
+## The listener's enclosure (0 in the open), and the enclosure of the opponent the
+## Opponents bus is tuned to, weighted by its share of what is heard of the opponents.
 var enclosure := 0.0
 var opponent_enclosure := 0.0
 var _acoustics_track: RaceTrack
@@ -312,6 +314,9 @@ func _update_opponents(delta: float) -> void:
 	var loudest := -1
 	var loudest_value := 0.0
 	var loudest_distance := 0.0
+	var energy := 0.0
+	var enclosures := PackedFloat32Array()
+	var distances := PackedFloat32Array()
 	if camera != null:
 		var inv := camera.global_transform.affine_inverse()
 		var basis_inv := camera.global_transform.basis.inverse()
@@ -321,13 +326,20 @@ func _update_opponents(delta: float) -> void:
 			var rel := basis_inv * (other.linear_velocity - _listener_velocity)
 			var local := inv * source
 			_mixer.set_voice(i, local, rel, other.engine_rpm, other.engine_load, other.input_throttle, other.limiter, _squeal(other), absf(other.speed), other.visible)
-			var distance := local.length()
-			if acoustics != null and other.visible and indices[i] >= 0:
-				var value := acoustics.enclosure(indices[i]) * minf(1.0, OPPONENT_NEAR / maxf(distance, 1.0))
-				if value > loudest_value:
-					loudest_value = value
-					loudest = i
-					loudest_distance = distance
+			if acoustics != null:
+				var distance := maxf(local.length(), 1.0)
+				distances.append(distance)
+				enclosures.append(acoustics.enclosure(indices[i]) if other.visible and indices[i] >= 0 else 0.0)
+				if other.visible:
+					energy += 1.0 / (distance * distance)
+	# The Opponents bus has one tunnel effect: give it the enclosed opponent that makes up
+	# most of what is heard of them, scaled by that share.
+	for i in enclosures.size():
+		var value := enclosures[i] / (distances[i] * distances[i] * maxf(energy, 1e-6))
+		if value > loudest_value:
+			loudest_value = value
+			loudest = i
+			loudest_distance = distances[i]
 	_place_opponents(loudest, indices[loudest] if loudest >= 0 else -1, loudest_value, loudest_distance)
 
 
@@ -427,7 +439,7 @@ func _update_tunnel(camera: ChaseCamera) -> void:
 	_listener_lateral = (camera.global_position - t.points[i]).dot(side)
 	_listener_height = clampf(camera.global_position.y - t.points[i].y, 0.5, 6.0)
 	var engine_at := subject.global_transform * Vector3(0, SOURCE_HEIGHT, subject.tuning.wheelbase * 0.5)
-	var source_distance := (camera.global_position - engine_at).length()
+	var source_distance := maxf((camera.global_position - engine_at).length(), SOURCE_SPREAD)
 	var cabin := camera.is_inside()
 	enclosure = tunnel_own.place(acoustics.fields[_listener_cover], _listener_along, _listener_lateral, source_distance, _listener_height, SOURCE_HEIGHT, 1.0, COCKPIT_WET if cabin else 1.0)
 
@@ -443,7 +455,8 @@ func _place_opponents(loudest: int, index: int, value: float, distance: float) -
 		var at := acoustics.locate(index)
 		if at[0] >= 0:
 			_opponents_open = false
-			tunnel_opponents.place(acoustics.fields[at[0]], at[1], 0.0, clampf(distance, 2.0, 60.0), _listener_height, SOURCE_HEIGHT, minf(1.0, OPPONENT_NEAR / maxf(distance, 1.0)) * (1.0 - enclosure), 1.0)
+			var share := value / maxf(NativeTunnelEffect.enclosure(acoustics.fields[at[0]], at[1]), 1e-3)
+			tunnel_opponents.place(acoustics.fields[at[0]], at[1], 0.0, clampf(distance, SOURCE_SPREAD, 80.0), _listener_height, SOURCE_HEIGHT, share * (1.0 - enclosure), 1.0)
 			return
 	if not _opponents_open:
 		_opponents_open = true
