@@ -250,6 +250,8 @@ func set_value(key: String, value: Variant) -> bool:
 			s.laps = float(clampi(int(value), 1, MAX_LAPS))
 		"graphics":
 			drive.set_graphics(clampi(int(value), 0, Graphics.TIERS.size() - 1))
+		"frame_rate":
+			drive.set_frame_rate(120 if int(value) >= 120 else 60)
 		_:
 			return false
 	_save_in = SAVE_DELAY
