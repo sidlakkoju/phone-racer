@@ -477,7 +477,7 @@ Drawn tracks have start/finish straights of different lengths, so the start/fini
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** start end, ground level, printed face on local Y=0 facing -Y (track side), frame and legs extend to +Y
 - **Tiling:** 6.0 m along +X
-- **Graphic:** fictional brand KORVANE
+- **Graphic:** Monkey Racing (the team: the pixel bichon on lavender)
 - **Special meshes:** `sponsor_board_1_col` (collision, 12 triangles)
 
 ### sponsor_board_2
@@ -488,7 +488,7 @@ Drawn tracks have start/finish straights of different lengths, so the start/fini
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** start end, ground level, printed face on local Y=0 facing -Y (track side), frame and legs extend to +Y
 - **Tiling:** 6.0 m along +X
-- **Graphic:** fictional brand ZEPHRIQ
+- **Graphic:** Photos Swipe (the owner's app, its icon and blue)
 - **Special meshes:** `sponsor_board_2_col` (collision, 12 triangles)
 
 ### sponsor_board_3
@@ -499,7 +499,7 @@ Drawn tracks have start/finish straights of different lengths, so the start/fini
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** start end, ground level, printed face on local Y=0 facing -Y (track side), frame and legs extend to +Y
 - **Tiling:** 6.0 m along +X
-- **Graphic:** fictional brand TALVIQ
+- **Graphic:** sidlakkoju.github.io
 - **Special meshes:** `sponsor_board_3_col` (collision, 12 triangles)
 
 ### sponsor_board_4
@@ -510,7 +510,7 @@ Drawn tracks have start/finish straights of different lengths, so the start/fini
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** start end, ground level, printed face on local Y=0 facing -Y (track side), frame and legs extend to +Y
 - **Tiling:** 6.0 m along +X
-- **Graphic:** fictional brand ORBEXA
+- **Graphic:** Monkey Raceway (the circuit, with a chequer block)
 - **Special meshes:** `sponsor_board_4_col` (collision, 12 triangles)
 
 ### sponsor_board_5
@@ -521,7 +521,7 @@ Drawn tracks have start/finish straights of different lengths, so the start/fini
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** start end, ground level, printed face on local Y=0 facing -Y (track side), frame and legs extend to +Y
 - **Tiling:** 6.0 m along +X
-- **Graphic:** fictional brand MIRADOX
+- **Graphic:** UVA Course Explorer (its logo and uvacourseexplorer.com)
 - **Special meshes:** `sponsor_board_5_col` (collision, 12 triangles)
 
 ### sponsor_board_6
@@ -532,7 +532,7 @@ Drawn tracks have start/finish straights of different lengths, so the start/fini
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** start end, ground level, printed face on local Y=0 facing -Y (track side), frame and legs extend to +Y
 - **Tiling:** 6.0 m along +X
-- **Graphic:** fictional brand VELKYR
+- **Graphic:** the Roadster's flat side profile on black
 - **Special meshes:** `sponsor_board_6_col` (collision, 12 triangles)
 
 ## Family: buildings (`art/env/buildings.blend`)
@@ -612,7 +612,7 @@ Drawn tracks have start/finish straights of different lengths, so the start/fini
 - **File:** `game/env/hd/flag_pole.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 2.79 x 0.70 x 8.12 m
 - **Triangles:** LOD0 348, LOD1 118, LOD2 23
-- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_flag` (flag 1024x512 (albedo, normal), two-sided)
+- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_flag` (flag 4096x1024 (albedo, normal), two-sided: a 4 x 2 grid of flags; `TrackFurniture.flag_rect` picks one per pole through the `flag_rect` instance uniform)
 - **Pivot:** pole base centre on the ground; flag flies toward +X
 - **Tiling:** single prop
 - **Special meshes:** `flag_pole_col` (collision, 24 triangles), `flag_cloth` (320 triangles)

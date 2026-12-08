@@ -8,6 +8,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from atlas_layout import R, ATLAS_SIZE, SPONSORS
+import brand_art
 
 ENV = os.path.dirname(HERE)
 CC0 = os.path.join(ENV, "source", "cc0")
@@ -553,72 +554,10 @@ def pil_arr(im):
     return np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
 
 
-def sponsor_art(i, w=1024, h=256):
-    name = SPONSORS[i]
-    S = 2
-    W2, H2 = w * S, h * S
-    specs = [
-        dict(bg=(14, 28, 66), fg=(245, 245, 245), ac=(240, 120, 20), f=F_AVENIR, tag="LUBRICANTS"),
-        dict(bg=(250, 205, 20), fg=(15, 15, 15), ac=(15, 15, 15), f=F_FUTURA, tag="ENERGY"),
-        dict(bg=(200, 22, 28), fg=(250, 250, 250), ac=(250, 250, 250), f=F_IMPACT, tag="TYRES"),
-        dict(bg=(244, 244, 240), fg=(0, 120, 130), ac=(240, 90, 40), f=F_GILL, tag="TIMING"),
-        dict(bg=(16, 16, 18), fg=(170, 230, 30), ac=(170, 230, 30), f=F_AVENIR, tag="PRO TOOLS"),
-        dict(bg=(235, 110, 15), fg=(255, 255, 255), ac=(20, 30, 80), f=F_ROCK, tag="RACE FUEL"),
-    ]
-    sp = specs[i]
-    im = Image.new("RGB", (W2, H2), sp["bg"])
-    d = ImageDraw.Draw(im)
-    lx = int(150 * S)
-    cy = H2 // 2
-    if i == 0:
-        for k in range(3):
-            x = (50 + k * 42) * S
-            d.polygon([(x, cy - 80 * S), (x + 36 * S, cy - 80 * S), (x + 86 * S, cy), (x + 36 * S, cy + 80 * S), (x, cy + 80 * S), (x + 50 * S, cy)], fill=sp["ac"] if k < 2 else sp["fg"])
-        lx = 240 * S
-    elif i == 1:
-        d.ellipse([40 * S, cy - 88 * S, 216 * S, cy + 88 * S], fill=sp["ac"])
-        d.polygon([(140 * S, cy - 70 * S), (95 * S, cy + 10 * S), (125 * S, cy + 10 * S), (105 * S, cy + 72 * S), (165 * S, cy - 14 * S), (132 * S, cy - 14 * S)], fill=sp["bg"])
-        lx = 250 * S
-    elif i == 2:
-        d.ellipse([40 * S, cy - 90 * S, 220 * S, cy + 90 * S], outline=sp["ac"], width=26 * S)
-        for k in range(12):
-            import math
-            a = k * math.pi / 6
-            cx = 130 * S
-            d.line([(cx + math.cos(a) * 62 * S, cy + math.sin(a) * 62 * S), (cx + math.cos(a + 0.25) * 92 * S, cy + math.sin(a + 0.25) * 92 * S)], fill=sp["bg"], width=6 * S)
-        lx = 255 * S
-    elif i == 3:
-        d.ellipse([50 * S, cy - 80 * S, 210 * S, cy + 80 * S], outline=sp["fg"], width=10 * S)
-        d.ellipse([104 * S, cy - 26 * S, 156 * S, cy + 26 * S], fill=sp["fg"])
-        d.ellipse([180 * S, cy - 70 * S, 222 * S, cy - 28 * S], fill=sp["ac"])
-        lx = 250 * S
-    elif i == 4:
-        d.polygon([(40 * S, cy + 80 * S), (110 * S, cy - 80 * S), (150 * S, cy - 80 * S), (190 * S, cy + 10 * S), (230 * S, cy - 80 * S), (250 * S, cy - 80 * S), (200 * S, cy + 80 * S), (170 * S, cy + 80 * S), (130 * S, cy - 20 * S), (80 * S, cy + 80 * S)], fill=sp["ac"])
-        lx = 280 * S
-    else:
-        for k in range(5):
-            x = (30 + k * 44) * S
-            d.polygon([(x + 60 * S, 0), (x + 84 * S, 0), (x + 24 * S, H2), (x, H2)], fill=sp["ac"])
-        lx = 290 * S
-    fs = 150 * S
-    f = font(sp["f"], fs)
-    while d.textlength(name, font=f) > W2 - lx - 60 * S:
-        fs -= 4
-        f = font(sp["f"], fs)
-    d.text((lx, cy - 22 * S), name, font=f, fill=sp["fg"], anchor="lm")
-    ft = font(F_FUTURA_C, 40 * S)
-    d.text((lx + 4 * S, cy + 82 * S), "  ".join(sp["tag"]), font=ft, fill=sp["ac"] if i not in (2, 4) else sp["fg"], anchor="lm")
-    return im.resize((w, h), Image.LANCZOS)
-
-
 def build_signage():
     A = Atlas("signage")
     for i in range(6):
-        art = sponsor_art(i)
-        im = Image.new("RGB", (2048, 256))
-        im.paste(art, (0, 0))
-        im.paste(art, (1024, 0))
-        alb = pil_arr(im)
+        alb = pil_arr(brand_art.board(i))
         alb, rough, metal, nrm = weather_sign(alb, 100 + i, 0.4, (), True)
         rough = np.clip(rough - 0.1 + ss(0.5, 0.9, noise(2048, 256, 8, 2, 170 + i, 3)) * 0.15, 0.2, 1)
         A.put("sponsor_%d" % (i + 1), alb, rough, metal, nrm)
@@ -1050,19 +989,11 @@ def build_frond():
 
 def build_flag():
     A = Atlas("flag")
-    w, h = 1024, 512
-    S = 2
-    im = Image.new("RGB", (w * S, h * S), (236, 236, 232))
-    d = ImageDraw.Draw(im)
-    c = 64 * S
-    for i in range(16):
-        for j in range(8):
-            if (i + j) % 2 == 0:
-                d.rectangle([i * c, j * c, (i + 1) * c - 1, (j + 1) * c - 1], fill=(22, 22, 24))
-    alb = pil_arr(im.resize((w, h), Image.LANCZOS))
+    w, h = ATLAS_SIZE["flag"]
+    alb = pil_arr(brand_art.flag_sheet())
     wv = tiled("Fabric061", "Color", w, h, 0.25).mean(axis=2)
     alb *= (0.85 + (wv - wv.mean()) * 1.2)[..., None]
-    n1 = noise(w, h, 6, 3, 701, 4)
+    n1 = noise(w, h, 24, 6, 701, 4)
     alb = alb * (0.9 + n1[..., None] * 0.15) * 0.92 + 0.02
     A.put("flag", alb, np.full((h, w), 0.8, np.float32), None, ndec(tiled("Fabric061", "NormalGL", w, h, 0.25), 0.5))
     A.save(maps=("albedo", "normal"))

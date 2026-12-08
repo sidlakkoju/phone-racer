@@ -2,7 +2,7 @@ class_name TrackCatalog
 extends RefCounted
 
 const TRACKS := [
-	{"id": "circuit", "name": "Hillside circuit", "modes": ["race", "free", "hotlap"]},
+	{"id": "circuit", "name": "Monkey Raceway", "modes": ["race", "free", "hotlap"]},
 	{"id": "playground", "name": "Roadster playground", "modes": ["free", "topspeed"], "detail": "Ramps, jumps and a 4-mile runway"},
 ]
 const DRAWN_MODES := ["race", "free", "hotlap"]
