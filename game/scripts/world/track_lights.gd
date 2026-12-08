@@ -506,6 +506,7 @@ func set_preset(p: SkyPreset) -> void:
 		if hm != null:
 			hm.set_shader_parameter("energy", p.halo_energy if _strength > 0.0 else 0.0)
 			hm.set_shader_parameter("tint", Vector3(c.r, c.g, c.b))
+			hm.set_shader_parameter("fog", Vector3(p.fog_density, p.fog_depth_begin, p.fog_depth_end))
 	for n in get_children():
 		if n.has_meta("halo"):
 			(n as Node3D).visible = _strength > 0.0
