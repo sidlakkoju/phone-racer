@@ -51,20 +51,69 @@ Free signing expires after 7 days; rerun the install script to refresh it.
 
 The whole game also runs on the iPhone as its own app, **Racer** (`com.phoneracer.game.p3x24ujsh2`), separate from the controller. It is built from `game/` with Godot's iOS export.
 
+**Controls:**
+- **Steering:** tilt the phone like a wheel. CENTER in the More tray, or a tap on the tilt gauge, re-centres it.
+- **Pedals:** brake and throttle are the full-height strips at the left and right edges.
+- **Top bar:** Pause, Rewind (hold), View (next camera), Reset view, and ••• More for the rest. More has center, reset car, race modes, racing line, watch, tune, settings and the main menu.
+- **Look back:** hold the top-left pad.
+- **Look around:** hold the top-right pad and drag, or pull it down to lock the look. While it's locked, drag the view to look around and pinch to zoom.
+
+Settings has the graphics tier and a 60 / 120 fps choice. Both start from defaults for the phone's model and are saved on the phone.
+
+#### Installing on your iPhone
+
+You need:
+- a Mac with Xcode, signed in to an Apple account in team **P3X24UJSH2** (Xcode → Settings → Accounts), the same as for the controller app;
+- Godot 4.7.2 on `PATH` as `godot`;
+- Rust with `rustup`.
+
 Once per Mac:
 
-1. Install the Rust iOS targets: `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
-2. Install Godot's iOS export templates: `tools/ios/install_templates.sh` (downloads the 1.3 GB template archive once and keeps only `ios.zip`).
+```bash
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+tools/ios/install_templates.sh
+```
 
-To install on a plugged-in, unlocked iPhone with Developer Mode on:
+The second command downloads Godot's 1.3 GB export-template archive once and keeps only `ios.zip`, in `~/Library/Application Support/Godot/export_templates/4.7.2.stable/`.
+
+Once per iPhone: plug it in, tap **Trust**, and turn on **Settings → Privacy & Security → Developer Mode** (the phone restarts). If you installed the controller app this way, this is already done.
+
+Then, from a checkout of `feature/ios-game`, with the iPhone plugged in and unlocked:
 
 ```bash
+tools/build_native.sh
 tools/ios/install_game.sh
 ```
 
-It builds the Rust library for iOS (`tools/ios/build_native.sh`), exports the Xcode project to `build/ios/` (`tools/ios/export.sh`), builds it signed with team P3X24UJSH2 and installs it. If Xcode can't sign from the command line, open `build/ios/PhoneRacerGame.xcodeproj`, pick the team under Signing & Capabilities and press Run.
+`install_game.sh` does four things:
 
-For the iOS Simulator, `tools/ios/build_simulator.sh` builds `build/ios-sim/dd/Build/Products/Debug-iphonesimulator/PhoneRacerGame.app` (from the "iOS Simulator" preset, which also packs `game/tests/` so capture scripts can run with `--script`). Godot's official templates have no arm64 simulator build, so the first run compiles one from Godot's source (`tools/ios/build_sim_template.sh`, about 25 minutes, cached in `~/.cache/phone-racer`). The simulator has no Metal support for Godot, so it renders with the OpenGL Compatibility renderer; it is good for checking the interface, not for graphics or frame rate.
+1. builds the Rust library for iOS (`tools/ios/build_native.sh`);
+2. exports the Xcode project to `build/ios/` (`tools/ios/export.sh release`);
+3. builds it signed for development with team P3X24UJSH2 (`xcodebuild -allowProvisioningUpdates`);
+4. installs and launches it with `xcrun devicectl`.
+
+The first build takes several minutes. Later builds take about a minute. The app is about 206 MB.
+
+If command-line signing fails (for example "No Accounts" or "No profiles"):
+
+1. open `build/ios/PhoneRacerGame.xcodeproj` in Xcode;
+2. choose the **PhoneRacerGame** target → Signing & Capabilities → Team **P3X24UJSH2** ("Automatically manage signing" is already on);
+3. pick your iPhone as the run destination and press **Run**.
+
+The first launch on the phone may ask you to trust the developer in **Settings → General → VPN & Device Management**. Free signing expires after 7 days; rerun the install script to refresh it.
+
+**Notes:**
+- The first launch takes longer while Godot compiles its shaders for the phone. Later launches are quicker.
+- The high-resolution sky and ground textures are not in git (see "Notes for agents"). Without `tools/env/build_env_assets.sh` the app uses the small fallbacks, like the Mac.
+- `tools/ios/install_game.sh debug` builds the debug template instead, which prints Godot's log to Xcode's console.
+
+#### iOS Simulator
+
+`tools/ios/build_simulator.sh` builds `build/ios-sim/dd/Build/Products/Debug-iphonesimulator/PhoneRacerGame.app` from the "iOS Simulator" preset. That preset also packs `game/tests/`, so capture scripts run with `--script res://tests/<script>.gd`.
+
+Godot's official templates have no arm64 simulator build, so the first run compiles one from Godot's source: `tools/ios/build_sim_template.sh`, about 25 minutes, cached in `~/.cache/phone-racer`.
+
+The simulator has no Metal support for Godot, so it renders with the OpenGL Compatibility renderer in software, at a few seconds per frame. It's good for checking the interface, not for graphics, frame rate or haptics.
 
 ## Controls
 
