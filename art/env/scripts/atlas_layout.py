@@ -29,6 +29,10 @@ ATLAS_SIZE = {
     "flag": (1024, 512),
     "frond": (512, 256),
     "contact": (64, 64),
+    "struct_concrete": (2048, 2048),
+    "struct_stone": (2048, 2048),
+    "struct_brick": (2048, 2048),
+    "structures": (2048, 2048),
 }
 
 R = {}
@@ -104,3 +108,12 @@ _add("contact", "contact", 0, 0, 64, 64, pad=2)
 _add("flag", "flag", 0, 0, 1024, 512, pad=0)
 _add("frond_green", "frond", 0, 0, 512, 128, pad=1)
 _add("frond_dead", "frond", 0, 128, 512, 128, pad=1)
+
+_add("st_concrete", "struct_concrete", 0, 0, 2048, 2048, 4.0, 4.0, 0)
+_add("st_stone", "struct_stone", 0, 0, 2048, 2048, 3.0, 3.0, 0)
+_add("st_brick", "struct_brick", 0, 0, 2048, 2048, 2.1, 2.1, 0)
+_add("st_tile_wall", "structures", 0, 0, 2048, 768, 4.0, 5.6)
+_add("st_ceiling", "structures", 0, 768, 2048, 256, 4.0, 2.0)
+_add("st_steel", "structures", 0, 1024, 2048, 384, 2.0, 2.4)
+_add("st_steel_plain", "structures", 0, 1408, 2048, 128, 2.0, 0.5)
+_add("st_soil", "structures", 0, 1536, 2048, 256, 4.0, 1.0)

@@ -32,6 +32,15 @@ var rows: PackedStringArray = []
 var only := ""
 var settle := 0
 var summary: PackedStringArray = []
+## Tunnels and bridges on a drawn track (SKETCH_TRACK): per tick, the cover the chase
+## camera is in and where, for the offline tunnel effect. TUNNEL_OFF=1 renders without it.
+var acoustics: TunnelAcoustics
+var tunnel_ticks: Array = []
+const CHASE_BACK := 6.0
+const CHASE_HEIGHT := 2.3
+## AUDIO_VIEW=cockpit: the listener sits behind the engine's sound point, at head height.
+const COCKPIT_REACH := CarAudio.SOURCE_SPREAD
+const COCKPIT_HEIGHT := 1.1
 
 
 func _initialize() -> void:
@@ -104,6 +113,8 @@ func _next() -> void:
 	t = 0.0
 	state = {}
 	rows = []
+	tunnel_ticks = []
+	acoustics = TunnelAcoustics.for_track(track) if OS.get_environment("TUNNEL_OFF") != "1" else null
 	var scripted: bool = SCENARIOS[index][2]
 	car.tuning.abs_enabled = 1.0
 	car.tuning.tc_enabled = 1.0
@@ -297,6 +308,10 @@ func _physics_process(delta: float) -> bool:
 	car.input_steer = steer
 	car.input_throttle = throttle
 	car.input_brake = brake
+	if acoustics != null and car.track != null:
+		var here: int = state.get("hint", track.nearest(car.global_position, -1))
+		var at := acoustics.locate(here, 0.0 if OS.get_environment("AUDIO_VIEW") == "cockpit" else -CHASE_BACK)
+		tunnel_ticks.append([at[0], at[1], track.lateral_offset(car.global_position, here)])
 	var f: CarFeedback = audio.feedback
 	rows.append("%.4f,%.1f,%.1f,%d,%.3f,%.3f,%.1f,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.1f,%.3f,%.3f,%.3f" % [t, f.rpm, audio.director.rpm, f.gear, f.engine_load, f.throttle, f.speed_kmh, int(f.limiter), f.front_slip, f.rear_slip, f.wheelspin, f.lock, f.curb, f.curb_hz, f.grass, audio.director.slide, rad_to_deg(slip)])
 	if t >= SCENARIOS[index][1]:
@@ -512,6 +527,50 @@ func _mix_event(e: Array, total: int, left: PackedFloat32Array, right: PackedFlo
 		n += 1
 
 
+## Runs the compressed mix through the tunnel effect in place (it is on the Car bus between
+## the compressor and the limiter in the game), as the chase camera hears it.
+func _tunnel(tl: AudioTimeline, total: int, out_l: PackedFloat64Array, out_r: PackedFloat64Array) -> void:
+	if acoustics == null or tunnel_ticks.is_empty():
+		return
+	var covered := false
+	for row: Array in tunnel_ticks:
+		covered = covered or row[0] >= 0
+	if not covered:
+		return
+	var fx := NativeTunnelEffect.new()
+	var cockpit := OS.get_environment("AUDIO_VIEW") == "cockpit"
+	var wet := float(OS.get_environment("TUNNEL_WET")) if OS.get_environment("TUNNEL_WET") != "" else (CarAudio.COCKPIT_WET if cockpit else 1.0)
+	var per_tick := OUT_RATE * TICK
+	# The timeline starts after the settle ticks; tunnel rows are per physics tick of the run.
+	var skip := tunnel_ticks.size() - tl.ticks
+	var block_in := PackedVector2Array()
+	var busy_until := -1
+	for k in tl.ticks:
+		var n0 := int(ceil(k * per_tick))
+		var n1 := mini(int(ceil((k + 1) * per_tick)), total)
+		if n1 <= n0:
+			continue
+		var row: Array = tunnel_ticks[clampi(k + skip, 0, tunnel_ticks.size() - 1)]
+		if row[0] >= 0:
+			if cockpit:
+				fx.place(acoustics.fields[row[0]], row[1], row[2], COCKPIT_REACH, COCKPIT_HEIGHT, CarAudio.SOURCE_HEIGHT, 1.0, wet)
+			else:
+				fx.place(acoustics.fields[row[0]], row[1], row[2], CHASE_BACK, CHASE_HEIGHT, CarAudio.SOURCE_HEIGHT, 1.0, wet)
+			busy_until = k + int(4.0 / TICK)
+		elif k > busy_until:
+			# Far from any structure and its tail gone: leave the mix untouched.
+			continue
+		else:
+			fx.open_air()
+		block_in.resize(n1 - n0)
+		for i in n1 - n0:
+			block_in[i] = Vector2(out_l[n0 + i], out_r[n0 + i])
+		var block := fx.process(OUT_RATE, block_in)
+		for i in block.size():
+			out_l[n0 + i] = block[i].x
+			out_r[n0 + i] = block[i].y
+
+
 func _finish(name: String) -> void:
 	var started := Time.get_ticks_msec()
 	var tl := audio.timeline
@@ -596,6 +655,28 @@ func _finish(name: String) -> void:
 	var v2: float = volumes[2]
 	var v3: float = volumes[3]
 	var master := tuning.volume
+	# Float64, so a track without tunnels renders exactly as it did before they existed.
+	var out_l := PackedFloat64Array()
+	out_l.resize(total)
+	var out_r := PackedFloat64Array()
+	out_r.resize(total)
+	var gains := PackedFloat32Array()
+	gains.resize(total)
+	var inputs := PackedFloat32Array()
+	inputs.resize(total)
+	for n in total:
+		var l := (e_l[n] * v0 + t_l[n] * v1 + a_l[n] * v2 + i_l[n] * v3) * master
+		var r := (e_r[n] * v0 + t_r[n] * v1 + a_r[n] * v2 + i_r[n] * v3) * master
+		var mag := maxf(absf(l), absf(r))
+		inputs[n] = mag
+		env += (mag - env) * (attack if mag > env else release)
+		var comp := makeup
+		if env > threshold:
+			comp *= pow(env / threshold, 1.0 / 2.5 - 1.0)
+		gains[n] = comp
+		out_l[n] = l * comp
+		out_r[n] = r * comp
+	_tunnel(tl, total, out_l, out_r)
 	for n in total:
 		var el := e_l[n] * v0
 		var er := e_r[n] * v0
@@ -605,18 +686,11 @@ func _finish(name: String) -> void:
 		var ar := a_r[n] * v2
 		var il := i_l[n] * v3
 		var ir := i_r[n] * v3
-		var l := (el + tl_ + al + il) * master
-		var r := (er + tr + ar + ir) * master
+		pre_peak = maxf(pre_peak, inputs[n])
+		min_comp = minf(min_comp, gains[n])
+		var l := out_l[n]
+		var r := out_r[n]
 		var mag := maxf(absf(l), absf(r))
-		pre_peak = maxf(pre_peak, mag)
-		env += (mag - env) * (attack if mag > env else release)
-		var comp := makeup
-		if env > threshold:
-			comp *= pow(env / threshold, 1.0 / 2.5 - 1.0)
-		min_comp = minf(min_comp, comp)
-		l *= comp
-		r *= comp
-		mag = maxf(absf(l), absf(r))
 		var wanted := minf(1.0, ceiling / maxf(mag, 1e-9))
 		if wanted < limit_gain:
 			limit_gain = wanted

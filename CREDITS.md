@@ -25,3 +25,10 @@ Surfaces (ambientCG, 2K JPG zips from https://ambientcg.com/get?file=<id>_2K-JPG
 - Grass 001, https://ambientcg.com/view?id=Grass001, 38,930,280 bytes. Longer grass further out.
 - Gravel 023, https://ambientcg.com/view?id=Gravel023, 31,379,349 bytes. Gravel traps.
 - Carpet 010, https://ambientcg.com/view?id=Carpet010, 39,335,202 bytes. Artificial turf behind the curbs (fibre detail, normal and roughness; the printed stripes are removed and the colour is set in the terrain shader).
+
+Bridge and tunnel kit (ambientCG, 2K JPG zips from the same address, unpacked into `art/env/source/cc0/<id>/`; `art/env/scripts/texgen_structures.py` blends them into the `struct_*` and `structures` textures in `game/env/hd/textures/`):
+- Concrete 034, https://ambientcg.com/view?id=Concrete034. Board-marked concrete of abutments, portals, girders and tunnel linings.
+- Bricks 076 A, https://ambientcg.com/view?id=Bricks076A. Coursed stone of abutments, wing walls and headwalls.
+- Bricks 054, https://ambientcg.com/view?id=Bricks054. Brick tunnel lining, portal and walls.
+- Tiles 107, https://ambientcg.com/view?id=Tiles107. Wall tiles of the cut-and-cover tunnel.
+- Metal 041 B, https://ambientcg.com/view?id=Metal041B, and Rust 009, https://ambientcg.com/view?id=Rust009. Painted steel of the plate girder bridge.

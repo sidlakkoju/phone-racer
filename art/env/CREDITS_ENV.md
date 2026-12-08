@@ -16,6 +16,14 @@ Used as base layers inside the generated atlases (`art/env/scripts/texgen.py`):
 - **Metal041B:** fine surface normal on painted steel
 - **Asphalt031, Grass001:** ground in the check renders only (not shipped)
 
+Used by the bridge and tunnel kit (`art/env/scripts/texgen_structures.py`), 2K JPG sets from `https://ambientcg.com/get?file=<id>_2K-JPG.zip`:
+
+- **Concrete034:** board-marked concrete of abutments, portals, girders and linings
+- **Bricks076A:** coursed stone of abutments, wing walls and the green tunnel's headwall
+- **Bricks054:** brick of the brick tunnel's lining, portal and walls
+- **Tiles107:** wall tiles of the box tunnel
+- **Metal041B, Rust009:** painted steel of the plate girder bridge
+
 ## HDRI from Poly Haven (CC0, https://polyhaven.com)
 
 - **kloofendal_48d_partly_cloudy_puresky (2K):** lighting for the check renders only (not shipped)

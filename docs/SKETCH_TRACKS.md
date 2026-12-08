@@ -6,7 +6,7 @@ This is a feasibility prototype on `claude/sketch-track`. The track pipeline was
 
 ## Verdict
 
-Feasible. Everything except the structure models and the phone UI works end to end in the prototype:
+Feasible. Everything except the phone UI works end to end in the prototype:
 
 | Step | Result on the test drawings | Time |
 | --- | --- | --- |
@@ -66,12 +66,35 @@ Every new path is taken only when a track has crossings or was drawn. `cargo tes
 
 ## What the prototype leaves out
 
-- **Bridge and tunnel models.** `game/scripts/world/track_structures.gd` is a concrete-box blockout with the right clearance and collision. See the brief below.
 - **Phone drawing.** Proposed: a full-screen SwiftUI `Canvas` with a `DragGesture`. The stroke goes to the game as a new `sketch` command of int16 points, chunked to stay under 1.2 KB per packet (about 280 points each) with a sequence number and a final chunk flag. Old games ignore the unknown command, and old phones never send it, so it stays compatible both ways. The game answers with the cleaned outline, so the phone can show it.
 - **Menu and saving.** The sketch pad is its own scene. A real version needs a "Draw a track" entry in the front end, saved tracks (`user://tracks/<hash>.json`) in `TrackCatalog`, and a per-track AI tune cache keyed by `layout_hash()` and car, like the background tuner's cache.
 - **Tuning on creation.** An untuned AI is slow and spins. The simplest product: build the track (about 3 s), let the player drive at once, run the existing background tuner (`ai_tuner.gd`, about 3 minutes, paused while racing), and offer races once it finishes. A shorter "quick" pipeline could make that about a minute.
-- **Visual gaps at crossings.** The terrain cliff shows beside the bridge abutments; grass under the deck is lowered as if under a road; the terrain shader's surface field near a crossing can pick the wrong road; no lights inside tunnels; no tunnel reverb in the audio.
+- **Visual gaps at crossings.** Grass under the deck is lowered as if under a road; the terrain shader's surface field near a crossing can pick the wrong road; the floodlights still light the road surface inside a tunnel.
 - **Pit lane.** Only drawings with a straight of at least 100 m get one. The figure eight's pit building was dropped as overlapping a road.
+
+## Bridges and tunnels
+
+`game/scripts/world/track_structures.gd` assembles each crossing from the 2 m kit in `art/env/scripts/build_structures.py` (catalogue in [`art/env/ASSETS.md`](../art/env/ASSETS.md)). The variant is picked per crossing from a seed of the track's layout hash, so a drawing always gets the same structures.
+
+| Variant | Kind | What it is |
+|---|---|---|
+| `beam` | bridge | precast concrete I-girders on bearing shelves, board-marked concrete abutments, concrete parapet with a steel rail |
+| `steel` | bridge | half-through riveted plate girders (they are the parapets) with cross girders under the deck, coursed stone abutments |
+| `arch` | bridge | concrete skew arch with spandrel faces; the vault is sheared to the crossing angle |
+| `box` | tunnel | cut-and-cover box: tiled walls, ribbed slab roof, concrete portal with a hood |
+| `brick` | tunnel | brick vault with wall lights, brick portal with stone voussoirs and string course |
+| `green` | tunnel | precast concrete vault with ribs, stone headwall with a projecting concrete ring |
+
+`STRUCTURE_VARIANT=<name>` forces every crossing to one variant, changing its kind if need be (the roads and the collision of the deck do not change, only what is built around them). A comma-separated list gives each kind its own: `STRUCTURE_VARIANT=steel,brick`.
+
+How a crossing is fitted:
+
+- **Deck plane.** The deck is rarely level: `Crossing.deck_plane` fits a plane under the stretch of deck over the opening, and girders, bearing shelves and the arch hang a fixed depth below it, so a bridge on a grade slopes with its road.
+- **Walls.** `Crossing.trace` scans the ground on each side of the lower road for the toe and the crest of the cut. Retaining walls stand just in front of the toe, as tall as the crest, and rake down to the ground at their ends. Wall modules are 12 m deep and sheared, so they follow any slope; a turf shelf closes the gap behind each wall. Return walls under the deck edges hide the end of the embankment.
+- **Tunnels.** Lining rings follow the lower road. The crown rises with the road where it climbs towards a mouth, limited by the underside of the deck. Turf covers the roof from the deck out to the portals and blends into the ground at the sides. Three lamps per tunnel light the inside; lining materials ignore the circuit's floodlights.
+- **Barriers.** `link_barriers` carries each parapet on to the trackside barrier line with concrete barriers that swing out from the deck edge.
+- **Collision.** Parapets, retaining walls, tunnel walls, portal jambs and the linking barriers are boxes on `Car.WALL_LAYER` with friction 0.3. Nothing is added to the ground layer.
+- **Limits.** Beam and steel abutments stand as close as 9.2 m to the lower road's centre line and arch and tunnel walls at 9.9 m, inside the ±13.9 m of the brief below, because the cut's toe is there. The arch's crown is 1.55 m under the road rather than 1.3 m. Headroom is printed for each crossing when the track loads; it is lowest (about 3.3 m at 40°) on shallow crossings where the upper road is on a grade.
 
 ## Brief for the structure designer
 
@@ -85,3 +108,33 @@ What the bridge and tunnel models must fit (numbers from `track.rs`, `elevation.
 - **Ends:** the ground falls from the embankment to the lower road at the span ends. A bridge needs abutments and wing walls there; a tunnel needs portals and retaining walls. The barrier lines stop short of the crossing; parapets should meet them.
 - **Variety:** both kinds, picked at random per crossing (`Crossing::kind`); a track can have several of each.
 - **Conventions:** models built in Blender from `art/env/scripts/`, `furniture.gdshader` materials, MultiMesh and visibility ranges as in [TRACKS.md](TRACKS.md), and images from the game (sunny, golden, night) in the PR.
+
+## Sound in tunnels and under bridges
+
+Cars sound different under a structure, as in recordings of real cars in tunnels (reference clips and an index in the gitignored `art/audio/reference/tunnel/`, measured in the PR that added this).
+
+**What the recordings show:**
+
+- **Entering a tunnel** lifts 1–4 kHz by about 5–8 dB within the first second. In a long tunnel the lift keeps building for several seconds, to +10–17 dB.
+- **The bass does not change.** Below about 200 Hz it stays the same or dips slightly.
+- **Inside a long tunnel** the tail rings for 1–2 s.
+- **Leaving,** the lift collapses within about 0.3 s.
+- **Under a bridge** there is about +1–2 dB above 1.5 kHz for a quarter of a second.
+
+**How it works:**
+
+- **The DSP.** `racer_core::tunnel_audio` models the early reflections between the walls, the roof and the road with image sources of the tunnel's box cross-section. An eight-line feedback delay network makes the tail, and its level builds with the distance travelled inside. Everything the structure adds is high-passed at 700–1000 Hz. The reflection off a portal's face is heard on the approach: its delay shortens as the face comes closer, and it merges into the roof's reflection at the portal.
+- **The bus effect.** `NativeTunnelEffect` (`sim/godot/src/tunnel_bind.rs`) runs the DSP on a bus and passes the bus through untouched while nothing is overhead.
+- **Where each structure is.** `TrackStructures.covers` records each crossing's covered stretch of the lower road: its length, roof height and wall distance. A tunnel is 32 m long at a right-angle crossing and up to about 64 m at 40°. A bridge covers the deck's width.
+- **How each variant sounds.** `TunnelAcoustics` (`game/scripts/audio/tunnel_acoustics.gd`) holds the materials per variant. Box tunnels are the brightest and longest, brick the darkest. Bridges are open at the sides and much weaker.
+- **Where the listener is.** `CarAudio` locates the listener by the followed car's track index plus the camera's offset along the road. A car on the deck has the upper road's indices, so it stays in the open.
+
+**Buses.** The own car's `Own` bus gets the listener's tunnel. The `Opponents` bus hears the listener's tunnel, or, when the listener is in the open, the tunnel the loudest enclosed opponent is in.
+
+**Tracks without structures.** The effect is only added when a track has structures, so the built-in circuit's audio is unchanged. Its 75 s offline lap render is bit-identical to the one before the change.
+
+**Checking it:**
+
+- `tests/audio_render.gd` with `SKETCH_TRACK` renders the lap through the tunnel effect; `TUNNEL_OFF=1` renders it without.
+- `tests/tunnel_audio_capture.gd` records the live game in a race through the tunnels.
+- `sim/core/examples/tunnel_wav.rs` runs any WAV through a tunnel at a set speed, for calibrating.
