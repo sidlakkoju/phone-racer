@@ -10,6 +10,12 @@ pub const NOMINAL_LOAD: f64 = 3500.0;
 pub const TOW_ACCEL: f64 = 2.2;
 pub const TOW_FULL_SPEED: f64 = 50.0;
 pub const GRAVITY: DVec3 = DVec3::new(0.0, -9.8, 0.0);
+// cos 50°: tilted further than this, braking at a standstill never selects reverse.
+const REVERSE_MAX_TILT_COS: f64 = 0.64;
+// Bump stops (CarTuning::bump_travel_*): the rubber's length and stiffness
+// (times the spring rate).
+const BUMP_RUBBER: f64 = 0.025;
+const BUMP_GAIN: f64 = 24.0;
 pub const MAX_ANGULAR_VELOCITY: f64 = 0.25 * PI * 60.0;
 pub const MAX_LINEAR_VELOCITY: f64 = 500.0;
 pub const FRONT_HEIGHT_GAIN: f64 = 2.5;
@@ -383,7 +389,11 @@ impl Car {
             self.reverse_timer = 0.0;
             return;
         }
-        if self.gear >= 1 && stopped && self.input_brake > 0.3 && self.input_throttle < 0.05 {
+        // Holding the brake at a standstill selects reverse, but only on
+        // ground that is roughly level: stopped on a wall or upside down (the
+        // Roadster on its fans) the brake has to keep holding the car.
+        let level = self.up().y > REVERSE_MAX_TILT_COS;
+        if self.gear >= 1 && stopped && level && self.input_brake > 0.3 && self.input_throttle < 0.05 {
             self.reverse_timer += delta;
             if self.reverse_timer > 0.35 {
                 self.gear = -1;
@@ -459,7 +469,8 @@ impl Car {
             w.grounded = true;
             w.contact = contact;
             w.normal = normal;
-            w.compression = (reach - (origin - w.contact).dot(up)).clamp(0.0, max_c + 0.06);
+            let limit = self.tuning.bump_stop(w.front).map_or(max_c + 0.06, |stop| stop.min(max_c + 0.06));
+            w.compression = (reach - (origin - w.contact).dot(up)).clamp(0.0, limit);
         }
         let t = &self.tuning;
         let com = self.position + self.rotation * self.center_of_mass;
@@ -480,6 +491,15 @@ impl Car {
                 let mut force = k * w.compression + if rate > 0.0 { t.damper_bump } else { t.damper_rebound } * rate;
                 if w.compression > t.max_compression {
                     force += k * 12.0 * (w.compression - t.max_compression);
+                }
+                // Bump stop: a stiff rubber over the last BUMP_RUBBER of travel,
+                // then the hard stop (compression is clamped there), so a heavy
+                // load (the loop, the fans) can't push the wheel into the body.
+                if let Some(stop) = t.bump_stop(w.front) {
+                    let into = w.compression - (stop - BUMP_RUBBER);
+                    if into > 0.0 {
+                        force += k * BUMP_GAIN * into;
+                    }
                 }
                 force += if w.left { bar } else { -bar };
                 w.load = force.max(0.0);

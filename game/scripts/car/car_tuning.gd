@@ -43,6 +43,11 @@ const WING_LD_REAR := 5.0
 @export var damper_rebound := 4200.0
 @export var rest_length := 0.30
 @export var max_compression := 0.24
+# Bump stops: how far each wheel can rise above its resting position before
+# it meets its stop, set just short of the wheel arch in the car's model so
+# heavy loads can't push the tyre through the body. 0 = no bump stop.
+@export var bump_travel_front := 0.0
+@export var bump_travel_rear := 0.0
 @export var anti_roll_front := 22000.0
 @export var anti_roll_rear := 12000.0
 

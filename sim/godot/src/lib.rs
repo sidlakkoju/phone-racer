@@ -251,7 +251,7 @@ pub fn read_tuning(res: &Gd<Resource>) -> CarTuning {
     load!(
         wheelbase, track_front, track_rear, wheel_radius_front, wheel_radius_rear, wheel_width_front, wheel_width_rear, mount_height, body_length, body_width, body_height, body_center_y, inertia_length, inertia_width, inertia_height,
         mass, com_height, com_forward, drag_area, downforce_front, downforce_rear, fan_downforce, aero_ride_sensitivity, rolling_resistance, spring_front, spring_rear,
-        damper_bump, damper_rebound, rest_length, max_compression, anti_roll_front, anti_roll_rear, tire_grip,
+        damper_bump, damper_rebound, rest_length, max_compression, bump_travel_front, bump_travel_rear, anti_roll_front, anti_roll_rear, tire_grip,
         rear_grip_scale, peak_slip_ratio, peak_slip_angle_deg, tire_falloff, load_sensitivity, low_speed_slip_floor,
         max_steer_deg, high_speed_steer_deg, steer_speed_ref, steer_smoothing, countersteer_assist, keyboard_steer_rate,
         idle_rpm, redline_rpm, peak_torque, peak_torque_rpm, engine_braking, launch_rpm, final_drive, reverse_ratio,

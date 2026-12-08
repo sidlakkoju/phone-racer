@@ -221,6 +221,11 @@ func _turntable(delta: float) -> Transform3D:
 
 
 func _flyover() -> Transform3D:
+	if drive.menu.track_id() == "playground":
+		var a := _t * FLY_SPEED * 2.0 + 0.8
+		var eye := Playground.CENTER + Vector3(cos(a) * 150.0, 70.0, sin(a) * 150.0)
+		var look := Playground.CENTER + Vector3(0, 6.0, 20.0)
+		return Transform3D(Basis.looking_at(look - eye, Vector3.UP), eye)
 	var c2 := drive.track.bounds.get_center()
 	var centre := Vector3(c2.x, drive.track.surface_height(c2.x, c2.y), c2.y)
 	var a := _t * FLY_SPEED + 2.2
@@ -231,6 +236,8 @@ func _flyover() -> Transform3D:
 func _grid() -> Transform3D:
 	display.visible = true
 	camera.h_offset = lerpf(camera.h_offset, -1.2, 1.0 - exp(-get_process_delta_time() * CAMERA_EASE))
+	if drive.menu.track_id() == "playground":
+		return _playground_start()
 	var length := drive.track.surfaces.s_at[drive.track.points.size()]
 	var slots := 1 + (int(drive.menu.settings().opponents) if drive.menu.mode() == "race" else 0)
 	var pole := _slot(length, 0)
@@ -241,6 +248,18 @@ func _grid() -> Transform3D:
 		_place(grid_cars[k], slot[0], slot[1])
 	var view := grid_view(drive.track, sin(_t * 0.15) * 0.8)
 	return Transform3D(Basis.looking_at(view[1] - view[0], Vector3.UP), view[0])
+
+
+# The car on the playground's run-up, seen from behind and to the side with
+# the ramp ahead of it.
+func _playground_start() -> Transform3D:
+	_show_grid(0)
+	var start := Playground.runway_start() if drive.menu.mode() == "topspeed" else Playground.spawn_transform()
+	var ground := Vector3(start.origin.x, 0.0, start.origin.z)
+	_place(display, ground, -start.basis.z)
+	var eye := ground + start.basis.z * 9.0 + start.basis.x * (5.0 + sin(_t * 0.15) * 0.8) + Vector3(0, 2.4, 0)
+	var look := ground - start.basis.z * 40.0 + Vector3(0, 6.0, 0)
+	return Transform3D(Basis.looking_at(look - eye, Vector3.UP), eye)
 
 
 func _slot(_length: float, k: int) -> Array:

@@ -3,6 +3,7 @@ extends RefCounted
 
 const TRACKS := [
 	{"id": "circuit", "name": "Hillside circuit", "modes": ["race", "free", "hotlap"]},
+	{"id": "playground", "name": "Roadster playground", "modes": ["free", "topspeed"], "detail": "Ramps, jumps and a 4-mile runway"},
 ]
 const CORNER_CURVATURE := 1.0 / 400.0
 const CORNER_TURN_DEG := 15.0
@@ -44,6 +45,8 @@ static func detail(id: String, track: RaceTrack) -> String:
 
 
 static func start(id: String, track: RaceTrack) -> Vector3:
+	if id == "playground":
+		return Playground.spawn_transform().origin - Vector3(0, 0.7, 0)
 	if track != null:
 		return track.start_transform().origin - Vector3(0, 0.7, 0)
 	return DriveScene.PARK_SPAWN.origin - Vector3(0, 0.7, 0)

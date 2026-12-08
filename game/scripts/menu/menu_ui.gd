@@ -71,7 +71,7 @@ func _pick(key: String, value: Variant) -> void:
 		toast("%s is coming soon" % CarCatalog.get_car(int(value)).name_shown())
 		return
 	if key == "mode" and not String(value) in menu().modes():
-		toast("%s needs the circuit" % FrontEnd.MODE_NAMES[value])
+		toast("%s needs the %s" % [FrontEnd.MODE_NAMES[value], "playground" if value == "topspeed" else "circuit"])
 		return
 	menu().set_value(key, value)
 
@@ -316,6 +316,9 @@ func _track_step(r: Rect2) -> void:
 
 
 func _track_map(r: Rect2) -> void:
+	if menu().track_id() == "playground":
+		_playground_map(r)
+		return
 	var track := drive.track
 	var b := track.bounds.grow(-RaceTrack.VERGE_WIDTH + 6.0)
 	var fit := minf(r.size.x / b.size.x, r.size.y / b.size.y)
@@ -334,15 +337,34 @@ func _track_map(r: Rect2) -> void:
 	draw_line(sp - nrm, sp + nrm, ACCENT, 4.0)
 
 
+# The playground lot from above: its outline and each piece's footprint, with
+# the start marked.
+func _playground_map(r: Rect2) -> void:
+	var half := Playground.PAD_SIZE * 0.5
+	var fit := minf(r.size.x / Playground.PAD_SIZE.x, r.size.y / Playground.PAD_SIZE.y)
+	var c := r.get_center()
+	draw_rect(Rect2(c - half * fit, half * 2.0 * fit), Color(1, 1, 1, 0.18), false, 3.0)
+	for entry in Playground.LAYOUT:
+		var at: Vector3 = entry[1]
+		var size: Vector2 = entry[3] if entry.size() > 3 else Vector2(8, 20)
+		var rot := -deg_to_rad(float(entry[2]))
+		var pts := PackedVector2Array()
+		for k: Vector2 in [Vector2(-0.5, 0.0), Vector2(0.5, 0.0), Vector2(0.5, -1.0), Vector2(-0.5, -1.0), Vector2(-0.5, 0.0)]:
+			pts.append(c + (Vector2(at.x, at.z) + (k * size).rotated(rot)) * fit)
+		draw_colored_polygon(pts, Color(TEXT, 0.25))
+		draw_polyline(pts, TEXT, 2.0, true)
+	var s := Playground.SPAWN
+	draw_circle(c + Vector2(s.x, s.z) * fit, 5.0, ACCENT)
+
 
 func _mode_step(r: Rect2) -> void:
 	var m := menu()
 	_left_panel(r)
 	var y := _section(r, r.position.y + 34, "Mode", "mode")
-	for mode: String in ["race", "free", "hotlap"]:
+	for mode: String in FrontEnd.MODE_NAMES:
 		var ok := mode in m.modes()
 		var cr := Rect2(Vector2(r.position.x + 20, y), Vector2(r.size.x - 40, 66))
-		_card(cr, FrontEnd.MODE_NAMES[mode], FrontEnd.MODE_DETAILS[mode], mode == m.mode(), ok, _pick.bind("mode", mode), "" if ok else "Circuit only")
+		_card(cr, FrontEnd.MODE_NAMES[mode], FrontEnd.MODE_DETAILS[mode], mode == m.mode(), ok, _pick.bind("mode", mode), "" if ok else ("Playground only" if mode == "topspeed" else "Circuit only"))
 		y += 74.0
 	y += 18.0
 	var s := m.settings()

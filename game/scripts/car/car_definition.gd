@@ -12,6 +12,10 @@ extends Resource
 @export var driver_eye := Vector3.ZERO
 @export var model_offset := Vector3.ZERO
 @export var trim := ""
+# How steeply the underside of the collision hull sweeps up past the front and
+# rear axles (degrees). 0 keeps a flat floor out to the bumpers.
+@export var approach_angle_deg := 0.0
+@export var departure_angle_deg := 0.0
 @export var paints: Array[Color] = []
 @export var paint_names: PackedStringArray = []
 
