@@ -18,7 +18,6 @@ const ASPHALT_SIZE := 3.2
 const CURB_STEP := 1.5
 const CURB_A := [0.0, 0.3, 0.86, 1.0]
 const FIELD_CELL := 0.5
-const GROUND_REACH := 650.0
 const PAD_TILE := 20.0
 const GRASS_TILE := 12.0
 const JPEG_QUALITY := 0.85
@@ -143,7 +142,7 @@ func _run() -> void:
 	var tracks := []
 	for e: Dictionary in TrackCatalog.TRACKS:
 		var id: String = e["id"]
-		var root := _build_circuit(track) if id == "circuit" else _build_ground()
+		var root := _build_circuit(track) if id == "circuit" else _build_playground()
 		var tris := _count_tris(root)
 		var path := out_dir.path_join("track_%s.glb" % id)
 		var err := _write_glb(root, path)
@@ -229,11 +228,22 @@ func _export_built_car(def: CarDefinition) -> String:
 		var pivot := body.get_child(car.wheels.find(w)) as Node3D
 		pivot.position = w.mount - Vector3(0, tuning.rest_length - tuning.static_compression(w.front), 0)
 	var path := ProjectSettings.globalize_path(out_dir.path_join("car_%s.glb" % def.id)) if out_dir.begins_with("res://") or out_dir.begins_with("user://") else out_dir.path_join("car_%s.glb" % def.id)
+	_drop_hidden(root)
 	_bake_tints(root)
 	var err := _write_glb(root, path, "PNG")
 	root.free()
 	car.free()
 	return path if err == OK else ""
+
+
+func _drop_hidden(node: Node) -> void:
+	for child in node.get_children():
+		var n3 := child as Node3D
+		if n3 != null and not n3.visible:
+			node.remove_child(child)
+			child.free()
+		else:
+			_drop_hidden(child)
 
 
 func _grid_layout(track: RaceTrack) -> Dictionary:
@@ -1002,81 +1012,89 @@ func _box(b: Batch, xf: Transform3D, pos: Vector3, size: Vector3) -> void:
 		b.tri(ids[0], ids[3], ids[2])
 
 
-func _build_ground() -> Node3D:
+func _build_playground() -> Node3D:
 	var root := Node3D.new()
-	root.name = "track_ground"
-	var pad_rect := Rect2(-185.0, -GROUND_REACH, 300.0, GROUND_REACH + 25.0)
+	root.name = "track_playground"
+	var c := Vector2(Playground.CENTER.x, Playground.CENTER.z)
+	var half := Playground.PAD_SIZE * 0.5 + Vector2(12.0, 12.0)
 	var pad := Batch.new()
-	var cells := Vector2i(int(ceil(pad_rect.size.x / PAD_TILE)), int(ceil(pad_rect.size.y / PAD_TILE)))
-	for j in cells.y + 1:
-		for i in cells.x + 1:
-			var p := pad_rect.position + Vector2(minf(i * PAD_TILE, pad_rect.size.x), minf(j * PAD_TILE, pad_rect.size.y))
-			pad.add_vertex(Vector3(p.x, 0.0, p.y), p / PAD_TILE, Vector3.UP)
-	for j in cells.y:
-		for i in cells.x:
-			var a := j * (cells.x + 1) + i
-			pad.tri(a, a + 1, a + cells.x + 1)
-			pad.tri(a + 1, a + cells.x + 2, a + cells.x + 1)
-	_add(root, "Pad", pad, _material("pad", Color.WHITE, _texture("pad", _bake_pad()), 0.92))
-	var grass := Batch.new()
-	var xs := [-GROUND_REACH, pad_rect.position.x, pad_rect.end.x, GROUND_REACH]
-	var zs := [-GROUND_REACH - 50.0, pad_rect.position.y, pad_rect.end.y, GROUND_REACH * 0.5]
-	for j in 3:
-		for i in 3:
-			if i == 1 and j == 1:
-				continue
-			var ids := []
-			for c in [Vector2(xs[i], zs[j]), Vector2(xs[i + 1], zs[j]), Vector2(xs[i + 1], zs[j + 1]), Vector2(xs[i], zs[j + 1])]:
-				ids.append(grass.add_vertex(Vector3(c.x, -0.01, c.y), c / GRASS_TILE, Vector3.UP))
-			grass.tri(ids[0], ids[1], ids[3])
-			grass.tri(ids[1], ids[2], ids[3])
-	_add(root, "Grass", grass, _material("grass_far", Color.WHITE, _texture("grass_tile", _bake_grass_tile()), 0.95))
+	_grid_quad(pad, Rect2(c - half, half * 2.0), 0.0, PAD_TILE, PAD_TILE)
+	_add(root, "RoadPad", pad, _material("pad", Color.WHITE, _texture("pad", _bake_pad()), 0.92))
+	var run_half := Playground.RUNWAY_WIDTH * 0.5 + Playground.RUNWAY_SHOULDER
+	var run_z := c.y + Playground.RUNWAY_Z
+	var run_x := Playground.RUNWAY_LENGTH * 0.5 + 70.0
+	var asphalt := Batch.new()
+	_grid_quad(asphalt, Rect2(c.x - run_x, run_z - run_half, run_x * 2.0, run_half * 2.0), 0.01, 50.0, 0.0)
+	var taxi_top := run_z + run_half
+	var taxi_bottom := c.y - half.y
+	_grid_quad(asphalt, Rect2(c.x + Playground.TAXIWAY_X - Playground.TAXIWAY_WIDTH * 0.5, taxi_top, Playground.TAXIWAY_WIDTH, taxi_bottom - taxi_top), 0.005, 0.0, 0.0)
+	_add(root, "Runway", asphalt, _material("runway", Color(0.16, 0.165, 0.17), null, 0.9))
 	var paint := Batch.new()
-	for x in [-12.0, 12.0]:
-		var ids := []
-		for c in [Vector2(x - 0.12, 0.0), Vector2(x + 0.12, 0.0), Vector2(x + 0.12, -GROUND_REACH), Vector2(x - 0.12, -GROUND_REACH)]:
-			ids.append(paint.add_vertex(Vector3(c.x, 0.012, c.y), Vector2.ZERO, Vector3.UP))
-		paint.tri(ids[0], ids[3], ids[1])
-		paint.tri(ids[1], ids[3], ids[2])
-	var centre := Vector2(-120.0, -100.0)
-	var seg := 96
-	var base := paint.verts.size()
-	for k in seg + 1:
-		var a := TAU * k / seg
-		var dir := Vector2(cos(a), sin(a))
-		for r in [39.82, 40.18]:
-			var p: Vector2 = centre + dir * r
-			paint.add_vertex(Vector3(p.x, 0.012, p.y), Vector2.ZERO, Vector3.UP)
-	for k in seg:
-		var a := base + k * 2
-		paint.tri(a, a + 1, a + 2)
-		paint.tri(a + 1, a + 3, a + 2)
-	_add(root, "PaintYellow", paint, _material("paint_yellow", Color(0.95, 0.78, 0.22), null, 0.6, true))
-	var ground := ProvingGround.new()
-	get_root().add_child(ground)
-	var props := {}
-	var colours := {}
-	for node in ground.find_children("*", "MeshInstance3D", true, false):
-		var mi := node as MeshInstance3D
-		var prim := mi.mesh as PrimitiveMesh
-		if prim == null or mi.mesh is PlaneMesh:
-			continue
-		var xf := mi.global_transform
-		if xf.origin.length() > GROUND_REACH:
-			continue
-		var mat := prim.material as StandardMaterial3D
-		var colour := mat.albedo_color if mat != null else Color(0.7, 0.7, 0.7)
-		var key := colour.to_html(false)
-		if not props.has(key):
-			props[key] = Batch.new()
-			colours[key] = colour
-		(props[key] as Batch).add_arrays(prim.get_mesh_arrays(), xf)
-	var k := 0
-	for key: String in props:
-		_add(root, "Props%d" % k, props[key], _material("prop_" + key, colours[key], null, 0.6))
-		k += 1
-	ground.queue_free()
+	var edge := Playground.RUNWAY_WIDTH * 0.5 - 1.0
+	for side: float in [-1.0, 1.0]:
+		_flat_rect(paint, Rect2(c.x - Playground.RUNWAY_LENGTH * 0.5, run_z + side * edge - 0.45, Playground.RUNWAY_LENGTH, 0.9), 0.02)
+	var x := -Playground.RUNWAY_LENGTH * 0.5 + 120.0
+	while x < Playground.RUNWAY_LENGTH * 0.5 - 120.0:
+		_flat_rect(paint, Rect2(c.x + x, run_z - 0.45, 36.0, 0.9), 0.02)
+		x += 60.0
+	for end: float in [-1.0, 1.0]:
+		var at: float = c.x + end * (Playground.RUNWAY_LENGTH * 0.5 - 12.0) - (30.0 if end > 0.0 else 0.0)
+		for k in 8:
+			var z: float = run_z - edge + 3.0 + k * (edge * 2.0 - 6.0) / 7.0
+			_flat_rect(paint, Rect2(at, z - 0.9, 30.0, 1.8), 0.02)
+	_add(root, "RunwayPaint", paint, _material("runway_paint", Color(0.92, 0.92, 0.9), null, 0.6, true))
+	var grass := Batch.new()
+	_grid_quad(grass, Rect2(c.x - run_x - 300.0, run_z - 500.0, (run_x + 300.0) * 2.0, c.y + half.y + 400.0 - (run_z - 500.0)), -0.03, 200.0, GRASS_TILE)
+	_add(root, "Grass", grass, _material("grass_far", Color.WHITE, _texture("grass_tile", _bake_grass_tile()), 0.95))
+	for entry: Array in Playground.LAYOUT:
+		_playground_piece(root, String(entry[0]), entry[1], float(entry[2]))
 	return root
+
+
+func _playground_piece(root: Node3D, model: String, offset: Vector3, yaw_deg: float) -> void:
+	var path := "%s/%s.glb" % [Playground.MODEL_DIR, model]
+	if not ResourceLoader.exists(path):
+		push_warning("export_phone_assets: %s is missing" % path)
+		return
+	var piece := (load(path) as PackedScene).instantiate() as Node3D
+	get_root().add_child(piece)
+	piece.global_transform = Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), Playground.CENTER + offset)
+	var k := 0
+	for node in piece.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		var n := String(mi.name).to_lower()
+		if mi.mesh == null or not mi.is_visible_in_tree() or n.contains("_col_") or n.contains("_spot_"):
+			continue
+		var out := MeshInstance3D.new()
+		out.name = "%s_%d" % [model.to_pascal_case(), k]
+		out.mesh = mi.mesh
+		for s in mi.mesh.get_surface_count():
+			var m := mi.get_surface_override_material(s)
+			if m != null:
+				out.set_surface_override_material(s, m)
+		root.add_child(out)
+		out.owner = root
+		out.transform = mi.global_transform
+		k += 1
+	piece.queue_free()
+
+
+func _grid_quad(b: Batch, r: Rect2, y: float, step_x: float, tile: float) -> void:
+	var nx := maxi(1, int(ceil(r.size.x / step_x))) if step_x > 0.0 else 1
+	var base := b.verts.size()
+	for i in nx + 1:
+		var px := r.position.x + r.size.x * i / nx
+		for pz: float in [r.position.y, r.end.y]:
+			var uv := Vector2(px, pz) / tile if tile > 0.0 else Vector2.ZERO
+			b.add_vertex(Vector3(px, y, pz), uv, Vector3.UP)
+	for i in nx:
+		var a := base + i * 2
+		b.tri(a, a + 2, a + 1)
+		b.tri(a + 1, a + 2, a + 3)
+
+
+func _flat_rect(b: Batch, r: Rect2, y: float) -> void:
+	_grid_quad(b, r, y, 0.0, 0.0)
 
 
 func _bake_pad() -> Image:
