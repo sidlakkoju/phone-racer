@@ -26,6 +26,8 @@ var result := {}
 var _name_edit: LineEdit
 var _shown := false
 var _touch_mouse := true
+var _remote_scale := 1.0
+var _remote_offset := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -120,14 +122,65 @@ func clean() -> void:
 
 
 func save() -> void:
+	_save()
+
+
+func _save() -> Dictionary:
 	if result.is_empty() or not result.get("ok", false):
 		_flash("Draw a loop first" if stroke.is_empty() else message)
-		return
+		return {"error": message}
 	var rec := menu().save_drawing(stroke, length(), _name_edit.text)
 	if rec.has("error"):
 		_flash(String(rec["error"]))
-		return
+		return rec
 	_name_edit.release_focus()
+	return rec
+
+
+func save_as(track_name: String) -> Dictionary:
+	if track_name.strip_edges() != "":
+		_name_edit.text = track_name
+	return _save()
+
+
+func load_stroke(points: PackedVector2Array, source: Vector2) -> void:
+	if not _shown:
+		begin()
+		_shown = true
+	clear()
+	var c := canvas().grow(-24.0)
+	_remote_scale = minf(c.size.x / maxf(source.x, 1.0), c.size.y / maxf(source.y, 1.0))
+	_remote_offset = c.get_center() - source * 0.5 * _remote_scale
+	for p in points:
+		stroke.append(p * _remote_scale + _remote_offset)
+	if stroke.size() < UserTracks.MIN_STROKE:
+		clear()
+		_flash("Draw a longer loop.")
+		return
+	clean()
+
+
+func remote_result(source: Vector2, max_points: int) -> Dictionary:
+	var to_phone := func(p: Vector2) -> Vector2: return (p - _remote_offset) / maxf(_remote_scale, 1e-6)
+	var flat: Array = []
+	var n := cleaned.size()
+	var count := mini(n, max_points)
+	for k in count:
+		var q: Vector2 = to_phone.call(cleaned[int(float(k) * n / count)])
+		flat.append(roundi(clampf(q.x, -source.x, source.x * 2.0)))
+		flat.append(roundi(clampf(q.y, -source.y, source.y * 2.0)))
+	var marks: Array = []
+	for m: Array in crossing_marks:
+		var q: Vector2 = to_phone.call(m[0])
+		marks.append([roundi(q.x), roundi(q.y), int(m[1])])
+	return {
+		"ok": bool(result.get("ok", false)),
+		"msg": message,
+		"error": error,
+		"len": length_index,
+		"outline": flat,
+		"cross": marks,
+	}
 
 
 func back() -> void:

@@ -407,20 +407,15 @@ func _track_card(r: Rect2, id: String, selected: bool) -> void:
 
 ## Short AI status for a drawn track's entry: [text, colour] (empty for built-ins).
 func _ai_tag(id: String) -> Array:
-	if not TrackCatalog.is_drawn(id):
-		return ["", DIM]
-	if drive.built_track_id() == id:
-		if drive.ai_tuner.running():
-			return ["AI tuning… %d%%" % roundi(drive.ai_tuner.progress() * 100.0), ACCENT]
-		if drive.race.tune != null:
-			return ["AI tuned", GOOD]
-	var left := AiTuner.orphan_progress(id, menu().car_def().id)
-	if left >= 0.0:
-		return ["AI tuning… %d%%" % roundi(left * 100.0), ACCENT]
-	var rec: Dictionary = TrackCatalog.entry(id).get("record", {})
-	if menu().car_def().id in rec.get("ai_tuned", []):
-		return ["AI tuned", GOOD]
-	return ["AI untuned", FAINT]
+	var st := menu().ai_status(id)
+	match String(st["state"]):
+		"tuning":
+			return [st["tag"], ACCENT]
+		"tuned":
+			return [st["tag"], GOOD]
+		"untuned":
+			return [st["tag"], FAINT]
+	return ["", DIM]
 
 
 func _draw_entry(r: Rect2, focused: bool) -> void:
@@ -465,26 +460,8 @@ func _track_card_info() -> void:
 	if not drawn:
 		return
 	var y := map.end.y + 28.0
-	var laps: Dictionary = rec.get("best_laps", {})
-	var car_id := m.car_def().id
-	var lap_text := _lap(float(laps[car_id])) if laps.has(car_id) else "None yet in this car"
-	var others := laps.size() - (1 if laps.has(car_id) else 0)
-	if others > 0:
-		lap_text += "   (+%d other car%s)" % [others, "" if others == 1 else "s"]
 	var ai := _ai_tag(id)
-	var ai_text := "Not tuned for this car yet"
-	if ai[0] == "AI tuned":
-		ai_text = "Tuned for this car"
-	elif String(ai[0]).begins_with("AI tuning"):
-		ai_text = "Tuning for this car… %d%%" % roundi(drive.ai_tuner.progress() * 100.0)
-	elif built:
-		ai_text = "Not tuned yet: tuning starts here"
-	var lines := [
-		["Best lap", lap_text],
-		["Created", _date(String(rec.get("created", "")))],
-		["Last raced", _date(String(rec.get("last_raced", ""))) if String(rec.get("last_raced", "")) != "" else "Never"],
-		["AI", ai_text],
-	]
+	var lines := m.track_facts(id)
 	for l: Array in lines:
 		caps(Vector2(card.position.x + 24, y), l[0], DIM, 11)
 		label(Vector2(card.position.x + 120, y + 1), l[1], 14, TEXT if l[0] != "AI" else ai[1].lerp(TEXT, 0.35), 600, card.size.x - 144)
@@ -524,14 +501,6 @@ func _outline(r: Rect2, pts: PackedVector2Array, marks: Array, width: float, col
 		draw_circle(off + Vector2(float(mk[0]), float(mk[1])) * fit, width + 2.2, BRIDGE if int(mk[2]) == 0 else TUNNEL)
 	if start:
 		draw_circle(loop[0], width + 1.4, ACCENT)
-
-
-static func _lap(t: float) -> String:
-	return "%d:%06.3f" % [int(t / 60.0), fmod(t, 60.0)]
-
-
-static func _date(iso: String) -> String:
-	return iso.substr(0, 10) if iso != "" else "—"
 
 
 func _track_map(r: Rect2) -> void:
