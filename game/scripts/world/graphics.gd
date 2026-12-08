@@ -297,8 +297,11 @@ const LOW := {
 
 const SOFTWARE_GL := {
 	"aa": "none",
-	"scale": 0.4,
+	"scale": 0.25,
 	"aniso": 0,
+	"mesh_lod_threshold": 24.0,
+	"lod_scale": 0.3,
+	"fog": false,
 	"shadows": false,
 	"ssao": false,
 	"ssil": false,

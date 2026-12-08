@@ -121,7 +121,20 @@ func _update(delta: float) -> void:
 		_close_tray()
 	_l = _layout()
 	_inset_hud(on)
+	_inset_menus()
 	_feed()
+
+
+func _inset_menus() -> void:
+	if drive == null or size.x <= 0.0:
+		return
+	var safe := _safe()
+	var side := maxf(safe.position.x, size.x - safe.end.x)
+	side = maxf(side - MenuDraw.MARGIN * 0.5, 0.0)
+	for c: Control in [drive.menu_ui, drive.track_sketch, drive.pause_menu, drive.settings_panel, drive.tuning_panel]:
+		if c != null and not is_equal_approx(c.offset_left, side):
+			c.offset_left = side
+			c.offset_right = -side
 
 
 func _inset_hud(on: bool) -> void:
