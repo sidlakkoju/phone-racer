@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bdemdyqaquten"
 path.bptc="res://.godot/imported/dry_ar.webp-9f62081de3aa27cae9a326af48ded0e0.bptc.ctex"
+path.astc="res://.godot/imported/dry_ar.webp-9f62081de3aa27cae9a326af48ded0e0.astc.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://env/surfaces/dry_ar.webp"
-dest_files=["res://.godot/imported/dry_ar.webp-9f62081de3aa27cae9a326af48ded0e0.bptc.ctex"]
+dest_files=["res://.godot/imported/dry_ar.webp-9f62081de3aa27cae9a326af48ded0e0.bptc.ctex", "res://.godot/imported/dry_ar.webp-9f62081de3aa27cae9a326af48ded0e0.astc.ctex"]
 
 [params]
 

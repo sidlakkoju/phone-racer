@@ -1,2 +1,3 @@
 bin/*.dylib
 bin/*.so
+bin/*.xcframework

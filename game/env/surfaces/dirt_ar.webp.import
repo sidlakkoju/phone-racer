@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://4btujqrujm8y"
 path.bptc="res://.godot/imported/dirt_ar.webp-9a5718b6c7fadcfd4560e51465d37c5a.bptc.ctex"
+path.astc="res://.godot/imported/dirt_ar.webp-9a5718b6c7fadcfd4560e51465d37c5a.astc.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://env/surfaces/dirt_ar.webp"
-dest_files=["res://.godot/imported/dirt_ar.webp-9a5718b6c7fadcfd4560e51465d37c5a.bptc.ctex"]
+dest_files=["res://.godot/imported/dirt_ar.webp-9a5718b6c7fadcfd4560e51465d37c5a.bptc.ctex", "res://.godot/imported/dirt_ar.webp-9a5718b6c7fadcfd4560e51465d37c5a.astc.ctex"]
 
 [params]
 

@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://ctoy3ogtbo05d"
 path.bptc="res://.godot/imported/patch_nh.webp-a020d16d1767fd190e7b030f322cf4a4.bptc.ctex"
+path.astc="res://.godot/imported/patch_nh.webp-a020d16d1767fd190e7b030f322cf4a4.astc.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://env/surfaces/patch_nh.webp"
-dest_files=["res://.godot/imported/patch_nh.webp-a020d16d1767fd190e7b030f322cf4a4.bptc.ctex"]
+dest_files=["res://.godot/imported/patch_nh.webp-a020d16d1767fd190e7b030f322cf4a4.bptc.ctex", "res://.godot/imported/patch_nh.webp-a020d16d1767fd190e7b030f322cf4a4.astc.ctex"]
 
 [params]
 

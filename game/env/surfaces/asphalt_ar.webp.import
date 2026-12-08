@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dr8gdj47l03fq"
 path.bptc="res://.godot/imported/asphalt_ar.webp-d5562c5abb9e024b45f0187f4c3ba77c.bptc.ctex"
+path.astc="res://.godot/imported/asphalt_ar.webp-d5562c5abb9e024b45f0187f4c3ba77c.astc.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://env/surfaces/asphalt_ar.webp"
-dest_files=["res://.godot/imported/asphalt_ar.webp-d5562c5abb9e024b45f0187f4c3ba77c.bptc.ctex"]
+dest_files=["res://.godot/imported/asphalt_ar.webp-d5562c5abb9e024b45f0187f4c3ba77c.bptc.ctex", "res://.godot/imported/asphalt_ar.webp-d5562c5abb9e024b45f0187f4c3ba77c.astc.ctex"]
 
 [params]
 

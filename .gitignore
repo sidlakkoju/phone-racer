@@ -20,3 +20,4 @@ game/env/hd/*
 art/env/renders/
 art/**/renders/
 controller/PhoneRacer/Models/
+build/

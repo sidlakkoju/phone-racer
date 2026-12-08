@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://baedo3kbfqcdo"
 path.s3tc="res://.godot/imported/barriers_albedo.jpg-cfbf80afb28076a63ae5a39cdda1c722.s3tc.ctex"
+path.etc2="res://.godot/imported/barriers_albedo.jpg-cfbf80afb28076a63ae5a39cdda1c722.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://env/hd/textures/barriers_albedo.jpg"
-dest_files=["res://.godot/imported/barriers_albedo.jpg-cfbf80afb28076a63ae5a39cdda1c722.s3tc.ctex"]
+dest_files=["res://.godot/imported/barriers_albedo.jpg-cfbf80afb28076a63ae5a39cdda1c722.s3tc.ctex", "res://.godot/imported/barriers_albedo.jpg-cfbf80afb28076a63ae5a39cdda1c722.etc2.ctex"]
 
 [params]
 
