@@ -19,6 +19,10 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=4
 
+[audio]
+
+general/ios/session_category=5
+
 [physics]
 
 common/physics_ticks_per_second=120

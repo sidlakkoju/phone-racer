@@ -871,6 +871,16 @@ func _process(delta: float) -> void:
 	pairing.position = Vector2(MenuDraw.MARGIN, MenuUi.TOP - 16.0 * (1.0 - pair_k))
 
 
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_APPLICATION_FOCUS_OUT and what != NOTIFICATION_APPLICATION_PAUSED:
+		return
+	if receiver == null or not receiver.local or menu == null:
+		return
+	menu._flush_save()
+	if not menu.active and time != null and not time.paused and not time.rewinding:
+		time.pause()
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event.is_pressed() or event.is_echo() or menu.active or settings_panel.visible:
 		return
