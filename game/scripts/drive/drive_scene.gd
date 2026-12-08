@@ -428,7 +428,9 @@ func _build_menu() -> void:
 		ui.add_child(touch)
 		hud.show_details = false
 		TouchControls.apply_ui_scale(get_tree().root)
-		if not OS.has_feature("mobile"):
+		if OS.has_feature("mobile"):
+			Input.emulate_mouse_from_touch = false
+		else:
 			Input.emulate_touch_from_mouse = true
 	ui.move_child(tuning_panel, -1)
 
