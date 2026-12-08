@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://g1o5m2t6qxve"
 path.s3tc="res://.godot/imported/fence_albedo.png-3dec893bba544609ef49731f4db7b72d.s3tc.ctex"
+path.etc2="res://.godot/imported/fence_albedo.png-3dec893bba544609ef49731f4db7b72d.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://env/hd/textures/fence_albedo.png"
-dest_files=["res://.godot/imported/fence_albedo.png-3dec893bba544609ef49731f4db7b72d.s3tc.ctex"]
+dest_files=["res://.godot/imported/fence_albedo.png-3dec893bba544609ef49731f4db7b72d.s3tc.ctex", "res://.godot/imported/fence_albedo.png-3dec893bba544609ef49731f4db7b72d.etc2.ctex"]
 
 [params]
 

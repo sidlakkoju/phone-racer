@@ -295,6 +295,19 @@ const LOW := {
 	"rt": false,
 }
 
+const SOFTWARE_GL := {
+	"aa": "none",
+	"scale": 0.4,
+	"aniso": 0,
+	"shadows": false,
+	"ssao": false,
+	"ssil": false,
+	"ssr": false,
+	"glow": false,
+	"sky_radiance": 32,
+	"static_probes": false,
+}
+
 static var tier := _env_tier()
 static var settings := _load(tier)
 static var _variants := {}
@@ -333,8 +346,14 @@ static func use_tier(name: String) -> bool:
 	return true
 
 
+static func software_gl() -> bool:
+	return OS.has_feature("ios") and RenderingServer.get_current_rendering_method() == "gl_compatibility"
+
+
 static func _load(name: String) -> Dictionary:
 	var s := table(name).duplicate()
+	if software_gl():
+		s.merge(SOFTWARE_GL, true)
 	if OS.get_environment("GFX_AA") != "":
 		s.aa = OS.get_environment("GFX_AA")
 	if OS.get_environment("GFX_SCALE") != "":

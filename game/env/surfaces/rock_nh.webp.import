@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://ducrvig77hcw5"
 path.bptc="res://.godot/imported/rock_nh.webp-11859b4282c2eca5c24fb4c7d7e36bab.bptc.ctex"
+path.astc="res://.godot/imported/rock_nh.webp-11859b4282c2eca5c24fb4c7d7e36bab.astc.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://env/surfaces/rock_nh.webp"
-dest_files=["res://.godot/imported/rock_nh.webp-11859b4282c2eca5c24fb4c7d7e36bab.bptc.ctex"]
+dest_files=["res://.godot/imported/rock_nh.webp-11859b4282c2eca5c24fb4c7d7e36bab.bptc.ctex", "res://.godot/imported/rock_nh.webp-11859b4282c2eca5c24fb4c7d7e36bab.astc.ctex"]
 
 [params]
 

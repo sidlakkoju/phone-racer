@@ -72,6 +72,8 @@ func _ready() -> void:
 	var port_override := OS.get_environment("PHONE_RACER_PORT")
 	if port_override.is_valid_int():
 		port = port_override.to_int()
+	if OS.has_feature("ios"):
+		return
 	var err := _udp.bind(port, "*")
 	if err != OK:
 		push_error("PhoneReceiver could not bind UDP port %d (error %d)" % [port, err])

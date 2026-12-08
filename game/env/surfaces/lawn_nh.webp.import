@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dpuiirgta7wv4"
 path.bptc="res://.godot/imported/lawn_nh.webp-428b8986ce388668f702ef9a38cb96ae.bptc.ctex"
+path.astc="res://.godot/imported/lawn_nh.webp-428b8986ce388668f702ef9a38cb96ae.astc.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://env/surfaces/lawn_nh.webp"
-dest_files=["res://.godot/imported/lawn_nh.webp-428b8986ce388668f702ef9a38cb96ae.bptc.ctex"]
+dest_files=["res://.godot/imported/lawn_nh.webp-428b8986ce388668f702ef9a38cb96ae.bptc.ctex", "res://.godot/imported/lawn_nh.webp-428b8986ce388668f702ef9a38cb96ae.astc.ctex"]
 
 [params]
 
