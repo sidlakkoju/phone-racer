@@ -12,7 +12,7 @@ struct SettingsSheet: View {
             List {
                 Section {
                     NavigationLink {
-                        TuningView(store: tuning)
+                        TuningView(store: tuning, onDone: { dismiss() })
                     } label: {
                         Label("Advanced tuning", systemImage: "slider.horizontal.3")
                     }

@@ -1,7 +1,7 @@
 class_name TuningRemote
 extends RefCounted
 
-const MAX_CHUNK := 1000
+const MAX_CHUNK := 900
 
 var receiver: PhoneReceiver
 var schema: TuningSchema
@@ -46,8 +46,7 @@ func process() -> void:
 					schema.reset(index)
 					status = ""
 			"defaults":
-				for i in schema.rows.size():
-					schema.reset(i)
+				schema.reset_all()
 				status = "All values back to default (not saved)"
 			"save":
 				status = schema.save()
@@ -74,15 +73,27 @@ func process() -> void:
 
 
 func _send_chunks(command: Dictionary, kind: String, key: String, items: Array) -> void:
+	var extra := {"car": schema.car_name(), "dirty": schema.unsaved}
+	for body: Dictionary in chunks(kind, key, items, status, extra):
+		receiver.send_message(command["ip"], command["port"], PhoneReceiver.TYPE_TUNING, JSON.stringify(body).to_utf8_buffer())
+
+
+static func chunks(kind: String, key: String, items: Array, status_text: String, extra := {}) -> Array:
+	var out: Array = []
 	var start := 0
 	while start < items.size() or start == 0:
 		var end := start
 		var size := 0
-		while end < items.size() and (end == start or size + JSON.stringify(items[end]).length() < MAX_CHUNK):
-			size += JSON.stringify(items[end]).length() + 1
+		while end < items.size():
+			var item_size := JSON.stringify(items[end]).to_utf8_buffer().size() + 1
+			if end > start and size + item_size > MAX_CHUNK:
+				break
+			size += item_size
 			end += 1
-		var body := {"t": kind, "n": items.size(), "o": start, key: items.slice(start, end), "status": status}
-		receiver.send_message(command["ip"], command["port"], PhoneReceiver.TYPE_TUNING, JSON.stringify(body).to_utf8_buffer())
+		var body := {"t": kind, "n": items.size(), "o": start, key: items.slice(start, end), "status": status_text}
+		body.merge(extra)
+		out.append(body)
 		if end >= items.size():
-			return
+			break
 		start = end
+	return out

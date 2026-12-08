@@ -10,16 +10,55 @@ struct TuningRow: Identifiable {
     let max: Double
     let defaultValue: Double
     let isToggle: Bool
+    var category: String = ""
+    var title: String = ""
+    var unit: String = ""
+    var help: String = ""
+    var scale: Double = 1
+    var precision: Int?
     var value: Double
 
-    var label: String { name.replacingOccurrences(of: "_", with: " ") }
+    var label: String { title.isEmpty ? Self.pretty(name) : title }
     var changed: Bool { abs(value - defaultValue) > step * 0.05 }
+    var formatted: String { format(value) }
+    var defaultText: String { format(defaultValue) }
 
-    var formatted: String {
-        if isToggle { return value > 0.5 ? "on" : "off" }
-        if step >= 1 { return String(format: "%.0f", value) }
-        if step >= 0.05 { return String(format: "%.2f", value) }
-        return String(format: "%.3f", value)
+    func format(_ v: Double) -> String {
+        if isToggle { return v > 0.5 ? "On" : "Off" }
+        let text = String(format: "%.\(precision ?? Self.decimals(step * scale))f", v * scale)
+        if text.hasPrefix("-"), Double(text.dropFirst()) == 0 { return String(text.dropFirst()) }
+        return text.replacingOccurrences(of: "-", with: "\u{2212}")
+    }
+
+    func matches(_ query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        if q.isEmpty { return true }
+        return [label, help, group, category, name].contains { $0.localizedCaseInsensitiveContains(q) }
+    }
+
+    static func decimals(_ displayStep: Double) -> Int {
+        let x = abs(displayStep)
+        for d in 0..<4 {
+            let scaled = x * pow(10, Double(d))
+            if abs(scaled - scaled.rounded()) < 1e-6 * Swift.max(1, scaled) { return d }
+        }
+        return 3
+    }
+
+    static func pretty(_ name: String) -> String {
+        var base = name
+        for suffix in ["_deg", "_kmh", "_rpm"] where base.hasSuffix(suffix) {
+            base = String(base.dropLast(suffix.count))
+        }
+        let words = base.replacingOccurrences(of: "_", with: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    static func fallbackUnit(_ name: String) -> String {
+        if name.hasSuffix("_deg") { return "\u{00B0}" }
+        if name.hasSuffix("_kmh") { return "km/h" }
+        if name.hasSuffix("_rpm") { return "rpm" }
+        return ""
     }
 }
 
@@ -28,6 +67,8 @@ struct TuningRow: Identifiable {
 final class TuningStore {
     var rows: [TuningRow] = []
     var status = ""
+    var carName = ""
+    var unsaved = false
     var editing: Int?
 
     @ObservationIgnored private let link: ControllerLink
@@ -42,16 +83,30 @@ final class TuningStore {
         }
     }
 
-    var groups: [(name: String, rows: [TuningRow])] {
-        var result: [(name: String, rows: [TuningRow])] = []
-        for row in rows {
-            if let last = result.indices.last, result[last].name == row.group {
-                result[last].rows.append(row)
-            } else {
-                result.append((row.group, [row]))
-            }
+    var categories: [String] {
+        var seen: [String] = []
+        for row in rows where !seen.contains(row.category) {
+            seen.append(row.category)
         }
-        return result
+        return seen
+    }
+
+    var changedCount: Int { rows.filter(\.changed).count }
+
+    func rows(in category: String) -> [TuningRow] {
+        rows.filter { $0.category == category }
+    }
+
+    func changedCount(in category: String) -> Int {
+        rows.filter { $0.category == category && $0.changed }.count
+    }
+
+    func groups(in category: String) -> [String] {
+        var seen: [String] = []
+        for row in rows where row.category == category && !seen.contains(row.group) {
+            seen.append(row.group)
+        }
+        return seen
     }
 
     func refresh() {
@@ -77,6 +132,12 @@ final class TuningStore {
 
     func reset(_ index: Int) {
         link.sendCommand(["op": "default", "i": index])
+    }
+
+    func resetSection(_ category: String) {
+        for row in rows where row.category == category && row.changed {
+            reset(row.id)
+        }
     }
 
     func resetAll() {
@@ -106,15 +167,23 @@ final class TuningStore {
             }
             for (i, row) in schema.enumerated() where pendingRows.indices.contains(offset + i) {
                 let index = offset + i
+                let group = row["g"] as? String ?? ""
+                let name = row["n"] as? String ?? ""
                 pendingRows[index] = TuningRow(
                     id: index,
-                    group: row["g"] as? String ?? "",
-                    name: row["n"] as? String ?? "",
+                    group: group,
+                    name: name,
                     step: (row["s"] as? NSNumber)?.doubleValue ?? 1,
                     min: (row["min"] as? NSNumber)?.doubleValue ?? 0,
                     max: (row["max"] as? NSNumber)?.doubleValue ?? 1,
                     defaultValue: (row["d"] as? NSNumber)?.doubleValue ?? 0,
                     isToggle: row["b"] as? Bool ?? false,
+                    category: row["c"] as? String ?? group,
+                    title: row["l"] as? String ?? "",
+                    unit: row["u"] as? String ?? TuningRow.fallbackUnit(name),
+                    help: row["h"] as? String ?? "",
+                    scale: (row["k"] as? NSNumber)?.doubleValue ?? 1,
+                    precision: (row["p"] as? NSNumber)?.intValue,
                     value: latestValues[index] ?? 0
                 )
             }
@@ -136,5 +205,11 @@ final class TuningStore {
             }
         }
         status = message["status"] as? String ?? ""
+        if message["t"] as? String == "schema" {
+            carName = message["car"] as? String ?? ""
+            unsaved = message["dirty"] as? Bool ?? false
+        } else if let dirty = message["dirty"] as? Bool {
+            unsaved = dirty
+        }
     }
 }
