@@ -1,45 +1,67 @@
 import SwiftUI
 
-enum TuningStyle {
-    static let amber = Color(red: 1, green: 0.76, blue: 0.28)
-    static let card = Color.white.opacity(0.06)
-    static let rowOn = Color.white.opacity(0.12)
-    static let background = Color(white: 0.05)
-}
-
 struct TuningView: View {
     let store: TuningStore
     var onDone: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var category = ""
+    @State private var selected: Int?
     @State private var query = ""
     @State private var searchOpen = false
     @State private var changedOnly = false
     @State private var confirmingReset = false
+    @State private var dragging = false
     @FocusState private var searchFocused: Bool
+    @Namespace private var pills
 
     var body: some View {
-        VStack(spacing: 0) {
-            topBar
-            Divider().overlay(MenuStyle.line)
-            if store.rows.isEmpty {
-                VStack(spacing: 12) {
-                    ProgressView()
-                    Text("Waiting for the Mac…")
-                        .foregroundStyle(.secondary)
-                    Button("Retry") { store.refresh() }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                HStack(spacing: 0) {
-                    rail
-                        .frame(width: 214)
-                        .background(Color.black.opacity(0.3))
-                    pane
+        GeometryReader { geo in
+            let side = max(geo.safeAreaInsets.leading, geo.safeAreaInsets.trailing, 16)
+            VStack(spacing: 10) {
+                topBar
+                if store.rows.isEmpty {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                            .tint(.white)
+                        Text("WAITING FOR THE MAC…")
+                            .font(Gr.mono(11))
+                            .tracking(1)
+                            .foregroundStyle(Gr.dim)
+                        Button {
+                            store.refresh()
+                        } label: {
+                            Text("RETRY")
+                                .font(Gr.mono(11))
+                                .tracking(1)
+                                .padding(.horizontal, 16)
+                                .frame(height: 30)
+                                .background(Capsule().fill(Gr.chip))
+                        }
+                        .buttonStyle(GrPress())
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    HStack(alignment: .top, spacing: 10) {
+                        rail
+                            .frame(width: min(176, geo.size.width * 0.2))
+                        editor
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        rowList
+                            .frame(width: min(260, geo.size.width * 0.29))
+                    }
                 }
             }
+            .padding(.leading, side)
+            .padding(.trailing, side)
+            .padding(.top, max(geo.safeAreaInsets.top, 10))
+            .padding(.bottom, max(geo.safeAreaInsets.bottom, 10))
+            .ignoresSafeArea()
         }
-        .background(TuningStyle.background.ignoresSafeArea())
+        .foregroundStyle(.white)
+        .background {
+            RadialGradient(colors: [Color(white: 0.13), Gr.ground], center: UnitPoint(x: 0.5, y: 0.35), startRadius: 0, endRadius: 520)
+                .ignoresSafeArea()
+        }
         .toolbar(.hidden, for: .navigationBar)
         .alert("Reset everything?", isPresented: $confirmingReset) {
             Button("Reset all", role: .destructive) { store.resetAll() }
@@ -51,88 +73,139 @@ struct TuningView: View {
         .onChange(of: store.categories) { _, cats in
             if !cats.contains(category) { category = cats.first ?? "" }
         }
+        .animation(Gr.spring, value: current)
+        .animation(Gr.spring, value: selectedRow?.id)
+        .animation(Gr.spring, value: changedOnly)
+        .animation(Gr.spring, value: searchOpen)
     }
 
     private var current: String {
         store.categories.contains(category) ? category : (store.categories.first ?? "")
     }
 
+    private var visibleRows: [TuningRow] {
+        let source = query.isEmpty ? store.rows(in: current) : store.rows.filter { $0.matches(query) }
+        return changedOnly ? source.filter(\.changed) : source
+    }
+
+    private var selectedRow: TuningRow? {
+        let rows = visibleRows
+        if let selected, let row = rows.first(where: { $0.id == selected }) { return row }
+        return rows.first
+    }
+
     private var topBar: some View {
-        HStack(spacing: 10) {
-            Button("Done") {
+        HStack(spacing: 8) {
+            Button {
                 if let onDone { onDone() } else { dismiss() }
+            } label: {
+                Text("DONE")
+                    .font(Gr.mono(12))
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .grGlass(15, opacity: 0.55)
             }
-            .font(.system(size: 15, weight: .bold))
-            .foregroundStyle(.white)
+            .buttonStyle(GrPress())
             if searchOpen {
                 searchField
+                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("TUNING")
-                        .font(.system(size: 17, weight: .heavy))
-                        .tracking(1.2)
+                    Text("Tuning")
+                        .font(Gr.title(15))
                     if !store.carName.isEmpty {
-                        Text(store.carName)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(MenuStyle.dim)
+                        Text(store.carName.uppercased())
+                            .font(Gr.mono(10))
+                            .tracking(0.8)
+                            .foregroundStyle(Gr.dim)
                             .lineLimit(1)
                     }
-                    if store.unsaved {
-                        Text("not saved")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(TuningStyle.amber)
+                    if store.changedCount > 0 || store.unsaved {
+                        Text(statusLine)
+                            .font(Gr.mono(10))
+                            .tracking(1)
+                            .foregroundStyle(Gr.amber)
                             .lineLimit(1)
+                            .contentTransition(.numericText())
                     }
                 }
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 Spacer(minLength: 6)
                 Button {
                     searchOpen = true
                     searchFocused = true
                 } label: {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 15, weight: .bold))
-                        .frame(width: 34, height: 30)
-                        .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .font(.system(size: 13, weight: .bold))
+                        .frame(width: 30, height: 30)
+                        .grGlass(15, opacity: 0.55)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(GrPress(scale: 0.88))
                 .accessibilityLabel("Search")
             }
-            changedChip
+            Button {
+                changedOnly.toggle()
+            } label: {
+                Text("CHANGED ONLY · \(store.changedCount)")
+                    .font(Gr.mono(11))
+                    .tracking(0.6)
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .foregroundStyle(changedOnly ? Gr.ink : (store.changedCount > 0 ? Gr.amber : Gr.dim))
+                    .background {
+                        if changedOnly {
+                            Capsule().fill(Gr.amber)
+                        } else {
+                            Capsule().fill(Color(white: 0.055).opacity(0.6))
+                        }
+                    }
+            }
+            .buttonStyle(GrPress())
+            .accessibilityLabel("Changed only, \(store.changedCount)")
+            .accessibilityAddTraits(changedOnly ? .isSelected : [])
             Menu {
                 Button("Start race") { store.go(to: "race") }
                 Button("Go to track") { store.go(to: "track") }
             } label: {
-                Image(systemName: "location")
-                    .font(.system(size: 15, weight: .bold))
-                    .frame(width: 34, height: 30)
-                    .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                Image(systemName: "location.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .frame(width: 30, height: 30)
+                    .grGlass(15, opacity: 0.55)
                     .foregroundStyle(.white)
             }
             .accessibilityLabel("Teleport")
             Button {
                 store.save()
             } label: {
-                Text("Save")
-                    .font(.system(size: 15, weight: .heavy))
-                    .padding(.horizontal, 18)
+                Text("SAVE")
+                    .font(Gr.mono(12))
+                    .foregroundStyle(Gr.ink)
+                    .padding(.horizontal, 16)
                     .frame(height: 30)
-                    .background(MenuStyle.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .foregroundStyle(.white)
+                    .background(Capsule().fill(Color.white))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(GrPress())
             .disabled(store.rows.isEmpty)
         }
-        .padding(.horizontal, 14)
-        .frame(height: 46)
+        .frame(height: 34)
+    }
+
+    private var statusLine: String {
+        var parts: [String] = []
+        if store.changedCount > 0 { parts.append("\(store.changedCount) CHANGED") }
+        if store.unsaved { parts.append("NOT SAVED") }
+        return parts.joined(separator: " · ")
     }
 
     private var searchField: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(MenuStyle.dim)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Gr.dim)
             TextField("Search settings", text: $query)
-                .font(.system(size: 14, weight: .semibold))
+                .font(Gr.mono(12, bold: false))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .focused($searchFocused)
@@ -144,87 +217,184 @@ struct TuningView: View {
                 searchFocused = false
             } label: {
                 Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(MenuStyle.dim)
+                    .foregroundStyle(Gr.dim)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close search")
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .frame(height: 30)
-        .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-
-    private var changedChip: some View {
-        Button {
-            changedOnly.toggle()
-        } label: {
-            Text("Changed only · \(store.changedCount)")
-                .font(.system(size: 13, weight: .heavy).monospacedDigit())
-                .lineLimit(1)
-                .padding(.horizontal, 12)
-                .frame(height: 30)
-                .background(changedOnly ? TuningStyle.amber : Color.white.opacity(0.1), in: Capsule())
-                .foregroundStyle(changedOnly ? .black : (store.changedCount > 0 ? TuningStyle.amber : MenuStyle.dim))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(changedOnly ? .isSelected : [])
+        .frame(maxWidth: .infinity)
+        .grGlass(15, opacity: 0.55)
     }
 
     private var rail: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 4) {
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(store.categories, id: \.self) { name in
-                        CategoryRow(
-                            name: name,
-                            changed: store.changedCount(in: name),
-                            selected: query.isEmpty && name == current
-                        ) {
+                        let on = query.isEmpty && name == current
+                        let n = store.changedCount(in: name)
+                        Button {
                             category = name
+                            selected = nil
                             query = ""
                             searchOpen = false
                             searchFocused = false
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(name.uppercased())
+                                    .font(Gr.mono(11, bold: on))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                                Spacer(minLength: 4)
+                                if n > 0 {
+                                    Text("\(n)")
+                                        .font(Gr.mono(11))
+                                        .foregroundStyle(on ? Gr.ink : Gr.amber)
+                                        .contentTransition(.numericText())
+                                }
+                            }
+                            .foregroundStyle(on ? Gr.ink : Color(white: 0.82))
+                            .padding(.horizontal, 10)
+                            .frame(height: 30)
+                            .background {
+                                if on {
+                                    Capsule().fill(Color.white)
+                                        .matchedGeometryEffect(id: "category", in: pills)
+                                }
+                            }
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(GrPress(scale: 0.96))
+                        .accessibilityLabel(n > 0 ? "\(name), \(n) changed" : name)
+                        .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
-                .padding(.top, 8)
             }
             .scrollIndicators(.hidden)
             Button {
                 searchFocused = false
                 confirmingReset = true
             } label: {
-                Text("Reset everything…")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(MenuStyle.accent)
+                Text("RESET ALL…")
+                    .font(Gr.mono(10))
+                    .tracking(0.6)
+                    .foregroundStyle(Gr.red)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14)
-                    .frame(height: 34)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(GrPress())
         }
-        .padding(.horizontal, 8)
-        .padding(.bottom, 4)
+        .padding(6)
+        .grGlass(18, opacity: 0.7)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    private var visibleRows: [TuningRow] {
-        let source = query.isEmpty ? store.rows(in: current) : store.rows.filter { $0.matches(query) }
-        return changedOnly ? source.filter(\.changed) : source
-    }
-
-    private var paneTitle: String {
-        if !query.isEmpty { return "RESULTS FOR “\(query.uppercased())” · \(visibleRows.count)" }
-        let count = store.rows(in: current).count
-        return "\(current.uppercased()) · \(count) \(count == 1 ? "SETTING" : "SETTINGS")"
-    }
-
-    private var pane: some View {
+    private var rowList: some View {
         let rows = visibleRows
         return VStack(spacing: 0) {
+            if rows.isEmpty {
+                VStack(spacing: 6) {
+                    Text(emptyTitle.uppercased())
+                        .font(Gr.mono(11))
+                        .multilineTextAlignment(.center)
+                    Text(changedOnly ? "Turn off “Changed only” to see every setting." : "Try another word.")
+                        .font(Gr.title(11, heavy: false))
+                        .foregroundStyle(Gr.dim)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            ForEach(sections(rows), id: \.title) { section in
+                                if !section.title.isEmpty {
+                                    Text(section.title.uppercased())
+                                        .font(Gr.mono(9))
+                                        .tracking(1.2)
+                                        .foregroundStyle(Gr.dim)
+                                        .lineLimit(1)
+                                        .padding(.top, 6)
+                                        .padding(.bottom, 2)
+                                        .padding(.leading, 10)
+                                }
+                                ForEach(section.rows) { row in
+                                    rowButton(row)
+                                        .id(row.id)
+                                }
+                            }
+                        }
+                        .padding(6)
+                    }
+                    .scrollIndicators(.hidden)
+                    .scrollDismissesKeyboard(.immediately)
+                    .id(query.isEmpty ? current : "search")
+                    .onChange(of: selectedRow?.id) { _, id in
+                        if let id { withAnimation(Gr.glide) { proxy.scrollTo(id) } }
+                    }
+                }
+            }
+        }
+        .grGlass(18, opacity: 0.7)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func rowButton(_ row: TuningRow) -> some View {
+        let on = row.id == selectedRow?.id
+        return Button {
+            searchFocused = false
+            selected = row.id
+        } label: {
+            HStack(spacing: 0) {
+                Circle()
+                    .fill(row.changed ? Gr.amber : .clear)
+                    .frame(width: 6, height: 6)
+                    .padding(.trailing, 7)
+                Text(row.label.uppercased())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .layoutPriority(1)
+                DottedLeader(color: on ? Gr.dim : Gr.leader)
+                    .offset(y: 4)
+                    .frame(minWidth: 6)
+                    .padding(.horizontal, 6)
+                Text(valueText(row))
+                    .lineLimit(1)
+                    .layoutPriority(2)
+                    .contentTransition(.numericText())
+            }
+            .font(Gr.mono(11, bold: on))
+            .foregroundStyle(on ? Gr.ink : Color(white: 0.88))
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background {
+                if on {
+                    Capsule().fill(Color.white)
+                        .matchedGeometryEffect(id: "row", in: pills)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(GrPress(scale: 0.97))
+        .accessibilityLabel("\(row.label), \(row.formatted) \(row.unit)")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func valueText(_ row: TuningRow) -> String {
+        row.isToggle ? row.formatted.uppercased() : row.formatted
+    }
+
+    @ViewBuilder
+    private var editor: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text(paneTitle)
-                    .font(.system(size: 12, weight: .heavy))
-                    .tracking(1.1)
+                Text(query.isEmpty ? "\(current.uppercased()) · \(store.rows(in: current).count)" : "RESULTS · \(visibleRows.count)")
+                    .font(Gr.mono(10))
+                    .tracking(1.2)
+                    .foregroundStyle(Gr.dim)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Spacer(minLength: 6)
@@ -233,60 +403,39 @@ struct TuningView: View {
                     Button {
                         store.resetSection(current)
                     } label: {
-                        Text("Reset section")
-                            .font(.system(size: 12, weight: .heavy))
+                        Text("RESET SECTION")
+                            .font(Gr.mono(10))
+                            .tracking(0.8)
                             .padding(.horizontal, 10)
                             .frame(height: 26)
-                            .background(Color.white.opacity(n > 0 ? 0.12 : 0.04), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            .foregroundStyle(n > 0 ? .white : MenuStyle.dim)
+                            .background(Capsule().fill(Color.white.opacity(n > 0 ? 0.12 : 0.04)))
+                            .foregroundStyle(n > 0 ? .white : Gr.faint)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(GrPress())
                     .disabled(n == 0)
                 }
             }
-            .padding(.horizontal, 14)
-            .frame(height: 38)
-            if rows.isEmpty {
-                VStack(spacing: 6) {
-                    Text(emptyTitle)
-                        .font(.system(size: 15, weight: .heavy))
-                    Text(changedOnly ? "Turn off “Changed only” to see every setting." : "Try another word.")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(MenuStyle.dim)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 6) {
-                        ForEach(sections(rows), id: \.title) { section in
-                            if !section.title.isEmpty {
-                                Text(section.title.uppercased())
-                                    .font(.system(size: 10, weight: .heavy))
-                                    .tracking(1.3)
-                                    .foregroundStyle(MenuStyle.accent)
-                                    .padding(.top, 6)
-                                    .padding(.leading, 4)
-                            }
-                            ForEach(section.rows) { row in
-                                TuningCard(row: row, store: store)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 12)
-                }
-                .scrollDismissesKeyboard(.immediately)
-                .id(query.isEmpty ? current : "search")
+            if let row = selectedRow {
+                EditorCard(row: row, store: store, dragging: $dragging)
+                    .id(row.id)
+                    .transition(.opacity.combined(with: .offset(y: 8)))
             }
+            Spacer(minLength: 0)
             if !store.status.isEmpty {
-                Text(store.status)
-                    .font(.footnote.bold())
-                    .foregroundStyle(store.status.hasPrefix("Save failed") ? MenuStyle.accent : .green)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 4)
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(store.status.hasPrefix("Save failed") ? Gr.red : Gr.green)
+                        .frame(width: 7, height: 7)
+                    Text(store.status.uppercased())
+                        .font(Gr.mono(10))
+                        .tracking(0.6)
+                        .foregroundStyle(store.status.hasPrefix("Save failed") ? Gr.red : Gr.green)
+                        .lineLimit(2)
+                }
+                .transition(.opacity)
             }
         }
+        .animation(Gr.spring, value: store.status)
     }
 
     private var emptyTitle: String {
@@ -310,141 +459,110 @@ struct TuningView: View {
     }
 }
 
-struct CategoryRow: View {
-    let name: String
-    let changed: Int
-    let selected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Capsule()
-                    .fill(selected ? MenuStyle.accent : .clear)
-                    .frame(width: 4, height: 24)
-                Text(name)
-                    .font(.system(size: 14, weight: .heavy))
-                    .foregroundStyle(selected ? .white : .white.opacity(0.75))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Spacer(minLength: 4)
-                if changed > 0 {
-                    Text("\(changed)")
-                        .font(.system(size: 12, weight: .heavy).monospacedDigit())
-                        .foregroundStyle(TuningStyle.amber)
-                }
-            }
-            .padding(.vertical, 8)
-            .padding(.trailing, 10)
-            .background(selected ? TuningStyle.rowOn : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(changed > 0 ? "\(name), \(changed) changed" : name)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-struct TuningCard: View {
+struct EditorCard: View {
     let row: TuningRow
     let store: TuningStore
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(row.label)
-                    .font(.system(size: 15, weight: .heavy))
-                    .foregroundStyle(row.changed ? TuningStyle.amber : .white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Spacer(minLength: 6)
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(row.formatted)
-                        .font(.system(size: 16, weight: .heavy).monospacedDigit())
-                        .foregroundStyle(row.changed ? TuningStyle.amber : .white)
-                    if !row.unit.isEmpty {
-                        Text(row.unit)
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(MenuStyle.dim)
-                    }
-                }
-                .lineLimit(1)
-                if row.changed {
-                    Button {
-                        store.reset(row.id)
-                    } label: {
-                        Text("↺ \(row.defaultText)")
-                            .font(.system(size: 12, weight: .heavy).monospacedDigit())
-                            .lineLimit(1)
-                            .padding(.horizontal, 8)
-                            .frame(height: 24)
-                            .background(TuningStyle.amber.opacity(0.2), in: Capsule())
-                            .foregroundStyle(TuningStyle.amber)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Reset \(row.label) to \(row.defaultText)")
-                }
-            }
-            if !row.help.isEmpty {
-                Text(row.help)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(MenuStyle.dim)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            if row.isToggle {
-                Toggle(isOn: Binding(
-                    get: { row.value > 0.5 },
-                    set: { store.set(row.id, $0 ? 1 : 0, final: true) }
-                )) {
-                    Text(row.formatted)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(MenuStyle.dim)
-                }
-                .tint(MenuStyle.accent)
-                .accessibilityLabel(row.label)
-            } else {
-                HStack(spacing: 10) {
-                    stepButton("minus", -1, enabled: row.value > row.min + row.step * 0.01)
-                    TuningSlider(row: row, store: store)
-                    stepButton("plus", 1, enabled: row.value < row.max - row.step * 0.01)
-                }
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(TuningStyle.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .background(row.changed ? TuningStyle.amber.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(row.changed ? TuningStyle.amber.opacity(0.35) : .clear)
-        )
-    }
-
-    private func stepButton(_ icon: String, _ direction: Double, enabled: Bool) -> some View {
-        Button {
-            store.nudge(row.id, by: direction)
-        } label: {
-            Image(systemName: icon)
-                .font(.system(size: 12, weight: .heavy))
-                .frame(width: 32, height: 28)
-                .background(Color.white.opacity(enabled ? 0.12 : 0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .foregroundStyle(enabled ? .white : MenuStyle.dim)
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .accessibilityLabel("\(direction < 0 ? "Decrease" : "Increase") \(row.label)")
-    }
-}
-
-struct TuningSlider: View {
-    let row: TuningRow
-    let store: TuningStore
+    @Binding var dragging: Bool
 
     private var span: Double { max(row.max - row.min, 1e-9) }
 
     private func fraction(_ v: Double) -> CGFloat {
         CGFloat(min(max((v - row.min) / span, 0), 1))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(row.label)
+                        .font(Gr.title(14))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                    if !row.help.isEmpty {
+                        Text(row.help)
+                            .font(Gr.title(11, heavy: false))
+                            .foregroundStyle(Color(white: 0.72))
+                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(alignment: .lastTextBaseline, spacing: 4) {
+                    Text(row.isToggle ? row.formatted.uppercased() : row.formatted)
+                        .font(Gr.display(46))
+                        .foregroundStyle(row.changed ? Color(red: 1, green: 0.81, blue: 0.36) : .white)
+                        .grExtruded()
+                        .contentTransition(.numericText(value: row.value))
+                        .rotation3DEffect(.degrees(row.isToggle ? 0 : (Double(fraction(row.value)) - 0.5) * 35), axis: (x: 0, y: 1, z: 0), anchor: UnitPoint(x: 0.5, y: 0.8), perspective: 0.6)
+                        .scaleEffect(dragging ? 1.05 : 1, anchor: .bottom)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                    if !row.unit.isEmpty {
+                        Text(row.unit)
+                            .font(Gr.mono(10))
+                            .foregroundStyle(Gr.dim)
+                    }
+                }
+                .animation(Gr.spring, value: row.value)
+                .animation(Gr.snap, value: dragging)
+            }
+            if row.isToggle {
+                GrSegmented(options: ["Off", "On"], selected: row.value > 0.5 ? 1 : 0, fill: { $0 == 1 ? Gr.green : .white }) { i in
+                    store.set(row.id, Double(i), final: true)
+                }
+                .frame(maxWidth: 220)
+            } else {
+                HStack(spacing: 8) {
+                    step("‹", -1, enabled: row.value > row.min + row.step * 0.01)
+                    track
+                    step("›", 1, enabled: row.value < row.max - row.step * 0.01)
+                }
+            }
+            HStack(spacing: 8) {
+                Text("DEFAULT \(row.defaultText) \(row.unit)")
+                    .font(Gr.mono(9))
+                    .tracking(0.6)
+                    .foregroundStyle(Gr.faint)
+                Spacer(minLength: 0)
+                if row.changed {
+                    Button {
+                        store.reset(row.id)
+                    } label: {
+                        Text("↺ \(row.defaultText)")
+                            .font(Gr.mono(11))
+                            .padding(.horizontal, 9)
+                            .frame(height: 26)
+                            .overlay(Capsule().strokeBorder(Gr.amber, lineWidth: 1.5))
+                            .foregroundStyle(Gr.amber)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(GrPress())
+                    .accessibilityLabel("Reset \(row.label) to \(row.defaultText)")
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                }
+            }
+            .frame(height: 26)
+            .animation(Gr.spring, value: row.changed)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .grGlass(18, opacity: 0.72)
+    }
+
+    private func step(_ glyph: String, _ direction: Double, enabled: Bool) -> some View {
+        Button {
+            store.nudge(row.id, by: direction)
+        } label: {
+            Text(glyph)
+                .font(Gr.mono(15))
+                .frame(width: 32, height: 32)
+                .background(Circle().fill(Color.white.opacity(enabled ? 0.12 : 0.04)))
+                .foregroundStyle(enabled ? .white : Gr.faint)
+                .contentShape(Circle())
+        }
+        .buttonStyle(GrPress(scale: 0.86))
+        .disabled(!enabled)
+        .accessibilityLabel("\(direction < 0 ? "Decrease" : "Increase") \(row.label)")
     }
 
     private func value(at x: CGFloat, width: CGFloat) -> Double {
@@ -454,45 +572,56 @@ struct TuningSlider: View {
         return min(max(snapped, row.min), row.max)
     }
 
-    var body: some View {
+    private var track: some View {
         GeometryReader { geo in
             let w = geo.size.width
             let zero = row.min < 0 && row.max > 0 ? fraction(0) : 0
             let t = fraction(row.value)
             ZStack(alignment: .leading) {
+                Canvas { ctx, size in
+                    var dots = Path()
+                    var x: CGFloat = 3
+                    while x < size.width {
+                        dots.addEllipse(in: CGRect(x: x - 1.5, y: size.height / 2 - 1.5, width: 3, height: 3))
+                        x += 12
+                    }
+                    ctx.fill(dots, with: .color(.white.opacity(0.35)))
+                }
                 Capsule()
-                    .fill(Color.white.opacity(0.14))
-                    .frame(height: 5)
-                Capsule()
-                    .fill(MenuStyle.accent)
-                    .frame(width: abs(t - zero) * w, height: 5)
+                    .fill(Color.white)
+                    .frame(width: max(abs(t - zero) * w, 0), height: 4)
                     .offset(x: min(t, zero) * w)
                 Rectangle()
-                    .fill(Color.white.opacity(0.65))
-                    .frame(width: 2, height: 15)
+                    .fill(Gr.amber)
+                    .frame(width: 2, height: 22)
                     .offset(x: fraction(row.defaultValue) * w - 1)
                 Circle()
-                    .fill(.white)
-                    .frame(width: 20, height: 20)
-                    .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
-                    .offset(x: t * w - 10)
+                    .fill(Color.white)
+                    .frame(width: 28, height: 28)
+                    .shadow(color: .black.opacity(0.6), radius: 5, y: 3)
+                    .scaleEffect(dragging ? 1.25 : 1)
+                    .offset(x: t * w - 14)
             }
             .frame(width: w, height: geo.size.height)
+            .animation(dragging ? nil : Gr.spring, value: row.value)
+            .animation(Gr.snap, value: dragging)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { g in
+                        if !dragging { dragging = true }
                         store.editing = row.id
                         store.set(row.id, value(at: g.location.x, width: w), final: false)
                     }
                     .onEnded { g in
                         store.set(row.id, value(at: g.location.x, width: w), final: true)
                         store.editing = nil
+                        dragging = false
                     }
             )
         }
-        .frame(height: 28)
-        .padding(.horizontal, 10)
+        .frame(height: 34)
+        .padding(.horizontal, 14)
         .accessibilityElement()
         .accessibilityLabel(row.label)
         .accessibilityValue("\(row.formatted) \(row.unit)")

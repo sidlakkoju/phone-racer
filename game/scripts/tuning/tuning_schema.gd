@@ -362,6 +362,9 @@ func row_dict(i: int) -> Dictionary:
 		out["k"] = display_scale(i)
 	if _meta(i).size() > 5:
 		out["p"] = precision(i)
+	var order := CATEGORIES.find(category(i))
+	if order >= 0:
+		out["co"] = order
 	return out
 
 

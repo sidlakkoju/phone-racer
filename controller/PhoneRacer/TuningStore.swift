@@ -11,6 +11,7 @@ struct TuningRow: Identifiable {
     let defaultValue: Double
     let isToggle: Bool
     var category: String = ""
+    var categoryOrder: Int?
     var title: String = ""
     var unit: String = ""
     var help: String = ""
@@ -85,10 +86,14 @@ final class TuningStore {
 
     var categories: [String] {
         var seen: [String] = []
+        var order: [String: Int] = [:]
         for row in rows where !seen.contains(row.category) {
             seen.append(row.category)
+            order[row.category] = row.categoryOrder ?? Int.max
         }
-        return seen
+        return seen.enumerated()
+            .sorted { (order[$0.element] ?? Int.max, $0.offset) < (order[$1.element] ?? Int.max, $1.offset) }
+            .map(\.element)
     }
 
     var changedCount: Int { rows.filter(\.changed).count }
@@ -179,6 +184,7 @@ final class TuningStore {
                     defaultValue: (row["d"] as? NSNumber)?.doubleValue ?? 0,
                     isToggle: row["b"] as? Bool ?? false,
                     category: row["c"] as? String ?? group,
+                    categoryOrder: (row["co"] as? NSNumber)?.intValue,
                     title: row["l"] as? String ?? "",
                     unit: row["u"] as? String ?? TuningRow.fallbackUnit(name),
                     help: row["h"] as? String ?? "",
