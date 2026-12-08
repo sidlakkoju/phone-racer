@@ -20,6 +20,9 @@ const GLASS_SOFT := 0.6
 const EXTRUDE := [Color(0.267, 0.267, 0.267), Color(0.227, 0.227, 0.227), Color(0.188, 0.188, 0.188), Color(0.149, 0.149, 0.149), Color(0.118, 0.118, 0.118)]
 
 static var _fonts := {}
+static var _widths := {}
+static var _dot_bars := {}
+static var _mono := {}
 static var _material: ShaderMaterial
 static var _box: StyleBoxFlat
 static var _spec: ImageTexture
@@ -28,9 +31,13 @@ static var _soft: ImageTexture
 
 
 static func _variation(file: String, weight: int, spacing := 0, features := {}) -> Font:
-	var key := "%s/%d/%d/%s" % [file, weight, spacing, features]
-	if _fonts.has(key):
-		return _fonts[key]
+	var by_file: Dictionary = _fonts.get(file, {})
+	if by_file.is_empty():
+		_fonts[file] = by_file
+	var key := weight * 64 + spacing
+	var found: Font = by_file.get(key)
+	if found != null:
+		return found
 	var fv := FontVariation.new()
 	fv.base_font = load("res://ui/fonts/%s.ttf" % file)
 	var ts := TextServerManager.get_primary_interface()
@@ -42,7 +49,9 @@ static func _variation(file: String, weight: int, spacing := 0, features := {}) 
 		for k: String in features:
 			f[ts.name_to_tag(k)] = features[k]
 		fv.opentype_features = f
-	_fonts[key] = fv
+	by_file[key] = fv
+	if file == "JetBrainsMono":
+		_mono[fv] = {}
 	return fv
 
 
@@ -63,7 +72,26 @@ static func display(weight := 900) -> Font:
 
 
 static func width(font: Font, s: String, size: int) -> float:
-	return font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var adv_by_size: Variant = _mono.get(font)
+	if adv_by_size != null:
+		var adv: Variant = adv_by_size.get(size)
+		if adv == null:
+			adv = font.get_string_size("0000000000", HORIZONTAL_ALIGNMENT_LEFT, -1, size).x / 10.0
+			adv_by_size[size] = adv
+		return float(adv) * s.length()
+	var by_font: Dictionary = _widths.get(font, {})
+	if by_font.is_empty():
+		_widths[font] = by_font
+	var by_size: Dictionary = by_font.get(size, {})
+	if by_size.is_empty():
+		by_font[size] = by_size
+	var w: Variant = by_size.get(s)
+	if w == null:
+		if by_size.size() > 2048:
+			by_size.clear()
+		w = font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		by_size[s] = w
+	return w
 
 
 static func glass_material() -> ShaderMaterial:
@@ -107,21 +135,41 @@ static func outline(ci: CanvasItem, r: Rect2, col: Color, radius: float, w := 1.
 static func leader(ci: CanvasItem, x0: float, x1: float, y: float, col: Color) -> void:
 	if x1 - x0 < 6.0 or col.a <= 0.001:
 		return
-	var pts := PackedVector2Array()
 	var x := x0 + fmod(x1 - x0, 3.0) * 0.5
-	while x <= x1:
-		pts.append(Vector2(x, y))
-		pts.append(Vector2(x + 1.3, y))
-		x += 3.0
-	ci.draw_multiline(pts, col, 1.3)
+	ci.draw_dashed_line(Vector2(x, y), Vector2(x1 + 1.3, y), col, 1.3, 1.5, false)
 
 
 static func dotted_bar(ci: CanvasItem, r: Rect2, col: Color, pitch := 12.0, dot := 2.0) -> void:
-	var y := r.get_center().y
-	var x := r.position.x + pitch * 0.5
-	while x < r.end.x:
-		ci.draw_circle(Vector2(x, y), dot, col, true, -1.0, true)
-		x += pitch
+	var n := int(ceil((r.size.x - pitch * 0.5) / pitch))
+	if n <= 0 or col.a <= 0.001:
+		return
+	var tex := _dots(n, pitch, dot)
+	var w := n * pitch
+	ci.draw_texture_rect(tex, Rect2(Vector2(r.position.x, r.get_center().y - dot - 1.0), Vector2(w, dot * 2.0 + 2.0)), false, col)
+
+
+static func _dots(n: int, pitch: float, dot: float) -> ImageTexture:
+	var key := "%d|%.2f|%.2f" % [n, pitch, dot]
+	var tex: ImageTexture = _dot_bars.get(key)
+	if tex != null:
+		return tex
+	var k := 2.0
+	var w := int(ceil(n * pitch * k))
+	var h := int(ceil((dot * 2.0 + 2.0) * k))
+	var img := Image.create(w, h, false, Image.FORMAT_LA8)
+	img.fill(Color(1, 1, 1, 0))
+	var cy := h * 0.5
+	for i in n:
+		var cx := (pitch * 0.5 + i * pitch) * k
+		for py in h:
+			for px in range(maxi(int(cx - dot * k - 2.0), 0), mini(int(cx + dot * k + 2.0), w)):
+				var d := Vector2(px + 0.5 - cx, py + 0.5 - cy).length()
+				var a := clampf(dot * k - d + 0.5, 0.0, 1.0)
+				if a > 0.0:
+					img.set_pixel(px, py, Color(1, 1, 1, a))
+	tex = ImageTexture.create_from_image(img)
+	_dot_bars[key] = tex
+	return tex
 
 
 static func text(ci: CanvasItem, pos: Vector2, s: String, font: Font, size: int, col: Color, max_w := -1.0) -> void:
@@ -147,12 +195,13 @@ static func fit(s: String, font: Font, size: int, max_w: float) -> String:
 	return cut.strip_edges() + "…"
 
 
-static func hero(ci: CanvasItem, pos: Vector2, s: String, size: int, alpha := 1.0, depth := 5) -> void:
+static func hero(ci: CanvasItem, pos: Vector2, s: String, size: int, alpha := 1.0, depth := 5, shadows := 4) -> void:
 	var f := display()
 	var step := maxf(size / 120.0, 0.75)
 	var off := pos + Vector2(10, 13) * step
-	for k in 4:
-		ci.draw_string_outline(f, off, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, int((8 + k * 10) * step), Color(0, 0, 0, 0.045 * alpha))
+	for k in shadows:
+		var j := k * 4.0 / shadows
+		ci.draw_string_outline(f, off, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, int((8 + j * 10) * step), Color(0, 0, 0, 0.045 * 4.0 / shadows * alpha))
 	ci.draw_string(f, off, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0, 0, 0, 0.14 * alpha))
 	for k in range(depth, 0, -1):
 		var c: Color = EXTRUDE[mini(k - 1, EXTRUDE.size() - 1)]
