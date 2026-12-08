@@ -222,6 +222,7 @@ final class MenuStore {
     static let draw = "draw"
     private static let messageTimeout = 3.0
     private static let optimisticHold = 1.5
+    private static let revSlack = 3
 
     init(link: ControllerLink) {
         self.link = link
@@ -244,8 +245,9 @@ final class MenuStore {
     func receive(_ next: MenuState) {
         let now = Date()
         let resync = now.timeIntervalSince(lastMessage) > Self.messageTimeout
+        let restarted = next.rev + Self.revSlack < server.rev
         lastMessage = now
-        if next.rev > server.rev || resync {
+        if next.rev > server.rev || resync || restarted {
             server = next
             localChange = .distantPast
             if state != next { state = next }
