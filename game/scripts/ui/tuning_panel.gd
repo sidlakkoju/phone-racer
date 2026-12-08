@@ -17,6 +17,18 @@ const CHANGED_INK := Color(1.0, 0.81, 0.36)
 const KEYS := "↑↓ select   ←→ adjust (⇧ ×10, ⌥ ×0.1)   ⇥ or [ ] section   ⌫ reset row   ⏎ save   esc close"
 
 
+class Overlay extends MenuDraw:
+	var host: TuningPanel
+
+	func _draw() -> void:
+		host._draw_confirm(self)
+
+	func _notification(what: int) -> void:
+		super._notification(what)
+		if what == NOTIFICATION_VISIBILITY_CHANGED and is_visible_in_tree():
+			springs.snap("confirm", 0.0)
+
+
 class RowList extends MenuDraw:
 	var host: TuningPanel
 
@@ -46,6 +58,7 @@ var _dragging := false
 var _track := Rect2()
 var _grab := Rect2()
 var _list: RowList
+var _overlay: Overlay
 
 
 func _ready() -> void:
@@ -57,6 +70,12 @@ func _ready() -> void:
 	_list.clip_contents = true
 	_list.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_list)
+	_overlay = Overlay.new()
+	_overlay.name = "Confirm"
+	_overlay.host = self
+	_overlay.visible = false
+	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_overlay)
 
 
 func _notification(what: int) -> void:
@@ -276,8 +295,11 @@ func _update(_delta: float) -> void:
 	_dim_hud(clampf(1.0 - k, 0.0, 1.0))
 	_list.position = lr.position + Vector2(0, (1.0 - k) * 22.0)
 	_list.size = lr.size
-	_list.modulate.a = clampf(k, 0.0, 1.0) * (0.0 if confirming else 1.0)
+	_list.modulate.a = clampf(k, 0.0, 1.0)
 	_list.mouse_filter = Control.MOUSE_FILTER_IGNORE if confirming else Control.MOUSE_FILTER_STOP
+	_overlay.visible = confirming
+	_overlay.position = Vector2.ZERO
+	_overlay.size = size
 	_clamp_scroll(_layout())
 	_list.queue_redraw()
 
@@ -306,8 +328,6 @@ func _draw() -> void:
 	_draw_editor(_editor_rect())
 	_draw_footer()
 	end_layer()
-	if confirming:
-		_draw_confirm()
 
 
 func _draw_bar() -> void:
@@ -316,7 +336,7 @@ func _draw_bar() -> void:
 	var x := MARGIN + heading_width("Tuning", 30) + 18
 	var car := schema.car_name()
 	if car != "":
-		caps(Vector2(x, y + 32), car, DIM, 14)
+		caps(Vector2(x, y + 32), car, Graphite.SOFT, 14)
 		x += Graphite.width(Graphite.caps(), car.to_upper(), 14) + 18
 	var total := _total_changed()
 	var parts: PackedStringArray = []
@@ -353,36 +373,30 @@ func _draw_rail(r: Rect2) -> void:
 	select_list("cat", r.position.x + PAD - 4, r.position.y + 52, r.size.x - PAD * 2.0 + 8, items, category, set_category)
 	var c := _category_name()
 	var sub := r.position.y + 52 + cats.size() * ROW_PITCH + 18
-	if sub + 60 < r.end.y:
+	var rs := Rect2(Vector2(r.position.x + PAD, r.end.y - PAD - 46), Vector2(r.size.x - PAD * 2.0, 46))
+	if sub + 60 < rs.position.y:
 		var count := schema.rows_in(c).size()
 		data_row(r.position.x + PAD + 16, r.end.x - PAD - 16, sub + 20, "SETTINGS", str(count), TEXT, 14)
 		var n := schema.changed_count(c)
 		data_row(r.position.x + PAD + 16, r.end.x - PAD - 16, sub + 48, "CHANGED", str(n), ACCENT if n > 0 else DIM, 14)
+	button(rs, "Reset section", _reset_section, false, schema.changed_count(c) > 0 and not confirming, "reset_section")
 
 
 func _draw_editor(r: Rect2) -> void:
 	var row := selected_row()
-	var c := _category_name()
-	var head_y := r.position.y + 6
-	caps(Vector2(r.position.x + 8, head_y + 22), "%s · %d" % [c, schema.rows_in(c).size()] if c != "" else "", DIM, 13)
-	var n := schema.changed_count(c)
-	var rs := Rect2(Vector2(r.end.x - 190, head_y), Vector2(190, 36))
-	button(rs, "Reset section", _reset_section, false, n > 0 and not confirming, "reset_section")
 	if row < 0:
 		return
-	var card := Rect2(Vector2(r.position.x, head_y + 52), Vector2(r.size.x, 0))
-	var x0 := card.position.x + 32
-	var x1 := card.end.x - 32
+	var x0 := r.position.x + 32
+	var x1 := r.end.x - 32
 	var toggle := schema.is_toggle(row)
 	var changed := schema.changed(row)
 	var help_lines := _wrap(schema.help(row), Graphite.title(600), 19, x1 - x0)
-	var h := 40.0 + 40.0 + HERO * 0.95 + 36.0 + 60.0 + 28.0 + help_lines.size() * 26.0 + 34.0
-	card.size.y = h
+	var h := 52.0 + 40.0 + HERO * 0.82 + 36.0 + 60.0 + 28.0 + help_lines.size() * 26.0 + 30.0
+	var card := Rect2(r.position, Vector2(r.size.x, spring("card_h", h, 18.0, 0.85)))
 	panel(card)
 	var y := card.position.y + 52
-	var group := schema.group(row)
-	caps(Vector2(x0, y - 16), group, FAINT, 12)
-	heading(Vector2(x0, y + 22), schema.label(row), 32, TEXT, x1 - x0)
+	caps(Vector2(x0, y - 16), schema.group(row), FAINT, 12)
+	heading(Vector2(x0, y + 22), schema.label(row), 32, TEXT, x1 - x0 - 150)
 	y += 40.0 + HERO * 0.82
 	var value := schema.display(row).to_upper() if toggle else schema.display(row)
 	var lo := schema.min_value(row)
@@ -392,7 +406,8 @@ func _draw_editor(r: Rect2) -> void:
 	var ts := t if _dragging else spring("t:%d" % row, t, 18.0, 0.7)
 	if _dragging:
 		springs.snap("t:%d" % row, t)
-	var lean := spring("lean", 0.0 if toggle else (ts - 0.5) * 0.22, 12.0, 0.55)
+	var trail := spring("trail:%d" % row, t, 9.0, 0.9)
+	var lean := 0.0 if toggle else clampf((t - trail) * 0.9, -0.16, 0.16)
 	var grow := spring("grow", 1.06 if _dragging else 1.0, 20.0, 0.5)
 	var hw := Graphite.hero_width(value, HERO) * grow
 	draw_set_transform_matrix(_xf * Transform2D(0.0, Vector2(grow, grow), lean, Vector2(x0, y)))
@@ -400,15 +415,14 @@ func _draw_editor(r: Rect2) -> void:
 	if changed:
 		Graphite.text(self, Vector2.ZERO, value, Graphite.display(), HERO, a(CHANGED_INK))
 	draw_set_transform_matrix(_xf)
-	var ux := x0 + hw + 18 + HERO * 0.1
 	var unit := schema.unit(row)
 	if unit != "":
-		label(Vector2(ux, y - 46), unit, 18, DIM, 700)
+		label(Vector2(x0 + hw + 14, y - 12), unit, 22, DIM, 700)
 	var chip_k := spring("chip:%d" % row, 1.0 if changed else 0.0, 16.0, 0.6)
 	if chip_k > 0.02:
 		var dt := "↺  " + schema.format_value(row, schema.default_value(row))
 		var cw := text_width(dt, 16, 700) + 30
-		var chip := Rect2(Vector2(ux, y - 30), Vector2(cw, 34))
+		var chip := Rect2(Vector2(x1 - cw, card.position.y + 30), Vector2(cw, 36))
 		var over := hit(chip, _reset_row.bind(row), "chip") and changed
 		var cs := chip_k * press("chip")
 		var rr := _scaled(chip, cs)
@@ -436,6 +450,8 @@ func _draw_editor(r: Rect2) -> void:
 	y += 28.0
 	var ty := y + 22
 	for line: String in help_lines:
+		if ty > card.end.y - 12.0:
+			break
 		Graphite.text(self, Vector2(x0, ty), line, Graphite.title(600), 19, a(Graphite.MUTED))
 		ty += 26.0
 
@@ -459,40 +475,44 @@ func _draw_slider(row: int, ts: float, lo: float, hi: float, span: float) -> voi
 
 func _draw_footer() -> void:
 	var y := size.y - 30.0
-	var x := MARGIN + RAIL_W + GAP + 8
-	var keys_w := size.x - MARGIN - LIST_W - GAP - x
+	var x := MARGIN + 16
+	var right := size.x - MARGIN - 16
 	if status != "":
 		var failed := status.begins_with("Save failed")
 		var col := Graphite.RED if failed else GOOD
-		draw_circle(Vector2(size.x - MARGIN - LIST_W + 8, y - 5), 4.5, a(col), true, -1.0, true)
-		label(Vector2(size.x - MARGIN - LIST_W + 22, y), Graphite.fit(status.to_upper(), Graphite.mono(700), 13, LIST_W - 30), 13, col, 700)
-	caps(Vector2(x, y), Graphite.fit(KEYS.to_upper(), Graphite.caps(), 12, keys_w), Color(1, 1, 1, 0.55), 12)
+		var st := Graphite.fit(status.to_upper(), Graphite.mono(700), 13, LIST_W - 30)
+		var sw := Graphite.width(Graphite.mono(700), st, 13)
+		draw_circle(Vector2(right - sw - 14, y - 5), 4.5, a(col), true, -1.0, true)
+		label(Vector2(right - sw, y), st, 13, col, 700)
+		right -= sw + 40
+	caps(Vector2(x, y), Graphite.fit(KEYS.to_upper(), Graphite.caps(), 12, right - x), Color(1, 1, 1, 0.55), 12)
 
 
-func _draw_confirm() -> void:
-	var k := spring("confirm", 1.0, 16.0, 0.75)
-	_fade = clampf(k, 0.0, 1.0)
-	scrim(0.4)
-	_fade = 1.0
-	hit(Rect2(Vector2.ZERO, size), func() -> void: pass)
+func _draw_confirm(c: MenuDraw) -> void:
+	c._begin()
+	var k := c.spring("confirm", 1.0, 16.0, 0.75)
+	c._fade = clampf(k, 0.0, 1.0)
+	c.scrim(0.45)
+	c._fade = 1.0
+	c.hit(Rect2(Vector2.ZERO, c.size), func() -> void: pass)
 	var w := 560.0
-	var box := Rect2(Vector2(size.x * 0.5 - w * 0.5, size.y * 0.5 - 130), Vector2(w, 260))
-	layer(k, Vector2(0, (1.0 - k) * 18.0), 0.96 + 0.04 * k, box.get_center())
-	pill(Rect2(box.position + Vector2(0, 14), box.size), Color(0, 0, 0, 0.3), PANEL_R)
-	pill(box, Color(0.075, 0.075, 0.08, 0.97), PANEL_R)
-	Graphite.outline(self, box, a(Graphite.HAIRLINE), PANEL_R, 1.0)
-	heading(box.position + Vector2(36, 66), "Reset everything?", 32)
-	Graphite.text(self, box.position + Vector2(36, 106), "Every setting in every section goes back to its default.", Graphite.title(600), 18, a(Graphite.MUTED), w - 72)
-	Graphite.text(self, box.position + Vector2(36, 132), "Nothing is written to disk until you save.", Graphite.title(600), 18, a(Graphite.MUTED), w - 72)
+	var box := Rect2(Vector2(c.size.x * 0.5 - w * 0.5, c.size.y * 0.5 - 130), Vector2(w, 260))
+	c.layer(k, Vector2(0, (1.0 - k) * 18.0), 0.96 + 0.04 * k, box.get_center())
+	c.pill(Rect2(box.position + Vector2(0, 14), box.size), Color(0, 0, 0, 0.3), PANEL_R)
+	c.pill(box, Color(0.075, 0.075, 0.08, 0.97), PANEL_R)
+	Graphite.outline(c, box, c.a(Graphite.HAIRLINE), PANEL_R, 1.0)
+	c.heading(box.position + Vector2(36, 66), "Reset everything?", 32)
+	Graphite.text(c, box.position + Vector2(36, 106), "Every setting in every section goes back to its default.", Graphite.title(600), 18, c.a(Graphite.MUTED), w - 72)
+	Graphite.text(c, box.position + Vector2(36, 132), "Nothing is written to disk until you save.", Graphite.title(600), 18, c.a(Graphite.MUTED), w - 72)
 	var bw := (w - 72 - 14) * 0.5
 	var cancel := Rect2(box.position + Vector2(36, 168), Vector2(bw, 56))
-	var over := hit(cancel, func() -> void: confirming = false, "confirm_cancel")
-	var cr := _scaled(cancel, press("confirm_cancel"))
-	pill(cr, Color(1, 1, 1, 0.18 if over else 0.12))
-	caps_c(Vector2(cr.get_center().x, cr.get_center().y + 6), "Cancel", TEXT, 17)
-	warn_button(Rect2(box.position + Vector2(50 + bw, 168), Vector2(bw, 56)), "Reset all", _reset_all, "confirm_reset")
-	caps(Vector2(box.position.x + 36, box.end.y + 34), "⏎ reset   esc cancel", Color(1, 1, 1, 0.55), 13)
-	end_layer()
+	var over := c.hit(cancel, func() -> void: confirming = false, "confirm_cancel")
+	var cr := c._scaled(cancel, c.press("confirm_cancel"))
+	c.pill(cr, Color(1, 1, 1, 0.18 if over else 0.12))
+	c.caps_c(Vector2(cr.get_center().x, cr.get_center().y + 6), "Cancel", TEXT, 17)
+	c.warn_button(Rect2(box.position + Vector2(50 + bw, 168), Vector2(bw, 56)), "Reset all", _reset_all, "confirm_reset")
+	c.caps(Vector2(box.position.x + 36, box.end.y + 34), "⏎ reset   esc cancel", Color(1, 1, 1, 0.55), 13)
+	c.end_layer()
 
 
 func _draw_list(c: MenuDraw) -> void:
