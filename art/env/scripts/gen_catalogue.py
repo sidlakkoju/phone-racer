@@ -7,7 +7,7 @@ TEXSIZE = {"env_barriers": "barriers atlas 2048x2048 (albedo, ORM, normal)", "en
            "env_grass": "grass tufts 512x256 RGBA, alpha-tested at 0.4, two-sided",
            "env_signage": "signage atlas 2048x2048 (albedo, ORM, normal)", "env_buildings": "buildings atlas 4096x4096 (albedo, ORM, normal)",
            "env_emissive": "emissive atlas 1024x1024 (albedo, ORM, emission)", "start_light": "emissive atlas albedo 1024x1024, emission off",
-           "lamp_lens": "emissive atlas albedo 1024x1024, emission off", "env_flag": "flag 1024x512 (albedo, normal), two-sided",
+           "lamp_lens": "emissive atlas albedo 1024x1024, emission off", "env_flag": "flag 4096x1024 (albedo, normal), two-sided: a 4 x 2 grid of flags, one picked per pole",
            "env_glass": "buildings atlas, drawn by furniture_glass.gdshader", "start_gantry_screen": "no texture, flat dark colour; the game draws the live timing screen on it",
            "env_struct_concrete": "board-marked concrete 2048x2048, tiles every 4 m (albedo, ORM, normal)", "env_struct_stone": "coursed stone 2048x2048, tiles every 3 m (albedo, ORM, normal)",
            "env_struct_brick": "brick 2048x2048, tiles every 2.1 m (albedo, ORM, normal)", "env_structures": "structures atlas 2048x2048 (albedo, ORM, normal)",

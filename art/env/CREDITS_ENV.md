@@ -38,4 +38,4 @@ The smaller venue buildings and the two extra grandstands (`art/env/scripts/buil
 
 ## Original work
 
-All meshes, sign graphics, sponsor brands (Korvane, Zephriq, Talviq, Orbexa, Miradox, Velkyr), the flag design and the timing screens are invented for this project. Lettering uses fonts installed with macOS.
+All meshes, sign graphics and the timing screens are made for this project. The trackside boards and flags carry the owner's own marks (`art/env/brand/`, drawn in `art/env/scripts/brand_art.py`): the Monkey Racing pixel bichon, Photos Swipe, sidlakkoju.github.io, UVA Course Explorer, and flat side profiles of the game's Roadster and GT3 RS rendered from its own models. Lettering uses fonts installed with macOS.

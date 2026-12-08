@@ -156,6 +156,10 @@ func _furniture_spots() -> Array:
 	_close(spots, "close_concrete_fence", "concrete_fence", 0.5, Vector3(-3.0, 1.3, 6.0), Vector3(4.0, 1.4, 0.0), 50.0)
 	_close(spots, "close_sponsor_board", "sponsor_board", 0.0, Vector3(-2.0, 1.2, 6.0), Vector3(4.0, 0.7, 0.0), 45.0)
 	_close(spots, "close_sponsor_back", "sponsor_board", 0.0, Vector3(7.5, 1.6, -4.0), Vector3(3.0, 0.6, 0.0), 45.0)
+	for k in 6:
+		_close_asset(spots, "brand_board_%d" % (k + 1), "sponsor_board_%d" % (k + 1), Vector3(3.0, 1.45, 2.4), Vector3(3.0, 0.7, 0.0), 62.0)
+	for k in 5:
+		_close(spots, "close_flag_%d" % (k + 1), "flag_pole", k / 4.0, Vector3(1.6, 5.6, 8.5), Vector3(1.3, 7.0, 0.0), 32.0)
 	_close(spots, "close_braking_board", "braking_board", 0.0, Vector3(-6.0, 1.3, 1.5), Vector3(0.0, 1.2, 0.0), 35.0)
 	_close(spots, "close_marshal_post", "marshal_post", 0.0, Vector3(-3.5, 1.7, 6.0), Vector3(1.5, 1.4, -0.9), 45.0)
 	_close(spots, "close_pit_building", "pit_building", 0.0, Vector3(4.0, 1.7, 11.0), Vector3(16.0, 3.2, 0.0), 55.0)
@@ -230,6 +234,15 @@ func _close(spots: Array, name: String, family: String, frac: float, pos: Vector
 	var xf: Transform3D = found[int(frac * (found.size() - 1))]
 	xf = xf.orthonormalized()
 	spots.append([name, xf * pos, xf * look, fov])
+
+
+func _close_asset(spots: Array, name: String, asset: String, pos: Vector3, look: Vector3, fov: float) -> void:
+	var f := drive.track.furniture
+	for it: Array in f.items + f.board_items:
+		if String(it[0]) == asset:
+			var xf: Transform3D = (it[2] as Transform3D).orthonormalized()
+			spots.append([name, xf * pos, xf * look, fov])
+			return
 
 
 func _garage_spots() -> Array:

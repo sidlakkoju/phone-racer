@@ -13,6 +13,8 @@ const SINK := 0.04
 const CELL := 40.0
 const SEED := 1307
 const CLEAR_MARGIN := 1.0
+const FLAG_GRID := Vector2i(4, 2)
+const FLAG_ORDER := [1, 2, 3, 6, 7, 4, 5, 0]
 const BOUNDS_MARGIN := 4.0
 const FENCE_NEAR := 11.5
 const STRAIGHT_CURVATURE := 1.0 / 500.0
@@ -1385,8 +1387,15 @@ func _specials(asset: String, xfs: Array, root: Node3D) -> void:
 		"flag_pole":
 			var cloth: Mesh = a.get("flag_cloth")
 			if cloth != null:
-				for xf: Transform3D in xfs:
-					_special(root, cloth, xf, 500.0)
+				for k in xfs.size():
+					var flag := _special(root, cloth, xfs[k], 500.0)
+					flag.set_instance_shader_parameter("flag_rect", flag_rect(k))
+
+
+static func flag_rect(k: int) -> Vector4:
+	var cell: int = FLAG_ORDER[k % FLAG_ORDER.size()]
+	var size := Vector2(1.0 / FLAG_GRID.x, 1.0 / FLAG_GRID.y)
+	return Vector4((cell % FLAG_GRID.x) * size.x, (cell / FLAG_GRID.x) * size.y, size.x, size.y)
 
 
 func _special(root: Node3D, mesh: Mesh, xf: Transform3D, end: float) -> MeshInstance3D:

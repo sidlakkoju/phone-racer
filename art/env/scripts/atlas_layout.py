@@ -26,7 +26,7 @@ ATLAS_SIZE = {
     "signage": (2048, 2048),
     "buildings": (4096, 4096),
     "emissive": (1024, 1024),
-    "flag": (1024, 512),
+    "flag": (4096, 1024),
     "frond": (512, 256),
     "contact": (64, 64),
     "struct_concrete": (2048, 2048),
@@ -54,7 +54,7 @@ _add("concrete_top", "barriers", 0, 1920, 2048, 128, 4.0)
 _add("fence", "fence", 0, 0, 512, 512, 0.5, 0.5, 0)
 _add("grass", "grass", 0, 0, 512, 256, pad=1)
 
-SPONSORS = ["KORVANE", "ZEPHRIQ", "TALVIQ", "ORBEXA", "MIRADOX", "VELKYR"]
+SPONSORS = ["MONKEY RACING", "PHOTOS SWIPE", "SIDLAKKOJU.GITHUB.IO", "MONKEY RACEWAY", "UVA COURSE EXPLORER", "ROADSTER"]
 for i in range(6):
     _add("sponsor_%d" % (i + 1), "signage", 0, i * 256, 2048, 256)
 for i, n in enumerate((300, 200, 100)):
@@ -105,7 +105,7 @@ _add("panel_off", "emissive", 512, 640, 256, 256, pad=2)
 
 _add("led_band", "emissive", 0, 256, 1024, 128, 8.0, pad=1)
 _add("contact", "contact", 0, 0, 64, 64, pad=2)
-_add("flag", "flag", 0, 0, 1024, 512, pad=0)
+_add("flag", "flag", 0, 0, 4096, 1024, pad=0)
 _add("frond_green", "frond", 0, 0, 512, 128, pad=1)
 _add("frond_dead", "frond", 0, 128, 512, 128, pad=1)
 

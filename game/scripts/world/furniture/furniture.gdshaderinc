@@ -28,6 +28,7 @@ uniform float tone_var = 0.03;
 uniform float wave_amp = 0.42;
 uniform float wave_speed = 6.5;
 uniform float flag_length = 2.4;
+instance uniform vec4 flag_rect = vec4(0.0, 0.0, 1.0, 1.0);
 #endif
 #ifdef GLASS
 uniform vec4 glass_rows = vec4(0.25, 0.375, 0.5625, 0.625);
@@ -121,7 +122,11 @@ void fragment() {
 			discard;
 		}
 	}
-	vec4 a = texture(albedo_tex, UV);
+	vec2 tex_uv = UV;
+#ifdef FLAG_WAVE
+	tex_uv = flag_rect.xy + clamp(UV, vec2(0.002), vec2(0.998)) * flag_rect.zw;
+#endif
+	vec4 a = texture(albedo_tex, tex_uv);
 	vec3 c = a.rgb * tint * mix(vec3(1.0), COLOR.rgb, vertex_ao);
 	float upness = abs((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y);
 	c *= 1.0 - base_dark * exp(-max(model_pos.w, 0.0) * 3.5) * (1.0 - smoothstep(0.5, 0.9, upness));
@@ -134,7 +139,7 @@ void fragment() {
 	AO = mix(1.0, orm.r, ao_strength * use_orm);
 	AO_LIGHT_AFFECT = 0.2;
 	if (use_normal > 0.5) {
-		NORMAL_MAP = texture(normal_tex, UV).rgb;
+		NORMAL_MAP = texture(normal_tex, tex_uv).rgb;
 		NORMAL_MAP_DEPTH = normal_depth;
 	}
 	vec3 e = emission_color * emission_energy * texture(emission_tex, UV).rgb;
