@@ -18,14 +18,32 @@ const REAR_FADE_BEGIN := 18.0
 const REAR_FADE_LENGTH := 10.0
 const REAR_KEEP := 4
 const REAR_RATE := 3.0
+# Low beams: an unshadowed spot light per headlamp, toed out a little, with
+# the top of its cone on the cut-off line so nothing above the lamps is lit
+# and the pool runs out to the car's beam reach. Only the cars nearest the
+# camera get them. The distance falloff is flat (attenuation 0): the road is
+# lit at a grazing angle, so it still dims with distance, and a physical
+# inverse square would leave only a puddle by the bumper. Godot's light
+# projectors would give a truer pattern but light nothing in this renderer.
+const BEAM_ENERGY := 40.0
+const BEAM_ANGLE := 16.0
+const BEAM_TOE := 7.0
+const BEAM_FOCUS := 0.5
+const BEAM_DECAY := 0.0
+const BEAM_SPECULAR := 0.3
+const BEAM_KEEP := 6
+const BEAM_FADE_BEGIN := 80.0
+const BEAM_FADE_LENGTH := 30.0
 
 static var on := false
+static var beam_level := 0.0
 static var _all: Array[CarLights] = []
 static var _ranked := -1
 
 var head: Array[StandardMaterial3D] = []
 var tail: Array[StandardMaterial3D] = []
 var rear: OmniLight3D
+var beams: Array[SpotLight3D] = []
 var _drl: Array[MeshInstance3D] = []
 var _head_glare: Array[MeshInstance3D] = []
 var _tail_glare: Array[MeshInstance3D] = []
@@ -39,10 +57,17 @@ var _cover := -1.0
 var _rear_goal := 0.0
 var _rear_level := 0.0
 var _rear_snap := true
+var _beam_goal := 0.0
+var _beam_level := 0.0
+var _beam_energy := BEAM_ENERGY
 
 
 static func set_on(v: bool) -> void:
 	on = v
+
+
+static func set_beam(v: float) -> void:
+	beam_level = v
 
 
 func _init() -> void:
@@ -115,22 +140,30 @@ func setup(car: Car, model: CarModel) -> void:
 	rear.distance_fade_length = REAR_FADE_LENGTH
 	rear.visible = false
 	add_child(rear)
+	_add_beams(car, heads)
 	_apply()
 
 
 func _process(delta: float) -> void:
 	if (1 if on else 0) != _shown or (_covered and _cover_open() != _cover):
 		_apply()
-	if not on or rear == null:
+	if rear == null or (not on and beam_level <= 0.0):
 		return
 	var frame := Engine.get_process_frames()
 	if frame != _ranked:
 		_ranked = frame
 		_rank(get_viewport().get_camera_3d())
-	_rear_level = _rear_goal if _rear_snap else move_toward(_rear_level, _rear_goal, delta * REAR_RATE)
+	var rate := delta * REAR_RATE
+	var rear_goal := _rear_goal if on else 0.0
+	_rear_level = rear_goal if _rear_snap else move_toward(_rear_level, rear_goal, rate)
+	_beam_level = _beam_goal if _rear_snap else move_toward(_beam_level, _beam_goal, rate)
 	_rear_snap = false
 	rear.light_energy = REFLECT_ENERGY * _rear_level
 	rear.visible = _rear_level > 0.0
+	var e := _beam_energy * beam_level * _cover * _beam_level
+	for b in beams:
+		b.light_energy = e
+		b.visible = e > 0.0
 
 
 static func _rank(cam: Camera3D) -> void:
@@ -138,14 +171,26 @@ static func _rank(cam: Camera3D) -> void:
 		return
 	var at := cam.global_position
 	var live: Array[CarLights] = []
+	var lit: Array[CarLights] = []
 	for l in _all:
-		if l.rear == null or not l.is_visible_in_tree() or (l._model != null and l._model.interior_view):
-			l._rear_goal = 0.0
+		l._rear_goal = 0.0
+		l._beam_goal = 0.0
+		if l.rear == null or not l.is_visible_in_tree():
 			continue
-		live.append(l)
+		lit.append(l)
+		if l._model == null or not l._model.interior_view:
+			live.append(l)
 	live.sort_custom(func(a: CarLights, b: CarLights) -> bool: return at.distance_squared_to(a.rear.global_position) < at.distance_squared_to(b.rear.global_position))
 	for k in live.size():
 		live[k]._rear_goal = 1.0 if k < REAR_KEEP else 0.0
+	# The beams light the road ahead of the car, so rank by that point.
+	lit.sort_custom(func(a: CarLights, b: CarLights) -> bool: return at.distance_squared_to(a._beam_point()) < at.distance_squared_to(b._beam_point()))
+	for k in lit.size():
+		lit[k]._beam_goal = 1.0 if k < BEAM_KEEP else 0.0
+
+
+func _beam_point() -> Vector3:
+	return global_transform * Vector3(0.0, 0.0, -12.0)
 
 
 func _cover_open() -> float:
@@ -165,6 +210,8 @@ func _apply() -> void:
 	if rear != null:
 		rear.visible = false
 		_rear_snap = true
+	for b in beams:
+		b.visible = false
 	for mi in _drl:
 		mi.set_instance_shader_parameter("drl_energy", (DRL_NIGHT if on else DRL_DAY) * c)
 		mi.set_instance_shader_parameter("beam_energy", (PROJECTOR_NIGHT if on else 0.0) * c)
@@ -175,6 +222,35 @@ func _apply() -> void:
 	for mi in _tail_glare:
 		mi.set_instance_shader_parameter("glare_energy", TAIL_GLARE if on else 0.0)
 		mi.visible = on
+
+
+# One spot per headlamp, just ahead of the lens. Each is pitched down by its
+# cone angle plus the cut-off angle, so the top of the cone meets the road at
+# the car's beam reach, and toed out so the two pools merge into one wide
+# beam. Colour, reach and power come from the car's definition.
+func _add_beams(car: Car, heads: Array[Vector3]) -> void:
+	var def := car.definition
+	var reach := def.beam_reach if def != null else 32.0
+	_beam_energy = BEAM_ENERGY * (def.beam_power if def != null else 0.8)
+	for h in heads:
+		var height := maxf(h.y - car.tuning.ground_offset(), 0.3)
+		var b := SpotLight3D.new()
+		b.name = "LowBeam"
+		b.position = h + Vector3(0.0, 0.0, -0.1)
+		b.rotation = Vector3(-deg_to_rad(BEAM_ANGLE) - atan2(height, reach), deg_to_rad(BEAM_TOE) * -signf(h.x), 0.0)
+		b.light_color = def.beam_color if def != null else Color(1.0, 0.84, 0.64)
+		b.spot_angle = BEAM_ANGLE
+		b.spot_angle_attenuation = BEAM_FOCUS
+		b.spot_range = reach * 1.4
+		b.spot_attenuation = BEAM_DECAY
+		b.light_specular = BEAM_SPECULAR
+		b.shadow_enabled = false
+		b.distance_fade_enabled = true
+		b.distance_fade_begin = BEAM_FADE_BEGIN
+		b.distance_fade_length = BEAM_FADE_LENGTH
+		b.visible = false
+		add_child(b)
+		beams.append(b)
 
 
 func _add_drl(pos: Vector3) -> void:

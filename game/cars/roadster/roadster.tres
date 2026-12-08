@@ -21,3 +21,6 @@ approach_angle_deg = 16.0
 departure_angle_deg = 16.0
 paints = Array[Color]([Color(0.88, 0.88, 0.87, 1), Color(0.62, 0.03, 0.04, 1), Color(0.32, 0.33, 0.35, 1), Color(0.02, 0.02, 0.022, 1), Color(0.05, 0.12, 0.38, 1), Color(0.72, 0.73, 0.74, 1)])
 paint_names = PackedStringArray("Pearl White", "Red Multi-Coat", "Midnight Silver", "Solid Black", "Deep Blue", "Silver")
+beam_color = Color(0.98, 0.97, 1, 1)
+beam_reach = 50.0
+beam_power = 1.2

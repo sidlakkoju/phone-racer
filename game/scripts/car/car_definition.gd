@@ -18,6 +18,11 @@ extends Resource
 @export var departure_angle_deg := 0.0
 @export var paints: Array[Color] = []
 @export var paint_names: PackedStringArray = []
+# Low-beam headlights: the colour of their light, how far ahead the cut-off
+# meets the road (m), and how bright they are against a typical beam.
+@export var beam_color := Color(1.0, 0.84, 0.64)
+@export var beam_reach := 32.0
+@export var beam_power := 0.8
 
 
 func model_scene() -> PackedScene:
