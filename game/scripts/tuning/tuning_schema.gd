@@ -336,10 +336,11 @@ func reset_category(cat: String) -> void:
 
 
 func save() -> String:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://tuning"))
 	var failed: PackedStringArray = []
 	for key in _targets:
-		if ResourceSaver.save(_targets[key], _paths[key]) != OK:
+		var path := SavePath.of(_paths[key])
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path.get_base_dir()))
+		if ResourceSaver.save(_targets[key], path) != OK:
 			failed.append(key)
 	if failed.is_empty():
 		unsaved = false

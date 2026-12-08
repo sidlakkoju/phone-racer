@@ -570,5 +570,6 @@ func _flush_save() -> void:
 	_save_in = -1.0
 	if OS.get_environment("PHONE_RACER_NO_SAVE") == "1":
 		return
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RaceDirector.SETTINGS_PATH.get_base_dir()))
-	ResourceSaver.save(settings(), RaceDirector.SETTINGS_PATH)
+	var path := SavePath.of(RaceDirector.SETTINGS_PATH)
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path.get_base_dir()))
+	ResourceSaver.save(settings(), path)

@@ -92,8 +92,9 @@ func _enter_tree() -> void:
 	var handed := not RaceTrack.sketch_stroke.is_empty() or OS.get_environment("SKETCH_TRACK") != ""
 	if id == "" and not handed and _wants_menu():
 		var s := carried_settings
-		if s == null and ResourceLoader.exists(RaceDirector.SETTINGS_PATH):
-			s = load(RaceDirector.SETTINGS_PATH) as RaceSettings
+		var saved := SavePath.read(RaceDirector.SETTINGS_PATH)
+		if s == null and ResourceLoader.exists(saved):
+			s = load(saved) as RaceSettings
 		if s != null and UserTracks.is_user_id(s.track) and UserTracks.exists(s.track):
 			id = s.track
 	elif track_choice != "":
@@ -103,7 +104,8 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
-	shaper = load(TuningSchema.SHAPER_PATH) if ResourceLoader.exists(TuningSchema.SHAPER_PATH) else SteeringShaper.new()
+	var saved := SavePath.read(TuningSchema.SHAPER_PATH)
+	shaper = load(saved) if ResourceLoader.exists(saved) else SteeringShaper.new()
 	receiver.process_physics_priority = -20
 	process_physics_priority = -10
 	process_mode = Node.PROCESS_MODE_ALWAYS

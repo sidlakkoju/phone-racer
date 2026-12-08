@@ -137,7 +137,8 @@ func _ready() -> void:
 	process_physics_priority = 15
 	subject = car
 	if tuning == null:
-		tuning = load(TUNING_PATH) if ResourceLoader.exists(TUNING_PATH) else AudioTuning.new()
+		var saved := SavePath.read(TUNING_PATH)
+		tuning = load(saved) if ResourceLoader.exists(saved) else AudioTuning.new()
 	_resolve_engine()
 	director = AudioDirector.new()
 	director.tuning = tuning
