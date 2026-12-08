@@ -273,6 +273,7 @@ func goto(to: String) -> void:
 	if to == "ground":
 		to = "track"
 	place = to
+	CarLights.set_floodlit(not in_playground())
 	solo_hot_lap = false
 	if to == "hotlap" or to == "hotlap_level":
 		var lvl := HOT_LAP_LEVEL if to == "hotlap" else clampf(race.settings.ai_level, 1.0, 5.0)

@@ -41,6 +41,10 @@ const BEAM_TEX_H := 1024
 
 static var on := false
 static var beam_level := 0.0
+# Floodlit venues (the circuit) light the road themselves, and a grid of
+# beams there is distracting, so the beams only shine where there are no
+# track lights, like the playground.
+static var floodlit := true
 static var _patterns := {}
 static var _all: Array[CarLights] = []
 static var _ranked := -1
@@ -73,6 +77,14 @@ static func set_on(v: bool) -> void:
 
 static func set_beam(v: float) -> void:
 	beam_level = v
+
+
+static func set_floodlit(v: bool) -> void:
+	floodlit = v
+
+
+static func beam_strength() -> float:
+	return 0.0 if floodlit else beam_level
 
 
 func _init() -> void:
@@ -152,7 +164,9 @@ func setup(car: Car, model: CarModel) -> void:
 func _process(delta: float) -> void:
 	if (1 if on else 0) != _shown or (_covered and _cover_open() != _cover):
 		_apply()
-	if rear == null or (not on and beam_level <= 0.0):
+	if rear == null or (not on and beam_strength() <= 0.0):
+		for b in beams:
+			b.visible = false
 		return
 	var frame := Engine.get_process_frames()
 	if frame != _ranked:
@@ -165,7 +179,7 @@ func _process(delta: float) -> void:
 	_rear_snap = false
 	rear.light_energy = REFLECT_ENERGY * _rear_level
 	rear.visible = _rear_level > 0.0
-	var e := _beam_energy * beam_level * _cover * _beam_level
+	var e := _beam_energy * beam_strength() * _cover * _beam_level
 	for b in beams:
 		b.light_energy = e
 		b.visible = e > 0.0
