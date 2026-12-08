@@ -240,6 +240,7 @@ func _send_state(delta: float) -> void:
 		"hot_lap": drive.race.hot_lap,
 		"menu": drive.menu.screen if drive.menu != null else "",
 		"garage": drive.in_garage_panel(),
+		"camera": drive.camera.mode_name() if drive.camera != null else "",
 	})
 	_state_timer -= delta
 	if body == _sent and _state_timer > 0.0:

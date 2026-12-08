@@ -29,6 +29,7 @@ struct GameState: Equatable {
     var hotLap = false
     var menu: String?
     var garage = false
+    var camera = ""
 }
 
 struct PairingPayload {
@@ -431,7 +432,8 @@ final class ControllerLink: @unchecked Sendable {
             overlay: message["overlay"] as? Bool ?? false,
             hotLap: message["hot_lap"] as? Bool ?? false,
             menu: message["menu"] as? String,
-            garage: message["garage"] as? Bool ?? false
+            garage: message["garage"] as? Bool ?? false,
+            camera: message["camera"] as? String ?? ""
         )
         lock.lock()
         game = next

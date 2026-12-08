@@ -271,6 +271,7 @@ struct ContentView: View {
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
                                 .contentTransition(.opacity)
+                                .animation(Gr.snap, value: viewName)
                         }
                         Spacer(minLength: 0)
                     }
@@ -315,7 +316,8 @@ struct ContentView: View {
     }
 
     private var viewName: String {
-        game.watching.isEmpty ? "NEXT CAMERA" : "WATCHING \(game.watching.uppercased())"
+        if !game.watching.isEmpty { return "WATCHING \(game.watching.uppercased())" }
+        return game.camera.isEmpty ? "NEXT CAMERA" : game.camera.uppercased()
     }
 
     private var statusRow: some View {
