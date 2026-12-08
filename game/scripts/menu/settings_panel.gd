@@ -2,7 +2,7 @@ class_name SettingsPanel
 extends MenuDraw
 
 const ROWS := ["graphics", "lighting", "tuning", "back"]
-const WIDTH := 520.0
+const WIDTH := 620.0
 
 var drive: DriveScene
 var focus := 0
@@ -16,16 +16,12 @@ func _ready() -> void:
 
 func open() -> void:
 	focus = 0
+	springs.snap("open", 0.0)
 	visible = true
 
 
 func close() -> void:
 	visible = false
-
-
-func _process(_delta: float) -> void:
-	if visible:
-		queue_redraw()
 
 
 func _act(row: String, dir: int) -> void:
@@ -68,38 +64,60 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _draw() -> void:
 	_begin()
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.45))
-	var h := 96.0 + ROWS.size() * 62.0 + 30.0
-	var r := Rect2(Vector2(size.x * 0.5 - WIDTH * 0.5, size.y * 0.5 - h * 0.5), Vector2(WIDTH, h))
+	var k := spring("open", 1.0, 15.0, 0.75)
+	_fade = clampf(k, 0.0, 1.0)
+	scrim(0.45)
+	_fade = 1.0
 	hit(Rect2(Vector2.ZERO, size), func() -> void: pass)
-	panel(r, Color(0.03, 0.035, 0.05, 0.92))
-	draw_rect(Rect2(r.position, Vector2(r.size.x, 4)), ACCENT)
-	label(r.position + Vector2(28, 56), "SETTINGS", 30, TEXT, 850)
-	var y := r.position.y + 90.0
+	var pitch := 64.0
+	var h := 96.0 + ROWS.size() * pitch + 56.0
+	var r := Rect2(Vector2(size.x * 0.5 - WIDTH * 0.5, size.y * 0.5 - h * 0.5), Vector2(WIDTH, h))
+	layer(k, Vector2(0, (1.0 - k) * 22.0), 0.95 + 0.05 * k, r.get_center())
+	panel(r, 0.76)
+	heading(r.position + Vector2(32, 62), "Settings", 34)
+	var y0 := r.position.y + 92.0
+	var x := r.position.x + PAD
+	var w := WIDTH - PAD * 2.0
+	var fy := spring("focus", y0 + focus * pitch)
+	var on_link := focus >= 2
+	var link_k := spring("focus_link", 1.0 if on_link else 0.0, 18.0, 0.9)
+	pill(Rect2(Vector2(x, fy), Vector2(w, 54)), Color(1, 1, 1, lerpf(0.09, 1.0, link_k)))
 	for i in ROWS.size():
-		var row: String = ROWS[i]
-		var rr := Rect2(Vector2(r.position.x + 24, y), Vector2(WIDTH - 48, 52))
-		var on := focus == i
-		var set_focus := func() -> void: focus = i
-		match row:
+		var row_key: String = ROWS[i]
+		var rr := Rect2(Vector2(x, y0 + i * pitch), Vector2(w, 54))
+		var on := clampf(1.0 - absf(fy - rr.position.y) / pitch, 0.0, 1.0)
+		var focused := focus == i
+		match row_key:
 			"graphics":
-				stepper(rr, "Graphics", String(Graphics.TIERS[drive.menu.graphics_index()]).capitalize(), on, _act.bind(row, -1), _act.bind(row, 1), set_focus)
+				hit(rr, func() -> void: focus = i)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Graphics", DIM.lerp(TEXT, on), 16)
+				var labels := []
+				for t: String in Graphics.TIERS:
+					labels.append(t.to_upper())
+				segmented("graphics", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), labels, drive.menu.graphics_index(), _set_row.bind("graphics", i), [], 13)
 			"lighting":
-				stepper(rr, "Lighting", Lighting.preset_title(drive.menu.lighting_index()), on, _act.bind(row, -1), _act.bind(row, 1), set_focus)
+				hit(rr, func() -> void: focus = i)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Lighting", DIM.lerp(TEXT, on), 16)
+				segmented("lighting", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), LIGHT_NAMES, drive.menu.lighting_index(), _set_row.bind("lighting", i), LIGHT_PILL, 13)
 			"tuning":
-				_link(rr, "Advanced tuning", "Car setup, steering and race sliders", on, _act.bind(row, 0))
+				_link(rr, "Advanced tuning", "Car setup, steering and race sliders", on * link_k, focused, _act.bind(row_key, 0), i)
 			"back":
-				_link(rr, "Back", "", on, _act.bind(row, 0))
-		y += 62.0
-	label(Vector2(r.position.x + 28, r.end.y - 16), "↑↓ select   ←→ change   Enter open   Esc close", 13, FAINT)
+				_link(rr, "Back", "", on * link_k, focused, _act.bind(row_key, 0), i)
+	caps(Vector2(r.position.x + 32, r.end.y - 26), "↑↓ select   ←→ change   ⏎ open   esc close", Color(1, 1, 1, 0.55), 13)
+	end_layer()
 
 
-func _link(r: Rect2, title: String, detail: String, focused: bool, action: Callable) -> void:
-	var over := hit(r, action)
-	draw_rect(r, ROW_ON if focused or over else ROW)
-	if focused:
-		draw_rect(Rect2(r.position, Vector2(4, r.size.y)), ACCENT)
-	caps(Vector2(r.position.x + 18, r.get_center().y + 5), title, TEXT if focused else DIM, 13)
+func _set_row(j: int, key: String, i: int) -> void:
+	focus = i
+	drive.menu.set_value(key, j)
+
+
+func _link(r: Rect2, title: String, detail: String, on: float, _focused: bool, action: Callable, i: int) -> void:
+	var over := hit(r, action, "link:%s" % title)
+	if over and focus != i:
+		focus = i
+	var col := Color(0.9, 0.9, 0.9).lerp(Graphite.INK, on)
+	caps(Vector2(r.position.x + 16, r.get_center().y + 6), title, col, 16)
 	if detail != "":
-		label_r(Vector2(r.end.x - 40, r.get_center().y + 5), detail, 13, FAINT)
-	label_c(Vector2(r.end.x - 20, r.get_center().y + 7), "›", 22, ACCENT if focused or over else DIM, 700)
+		label_r(Vector2(r.end.x - 48, r.get_center().y + 6), detail, 14, Graphite.MUTED.lerp(Color(0.25, 0.25, 0.25), on))
+	label_c(Vector2(r.end.x - 24, r.get_center().y + 7), "›", 22, col, 700)

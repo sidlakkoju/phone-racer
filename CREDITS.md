@@ -32,3 +32,11 @@ Bridge and tunnel kit (ambientCG, 2K JPG zips from the same address, unpacked in
 - Bricks 054, https://ambientcg.com/view?id=Bricks054. Brick tunnel lining, portal and walls.
 - Tiles 107, https://ambientcg.com/view?id=Tiles107. Wall tiles of the cut-and-cover tunnel.
 - Metal 041 B, https://ambientcg.com/view?id=Metal041B, and Rust 009, https://ambientcg.com/view?id=Rust009. Painted steel of the plate girder bridge.
+
+## Fonts
+
+The interface fonts are licensed under the SIL Open Font License 1.1 (https://openfontlicense.org). They are the variable TTFs from the Google Fonts repository (https://github.com/google/fonts) and are bundled unmodified in `game/ui/fonts/`, each with its licence text (`OFL-<name>.txt`).
+
+- Big Shoulders Display, copyright 2019 The Big Shoulders Project Authors (https://github.com/xotypeco/big_shoulders), from https://github.com/google/fonts/tree/main/ofl/bigshouldersdisplay. Hero numbers (power, grid size, speed).
+- Inter Tight, copyright 2022 The Inter Project Authors (https://github.com/rsms/inter-tight), from https://github.com/google/fonts/tree/main/ofl/intertight. Titles and buttons.
+- JetBrains Mono, copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono), from https://github.com/google/fonts/tree/main/ofl/jetbrainsmono. Data rows, labels and hints.

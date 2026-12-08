@@ -1,7 +1,7 @@
 class_name PauseMenu
 extends MenuDraw
 
-const WIDTH := 460.0
+const WIDTH := 500.0
 
 var drive: DriveScene
 var focus := 0
@@ -39,13 +39,12 @@ func wanted() -> bool:
 	return t != null and t.paused and not t.rewinding and not t.frozen and not drive.menu.active and not drive.settings_panel.visible and not drive.tuning_panel.visible
 
 
-func _process(_delta: float) -> void:
+func _update(_delta: float) -> void:
 	visible = wanted()
 	if visible and not _was_visible:
 		focus = 0
+		springs.snap("open", 0.0)
 	_was_visible = visible
-	if visible:
-		queue_redraw()
 
 
 func choose(id: String) -> void:
@@ -81,22 +80,31 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _draw() -> void:
 	_begin()
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.35))
+	var k := spring("open", 1.0, 15.0, 0.75)
+	_fade = clampf(k, 0.0, 1.0)
+	scrim(0.35)
+	_fade = 1.0
 	var list := items()
-	var h := 104.0 + list.size() * 60.0 + 34.0
+	var pitch := 62.0
+	var h := 100.0 + list.size() * pitch + 52.0
 	var r := Rect2(Vector2(size.x * 0.5 - WIDTH * 0.5, size.y * 0.5 - h * 0.5), Vector2(WIDTH, h))
 	hit(Rect2(Vector2.ZERO, size), func() -> void: pass)
-	panel(r, Color(0.03, 0.035, 0.05, 0.9))
-	draw_rect(Rect2(r.position, Vector2(r.size.x, 4)), ACCENT)
-	label(r.position + Vector2(28, 58), "PAUSED", 32, TEXT, 850)
-	var y := r.position.y + 92.0
+	layer(k, Vector2(0, (1.0 - k) * 22.0), 0.95 + 0.05 * k, r.get_center())
+	panel(r, 0.74)
+	heading(r.position + Vector2(32, 64), "Paused", 36)
+	var y0 := r.position.y + 94.0
+	var x := r.position.x + PAD
+	var w := WIDTH - PAD * 2.0
+	var fy := spring("focus", y0 + focus * pitch)
+	pill(Rect2(Vector2(x, fy), Vector2(w, 54)), TEXT)
 	for i in list.size():
-		var rr := Rect2(Vector2(r.position.x + 24, y), Vector2(WIDTH - 48, 50))
-		var over := hit(rr, choose.bind(list[i][0]))
-		var on := i == focus
-		draw_rect(rr, ROW_ON if on or over else ROW)
-		if on:
-			draw_rect(Rect2(rr.position, Vector2(4, rr.size.y)), ACCENT)
-		label(rr.position + Vector2(20, 32), list[i][1], 19, TEXT if on or over else DIM, 800)
-		y += 60.0
-	label(Vector2(r.position.x + 28, r.end.y - 18), "↑↓ select   Enter choose   P or Esc resume", 13, FAINT)
+		var rr := Rect2(Vector2(x, y0 + i * pitch), Vector2(w, 54))
+		var over := hit(rr, choose.bind(list[i][0]), "pause:%s" % list[i][0])
+		if over and focus != i:
+			focus = i
+		var on := clampf(1.0 - absf(fy - rr.position.y) / pitch, 0.0, 1.0)
+		var col := Color(0.9, 0.9, 0.9).lerp(Graphite.INK, on)
+		caps(Vector2(rr.position.x + 20, rr.get_center().y + 7), list[i][1], col, 18)
+		label_c(Vector2(rr.end.x - 26, rr.get_center().y + 7), "›", 22, col, 700)
+	caps(Vector2(r.position.x + 32, r.end.y - 24), "↑↓ select   ⏎ choose   P or esc resume", Color(1, 1, 1, 0.55), 13)
+	end_layer()
