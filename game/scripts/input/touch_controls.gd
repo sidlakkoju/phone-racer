@@ -21,6 +21,8 @@ const ZOOM_MAX := 8.0
 const DRAG_START := 8.0
 const PINCH_START := 0.06
 const COLUMN := 118.0
+const MIN_COLUMN := 92.0
+const MIN_VIEW := 100.0
 const GAP := 10.0
 const PAD_H := 56.0
 const BAR_H := 52.0
@@ -78,6 +80,8 @@ var _view_live := false
 var _view_travel := 0.0
 var _pending_move := Vector2.ZERO
 var _pending_scale := 1.0
+var _mouse_index := -1
+var _pulse_fed := {}
 
 
 static func apply_ui_scale(root: Window) -> void:
@@ -178,8 +182,9 @@ func _feed() -> void:
 			if _glance:
 				held |= BUTTON_GLANCE
 		for bit: int in _pulses:
-			if _clock < float(_pulses[bit]):
+			if _clock < float(_pulses[bit]) or not _pulse_fed.get(bit, true):
 				held |= bit
+				_pulse_fed[bit] = true
 		throttle = _pedal("throttle")
 		brake = _pedal("brake")
 	else:
@@ -194,6 +199,7 @@ func _pulse(bit: int) -> void:
 	var until := float(_pulses.get(bit, -1.0))
 	if _clock >= until + PULSE_GAP:
 		_pulses[bit] = _clock + PULSE
+		_pulse_fed[bit] = false
 
 
 func _owned(owner: String) -> bool:
@@ -249,7 +255,7 @@ func _layout() -> Dictionary:
 	var right := maxf(s.x - safe.end.x, 12.0 * u)
 	var top := maxf(safe.position.y, 10.0 * u)
 	var bottom := maxf(s.y - safe.end.y, 10.0 * u)
-	var col := COLUMN * u
+	var col := clampf(s.x / u * 0.14, MIN_COLUMN, COLUMN) * u
 	var gap := GAP * u
 	var l := {"u": u}
 	l["look_back"] = Rect2(left, top, col, PAD_H * u)
@@ -270,12 +276,16 @@ func _layout() -> Dictionary:
 	var x := center.position.x
 	l["pause"] = Rect2(x, top, bh, bh)
 	x += bh + bgap
-	l["rewind"] = Rect2(x, top, 96.0 * u, bh)
+	var room := center.size.x / u - (BAR_H * 2.0 + 80.0 + bgap / u * 5.0)
+	var tilt_w := 70.0 if room - 96.0 - 70.0 >= MIN_VIEW else 0.0
+	var rewind_w := 96.0 if room - 96.0 - tilt_w >= MIN_VIEW else 60.0
+	l["rewind"] = Rect2(x, top, rewind_w * u, bh)
 	var xr := center.end.x
 	l["more"] = Rect2(xr - 80.0 * u, top, 80.0 * u, bh)
 	xr -= 80.0 * u + bgap
-	l["tilt"] = Rect2(xr - 70.0 * u, top, 70.0 * u, bh)
-	xr -= 70.0 * u + bgap
+	l["tilt"] = Rect2(xr - tilt_w * u, top, tilt_w * u, bh)
+	if tilt_w > 0.0:
+		xr -= tilt_w * u + bgap
 	l["reset_view"] = Rect2(xr - bh, top, bh, bh)
 	xr -= bh + bgap
 	var vx: float = (l["rewind"] as Rect2).end.x + bgap
@@ -342,25 +352,68 @@ func _notification(what: int) -> void:
 	super._notification(what)
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
 		_release_all()
+		_mouse_index = -1
 
 
 func _input(event: InputEvent) -> void:
-	if not visible or _l.is_empty():
+	var st := event as InputEventScreenTouch
+	var sd := event as InputEventScreenDrag
+	if st == null and sd == null:
 		return
+	if visible and not _l.is_empty():
+		if st != null:
+			var handled := false
+			if st.pressed:
+				handled = _down(st.index, st.position)
+			else:
+				handled = _up(st.index, st.position, st.canceled)
+			if handled:
+				get_viewport().set_input_as_handled()
+				return
+		elif _touches.has(sd.index):
+			_move(sd.index, sd.position)
+			get_viewport().set_input_as_handled()
+			return
+	if not Input.emulate_mouse_from_touch:
+		_pointer(event)
+
+
+func _pointer(event: InputEvent) -> void:
 	var st := event as InputEventScreenTouch
 	if st != null:
-		var handled := false
-		if st.pressed:
-			handled = _down(st.index, st.position)
-		else:
-			handled = _up(st.index, st.position, st.canceled)
-		if handled:
-			get_viewport().set_input_as_handled()
+		if st.pressed and _mouse_index < 0:
+			_mouse_index = st.index
+			_push_button(st.position, true, false)
+		elif not st.pressed and st.index == _mouse_index:
+			_mouse_index = -1
+			_push_button(st.position, false, st.canceled)
 		return
 	var sd := event as InputEventScreenDrag
-	if sd != null and _touches.has(sd.index):
-		_move(sd.index, sd.position)
-		get_viewport().set_input_as_handled()
+	if sd != null and sd.index == _mouse_index:
+		var m := InputEventMouseMotion.new()
+		m.position = sd.position
+		m.global_position = sd.position
+		m.relative = sd.relative
+		m.button_mask = MOUSE_BUTTON_MASK_LEFT
+		get_viewport().push_input.call_deferred(m, true)
+
+
+func _push_button(p: Vector2, down: bool, canceled: bool) -> void:
+	var b := InputEventMouseButton.new()
+	b.position = p
+	b.global_position = p
+	b.button_index = MOUSE_BUTTON_LEFT
+	b.pressed = down
+	b.canceled = canceled
+	b.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+	get_viewport().push_input.call_deferred(b, true)
+
+
+func _bar_hit(p: Vector2) -> bool:
+	for key: String in ["pause", "rewind", "view", "reset_view", "more", "tilt", "look_back", "look_pad"]:
+		if _r(key).has_point(p):
+			return true
+	return false
 
 
 func _claim(index: int, owner: String, p: Vector2) -> void:
@@ -375,9 +428,6 @@ func _down(index: int, p: Vector2) -> bool:
 				return true
 		if not _r("sub").has_point(p):
 			submenu = ""
-			if not _r("tray").has_point(p):
-				_claim(index, "none", p)
-				return true
 	if more_open and not paused():
 		if _r("tray").has_point(p):
 			if _r("tray_close").grow(6.0 * _l["u"]).has_point(p):
@@ -389,7 +439,7 @@ func _down(index: int, p: Vector2) -> bool:
 					return true
 			_claim(index, "none", p)
 			return true
-		if _r("center").has_point(p):
+		if _r("view_area").has_point(p) and not _bar_hit(p):
 			_close_tray()
 			_claim(index, "none", p)
 			return true
@@ -517,9 +567,11 @@ func _tray(key: String) -> void:
 			drive.toggle_racing_line()
 		"tune":
 			_close_tray()
+			_pause_for_panel()
 			drive.tuning_panel.visible = true
 		"settings":
 			_close_tray()
+			_pause_for_panel()
 			drive.settings_panel.open()
 		"menu":
 			_close_tray()
@@ -541,6 +593,11 @@ func _item(key: String) -> void:
 		"planner":
 			drive.toggle_planner()
 			submenu = ""
+
+
+func _pause_for_panel() -> void:
+	if drive.time != null and not drive.time.paused and not drive.time.rewinding:
+		drive.time.pause()
 
 
 func _close_tray() -> void:
@@ -765,10 +822,20 @@ func _draw_look_back() -> void:
 	if k > 0.01:
 		pill(rr, Color(Graphite.AMBER, k), 20.0 * u)
 	var fg := Color.WHITE.lerp(Graphite.INK, k)
+	var label := "Looking back" if on else "Look back"
+	if _narrow(rr):
+		var t := Graphite.fit(label, Graphite.title(), _px(12), rr.size.x - 12.0 * u)
+		Graphite.text_c(self, Vector2(rr.get_center().x, rr.get_center().y - 1.0 * u), t, Graphite.title(), _px(12), a(fg))
+		caps_c(Vector2(rr.get_center().x, rr.get_center().y + 14.0 * u), "RELEASE" if on else "HOLD", Color(fg, 0.7), _px(8))
+		return
 	_icon_back(Vector2(rr.position.x + 24.0 * u, rr.get_center().y), 9.0 * u, fg)
-	var title := Graphite.fit("Looking back" if on else "Look back", Graphite.title(), _px(14), rr.size.x - 48.0 * u)
+	var title := Graphite.fit(label, Graphite.title(), _px(14), rr.size.x - 48.0 * u)
 	Graphite.text(self, Vector2(rr.position.x + 42.0 * u, rr.get_center().y - 1.0 * u), title, Graphite.title(), _px(14), a(fg))
 	caps(Vector2(rr.position.x + 42.0 * u, rr.get_center().y + 14.0 * u), "RELEASE" if on else "HOLD", Color(fg, 0.7), _px(9))
+
+
+func _narrow(r: Rect2) -> bool:
+	return r.size.x < 110.0 * float(_l["u"])
 
 
 func _draw_look_pad() -> void:
@@ -795,7 +862,11 @@ func _draw_look_pad() -> void:
 	elif _glancing or _holding:
 		title = "Looking"
 		hint = "PULL DOWN TO LOCK"
-	Graphite.text(self, Vector2(r.position.x + 14.0 * u, r.get_center().y - 1.0 * u), title, Graphite.title(), _px(14), a(Color.WHITE), r.size.x - 20.0 * u)
+	if _narrow(r):
+		Graphite.text_c(self, Vector2(r.get_center().x, r.get_center().y - 1.0 * u), Graphite.fit(title, Graphite.title(), _px(12), r.size.x - 12.0 * u), Graphite.title(), _px(12), a(Color.WHITE))
+		caps_c(Vector2(r.get_center().x, r.get_center().y + 14.0 * u), Graphite.fit("TAP TO UNLOCK" if _locked else "PULL DOWN", Graphite.caps(), _px(8), r.size.x - 12.0 * u), Color(1, 1, 1, 0.75), _px(8))
+		return
+	Graphite.text(self, Vector2(r.position.x + 14.0 * u, r.get_center().y - 1.0 * u), Graphite.fit(title, Graphite.title(), _px(14), r.size.x - 20.0 * u), Graphite.title(), _px(14), a(Color.WHITE))
 	Graphite.text(self, Vector2(r.position.x + 14.0 * u, r.get_center().y + 14.0 * u), Graphite.fit(hint, Graphite.caps(), _px(8), r.size.x - 20.0 * u), Graphite.caps(), _px(8), a(Color(1, 1, 1, 0.75)))
 
 
@@ -854,9 +925,13 @@ func _draw_bar() -> void:
 	if rk > 0.01:
 		pill(rr, Color(1, 1, 1, rk))
 	var rfg := Color.WHITE.lerp(Graphite.INK, rk)
-	_icon_rewind(Vector2(rr.position.x + 22.0 * u, rr.get_center().y), 8.0 * u, rfg)
-	Graphite.text(self, Vector2(rr.position.x + 40.0 * u, rr.get_center().y - 1.0 * u), "Rewind", Graphite.title(), _px(14), a(rfg))
-	caps(Vector2(rr.position.x + 40.0 * u, rr.get_center().y + 13.0 * u), "RELEASE" if rewinding else "HOLD", Color(rfg, 0.7), _px(8))
+	if rr.size.x < 80.0 * u:
+		_icon_rewind(Vector2(rr.get_center().x, rr.get_center().y - 6.0 * u), 8.0 * u, rfg)
+		caps_c(Vector2(rr.get_center().x, rr.get_center().y + 15.0 * u), "RELEASE" if rewinding else "HOLD", Color(rfg, 0.7), _px(8))
+	else:
+		_icon_rewind(Vector2(rr.position.x + 22.0 * u, rr.get_center().y), 8.0 * u, rfg)
+		Graphite.text(self, Vector2(rr.position.x + 40.0 * u, rr.get_center().y - 1.0 * u), "Rewind", Graphite.title(), _px(14), a(rfg))
+		caps(Vector2(rr.position.x + 40.0 * u, rr.get_center().y + 13.0 * u), "RELEASE" if rewinding else "HOLD", Color(rfg, 0.7), _px(8))
 	var vr := _scaled(_r("view"), press("view"))
 	panel(vr, 0.55, vr.size.y * 0.5)
 	_icon_camera(Vector2(vr.position.x + 24.0 * u, vr.get_center().y), 9.0 * u, Color.WHITE)
@@ -870,9 +945,10 @@ func _draw_bar() -> void:
 	var rv := _scaled(_r("reset_view"), press("reset_view"))
 	panel(rv, 0.55, rv.size.y * 0.5)
 	_icon_reset(rv.get_center(), 9.0 * u, Color.WHITE, spring("spin", 0.0, 9.0, 0.9) * -TAU)
-	var tr := _scaled(_r("tilt"), press("tilt"))
-	panel(tr, 0.55, tr.size.y * 0.5)
-	_draw_tilt(tr)
+	if _r("tilt").size.x > 0.0:
+		var tr := _scaled(_r("tilt"), press("tilt"))
+		panel(tr, 0.55, tr.size.y * 0.5)
+		_draw_tilt(tr)
 	var mr := _scaled(_r("more"), press("more"))
 	panel(mr, 0.55, mr.size.y * 0.5)
 	var mk := spring("more_on", 1.0 if more_open else 0.0, 24.0, 0.85)

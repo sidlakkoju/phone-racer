@@ -176,6 +176,38 @@ func _go() -> void:
 	_check(d.settings_panel.visible and not t.visible, "SETTINGS opens the settings panel and hides the controls")
 	d.settings_panel.close()
 	await _wait(5)
+	d.time.resume()
+	await _wait(5)
+	await _tap(_rect("more").get_center())
+	_check(t.more_open, "More opens the tray again")
+	await create_timer(0.4).timeout
+	await _tap(_rect("pause").get_center())
+	await _wait(5)
+	_check(d.time.paused and not t.more_open, "Pause works with the tray open")
+	Input.emulate_mouse_from_touch = false
+	var brake := _rect("brake")
+	_touch(6, Vector2(brake.get_center().x, t.size.y * 0.3), true)
+	await _wait(8)
+	var resume := Rect2()
+	for entry: Array in d.pause_menu._hits:
+		if String(entry[2]) == "pause:resume":
+			resume = entry[0]
+	_check(resume.has_area(), "the pause menu lays out its Resume row")
+	await _tap(resume.get_center() + d.pause_menu.global_position)
+	await _wait(6)
+	_check(not d.time.paused, "Resume answers a second finger while the brake is held")
+	_touch(6, Vector2.ZERO, false)
+	await _wait(4)
+	Input.emulate_mouse_from_touch = true
+	await _tap(_rect("more").get_center())
+	await _tap(_rect("tile:settings").get_center())
+	await _wait(5)
+	_check(d.settings_panel.visible and d.time.paused, "SETTINGS from the tray pauses the race")
+	d.settings_panel.close()
+	await _wait(5)
+	_check(d.pause_menu.visible, "closing settings leaves the pause menu up")
+	d.time.resume()
+	await _wait(5)
 	await _tap(_rect("more").get_center())
 	await _tap(_rect("tile:menu").get_center())
 	await _wait(10)

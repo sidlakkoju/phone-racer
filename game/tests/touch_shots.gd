@@ -18,7 +18,8 @@ func _initialize() -> void:
 	if out_dir == "":
 		out_dir = OS.get_user_data_dir().path_join("touch_shots")
 	DirAccess.make_dir_recursive_absolute(out_dir)
-	DisplayServer.window_set_size(Vector2i(1748, 804))
+	var wh := OS.get_environment("SHOTS_WINDOW").split("x")
+	DisplayServer.window_set_size(Vector2i(int(wh[0]), int(wh[1])) if wh.size() == 2 else Vector2i(1748, 804))
 	var d: DriveScene = load("res://scenes/drive.tscn").instantiate()
 	d.open_menu = 1
 	get_root().add_child(d)
