@@ -190,6 +190,98 @@ fn sample_clean(hdr: &Hdr, sun: &Sun, x: usize, y: usize) -> [f32; 3] {
     c
 }
 
+fn rgbe(c: [f32; 3]) -> [u8; 4] {
+    let m = c[0].max(c[1]).max(c[2]);
+    if m < 1e-32 {
+        return [0; 4];
+    }
+    let e = m.log2().floor() as i32 + 1;
+    let f = 256.0 / 2f32.powi(e);
+    let q = |v: f32| (v * f).clamp(0.0, 255.0) as u8;
+    [q(c[0]), q(c[1]), q(c[2]), (e + 128) as u8]
+}
+
+// Replaces the sun and its aureole (everything within 4 degrees, the inner edge of the ring
+// `find_sun` takes the background from) with a smooth fill from the sky on that circle, for
+// presets whose shader draws its own sun. Left in, the disc is thousands of times brighter
+// than the sky, so the mip the shader reads as a blur for cloud detail has a hot block of
+// texels around it, which shows as a rectangle; a flat patch or the leftover aureole would
+// show as a second, misplaced glow. The fill is the Poisson integral of the circle, the
+// harmonic function with those edge values, so it meets the sky without a seam.
+fn cut_sun(hdr: &mut Hdr, sun: &Sun) -> usize {
+    const EDGE: usize = 512;
+    let r_out = 4.0 * PI / 180.0;
+    let up = if sun.dir[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
+    let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let norm = |a: [f64; 3]| {
+        let n = dot(a, a).sqrt();
+        [a[0] / n, a[1] / n, a[2] / n]
+    };
+    let e1 = norm(cross(up, sun.dir));
+    let e2 = cross(sun.dir, e1);
+    let texel_of = |hdr: &Hdr, d: [f64; 3]| -> (usize, usize) {
+        let az = d[0].atan2(-d[2]).rem_euclid(2.0 * PI);
+        let el = d[1].clamp(-1.0, 1.0).asin();
+        let x = ((az / (2.0 * PI) * hdr.w as f64) as usize).min(hdr.w - 1);
+        let y = (((PI * 0.5 - el) / PI * hdr.h as f64) as usize).min(hdr.h - 1);
+        (x, y)
+    };
+    let at = |ang: f64, th: f64| -> [f64; 3] {
+        let (s, c) = ang.sin_cos();
+        let t = [e1[0] * th.cos() + e2[0] * th.sin(), e1[1] * th.cos() + e2[1] * th.sin(), e1[2] * th.cos() + e2[2] * th.sin()];
+        [sun.dir[0] * c + t[0] * s, sun.dir[1] * c + t[1] * s, sun.dir[2] * c + t[2] * s]
+    };
+    // Edge values, each a 5x5 texel average so single noisy texels don't streak inwards.
+    let edge: Vec<[f64; 3]> = (0..EDGE)
+        .map(|i| {
+            let (x, y) = texel_of(hdr, at(r_out, i as f64 / EDGE as f64 * 2.0 * PI));
+            let mut acc = [0.0; 3];
+            for dy in -2i64..=2 {
+                for dx in -2i64..=2 {
+                    let yy = (y as i64 + dy).clamp(0, hdr.h as i64 - 1) as usize;
+                    let xx = (x as i64 + dx).rem_euclid(hdr.w as i64) as usize;
+                    let c = hdr.texel(xx, yy);
+                    for k in 0..3 {
+                        acc[k] += c[k] as f64 / 25.0;
+                    }
+                }
+            }
+            acc
+        })
+        .collect();
+    let px_per_rad = hdr.w as f64 / (2.0 * PI);
+    let reach = (r_out * px_per_rad).ceil() as i64 + 2;
+    let (cx, cy) = texel_of(hdr, sun.dir);
+    let mut n = 0;
+    for y in (cy as i64 - reach).max(0)..(cy as i64 + reach + 1).min(hdr.h as i64) {
+        let row_el = PI * 0.5 - (y as f64 + 0.5) / hdr.h as f64 * PI;
+        let span = ((reach as f64) / row_el.cos().max(0.05)).ceil() as i64;
+        for dx in -span..=span {
+            let x = (cx as i64 + dx).rem_euclid(hdr.w as i64) as usize;
+            let d = dir_of(hdr, x as f64 + 0.5, y as f64 + 0.5);
+            let ang = dot(d, sun.dir).clamp(-1.0, 1.0).acos();
+            if ang >= r_out {
+                continue;
+            }
+            let rho = ang / r_out;
+            let phi = dot(d, e2).atan2(dot(d, e1));
+            let mut acc = [0.0; 3];
+            let mut wsum = 0.0;
+            for (i, b) in edge.iter().enumerate() {
+                let th = i as f64 / EDGE as f64 * 2.0 * PI;
+                let w = (1.0 - rho * rho) / (1.0 - 2.0 * rho * (th - phi).cos() + rho * rho);
+                for k in 0..3 {
+                    acc[k] += b[k] * w;
+                }
+                wsum += w;
+            }
+            hdr.rgbe[y as usize * hdr.w + x] = rgbe([(acc[0] / wsum) as f32, (acc[1] / wsum) as f32, (acc[2] / wsum) as f32]);
+            n += 1;
+        }
+    }
+    n
+}
+
 fn resample(hdr: &Hdr, out_w: usize, out_h: usize, row0: f64, row1: f64) -> Vec<[f32; 3]> {
     let fetch = |x: usize, y: usize| hdr.texel(x, y);
     let sx = hdr.w as f64 / out_w as f64;
@@ -302,9 +394,11 @@ fn band(hdr: &Hdr, width: usize, bottom_deg: f64, tile_max: usize, pad: usize, o
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
+    let mut args: Vec<String> = std::env::args().collect();
+    let cut = args.iter().any(|a| a == "--cut-sun");
+    args.retain(|a| a != "--cut-sun");
     if args.len() < 5 {
-        eprintln!("usage: env_bake <in.hdr> <out_dir> <name> <band_width> [bottom_deg=10] [tile_max=16384]");
+        eprintln!("usage: env_bake [--cut-sun] <in.hdr> <out_dir> <name> <band_width> [bottom_deg=10] [tile_max=16384]");
         std::process::exit(2);
     }
     let input = Path::new(&args[1]);
@@ -315,7 +409,7 @@ fn main() {
     let tile_max: usize = args.get(6).map(|s| s.parse().unwrap()).unwrap_or(16384);
     std::fs::create_dir_all(out).unwrap();
     let t0 = std::time::Instant::now();
-    let hdr = read_hdr(input);
+    let mut hdr = read_hdr(input);
     println!("read {}x{} in {:.1}s", hdr.w, hdr.h, t0.elapsed().as_secs_f64());
     let sun = find_sun(&hdr);
     let el = sun.dir[1].asin().to_degrees();
@@ -351,6 +445,9 @@ fn main() {
     for k in 0..3 {
         horizon[k] /= hn.max(1e-9);
         zenith[k] /= zn.max(1e-9);
+    }
+    if cut {
+        println!("cut the sun from the band ({} texels)", cut_sun(&mut hdr, &sun));
     }
     let (tiles, core, height) = band(&hdr, band_w, bottom, tile_max, 16, out, name);
     let fb_w = 2048;
