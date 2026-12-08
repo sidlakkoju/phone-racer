@@ -14,8 +14,9 @@ extends RefCounted
 # The wing has three deployed positions, as on the real car: high downforce
 # (the default when up, and always in corners), low drag (flat and back, on
 # fast straights) and air brake (tipped up steeply under hard braking). The
-# front flap, bargeboards and skirts follow downforce demand: out with high
-# downforce and the air brake, in for low drag. The thrusters are fixed to the
+# front flap and skirts follow downforce demand: out with high downforce and
+# the air brake, in for low drag. The bargeboards (the active panels in the
+# front fenders) deploy with the wing and stay out at any speed while it is up. The thrusters are fixed to the
 # body, as on the real car, so nothing here moves them. The ground-effect fans
 # run from a standstill, as on the real car, and speed up as the car does.
 
@@ -38,6 +39,7 @@ const MODES := ["high", "low", "brake"]
 const TRAVEL := {
 	"wing": 1.0,
 	"downforce": 0.6,
+	"bargeboard": 0.6,
 	"headlight": 0.45,
 	"door": 1.2,
 	"trunk": 1.0,
@@ -71,7 +73,7 @@ static func blender_axis(name: String) -> Vector3:
 
 
 static func _group(name: String) -> String:
-	for g in [["wing", "wing"], ["bargeboard", "downforce"], ["flap_front", "downforce"], ["skirt", "downforce"], ["headlight", "headlight"], ["door", "door"], ["trunk", "trunk"]]:
+	for g in [["wing", "wing"], ["bargeboard", "bargeboard"], ["flap_front", "downforce"], ["skirt", "downforce"], ["headlight", "headlight"], ["door", "door"], ["trunk", "trunk"]]:
 		if name.begins_with(g[0]):
 			return g[1]
 	return ""
@@ -143,6 +145,7 @@ func update(car: Car, delta: float) -> void:
 	_update_mode(v, braking, steer, lat_g, delta)
 	_target["wing"] = 1.0 if _aero_up else 0.0
 	_target["downforce"] = 1.0 if _aero_up and mode != "low" else 0.0
+	_target["bargeboard"] = 1.0 if _aero_up else 0.0
 	_target["headlight"] = 1.0 if CarLights.on else 0.0
 	_target["door"] = 1.0 if doors_open else 0.0
 	_target["trunk"] = 1.0 if trunk_open else 0.0
