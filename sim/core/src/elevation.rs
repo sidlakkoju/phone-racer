@@ -307,6 +307,8 @@ fn score_profile(h: &[f64], speed: &[f64], ds: f64, p: &ElevationParams) -> f64 
 
 /// Vertical distance between the two road surfaces where the track crosses itself
 /// (5.2 m headroom under a 1.3 m deck).
+/// How far the ground under a deck stays below the road on top.
+pub const DECK_GAP: f64 = 0.35;
 pub const CLEARANCE: f64 = 6.5;
 
 fn gaussian_bump(h: &mut [f64], centre: usize, amp: f64, sigma: f64, ds: f64) {
@@ -732,6 +734,38 @@ impl Terrain {
         }
         for v in prof.heights.iter_mut() {
             *v += lift;
+        }
+        // Under a deck the ground must stay below the road on top, or the wheels (which take
+        // the nearer of deck and terrain) ride up onto a lip where the embankment meets the
+        // structure. Cover the deck's full width plus a cell, so no terrain triangle that
+        // reaches under the deck edge can poke through it.
+        if !skip.is_empty() {
+            let reach_lat = road_half + p.cell + 0.5;
+            let r = (reach_lat.hypot(2.0) / p.cell).ceil() as i64 + 1;
+            for k in 0..n {
+                if !skip[k] {
+                    continue;
+                }
+                let (a, b) = (points[(k + n - 1) % n], points[(k + 1) % n]);
+                let tan = DVec2::new(b.x - a.x, b.z - a.z).normalize_or_zero();
+                let side = DVec2::new(sides[k].x, sides[k].z);
+                let q = points[k];
+                let half_step = 0.5 * DVec2::new(b.x - q.x, b.z - q.z).length().max(DVec2::new(q.x - a.x, q.z - a.z).length()) + 0.1;
+                let ci = ((q.x - x0) / p.cell).round() as i64;
+                let cj = ((q.z - z0) / p.cell).round() as i64;
+                for j in (cj - r).max(0)..=(cj + r).min(nz as i64 - 1) {
+                    for i in (ci - r).max(0)..=(ci + r).min(nx as i64 - 1) {
+                        let d = DVec2::new(x0 + i as f64 * p.cell - q.x, z0 + j as f64 * p.cell - q.z);
+                        let lat = d.dot(side);
+                        if d.dot(tan).abs() > half_step || lat.abs() > reach_lat {
+                            continue;
+                        }
+                        let road = prof.heights[k] + lat.clamp(-road_half, road_half) * prof.bank[k];
+                        let idx = j as usize * nx + i as usize;
+                        h[idx] = h[idx].min(road - DECK_GAP);
+                    }
+                }
+            }
         }
         let cx = nx - 1;
         let cz = nz - 1;

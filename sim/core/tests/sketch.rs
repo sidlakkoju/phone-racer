@@ -66,6 +66,18 @@ fn crossings_are_grade_separated_within_the_elevation_rules() {
             let u = t.points[c.under];
             let low = t.ground_ray(u + glam::DVec3::Y * 1.0, glam::DVec3::NEG_Y, 3.0).unwrap().0.y;
             assert!((low - u.y).abs() < 0.05, "{name}: under road at {low}, expected {}", u.y);
+            // No lip where the embankment meets the deck: across the road, from well before the
+            // structure to well after it, the surface the wheels find is the road.
+            for k in -(c.span as i64 + 12)..=(c.span as i64 + 12) {
+                let i = (c.over as i64 + k).rem_euclid(n as i64) as usize;
+                for lat in [-6.0, -3.0, 0.0, 3.0, 6.0] {
+                    let want = t.heights[i] + lat * t.bank[i];
+                    let s = t.sides[i];
+                    let o = glam::DVec3::new(t.points[i].x + s.x * lat, want + 3.0, t.points[i].z + s.z * lat);
+                    let got = t.ground_ray(o, glam::DVec3::NEG_Y, 12.0).unwrap().0.y;
+                    assert!((got - want).abs() < 0.15, "{name}: surface {:+.2} m off the road at {k} from the crossing, {lat} m across", got - want);
+                }
+            }
             // A car on either road locates itself on its own road.
             assert_eq!(t.nearest(o + glam::DVec3::Y * 0.5, -1) as usize, c.over, "{name}: over");
             assert_eq!(t.nearest(u + glam::DVec3::Y * 0.5, -1) as usize, c.under, "{name}: under");
