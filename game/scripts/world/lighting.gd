@@ -145,6 +145,7 @@ func apply_preset(p: SkyPreset) -> void:
 	sun.light_energy = preset.sun_energy
 	sun.light_specular = preset.sun_specular
 	CarLights.set_on(preset.headlights)
+	CarLights.set_beam(preset.headlight_beam)
 	refresh_graphics()
 
 

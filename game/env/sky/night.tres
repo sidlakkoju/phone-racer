@@ -36,6 +36,7 @@ panel_scale = 3.0
 flood_energy = 2.3
 flood_color = Color(0.97, 0.985, 0.985, 1)
 headlights = true
+headlight_beam = 1.0
 visible_clamp = 3.0
 sky_base = Color(0.0035, 0.0045, 0.0075, 1)
 sky_dome = Color(0.022, 0.017, 0.013, 1)

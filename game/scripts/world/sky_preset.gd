@@ -72,6 +72,8 @@ extends Resource
 @export var flood_color := Color(1, 0.96, 0.9)
 @export var halo_energy := 0.0
 @export var headlights := false
+# How strongly the cars' low beams light the road (0 = not at all).
+@export var headlight_beam := 0.0
 
 const HD_DIR := "res://env/hd/sky"
 const LIGHT_DIR := "res://env/sky"
