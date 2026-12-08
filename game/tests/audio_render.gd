@@ -17,6 +17,7 @@ const SCENARIOS := [
 	["11_engine_rpm_sweep", 30.0, true],
 	["12_idle_hold", 10.0, true],
 	["13_long_drift_30s", 34.0, true],
+	["14_gravel_trap", 18.0, true],
 ]
 
 var car: Car
@@ -228,6 +229,8 @@ func _physics_process(delta: float) -> bool:
 					brake = 1.0 if car.speed > 1.0 else 0.0
 		"07_curb_grass_bump_landing":
 			_surface_script(delta)
+		"14_gravel_trap":
+			_gravel_script(delta)
 		"13_long_drift_30s":
 			var f := fake
 			var sliding := t > 2.0 and t < 32.0
@@ -352,6 +355,39 @@ func _limiter_script(delta: float) -> void:
 		f.rpm = maxf(f.rpm - 2600.0 * delta, idle)
 		f.engine_load = -0.13 * f.rpm / red if f.rpm > idle + 50.0 else 0.0
 	f.rpm_norm = f.rpm / red
+
+
+# Runs wide at 115 km/h into a gravel trap sliding, ploughs down to a crawl, then drives out
+# through the gravel and rejoins.
+func _gravel_script(delta: float) -> void:
+	var f := fake
+	var v := 115.0
+	if t > 2.0:
+		v = maxf(115.0 - (t - 2.0) * 21.0, 22.0)
+	if t > 8.0:
+		v = 22.0 + 6.0 * sin((t - 8.0) * 1.3)
+	if t > 11.0:
+		v = minf(22.0 + (t - 11.0) * 9.0, 60.0)
+	f.speed_kmh = v
+	f.speed_norm = v / 250.0
+	f.road_texture = clampf(v / 3.6 / 60.0, 0.0, 1.0)
+	f.gear = 1 if v < 40.0 else (2 if v < 75.0 else 3)
+	f.rpm = clampf(1800.0 + v * 55.0, 900.0, 7000.0)
+	f.rpm_norm = f.rpm / 7200.0
+	f.throttle = 0.0 if t < 8.0 else 0.6
+	f.engine_load = -0.06 if t < 8.0 else 0.5
+	f.curb = 0.0
+	f.grass = 0.0
+	f.airborne = false
+	var on := t > 2.0 and t < 15.5
+	f.gravel = clampf((t - 2.0) / 0.25, 0.0, 1.0) if on else 0.0
+	f.rear_slip = clampf(0.9 - (t - 2.0) * 0.3, 0.0, 1.0) if on and t < 5.0 else 0.0
+	f.front_slip = f.rear_slip * 0.5
+	f.wheelspin = 0.25 if t > 11.0 and t < 13.0 else 0.0
+	if t > 2.0 and _once("off"):
+		f.offtrack_count += 1
+	if t > 15.5 and _once("rejoin"):
+		f.rejoin_count += 1
 
 
 func _surface_script(delta: float) -> void:

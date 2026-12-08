@@ -14,7 +14,9 @@ const WIND_LOW := 11
 const WIND_HIGH := 12
 const ROAD := 13
 const GRAVEL := 14
-const COUNT := 15
+const GRAVEL_SLOW := 15
+const GRAVEL_SPRAY := 16
+const COUNT := 17
 
 const ENGINE_LEVEL := 0.85
 const SCRUB_LEVEL := 0.48
@@ -24,6 +26,7 @@ const SPIN_LEVEL := 0.55
 const HISS_LEVEL := 0.45
 const GRASS_LEVEL := 0.7
 const GRAVEL_LEVEL := 0.85
+const GRAVEL_SPRAY_LEVEL := 2.6
 const CURB_LEVEL := 0.8
 const WIND_LOW_LEVEL := 0.5
 const WIND_HIGH_LEVEL := 0.42
@@ -96,6 +99,8 @@ func _init() -> void:
 	_add("wind_high", "Ambience", 0.0)
 	_add("road", "Ambience", 0.0)
 	_add("gravel", "Surface", 0.0)
+	_add("gravel_slow", "Surface", 0.0)
+	_add("gravel_spray", "Surface", 0.0)
 	gain.resize(COUNT)
 	pitch.resize(COUNT)
 	pitch.fill(1.0)
@@ -260,7 +265,7 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 	var chop := 1.0
 	if f.abs_active:
 		chop = 0.45 + 0.55 * float(sin(TAU * 14.0 * _time) > 0.0)
-	var brake_x := maxf(f.lock, 0.9 * f.front_slip * (1.0 - lateral_front) * float(f.throttle < 0.05 or f.gear < 0))
+	var brake_x := maxf(f.lock, 0.9 * f.front_slip * (1.0 - lateral_front) * float(f.throttle < 0.05 or f.gear < 0)) * maxf(road_front, road_rear)
 	var skid_g := _follow(SKID, pow(brake_x, 0.7) * maxf(road_front, road_rear) * chop * SKID_LEVEL * tire_cut, dt, 0.008, 0.03)
 	pitch[SKID] = 0.9 + 0.16 * clampf(f.speed_kmh / 160.0, 0.0, 1.0)
 	var spin_g := _follow(SPIN, pow(spin_level, 0.7) * calm * SPIN_LEVEL * tire_cut, dt, 0.02, 0.08)
@@ -291,9 +296,21 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 	var grass_g := sqrt(f.grass) * (0.45 + 0.55 * minf(1.0, sn * 3.0)) * (1.0 + 0.5 * maxf(f.front_slip, f.rear_slip))
 	_follow(GRASS, grass_g * GRASS_LEVEL, dt, 0.03, 0.12)
 	pitch[GRASS] = 0.75 + 0.6 * minf(1.0, f.speed_kmh / 150.0)
-	var gravel_g := sqrt(f.gravel) * (0.35 + 0.65 * minf(1.0, sn * 2.5))
-	_follow(GRAVEL, gravel_g * GRAVEL_LEVEL, dt, 0.02, 0.1)
-	pitch[GRAVEL] = 0.85 + 0.25 * minf(1.0, f.speed_kmh / 120.0)
+	# Gravel: a dark rolling layer (crawl and running loops, crossfaded by speed, barely pitched,
+	# because real rolling gravel keeps its spectral peak), plus a bright spray that only
+	# sounds while ploughing in fast or spinning the wheels, darkening as the car slows.
+	var gravel_v := f.speed_kmh
+	var roll_g := sqrt(f.gravel) * pow(clampf(gravel_v / 15.0, 0.0, 1.0), 0.7) * GRAVEL_LEVEL
+	var run_x := smoothstep(10.0, 45.0, gravel_v)
+	_follow(GRAVEL_SLOW, roll_g * cos(run_x * PI * 0.5), dt, 0.03, 0.1)
+	_follow(GRAVEL, roll_g * sin(run_x * PI * 0.5) * (1.0 + 0.25 * clampf((gravel_v - 45.0) / 60.0, 0.0, 1.0)), dt, 0.03, 0.1)
+	pitch[GRAVEL_SLOW] = 0.92 + 0.15 * clampf(gravel_v / 30.0, 0.0, 1.0)
+	pitch[GRAVEL] = 0.92 + 0.16 * clampf((gravel_v - 20.0) / 80.0, 0.0, 1.0)
+	var gravel_slip := clampf(maxf(maxf(f.front_slip, f.rear_slip), maxf(f.wheelspin, f.lock)), 0.0, 1.0)
+	var spray_v := maxf(gravel_v, slip_speed * 3.6)
+	var spray_g := sqrt(f.gravel) * pow(clampf(spray_v / 100.0, 0.0, 1.2), 1.5) * (0.35 + 0.65 * gravel_slip)
+	_follow(GRAVEL_SPRAY, spray_g * GRAVEL_SPRAY_LEVEL, dt, 0.02, 0.15)
+	pitch[GRAVEL_SPRAY] = clampf((700.0 + 60.0 * spray_v) / 5000.0, 0.25, 1.2)
 	var curb_g := minf(1.0, sqrt(f.curb * 2.0)) * CURB_LEVEL
 	var hz := clampf(f.curb_hz, 4.0, 260.0)
 	var rates := SfxSynth.CURB_RATES

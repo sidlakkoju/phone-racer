@@ -117,50 +117,123 @@ static func grass() -> AudioClip:
 	return _clip(data, true, true)
 
 
+# Gravel, after real recordings of cars on gravel roads and in circuit gravel traps
+# (art/env/reference/audio/gravel/INDEX.md). Rolling gravel is dark: a bed peaking at
+# 0.5-0.9 kHz, 20-35 countable crunch grains a second standing 4-9 dB above it, and a few
+# bright stone pings from the wheel arches, arriving in little bursts. The bright, dense
+# wash is only there while the car ploughs in fast; that is the separate spray layer.
 static func gravel() -> AudioClip:
-	# Built from stone impacts, not filtered hiss: a lumpy low bed of tyres ploughing through the trap,
-	# heavy thumps of stones against the tyre and floor, and crunch from many small stones clicking together.
+	return _gravel_roll(4.3, 16, 730.0, 28.0, 3.4, 2.4)
+
+
+static func gravel_slow() -> AudioClip:
+	return _gravel_roll(4.7, 17, 520.0, 14.0, 5.0, 0.25)
+
+
+static func gravel_spray() -> AudioClip:
 	var shape := func(raw: PackedFloat32Array, rng: RandomNumberGenerator) -> PackedFloat32Array:
 		var n := raw.size()
-		var bed := AudioDsp.filter(AudioDsp.filter(raw, AudioDsp.lowpass(260.0, 0.7, RATE)), AudioDsp.highpass(28.0, 0.7, RATE))
-		var churn := AudioDsp.smooth_random(n, 18.0, RATE, rng)
-		var surge := AudioDsp.smooth_random(n, 1.7, RATE, rng)
+		var out := AudioDsp.filter(AudioDsp.filter(raw, AudioDsp.highpass(1000.0, 0.6, RATE)), AudioDsp.lowpass(9000.0, 0.6, RATE))
+		AudioDsp.filter_add(raw, out, AudioDsp.bandpass(4200.0, 0.8, RATE), 0.6)
+		var surge := AudioDsp.smooth_random(n, 2.5, RATE, rng)
+		var dig := AudioDsp.smooth_random(n, 0.8, RATE, rng)
+		var chatter := AudioDsp.smooth_random(n, 22.0, RATE, rng)
+		for i in n:
+			out[i] *= db_to_linear(4.0 * surge[i] + 3.5 * dig[i] + 1.2 * chatter[i])
+		return out
+	var data := _stereo_noise_loop(3.9, 18, shape, 0.25)
+	AudioDsp.normalize_rms(data, 0.15)
+	return _clip(data, true, true)
+
+
+static func _gravel_roll(seconds: float, seed_value: int, bed_hz: float, grain_rate: float, grain_tau_ms: float, ping_rate: float) -> AudioClip:
+	var shape := func(raw: PackedFloat32Array, rng: RandomNumberGenerator) -> PackedFloat32Array:
+		var n := raw.size()
+		# Bed: tyre noise hump plus a broad low body, rolled off steeply above ~1.8 kHz.
+		var bed := AudioDsp.filter(raw, AudioDsp.bandpass(bed_hz, 2.5, RATE))
+		AudioDsp.filter_add(raw, bed, AudioDsp.lowpass(1500.0, 0.7, RATE), 0.35)
+		AudioDsp.filter_add(raw, bed, AudioDsp.lowpass(260.0, 0.7, RATE), 0.5)
+		bed = AudioDsp.filter(AudioDsp.filter(bed, AudioDsp.lowpass(1900.0, 0.7, RATE)), AudioDsp.highpass(55.0, 0.7, RATE))
+		var lumps := AudioDsp.smooth_random(n, 12.0, RATE, rng)
+		var patches := AudioDsp.smooth_random(n, 1.4, RATE, rng)
+		var cluster := AudioDsp.smooth_random(n, 5.0, RATE, rng)
+		# Crunch grains: short noise bursts, each through its own band-pass at 0.5-1.1 kHz,
+		# with log-normal level and length, clustered in time.
+		var grains := PackedFloat32Array()
+		grains.resize(n)
 		var thumps := PackedFloat32Array()
 		thumps.resize(n)
-		var t := 0
-		while t < n:
-			var f0 := rng.randf_range(48.0, 130.0)
-			var life := rng.randf_range(0.03, 0.08) * RATE
-			var amp := pow(rng.randf(), 1.8) * (1.0 if rng.randf() < 0.85 else 2.2)
-			var phase := rng.randf() * TAU
-			var len := mini(int(life * 4.0), n - t)
-			for j in len:
-				var env := (1.0 - exp(-j / (0.0015 * RATE))) * exp(-j / life)
-				thumps[t + j] += sin(phase + TAU * f0 * (1.0 - 0.25 * j / (life * 4.0)) * j / RATE) * env * amp
-			t += int(rng.randf_range(0.012, 0.075) * RATE)
-		var clicks := PackedFloat32Array()
-		clicks.resize(n)
-		for i in n:
-			if rng.randf() < 650.0 / RATE:
-				clicks[i] = rng.randf_range(-1.0, 1.0) * pow(rng.randf(), 2.2)
-		var stones := PackedFloat32Array()
-		stones.resize(n)
-		AudioDsp.filter_add(clicks, stones, AudioDsp.bandpass(420.0, 1.4, RATE), 1.0)
-		AudioDsp.filter_add(clicks, stones, AudioDsp.bandpass(900.0, 1.8, RATE), 0.7)
-		AudioDsp.filter_add(clicks, stones, AudioDsp.bandpass(1700.0, 2.2, RATE), 0.45)
-		AudioDsp.filter_add(clicks, stones, AudioDsp.bandpass(3100.0, 2.6, RATE), 0.25)
-		stones = AudioDsp.filter(stones, AudioDsp.lowpass(4500.0, 0.6, RATE))
+		var activity := PackedFloat32Array()
+		activity.resize(n)
+		var i := 0
+		while i < n:
+			var c := 0.5 + 0.5 * cluster[i]
+			var rate := maxf(grain_rate * (0.3 + 1.4 * c * c), 1.0)
+			i += int(-log(maxf(rng.randf(), 1e-6)) / rate * RATE) + 1
+			if i >= n:
+				break
+			var tau := grain_tau_ms * 0.001 * RATE * exp(0.55 * AudioDsp.gauss(rng))
+			var amp := db_to_linear(5.0 * AudioDsp.gauss(rng))
+			var coef := AudioDsp.bandpass(bed_hz * 0.6 * pow(2.0, rng.randf() * 0.9), 1.4, RATE)
+			var length := mini(int(tau * 7.0), n - i)
+			var z1 := 0.0
+			var z2 := 0.0
+			for j in length:
+				var x := (rng.randf() * 2.0 - 1.0) * (1.0 - exp(-j / (0.0004 * RATE))) * exp(-j / tau) * amp
+				var y := coef[0] * x + z1
+				z1 = coef[1] * x - coef[3] * y + z2
+				z2 = coef[2] * x - coef[4] * y
+				grains[i + j] += y
+				thumps[i + j] += x * exp(-j / (0.015 * RATE) + j / tau)
+			activity[i] += amp
+		grains = AudioDsp.filter(AudioDsp.filter(grains, AudioDsp.lowpass(1800.0, 0.7, RATE)), AudioDsp.lowpass(2400.0, 0.7, RATE))
+		var air := AudioDsp.filter(AudioDsp.filter(raw, AudioDsp.highpass(2500.0, 0.7, RATE)), AudioDsp.lowpass(9000.0, 0.7, RATE))
+		thumps = AudioDsp.filter(AudioDsp.filter(thumps, AudioDsp.lowpass(320.0, 0.7, RATE)), AudioDsp.highpass(70.0, 0.7, RATE))
+		var swell := 0.0
+		var swell_decay := exp(-1.0 / (0.04 * RATE))
+		for k in n:
+			swell = swell * swell_decay + activity[k] * 0.06
+			activity[k] = swell
+		# Kick-up pings: bright clicks in bursts of 1-5, some with a short metallic ring.
+		var pings := PackedFloat32Array()
+		pings.resize(n)
+		var t := 0.0
+		while true:
+			t += -log(maxf(rng.randf(), 1e-6)) / (ping_rate / 2.2)
+			var at := int(t * RATE)
+			if at >= n:
+				break
+			var hits := 1 + int(pow(rng.randf(), 1.6) * 4.99)
+			for h in hits:
+				if at >= n:
+					break
+				var amp := db_to_linear(3.0 * AudioDsp.gauss(rng)) * (1.0 if h == 0 else rng.randf_range(0.45, 0.9))
+				var decay := rng.randf_range(0.001, 0.0018) * RATE
+				var ring := rng.randf() < 0.3
+				var f0 := rng.randf_range(2500.0, 7000.0)
+				var ring_decay := rng.randf_range(0.008, 0.018) * RATE
+				var length := mini(int((ring_decay if ring else decay) * 6.0), n - at)
+				for j in length:
+					var v := (rng.randf() * 2.0 - 1.0) * exp(-j / decay)
+					if ring:
+						v += 0.35 * sin(TAU * f0 * j / RATE) * exp(-j / ring_decay)
+					pings[at + j] += v * amp
+				at += int(rng.randf_range(0.015, 0.08) * RATE)
+		pings = AudioDsp.filter(AudioDsp.filter(pings, AudioDsp.highpass(3000.0, 0.7, RATE)), AudioDsp.highpass(3000.0, 0.7, RATE))
 		var bed_level := maxf(AudioDsp.rms(bed), 1e-9)
+		var grain_level := maxf(AudioDsp.rms(grains), 1e-9)
 		var thump_level := maxf(AudioDsp.rms(thumps), 1e-9)
-		var stone_level := maxf(AudioDsp.rms(stones), 1e-9)
+		var ping_level := maxf(AudioDsp.peak(pings), 1e-9)
+		var air_level := maxf(AudioDsp.rms(air), 1e-9)
 		var out := PackedFloat32Array()
 		out.resize(n)
-		for i in n:
-			var lump := maxf(0.0, 0.55 + 0.55 * churn[i] + 0.25 * surge[i])
-			out[i] = bed[i] / bed_level * 0.55 * lump + thumps[i] / thump_level * 0.5 + stones[i] / stone_level * 0.34 * (0.6 + 0.4 * lump)
-		return AudioDsp.filter(out, AudioDsp.highpass(30.0, 0.7, RATE))
-	var data := _stereo_noise_loop(4.1, 16, shape, 0.3)
-	AudioDsp.normalize_rms(data, 0.17)
+		for k in n:
+			var l := 0.5 + 0.5 * lumps[k]
+			var level := db_to_linear(0.6 * patches[k]) * (0.65 + 0.55 * l * l) * (1.0 + minf(activity[k], 1.5) * 0.3)
+			out[k] = bed[k] / bed_level * 0.55 * level + grains[k] / grain_level * 0.55 + thumps[k] / thump_level * 0.22 + air[k] / air_level * 0.025 * level + pings[k] / ping_level * 1.1
+		return out
+	var data := _stereo_noise_loop(seconds, seed_value, shape, 0.3)
+	AudioDsp.normalize_rms(data, 0.15)
 	return _clip(data, true, true)
 
 
