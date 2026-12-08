@@ -10,6 +10,8 @@ pub const NOMINAL_LOAD: f64 = 3500.0;
 pub const TOW_ACCEL: f64 = 2.2;
 pub const TOW_FULL_SPEED: f64 = 50.0;
 pub const GRAVITY: DVec3 = DVec3::new(0.0, -9.8, 0.0);
+// cos 50°: tilted further than this, braking at a standstill never selects reverse.
+const REVERSE_MAX_TILT_COS: f64 = 0.64;
 pub const MAX_ANGULAR_VELOCITY: f64 = 0.25 * PI * 60.0;
 pub const MAX_LINEAR_VELOCITY: f64 = 500.0;
 pub const FRONT_HEIGHT_GAIN: f64 = 2.5;
@@ -383,7 +385,11 @@ impl Car {
             self.reverse_timer = 0.0;
             return;
         }
-        if self.gear >= 1 && stopped && self.input_brake > 0.3 && self.input_throttle < 0.05 {
+        // Holding the brake at a standstill selects reverse, but only on
+        // ground that is roughly level: stopped on a wall or upside down (the
+        // Roadster on its fans) the brake has to keep holding the car.
+        let level = self.up().y > REVERSE_MAX_TILT_COS;
+        if self.gear >= 1 && stopped && level && self.input_brake > 0.3 && self.input_throttle < 0.05 {
             self.reverse_timer += delta;
             if self.reverse_timer > 0.35 {
                 self.gear = -1;

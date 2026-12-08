@@ -10,6 +10,8 @@ const CLIMB := 15.0
 const RAMP_TIME := 25.0
 const RUN_TIME := 30.0
 const RUN_SPEED := 70.0
+const WALL_START_Z := 38.0
+const WALL_HOLD := 2.5
 
 var drive: DriveScene
 var t := 0.0
@@ -18,6 +20,7 @@ var mark := 0.0
 var failed := false
 var top := 0.0
 var inverted_high := false
+var wall_y := 0.0
 
 
 func _initialize() -> void:
@@ -128,16 +131,49 @@ func _physics_process(delta: float) -> bool:
 				var ids := pg.lineup.map(func(c: Car) -> String: return c.definition.id)
 				_check(ids.has("gt3rs") and ids.has("classic") and ids.count("roadster") >= 2, "the line has the GT3 RS, the Classic and Roadsters (%s)" % ", ".join(ids))
 				_check(pg.lineup.all(func(c: Car) -> bool: return c.freeze and c.collision_layer & Car.CAR_LAYER), "the parked cars are fixed and solid")
-				drive.start_mode("topspeed", "playground")
+				# Wall climb, as in Tesla's demo: from a standstill at the foot of the
+				# ramp, drive up to the vertical, stop dead there on the brakes,
+				# then drive on past vertical onto the overhang.
+				var s0 := Playground.spawn_transform()
+				car.reset_to(Transform3D(s0.basis, Playground.CENTER + Vector3(0, 0.5, WALL_START_Z)))
+				_key(KEY_W, true)
 				_next()
 		6:
-			if t - mark > 1.0 and stage == 6:
+			if car.global_transform.basis.z.y < -0.97:
+				_key(KEY_W, false)
+				_key(KEY_S, true)
+				_next()
+			elif t - mark > 10.0:
+				_key(KEY_W, false)
+				_check(false, "drove up to the vertical (stuck at %.1f m, %d wheels down)" % [car.global_position.y, car.wheels.filter(func(w: Car.Wheel) -> bool: return w.grounded).size()])
+				stage = 9
+				mark = t
+		7:
+			if car.linear_velocity.length() < 0.3 or t - mark > 4.0:
+				wall_y = car.global_position.y
+				_next()
+		8:
+			if t - mark > WALL_HOLD:
+				var slid := wall_y - car.global_position.y
+				_check(slid < 0.5 and car.wheels.all(func(w: Car.Wheel) -> bool: return w.grounded), "stopped on the vertical wall %.1f m up and held there on the brakes (slid %.2f m in %.1f s)" % [wall_y, slid, WALL_HOLD])
+				_check(car.gear >= 1, "holding the brake on the wall doesn't select reverse (gear %d)" % car.gear)
+				_key(KEY_S, false)
+				_key(KEY_W, true)
+				_next()
+		9:
+			if car.global_transform.basis.y.y < -0.8 or t - mark > 6.0:
+				_key(KEY_W, false)
+				_check(car.global_transform.basis.y.y < -0.8 and car.global_position.y > wall_y + 3.0, "set off again and climbed onto the overhang upside down (%.1f m)" % car.global_position.y)
+				drive.start_mode("topspeed", "playground")
+				_next()
+		10:
+			if t - mark > 1.0:
 				var start := Playground.runway_start().origin
 				_check(drive.place == "runway", "top speed goes to the runway (place %s)" % drive.place)
 				_check(car.global_position.distance_to(start) < 1.0, "car waits at the runway threshold")
 				_key(KEY_W, true)
 				_next()
-		7:
+		11:
 			if not Playground.contains(car.global_position):
 				_key(KEY_W, false)
 				_check(false, "stayed on the runway (left it at %s after %.1f s)" % [car.global_position, t - mark])
