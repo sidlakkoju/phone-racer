@@ -43,6 +43,7 @@ var menu_ui: MenuUi
 var track_sketch: TrackSketch
 var pause_menu: PauseMenu
 var settings_panel: SettingsPanel
+var touch: TouchControls
 var open_menu := -1
 ## Set by rebuild_for_track on the scene that replaces this one: the track to build,
 ## the settings to keep, the menu step to open on and a mode to start straight away.
@@ -411,6 +412,15 @@ func _build_menu() -> void:
 	settings_panel.name = "Settings"
 	settings_panel.drive = self
 	ui.add_child(settings_panel)
+	if receiver.local:
+		touch = TouchControls.new()
+		touch.name = "TouchControls"
+		touch.drive = self
+		ui.add_child(touch)
+		hud.show_details = false
+		TouchControls.apply_ui_scale(get_tree().root)
+		if not OS.has_feature("mobile"):
+			Input.emulate_touch_from_mouse = true
 	ui.move_child(tuning_panel, -1)
 
 
@@ -668,7 +678,7 @@ func _physics_process(delta: float) -> void:
 		steer = shaper.shape(receiver.steer_rad)
 		throttle = receiver.throttle
 		brake = receiver.brake
-		hud.input_source = "Phone"
+		hud.input_source = "Touch" if receiver.local else "Phone"
 	else:
 		steer = _keyboard_steer
 		throttle = 1.0 if up else 0.0

@@ -22,6 +22,9 @@ var focus := 0
 var dialog := {}
 var _dragging := false
 var _drag_moved := 0.0
+var _scroll_drag := false
+var _scroll_acc := 0.0
+var _press_at := Vector2.ZERO
 var _toast := ""
 var _toast_t := 0.0
 var _screen_seen := ""
@@ -193,12 +196,22 @@ func _gui_input(event: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
 				hover = mb.position
+				_scroll_drag = touch_ui() and menu().screen == "track" and mb.position.x < MARGIN + LEFT_W and dialog.is_empty()
+				_press_at = mb.position
+				_scroll_acc = 0.0
+				_drag_moved = 0.0
+				if _scroll_drag:
+					_dragging = true
+					accept_event()
+					return
 				if click_at(mb.position):
 					accept_event()
 					return
 				_dragging = true
-				_drag_moved = 0.0
 			else:
+				if _scroll_drag and _drag_moved < 12.0:
+					click_at(_press_at)
+				_scroll_drag = false
 				_dragging = false
 			accept_event()
 		elif mb.pressed and mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
@@ -212,6 +225,12 @@ func _gui_input(event: InputEvent) -> void:
 	var mm := event as InputEventMouseMotion
 	if mm != null:
 		hover = mm.position
+		if _dragging and _scroll_drag:
+			_drag_moved += absf(mm.relative.y)
+			_scroll_acc -= mm.relative.y
+			while absf(_scroll_acc) >= ROW_PITCH:
+				_list_top += 1 if _scroll_acc > 0.0 else -1
+				_scroll_acc -= signf(_scroll_acc) * ROW_PITCH
 		if _dragging and menu().screen == "car":
 			drive.showroom.spin_by(mm.relative.x)
 			_drag_moved += absf(mm.relative.x)
@@ -725,6 +744,8 @@ func _bottom_bar() -> void:
 		hints.append("drag to spin")
 	if m.screen == "track" and TrackCatalog.is_drawn(m.track_id()):
 		hints = ["↑↓ select", "←→ change", "⏎ next", "R rename", "⌦ delete"]
+	if touch_ui():
+		hints = ["drag to spin"] if m.screen == "car" else (["drag the list to scroll"] if m.screen == "track" else [])
 	var hx := x
 	for hstr: String in hints:
 		caps(Vector2(hx, y + 42.0), hstr, Color(1, 1, 1, 0.7), 14)

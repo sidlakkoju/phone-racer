@@ -382,12 +382,13 @@ func _footer() -> void:
 	segmented("length", Rect2(Vector2(_seg_x(), y + 4), Vector2(420, 64)), labels, length_index, set_length, [], 14)
 	var ok: bool = result.get("ok", false)
 	button(Rect2(Vector2(size.x - MARGIN - 250, y), Vector2(250, 72)), "Save track →", save, true, ok, "save")
+	var hints: Array = ["drag to draw"] if touch_ui() else HINTS
 	var hx := size.x * 0.5
 	var total := 0.0
-	for h: String in HINTS:
+	for h: String in hints:
 		total += Graphite.width(Graphite.caps(), h.to_upper(), 13) + 26.0
 	hx -= (total - 26.0) * 0.5
-	for h: String in HINTS:
+	for h: String in hints:
 		caps(Vector2(hx, y - 18), h, Color(1, 1, 1, 0.6), 13)
 		hx += Graphite.width(Graphite.caps(), h.to_upper(), 13) + 26.0
 
