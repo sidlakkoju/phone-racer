@@ -119,7 +119,8 @@ func _draw() -> void:
 		_hint_key = key
 		_hint_size = _fit_size(hint, 12, hint_w, 10)
 		_hint_text = _fit(hint, _hint_size, hint_w)
-	draw_string(Graphite.mono(500), Vector2(hx0, size.y - 18), _hint_text, HORIZONTAL_ALIGNMENT_LEFT, -1, _hint_size, Color(1, 1, 1, 0.5))
+	if receiver == null or not receiver.local:
+		draw_string(Graphite.mono(500), Vector2(hx0, size.y - 18), _hint_text, HORIZONTAL_ALIGNMENT_LEFT, -1, _hint_size, Color(1, 1, 1, 0.5))
 	if drive != null and drive.time != null:
 		_draw_time(drive.time)
 

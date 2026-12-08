@@ -3,6 +3,7 @@ extends MenuDraw
 
 const TOP := 40.0
 const BAR_H := 50.0
+const TAP_SLOP := 12.0
 const BODY_TOP := 122.0
 const FOOT := 64.0
 const RAIL_W := 300.0
@@ -47,6 +48,9 @@ class RowList extends MenuDraw:
 			hover = Vector2(-1, -1)
 
 
+var _touch_at := Vector2.ZERO
+var _touch_moved := 0.0
+var _touch_down := false
 var schema: TuningSchema
 var category := 0
 var selected := 0
@@ -317,7 +321,7 @@ func _draw() -> void:
 		return
 	var k := spring("open", 1.0, 15.0, 0.75)
 	_fade = clampf(k, 0.0, 1.0)
-	draw_rect(Rect2(Vector2.ZERO, size), a(Color(0, 0, 0, 0.32)))
+	draw_rect(screen_rect(), a(Color(0, 0, 0, 0.32)))
 	draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, 150)), a(Color(0, 0, 0, 0.18)))
 	_fade = 1.0
 	hit(Rect2(Vector2.ZERO, size), func() -> void: pass)
@@ -485,7 +489,8 @@ func _draw_footer() -> void:
 		draw_circle(Vector2(right - sw - 14, y - 5), 4.5, a(col), true, -1.0, true)
 		label(Vector2(right - sw, y), st, 13, col, 700)
 		right -= sw + 40
-	caps(Vector2(x, y), Graphite.fit(KEYS.to_upper(), Graphite.caps(), 12, right - x), Color(1, 1, 1, 0.55), 12)
+	if not touch_ui():
+		caps(Vector2(x, y), Graphite.fit(KEYS.to_upper(), Graphite.caps(), 12, right - x), Color(1, 1, 1, 0.55), 12)
 
 
 func _draw_confirm(c: MenuDraw) -> void:
@@ -599,7 +604,32 @@ func _gui_input(event: InputEvent) -> void:
 			_set_from_x(mm.position.x)
 		accept_event()
 		return
+	if touch_ui() and _touch_scroll(mb, mm):
+		accept_event()
+		return
 	super._gui_input(event)
+
+
+func _touch_scroll(mb: InputEventMouseButton, mm: InputEventMouseMotion) -> bool:
+	if mb != null and mb.button_index == MOUSE_BUTTON_LEFT:
+		if mb.pressed:
+			hover = mb.position
+			_touch_at = mb.position
+			_touch_moved = 0.0
+			_touch_down = true
+			return true
+		if _touch_down:
+			_touch_down = false
+			if _touch_moved < TAP_SLOP:
+				click_at(_touch_at)
+			return true
+	if mm != null and _touch_down:
+		_touch_moved += mm.relative.length()
+		if _touch_moved >= TAP_SLOP:
+			_scroll -= mm.relative.y
+			_clamp_scroll(_layout())
+		return true
+	return false
 
 
 func _set_from_x(x: float) -> void:

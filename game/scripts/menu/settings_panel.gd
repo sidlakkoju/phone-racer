@@ -70,7 +70,7 @@ func _draw() -> void:
 	_fade = 1.0
 	hit(Rect2(Vector2.ZERO, size), func() -> void: pass)
 	var pitch := 64.0
-	var h := 96.0 + ROWS.size() * pitch + 56.0
+	var h := 96.0 + ROWS.size() * pitch + (20.0 if touch_ui() else 56.0)
 	var r := Rect2(Vector2(size.x * 0.5 - WIDTH * 0.5, size.y * 0.5 - h * 0.5), Vector2(WIDTH, h))
 	layer(k, Vector2(0, (1.0 - k) * 22.0), 0.95 + 0.05 * k, r.get_center())
 	panel(r, 0.76)
@@ -103,7 +103,8 @@ func _draw() -> void:
 				_link(rr, "Advanced tuning", "Car setup, steering and race sliders", on * link_k, focused, _act.bind(row_key, 0), i)
 			"back":
 				_link(rr, "Back", "", on * link_k, focused, _act.bind(row_key, 0), i)
-	caps(Vector2(r.position.x + 32, r.end.y - 26), "↑↓ select   ←→ change   ⏎ open   esc close", Color(1, 1, 1, 0.55), 13)
+	if not touch_ui():
+		caps(Vector2(r.position.x + 32, r.end.y - 26), "↑↓ select   ←→ change   ⏎ open   esc close", Color(1, 1, 1, 0.55), 13)
 	end_layer()
 
 

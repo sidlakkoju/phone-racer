@@ -64,7 +64,7 @@ tools/ios/install_game.sh
 
 It builds the Rust library for iOS (`tools/ios/build_native.sh`), exports the Xcode project to `build/ios/` (`tools/ios/export.sh`), builds it signed with team P3X24UJSH2 and installs it. If Xcode can't sign from the command line, open `build/ios/PhoneRacerGame.xcodeproj`, pick the team under Signing & Capabilities and press Run.
 
-For the iOS Simulator, `tools/ios/build_simulator.sh` builds `build/ios/dd/Build/Products/Debug-iphonesimulator/PhoneRacerGame.app`. Godot's official templates have no arm64 simulator build, so the first run compiles one from Godot's source (`tools/ios/build_sim_template.sh`, about 25 minutes, cached in `~/.cache/phone-racer`). The simulator has no Metal support for Godot, so it renders with the OpenGL Compatibility renderer; it is good for checking the interface, not for graphics or frame rate.
+For the iOS Simulator, `tools/ios/build_simulator.sh` builds `build/ios-sim/dd/Build/Products/Debug-iphonesimulator/PhoneRacerGame.app` (from the "iOS Simulator" preset, which also packs `game/tests/` so capture scripts can run with `--script`). Godot's official templates have no arm64 simulator build, so the first run compiles one from Godot's source (`tools/ios/build_sim_template.sh`, about 25 minutes, cached in `~/.cache/phone-racer`). The simulator has no Metal support for Godot, so it renders with the OpenGL Compatibility renderer; it is good for checking the interface, not for graphics or frame rate.
 
 ## Controls
 

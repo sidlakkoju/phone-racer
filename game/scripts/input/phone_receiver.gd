@@ -35,6 +35,7 @@ var lost := 0
 var out_of_order := 0
 var ignored := 0
 var last_packet_age_usec := -1
+var local := OS.has_feature("ios") or OS.get_environment("PHONE_RACER_TOUCH") == "1"
 
 var _udp := PacketPeerUDP.new()
 var _thread := Thread.new()
@@ -72,7 +73,7 @@ func _ready() -> void:
 	var port_override := OS.get_environment("PHONE_RACER_PORT")
 	if port_override.is_valid_int():
 		port = port_override.to_int()
-	if OS.has_feature("ios"):
+	if local:
 		return
 	var err := _udp.bind(port, "*")
 	if err != OK:
@@ -92,6 +93,9 @@ func _exit_tree() -> void:
 
 
 func _physics_process(_delta: float) -> void:
+	if local:
+		connected = true
+		return
 	var now := Time.get_ticks_usec()
 	_mutex.lock()
 	steer_rad = _steer
@@ -124,7 +128,25 @@ func drain_samples() -> PackedInt64Array:
 	return samples
 
 
+func feed(steer: float, throttle_in: float, brake_in: float, held: int, yaw := 0.0, pitch := 0.0, zoom := 1.0) -> void:
+	steer_rad = steer
+	throttle = clampf(throttle_in, 0.0, 1.0)
+	brake = clampf(brake_in, 0.0, 1.0)
+	buttons = held
+	orbit_yaw = yaw
+	orbit_pitch = pitch
+	orbit_zoom = zoom if zoom > 0.0 else 1.0
+
+
+func push_command(body: Dictionary) -> void:
+	_mutex.lock()
+	_commands.append({"ip": "", "port": 0, "body": JSON.stringify(body)})
+	_mutex.unlock()
+
+
 func send_message(ip: String, to_port: int, type: int, payload: PackedByteArray) -> void:
+	if not _running:
+		return
 	var packet := PackedByteArray()
 	packet.resize(4)
 	packet.encode_u16(0, MAGIC)

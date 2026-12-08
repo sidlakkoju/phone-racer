@@ -295,10 +295,14 @@ const LOW := {
 	"rt": false,
 }
 
+const SOFTWARE_GL_FAR := 90.0
 const SOFTWARE_GL := {
 	"aa": "none",
-	"scale": 0.4,
+	"scale": 0.2,
 	"aniso": 0,
+	"mesh_lod_threshold": 24.0,
+	"lod_scale": 0.3,
+	"fog": false,
 	"shadows": false,
 	"ssao": false,
 	"ssil": false,

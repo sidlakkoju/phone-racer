@@ -21,6 +21,8 @@ var tuning: HapticsTuning
 var _seq := 0
 var _rng := RandomNumberGenerator.new()
 var _accum := 0.0
+var _seen := {}
+var _buzz_left := 0.0
 
 
 func _ready() -> void:
@@ -34,6 +36,9 @@ func _physics_process(delta: float) -> void:
 	if _accum < 1.0 / RATE_HZ:
 		return
 	_accum = fmod(_accum, 1.0 / RATE_HZ)
+	if receiver != null and feedback != null and receiver.local:
+		_play_local(1.0 / RATE_HZ)
+		return
 	if receiver == null or feedback == null or not receiver.connected or receiver.peer_ip == "":
 		return
 	var f := feedback
@@ -71,3 +76,24 @@ func _physics_process(delta: float) -> void:
 
 func _gravel_hz() -> float:
 	return _rng.randf_range(38.0, 64.0)
+
+
+func _play_local(step: float) -> void:
+	if not OS.has_feature("mobile"):
+		return
+	var f := feedback
+	var m := tuning.master
+	if m <= 0.0:
+		return
+	var hits := {"bump": [f.bump_count, f.bump * tuning.bump_feel, 30], "landing": [f.landing_count, f.landing * tuning.bump_feel, 45], "shift": [f.shift_count, 0.45, 18], "curb": [f.curb_hits, 0.6 * tuning.curb_feel, 22], "offtrack": [f.offtrack_count, 0.7 * tuning.curb_feel, 40]}
+	for key: String in hits:
+		var h: Array = hits[key]
+		var count := int(h[0])
+		if count != int(_seen.get(key, count)):
+			Input.vibrate_handheld(int(h[2]), clampf(float(h[1]) * m, 0.15, 1.0))
+		_seen[key] = count
+	var buzz := maxf(f.curb, maxf(f.gravel, f.grass) * 0.6) * tuning.curb_feel * m
+	_buzz_left -= step
+	if buzz > 0.15 and _buzz_left <= 0.0:
+		Input.vibrate_handheld(24, clampf(buzz, 0.15, 0.8))
+		_buzz_left = 0.07
