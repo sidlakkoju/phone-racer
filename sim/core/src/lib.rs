@@ -13,3 +13,4 @@ pub mod spatial_audio;
 pub mod track;
 pub mod track_tune;
 pub mod tuning;
+pub mod tunnel_audio;

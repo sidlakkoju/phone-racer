@@ -12,6 +12,7 @@ mod line_view_bind;
 mod race_bind;
 mod spatial_bind;
 mod tuner_bind;
+mod tunnel_bind;
 use convert::{dquat_from_basis, dvec, vec3};
 use racer_core::elevation::ElevationParams;
 

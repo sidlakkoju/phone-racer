@@ -67,6 +67,10 @@ const VARIANTS := {
 var track: RaceTrack
 ## The variant built at each crossing, in crossing order.
 var variants: PackedStringArray = []
+## What covers the lower road at each crossing, for the sound (TunnelAcoustics), in
+## crossing order: under-road point, covered half-length along it in metres, roof height
+## above the road, and the wall's distance from its centre line.
+var covers: Array[Dictionary] = []
 var _body: StaticBody3D
 var _n := 0
 var _items := {}
@@ -124,6 +128,7 @@ func build() -> void:
 		else:
 			_bridge(x)
 		_flush()
+		covers.append({"under": under, "variant": variant, "half": x.cover_half, "ceiling": x.cover_ceiling, "wall": x.cover_wall})
 		print("structure: %s (%s) at %.0f m over %.0f m, %.0f deg, clearance %.1f m, headroom %.1f m" % [
 			"tunnel" if x.spec["tunnel"] else "bridge", variant, track.surfaces.s_at_fi(over) if track.surfaces else 0.0,
 			track.surfaces.s_at_fi(under) if track.surfaces else 0.0, rad_to_deg(angle),
@@ -149,6 +154,11 @@ class Crossing:
 	var deck_low := INF
 	var grade := Vector3.ZERO
 	var headroom := 0.0
+	## The covered stretch of the lower road, for the sound: half its length, the roof's
+	## height above the road and the walls' distance from the centre line.
+	var cover_half := 0.0
+	var cover_ceiling := 5.0
+	var cover_wall := TUNNEL_HALF
 	## Per side (-1, 1): arrays over stations -TRACE_REACH..TRACE_REACH.
 	var need := {}
 	var wall_at := {}
@@ -371,6 +381,9 @@ func _bridge(x: Crossing) -> void:
 	for along: float in [-DECK_HALF / x.sin_a, 0.0, DECK_HALF / x.sin_a]:
 		var q := x.centre + x.dir_u * along
 		x.headroom = minf(x.headroom, x.deck_plane(q) - (1.55 if arch else 1.3) - x.s.track.surface_height(q.x, q.z))
+	x.cover_half = DECK_HALF / x.sin_a
+	x.cover_ceiling = x.headroom - (ARCH_RISE * 0.5 if arch else 0.0)
+	x.cover_wall = ABUTMENT_HALF if arch else BEAM_HALF + 1.0
 	_deck(x, spec["deck"])
 	_parapets(x, spec["parapet"], float(spec.get("rail", PARAPET_HEIGHT)))
 	var gap := {}
@@ -613,6 +626,9 @@ func _tunnel(x: Crossing) -> void:
 			zone.resize(pts.size())
 			_wall_line(pts, zone, sd, spec["wall"], true, 0 if e > 0 else pts.size() - 1)
 			_fill_behind(x, sd, pts, zone)
+	x.cover_half = mp * MODULE
+	x.cover_ceiling = crowns[mp] - x.up(0).y - (ARCH_RISE * 0.5 if spec["lining"] != "lining_box" else 0.0)
+	x.cover_wall = TUNNEL_HALF
 	_cover(x, mp, crowns)
 	_lamps_for(x, mp, crowns[mp], spec["lamp"])
 
