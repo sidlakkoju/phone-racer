@@ -1,31 +1,36 @@
 class_name MenuUi
 extends MenuDraw
 
-const MARGIN := 40.0
-const TOP := 104.0
-const BOTTOM := 116.0
-const LEFT_W := 470.0
-const STEP_TITLES := {"car": "CAR", "track": "TRACK", "mode": "MODE"}
-const HINT := "↑↓ select   ←→ change   Enter next   Esc back   Tab settings"
-const TRACK_ROW_H := 66.0
-const TRACK_ROW_GAP := 8.0
+const TOP := 130.0
+const BOTTOM := 150.0
+const LEFT_W := 500.0
+const CARD_W := 440.0
+const BAR_H := 72.0
 const BRIDGE := Color(0.29, 0.64, 1.0)
 const TUNNEL := Color(1.0, 0.48, 0.27)
+const MODE_TAGS := {"race": "Grid + AI", "free": "Timed laps", "hotlap": "Live delta", "topspeed": "4-mile runway"}
+const NEXT_TEXT := {"car": "Next: Track →", "track": "Next: Mode →"}
+const STAT_ROWS := [["weight", "Weight"], ["zero_100", "0–100"], ["top", "Top speed"]]
 
 static var _infos := {}
+static var _circuit_km := 0.0
+static var _profiles := {}
+static var _thumbs := {}
 
 var drive: DriveScene
 var focus := 0
+var dialog := {}
 var _dragging := false
 var _drag_moved := 0.0
 var _toast := ""
 var _toast_t := 0.0
 var _screen_seen := ""
-var _panel_h := {}
 var _list_top := 0
-## An open dialog over the track step: {"kind": "rename" or "delete", "id": track id}.
-var dialog := {}
+var _sel_seen := ""
 var _name_edit: LineEdit
+var _was_visible := false
+var pair_open := false
+var pair_presence := 0.0
 
 
 func _ready() -> void:
@@ -39,11 +44,15 @@ func menu() -> FrontEnd:
 
 
 func rows() -> Array:
-	match menu().screen:
+	return rows_for(menu().screen)
+
+
+func rows_for(screen: String) -> Array:
+	match screen:
 		"car":
 			return ["car", "paint"]
 		"track":
-			return ["track", "draw", "lighting"]
+			return ["track", "draw"]
 		"mode":
 			if menu().mode() == "race":
 				return ["mode", "ai_level", "opponents", "laps", "graphics"]
@@ -51,8 +60,12 @@ func rows() -> Array:
 	return []
 
 
-func _process(delta: float) -> void:
+func _update(delta: float) -> void:
 	visible = menu().active and menu().screen != FrontEnd.DRAW and not drive.settings_panel.visible and not drive.tuning_panel.visible
+	if visible and not _was_visible:
+		springs.snap("screen:" + menu().screen, 0.0)
+		springs.snap("chrome", 0.0)
+	_was_visible = visible
 	if menu().screen != _screen_seen:
 		var from := _screen_seen
 		_screen_seen = menu().screen
@@ -60,10 +73,27 @@ func _process(delta: float) -> void:
 		close_dialog()
 	if _name_edit != null:
 		_name_edit.visible = visible and dialog.get("kind", "") == "rename"
+		if _name_edit.visible:
+			_place_name_edit()
 	focus = clampi(focus, 0, maxi(rows().size() - 1, 0))
+	if pair_open and drive.receiver.connected:
+		pair_open = false
+	pair_presence = spring("pair_open", 1.0 if pair_open else 0.0, 15.0, 0.86)
 	_toast_t -= delta
-	if visible:
-		queue_redraw()
+	if drive.built_track_id() == "circuit" and drive.track != null:
+		_circuit_km = drive.track.length / 1000.0
+
+
+func _pairing_open() -> bool:
+	return pair_open
+
+
+func _toggle_pairing() -> void:
+	pair_open = not pair_open
+
+
+func _left(p: float) -> float:
+	return p * (1.0 - pair_presence)
 
 
 func toast(s: String) -> void:
@@ -111,6 +141,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 					confirm_dialog()
 		get_viewport().set_input_as_handled()
 		return
+	if pair_open and key.physical_keycode in [KEY_ESCAPE, KEY_BACKSPACE, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_A, KEY_D, KEY_R, KEY_F2, KEY_DELETE, KEY_X]:
+		if key.physical_keycode in [KEY_ESCAPE, KEY_BACKSPACE] and not key.is_echo():
+			pair_open = false
+		get_viewport().set_input_as_handled()
+		return
 	var list := rows()
 	if menu().screen == "track":
 		var picked := menu().track_id()
@@ -137,6 +172,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_RIGHT, KEY_D:
 			if list[focus] != "draw":
 				_change(list[focus], 1)
+		KEY_L:
+			if not key.is_echo():
+				_change("lighting", 1)
 		KEY_ENTER, KEY_KP_ENTER:
 			if not key.is_echo():
 				menu().next()
@@ -163,11 +201,12 @@ func _gui_input(event: InputEvent) -> void:
 			else:
 				_dragging = false
 			accept_event()
-		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
-			drive.showroom.zoom_by(0.94)
-			accept_event()
-		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			drive.showroom.zoom_by(1.06)
+		elif mb.pressed and mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			var up := mb.button_index == MOUSE_BUTTON_WHEEL_UP
+			if menu().screen == "track" and mb.position.x < MARGIN + LEFT_W:
+				_list_top += -1 if up else 1
+			elif menu().screen == "car":
+				drive.showroom.zoom_by(0.94 if up else 1.06)
 			accept_event()
 		return
 	var mm := event as InputEventMouseMotion
@@ -182,164 +221,119 @@ func _gui_input(event: InputEvent) -> void:
 func _draw() -> void:
 	_begin()
 	var m := menu()
-	draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, 84)), Color(0, 0, 0, 0.38))
-	draw_rect(Rect2(Vector2(0, size.y - 120), Vector2(size.x, 120)), Color(0, 0, 0, 0.3))
-	_top_bar()
-	var left := Rect2(Vector2(MARGIN, TOP), Vector2(LEFT_W, size.y - TOP - BOTTOM))
-	match m.screen:
-		"car":
-			_car_step(left)
-		"track":
-			_track_step(left)
-		"mode":
-			_mode_step(left)
+	_vignette()
+	var chrome := spring("chrome", 1.0, 10.0, 0.9)
+	layer(chrome, Vector2(0, (1.0 - chrome) * -14.0))
+	top_bar(FrontEnd.SCREENS.find(m.screen))
+	end_layer()
+	for s: String in FrontEnd.SCREENS:
+		var p := spring("screen:" + s, 1.0 if s == m.screen else 0.0, 13.0 if s == m.screen else 24.0, 0.78 if s == m.screen else 0.95)
+		if p < 0.01:
+			continue
+		match s:
+			"car":
+				_car_step(p, s == m.screen)
+			"track":
+				_track_step(p, s == m.screen)
+			"mode":
+				_mode_step(p, s == m.screen)
+		end_layer()
+	layer(chrome, Vector2(0, (1.0 - chrome) * 14.0))
 	_bottom_bar()
+	end_layer()
+	_building_card()
+	_toast_pill()
 	if not dialog.is_empty():
 		_dialog()
-	if m.rebuilding() or m.building():
-		_building_card()
-	if _toast_t > 0.0 and _toast != "":
-		var w := text_width(_toast, 17, 700) + 48.0
-		var r := Rect2(Vector2(size.x * 0.5 - w * 0.5, size.y - 190), Vector2(w, 46))
-		panel(r, Color(0.03, 0.035, 0.05, 0.92))
-		draw_rect(Rect2(r.position, Vector2(4, r.size.y)), ACCENT)
-		label_c(Vector2(r.get_center().x, r.get_center().y + 6), _toast, 17, TEXT, 700)
 
 
-func _top_bar() -> void:
-	draw_rect(Rect2(Vector2(MARGIN, 30), Vector2(10, 30)), ACCENT)
-	label(Vector2(MARGIN + 22, 56), "PHONE RACER", 26, TEXT, 850)
-	var steps := FrontEnd.SCREENS
-	var w := 176.0
-	var x0 := size.x * 0.5 - w * steps.size() * 0.5
-	var at := steps.find(menu().screen)
-	for i in steps.size():
-		var r := Rect2(Vector2(x0 + i * w, 22), Vector2(w, 50))
-		var over := hit(r, menu().set_screen.bind(steps[i]))
-		var col := TEXT if i == at else (DIM if over or i < at else FAINT)
-		var title := "%02d  %s" % [i + 1, STEP_TITLES[steps[i]]]
-		label_c(Vector2(r.get_center().x, 52), title, 17, col, 800)
-		if i == at:
-			draw_rect(Rect2(Vector2(r.get_center().x - 40, 66), Vector2(80, 3)), ACCENT)
-		if i < steps.size() - 1:
-			draw_rect(Rect2(Vector2(r.end.x - 1, 40), Vector2(1, 16)), FAINT)
-	var sr := Rect2(Vector2(size.x - MARGIN - 150, 24), Vector2(150, 40))
-	button(sr, "SETTINGS", drive.settings_panel.open)
-	var linked := drive.receiver.connected
-	var status := "PHONE CONNECTED" if linked else "NO PHONE"
-	var tx := sr.position.x - 24 - text_width(status, 13, 700)
-	draw_circle(Vector2(tx - 14, 44), 5.0, GOOD if linked else FAINT)
-	caps(Vector2(tx, 49), status, TEXT if linked else DIM, 13)
+func _vignette() -> void:
+	var w := size.x
+	var h := size.y
+	var dark := Color(0, 0, 0, 0.45)
+	var clear := Color(0, 0, 0, 0)
+	draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(w * 0.38, 0), Vector2(w * 0.38, h), Vector2(0, h)]), PackedColorArray([dark, clear, clear, dark]))
+	var right := Color(0, 0, 0, 0.35)
+	draw_polygon(PackedVector2Array([Vector2(w * 0.62, 0), Vector2(w, 0), Vector2(w, h), Vector2(w * 0.62, h)]), PackedColorArray([clear, right, right, clear]))
+	var top := Color(0, 0, 0, 0.55)
+	draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(w, 0), Vector2(w, 138), Vector2(0, 138)]), PackedColorArray([top, top, clear, clear]))
 
 
-func _bottom_bar() -> void:
+func _enter(p: float, pivot: Vector2, live: bool) -> void:
+	layer(smoothstep(0.3, 1.0, p), Vector2(0, (1.0 - p) * 22.0), 0.97 + 0.03 * p, pivot, live and p > 0.5)
+
+
+func _caption(pos: Vector2, title: String, row_key: String, screen: String, extra := "") -> void:
+	var focused := rows_for(screen).find(row_key) == focus and screen == menu().screen
+	var f := spring("cap:%s:%s" % [screen, row_key], 1.0 if focused else 0.0, 18.0, 0.8)
+	if f > 0.01:
+		draw_circle(pos + Vector2(3, -6), 3.5 * f, a(TEXT, f), true, -1.0, true)
+	caps(pos + Vector2(14 * f, 0), title, DIM.lerp(TEXT, f), 15)
+	if extra != "":
+		caps(pos + Vector2(14 * f + Graphite.width(Graphite.caps(), title.to_upper(), 15) + 14, 0), extra, TEXT, 15)
+
+
+func _car_step(p: float, live: bool) -> void:
 	var m := menu()
-	var y := size.y - 88.0
-	if m.screen != "car":
-		button(Rect2(Vector2(MARGIN, y), Vector2(170, 56)), "‹  BACK", m.back)
-	var nr := Rect2(Vector2(size.x - MARGIN - 300, y), Vector2(300, 56))
-	var text := "NEXT: TRACK  ›"
-	if m.screen == "track":
-		text = "NEXT: MODE  ›"
-	elif m.screen == "mode":
-		text = "START %s  ›" % String(FrontEnd.MODE_NAMES[m.mode()]).to_upper()
-	button(nr, text, m.next, true)
-	var hint := HINT + ("   drag to spin" if m.screen == "car" else "")
-	if m.screen == "track" and TrackCatalog.is_drawn(m.track_id()):
-		hint = "↑↓ select   ←→ change   Enter next   R rename   Del delete   Esc back"
-	label_c(Vector2(size.x * 0.5, y + 34), hint, 13, DIM, 500)
-
-
-func _section(r: Rect2, y: float, title: String, row: String) -> float:
-	var focused := rows().find(row) == focus
-	if focused:
-		draw_rect(Rect2(Vector2(r.position.x + 24, y - 12), Vector2(3, 14)), ACCENT)
-	caps(Vector2(r.position.x + (34 if focused else 24), y), title, TEXT if focused else DIM, 13)
-	return y + 18.0
-
-
-func _left_panel(r: Rect2) -> void:
-	panel(Rect2(r.position, Vector2(r.size.x, minf(float(_panel_h.get(menu().screen, r.size.y)), r.size.y))))
-
-
-func _fit_panel(r: Rect2, y: float) -> void:
-	_panel_h[menu().screen] = y - r.position.y + 14.0
-
-
-func _card(r: Rect2, title: String, detail: String, selected: bool, enabled: bool, action: Callable, tag := "") -> void:
-	var over := hit(r, action)
-	draw_rect(r, ROW_ON if selected else (Color(1, 1, 1, 0.09) if over else ROW))
-	if selected:
-		draw_rect(Rect2(r.position, Vector2(4, r.size.y)), ACCENT)
-	var tcol := TEXT if enabled else FAINT
-	label(r.position + Vector2(20, 31), title, 21, tcol, 800, r.size.x - 40)
-	label(r.position + Vector2(20, 54), detail, 14, DIM if enabled else FAINT, 500, r.size.x - 40)
-	if tag != "":
-		var tw := text_width(tag.to_upper(), 11, 700) + 16
-		var tr := Rect2(Vector2(r.end.x - tw - 14, r.position.y + 14), Vector2(tw, 22))
-		draw_rect(tr, Color(1, 1, 1, 0.06))
-		draw_rect(tr, ACCENT if enabled else FAINT, false, 1.0)
-		caps(tr.position + Vector2(8, 15), tag, ACCENT if enabled else DIM, 11)
-	if selected and enabled:
-		label_r(Vector2(r.end.x - 18, r.get_center().y + 8), "●", 14, ACCENT)
-
-
-func _car_step(r: Rect2) -> void:
-	var m := menu()
-	_left_panel(r)
-	var y := _section(r, r.position.y + 34, "Car", "car")
-	for i in CarCatalog.count():
-		var def := CarCatalog.get_car(i)
-		var info := _info(def)
-		var ok := CarCatalog.available(i)
-		var cr := Rect2(Vector2(r.position.x + 20, y), Vector2(r.size.x - 40, 70))
-		_card(cr, def.name_shown(), info["detail"], i == m.car_index(), ok, _pick.bind("car", i), "" if ok else "Coming soon")
-		y += 78.0
-	y += 22.0
 	var def := m.car_def()
-	y = _section(r, y, "Paint  ·  %s" % def.paint_name(m.paint_index()), "paint")
-	y += 10.0
 	var per_row := 6
-	var gap := (r.size.x - 40) / per_row
-	for p in def.paints.size():
-		var c := Vector2(r.position.x + 20 + gap * (p % per_row) + gap * 0.5, y + 24 + 56 * (p / per_row))
-		var hr := Rect2(c - Vector2(24, 24), Vector2(48, 48))
-		var over := hit(hr, _pick.bind("paint", p))
-		if p == m.paint_index():
-			draw_circle(c, 23.0, ACCENT)
-			draw_circle(c, 20.0, Color(0.03, 0.035, 0.05))
-		elif over:
-			draw_circle(c, 22.0, Color(1, 1, 1, 0.35))
-		draw_circle(c, 17.0, def.paints[p])
-		draw_arc(c, 17.0, 0, TAU, 32, Color(1, 1, 1, 0.25), 1.0, true)
-	_fit_panel(r, y + 56 * ceili(def.paints.size() / float(per_row)) + 4)
-	var info := _info(def)
-	var card := Rect2(Vector2(size.x - MARGIN - 420, size.y - BOTTOM - 196), Vector2(420, 196))
-	panel(card)
-	draw_rect(Rect2(card.position, Vector2(card.size.x, 3)), ACCENT)
-	label(card.position + Vector2(24, 44), def.name_shown(), 26, TEXT, 850, card.size.x - 48)
-	label(card.position + Vector2(24, 68), def.paint_name(m.paint_index()), 14, DIM)
-	var stats: Dictionary = info["stats"]
-	var keys := [["power", "Power"], ["weight", "Weight"], ["zero_100", "0–100 km/h"], ["top", "Top speed"]]
-	for k in keys.size():
-		var p := card.position + Vector2(24 + (k % 2) * 200, 112 + (k / 2) * 58)
-		label(p, String(stats[keys[k][0]]), 24, TEXT, 800)
-		caps(p + Vector2(0, 20), keys[k][1], DIM, 11)
+	var paint_rows := ceili(def.paints.size() / float(per_row))
+	var x := MARGIN
+	var w := LEFT_W
+	var top := TOP
+	var h := PAD + 40.0 + CarCatalog.count() * ROW_PITCH + 52.0 + paint_rows * 64.0 + PAD - 4.0
+	_enter(_left(p), Vector2(x, top), live)
+	panel(Rect2(Vector2(x, top), Vector2(w, spring("car_panel_h", h, 18.0, 0.85))))
+	_caption(Vector2(x + PAD + 12, top + PAD + 22), "Car", "car", "car")
+	var items: Array = []
+	for i in CarCatalog.count():
+		var cd := CarCatalog.get_car(i)
+		var ok := CarCatalog.available(i)
+		items.append([cd.name_shown().to_upper(), String(_info(cd)["stats"]["power"]).to_upper() if ok else "COMING SOON", ok, Color.TRANSPARENT, _profile(cd.id)])
+	var y := select_list("car_list", x + PAD, top + PAD + 40.0, w - PAD * 2.0, items, m.car_index(), func(i: int) -> void: _pick("car", i))
+	_caption(Vector2(x + PAD + 12, y + 30), "Paint", "paint", "car", def.paint_name(m.paint_index()))
+	y += 52.0
+	var cell := (w - PAD * 2.0) / per_row
+	for i in def.paints.size():
+		var c := Vector2(x + PAD + cell * (i % per_row) + cell * 0.5, y + 30.0 + 64.0 * (i / per_row))
+		var hr := Rect2(c - Vector2(cell, 64.0) * 0.5, Vector2(cell, 64.0))
+		var over := hit(hr, func() -> void: _pick("paint", i), "paint:%d" % i)
+		var on := i == m.paint_index()
+		var lift := spring("paint:%d:%s" % [i, def.id], 1.0 if on else (0.3 if over else 0.0), 17.0, 0.5)
+		var ring := spring("ring:%d:%s" % [i, def.id], 1.0 if on else 0.0, 20.0, 0.8)
+		Graphite.swatch(self, c - Vector2(0, 5.0 * lift), 21.0 * (1.0 + 0.12 * lift), def.paints[i], lift, ring, _fade)
+	_car_card(p, live)
 
 
-var _sel_seen := ""
+func _car_card(p: float, live: bool) -> void:
+	var def := menu().car_def()
+	var stats: Dictionary = _info(def)["stats"]
+	var w := CARD_W - 20.0
+	var h := 280.0
+	var r := Rect2(Vector2(size.x - MARGIN - w, size.y - BOTTOM - h), Vector2(w, h))
+	_enter(p, r.position + Vector2(w, h), live)
+	panel(r)
+	var power := float(String(stats["power"]).to_int())
+	var shown := roundi(spring("hero_ps", power, 10.0, 0.9))
+	var unit_w := Graphite.width(Graphite.caps(), "PS", 17)
+	var base := Vector2(r.end.x - 30.0, r.position.y + 140.0)
+	caps_r(base - Vector2(0, 12), "PS", DIM, 17)
+	var hs := str(shown)
+	Graphite.hero(self, Vector2(base.x - unit_w - 12.0 - Graphite.hero_width(hs, 140), base.y), hs, 140, _fade)
+	var y := base.y + 46.0
+	for k: Array in STAT_ROWS:
+		data_row(r.position.x + 30.0, r.end.x - 30.0, y, String(k[1]).to_upper(), String(stats[k[0]]).to_upper())
+		y += 34.0
 
 
-func _track_step(r: Rect2) -> void:
+func _track_step(p: float, live: bool) -> void:
 	var m := menu()
-	var list := rows()
-	_left_panel(r)
 	var ids := TrackCatalog.ids()
-	var y := _section(r, r.position.y + 34, "Track", "track")
-	var row := TRACK_ROW_H + TRACK_ROW_GAP
-	var lighting_h := 22.0 + 18.0 + 4.0 + Lighting.count() * 60.0
-	var room := r.end.y - y - lighting_h - row - 14.0 - 24.0
-	var fits := maxi(int(room / row), 1)
+	var x := MARGIN
+	var w := LEFT_W
+	var top := TOP
+	var room := size.y - BOTTOM - top - PAD * 2.0 - 40.0 - 66.0
+	var fits := maxi(int((room + ROW_PITCH - ROW_H) / ROW_PITCH), 1)
 	var sel := ids.find(m.track_id())
 	if m.track_id() != _sel_seen:
 		_sel_seen = m.track_id()
@@ -348,64 +342,106 @@ func _track_step(r: Rect2) -> void:
 		elif sel >= _list_top + fits:
 			_list_top = sel - fits + 1
 	_list_top = clampi(_list_top, 0, maxi(ids.size() - fits, 0))
-	if _list_top > 0:
-		var up := Rect2(Vector2(r.end.x - 150, y - 34), Vector2(130, 26))
-		var over := hit(up, func() -> void: _list_top -= 1)
-		label_r(Vector2(up.end.x, up.position.y + 18), "▲  %d more" % _list_top, 13, TEXT if over else DIM, 700)
-	for i in range(_list_top, mini(_list_top + fits, ids.size())):
-		var cr := Rect2(Vector2(r.position.x + 20, y), Vector2(r.size.x - 40, TRACK_ROW_H))
-		_track_card(cr, ids[i], i == sel)
-		y += row
-	var below := ids.size() - (_list_top + fits)
-	if below > 0:
-		var dn := Rect2(Vector2(r.position.x + 20, y - 4), Vector2(r.size.x - 40, 24))
-		var over := hit(dn, func() -> void: _list_top += 1)
-		label_c(Vector2(dn.get_center().x, dn.position.y + 17), "▼  %d more" % below, 13, TEXT if over else DIM, 700)
-		y += 24.0
-	_draw_entry(Rect2(Vector2(r.position.x + 20, y), Vector2(r.size.x - 40, TRACK_ROW_H)), list.find("draw") == focus)
-	y += row
-	y += 22.0
-	y = _section(r, y, "Lighting", "lighting")
-	y += 4.0
-	for i in Lighting.count():
-		var lr := Rect2(Vector2(r.position.x + 20, y), Vector2(r.size.x - 40, 52))
-		var over := hit(lr, _pick.bind("lighting", i))
-		var on := i == m.lighting_index()
-		draw_rect(lr, ROW_ON if on else (Color(1, 1, 1, 0.09) if over else ROW))
-		if on:
-			draw_rect(Rect2(lr.position, Vector2(4, lr.size.y)), ACCENT)
-		label(lr.position + Vector2(20, 33), Lighting.preset_title(i), 18, TEXT if on else DIM, 700)
-		if on:
-			label_r(Vector2(lr.end.x - 18, lr.get_center().y + 8), "●", 14, ACCENT)
-		y += 60.0
-	_fit_panel(r, y)
-	_track_card_info()
+	var shown := mini(ids.size(), fits)
+	var h := PAD + 40.0 + shown * ROW_PITCH + 66.0 + PAD - 5.0
+	_enter(_left(p), Vector2(x, top), live)
+	panel(Rect2(Vector2(x, top), Vector2(w, spring("track_panel_h", h, 18.0, 0.85))))
+	var more := ""
+	if ids.size() > fits:
+		more = "%d / %d" % [sel + 1, ids.size()]
+	_caption(Vector2(x + PAD + 12, top + PAD + 22), "Track", "track", "track")
+	if more != "":
+		caps_r(Vector2(x + w - PAD - 12, top + PAD + 22), more, DIM, 13)
+	var y0 := top + PAD + 40.0
+	var scroll := spring("track_scroll", _list_top * ROW_PITCH, 15.0, 0.85)
+	var clip := Vector2(y0 - 4.0, y0 + shown * ROW_PITCH - ROW_PITCH + ROW_H + 4.0)
+	var sel_y := spring("track_list", sel * ROW_PITCH, PILL_W, PILL_Z) + y0 - scroll
+	var lw := w - PAD * 2.0
+	if sel >= 0:
+		var pa := _clip_alpha(sel_y, clip)
+		if pa > 0.0:
+			pill(Rect2(Vector2(x + PAD, sel_y), Vector2(lw, ROW_H)), Color(TEXT, pa))
+	var saved_fade := _fade
+	for i in ids.size():
+		var ry := y0 + i * ROW_PITCH - scroll
+		var ra := _clip_alpha(ry, clip)
+		if ra <= 0.0:
+			continue
+		var r := Rect2(Vector2(x + PAD, ry), Vector2(lw, ROW_H))
+		_fade = saved_fade * ra
+		var over := false
+		if ra > 0.6:
+			over = hit(r, func() -> void: _pick("track", ids[i]), "track:%s" % ids[i])
+		if over and i != sel:
+			pill(r, Color(1, 1, 1, 0.07))
+		var on := clampf(1.0 - absf(sel_y - ry) / ROW_PITCH, 0.0, 1.0)
+		var ai := _ai_tag(ids[i])
+		var tag_col: Color = Color.TRANSPARENT
+		if ai[0] != "" and ai[1] != FAINT:
+			tag_col = ai[1]
+		var th := Rect2(Vector2(r.position.x + 16, r.position.y + 9), Vector2(52, r.size.y - 18))
+		_track_thumb(th, ids[i], row_color(on))
+		row(r, TrackCatalog.display_name(ids[i]).to_upper(), _track_short(ids[i]), on, true, tag_col, th.size.x + 10.0)
+	_fade = saved_fade
+	var dy := y0 + shown * ROW_PITCH - ROW_PITCH + ROW_H + 14.0
+	_draw_entry(Rect2(Vector2(x + PAD, dy), Vector2(lw, 52.0)), rows_for("track").find("draw") == focus and live)
+	_track_card(p, live)
 
 
-func _track_card(r: Rect2, id: String, selected: bool) -> void:
-	var over := hit(r, _pick.bind("track", id))
-	draw_rect(r, ROW_ON if selected else (Color(1, 1, 1, 0.09) if over else ROW))
-	if selected:
-		draw_rect(Rect2(r.position, Vector2(4, r.size.y)), ACCENT)
-		label_r(Vector2(r.end.x - 16, r.get_center().y + 7), "●", 13, ACCENT)
-	var thumb := Rect2(Vector2(r.end.x - 40 - 78, r.position.y + 9), Vector2(78, r.size.y - 18))
-	var drawn := TrackCatalog.is_drawn(id)
-	var e := TrackCatalog.entry(id)
-	_outline(thumb, TrackCatalog.outline(id), e.get("record", {}).get("crossings", []), 1.6, TEXT if selected else DIM, drawn)
-	var text_w := thumb.position.x - r.position.x - 32
-	label(r.position + Vector2(20, 29), TrackCatalog.display_name(id), 20, TEXT if selected else Color(TEXT, 0.88), 800, text_w)
-	var detail := TrackCatalog.detail(id, drive.track if drive.built_track_id() == id else null)
-	if detail == "" and not drawn:
-		detail = "Built-in"
-	label(r.position + Vector2(20, 51), detail, 14, DIM, 500, text_w)
-	var ai := _ai_tag(id)
-	if ai[0] != "":
-		var x := r.position.x + 20 + minf(text_width(detail, 14), text_w) + 12
-		if x + text_width(String(ai[0]).to_upper(), 11, 700) < thumb.position.x - 8:
-			caps(Vector2(x, r.position.y + 50), ai[0], ai[1], 11)
+func _profile(id: String) -> Texture2D:
+	if not _profiles.has(id):
+		var path := "res://ui/cars/%s.png" % id
+		_profiles[id] = load(path) if ResourceLoader.exists(path) else null
+	return _profiles[id]
 
 
-## Short AI status for a drawn track's entry: [text, colour] (empty for built-ins).
+func _track_thumb(r: Rect2, id: String, col: Color) -> void:
+	if id == "playground":
+		var lot := Rect2(r.get_center() - Vector2(r.size.y, r.size.y) * 0.5, Vector2(r.size.y, r.size.y)).grow(-2.0)
+		Graphite.outline(self, lot, a(col), 5.0, 1.6)
+		draw_line(Vector2(lot.position.x + 7, lot.end.y - 7), Vector2(lot.end.x - 7, lot.position.y + 7), a(col), 1.6, true)
+		draw_circle(Vector2(lot.position.x + 7, lot.end.y - 7), 2.6, a(Graphite.RED), true, -1.0, true)
+		return
+	var key := "%s|%d|%d" % [id, r.size.x, r.size.y]
+	var loop: PackedVector2Array = _thumbs.get(key, PackedVector2Array())
+	if loop.is_empty():
+		var pts := TrackCatalog.outline(id)
+		if pts.size() < 2:
+			return
+		var b := Rect2(pts[0], Vector2.ZERO)
+		for q in pts:
+			b = b.expand(q)
+		var fit := minf(r.size.x / maxf(b.size.x, 1.0), r.size.y / maxf(b.size.y, 1.0))
+		for q in pts:
+			loop.append((q - b.get_center()) * fit)
+		loop.append(loop[0])
+		if _thumbs.size() > 64:
+			_thumbs.clear()
+		_thumbs[key] = loop
+	var c := r.get_center()
+	draw_polyline(Transform2D(0.0, c) * loop, a(col), 1.6, true)
+	if not TrackCatalog.is_drawn(id):
+		return
+	var t := (loop[1] - loop[0]).normalized()
+	var n := Vector2(-t.y, t.x) * 4.0
+	draw_line(c + loop[0] - n, c + loop[0] + n, a(Graphite.RED), 2.0, true)
+
+
+func _clip_alpha(y: float, clip: Vector2) -> float:
+	return clampf(minf(y - clip.x, clip.y - (y + ROW_H)) / 26.0 + 1.0, 0.0, 1.0)
+
+
+func _track_short(id: String) -> String:
+	if id == "playground":
+		return "RUNWAY"
+	if TrackCatalog.is_drawn(id):
+		var rec: Dictionary = TrackCatalog.entry(id).get("record", {})
+		return "%.1f KM" % (float(rec.get("lap_length", rec.get("length", 0.0))) / 1000.0)
+	if _circuit_km > 0.0:
+		return "%.1f KM" % _circuit_km
+	return "BUILT-IN"
+
+
 func _ai_tag(id: String) -> Array:
 	var st := menu().ai_status(id)
 	match String(st["state"]):
@@ -419,17 +455,34 @@ func _ai_tag(id: String) -> Array:
 
 
 func _draw_entry(r: Rect2, focused: bool) -> void:
-	var over := hit(r, open_draw)
-	draw_rect(r, ROW_ON if focused else (Color(1, 1, 1, 0.09) if over else Color(1, 1, 1, 0.025)))
-	draw_rect(r, Color(1, 1, 1, 0.24 if focused or over else 0.14), false, 1.0)
-	if focused:
-		draw_rect(Rect2(r.position, Vector2(4, r.size.y)), ACCENT)
-	var c := Vector2(r.position.x + 38, r.get_center().y)
-	draw_arc(c, 15.0, 0, TAU, 32, ACCENT, 2.0, true)
-	draw_line(c - Vector2(7, 0), c + Vector2(7, 0), ACCENT, 2.0)
-	draw_line(c - Vector2(0, 7), c + Vector2(0, 7), ACCENT, 2.0)
-	label(r.position + Vector2(66, 29), "Draw a new track", 20, TEXT, 800)
-	label(r.position + Vector2(66, 51), "Sketch a loop with the mouse or a finger", 14, DIM, 500, r.size.x - 84)
+	var over := hit(r, open_draw, "draw")
+	var rr := _scaled(r, press("draw"))
+	var f := spring("draw_focus", 1.0 if focused else 0.0, 18.0, 0.8)
+	if f > 0.01 or over:
+		pill(rr, Color(1, 1, 1, maxf(0.1 * f, 0.07 if over else 0.0)))
+	_dashed_capsule(rr, Color(0.4, 0.4, 0.4).lerp(ACCENT, 0.6 * f))
+	caps_c(Vector2(rr.get_center().x, rr.get_center().y + 6), "+ Draw a new track", ACCENT, 16)
+
+
+func _dashed_capsule(r: Rect2, col: Color) -> void:
+	var rad := r.size.y * 0.5
+	var c := a(col)
+	var pts := PackedVector2Array()
+	var x := r.position.x + rad
+	while x < r.end.x - rad - 4.0:
+		for yy in [r.position.y + 0.75, r.end.y - 0.75]:
+			pts.append(Vector2(x, yy))
+			pts.append(Vector2(minf(x + 5.0, r.end.x - rad), yy))
+		x += 9.0
+	for side in 2:
+		var cc := Vector2(r.position.x + rad if side == 0 else r.end.x - rad, r.get_center().y)
+		var a0 := PI * 0.5 if side == 0 else -PI * 0.5
+		var t := 0.0
+		while t < PI - 0.05:
+			pts.append(cc + Vector2.from_angle(a0 + t) * (rad - 0.75))
+			pts.append(cc + Vector2.from_angle(a0 + minf(t + 5.0 / rad, PI)) * (rad - 0.75))
+			t += 9.0 / rad
+	draw_multiline(pts, c, 1.5)
 
 
 func open_draw() -> void:
@@ -437,38 +490,50 @@ func open_draw() -> void:
 	menu().set_screen(FrontEnd.DRAW)
 
 
-func _track_card_info() -> void:
+func _track_card(p: float, live: bool) -> void:
 	var m := menu()
 	var id := m.track_id()
 	var drawn := TrackCatalog.is_drawn(id)
 	var built := drive.built_track_id() == id
-	var h := 420.0 if drawn else 300.0
-	var card := Rect2(Vector2(size.x - MARGIN - 420, size.y - BOTTOM - h), Vector2(420, h))
-	panel(card)
-	draw_rect(Rect2(card.position, Vector2(card.size.x, 3)), ACCENT)
-	label(card.position + Vector2(24, 44), TrackCatalog.display_name(id), 26, TEXT, 850, card.size.x - 48)
-	label(card.position + Vector2(24, 68), TrackCatalog.detail(id, drive.track if built else null), 14, DIM)
-	var map_h := 150.0 if drawn else card.size.y - 108.0
-	var map := Rect2(card.position + Vector2(24, 88), Vector2(card.size.x - 48, map_h))
+	var w := CARD_W
+	var map_h := 170.0
+	var base_h := 26.0 + 40.0 + 26.0 + 14.0 + map_h + 22.0
+	var target_h := base_h + (4.0 * 31.0 + 18.0 + 48.0 + 4.0 if drawn else 0.0)
+	var h := spring("track_card_h", target_h, 18.0, 0.86)
+	var extra := smoothstep(0.55, 1.0, clampf((h - base_h) / maxf(target_h - base_h, 1.0), 0.0, 1.0))
+	var r := Rect2(Vector2(size.x - MARGIN - w, size.y - BOTTOM - h), Vector2(w, h))
+	_enter(p, r.position + Vector2(w, h), live)
+	panel(r)
+	var x0 := r.position.x + 30.0
+	var x1 := r.end.x - 30.0
+	heading(Vector2(x0, r.position.y + 58.0), TrackCatalog.display_name(id), 34, TEXT, x1 - x0)
+	var detail := TrackCatalog.detail(id, drive.track if built else null)
+	if detail == "":
+		detail = "Built-in"
+	label(Vector2(x0, r.position.y + 88.0), detail, 16, Graphite.MUTED, 500, x1 - x0)
+	var map := Rect2(Vector2(x0, r.position.y + 106.0), Vector2(x1 - x0, map_h))
 	var rec: Dictionary = TrackCatalog.entry(id).get("record", {})
 	if built:
 		_track_map(map)
 		if drawn:
 			_crossing_marks(map, rec.get("crossings", []))
 	else:
-		_outline(map, TrackCatalog.outline(id), rec.get("crossings", []), 3.0, TEXT, drawn)
+		_outline(map, TrackCatalog.outline(id), rec.get("crossings", []), 4.0, TEXT, true)
 	if not drawn:
 		return
-	var y := map.end.y + 28.0
+	var y := map.end.y + 36.0
 	var ai := _ai_tag(id)
 	var lines := m.track_facts(id)
+	var saved := _fade
+	_fade = saved * extra
 	for l: Array in lines:
-		caps(Vector2(card.position.x + 24, y), l[0], DIM, 11)
-		label(Vector2(card.position.x + 120, y + 1), l[1], 14, TEXT if l[0] != "AI" else ai[1].lerp(TEXT, 0.35), 600, card.size.x - 144)
-		y += 24.0
-	var bw := (card.size.x - 48 - 12) * 0.5
-	button(Rect2(Vector2(card.position.x + 24, card.end.y - 58), Vector2(bw, 40)), "RENAME", open_dialog.bind("rename", id))
-	button(Rect2(Vector2(card.position.x + 36 + bw, card.end.y - 58), Vector2(bw, 40)), "DELETE", open_dialog.bind("delete", id))
+		var col: Color = TEXT if l[0] != "AI" else (ai[1] if ai[1] != FAINT else TEXT)
+		data_row(x0, x1, y, String(l[0]).to_upper(), String(l[1]).to_upper(), col, 15)
+		y += 31.0
+	var bw := (x1 - x0 - 12.0) * 0.5
+	button(Rect2(Vector2(x0, r.end.y - 24.0 - 48.0), Vector2(bw, 48)), "RENAME", open_dialog.bind("rename", id), false, true, "rename")
+	button(Rect2(Vector2(x0 + bw + 12.0, r.end.y - 24.0 - 48.0), Vector2(bw, 48)), "DELETE", open_dialog.bind("delete", id), false, true, "delete")
+	_fade = saved
 
 
 func _crossing_marks(r: Rect2, marks: Array) -> void:
@@ -480,27 +545,33 @@ func _crossing_marks(r: Rect2, marks: Array) -> void:
 	var off := r.get_center() - b.get_center() * fit
 	var o := Vector2(track.origin_offset.x, track.origin_offset.z)
 	for mk: Array in marks:
-		draw_circle(off + (Vector2(float(mk[0]), float(mk[1])) + o) * fit, 5.5, BRIDGE if int(mk[2]) == 0 else TUNNEL)
+		var c := off + (Vector2(float(mk[0]), float(mk[1])) + o) * fit
+		draw_circle(c, 8.0, a(Color(0.055, 0.055, 0.055, 0.9)), true, -1.0, true)
+		draw_circle(c, 6.0, a(BRIDGE if int(mk[2]) == 0 else TUNNEL), true, -1.0, true)
 
 
 func _outline(r: Rect2, pts: PackedVector2Array, marks: Array, width: float, col: Color, start: bool) -> void:
 	if pts.size() < 2:
 		return
 	var b := Rect2(pts[0], Vector2.ZERO)
-	for p in pts:
-		b = b.expand(p)
+	for q in pts:
+		b = b.expand(q)
 	var fit := minf(r.size.x / maxf(b.size.x, 1.0), r.size.y / maxf(b.size.y, 1.0))
 	var off := r.get_center() - b.get_center() * fit
 	var loop := PackedVector2Array()
-	for p in pts:
-		loop.append(off + p * fit)
+	for q in pts:
+		loop.append(off + q * fit)
 	loop.append(loop[0])
-	draw_polyline(loop, Color(1, 1, 1, 0.16), width * 3.0, true)
-	draw_polyline(loop, col, width, true)
+	draw_polyline(loop, a(Color(0, 0, 0, 0.35)), width * 2.6, true)
+	draw_polyline(loop, a(col), width, true)
 	for mk: Array in marks:
-		draw_circle(off + Vector2(float(mk[0]), float(mk[1])) * fit, width + 2.2, BRIDGE if int(mk[2]) == 0 else TUNNEL)
+		var c := off + Vector2(float(mk[0]), float(mk[1])) * fit
+		draw_circle(c, width + 3.5, a(Color(0.055, 0.055, 0.055, 0.9)), true, -1.0, true)
+		draw_circle(c, width + 1.6, a(BRIDGE if int(mk[2]) == 0 else TUNNEL), true, -1.0, true)
 	if start:
-		draw_circle(loop[0], width + 1.4, ACCENT)
+		var t := (loop[1] - loop[0]).normalized()
+		var n := Vector2(-t.y, t.x) * (width * 2.4)
+		draw_line(loop[0] - n, loop[0] + n, a(Graphite.RED), width * 1.2, true)
 
 
 func _track_map(r: Rect2) -> void:
@@ -513,43 +584,200 @@ func _track_map(r: Rect2) -> void:
 	var off := r.get_center() - b.get_center() * fit
 	var pts := PackedVector2Array()
 	for i in range(0, track.points.size(), 2):
-		var p := track.points[i]
-		pts.append(off + Vector2(p.x, p.z) * fit)
+		var q := track.points[i]
+		pts.append(off + Vector2(q.x, q.z) * fit)
 	pts.append(pts[0])
-	draw_polyline(pts, Color(1, 1, 1, 0.18), 9.0, true)
-	draw_polyline(pts, TEXT, 3.0, true)
+	draw_polyline(pts, a(Color(0, 0, 0, 0.35)), 11.0, true)
+	draw_polyline(pts, a(TEXT), 4.5, true)
 	var s := track.points[0]
 	var t := track.tangents[0]
 	var sp := off + Vector2(s.x, s.z) * fit
-	var nrm := Vector2(-t.z, t.x).normalized() * 9.0
-	draw_line(sp - nrm, sp + nrm, ACCENT, 4.0)
+	var nrm := Vector2(-t.z, t.x).normalized() * 10.0
+	draw_line(sp - nrm, sp + nrm, a(Graphite.RED), 5.0, true)
 
 
-# The playground lot from above: its outline and each piece's footprint, with
-# the start marked.
 func _playground_map(r: Rect2) -> void:
 	var half := Playground.PAD_SIZE * 0.5
 	var fit := minf(r.size.x / Playground.PAD_SIZE.x, r.size.y / Playground.PAD_SIZE.y)
 	var c := r.get_center()
-	draw_rect(Rect2(c - half * fit, half * 2.0 * fit), Color(1, 1, 1, 0.18), false, 3.0)
+	Graphite.outline(self, Rect2(c - half * fit, half * 2.0 * fit), a(Color(1, 1, 1, 0.3)), 6.0, 2.0)
 	for entry in Playground.LAYOUT:
 		var at: Vector3 = entry[1]
-		var size: Vector2 = entry[3] if entry.size() > 3 else Vector2(8, 20)
+		var sz: Vector2 = entry[3] if entry.size() > 3 else Vector2(8, 20)
 		var rot := -deg_to_rad(float(entry[2]))
 		var pts := PackedVector2Array()
 		for k: Vector2 in [Vector2(-0.5, 0.0), Vector2(0.5, 0.0), Vector2(0.5, -1.0), Vector2(-0.5, -1.0), Vector2(-0.5, 0.0)]:
-			pts.append(c + (Vector2(at.x, at.z) + (k * size).rotated(rot)) * fit)
-		draw_colored_polygon(pts, Color(TEXT, 0.25))
-		draw_polyline(pts, TEXT, 2.0, true)
+			pts.append(c + (Vector2(at.x, at.z) + (k * sz).rotated(rot)) * fit)
+		draw_colored_polygon(pts, a(Color(TEXT, 0.22)))
+		draw_polyline(pts, a(TEXT), 2.0, true)
 	var s := Playground.SPAWN
-	draw_circle(c + Vector2(s.x, s.z) * fit, 5.0, ACCENT)
+	draw_circle(c + Vector2(s.x, s.z) * fit, 6.0, a(Graphite.RED), true, -1.0, true)
 
 
-## Rename and delete confirmations for a saved track.
+func _mode_step(p: float, live: bool) -> void:
+	var m := menu()
+	var s := m.settings()
+	var x := MARGIN
+	var w := LEFT_W
+	var top := TOP
+	var keys := rows_for("mode")
+	var steppers := keys.size() - 1
+	var names: Array = FrontEnd.MODE_NAMES.keys()
+	var h := PAD + 40.0 + names.size() * ROW_PITCH + 26.0 + steppers * ROW_PITCH + PAD - 5.0
+	_enter(_left(p), Vector2(x, top), live)
+	panel(Rect2(Vector2(x, top), Vector2(w, spring("mode_panel_h", h, 18.0, 0.85))))
+	_caption(Vector2(x + PAD + 12, top + PAD + 22), "Mode", "mode", "mode")
+	var items: Array = []
+	for mode: String in names:
+		var ok := mode in m.modes()
+		var tag: String = MODE_TAGS[mode] if ok else ("Playground only" if mode == "topspeed" else "Circuit only")
+		items.append([String(FrontEnd.MODE_NAMES[mode]).to_upper(), tag.to_upper(), ok])
+	var y := select_list("mode_list", x + PAD, top + PAD + 40.0, w - PAD * 2.0, items, names.find(m.mode()), func(i: int) -> void: _pick("mode", names[i]))
+	draw_line(Vector2(x + PAD + 10, y + 8.0), Vector2(x + w - PAD - 10, y + 8.0), a(Color(1, 1, 1, 0.1)), 1.0)
+	y += 21.0
+	var fi := focus - 1 if live else -1
+	var fy := spring("setup_focus", y + maxi(fi, 0) * ROW_PITCH, PILL_W, PILL_Z)
+	var fa := spring("setup_focus_a", 1.0 if fi >= 0 else 0.0, 18.0, 0.9)
+	if fa > 0.01:
+		pill(Rect2(Vector2(x + PAD, fy), Vector2(w - PAD * 2.0, ROW_H)), Color(1, 1, 1, 0.09 * fa))
+	for k in range(1, keys.size()):
+		var key: String = keys[k]
+		var value := ""
+		var title := ""
+		match key:
+			"ai_level":
+				title = "AI level"
+				value = AiSkill.level_name(s.ai_level)
+			"opponents":
+				title = "Opponents"
+				value = str(int(s.opponents))
+			"laps":
+				title = "Laps"
+				value = str(int(s.laps))
+			"graphics":
+				title = "Graphics"
+				value = String(Graphics.TIERS[m.graphics_index()]).capitalize()
+		var idx := k
+		stepper(Rect2(Vector2(x + PAD, y), Vector2(w - PAD * 2.0, ROW_H)), title, value, idx == focus and live, _change.bind(key, -1), _change.bind(key, 1), func() -> void: focus = idx)
+		y += ROW_PITCH
+	_mode_card(p, live)
+
+
+func _mode_card(p: float, live: bool) -> void:
+	var m := menu()
+	var s := m.settings()
+	var def := m.car_def()
+	var race := m.mode() == "race"
+	var w := CARD_W - 20.0
+	var h := (236.0 if race else 158.0) + 2.0 * 34.0 + 30.0
+	var hh := spring("mode_card_h", h, 18.0, 0.86)
+	var r := Rect2(Vector2(size.x - MARGIN - w, size.y - BOTTOM - hh), Vector2(w, hh))
+	_enter(p, r.position + Vector2(w, hh), live)
+	panel(r)
+	var x0 := r.position.x + 30.0
+	var x1 := r.end.x - 30.0
+	var y := r.position.y + 44.0
+	if race:
+		caps(Vector2(x0, y), "On the grid", DIM, 15)
+		var field := str(int(s.opponents) + 1)
+		var base := Vector2(x0, y + 120.0)
+		Graphite.hero(self, base, field, 138, _fade, 4)
+		var after := x0 + Graphite.hero_width(field, 138) + 14.0
+		caps(Vector2(after, base.y - 12.0), "Cars · %d laps" % int(s.laps), DIM, 16)
+		label(Vector2(x0, base.y + 32.0), "%s AI" % AiSkill.level_name(s.ai_level), 16, Graphite.MUTED)
+		y = base.y + 72.0
+	else:
+		caps(Vector2(x0, y), "Mode", DIM, 15)
+		heading(Vector2(x0, y + 42.0), String(FrontEnd.MODE_NAMES[m.mode()]), 34)
+		label(Vector2(x0, y + 72.0), String(FrontEnd.MODE_DETAILS[m.mode()]), 15, Graphite.MUTED, 500, x1 - x0)
+		y += 114.0
+	var lines := [
+		["CAR", def.name_shown().to_upper()],
+		["TRACK", TrackCatalog.display_name(m.track_id()).to_upper()],
+		["LIGHTING", Lighting.preset_title(m.lighting_index()).to_upper()],
+	]
+	var saved := _fade
+	for l: Array in lines:
+		_fade = saved * clampf((r.end.y - y) / 24.0, 0.0, 1.0)
+		data_row(x0, x1, y, l[0], l[1], TEXT, 15)
+		y += 34.0
+	_fade = saved
+
+
+func _bottom_bar() -> void:
+	var m := menu()
+	var y := size.y - 42.0 - BAR_H
+	var back_a := spring("back_a", 0.0 if m.screen == "car" else 1.0, 16.0, 0.9)
+	var x := MARGIN
+	if back_a > 0.01:
+		var saved := _fade
+		_fade *= back_a
+		var br := Rect2(Vector2(x, y + 4.0), Vector2(160, 64))
+		if back_a > 0.5:
+			button(br, "‹ BACK", m.back, false, true, "back")
+		else:
+			panel(br, Graphite.GLASS_SOFT, 32.0)
+			caps_c(Vector2(br.get_center().x, br.get_center().y + 6), "‹ Back", TEXT, 17)
+		_fade = saved
+	x += (160.0 + 28.0) * back_a
+	var hints := ["↑↓ select", "←→ change", "⏎ next", "L lighting", "⇥ settings"]
+	if m.screen == "car":
+		hints.append("drag to spin")
+	if m.screen == "track" and TrackCatalog.is_drawn(m.track_id()):
+		hints = ["↑↓ select", "←→ change", "⏎ next", "R rename", "⌦ delete"]
+	var hx := x
+	for hstr: String in hints:
+		caps(Vector2(hx, y + 42.0), hstr, Color(1, 1, 1, 0.7), 14)
+		hx += Graphite.width(Graphite.caps(), hstr.to_upper(), 14) + 26.0
+	var text: String = NEXT_TEXT.get(m.screen, "")
+	if m.screen == "mode":
+		text = "Start %s →" % String(FrontEnd.MODE_NAMES[m.mode()]).to_lower()
+	var tw := Graphite.width(Graphite.title(), text, 25) + 88.0
+	var nw := spring("next_w", maxf(tw, 240.0), 16.0, 0.7)
+	button(Rect2(Vector2(size.x - MARGIN - nw, y), Vector2(nw, BAR_H)), text, m.next, true, not m.rebuilding(), "next")
+
+
+func _building_card() -> void:
+	var m := menu()
+	var on := m.rebuilding() or m.building()
+	var k := spring("build_a", 1.0 if on else 0.0, 16.0, 0.9)
+	if k < 0.01:
+		return
+	var id := drive.building_track_id()
+	var text := "Building %s…" % TrackCatalog.display_name(id if id != "" else m.track_id())
+	var stage := drive.track_build_stage()
+	var prog := spring("build_p", clampf(drive.track_build_progress(), 0.0, 1.0) if on else 1.0, 12.0, 0.95)
+	var w := clampf(heading_width(text, 24) + 72.0, 440.0, 520.0)
+	var r := Rect2(Vector2(size.x * 0.5 - w * 0.5, size.y - BOTTOM - 150.0), Vector2(w, 128))
+	layer(k, Vector2(0, (1.0 - k) * 18.0), 0.96 + 0.04 * k, r.get_center())
+	panel(r, 0.76)
+	caps(r.position + Vector2(30, 40), stage if stage != "" else "Track", DIM, 14)
+	heading(r.position + Vector2(30, 76), text, 24, TEXT, w - 60)
+	var bar := Rect2(r.position + Vector2(30, 94), Vector2(w - 60 - 64, 12))
+	Graphite.dotted_bar(self, bar, a(Color(1, 1, 1, 0.3)), 12.0, 2.0)
+	pill(Rect2(Vector2(bar.position.x, bar.position.y + 2), Vector2(maxf(bar.size.x * prog, 8.0), 8)), TEXT)
+	label_r(Vector2(r.end.x - 30, bar.position.y + 12), "%d%%" % roundi(prog * 100.0), 15, TEXT, 700)
+	end_layer()
+
+
+func _toast_pill() -> void:
+	var k := spring("toast_a", 1.0 if _toast_t > 0.0 and _toast != "" else 0.0, 18.0, 0.8)
+	if k < 0.01 or _toast == "":
+		return
+	var tw := Graphite.width(Graphite.mono(700), _toast, 17) + 76.0
+	var r := Rect2(Vector2(size.x * 0.5 - tw * 0.5, size.y - BOTTOM - 26.0 - 54.0), Vector2(tw, 54))
+	layer(k, Vector2(0, (1.0 - k) * 16.0), 0.94 + 0.06 * k, r.get_center())
+	panel(r, 0.8, 27.0)
+	draw_circle(Vector2(r.position.x + 30, r.get_center().y), 5.0, a(ACCENT), true, -1.0, true)
+	label(Vector2(r.position.x + 48, r.get_center().y + 6), _toast, 17, TEXT, 700)
+	end_layer()
+
+
 func open_dialog(kind: String, id: String) -> void:
 	if not TrackCatalog.is_drawn(id):
 		return
 	dialog = {"kind": kind, "id": id}
+	springs.snap("dialog", 0.0)
 	if kind == "rename":
 		if _name_edit == null:
 			_name_edit = MenuUi.name_field()
@@ -585,128 +813,65 @@ func confirm_dialog() -> void:
 
 
 func _dialog_rect() -> Rect2:
-	var w := 540.0
-	var h := 236.0
+	var w := 580.0
+	var h := 256.0
 	return Rect2(size * 0.5 - Vector2(w, h) * 0.5, Vector2(w, h))
 
 
 func _place_name_edit() -> void:
 	var d := _dialog_rect()
-	_name_edit.position = d.position + Vector2(28, 84)
-	_name_edit.size = Vector2(d.size.x - 56, 52)
+	var k := springs.peek("dialog", 1.0)
+	_name_edit.position = d.position + Vector2(30, 88 + (1.0 - k) * 20.0)
+	_name_edit.size = Vector2(d.size.x - 60, 56)
+	_name_edit.modulate.a = clampf(k, 0.0, 1.0)
 
 
 func _dialog() -> void:
 	var id := String(dialog["id"])
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55))
+	var k := spring("dialog", 1.0, 15.0, 0.72)
+	_fade = clampf(k, 0.0, 1.0)
+	scrim(0.5)
+	_fade = 1.0
 	hit(Rect2(Vector2.ZERO, size), func() -> void: pass)
 	var d := _dialog_rect()
-	panel(d, Color(0.03, 0.035, 0.05, 0.97))
-	draw_rect(Rect2(d.position, Vector2(d.size.x, 3)), ACCENT)
+	layer(k, Vector2(0, (1.0 - k) * 20.0), 0.95 + 0.05 * k, d.get_center())
+	panel(d, 0.8)
 	var rename: bool = dialog["kind"] == "rename"
-	label(d.position + Vector2(28, 50), "Rename track" if rename else "Delete %s?" % TrackCatalog.display_name(id), 24, TEXT, 850, d.size.x - 56)
+	heading(d.position + Vector2(30, 60), "Rename track" if rename else "Delete %s?" % TrackCatalog.display_name(id), 30, TEXT, d.size.x - 60)
+	if not rename:
+		label(d.position + Vector2(30, 104), "Its drawing and best laps go with it.", 16, Graphite.MUTED, 500, d.size.x - 60)
+		label(d.position + Vector2(30, 130), "This can't be undone.", 16, Graphite.MUTED, 500, d.size.x - 60)
+	var bw := 176.0
+	var by := d.end.y - 30.0 - 56.0
+	button(Rect2(Vector2(d.end.x - 30 - bw * 2 - 12, by), Vector2(bw, 56)), "CANCEL", close_dialog, false, true, "cancel")
 	if rename:
-		_place_name_edit()
+		button(Rect2(Vector2(d.end.x - 30 - bw, by), Vector2(bw, 56)), "Save", confirm_dialog, true, true, "save")
 	else:
-		label(d.position + Vector2(28, 96), "Its drawing and best laps go with it.", 16, DIM, 500, d.size.x - 56)
-		label(d.position + Vector2(28, 120), "This can't be undone.", 16, DIM, 500, d.size.x - 56)
-	var bw := 170.0
-	var by := d.end.y - 76.0
-	button(Rect2(Vector2(d.end.x - 28 - bw * 2 - 12, by), Vector2(bw, 52)), "CANCEL", close_dialog)
-	button(Rect2(Vector2(d.end.x - 28 - bw, by), Vector2(bw, 52)), "SAVE" if rename else "DELETE", confirm_dialog, true)
+		warn_button(Rect2(Vector2(d.end.x - 30 - bw, by), Vector2(bw, 56)), "Delete", confirm_dialog, "confirm_delete")
+	end_layer()
 
 
-func _building_card() -> void:
-	var id := drive.building_track_id()
-	var text := "Building %s…" % TrackCatalog.display_name(id if id != "" else menu().track_id())
-	var stage := drive.track_build_stage()
-	var p := clampf(drive.track_build_progress(), 0.0, 1.0)
-	var w := maxf(text_width(text, 20, 800) + 72.0, 420.0)
-	# Bottom centre, between the track list and the track card, clear of both.
-	var r := Rect2(Vector2(size.x * 0.5 - w * 0.5, size.y - 250.0), Vector2(w, 118))
-	panel(r, Color(0.03, 0.035, 0.05, 0.94))
-	draw_rect(Rect2(r.position, Vector2(4, r.size.y)), ACCENT)
-	caps(r.position + Vector2(32, 34), stage if stage != "" else "Track", DIM, 12)
-	label(r.position + Vector2(32, 64), text, 20, TEXT, 800, w - 60)
-	var bar := Rect2(r.position + Vector2(32, 86), Vector2(w - 64 - 52, 6))
-	draw_rect(bar, Color(1, 1, 1, 0.12))
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x * p, bar.size.y)), ACCENT)
-	label(Vector2(bar.end.x + 12, bar.position.y + 8), "%d%%" % roundi(p * 100.0), 13, DIM, 700, 48)
-
-
-## A text field in the menu's style (track names).
 static func name_field() -> LineEdit:
 	var e := LineEdit.new()
 	e.max_length = 32
-	e.add_theme_font_override("font", MenuDraw.font(700))
-	e.add_theme_font_size_override("font_size", 18)
+	e.add_theme_font_override("font", Graphite.mono(700))
+	e.add_theme_font_size_override("font_size", 19)
 	e.add_theme_color_override("font_color", TEXT)
 	e.add_theme_color_override("font_placeholder_color", FAINT)
 	e.add_theme_color_override("caret_color", ACCENT)
 	e.add_theme_color_override("selection_color", Color(ACCENT, 0.4))
 	for state in ["normal", "focus", "read_only"]:
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(1, 1, 1, 0.08)
-		sb.border_color = ACCENT if state == "focus" else Color(1, 1, 1, 0.22)
-		sb.set_border_width_all(1)
-		sb.content_margin_left = 16
-		sb.content_margin_right = 16
+		sb.bg_color = Color(1, 1, 1, 0.1)
+		sb.border_color = Color(1, 1, 1, 0.7) if state == "focus" else Color(1, 1, 1, 0.2)
+		sb.set_border_width_all(2 if state == "focus" else 1)
+		sb.set_corner_radius_all(28)
+		sb.corner_detail = 12
+		sb.anti_aliasing = true
+		sb.content_margin_left = 24
+		sb.content_margin_right = 24
 		e.add_theme_stylebox_override(state, sb)
 	return e
-
-
-func _mode_step(r: Rect2) -> void:
-	var m := menu()
-	_left_panel(r)
-	var y := _section(r, r.position.y + 34, "Mode", "mode")
-	for mode: String in FrontEnd.MODE_NAMES:
-		var ok := mode in m.modes()
-		var cr := Rect2(Vector2(r.position.x + 20, y), Vector2(r.size.x - 40, 66))
-		_card(cr, FrontEnd.MODE_NAMES[mode], FrontEnd.MODE_DETAILS[mode], mode == m.mode(), ok, _pick.bind("mode", mode), "" if ok else ("Playground only" if mode == "topspeed" else "Circuit only"))
-		y += 74.0
-	y += 18.0
-	var s := m.settings()
-	var list := rows()
-	if m.mode() == "race":
-		caps(Vector2(r.position.x + 24, y), "Race setup", DIM, 13)
-		y += 12.0
-		for key: String in ["ai_level", "opponents", "laps"]:
-			var value := ""
-			match key:
-				"ai_level":
-					value = AiSkill.level_name(s.ai_level)
-				"opponents":
-					value = str(int(s.opponents))
-				"laps":
-					value = str(int(s.laps))
-			var title: String = {"ai_level": "AI level", "opponents": "Opponents", "laps": "Laps"}[key]
-			_stepper_row(Rect2(Vector2(r.position.x + 20, y), Vector2(r.size.x - 40, 50)), key, title, value, list)
-			y += 56.0
-		y += 12.0
-	_stepper_row(Rect2(Vector2(r.position.x + 20, y), Vector2(r.size.x - 40, 50)), "graphics", "Graphics", String(Graphics.TIERS[m.graphics_index()]).capitalize(), list)
-	_fit_panel(r, y + 56.0)
-	var card := Rect2(Vector2(size.x - MARGIN - 420, size.y - BOTTOM - 190), Vector2(420, 190))
-	panel(card)
-	draw_rect(Rect2(card.position, Vector2(card.size.x, 3)), ACCENT)
-	label(card.position + Vector2(24, 44), String(FrontEnd.MODE_NAMES[m.mode()]), 26, TEXT, 850)
-	var def := m.car_def()
-	var lines := [
-		["Car", "%s · %s" % [def.name_shown(), def.paint_name(m.paint_index())]],
-		["Track", TrackCatalog.display_name(m.track_id())],
-		["Lighting", Lighting.preset_title(m.lighting_index())],
-	]
-	if m.mode() == "race":
-		lines.append(["Field", "%d opponents · %s · %d laps" % [int(s.opponents), AiSkill.level_name(s.ai_level), int(s.laps)]])
-	for i in lines.size():
-		var p := card.position + Vector2(24, 80 + i * 26)
-		caps(p, lines[i][0], DIM, 11)
-		label(p + Vector2(96, 1), lines[i][1], 15, TEXT, 600, card.size.x - 140)
-
-
-func _stepper_row(r: Rect2, key: String, title: String, value: String, list: Array) -> void:
-	var idx := list.find(key)
-	stepper(r, title, value, idx == focus, _change.bind(key, -1), _change.bind(key, 1), func() -> void: focus = idx)
-
 
 
 static func _info(def: CarDefinition) -> Dictionary:

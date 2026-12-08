@@ -1,7 +1,6 @@
 class_name DriveScene
 extends Node3D
 
-const PAIRING_DELAY_USEC := 2000000
 # Where the player's car waits, hidden, while the menu or an AI hot lap runs.
 const PARK_SPAWN := Transform3D(Basis(), Vector3(0, 0.7, 0))
 const HOT_LAP_LEVEL := 5.0
@@ -845,9 +844,10 @@ func _process(delta: float) -> void:
 	rig.watched = showroom.display if menu.active else watched_car()
 	if not menu.active:
 		_watch_grip(delta)
-	var age := receiver.last_packet_age_usec
-	pairing.visible = (age < 0 or age > PAIRING_DELAY_USEC) and not tuning_panel.visible and not settings_panel.visible and not pause_menu.visible
-	pairing.position = Vector2(get_viewport().get_visible_rect().size.x - pairing.size.x - 24, 100 if menu.active else 24)
+	var pair_k := menu_ui.pair_presence if menu.active else 0.0
+	pairing.visible = pair_k > 0.01 and not tuning_panel.visible and not settings_panel.visible and not pause_menu.visible
+	pairing.modulate.a = smoothstep(0.4, 1.0, pair_k)
+	pairing.position = Vector2(MenuDraw.MARGIN, MenuUi.TOP - 16.0 * (1.0 - pair_k))
 
 
 func _unhandled_key_input(event: InputEvent) -> void:

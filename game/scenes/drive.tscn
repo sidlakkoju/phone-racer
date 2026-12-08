@@ -46,7 +46,7 @@ script = ExtResource("6_hud")
 layout_mode = 3
 anchors_preset = 0
 script = ExtResource("7_pair")
-qr_pixels = 240.0
+qr_pixels = 230.0
 
 [node name="TuningPanel" type="Control" parent="UI"]
 layout_mode = 3

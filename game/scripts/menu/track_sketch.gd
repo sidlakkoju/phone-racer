@@ -1,20 +1,14 @@
 class_name TrackSketch
 extends MenuDraw
 
-## The front end's drawing screen: draw one loop with the mouse or a finger, see the
-## cleaned circuit over it with its crossings marked, pick a length and a name, and
-## save it to the track list (UserTracks).
-
-const MARGIN := MenuUi.MARGIN
-const HEADER := 84.0
-const FOOTER := 120.0
+const HEADER := 110.0
+const FOOTER := 150.0
 const MIN_STEP := 4.0
-const GRID := 48.0
-const HINT := "Drag to draw   1 2 3 length   Del clear   Enter save   Esc back"
+const GRID := 40.0
+const HINTS := ["drag to draw", "1 2 3 length", "⌫ clear", "⏎ save", "esc back"]
 
 var drive: DriveScene
 var stroke := PackedVector2Array()
-## The cleaned circuit fitted over the drawing, in screen pixels.
 var cleaned := PackedVector2Array()
 var crossing_marks: Array = []
 var length_index := 1
@@ -45,21 +39,22 @@ func menu() -> FrontEnd:
 	return drive.menu
 
 
-func _process(_delta: float) -> void:
+func _update(_delta: float) -> void:
 	var show := menu().active and menu().screen == FrontEnd.DRAW and not drive.settings_panel.visible
 	if show and not _shown:
 		begin()
+		springs.snap("open", 0.0)
 	if not show and _shown:
 		_name_edit.release_focus()
 	_shown = show
 	visible = show
 	if visible:
-		_name_edit.position = Vector2(_name_x(), size.y - 88.0)
-		_name_edit.size = Vector2(_name_w(), 56)
-		queue_redraw()
+		var k := springs.peek("open", 1.0)
+		_name_edit.position = Vector2(_name_x(), size.y - 42.0 - 64.0 + (1.0 - k) * 14.0)
+		_name_edit.size = Vector2(_name_w(), 64)
+		_name_edit.modulate.a = clampf(k, 0.0, 1.0)
 
 
-## A fresh page each time the screen opens.
 func begin() -> void:
 	clear()
 	_name_edit.text = UserTracks.next_name()
@@ -89,7 +84,6 @@ func canvas() -> Rect2:
 	return Rect2(Vector2(0, HEADER), Vector2(size.x, size.y - HEADER - FOOTER))
 
 
-## Cleans the drawing and fits the result over it.
 func clean() -> void:
 	cleaned.clear()
 	crossing_marks.clear()
@@ -119,6 +113,7 @@ func clean() -> void:
 			parts.append("%d tunnel%s" % [tunnels, "" if tunnels == 1 else "s"])
 	message = "  ·  ".join(parts)
 	error = false
+	springs.snap("reveal", 0.0)
 
 
 func save() -> void:
@@ -191,6 +186,7 @@ func back() -> void:
 func _flash(s: String) -> void:
 	message = s
 	error = true
+	springs.kick("shake", 1.0, 0.0)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -291,87 +287,114 @@ static func _bounds(p: PackedVector2Array) -> Rect2:
 	return r
 
 
+func _seg_x() -> float:
+	return MARGIN + 160 + 16 + 140 + 24
+
+
 func _name_x() -> float:
-	return MARGIN + 186 + 150 + 28 + 360 + 16
+	return _seg_x() + 420 + 16
 
 
 func _name_w() -> float:
-	return clampf(size.x - MARGIN - 260 - 24 - _name_x(), 160.0, 340.0)
+	return clampf(size.x - MARGIN - 250 - 16 - _name_x(), 180.0, 380.0)
 
 
 func _draw() -> void:
 	_begin()
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.055, 0.062, 0.078))
+	var k := spring("open", 1.0, 13.0, 0.85)
+	glass.panel(Rect2(Vector2.ZERO, size), 0.0, 0.74, clampf(k, 0.0, 1.0))
+	layer(k, Vector2.ZERO)
 	var c := canvas()
-	var x := fmod(c.get_center().x, GRID)
+	var gx := fmod(c.get_center().x, GRID)
+	var gy := c.position.y + fmod(c.size.y * 0.5, GRID)
+	var dots := PackedVector2Array()
+	var x := gx
 	while x < size.x:
-		draw_line(Vector2(x, c.position.y), Vector2(x, c.end.y), Color(1, 1, 1, 0.035), 1.0)
+		var y := gy
+		while y < c.end.y:
+			dots.append(Vector2(x, y))
+			dots.append(Vector2(x + 1.6, y))
+			y += GRID
 		x += GRID
-	var y := c.position.y + fmod(c.size.y * 0.5, GRID)
-	while y < c.end.y:
-		draw_line(Vector2(0, y), Vector2(size.x, y), Color(1, 1, 1, 0.035), 1.0)
-		y += GRID
+	draw_multiline(dots, a(Color(1, 1, 1, 0.16)), 1.6)
+	var reveal := spring("reveal", 1.0, 9.0, 0.95)
 	if cleaned.size() > 1:
-		var loop := cleaned.duplicate()
-		loop.append(cleaned[0])
-		draw_polyline(loop, Color(0, 0, 0, 0.45), 22.0, true)
-		draw_polyline(loop, Color(0.36, 0.37, 0.4), 15.0, true)
-		draw_polyline(loop, Color(1, 1, 1, 0.5), 1.5, true)
+		var n := cleaned.size()
+		var upto := clampi(int(ceil(n * clampf(reveal, 0.0, 1.0))), 2, n)
+		var loop := cleaned.slice(0, upto)
+		if upto >= n:
+			loop.append(cleaned[0])
+		draw_polyline(loop, a(Color(0, 0, 0, 0.5)), 24.0, true)
+		draw_polyline(loop, a(Color(0.86, 0.86, 0.86)), 14.0, true)
 		var t := (cleaned[1] - cleaned[0]).normalized()
-		var n := Vector2(-t.y, t.x) * 11.0
-		draw_line(cleaned[0] - n, cleaned[0] + n, ACCENT, 5.0)
+		var nn := Vector2(-t.y, t.x) * 12.0
+		draw_line(cleaned[0] - nn, cleaned[0] + nn, a(Graphite.RED), 5.0, true)
+		var mk_a := clampf((reveal - 0.8) / 0.2, 0.0, 1.0)
 		for m: Array in crossing_marks:
 			var col: Color = MenuUi.BRIDGE if m[1] == 0 else MenuUi.TUNNEL
-			draw_circle(m[0], 13.0, Color(0, 0, 0, 0.5))
-			draw_circle(m[0], 10.0, col)
+			draw_circle(m[0], 14.0, a(Color(0.055, 0.055, 0.055, 0.9), mk_a), true, -1.0, true)
+			draw_circle(m[0], 10.0, a(col, mk_a), true, -1.0, true)
 			var tag := "BRIDGE" if m[1] == 0 else "TUNNEL"
-			var p: Vector2 = m[0] + Vector2(16, -12)
-			var tw := text_width(tag, 11, 700) + 12
-			draw_rect(Rect2(p - Vector2(0, 14), Vector2(tw, 20)), Color(0.03, 0.035, 0.05, 0.85))
-			caps(p + Vector2(6, 1), tag, col, 11)
+			var tw := Graphite.width(Graphite.caps(), tag, 13) + 24.0
+			var pr := Rect2(m[0] + Vector2(20, -30), Vector2(tw, 28))
+			pill(pr, Color(0.055, 0.055, 0.055, 0.85 * mk_a))
+			caps(pr.position + Vector2(12, 19), tag, Color(col, mk_a), 13)
 	if stroke.size() > 1:
-		draw_polyline(stroke, Color(0.96, 0.77, 0.26, 0.9 if cleaned.is_empty() else 0.6), 3.0, true)
+		draw_polyline(stroke, a(Color(ACCENT, 0.9 if cleaned.is_empty() else 0.5)), 3.0, true)
 	if stroke.is_empty():
-		label_c(c.get_center() - Vector2(0, 10), "Draw one closed loop", 30, Color(TEXT, 0.55), 800)
-		label_c(c.get_center() + Vector2(0, 24), "Where it crosses itself, one road goes over the other on a bridge or through a tunnel", 16, Color(DIM, 0.8), 500)
-	_header()
+		var t := "Draw one closed loop"
+		heading(c.get_center() - Vector2(heading_width(t, 40) * 0.5, 8), t, 40, Color(1, 1, 1, 0.6))
+		label_c(c.get_center() + Vector2(0, 32), "Where it crosses itself, one road goes over the other on a bridge or through a tunnel", 16, Color(1, 1, 1, 0.5))
+	top_bar(1, "DRAW")
 	_status(c)
 	_footer()
-
-
-func _header() -> void:
-	draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, HEADER)), Color(0, 0, 0, 0.38))
-	draw_rect(Rect2(Vector2(MARGIN, 30), Vector2(10, 30)), ACCENT)
-	label(Vector2(MARGIN + 22, 56), "PHONE RACER", 26, TEXT, 850)
-	label_c(Vector2(size.x * 0.5, 52), "02  TRACK  ·  DRAW", 17, TEXT, 800)
-	draw_rect(Rect2(Vector2(size.x * 0.5 - 40, 66), Vector2(80, 3)), ACCENT)
+	end_layer()
 
 
 func _status(c: Rect2) -> void:
-	var r := Rect2(c.position + Vector2(MARGIN, 20), Vector2(440, 118))
+	var shake := springs.value("shake", 0.0, 30.0, 0.25)
+	var r := Rect2(c.position + Vector2(MARGIN + shake * 10.0, 16), Vector2(480, 132))
 	panel(r)
-	draw_rect(Rect2(r.position, Vector2(r.size.x, 3)), ACCENT if not error else Color(1.0, 0.75, 0.2))
-	caps(r.position + Vector2(22, 32), "New track", DIM, 12)
+	caps(r.position + Vector2(28, 38), "New track", DIM, 14)
 	var text := message
 	if text == "":
 		text = "Drawing…" if drawing else "Draw a loop on the grid"
-	label(r.position + Vector2(22, 62), text, 18 if error else 20, Color(1.0, 0.8, 0.45) if error else TEXT, 800, r.size.x - 44)
-	var ly := r.position.y + 96
-	var lx := r.position.x + 22
-	for item: Array in [[MenuUi.BRIDGE, "Bridge"], [MenuUi.TUNNEL, "Tunnel"], [ACCENT, "Start line"]]:
-		draw_circle(Vector2(lx + 6, ly - 4), 6.0, item[0])
-		caps(Vector2(lx + 18, ly), item[1], DIM, 11)
-		lx += 30 + text_width(String(item[1]).to_upper(), 11, 700) + 16
+	if error:
+		draw_circle(r.position + Vector2(33, 66), 5.0, a(ACCENT), true, -1.0, true)
+		heading(r.position + Vector2(48, 74), text, 20, ACCENT, r.size.x - 76)
+	else:
+		heading(r.position + Vector2(28, 74), text, 24, TEXT, r.size.x - 56)
+	var lx := r.position.x + 28
+	var ly := r.position.y + 108
+	for item: Array in [[MenuUi.BRIDGE, "Bridge"], [MenuUi.TUNNEL, "Tunnel"], [Graphite.RED, "Start line"]]:
+		draw_circle(Vector2(lx + 6, ly - 5), 6.0, a(item[0]), true, -1.0, true)
+		caps(Vector2(lx + 20, ly), item[1], DIM, 13)
+		lx += 36 + Graphite.width(Graphite.caps(), String(item[1]).to_upper(), 13) + 14
 
 
 func _footer() -> void:
-	draw_rect(Rect2(Vector2(0, size.y - FOOTER), Vector2(size.x, FOOTER)), Color(0, 0, 0, 0.3))
-	var y := size.y - 88.0
-	button(Rect2(Vector2(MARGIN, y), Vector2(170, 56)), "‹  BACK", back)
-	button(Rect2(Vector2(MARGIN + 186, y), Vector2(150, 56)), "CLEAR", clear, false, not stroke.is_empty())
-	var sr := Rect2(Vector2(MARGIN + 186 + 150 + 28, y), Vector2(360, 56))
-	var value := "%s · %.1f km" % [UserTracks.LENGTH_NAMES[length_index], length() / 1000.0]
-	stepper(sr, "Length", value, true, set_length.bind(length_index - 1), set_length.bind(length_index + 1), func() -> void: pass)
+	var y := size.y - 42.0 - 72.0
+	button(Rect2(Vector2(MARGIN, y + 4), Vector2(160, 64)), "‹ BACK", back, false, true, "back")
+	button(Rect2(Vector2(MARGIN + 176, y + 4), Vector2(140, 64)), "CLEAR", clear, false, not stroke.is_empty(), "clear")
+	var labels := []
+	for i in UserTracks.LENGTHS.size():
+		labels.append("%s %.1f" % [String(UserTracks.LENGTH_NAMES[i]).to_upper(), UserTracks.LENGTHS[i] / 1000.0])
+	segmented("length", Rect2(Vector2(_seg_x(), y + 4), Vector2(420, 64)), labels, length_index, set_length, [], 14)
 	var ok: bool = result.get("ok", false)
-	button(Rect2(Vector2(size.x - MARGIN - 260, y), Vector2(260, 56)), "SAVE TRACK  ›", save, true, ok)
-	label_c(Vector2(size.x * 0.5, size.y - 102), HINT, 13, DIM, 500)
+	button(Rect2(Vector2(size.x - MARGIN - 250, y), Vector2(250, 72)), "Save track →", save, true, ok, "save")
+	var hx := size.x * 0.5
+	var total := 0.0
+	for h: String in HINTS:
+		total += Graphite.width(Graphite.caps(), h.to_upper(), 13) + 26.0
+	hx -= (total - 26.0) * 0.5
+	for h: String in HINTS:
+		caps(Vector2(hx, y - 18), h, Color(1, 1, 1, 0.6), 13)
+		hx += Graphite.width(Graphite.caps(), h.to_upper(), 13) + 26.0
+
+
+func _pairing_open() -> bool:
+	return drive.menu_ui.pair_open
+
+
+func _toggle_pairing() -> void:
+	drive.menu_ui._toggle_pairing()
