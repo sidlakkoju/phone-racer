@@ -227,6 +227,10 @@ func _unit() -> float:
 func _safe() -> Rect2:
 	var win := Vector2(DisplayServer.window_get_size())
 	var full := Rect2(Vector2.ZERO, size)
+	var fake := OS.get_environment("PHONE_RACER_SAFE_INSET")
+	if fake.is_valid_float():
+		var inset := fake.to_float() * _unit()
+		return Rect2(Vector2(inset, 0.0), Vector2(size.x - inset * 2.0, size.y - inset * 0.34))
 	if win.x <= 0.0:
 		return full
 	var area := DisplayServer.get_display_safe_area()
@@ -292,14 +296,15 @@ func _layout() -> Dictionary:
 		l["tile:" + String(TRAY[i][0])] = Rect2(cx, cy, tile_w, TILE_H * u)
 	if submenu != "":
 		var items := _submenu_items()
-		var anchor: Rect2 = l.get("tile:" + submenu, tray)
-		var sw := 260.0 * u
-		var sh := items.size() * ITEM_H * u + 16.0 * u
-		var sx := clampf(anchor.get_center().x - sw * 0.5, center.position.x, center.end.x - sw)
-		var sub := Rect2(sx, maxf(tray.position.y - sh - 8.0 * u, top + bh + gap), sw, sh)
+		var rows := int(ceil(items.size() / 2.0))
+		var sh := rows * ITEM_H * u + (rows - 1) * 6.0 * u + 16.0 * u
+		var sub := Rect2(tray.position.x, maxf(tray.position.y - sh - 8.0 * u, top + bh + gap), tray.size.x, sh)
 		l["sub"] = sub
+		var iw := (sub.size.x - 16.0 * u - 6.0 * u) * 0.5
 		for i in items.size():
-			l["item:" + String(items[i][0])] = Rect2(sub.position.x + 8.0 * u, sub.position.y + 8.0 * u + i * ITEM_H * u, sw - 16.0 * u, ITEM_H * u)
+			var ix := sub.position.x + 8.0 * u + (i % 2) * (iw + 6.0 * u)
+			var iy := sub.position.y + 8.0 * u + int(i / 2) * (ITEM_H * u + 6.0 * u)
+			l["item:" + String(items[i][0])] = Rect2(ix, iy, iw, ITEM_H * u)
 	return l
 
 
@@ -929,9 +934,9 @@ func _draw_submenu() -> void:
 		var key := String(it[0])
 		var r := _r("item:" + key)
 		var held := _touches.values().any(func(t: Dictionary) -> bool: return t["owner"] == "item:" + key)
-		if held:
-			pill(r, Color(1, 1, 1, 0.12), 12.0 * u)
-		Graphite.text(self, Vector2(r.position.x + 14.0 * u, r.get_center().y + 5.0 * u), String(it[1]), Graphite.title(600), _px(14), a(Color.WHITE), r.size.x - 20.0 * u)
+		pill(r, Color(1, 1, 1, 0.2 if held else 0.08), 14.0 * u)
+		var label := Graphite.fit(String(it[1]), Graphite.title(600), _px(14), r.size.x - 24.0 * u)
+		Graphite.text(self, Vector2(r.position.x + 14.0 * u, r.get_center().y + 5.0 * u), label, Graphite.title(600), _px(14), a(Color.WHITE))
 
 
 func _tile_icon(key: String, c: Vector2, s: float, col: Color) -> void:
