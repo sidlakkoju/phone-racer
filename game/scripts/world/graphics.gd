@@ -295,6 +295,9 @@ const LOW := {
 	"rt": false,
 }
 
+const MOBILE_SCALE := {"low": 0.5, "medium": 0.55, "default": 0.6, "max": 0.75}
+const MOBILE_CAPS := {"shadow_atlas": 4096, "positional_atlas": 2048, "sky_radiance": 512, "shadow_soft_quality": 2, "positional_soft_quality": 2, "ssao_quality": 2, "ssil_quality": 1}
+const MOBILE_OFF := ["ssil", "ssr", "sdfgi", "car_probe", "car_gi_dynamic", "glow_bicubic"]
 const SOFTWARE_GL_FAR := 90.0
 const SOFTWARE_GL := {
 	"aa": "none",
@@ -350,6 +353,44 @@ static func use_tier(name: String) -> bool:
 	return true
 
 
+static func mobile() -> bool:
+	return OS.has_feature("mobile") and not software_gl()
+
+
+static func device_class() -> String:
+	if not OS.has_feature("mobile"):
+		return "desktop"
+	return class_for_model(OS.get_model_name())
+
+
+static func class_for_model(model: String) -> String:
+	var m := RegEx.create_from_string("^(iPhone|iPad)(\\d+),").search(model)
+	if m == null:
+		return "mid"
+	var major := m.get_string(2).to_int()
+	if m.get_string(1) == "iPad":
+		return "high" if major >= 14 else ("mid" if major >= 13 else "low")
+	return "high" if major >= 18 else ("mid" if major >= 16 else "low")
+
+
+static func mobile_default_tier(cls := "") -> String:
+	match cls if cls != "" else device_class():
+		"high":
+			return "default"
+		"mid":
+			return "medium"
+	return "low"
+
+
+static func _mobile(s: Dictionary, name: String) -> void:
+	s.aa = "metalfx"
+	s.scale = MOBILE_SCALE.get(name, 0.6)
+	for key: String in MOBILE_CAPS:
+		s[key] = mini(int(s[key]), int(MOBILE_CAPS[key]))
+	for key: String in MOBILE_OFF:
+		s[key] = false
+
+
 static func software_gl() -> bool:
 	return OS.has_feature("ios") and RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
@@ -358,6 +399,8 @@ static func _load(name: String) -> Dictionary:
 	var s := table(name).duplicate()
 	if software_gl():
 		s.merge(SOFTWARE_GL, true)
+	elif OS.has_feature("mobile") or OS.get_environment("GFX_MOBILE") == "1":
+		_mobile(s, name)
 	if OS.get_environment("GFX_AA") != "":
 		s.aa = OS.get_environment("GFX_AA")
 	if OS.get_environment("GFX_SCALE") != "":

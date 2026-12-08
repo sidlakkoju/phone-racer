@@ -202,6 +202,13 @@ func _ready() -> void:
 	add_child(rig)
 	if Graphics.env_tier_set():
 		race.settings.graphics = float(Graphics.tier_index())
+	elif Graphics.mobile() and carried_settings == null and not ResourceLoader.exists(SavePath.of(RaceDirector.SETTINGS_PATH)):
+		race.settings.graphics = float(Graphics.TIERS.find(Graphics.mobile_default_tier()))
+	if Graphics.mobile():
+		var guard := FrameGuard.new()
+		guard.name = "FrameGuard"
+		guard.viewport = get_viewport()
+		add_child(guard)
 	_apply_lighting()
 	_apply_graphics()
 	_build_menu()
