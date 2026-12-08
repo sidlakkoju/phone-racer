@@ -14,6 +14,8 @@ const STAT_ROWS := [["weight", "Weight"], ["zero_100", "0–100"], ["top", "Top 
 
 static var _infos := {}
 static var _circuit_km := 0.0
+static var _profiles := {}
+static var _thumbs := {}
 
 var drive: DriveScene
 var focus := 0
@@ -287,7 +289,7 @@ func _car_step(p: float, live: bool) -> void:
 	for i in CarCatalog.count():
 		var cd := CarCatalog.get_car(i)
 		var ok := CarCatalog.available(i)
-		items.append([cd.name_shown().to_upper(), String(_info(cd)["stats"]["power"]).to_upper() if ok else "COMING SOON", ok])
+		items.append([cd.name_shown().to_upper(), String(_info(cd)["stats"]["power"]).to_upper() if ok else "COMING SOON", ok, Color.TRANSPARENT, _profile(cd.id)])
 	var y := select_list("car_list", x + PAD, top + PAD + 40.0, w - PAD * 2.0, items, m.car_index(), func(i: int) -> void: _pick("car", i))
 	_caption(Vector2(x + PAD + 12, y + 30), "Paint", "paint", "car", def.paint_name(m.paint_index()))
 	y += 52.0
@@ -377,11 +379,52 @@ func _track_step(p: float, live: bool) -> void:
 		var tag_col: Color = Color.TRANSPARENT
 		if ai[0] != "" and ai[1] != FAINT:
 			tag_col = ai[1]
-		row(r, TrackCatalog.display_name(ids[i]).to_upper(), _track_short(ids[i]), on, true, tag_col)
+		var th := Rect2(Vector2(r.position.x + 16, r.position.y + 9), Vector2(52, r.size.y - 18))
+		_track_thumb(th, ids[i], row_color(on))
+		row(r, TrackCatalog.display_name(ids[i]).to_upper(), _track_short(ids[i]), on, true, tag_col, th.size.x + 10.0)
 	_fade = saved_fade
 	var dy := y0 + shown * ROW_PITCH - ROW_PITCH + ROW_H + 14.0
 	_draw_entry(Rect2(Vector2(x + PAD, dy), Vector2(lw, 52.0)), rows_for("track").find("draw") == focus and live)
 	_track_card(p, live)
+
+
+func _profile(id: String) -> Texture2D:
+	if not _profiles.has(id):
+		var path := "res://ui/cars/%s.png" % id
+		_profiles[id] = load(path) if ResourceLoader.exists(path) else null
+	return _profiles[id]
+
+
+func _track_thumb(r: Rect2, id: String, col: Color) -> void:
+	if id == "playground":
+		var lot := Rect2(r.get_center() - Vector2(r.size.y, r.size.y) * 0.5, Vector2(r.size.y, r.size.y)).grow(-2.0)
+		Graphite.outline(self, lot, a(col), 5.0, 1.6)
+		draw_line(Vector2(lot.position.x + 7, lot.end.y - 7), Vector2(lot.end.x - 7, lot.position.y + 7), a(col), 1.6, true)
+		draw_circle(Vector2(lot.position.x + 7, lot.end.y - 7), 2.6, a(Graphite.RED), true, -1.0, true)
+		return
+	var key := "%s|%d|%d" % [id, r.size.x, r.size.y]
+	var loop: PackedVector2Array = _thumbs.get(key, PackedVector2Array())
+	if loop.is_empty():
+		var pts := TrackCatalog.outline(id)
+		if pts.size() < 2:
+			return
+		var b := Rect2(pts[0], Vector2.ZERO)
+		for q in pts:
+			b = b.expand(q)
+		var fit := minf(r.size.x / maxf(b.size.x, 1.0), r.size.y / maxf(b.size.y, 1.0))
+		for q in pts:
+			loop.append((q - b.get_center()) * fit)
+		loop.append(loop[0])
+		if _thumbs.size() > 64:
+			_thumbs.clear()
+		_thumbs[key] = loop
+	var c := r.get_center()
+	draw_polyline(Transform2D(0.0, c) * loop, a(col), 1.6, true)
+	if not TrackCatalog.is_drawn(id):
+		return
+	var t := (loop[1] - loop[0]).normalized()
+	var n := Vector2(-t.y, t.x) * 4.0
+	draw_line(c + loop[0] - n, c + loop[0] + n, a(Graphite.RED), 2.0, true)
 
 
 func _clip_alpha(y: float, clip: Vector2) -> float:

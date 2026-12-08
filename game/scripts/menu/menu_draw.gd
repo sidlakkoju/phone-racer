@@ -209,20 +209,24 @@ func stepper(r: Rect2, title: String, value: String, focused: bool, on_left: Cal
 	label_c(Vector2((left.x + right.x) * 0.5, cy + 6), value.to_upper(), 17, TEXT, 700)
 
 
-func row(r: Rect2, left: String, right: String, on: float, enabled := true, right_col := Color.TRANSPARENT) -> void:
+func row(r: Rect2, left: String, right: String, on: float, enabled := true, right_col := Color.TRANSPARENT, lead := 0.0) -> void:
 	var cy := r.position.y + r.size.y * 0.5 + 6
 	var weight := 700 if on > 0.5 else 500
-	var base := Color(0.902, 0.902, 0.902) if enabled else FAINT
-	var col := base.lerp(Graphite.INK, on)
+	var col := row_color(on, enabled)
 	var fl := Graphite.mono(weight)
 	var right_w := Graphite.width(fl, right, 17)
-	var max_left := r.size.x - 40.0 - right_w - 24.0
+	var x := r.position.x + 20 + lead
+	var max_left := r.end.x - x - 20.0 - right_w - 24.0
 	var l := Graphite.fit(left, fl, 17, max_left)
 	var lw := Graphite.width(fl, l, 17)
-	Graphite.text(self, Vector2(r.position.x + 20, cy), l, fl, 17, a(col))
+	Graphite.text(self, Vector2(x, cy), l, fl, 17, a(col))
 	var rc := col if right_col.a <= 0.0 else right_col.lerp(Graphite.INK, on)
 	Graphite.text(self, Vector2(r.end.x - 20 - right_w, cy), right, fl, 17, a(rc))
-	Graphite.leader(self, r.position.x + 20 + lw + 12, r.end.x - 20 - right_w - 12, cy - 1, a(Graphite.LEADER.lerp(Graphite.LEADER_ON, on)))
+	Graphite.leader(self, x + lw + 12, r.end.x - 20 - right_w - 12, cy - 1, a(Graphite.LEADER.lerp(Graphite.LEADER_ON, on)))
+
+
+func row_color(on: float, enabled := true) -> Color:
+	return (Color(0.902, 0.902, 0.902) if enabled else FAINT).lerp(Graphite.INK, on)
 
 
 func data_row(x0: float, x1: float, y: float, key: String, value: String, value_col := TEXT, size := 16) -> void:
@@ -251,7 +255,15 @@ func select_list(key: String, x: float, y: float, w: float, items: Array, select
 		var on := clampf(1.0 - absf(sel_y - r.position.y) / ROW_PITCH, 0.0, 1.0) if selected >= 0 else 0.0
 		if over and i != selected:
 			pill(r, Color(1, 1, 1, 0.07))
-		row(r, String(it[0]), String(it[1]), on, enabled, it[3] if it.size() > 3 else Color.TRANSPARENT)
+		var lead := 0.0
+		var tex: Texture2D = it[4] if it.size() > 4 else null
+		if tex != null:
+			var th := ROW_H - 22.0
+			var tw := th * tex.get_width() / tex.get_height()
+			var tr := Rect2(Vector2(r.position.x + 16, r.get_center().y - th * 0.5 + 1.0), Vector2(tw, th))
+			draw_texture_rect(tex, tr, false, a(row_color(on, enabled)))
+			lead = tw + 8.0
+		row(r, String(it[0]), String(it[1]), on, enabled, it[3] if it.size() > 3 else Color.TRANSPARENT, lead)
 	return y + items.size() * ROW_PITCH
 
 
