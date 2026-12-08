@@ -45,7 +45,7 @@ func start(params: Dictionary, include_sfx: bool) -> void:
 	for i in 6:
 		_jobs.append({"name": "pop_%d" % i, "kind": "pop", "index": i, "tone": params["tone"]})
 	if include_sfx:
-		for n in ["wind_low", "wind_high", "road", "hiss", "grass", "gravel", "tire_scrub", "tire_squeal", "tire_skid", "tire_spin", "offtrack", "rejoin", "shift_up", "shift_down", "grip_tick"]:
+		for n in ["wind_low", "wind_high", "road", "hiss", "grass", "gravel", "gravel_slow", "gravel_spray", "tire_scrub", "tire_squeal", "tire_skid", "tire_spin", "offtrack", "rejoin", "shift_up", "shift_down", "grip_tick"]:
 			_jobs.append({"name": n, "kind": n})
 		for i in 3:
 			_jobs.append({"name": "curb_%d" % i, "kind": "curb", "index": i})
@@ -133,6 +133,10 @@ func _run(i: int) -> void:
 			clip = SfxSynth.grass()
 		"gravel":
 			clip = SfxSynth.gravel()
+		"gravel_slow":
+			clip = SfxSynth.gravel_slow()
+		"gravel_spray":
+			clip = SfxSynth.gravel_spray()
 		"tire_scrub":
 			clip = SfxSynth.tire_scrub()
 		"tire_squeal":

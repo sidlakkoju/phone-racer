@@ -11,7 +11,11 @@ pub const ROAD_GRIP: f64 = 1.0;
 pub const CURB_GRIP: f64 = 0.92;
 pub const GRASS_GRIP: f64 = 0.62;
 pub const GRAVEL_GRIP: f64 = 0.5;
-pub const GRAVEL_DRAG: f64 = 0.45;
+/// Extra rolling resistance (fraction of wheel load) on loose gravel: the tyre climbs out of its own rut.
+pub const GRAVEL_ROLLING: f64 = 0.12;
+/// Sinkage drag (fraction of wheel load) as the tyre ploughs through gravel, growing with speed up to GRAVEL_SINK_SPEED.
+pub const GRAVEL_SINKAGE: f64 = 0.33;
+pub const GRAVEL_SINK_SPEED: f64 = 30.0;
 pub const GRAVEL_GAP: f64 = 1.5;
 pub const GRAVEL_DEPTH: f64 = 18.0;
 pub const RUNOFF_DEPTH: f64 = 10.0;
@@ -446,6 +450,22 @@ pub struct Track {
     pub gravel_in: Vec<f64>,
     pub gravel_out: Vec<f64>,
     pub runoff_out: Vec<f64>,
+}
+
+/// Extra rolling resistance coefficient of a surface, on top of the tyre's own.
+pub fn rolling_of(kind: Surface) -> f64 {
+    match kind {
+        Surface::Gravel => GRAVEL_ROLLING,
+        _ => 0.0,
+    }
+}
+
+/// Drag coefficient (fraction of wheel load) from the tyre sinking into the surface at `speed` m/s.
+pub fn sinkage_of(kind: Surface, speed: f64) -> f64 {
+    match kind {
+        Surface::Gravel => GRAVEL_SINKAGE * (speed / GRAVEL_SINK_SPEED).min(1.0),
+        _ => 0.0,
+    }
 }
 
 pub fn grip_of(kind: Surface) -> f64 {
