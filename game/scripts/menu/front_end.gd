@@ -16,6 +16,11 @@ const MODE_DETAILS := {
 	"topspeed": "Standing start at the end of a 4-mile runway",
 }
 const TYPE_MENU := 7
+const TYPE_TRACKS := 8
+const TRACKS_CHUNK := 900
+const OUTLINE_SEND := 64
+const SKETCH_OUTLINE_SEND := 80
+const SKETCH_MAX_CHUNKS := 64
 const BEAT := 1.0
 const SAVE_DELAY := 0.6
 const MAX_OPPONENTS := 11
@@ -35,6 +40,11 @@ var _sender_port := 0
 var _rebuild_in := -1.0
 var _rebuild_frames := -1
 var _rebuild_to := ["track", ""]
+var _tracks_key := ""
+var _tracks_rev := 0
+var _sketch_parts := {}
+var _sketch_sid := -1
+var _sketch_size := Vector2.ONE
 
 
 func _ready() -> void:
@@ -289,7 +299,171 @@ func state() -> Dictionary:
 		"laps": int(s.laps),
 		"graphics": graphics_index(),
 		"rev": rev,
+		"tracks_rev": tracks_rev(),
+		"build": snappedf(drive.track_build_progress(), 0.01) if rebuild_pending() else -1.0,
+		"build_text": build_text() if rebuild_pending() else "",
+		"info": _info_pairs(track_id()),
+		"sketch": {"len": drive.track_sketch.length_index, "name": UserTracks.next_name()} if screen == DRAW and drive.track_sketch != null else {},
 	}
+
+
+func build_text() -> String:
+	var id := drive.building_track_id()
+	return "Building %s…" % TrackCatalog.display_name(id if id != "" else track_id())
+
+
+func ai_status(id: String) -> Dictionary:
+	if not TrackCatalog.is_drawn(id):
+		return {"state": "", "tag": "", "progress": 0.0}
+	if drive.built_track_id() == id:
+		if drive.ai_tuner.running():
+			var p := drive.ai_tuner.progress()
+			return {"state": "tuning", "tag": "AI tuning… %d%%" % roundi(p * 100.0), "progress": p}
+		if drive.race.tune != null:
+			return {"state": "tuned", "tag": "AI tuned", "progress": 1.0}
+	var left := AiTuner.orphan_progress(id, car_def().id)
+	if left >= 0.0:
+		return {"state": "tuning", "tag": "AI tuning… %d%%" % roundi(left * 100.0), "progress": left}
+	var rec: Dictionary = TrackCatalog.entry(id).get("record", {})
+	if car_def().id in rec.get("ai_tuned", []):
+		return {"state": "tuned", "tag": "AI tuned", "progress": 1.0}
+	return {"state": "untuned", "tag": "AI untuned", "progress": 0.0}
+
+
+func track_facts(id: String) -> Array:
+	if not TrackCatalog.is_drawn(id):
+		return []
+	var rec: Dictionary = TrackCatalog.entry(id).get("record", {})
+	var laps: Dictionary = rec.get("best_laps", {})
+	var car_id := car_def().id
+	var lap_text := lap_time(float(laps[car_id])) if laps.has(car_id) else "None yet in this car"
+	var others := laps.size() - (1 if laps.has(car_id) else 0)
+	if others > 0:
+		lap_text += "   (+%d other car%s)" % [others, "" if others == 1 else "s"]
+	var ai := ai_status(id)
+	var ai_text := "Not tuned for this car yet"
+	match String(ai["state"]):
+		"tuned":
+			ai_text = "Tuned for this car"
+		"tuning":
+			ai_text = "Tuning for this car… %d%%" % roundi(float(ai["progress"]) * 100.0)
+		_:
+			if drive.built_track_id() == id:
+				ai_text = "Not tuned yet: tuning starts here"
+	var raced := String(rec.get("last_raced", ""))
+	return [
+		["Best lap", lap_text],
+		["Created", short_date(String(rec.get("created", "")))],
+		["Last raced", short_date(raced) if raced != "" else "Never"],
+		["AI", ai_text],
+	]
+
+
+func _info_pairs(id: String) -> Dictionary:
+	var facts := track_facts(id)
+	if facts.is_empty():
+		return {}
+	return {"facts": facts, "ai": ai_status(id)["state"]}
+
+
+static func lap_time(t: float) -> String:
+	return "%d:%06.3f" % [int(t / 60.0), fmod(t, 60.0)]
+
+
+static func short_date(iso: String) -> String:
+	return iso.substr(0, 10) if iso != "" else "—"
+
+
+func tracks_rev() -> int:
+	var parts := PackedStringArray()
+	for id in TrackCatalog.ids():
+		parts.append("%s|%s|%s" % [id, TrackCatalog.display_name(id), TrackCatalog.entry(id).get("detail", "")])
+	var key := "\n".join(parts)
+	if key != _tracks_key:
+		_tracks_key = key
+		_tracks_rev += 1
+	return _tracks_rev
+
+
+func track_entry(id: String) -> Dictionary:
+	var e := TrackCatalog.entry(id)
+	var built := drive.built_track_id() == id
+	var out := {
+		"id": id,
+		"name": String(e["name"]),
+		"detail": TrackCatalog.detail(id, drive.track if built else null),
+		"modes": e["modes"],
+		"drawn": TrackCatalog.is_drawn(id),
+	}
+	if id != "playground":
+		var flat := PackedInt32Array()
+		var pts := TrackCatalog.outline(id)
+		var n := pts.size()
+		var count := mini(n, OUTLINE_SEND)
+		for k in count:
+			var p := pts[int(float(k) * n / count)]
+			flat.append(roundi(p.x))
+			flat.append(roundi(p.y))
+		out["outline"] = Array(flat)
+		var marks: Array = []
+		for m: Array in (e.get("record", {}) as Dictionary).get("crossings", []):
+			marks.append([roundi(float(m[0])), roundi(float(m[1])), int(m[2])])
+		out["cross"] = marks
+	return out
+
+
+func _send_tracks(ip: String, port: int) -> void:
+	var entries: Array = []
+	for id in TrackCatalog.ids():
+		entries.append(track_entry(id))
+	var r := tracks_rev()
+	var start := 0
+	while true:
+		var end := start
+		var size := 0
+		while end < entries.size() and (end == start or size + JSON.stringify(entries[end]).length() < TRACKS_CHUNK):
+			size += JSON.stringify(entries[end]).length() + 1
+			end += 1
+		var body := {"t": "tracks", "rev": r, "n": entries.size(), "o": start, "tracks": entries.slice(start, end)}
+		drive.receiver.send_message(ip, port, TYPE_TRACKS, JSON.stringify(body).to_utf8_buffer())
+		if end >= entries.size():
+			return
+		start = end
+
+
+func _sketch_chunk(msg: Dictionary) -> bool:
+	var sid := int(msg.get("sid", -1))
+	var n := int(msg.get("n", 0))
+	var k := int(msg.get("k", -1))
+	if sid < 0 or n <= 0 or n > SKETCH_MAX_CHUNKS or k < 0 or k >= n or not msg.get("p") is Array:
+		return false
+	if sid != _sketch_sid:
+		_sketch_sid = sid
+		_sketch_parts = {}
+	_sketch_size = Vector2(maxf(float(msg.get("w", 1.0)), 1.0), maxf(float(msg.get("h", 1.0)), 1.0))
+	_sketch_parts[k] = msg["p"]
+	if _sketch_parts.size() < n:
+		return false
+	var stroke := PackedVector2Array()
+	for i in n:
+		if not _sketch_parts.has(i):
+			return false
+		var flat: Array = _sketch_parts[i]
+		for j in range(0, flat.size() - 1, 2):
+			stroke.append(Vector2(float(flat[j]), float(flat[j + 1])))
+	_sketch_parts = {}
+	if screen != DRAW:
+		set_screen(DRAW)
+	drive.track_sketch.load_stroke(stroke, _sketch_size)
+	return true
+
+
+func _send_sketch(ip: String, port: int, extra := {}) -> void:
+	var body := drive.track_sketch.remote_result(_sketch_size, SKETCH_OUTLINE_SEND)
+	body["t"] = "sketch"
+	body["sid"] = _sketch_sid
+	body.merge(extra, true)
+	drive.receiver.send_message(ip, port, TYPE_TRACKS, JSON.stringify(body).to_utf8_buffer())
 
 
 func handle_command(msg: Dictionary, ip: String, port: int) -> void:
@@ -305,6 +479,34 @@ func handle_command(msg: Dictionary, ip: String, port: int) -> void:
 			start()
 		"menu_open":
 			open(String(msg.get("to", "car")))
+		"menu_tracks":
+			_send_tracks(ip, port)
+		"menu_sketch":
+			if active and _sketch_chunk(msg):
+				_send_sketch(ip, port)
+			return
+		"menu_sketch_length":
+			if active and drive.track_sketch != null:
+				drive.track_sketch.set_length(int(msg.get("i", 1)))
+				_bump()
+				_send_sketch(ip, port)
+		"menu_sketch_clear":
+			if active and drive.track_sketch != null:
+				drive.track_sketch.clear()
+				_send_sketch(ip, port)
+		"menu_sketch_save":
+			if active and drive.track_sketch != null:
+				var rec := drive.track_sketch.save_as(String(msg.get("name", "")))
+				if rec.has("error"):
+					_send_sketch(ip, port, {"saved": "", "msg": String(rec["error"]), "error": true})
+				else:
+					_send_sketch(ip, port, {"saved": UserTracks.catalog_id(rec)})
+		"menu_track_rename":
+			if active:
+				rename_track(String(msg.get("id", "")), String(msg.get("name", "")))
+		"menu_track_delete":
+			if active:
+				delete_track(String(msg.get("id", "")))
 	_send_to(ip, port)
 
 
