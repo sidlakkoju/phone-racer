@@ -522,12 +522,16 @@ struct TrackThumb: View {
         if track.outline.count >= 3 {
             TrackOutlineShape(points: track.outline)
                 .stroke(color, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
-        } else {
+        } else if track.modes.contains("topspeed") {
             VStack(spacing: 3) {
                 Capsule().fill(color).frame(height: 2)
                 Capsule().fill(color.opacity(0.6)).frame(width: 12, height: 2)
             }
             .frame(maxHeight: .infinity)
+        } else {
+            Capsule()
+                .stroke(color, lineWidth: 1.6)
+                .padding(.vertical, 2)
         }
     }
 }
