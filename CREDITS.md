@@ -40,3 +40,5 @@ The interface fonts are licensed under the SIL Open Font License 1.1 (https://op
 - Big Shoulders Display, copyright 2019 The Big Shoulders Project Authors (https://github.com/xotypeco/big_shoulders), from https://github.com/google/fonts/tree/main/ofl/bigshouldersdisplay. Hero numbers (power, grid size, speed).
 - Inter Tight, copyright 2022 The Inter Project Authors (https://github.com/rsms/inter-tight), from https://github.com/google/fonts/tree/main/ofl/intertight. Titles and buttons.
 - JetBrains Mono, copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono), from https://github.com/google/fonts/tree/main/ofl/jetbrainsmono. Data rows, labels and hints.
+
+The iPhone app bundles static Black/ExtraBold, Medium/Bold and Bold/ExtraBold weights cut from the same three fonts in `controller/PhoneRacer/Fonts/`, with the same licence texts.

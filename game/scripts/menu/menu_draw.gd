@@ -222,7 +222,8 @@ func row(r: Rect2, left: String, right: String, on: float, enabled := true, righ
 	Graphite.text(self, Vector2(x, cy), l, fl, 17, a(col))
 	var rc := col if right_col.a <= 0.0 else right_col.lerp(Graphite.INK, on)
 	Graphite.text(self, Vector2(r.end.x - 20 - right_w, cy), right, fl, 17, a(rc))
-	Graphite.leader(self, x + lw + 12, r.end.x - 20 - right_w - 12, cy - 1, a(Graphite.LEADER.lerp(Graphite.LEADER_ON, on)))
+	if right != "":
+		Graphite.leader(self, x + lw + 12, r.end.x - 20 - right_w - 12, cy - 1, a(Graphite.LEADER.lerp(Graphite.LEADER_ON, on)))
 
 
 func row_color(on: float, enabled := true) -> Color:
