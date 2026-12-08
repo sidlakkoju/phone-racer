@@ -75,6 +75,7 @@ static func grip_table(line: RacingLine, car_id := "gt3rs") -> Array[TrackTune]:
 	var dir := grip_dir(car_id)
 	if DirAccess.dir_exists_absolute(dir):
 		for f in DirAccess.get_files_at(dir):
+			f = f.trim_suffix(".remap")
 			if not f.ends_with(".tres"):
 				continue
 			var t: TrackTune = load(dir + "/" + f)

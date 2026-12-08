@@ -166,7 +166,8 @@ func _start(key: String) -> void:
 			base = TrackTune.new()
 			base.signature = race.line.signature()
 			base.line_offsets = PackedFloat32Array()
-	if base == null:
+	if base == null or (cache != "" and not FileAccess.file_exists(cache)):
+		_done_keys[key] = true
 		return
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CACHE_DIR))
 	var out := ProjectSettings.globalize_path(cache_path(race.line, car.tuning))

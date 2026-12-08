@@ -16,7 +16,8 @@ var best := INF
 
 func _ready() -> void:
 	process_physics_priority = 30
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT_DIR))
+	if SavePath.project_writable():
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT_DIR))
 
 
 func _physics_process(delta: float) -> void:
@@ -65,7 +66,7 @@ func _finish_lap() -> void:
 			if float(r.split(",")[4]) < 0.8:
 				cut += 1
 		var name := "lap_%s_%.3f.csv" % [Time.get_datetime_string_from_system().replace(":", "-"), lap]
-		var f := FileAccess.open(OUT_DIR + "/" + name, FileAccess.WRITE)
+		var f := FileAccess.open(OUT_DIR + "/" + name, FileAccess.WRITE) if SavePath.project_writable() else null
 		if f != null:
 			f.store_line("t,s,d,kmh,surface,steer,throttle,brake,slip")
 			f.store_string("\n".join(_rows))
