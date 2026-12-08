@@ -852,6 +852,8 @@ func _process(delta: float) -> void:
 	_apply_lighting()
 	_apply_graphics()
 	rig.watched = showroom.display if menu.active else watched_car()
+	if Graphics.software_gl() and get_viewport().get_camera_3d() != null:
+		get_viewport().get_camera_3d().far = Graphics.SOFTWARE_GL_FAR
 	if not menu.active:
 		_watch_grip(delta)
 	var pair_k := menu_ui.pair_presence if menu.active else 0.0

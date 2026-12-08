@@ -302,7 +302,7 @@ func _name_w() -> float:
 func _draw() -> void:
 	_begin()
 	var k := spring("open", 1.0, 13.0, 0.85)
-	glass.panel(Rect2(Vector2.ZERO, size), 0.0, 0.74, clampf(k, 0.0, 1.0))
+	glass.panel(screen_rect(), 0.0, 0.74, clampf(k, 0.0, 1.0))
 	layer(k, Vector2.ZERO)
 	var c := canvas()
 	var gx := fmod(c.get_center().x, GRID)

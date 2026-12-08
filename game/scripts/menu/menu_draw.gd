@@ -161,8 +161,12 @@ func pill(r: Rect2, col: Color, radius := -1.0) -> void:
 	Graphite.pill(self, r, a(col), radius)
 
 
+func screen_rect() -> Rect2:
+	return Rect2(Vector2(-offset_left, -offset_top), size + Vector2(offset_left - offset_right, offset_top - offset_bottom))
+
+
 func scrim(k := 0.45) -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), a(Color(0, 0, 0, k)))
+	draw_rect(screen_rect(), a(Color(0, 0, 0, k)))
 
 
 func _scaled(r: Rect2, s: float) -> Rect2:

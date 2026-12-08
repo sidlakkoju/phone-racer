@@ -321,7 +321,7 @@ func _draw() -> void:
 		return
 	var k := spring("open", 1.0, 15.0, 0.75)
 	_fade = clampf(k, 0.0, 1.0)
-	draw_rect(Rect2(Vector2.ZERO, size), a(Color(0, 0, 0, 0.32)))
+	draw_rect(screen_rect(), a(Color(0, 0, 0, 0.32)))
 	draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, 150)), a(Color(0, 0, 0, 0.18)))
 	_fade = 1.0
 	hit(Rect2(Vector2.ZERO, size), func() -> void: pass)

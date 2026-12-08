@@ -267,8 +267,10 @@ func _draw() -> void:
 
 
 func _vignette() -> void:
-	var w := size.x
-	var h := size.y
+	var full := screen_rect()
+	draw_set_transform(full.position)
+	var w := full.size.x
+	var h := full.size.y
 	var dark := Color(0, 0, 0, 0.45)
 	var clear := Color(0, 0, 0, 0)
 	draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(w * 0.38, 0), Vector2(w * 0.38, h), Vector2(0, h)]), PackedColorArray([dark, clear, clear, dark]))
@@ -276,6 +278,7 @@ func _vignette() -> void:
 	draw_polygon(PackedVector2Array([Vector2(w * 0.62, 0), Vector2(w, 0), Vector2(w, h), Vector2(w * 0.62, h)]), PackedColorArray([clear, right, right, clear]))
 	var top := Color(0, 0, 0, 0.55)
 	draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(w, 0), Vector2(w, 138), Vector2(0, 138)]), PackedColorArray([top, top, clear, clear]))
+	draw_set_transform(Vector2.ZERO)
 
 
 func _enter(p: float, pivot: Vector2, live: bool) -> void:
