@@ -1,0 +1,24 @@
+Fresh worktree of claude/ios-install (no game/bin, no .godot import cache), 2026-12-08, Mac with Xcode 27.2, Godot 4.7.2, no iPhone attached:
+
+$ rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+info: component rust-std for target aarch64-apple-ios-sim is up to date
+$ tools/ios/install_templates.sh
+iOS export templates for 4.7.2.stable are already installed
+$ tools/build_native.sh
+native library installed in game/bin/libracer_godot.dylib
+$ tools/ios/install_game.sh
+No iPhone found. Plug it in (or pair it over Wi-Fi in Xcode) and unlock it.        (expected: no device on this Mac)
+
+Steps install_game.sh runs next, run by hand:
+$ tools/ios/export.sh release                      (5 min 12 s on a cold checkout)
+iOS native library installed in game/bin/libracer_godot.ios.xcframework
+Xcode project exported to build/ios/PhoneRacerGame.xcodeproj
+project.pbxproj: CODE_SIGN_IDENTITY = "Apple Development" in every configuration, DEVELOPMENT_TEAM = P3X24UJSH2, automatic signing
+$ xcodebuild ... -configuration Release -destination generic/platform=iOS -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
+error: No Accounts: Add a new account in Accounts settings.
+error: No profiles for 'com.phoneracer.game.p3x24ujsh2' were found ...
+   (this Mac has no Xcode account signed in; before the fix the same command failed with
+    "conflicting provisioning settings ... Apple Distribution has been manually specified")
+$ xcodebuild ... -sdk iphoneos CODE_SIGNING_ALLOWED=NO build
+** BUILD SUCCEEDED ** -> PhoneRacerGame.app, 206 MB, CFBundleDisplayName "Racer",
+   CFBundleIdentifier com.phoneracer.game.p3x24ujsh2, godot_cmdline [--rendering-method, forward_plus]
