@@ -671,7 +671,7 @@ func _latch_lock() -> void:
 	_glancing = false
 	_sliding = false
 	_progress = 0.0
-	Input.vibrate_handheld(18, 0.8)
+	HapticsLink.lock_click()
 
 
 func _unlock_look() -> void:
@@ -758,8 +758,7 @@ func _release_all() -> void:
 
 
 func _tap_feedback() -> void:
-	if OS.has_feature("mobile"):
-		Input.vibrate_handheld(10, 0.45)
+	HapticsLink.tap()
 
 
 func _px(pt: float) -> int:
