@@ -6,7 +6,7 @@ cd "$root/sim"
 cargo build --release -p racer_envbake
 baked="$root/art/env/source/hdri/baked"
 ./target/release/env_bake "$root/art/env/source/hdri/kloofendal_48d_partly_cloudy_puresky_16k.hdr" "$baked" sunny 16384 10
-./target/release/env_bake "$root/art/env/source/hdri/qwantani_sunset_puresky_16k.hdr" "$baked" golden 16384 10
+./target/release/env_bake --cut-sun "$root/art/env/source/hdri/qwantani_sunset_puresky_16k.hdr" "$baked" golden 16384 10
 ./target/release/env_bake "$root/art/env/source/hdri/kloppenheim_02_puresky_16k.hdr" "$baked" night 16384 10
 cd "$root"
 for name in sunny golden night; do
