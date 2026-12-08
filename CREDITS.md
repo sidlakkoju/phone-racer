@@ -32,3 +32,11 @@ Bridge and tunnel kit (ambientCG, 2K JPG zips from the same address, unpacked in
 - Bricks 054, https://ambientcg.com/view?id=Bricks054. Brick tunnel lining, portal and walls.
 - Tiles 107, https://ambientcg.com/view?id=Tiles107. Wall tiles of the cut-and-cover tunnel.
 - Metal 041 B, https://ambientcg.com/view?id=Metal041B, and Rust 009, https://ambientcg.com/view?id=Rust009. Painted steel of the plate girder bridge.
+
+## Fonts
+
+The iPhone app bundles static weights cut from these variable fonts from Google Fonts (https://github.com/google/fonts), each under the SIL Open Font License 1.1. The licence texts sit next to the fonts in `controller/PhoneRacer/Fonts/`.
+
+- Big Shoulders Display by The Big Shoulders Project Authors (https://github.com/xotypeco/big_shoulders), `ofl/bigshouldersdisplay`. Black and ExtraBold, for display numbers.
+- JetBrains Mono by The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono), `ofl/jetbrainsmono`. Medium and Bold, for data rows and labels.
+- Inter Tight by The Inter Project Authors (https://github.com/rsms/inter-tight), `ofl/intertight`. Bold and ExtraBold, for titles and buttons.

@@ -13,6 +13,13 @@ struct MenuState: Equatable {
     var laps = 3
     var graphics = 2
     var rev = -1
+    var tracksRev = -1
+    var build = -1.0
+    var buildText = ""
+    var facts: [[String]] = []
+    var aiState = ""
+    var sketchLength: Int?
+    var sketchName = ""
 
     init() {}
 
@@ -30,6 +37,36 @@ struct MenuState: Equatable {
         laps = int("laps", 3)
         graphics = int("graphics", 2)
         rev = int("rev", 0)
+        tracksRev = int("tracks_rev", -1)
+        build = (m["build"] as? NSNumber)?.doubleValue ?? -1
+        buildText = m["build_text"] as? String ?? ""
+        let info = m["info"] as? [String: Any] ?? [:]
+        facts = (info["facts"] as? [[Any]] ?? []).map { $0.compactMap { $0 as? String } }.filter { $0.count == 2 }
+        aiState = info["ai"] as? String ?? ""
+        let sketch = m["sketch"] as? [String: Any] ?? [:]
+        sketchLength = (sketch["len"] as? NSNumber)?.intValue
+        sketchName = sketch["name"] as? String ?? ""
+    }
+
+    var building: Bool { build >= 0 }
+}
+
+struct TrackCrossing: Hashable {
+    let x: Double
+    let y: Double
+    let tunnel: Bool
+}
+
+enum TrackShape {
+    static func points(_ value: Any?) -> [SIMD2<Double>] {
+        let flat = (value as? [NSNumber] ?? []).map(\.doubleValue)
+        return stride(from: 0, to: flat.count - 1, by: 2).map { SIMD2(flat[$0], flat[$0 + 1]) }
+    }
+
+    static func crossings(_ value: Any?) -> [TrackCrossing] {
+        (value as? [[NSNumber]] ?? []).compactMap { c in
+            c.count >= 3 ? TrackCrossing(x: c[0].doubleValue, y: c[1].doubleValue, tunnel: c[2].intValue == 1) : nil
+        }
     }
 }
 
@@ -64,19 +101,36 @@ struct GridLayout: Hashable {
 
 struct CatalogTrack: Identifiable, Hashable {
     let id: String
-    let name: String
+    var name: String
     let detail: String
     let modes: [String]
     let model: String
     let start: [Double]?
     let grid: GridLayout?
     let available: Bool
+    var drawn = false
+    var outline: [SIMD2<Double>] = []
+    var crossings: [TrackCrossing] = []
+
+    var hasModel: Bool { !model.isEmpty && Catalog.modelURL(model) != nil }
+
+    var length: String {
+        let first = detail.components(separatedBy: " · ").first ?? ""
+        if first.lowercased().hasSuffix(" km") { return first.uppercased() }
+        return modes.contains("topspeed") ? "RUNWAY" : ""
+    }
+
+    static func == (a: CatalogTrack, b: CatalogTrack) -> Bool {
+        a.id == b.id && a.name == b.name && a.detail == b.detail && a.modes == b.modes && a.outline == b.outline && a.crossings == b.crossings
+    }
+
+    func hash(into h: inout Hasher) { h.combine(id) }
 }
 
 struct Catalog {
     var cars: [CatalogCar] = []
     var tracks: [CatalogTrack] = []
-    var lighting: [String] = ["Sunny afternoon", "Golden hour"]
+    var lighting: [String] = ["Sunny afternoon", "Golden hour", "Night"]
     var graphics: [String] = ["Low", "Medium", "Default", "Max"]
     var aiLevels: [String] = ["Rookie", "Amateur", "Pro", "Expert", "Alien"]
 
@@ -145,31 +199,47 @@ struct Catalog {
     }
 }
 
+
 @MainActor
 @Observable
 final class MenuStore {
     private(set) var state = MenuState()
+    private(set) var gameTracks: [CatalogTrack]?
     let catalog = Catalog.load()
+    let sketch: SketchStore
 
     @ObservationIgnored private let link: ControllerLink
     @ObservationIgnored private var server = MenuState()
     @ObservationIgnored private var lastMessage = Date.distantPast
     @ObservationIgnored private var lastGameMenu = Date.distantPast
     @ObservationIgnored private var localChange = Date.distantPast
+    @ObservationIgnored private var tracksAsked = Date.distantPast
+    @ObservationIgnored private var tracksHave = -1
+    @ObservationIgnored private var tracksWant = -1
+    @ObservationIgnored private var trackParts: [Int: [CatalogTrack]] = [:]
 
     static let steps = ["car", "track", "mode"]
+    static let draw = "draw"
     private static let messageTimeout = 3.0
     private static let optimisticHold = 1.5
 
     init(link: ControllerLink) {
         self.link = link
+        sketch = SketchStore(link: link)
         link.onMenu = { [weak self] data in
             guard let next = MenuState(json: data) else { return }
             Task { @MainActor in self?.receive(next) }
         }
+        link.onTracks = { [weak self] data in
+            guard let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            Task { @MainActor in self?.receiveTracks(message) }
+        }
     }
 
     var visible: Bool { !state.screen.isEmpty }
+    var drawing: Bool { state.screen == Self.draw }
+    var canDraw: Bool { state.tracksRev >= 0 }
+    var tracks: [CatalogTrack] { gameTracks ?? catalog.tracks }
 
     func receive(_ next: MenuState) {
         let now = Date()
@@ -183,8 +253,73 @@ final class MenuStore {
             server = next
             if now.timeIntervalSince(localChange) > Self.optimisticHold, state != next {
                 state = next
+            } else if state.build != next.build || state.buildText != next.buildText || state.facts != next.facts || state.tracksRev != next.tracksRev {
+                state.build = next.build
+                state.buildText = next.buildText
+                state.facts = next.facts
+                state.aiState = next.aiState
+                state.tracksRev = next.tracksRev
             }
         }
+        askForTracks()
+        sketch.observe(next)
+    }
+
+    private func receiveTracks(_ message: [String: Any]) {
+        switch message["t"] as? String {
+        case "sketch":
+            sketch.receive(message)
+        case "tracks":
+            let rev = (message["rev"] as? NSNumber)?.intValue ?? 0
+            let total = (message["n"] as? NSNumber)?.intValue ?? 0
+            let offset = (message["o"] as? NSNumber)?.intValue ?? 0
+            if rev != tracksWant {
+                tracksWant = rev
+                trackParts = [:]
+            }
+            trackParts[offset] = (message["tracks"] as? [[String: Any]] ?? []).compactMap(entry)
+            var all: [CatalogTrack] = []
+            var next = 0
+            while let part = trackParts[next], !part.isEmpty {
+                all += part
+                next += part.count
+            }
+            if next >= total, total > 0 {
+                if gameTracks != all { gameTracks = all }
+                tracksHave = rev
+                trackParts = [:]
+            }
+        default:
+            break
+        }
+    }
+
+    private func entry(_ t: [String: Any]) -> CatalogTrack? {
+        guard let id = t["id"] as? String else { return nil }
+        let bundled = catalog.track(id)
+        let detail = t["detail"] as? String ?? ""
+        var track = CatalogTrack(
+            id: id,
+            name: t["name"] as? String ?? bundled?.name ?? id,
+            detail: detail.isEmpty ? bundled?.detail ?? "" : detail,
+            modes: t["modes"] as? [String] ?? bundled?.modes ?? ["race", "free", "hotlap"],
+            model: bundled?.model ?? "",
+            start: bundled?.start,
+            grid: bundled?.grid,
+            available: true
+        )
+        track.drawn = t["drawn"] as? Bool ?? false
+        track.outline = TrackShape.points(t["outline"])
+        track.crossings = TrackShape.crossings(t["cross"])
+        return track
+    }
+
+    private func askForTracks() {
+        guard state.tracksRev >= 0, state.tracksRev != tracksHave else { return }
+        let now = Date()
+        guard now.timeIntervalSince(tracksAsked) > 1.2 else { return }
+        tracksAsked = now
+        link.sendCommand(["op": "menu_tracks"])
     }
 
     func observe(gameMenu: String?) {
@@ -215,7 +350,14 @@ final class MenuStore {
                 next.paint = min(next.paint, count - 1)
             }
         case "paint": next.paint = value as? Int ?? next.paint
-        case "track": next.track = value as? String ?? next.track
+        case "track":
+            guard let v = value as? String else { return }
+            next.track = v
+            if let modes = tracks.first(where: { $0.id == v })?.modes, !modes.contains(next.mode), let first = modes.first {
+                next.mode = first
+            }
+            next.facts = []
+            next.aiState = ""
         case "lighting": next.lighting = value as? Int ?? next.lighting
         case "mode": next.mode = value as? String ?? next.mode
         case "ai_level": next.aiLevel = value as? Double ?? next.aiLevel
@@ -230,13 +372,17 @@ final class MenuStore {
     }
 
     func go(to screen: String) {
-        guard Self.steps.contains(screen) else { return }
+        guard Self.steps.contains(screen) || (screen == Self.draw && canDraw) else { return }
         localChange = Date()
         state.screen = screen
         link.sendCommand(["op": "menu_screen", "to": screen])
     }
 
     func back() {
+        if drawing {
+            go(to: "track")
+            return
+        }
         if let i = Self.steps.firstIndex(of: state.screen), i > 0 { go(to: Self.steps[i - 1]) }
     }
 
@@ -254,8 +400,32 @@ final class MenuStore {
         link.sendCommand(["op": "menu_open"])
     }
 
+    func openDraw() {
+        sketch.begin(name: "")
+        go(to: Self.draw)
+    }
+
+    func renameTrack(_ id: String, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let i = gameTracks?.firstIndex(where: { $0.id == id }) {
+            gameTracks?[i].name = String(trimmed.prefix(32))
+        }
+        link.sendCommand(["op": "menu_track_rename", "id": id, "name": trimmed])
+    }
+
+    func deleteTrack(_ id: String) {
+        if state.track == id, let fallback = tracks.first(where: { !$0.drawn })?.id {
+            localChange = Date()
+            state.track = fallback
+            state.facts = []
+        }
+        gameTracks?.removeAll { $0.id == id }
+        link.sendCommand(["op": "menu_track_delete", "id": id])
+    }
+
     var car: CatalogCar? { catalog.car(state.car) }
-    var track: CatalogTrack? { catalog.track(state.track) }
+    var track: CatalogTrack? { tracks.first { $0.id == state.track } ?? catalog.track(state.track) }
 
     var paintRGB: [Double]? {
         guard let paints = car?.paints, paints.indices.contains(state.paint) else { return nil }
