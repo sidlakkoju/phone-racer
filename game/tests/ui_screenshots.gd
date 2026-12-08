@@ -85,16 +85,11 @@ func _go() -> void:
 	await _shot("free_phone")
 
 	drive.tuning_panel.visible = true
-	var rows: Array = drive.schema.rows
-	for i in rows.size():
-		if rows[i][2] == "downforce_front":
-			drive.tuning_panel.selected = i
+	drive.tuning_panel.select_field("downforce_front")
 	drive.tuning_panel.status = "Save failed: car, shaper, race, haptics, audio"
 	await _wait(6)
 	await _shot("tuning_downforce")
-	for i in rows.size():
-		if rows[i][2] == "overrun_crackle":
-			drive.tuning_panel.selected = i
+	drive.tuning_panel.select_field("overrun_crackle")
 	await _wait(6)
 	await _shot("tuning_end")
 	drive.tuning_panel.visible = false

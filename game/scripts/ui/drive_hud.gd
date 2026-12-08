@@ -61,8 +61,6 @@ func _draw() -> void:
 		var ai_text := drive.ai_tuner.status_text()
 		if ai_text != "":
 			var max_w := 470.0
-			if tuning_open:
-				max_w = minf(max_w, 2.0 * (size.x * 0.5 - TuningPanel.WIDTH - 36.0))
 			var w := clampf(_width(ai_text, 15) + 40.0, minf(420.0, max_w), max_w)
 			var lines := _wrap(ai_text, 15, w - 32.0)
 			var r := Rect2(Vector2(size.x * 0.5 - w * 0.5, 150), Vector2(w, 34 + 19 * (lines.size() - 1)))
@@ -125,8 +123,6 @@ func _draw_time(time: TimeControl) -> void:
 		return
 	var right := size.x - 24.0
 	var top := 24.0
-	if drive.tuning_panel.visible:
-		right = minf(right, drive.tuning_panel.position.x - 16.0)
 	if drive.pairing.visible:
 		top = drive.pairing.position.y + drive.pairing.size.y + 12.0
 	var box := Rect2(Vector2(right - 48.0, top), Vector2(48.0, 48.0))
