@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 mod convert;
 mod engine_bind;
+mod haptics_bind;
 mod line_view_bind;
 mod race_bind;
 mod spatial_bind;

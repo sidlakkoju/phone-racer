@@ -12,3 +12,8 @@ racer_tune = { path = "../tune" }
 glam = { workspace = true }
 godot = { version = "0.5.6", features = ["api-4-7", "experimental-threads"] }
 godot-core = { version = "=0.5.6", default-features = false }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-core-haptics = "0.3"
