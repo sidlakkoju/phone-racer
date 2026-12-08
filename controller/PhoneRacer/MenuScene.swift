@@ -6,6 +6,7 @@ enum MenuBackdrop: Equatable {
     case car(file: String, paint: [Double]?)
     case track(file: String, lighting: Int, start: [Double]?, dimmed: Bool)
     case grid(track: String, lighting: Int, car: String, paints: [[Double]], layout: GridLayout)
+    case drawn(id: String, outline: [SIMD2<Double>], crossings: [TrackCrossing], lighting: Int, dimmed: Bool)
 }
 
 struct MenuSceneView: UIViewRepresentable {
@@ -133,17 +134,26 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
     private var radius: Float = 3
     private var target = SIMD3<Float>(0, 0.55, 0)
     private var autoSpeed: Float = 0.18
+    private var shownLook = SIMD3<Float>(0, 0.55, 0)
+    private var shownDir = SIMD3<Float>(0, 0.2, 1)
+    private var shownLogDistance: Float = 0
+    private var shownFov: Float = 30
+    private var shownFocus: Float = 0
+    private var cameraPrimed = false
+    private var settleUntil: TimeInterval = 0
 
     override init() {
         super.init()
         view.scene = scene
         view.backgroundColor = .black
         view.antialiasingMode = .multisampling4X
-        view.preferredFramesPerSecond = 60
+        view.preferredFramesPerSecond = 120
         view.rendersContinuously = true
         view.isJitteringEnabled = false
         view.delegate = self
         view.isPlaying = true
+        view.isAccessibilityElement = false
+        view.accessibilityElementsHidden = true
 
         let camera = SCNCamera()
         camera.fieldOfView = 30
@@ -269,6 +279,27 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
                 self.applyStudio()
                 self.applyPaint(paint, to: node)
             }
+        case let .drawn(id, outline, crossings, lighting, dim):
+            dimmed = dim
+            let key = "drawn:\(id):\(outline.count):\(outline.first.map { "\($0.x),\($0.y)" } ?? "")"
+            if currentFile == key {
+                applySky(lighting)
+                placeBeacon(Self.drawnStart(outline))
+                applyDim()
+                return
+            }
+            request += 1
+            let ticket = request
+            let node = Self.drawnTrack(outline: outline, crossings: crossings)
+            view.prepare([node]) { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self, ticket == self.request else { return }
+                    self.attach(node, file: key, track: true)
+                    self.applySky(lighting)
+                    self.placeBeacon(Self.drawnStart(outline))
+                    self.applyDim()
+                }
+            }
         case let .track(file, lighting, start, dim):
             dimmed = dim
             if case let .track(oldFile, _, _, _) = previous, oldFile == file, currentFile == file {
@@ -336,7 +367,7 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
             let focusSize = focus.1 - focus.0
             node.position = SCNVector3(-focusCenter.x, 0, -focusCenter.z)
             let extent = max(focusSize.x, focusSize.z)
-            radius = max(extent * (road == nil ? 0.75 : 1.4), 40)
+            radius = max(extent * (road == nil ? 0.75 : (file.hasPrefix("drawn:") ? 2.1 : 1.4)), 40)
             target = SIMD3<Float>(0, 0, 0)
             autoSpeed = 0.05
             if switchingKind {
@@ -360,6 +391,7 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
         let camera = cameraNode.camera
         camera?.zFar = track ? Double(radius * 12) : 120
         camera?.zNear = track ? 1 : 0.05
+        settleUntil = CACurrentMediaTime() + 2.2
         node.opacity = 0
         slot.addChildNode(node)
         node.runAction(.fadeIn(duration: 0.25))
@@ -445,22 +477,39 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
     }
 
     private func applySky(_ lighting: Int) {
-        let golden = lighting == 1
-        if skyImages[lighting] == nil {
-            skyImages[lighting] = (Self.skyImage(golden: golden, background: false), Self.skyImage(golden: golden, background: true))
+        let preset = min(max(lighting, 0), 2)
+        if skyImages[preset] == nil {
+            skyImages[preset] = (Self.skyImage(preset: preset, background: false), Self.skyImage(preset: preset, background: true))
         }
-        scene.lightingEnvironment.contents = skyImages[lighting]?.0
-        scene.lightingEnvironment.intensity = golden ? 1.7 : 1.4
-        scene.background.contents = skyImages[lighting]?.1
+        scene.lightingEnvironment.contents = skyImages[preset]?.0
+        scene.background.contents = skyImages[preset]?.1
         scene.background.intensity = 1
-        keyLight.light?.color = golden ? UIColor(red: 1, green: 0.72, blue: 0.45, alpha: 1) : UIColor(red: 1, green: 0.97, blue: 0.92, alpha: 1)
-        keyLight.light?.intensity = golden ? 2400 : 1800
-        keyLight.position = golden ? SCNVector3(-300, 90, -200) : SCNVector3(200, 500, 150)
+        switch preset {
+        case 1:
+            scene.lightingEnvironment.intensity = 1.7
+            keyLight.light?.color = UIColor(red: 1, green: 0.72, blue: 0.45, alpha: 1)
+            keyLight.light?.intensity = 2400
+            keyLight.position = SCNVector3(-300, 90, -200)
+            fillLight.light?.intensity = 120
+            scene.fogColor = UIColor(red: 0.85, green: 0.62, blue: 0.45, alpha: 1)
+        case 2:
+            scene.lightingEnvironment.intensity = 0.55
+            keyLight.light?.color = UIColor(red: 0.62, green: 0.72, blue: 1, alpha: 1)
+            keyLight.light?.intensity = 520
+            keyLight.position = SCNVector3(-220, 380, 160)
+            fillLight.light?.intensity = 90
+            scene.fogColor = UIColor(red: 0.03, green: 0.045, blue: 0.09, alpha: 1)
+        default:
+            scene.lightingEnvironment.intensity = 1.4
+            keyLight.light?.color = UIColor(red: 1, green: 0.97, blue: 0.92, alpha: 1)
+            keyLight.light?.intensity = 1800
+            keyLight.position = SCNVector3(200, 500, 150)
+            fillLight.light?.intensity = 200
+            scene.fogColor = UIColor(red: 0.7, green: 0.8, blue: 0.92, alpha: 1)
+        }
         keyLight.look(at: SCNVector3(0, 0, 0))
-        fillLight.light?.intensity = golden ? 120 : 200
-        scene.fogStartDistance = CGFloat(radius * 1.4)
-        scene.fogEndDistance = CGFloat(radius * 6)
-        scene.fogColor = golden ? UIColor(red: 0.85, green: 0.62, blue: 0.45, alpha: 1) : UIColor(red: 0.7, green: 0.8, blue: 0.92, alpha: 1)
+        scene.fogStartDistance = CGFloat(radius * (preset == 2 ? 1.1 : 1.4))
+        scene.fogEndDistance = CGFloat(radius * (preset == 2 ? 4.5 : 6))
         scene.fogDensityExponent = 1.4
     }
 
@@ -475,10 +524,11 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
 
     private func clearGrid() {
         gridRequest += 1
+        let had = grid != nil
         grid = nil
         gridNode.childNodes.forEach { $0.removeFromParentNode() }
         gridNode.removeFromParentNode()
-        cameraNode.camera?.fieldOfView = 30
+        if had { settleUntil = CACurrentMediaTime() + 1.6 }
     }
 
     private func placeGrid(car: String, paints: [[Double]], layout: GridLayout) {
@@ -500,8 +550,8 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
                     self.applyPaint(paint, to: c)
                     self.gridNode.addChildNode(c)
                 }
-                self.cameraNode.camera?.fieldOfView = CGFloat(layout.fov)
                 self.cameraNode.camera?.zNear = 0.1
+                self.settleUntil = CACurrentMediaTime() + 2
             }
         }
     }
@@ -540,27 +590,58 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
             yawVelocity += (auto - yawVelocity) * min(dt * 1.8, 1)
             yaw += yawVelocity * dt
         }
+        spinner.simdEulerAngles = SIMD3<Float>(0, yaw, 0)
+        shownFocus += (focusShift - shownFocus) * (1 - exp(-dt * 5))
+        let wantEye: SIMD3<Float>
+        let wantLook: SIMD3<Float>
+        let wantFov: Float
         if let g = grid, isTrack, let model = slot.childNodes.first(where: { $0 !== gridNode }) {
-            spinner.simdEulerAngles = .zero
+            let world = spinner.simdWorldTransform
             let off = SIMD3<Float>(model.simdPosition.x, 0, model.simdPosition.z)
             let look = SIMD3<Float>(Float(g.look[0]), Float(g.look[1]), Float(g.look[2])) + off
             var eye = SIMD3<Float>(Float(g.eye[0]), Float(g.eye[1]), Float(g.eye[2])) + off
             let side = simd_normalize(simd_cross(simd_normalize(look - eye), SIMD3<Float>(0, 1, 0)))
             eye -= side * sin(Float(time) * 0.15) * 0.8
-            cameraNode.simdPosition = eye
-            cameraNode.simdLook(at: look, up: SIMD3<Float>(0, 1, 0), localFront: SIMD3<Float>(0, 0, -1))
-            return
+            wantEye = Self.apply(world, eye)
+            wantLook = Self.apply(world, look)
+            wantFov = Float(g.fov)
+        } else {
+            let distance = isTrack ? radius * zoom : radius / sin(Float(15).degreesToRadians) * 0.95 * zoom
+            let p = pitch
+            let eye = target + SIMD3<Float>(0, sin(p), cos(p)) * distance
+            let forward = simd_normalize(target - eye)
+            let right = simd_normalize(simd_cross(forward, SIMD3<Float>(0, 1, 0)))
+            let up = simd_cross(right, forward)
+            wantEye = eye
+            wantLook = target - right * (shownFocus * distance * 0.27) - up * (isTrack ? 0 : distance * 0.015)
+            wantFov = 30
         }
-        spinner.simdEulerAngles = SIMD3<Float>(0, yaw, 0)
-        let distance = isTrack ? radius * zoom : radius / sin(Float(15).degreesToRadians) * 0.95 * zoom
-        let p = pitch
-        let eye = target + SIMD3<Float>(0, sin(p), cos(p)) * distance
-        cameraNode.simdPosition = eye
-        let forward = simd_normalize(target - eye)
-        let right = simd_normalize(simd_cross(forward, SIMD3<Float>(0, 1, 0)))
-        let up = simd_cross(right, forward)
-        let aim = target - right * (focusShift * distance * 0.27) - up * (isTrack ? 0 : distance * 0.015)
-        cameraNode.simdLook(at: aim, up: SIMD3<Float>(0, 1, 0), localFront: SIMD3<Float>(0, 0, -1))
+        let wantOffset = wantEye - wantLook
+        let wantDistance = max(simd_length(wantOffset), 0.01)
+        let wantDir = wantOffset / wantDistance
+        if !cameraPrimed || dt == 0 {
+            shownLook = wantLook
+            shownDir = wantDir
+            shownLogDistance = log(wantDistance)
+            shownFov = wantFov
+            cameraPrimed = true
+        } else {
+            let settling = CACurrentMediaTime() < settleUntil && !touching
+            let k = 1 - exp(-dt * (settling ? 2.6 : 18))
+            shownLook += (wantLook - shownLook) * k
+            let blended = shownDir + (wantDir - shownDir) * k
+            shownDir = simd_length(blended) > 1e-4 ? simd_normalize(blended) : wantDir
+            shownLogDistance += (log(wantDistance) - shownLogDistance) * k
+            shownFov += (wantFov - shownFov) * k
+        }
+        cameraNode.camera?.fieldOfView = CGFloat(shownFov)
+        cameraNode.simdPosition = shownLook + shownDir * exp(shownLogDistance)
+        cameraNode.simdLook(at: shownLook, up: SIMD3<Float>(0, 1, 0), localFront: SIMD3<Float>(0, 0, -1))
+    }
+
+    private static func apply(_ m: simd_float4x4, _ p: SIMD3<Float>) -> SIMD3<Float> {
+        let v = m * SIMD4<Float>(p.x, p.y, p.z, 1)
+        return SIMD3<Float>(v.x, v.y, v.z)
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
@@ -645,7 +726,7 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
         }
     }
 
-    static func skyImage(golden: Bool, background: Bool) -> UIImage {
+    static func skyImage(preset: Int, background: Bool) -> UIImage {
         let w: CGFloat = 1024
         let h: CGFloat = 512
         let format = UIGraphicsImageRendererFormat()
@@ -655,17 +736,220 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
             let c = ctx.cgContext
             let space = CGColorSpaceCreateDeviceRGB()
             let colors: [CGColor]
-            if golden {
+            switch preset {
+            case 1:
                 colors = [UIColor(red: 0.22, green: 0.3, blue: 0.5, alpha: 1), UIColor(red: 0.95, green: 0.62, blue: 0.38, alpha: 1), UIColor(red: 0.98, green: 0.78, blue: 0.55, alpha: 1), UIColor(red: 0.2, green: 0.17, blue: 0.14, alpha: 1)].map(\.cgColor)
-            } else {
+            case 2:
+                colors = [UIColor(red: 0.008, green: 0.012, blue: 0.035, alpha: 1), UIColor(red: 0.025, green: 0.04, blue: 0.09, alpha: 1), UIColor(red: 0.07, green: 0.09, blue: 0.16, alpha: 1), UIColor(red: 0.012, green: 0.014, blue: 0.02, alpha: 1)].map(\.cgColor)
+            default:
                 colors = [UIColor(red: 0.2, green: 0.42, blue: 0.78, alpha: 1), UIColor(red: 0.55, green: 0.72, blue: 0.92, alpha: 1), UIColor(red: 0.82, green: 0.88, blue: 0.95, alpha: 1), UIColor(red: 0.22, green: 0.24, blue: 0.2, alpha: 1)].map(\.cgColor)
             }
             let g = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: [0, 0.32, 0.5, 0.56])!
             c.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: h), options: [])
+            if preset == 2 {
+                if background {
+                    var rng = SplitMix(seed: 7)
+                    for _ in 0..<700 {
+                        let x = CGFloat(rng.next()) * w
+                        let y = pow(CGFloat(rng.next()), 1.4) * h * 0.48
+                        let r = CGFloat(rng.next()) < 0.06 ? 1.3 : 0.7
+                        let a = 0.35 + CGFloat(rng.next()) * 0.6
+                        UIColor(red: 0.85, green: 0.9, blue: 1, alpha: a).setFill()
+                        c.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+                    }
+                }
+                let moon = CGPoint(x: w * 0.7, y: h * 0.17)
+                let glow = CGGradient(colorsSpace: space, colors: [UIColor(red: 0.75, green: 0.82, blue: 1, alpha: 0.5).cgColor, UIColor(red: 0.4, green: 0.5, blue: 0.8, alpha: 0).cgColor] as CFArray, locations: [0, 1])!
+                c.drawRadialGradient(glow, startCenter: moon, startRadius: 0, endCenter: moon, endRadius: background ? 70 : 110, options: [])
+                UIColor(red: 0.93, green: 0.95, blue: 1, alpha: 1).setFill()
+                c.fillEllipse(in: CGRect(x: moon.x - 9, y: moon.y - 9, width: 18, height: 18))
+                let haze = CGGradient(colorsSpace: space, colors: [UIColor(red: 0.12, green: 0.16, blue: 0.28, alpha: 0).cgColor, UIColor(red: 0.16, green: 0.2, blue: 0.32, alpha: 0.55).cgColor] as CFArray, locations: [0, 1])!
+                c.drawLinearGradient(haze, start: CGPoint(x: 0, y: h * 0.36), end: CGPoint(x: 0, y: h * 0.5), options: [])
+                return
+            }
+            let golden = preset == 1
             let sun = golden ? CGPoint(x: w * 0.12, y: h * 0.44) : CGPoint(x: w * 0.62, y: h * 0.14)
             let glow = CGGradient(colorsSpace: space, colors: [UIColor(red: 1, green: golden ? 0.85 : 0.98, blue: golden ? 0.6 : 0.9, alpha: 1).cgColor, UIColor(white: 1, alpha: 0).cgColor] as CFArray, locations: [0, 1])!
             c.drawRadialGradient(glow, startCenter: sun, startRadius: 0, endCenter: sun, endRadius: background ? 60 : 90, options: [])
         }
+    }
+
+    static func drawnStart(_ outline: [SIMD2<Double>]) -> [Double]? {
+        guard let first = outline.first else { return nil }
+        let lift = drawnLift(outline, crossings: [])
+        return [first.x, lift.first ?? 0, first.y]
+    }
+
+    static func smoothLoop(_ points: [SIMD2<Double>], perSegment: Int) -> [SIMD2<Double>] {
+        let n = points.count
+        guard n >= 3 else { return points }
+        var out: [SIMD2<Double>] = []
+        out.reserveCapacity(n * perSegment)
+        for i in 0..<n {
+            let p0 = points[(i - 1 + n) % n]
+            let p1 = points[i]
+            let p2 = points[(i + 1) % n]
+            let p3 = points[(i + 2) % n]
+            for k in 0..<perSegment {
+                let t = Double(k) / Double(perSegment)
+                let t2 = t * t
+                let t3 = t2 * t
+                let a = 2.0 * p1
+                let b = (p2 - p0) * t
+                let c = (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+                let d = (3.0 * p1 - p0 - 3.0 * p2 + p3) * t3
+                out.append(0.5 * (a + b + c + d))
+            }
+        }
+        return out
+    }
+
+    static func drawnLift(_ path: [SIMD2<Double>], crossings: [TrackCrossing]) -> [Double] {
+        var lift = [Double](repeating: 0, count: path.count)
+        let n = path.count
+        guard n > 3 else { return lift }
+        for cross in crossings {
+            let c = SIMD2(cross.x, cross.y)
+            var best: [(Int, Double)] = []
+            for (i, p) in path.enumerated() {
+                let d = simd_distance(p, c)
+                if d < 40 { best.append((i, d)) }
+            }
+            best.sort { $0.1 < $1.1 }
+            guard let first = best.first else { continue }
+            guard let second = best.first(where: { abs($0.0 - first.0) > n / 8 && n - abs($0.0 - first.0) > n / 8 }) else { continue }
+            let upper = max(first.0, second.0)
+            let height = cross.tunnel ? 0.0 : 7.0
+            let lower = min(first.0, second.0)
+            let dip = cross.tunnel ? -6.0 : 0.0
+            for (center, amount) in [(upper, height), (lower, dip)] where amount != 0 {
+                for j in 0..<n {
+                    var d = Double(abs(j - center))
+                    d = min(d, Double(n) - d)
+                    let span = Double(n) / 14
+                    if d < span {
+                        let s = 0.5 + 0.5 * cos(.pi * d / span)
+                        lift[j] += amount * s
+                    }
+                }
+            }
+        }
+        return lift
+    }
+
+    static func drawnTrack(outline: [SIMD2<Double>], crossings: [TrackCrossing]) -> SCNNode {
+        let root = SCNNode()
+        let path = smoothLoop(outline, perSegment: 6)
+        let lift = drawnLift(path, crossings: crossings)
+        let n = path.count
+        var lo = path.first ?? .zero
+        var hi = lo
+        for p in path {
+            lo = simd_min(lo, p)
+            hi = simd_max(hi, p)
+        }
+        let mid = (lo + hi) / 2
+        let extent = max(hi.x - lo.x, hi.y - lo.y)
+
+        func ribbon(width: Double, raise: Double, color: UIColor, name: String, emission: UIColor? = nil) -> SCNNode {
+            var verts: [SCNVector3] = []
+            var normals: [SCNVector3] = []
+            var idx: [Int32] = []
+            for i in 0...n {
+                let k = i % n
+                let a = path[(k - 1 + n) % n]
+                let b = path[(k + 1) % n]
+                let t = simd_normalize(b - a)
+                let side = SIMD2(-t.y, t.x) * width / 2
+                let p = path[k]
+                let y = Float(lift[k] + raise)
+                verts.append(SCNVector3(Float(p.x + side.x), y, Float(p.y + side.y)))
+                verts.append(SCNVector3(Float(p.x - side.x), y, Float(p.y - side.y)))
+                normals.append(SCNVector3(0, 1, 0))
+                normals.append(SCNVector3(0, 1, 0))
+                if i < n {
+                    let v = Int32(i * 2)
+                    idx += [v, v + 1, v + 2, v + 1, v + 3, v + 2]
+                }
+            }
+            let geo = SCNGeometry(
+                sources: [SCNGeometrySource(vertices: verts), SCNGeometrySource(normals: normals)],
+                elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)]
+            )
+            let m = SCNMaterial()
+            m.lightingModel = .physicallyBased
+            m.diffuse.contents = color
+            m.roughness.contents = 0.85
+            m.metalness.contents = 0
+            m.isDoubleSided = true
+            if let emission { m.emission.contents = emission }
+            geo.materials = [m]
+            let node = SCNNode(geometry: geo)
+            node.name = name
+            return node
+        }
+
+        let ground = SCNPlane(width: CGFloat(extent * 3 + 400), height: CGFloat(extent * 3 + 400))
+        let gm = SCNMaterial()
+        gm.lightingModel = .physicallyBased
+        gm.diffuse.contents = MenuSceneController.radialImage(size: 512, inner: UIColor(red: 0.3, green: 0.42, blue: 0.2, alpha: 1), outer: UIColor(red: 0.16, green: 0.24, blue: 0.12, alpha: 1), falloff: 0.9)
+        gm.roughness.contents = 1
+        ground.materials = [gm]
+        let groundNode = SCNNode(geometry: ground)
+        groundNode.eulerAngles.x = -.pi / 2
+        groundNode.position = SCNVector3(Float(mid.x), -0.05, Float(mid.y))
+        root.addChildNode(groundNode)
+
+        let scale = max(1, extent / 600)
+        root.addChildNode(ribbon(width: 26 * scale, raise: 0.02, color: UIColor(red: 0.62, green: 0.58, blue: 0.5, alpha: 1), name: "verge"))
+        root.addChildNode(ribbon(width: 18 * scale, raise: 0.06, color: UIColor(white: 0.26, alpha: 1), name: "road", emission: UIColor(white: 0.035, alpha: 1)))
+        let line = ribbon(width: 0.8 * scale, raise: 0.09, color: UIColor(white: 0.92, alpha: 1), name: "line", emission: UIColor(white: 0.25, alpha: 1))
+        root.addChildNode(line)
+
+        for i in stride(from: 0, to: n, by: 2) where lift[i] > 1.5 {
+            let p = path[i]
+            let h = CGFloat(lift[i])
+            let pier = SCNBox(width: 2.2, height: h, length: 2.2, chamferRadius: 0)
+            let pm = SCNMaterial()
+            pm.lightingModel = .physicallyBased
+            pm.diffuse.contents = UIColor(white: 0.55, alpha: 1)
+            pm.roughness.contents = 0.9
+            pier.materials = [pm]
+            let node = SCNNode(geometry: pier)
+            node.position = SCNVector3(Float(p.x), Float(h / 2), Float(p.y))
+            root.addChildNode(node)
+        }
+
+        if path.count >= 2 {
+            let a = path[0]
+            let b = path[1]
+            let t = simd_normalize(b - a)
+            let start = SCNBox(width: CGFloat(18 * scale), height: 0.05, length: CGFloat(3 * scale), chamferRadius: 0)
+            let sm = SCNMaterial()
+            sm.lightingModel = .constant
+            sm.diffuse.contents = UIColor.white
+            start.materials = [sm]
+            let node = SCNNode(geometry: start)
+            node.position = SCNVector3(Float(a.x), Float(lift[0] + 0.1), Float(a.y))
+            node.eulerAngles.y = Float(atan2(t.x, t.y))
+            root.addChildNode(node)
+        }
+        return root
+    }
+}
+
+private struct SplitMix {
+    var state: UInt64
+
+    init(seed: UInt64) { state = seed }
+
+    mutating func next() -> Double {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        z ^= z >> 31
+        return Double(z >> 11) / Double(1 << 53)
     }
 }
 
