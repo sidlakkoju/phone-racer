@@ -76,6 +76,7 @@ final class ControllerLink: @unchecked Sendable {
         static let typeHaptics: UInt8 = 5
         static let typeState: UInt8 = 6
         static let typeMenu: UInt8 = 7
+        static let typeTracks: UInt8 = 8
         static let inputSize = 44
         static let echoSize = 24
     }
@@ -83,6 +84,7 @@ final class ControllerLink: @unchecked Sendable {
     var onTuning: ((Data) -> Void)?
     var onHaptics: ((Data) -> Void)?
     var onMenu: ((Data) -> Void)?
+    var onTracks: ((Data) -> Void)?
 
     private let lock = NSLock()
     private let motion = CMMotionManager()
@@ -408,6 +410,8 @@ final class ControllerLink: @unchecked Sendable {
             handleState(data.subdata(in: data.startIndex + 4 ..< data.endIndex))
         } else if header.1 == Wire.typeMenu {
             onMenu?(data.subdata(in: data.startIndex + 4 ..< data.endIndex))
+        } else if header.1 == Wire.typeTracks {
+            onTracks?(data.subdata(in: data.startIndex + 4 ..< data.endIndex))
         } else {
             handleEcho(data)
         }
