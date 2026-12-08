@@ -262,19 +262,20 @@ func _layout() -> Dictionary:
 	var lp: Rect2 = l["look_pad"]
 	l["lock"] = Rect2(lp.get_center().x - LOCK_SIZE * u * 0.5, lp.end.y + 50.0 * u, LOCK_SIZE * u, LOCK_SIZE * u)
 	var bh := BAR_H * u
+	var bgap := 8.0 * u
 	var x := center.position.x
 	l["pause"] = Rect2(x, top, bh, bh)
-	x += bh + gap
-	l["rewind"] = Rect2(x, top, 104.0 * u, bh)
+	x += bh + bgap
+	l["rewind"] = Rect2(x, top, 96.0 * u, bh)
 	var xr := center.end.x
-	l["more"] = Rect2(xr - 92.0 * u, top, 92.0 * u, bh)
-	xr -= 92.0 * u + gap
-	l["tilt"] = Rect2(xr - 86.0 * u, top, 86.0 * u, bh)
-	xr -= 86.0 * u + gap
+	l["more"] = Rect2(xr - 80.0 * u, top, 80.0 * u, bh)
+	xr -= 80.0 * u + bgap
+	l["tilt"] = Rect2(xr - 70.0 * u, top, 70.0 * u, bh)
+	xr -= 70.0 * u + bgap
 	l["reset_view"] = Rect2(xr - bh, top, bh, bh)
-	xr -= bh + gap
-	var vx: float = (l["rewind"] as Rect2).end.x + gap
-	l["view"] = Rect2(vx, top, maxf(xr - vx, 90.0 * u), bh)
+	xr -= bh + bgap
+	var vx: float = (l["rewind"] as Rect2).end.x + bgap
+	l["view"] = Rect2(vx, top, maxf(xr - vx, 0.0), bh)
 	l["bar_bottom"] = top + bh + gap
 	l["view_area"] = Rect2(center.position.x, top + bh + gap, center.size.x, center.end.y - top - bh - gap)
 	var tw := minf(center.size.x, 560.0 * u)
@@ -874,8 +875,8 @@ func _draw_bar() -> void:
 		pill(mr, Color(1, 1, 1, mk))
 	var mfg := Color.WHITE.lerp(Graphite.INK, mk)
 	for i in 3:
-		draw_circle(Vector2(mr.position.x + (18.0 + i * 7.0) * u, mr.get_center().y), 2.2 * u, a(mfg), true, -1.0, true)
-	caps(Vector2(mr.position.x + 44.0 * u, mr.get_center().y + 4.0 * u), "MORE", mfg, _px(11))
+		draw_circle(Vector2(mr.position.x + (16.0 + i * 6.5) * u, mr.get_center().y), 2.1 * u, a(mfg), true, -1.0, true)
+	caps(Vector2(mr.position.x + 40.0 * u, mr.get_center().y + 4.0 * u), "MORE", mfg, _px(10))
 
 
 func _draw_tilt(r: Rect2) -> void:
