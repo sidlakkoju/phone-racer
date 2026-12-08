@@ -68,6 +68,13 @@ static func material_for(src: StandardMaterial3D) -> Material:
 			m.set_shader_parameter("glass_f0", Vector3(0.16, 0.19, 0.2))
 			m.set_shader_parameter("room_boost", 0.0)
 			m.set_shader_parameter("pane_warp", 0.01)
+		"env_struct_concrete", "env_struct_stone", "env_struct_brick", "env_structures", "env_struct_concrete_in", "env_struct_brick_in", "env_structures_in":
+			# Structure pieces hang below their origin, so the ground-contact darkening
+			# would tint all of them; their baked vertex colours carry the shading.
+			m.set_shader_parameter("base_dark", 0.0)
+			if key.ends_with("_in"):
+				# Tunnel linings: lit by their own lamps, not by the floodlights overhead.
+				m.set_shader_parameter("flood_gain", 0.0)
 		"env_frond":
 			m.set_shader_parameter("use_normal", 0.0)
 			m.set_shader_parameter("use_orm", 0.0)

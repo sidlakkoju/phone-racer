@@ -95,6 +95,8 @@ func _ready() -> void:
 		furniture.build()
 		if furniture.garages != null:
 			surfaces.set_pit_boxes(furniture.garages)
+	if structures != null:
+		structures.link_barriers(furniture)
 
 
 func _resolve_control_points() -> PackedVector2Array:

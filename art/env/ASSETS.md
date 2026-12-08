@@ -7,6 +7,8 @@ python art/env/scripts/texgen.py            (needs numpy and Pillow)
 blender -b --factory-startup -P art/env/scripts/build_barriers.py
 blender -b --factory-startup -P art/env/scripts/build_signage.py
 blender -b --factory-startup -P art/env/scripts/build_buildings.py
+python art/env/scripts/texgen_structures.py (needs numpy and Pillow)
+blender -b --factory-startup -P art/env/scripts/build_structures.py
 ```
 
 ## Conventions
@@ -20,6 +22,7 @@ blender -b --factory-startup -P art/env/scripts/build_buildings.py
 - `start_light` and `lamp_lens` ship unlit. To light them, enable emission on the material (red for `start_light_1..5`, white for floodlight and grandstand lenses, any flag colour for `marshal_light_panel`).
 - `flag_cloth` has a second UV set: U is 0 at the hoist and 1 at the fly end, V is 0 at the bottom, for weighting a vertex-shader wave.
 - Baked ambient occlusion is stored in vertex colours (COLOR_0); `furniture.gdshaderinc` multiplies it into albedo. There is no grime term any more: the per-variant vertex grime and the world-space grime mask were removed in the modern venue pass.
+- **Structures** (bridges and tunnels of drawn tracks, `build_structures.py`, assembled by `game/scripts/world/track_structures.gd`): a kit of 2 m modules. Walls, copings, parapets and girders run along +X with the visible face on Y=0 and their origin at the top of the face, and hang 12 m down so they can be sheared and sunk on any slope; deck pieces hang under the road surface; arch and lining rings have their origin on the crown. The three wall finishes use their own tiling textures (`env_struct_concrete`, `env_struct_stone`, `env_struct_brick`) mapped in metres, so sheared and stretched modules still line up. Their `_col` boxes are for reference only: `TrackStructures` builds its own wall boxes. Sources are CC0 ambientCG sets blended in `texgen_structures.py`.
 - Repeated barriers come in interchangeable variants (no suffix, `_b`, `_c`) with slightly shifted texture offsets; mix them at random along a run.
 - `<asset>_grass` meshes are optional weed tufts at the base (material `env_grass`); hide them where the barrier stands on tarmac.
 - `env_fence` is alpha-blended on purpose. In an in-engine test at 25 to 200 m an alpha-tested mesh turned solid or vanished in the mip chain; blending lets the wires average into a translucent veil. Alpha to coverage or alpha hash are alternatives if sorting is a problem.
@@ -588,3 +591,234 @@ The buildings family was rebuilt as a new, clean F1-style venue: white composite
 - **Pivot:** pole base centre on the ground; flag flies toward +X
 - **Tiling:** single prop
 - **Special meshes:** `flag_pole_col` (collision, 24 triangles), `flag_cloth` (320 triangles)
+## Family: structures (`art/env/structures.blend`)
+
+### wall_concrete
+
+- **File:** `game/env/hd/wall_concrete.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 2.00 x 0.60 x 12.00 m
+- **Triangles:** LOD0 20, LOD1 14, LOD2 6
+- **Materials and textures:** `env_struct_concrete` (board-marked concrete 2048x2048, tiles every 4 m (albedo, ORM, normal))
+- **Pivot:** start of the run on the top edge, front face on Blender Y=0, body behind (+Y)
+- **Tiling:** 2.0 m along +X
+- **Special meshes:** `wall_concrete_col` (collision, 12 triangles)
+
+### pilaster_concrete
+
+- **File:** `game/env/hd/pilaster_concrete.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 1.06 x 1.06 x 12.60 m
+- **Triangles:** LOD0 138, LOD1 36, LOD2 18
+- **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_struct_concrete` (board-marked concrete 2048x2048, tiles every 4 m (albedo, ORM, normal))
+- **Pivot:** centre of the wall line at wall-top height
+- **Tiling:** one per wall end, change of height or bend
+- **Special meshes:** `pilaster_concrete_col` (collision, 12 triangles)
+
+### wall_stone
+
+- **File:** `game/env/hd/wall_stone.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 2.00 x 0.60 x 12.00 m
+- **Triangles:** LOD0 20, LOD1 14, LOD2 6
+- **Materials and textures:** `env_struct_stone` (coursed stone 2048x2048, tiles every 3 m (albedo, ORM, normal))
+- **Pivot:** start of the run on the top edge, front face on Blender Y=0, body behind (+Y)
+- **Tiling:** 2.0 m along +X
+- **Special meshes:** `wall_stone_col` (collision, 12 triangles)
+
+### pilaster_stone
+
+- **File:** `game/env/hd/pilaster_stone.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 1.06 x 1.06 x 12.60 m
+- **Triangles:** LOD0 138, LOD1 36, LOD2 18
+- **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_struct_concrete` (board-marked concrete 2048x2048, tiles every 4 m (albedo, ORM, normal)); `env_struct_stone` (coursed stone 2048x2048, tiles every 3 m (albedo, ORM, normal))
+- **Pivot:** centre of the wall line at wall-top height
+- **Tiling:** one per wall end, change of height or bend
+- **Special meshes:** `pilaster_stone_col` (collision, 12 triangles)
+
+### wall_brick
+
+- **File:** `game/env/hd/wall_brick.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 2.00 x 0.60 x 12.00 m
+- **Triangles:** LOD0 20, LOD1 14, LOD2 6
+- **Materials and textures:** `env_struct_brick` (brick 2048x2048, tiles every 2.1 m (albedo, ORM, normal))
+- **Pivot:** start of the run on the top edge, front face on Blender Y=0, body behind (+Y)
+- **Tiling:** 2.0 m along +X
+- **Special meshes:** `wall_brick_col` (collision, 12 triangles)
+
+### pilaster_brick
+
+- **File:** `game/env/hd/pilaster_brick.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 1.06 x 1.06 x 12.60 m
+- **Triangles:** LOD0 138, LOD1 36, LOD2 18
+- **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_struct_brick` (brick 2048x2048, tiles every 2.1 m (albedo, ORM, normal)); `env_struct_concrete` (board-marked concrete 2048x2048, tiles every 4 m (albedo, ORM, normal))
+- **Pivot:** centre of the wall line at wall-top height
+- **Tiling:** one per wall end, change of height or bend
+- **Special meshes:** `pilaster_brick_col` (collision, 12 triangles)
+
+### coping
+
+- **File:** `game/env/hd/coping.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 2.00 x 0.74 x 0.18 m
+- **Triangles:** LOD0 44, LOD1 10, LOD2 10
+- **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_struct_concrete` (board-marked concrete 2048x2048, tiles every 4 m (albedo, ORM, normal))
+- **Pivot:** start of the run on the top edge, front face on Blender Y=0, body behind (+Y)
+- **Tiling:** 2.0 m along +X
+- **Special meshes:** 
+
+### deck_slab
+
+- **File:** `game/env/hd/deck_slab.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 2.00 x 17.80 x 0.78 m
+- **Triangles:** LOD0 30, LOD1 18, LOD2 18
+- **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_struct_concrete` (board-marked concrete 2048x2048, tiles every 4 m (albedo, ORM, normal))
+- **Pivot:** road centre line at road level
+- **Tiling:** 2.0 m along +X, 17.8 m wide
+- **Special meshes:** 
+
+### girder
+
+- **File:** `game/env/hd/girder.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 2.00 x 0.60 x 1.00 m
+- **Triangles:** LOD0 34, LOD1 22, LOD2 14
+- **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_struct_concrete` (board-marked concrete 2048x2048, tiles every 4 m (albedo, ORM, normal))
+- **Pivot:** road level above the girder's centre line; the girder hangs from -0.3 to -1.3
+- **Tiling:** 2.0 m along +X
+- **Special meshes:** 
+
+### plinth
+
+- **File:** `game/env/hd/plinth.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 0.70 x 0.70 x 1.00 m
+- **Triangles:** LOD0 30, LOD1 10, LOD2 10
+- **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_struct_concrete` (board-marked concrete 2048x2048, tiles every 4 m (albedo, ORM, normal))
+- **Pivot:** bottom centre of the front face
+- **Tiling:** scale Z to fill between bearing shelf and girder
+- **Special meshes:** 
+
+### parapet_concrete
+
+- **File:** `game/env/hd/parapet_concrete.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 2.00 x 0.45 x 1.43 m
+- **Triangles:** LOD0 144, LOD1 48, LOD2 14
+- **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_struct_concrete` (board-marked concrete 2048x2048, tiles every 4 m (albedo, ORM, normal))
+- **Pivot:** start of the run at deck level on the road-side face (Y=0), body outward (+Y)
+- **Tiling:** 2.0 m along +X
+- **Special meshes:** `parapet_concrete_col` (collision, 12 triangles)
+
+### parapet_stone
+
+- **File:** `game/env/hd/parapet_stone.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 2.00 x 0.57 x 1.14 m
+- **Triangles:** LOD0 20, LOD1 10, LOD2 10
+- **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_struct_concrete` (board-marked concrete 2048x2048, tiles every 4 m (albedo, ORM, normal)); `env_struct_stone` (coursed stone 2048x2048, tiles every 3 m (albedo, ORM, normal))
+- **Pivot:** start of the run at deck level on the road-side face (Y=0), body outward (+Y)
+- **Tiling:** 2.0 m along +X
+- **Special meshes:** `parapet_stone_col` (collision, 12 triangles)
+
+### parapet_brick
+
+- **File:** `game/env/hd/parapet_brick.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 2.00 x 0.57 x 1.14 m
+- **Triangles:** LOD0 20, LOD1 10, LOD2 10
+- **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_struct_brick` (brick 2048x2048, tiles every 2.1 m (albedo, ORM, normal)); `env_struct_concrete` (board-marked concrete 2048x2048, tiles every 4 m (albedo, ORM, normal))
+- **Pivot:** start of the run at deck level on the road-side face (Y=0), body outward (+Y)
+- **Tiling:** 2.0 m along +X
+- **Special meshes:** `parapet_brick_col` (collision, 12 triangles)
+
+### plate_girder
+
+- **File:** `game/env/hd/plate_girder.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 2.00 x 0.45 x 2.50 m
+- **Triangles:** LOD0 84, LOD1 36, LOD2 20
+- **Materials and textures:** `env_structures` (structures atlas 2048x2048 (albedo, ORM, normal))
+- **Pivot:** start of the run at deck level on the road-side face (Y=0), body outward (+Y)
+- **Tiling:** 2.0 m along +X
+- **Special meshes:** `plate_girder_col` (collision, 12 triangles)
+
+### steel_deck
+
+- **File:** `game/env/hd/steel_deck.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 2.00 x 17.30 x 1.18 m
+- **Triangles:** LOD0 78, LOD1 78, LOD2 18
+- **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_structures` (structures atlas 2048x2048 (albedo, ORM, normal))
+- **Pivot:** road centre line at road level
+- **Tiling:** 2.0 m along +X
+- **Special meshes:** 
+
+### arch_vault
+
+- **File:** `game/env/hd/arch_vault.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 19.80 x 2.00 x 2.60 m
+- **Triangles:** LOD0 40, LOD1 20, LOD2 12
+- **Materials and textures:** `env_struct_concrete` (board-marked concrete 2048x2048, tiles every 4 m (albedo, ORM, normal))
+- **Pivot:** crown of the arch on the centre line; X across the lower road (span 19.8 m, rise 2.6 m)
+- **Tiling:** 2.0 m along +Y; shear X to follow a skew crossing
+- **Special meshes:** 
+
+### arch_face
+
+- **File:** `game/env/hd/arch_face.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 19.80 x 0.64 x 3.82 m
+- **Triangles:** LOD0 256, LOD1 88, LOD2 56
+- **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_struct_concrete` (board-marked concrete 2048x2048, tiles every 4 m (albedo, ORM, normal))
+- **Pivot:** crown of the arch on the centre line; X across the lower road (span 19.8 m, rise 2.6 m)
+- **Tiling:** one per side, front on Y=0 facing -Y
+- **Special meshes:** 
+
+### lining_box
+
+- **File:** `game/env/hd/lining_box.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 19.80 x 2.00 x 8.00 m
+- **Triangles:** LOD0 44, LOD1 44, LOD2 10
+- **Materials and textures:** `env_emissive` (emissive atlas 1024x1024 (albedo, ORM, emission)); `env_struct_concrete_in` (the concrete texture again, for tunnel linings: the floodlights do not light it); `env_structures` (structures atlas 2048x2048 (albedo, ORM, normal)); `env_structures_in` (the structures atlas again, for tunnel linings)
+- **Pivot:** crown of the roof on the centre line; X across the lower road (19.8 m between walls)
+- **Tiling:** 2.0 m along +Y
+- **Special meshes:** `lining_box_col` (collision, 24 triangles)
+
+### lining_brick
+
+- **File:** `game/env/hd/lining_brick.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 19.80 x 2.00 x 8.00 m
+- **Triangles:** LOD0 92, LOD1 68, LOD2 24
+- **Materials and textures:** `env_emissive` (emissive atlas 1024x1024 (albedo, ORM, emission)); `env_struct_brick_in` (the brick texture again, for tunnel linings); `env_struct_concrete_in` (the concrete texture again, for tunnel linings: the floodlights do not light it); `env_structures` (structures atlas 2048x2048 (albedo, ORM, normal))
+- **Pivot:** crown of the roof on the centre line; X across the lower road (19.8 m between walls)
+- **Tiling:** 2.0 m along +Y
+- **Special meshes:** `lining_brick_col` (collision, 24 triangles)
+
+### lining_precast
+
+- **File:** `game/env/hd/lining_precast.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 19.80 x 2.00 x 8.00 m
+- **Triangles:** LOD0 192, LOD1 120, LOD2 24
+- **Materials and textures:** `env_emissive` (emissive atlas 1024x1024 (albedo, ORM, emission)); `env_struct_concrete_in` (the concrete texture again, for tunnel linings: the floodlights do not light it); `env_structures` (structures atlas 2048x2048 (albedo, ORM, normal))
+- **Pivot:** crown of the roof on the centre line; X across the lower road (19.8 m between walls)
+- **Tiling:** 2.0 m along +Y
+- **Special meshes:** `lining_precast_col` (collision, 24 triangles)
+
+### portal_box
+
+- **File:** `game/env/hd/portal_box.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 22.56 x 1.98 x 11.20 m
+- **Triangles:** LOD0 200, LOD1 84, LOD2 74
+- **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_struct_concrete` (board-marked concrete 2048x2048, tiles every 4 m (albedo, ORM, normal)); `env_structures` (structures atlas 2048x2048 (albedo, ORM, normal))
+- **Pivot:** crown of the roof on the centre line; X across the lower road (19.8 m between walls)
+- **Tiling:** one per tunnel mouth, front on Y=0 facing -Y; headwall top 3.0 m above the crown
+- **Special meshes:** 
+
+### portal_brick
+
+- **File:** `game/env/hd/portal_brick.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 23.04 x 1.20 x 11.22 m
+- **Triangles:** LOD0 718, LOD1 230, LOD2 132
+- **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_struct_brick` (brick 2048x2048, tiles every 2.1 m (albedo, ORM, normal)); `env_struct_concrete` (board-marked concrete 2048x2048, tiles every 4 m (albedo, ORM, normal))
+- **Pivot:** crown of the roof on the centre line; X across the lower road (19.8 m between walls)
+- **Tiling:** one per tunnel mouth, front on Y=0 facing -Y; headwall top 3.0 m above the crown
+- **Special meshes:** 
+
+### portal_green
+
+- **File:** `game/env/hd/portal_green.glb`
+- **Size (X along track, Y depth, Z height in Blender):** 23.04 x 2.34 x 11.22 m
+- **Triangles:** LOD0 414, LOD1 150, LOD2 102
+- **Materials and textures:** `env_barriers` (barriers atlas 2048x2048 (albedo, ORM, normal)); `env_struct_concrete` (board-marked concrete 2048x2048, tiles every 4 m (albedo, ORM, normal)); `env_struct_stone` (coursed stone 2048x2048, tiles every 3 m (albedo, ORM, normal))
+- **Pivot:** crown of the roof on the centre line; X across the lower road (19.8 m between walls)
+- **Tiling:** one per tunnel mouth, front on Y=0 facing -Y; headwall top 3.0 m above the crown
+- **Special meshes:** 

@@ -512,6 +512,8 @@ func _apply_lighting() -> void:
 		lighting().apply(i)
 		if track.furniture != null:
 			track.furniture.set_lighting(lighting().preset)
+		if track.structures != null:
+			track.structures.set_lighting(lighting().preset)
 		if rig != null:
 			rig.relight()
 
@@ -533,6 +535,8 @@ func _apply_graphics() -> void:
 		track.surfaces.apply_graphics()
 	if track.furniture != null:
 		track.furniture.apply_graphics()
+	if track.structures != null:
+		track.structures.apply_graphics()
 	rig.apply_graphics()
 
 
