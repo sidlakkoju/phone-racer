@@ -12,6 +12,8 @@ var failures: PackedStringArray = []
 
 func _initialize() -> void:
 	OS.set_environment("PHONE_RACER_NO_SAVE", "1")
+	# Leave the player's saved tracks out of it: the checks below expect the circuit.
+	OS.set_environment("PHONE_RACER_TRACKS_DIR", "user://menu_test_no_tracks")
 	shots = OS.get_environment("SHOTS")
 	if shots != "":
 		DirAccess.make_dir_recursive_absolute(shots)
@@ -80,7 +82,7 @@ func _initialize() -> void:
 			_queue(150, _shot.bind("%s_%s" % [screen, ["sunny", "golden", "night"][lighting]]))
 	_queue(5, func() -> void:
 		drive.menu.set_value("lighting", 0)
-		_check(TrackCatalog.count() == 1 and not drive.menu.set_value("track", "ground") and drive.menu.track_id() == "circuit", "the test ground is gone and can't be picked")
+		_check(TrackCatalog.builtin_count() == 1 and not drive.menu.set_value("track", "ground") and drive.menu.track_id() == "circuit", "the test ground is gone and can't be picked")
 	)
 	_queue(5, func() -> void:
 		drive.menu.set_value("mode", "race")

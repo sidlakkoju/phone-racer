@@ -32,9 +32,16 @@ var rig: GraphicsRig
 var menu: FrontEnd
 var showroom: Showroom
 var menu_ui: MenuUi
+var track_sketch: TrackSketch
 var pause_menu: PauseMenu
 var settings_panel: SettingsPanel
 var open_menu := -1
+## Set by rebuild_for_track on the scene that replaces this one: the track to build,
+## the settings to keep, the menu step to open on and a mode to start straight away.
+var track_choice := ""
+var carried_settings: RaceSettings
+var menu_screen := "car"
+var start_after := ""
 var place := "track"
 var solo_hot_lap := false
 
@@ -56,6 +63,30 @@ var _graphics_index := -1
 var _line_was := false
 var _trace := PackedFloat32Array()
 var _best_trace := PackedFloat32Array()
+
+## The drive scene in the tree. A different track means a new scene (see
+## rebuild_for_track), so anything that keeps a DriveScene should read this.
+static var current: DriveScene
+
+
+func _enter_tree() -> void:
+	current = self
+	var id := track_choice
+	# The prototype pad and SKETCH_TRACK hand over a drawing directly; they win over
+	# the saved choice when nothing picked a track explicitly. The saved choice only
+	# applies when the front end opens, so scripts and tests that drive straight away
+	# stay on the circuit.
+	var handed := not RaceTrack.sketch_stroke.is_empty() or OS.get_environment("SKETCH_TRACK") != ""
+	if id == "" and not handed and _wants_menu():
+		var s := carried_settings
+		if s == null and ResourceLoader.exists(RaceDirector.SETTINGS_PATH):
+			s = load(RaceDirector.SETTINGS_PATH) as RaceSettings
+		if s != null and UserTracks.is_user_id(s.track) and UserTracks.exists(s.track):
+			id = s.track
+	elif track_choice != "":
+		# A track picked in the menu replaces a drawing handed over by the prototype pad.
+		RaceTrack.sketch_stroke = PackedVector2Array()
+	(get_node("RaceTrack") as RaceTrack).track_id = id
 
 
 func _ready() -> void:
@@ -86,6 +117,8 @@ func _ready() -> void:
 	race.name = "RaceDirector"
 	race.track = track
 	race.process_mode = Node.PROCESS_MODE_PAUSABLE
+	if carried_settings != null:
+		race.settings = carried_settings
 	add_child(race)
 	audio.race = race
 	_apply_car_choice()
@@ -122,6 +155,7 @@ func _ready() -> void:
 	ai_tuner.car = car
 	ai_tuner.race = race
 	add_child(ai_tuner)
+	ai_tuner.tuned.connect(_on_ai_tuned)
 	time = TimeControl.new()
 	time.name = "TimeControl"
 	time.drive = self
@@ -154,9 +188,69 @@ func _ready() -> void:
 	_apply_graphics()
 	_build_menu()
 	if _wants_menu():
-		menu.open("car")
+		menu.open(menu_screen)
+		if start_after != "":
+			menu.start.call_deferred()
 	else:
 		goto("track")
+
+
+## Which catalogue track this scene was built with: "circuit", "user:<id>", or
+## "sketch" for a drawing from the prototype pad or SKETCH_TRACK.
+func built_track_id() -> String:
+	return track.built_id
+
+
+func drawn_track_id() -> String:
+	return track.built_id if UserTracks.is_user_id(track.built_id) else ""
+
+
+## Builds the scene again around another track: the track, its terrain, furniture,
+## racing line and AI all derive from the layout, so a fresh scene is the one path
+## that resets everything. The settings object carries over, and the menu reopens on
+## `screen` (and starts `mode` straight away when one is given). The old scene is
+## freed before the new one is built, so the two never hold GPU instances at once;
+## the last frame stays on screen in between.
+func rebuild_for_track(id: String, screen := "track", mode := "") -> void:
+	menu._flush_save()
+	var tree := get_tree()
+	var scene := scene_file_path
+	var settings := race.settings
+	var parent := get_parent()
+	var at := get_index()
+	var node_name := name
+	var was_current := tree.current_scene == self
+	var still := CanvasLayer.new()
+	still.layer = 100
+	var shot := TextureRect.new()
+	shot.texture = ImageTexture.create_from_image(get_viewport().get_texture().get_image())
+	shot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shot.stretch_mode = TextureRect.STRETCH_SCALE
+	still.add_child(shot)
+	tree.root.add_child(still)
+	parent.remove_child(self)
+	if current == self:
+		current = null
+	queue_free()
+	tree.process_frame.connect(func() -> void:
+		var fresh: DriveScene = load(scene).instantiate()
+		fresh.track_choice = id if id != "" else "circuit"
+		fresh.carried_settings = settings
+		fresh.open_menu = 1
+		fresh.menu_screen = screen
+		fresh.start_after = mode
+		fresh.name = node_name
+		parent.add_child(fresh)
+		parent.move_child(fresh, mini(at, parent.get_child_count() - 1))
+		if was_current:
+			tree.current_scene = fresh
+		still.queue_free()
+	, CONNECT_ONE_SHOT)
+
+
+func _on_ai_tuned(ok: bool) -> void:
+	if ok and drawn_track_id() != "":
+		UserTracks.mark_tuned(drawn_track_id(), car.tuning.car_id)
 
 
 func _build_menu() -> void:
@@ -173,6 +267,10 @@ func _build_menu() -> void:
 	menu_ui.name = "Menu"
 	menu_ui.drive = self
 	ui.add_child(menu_ui)
+	track_sketch = TrackSketch.new()
+	track_sketch.name = "TrackSketch"
+	track_sketch.drive = self
+	ui.add_child(track_sketch)
 	pause_menu = PauseMenu.new()
 	pause_menu.name = "PauseMenu"
 	pause_menu.drive = self
@@ -194,6 +292,8 @@ func _wants_menu() -> bool:
 
 
 func start_mode(mode: String, track_id: String) -> void:
+	if drawn_track_id() != "":
+		UserTracks.mark_raced(drawn_track_id())
 	last_lap = -1.0
 	best_lap = -1.0
 	_best_trace = PackedFloat32Array()
@@ -439,6 +539,8 @@ func _update_lap() -> void:
 		if _track_index > n * 0.9 and idx < n * 0.1:
 			if _lap_start >= 0.0:
 				last_lap = _clock - _lap_start
+				if drawn_track_id() != "":
+					UserTracks.record_lap(drawn_track_id(), car.tuning.car_id, last_lap)
 				var record := best_lap < 0.0 or last_lap < best_lap
 				best_lap = last_lap if best_lap < 0.0 else minf(best_lap, last_lap)
 				if solo_hot_lap and record and _trace.count(-1.0) < n * 0.1:

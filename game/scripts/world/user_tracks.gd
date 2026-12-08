@@ -1,0 +1,305 @@
+class_name UserTracks
+extends RefCounted
+
+## The player's drawn tracks, one JSON file each in `user://tracks/<id>.json`.
+##
+## A file keeps the raw stroke and the length it was cleaned to. Cleaning is
+## deterministic, so the circuit is rebuilt from those two whenever it is needed;
+## `layout_hash` (RaceTrack.layout_hash() of the cleaned control points) is stored
+## to check that, and the outline and crossings are kept only to draw thumbnails
+## without cleaning every track each time the list is shown.
+##
+## PHONE_RACER_TRACKS_DIR moves the folder (tests use a temporary one).
+
+const FORMAT := 1
+const PREFIX := "user:"
+const LENGTHS := [1600.0, 2400.0, 3400.0]
+const LENGTH_NAMES := ["Short", "Medium", "Long"]
+const OUTLINE_POINTS := 96
+const MIN_STROKE := 8
+
+static var _cache := {}
+static var _cache_dir := ""
+
+
+static func dir() -> String:
+	var d := OS.get_environment("PHONE_RACER_TRACKS_DIR")
+	return d if d != "" else "user://tracks"
+
+
+static func is_user_id(id: String) -> bool:
+	return id.begins_with(PREFIX)
+
+
+static func catalog_id(rec: Dictionary) -> String:
+	return PREFIX + String(rec.get("id", ""))
+
+
+static func file_id(catalog: String) -> String:
+	return catalog.substr(PREFIX.length()) if is_user_id(catalog) else catalog
+
+
+## Every saved track, oldest first.
+static func list() -> Array:
+	_refresh()
+	var out := _cache.values()
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return [String(a.get("created", "")), String(a.get("id", ""))] < [String(b.get("created", "")), String(b.get("id", ""))])
+	return out
+
+
+static func find(id: String) -> Dictionary:
+	_refresh()
+	return _cache.get(file_id(id), {})
+
+
+static func exists(id: String) -> bool:
+	return not find(id).is_empty()
+
+
+## Cleans a drawing and measures the result. Returns {ok, error, control_points,
+## layout_hash, outline (metres, x/z), crossings ([x, z, kind] with kind 0 bridge,
+## 1 tunnel), length, ms}.
+static func analyse(stroke: PackedVector2Array, length: float) -> Dictionary:
+	var out := {"ok": false, "error": ""}
+	if stroke.size() < MIN_STROKE:
+		out["error"] = "Draw a longer loop."
+		return out
+	var shape := _shape_problem(stroke)
+	if shape != "":
+		out["error"] = shape
+		return out
+	var t0 := Time.get_ticks_usec()
+	var native := NativeTrack.new()
+	var cps: PackedVector2Array = native.clean_sketch(stroke, length)
+	if cps.size() < 8:
+		out["error"] = "Couldn't make a circuit. Try a simpler loop."
+		return out
+	# A flat build is enough to find the crossings and sample the outline.
+	native.build(cps, Vector3.ZERO)
+	var probe := RaceTrack.new()
+	probe.control_points = cps
+	probe.origin_offset = Vector3.ZERO
+	probe._sample()
+	var world := PackedVector2Array()
+	for p in probe.points:
+		world.append(Vector2(p.x, p.z))
+	var measured := probe.length
+	probe.free()
+	var marks: Array = []
+	var c: PackedFloat64Array = native.crossings()
+	for i in range(0, c.size(), 5):
+		var w := world[clampi(int(c[i]), 0, world.size() - 1)]
+		marks.append([w.x, w.y, int(c[i + 2])])
+	out["ok"] = true
+	out["control_points"] = cps
+	out["layout_hash"] = RaceTrack.hash_of(cps)
+	out["outline"] = world
+	out["crossings"] = marks
+	out["length"] = measured
+	out["ms"] = (Time.get_ticks_usec() - t0) / 1000.0
+	return out
+
+
+## The cleaner makes a loop out of anything, so turn down what isn't one first.
+static func _shape_problem(stroke: PackedVector2Array) -> String:
+	var path := 0.0
+	var box := Rect2(stroke[0], Vector2.ZERO)
+	for i in range(1, stroke.size()):
+		path += stroke[i].distance_to(stroke[i - 1])
+		box = box.expand(stroke[i])
+	var span := maxf(box.size.x, box.size.y)
+	if span < 1e-3 or minf(box.size.x, box.size.y) < span * 0.12:
+		return "That's a line. Draw a closed loop."
+	if stroke[0].distance_to(stroke[stroke.size() - 1]) > path * 0.25:
+		return "End the loop near where it started."
+	return ""
+
+
+## Rounds a stroke the way it is stored, so what is cleaned now is what is rebuilt later.
+static func quantise(stroke: PackedVector2Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for p in stroke:
+		out.append(Vector2(snappedf(p.x, 0.1), snappedf(p.y, 0.1)))
+	return out
+
+
+static func next_name() -> String:
+	var used := {}
+	for r: Dictionary in list():
+		used[String(r.get("name", ""))] = true
+	var k := list().size() + 1
+	while used.has("Track %d" % k):
+		k += 1
+	return "Track %d" % k
+
+
+## Saves a new drawing. Returns the record, or {} with "error" set.
+static func create(stroke: PackedVector2Array, length: float, track_name := "") -> Dictionary:
+	var s := quantise(stroke)
+	var a := analyse(s, length)
+	if not a["ok"]:
+		return {"error": a["error"]}
+	var now := Time.get_datetime_string_from_system(true)
+	var id := "%x%04x" % [int(Time.get_unix_time_from_system() * 1000.0), randi() % 0x10000]
+	var pts: Array = []
+	for p in s:
+		pts.append([p.x, p.y])
+	var rec := {
+		"format": FORMAT,
+		"id": id,
+		"name": _clean_name(track_name) if _clean_name(track_name) != "" else next_name(),
+		"stroke": pts,
+		"length": length,
+		"created": now,
+		"last_raced": "",
+		"best_laps": {},
+		"ai_tuned": [],
+		"layout_hash": a["layout_hash"],
+		"lap_length": snappedf(a["length"], 0.1),
+		"crossings": a["crossings"].map(func(m: Array) -> Array: return [snappedf(m[0], 0.1), snappedf(m[1], 0.1), m[2]]),
+		"outline": _thin(a["outline"]),
+	}
+	return rec if _write(rec) else {"error": "Couldn't save the track."}
+
+
+static func rename(id: String, new_name: String) -> bool:
+	var rec := find(id)
+	var n := _clean_name(new_name)
+	if rec.is_empty() or n == "":
+		return false
+	rec["name"] = n
+	return _write(rec)
+
+
+static func remove(id: String) -> bool:
+	var rec := find(id)
+	if rec.is_empty():
+		return false
+	var err := DirAccess.remove_absolute(ProjectSettings.globalize_path(_path(String(rec["id"]))))
+	_cache.erase(String(rec["id"]))
+	return err == OK
+
+
+static func mark_raced(id: String) -> void:
+	var rec := find(id)
+	if not rec.is_empty():
+		rec["last_raced"] = Time.get_datetime_string_from_system(true)
+		_write(rec)
+
+
+## Keeps the best lap per car. Returns true when it is a new best.
+static func record_lap(id: String, car_id: String, seconds: float) -> bool:
+	var rec := find(id)
+	if rec.is_empty() or seconds <= 0.0:
+		return false
+	var laps: Dictionary = rec.get("best_laps", {})
+	var old := float(laps.get(car_id, 0.0))
+	if old > 0.0 and old <= seconds:
+		return false
+	laps[car_id] = snappedf(seconds, 0.001)
+	rec["best_laps"] = laps
+	return _write(rec)
+
+
+static func mark_tuned(id: String, car_id: String) -> void:
+	var rec := find(id)
+	if rec.is_empty():
+		return
+	var tuned: Array = rec.get("ai_tuned", [])
+	if not car_id in tuned:
+		tuned.append(car_id)
+		rec["ai_tuned"] = tuned
+		_write(rec)
+
+
+static func stroke_of(rec: Dictionary) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for p in rec.get("stroke", []):
+		out.append(Vector2(float(p[0]), float(p[1])))
+	return out
+
+
+## Cleans the saved stroke again: the control points the track is built from.
+static func control_points(rec: Dictionary) -> PackedVector2Array:
+	var stroke := stroke_of(rec)
+	if stroke.size() < MIN_STROKE:
+		return PackedVector2Array()
+	return NativeTrack.new().clean_sketch(stroke, float(rec.get("length", 2400.0)))
+
+
+static func outline(rec: Dictionary) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for p in rec.get("outline", []):
+		out.append(Vector2(float(p[0]), float(p[1])))
+	return out
+
+
+static func detail(rec: Dictionary) -> String:
+	var n := (rec.get("crossings", []) as Array).size()
+	var km := float(rec.get("lap_length", rec.get("length", 0.0))) / 1000.0
+	if n == 0:
+		return "%.1f km · no crossings" % km
+	return "%.1f km · %d crossing%s" % [km, n, "" if n == 1 else "s"]
+
+
+static func length_index(rec: Dictionary) -> int:
+	var l := float(rec.get("length", 2400.0))
+	var best := 0
+	for i in LENGTHS.size():
+		if absf(LENGTHS[i] - l) < absf(LENGTHS[best] - l):
+			best = i
+	return best
+
+
+static func _clean_name(s: String) -> String:
+	return s.strip_edges().replace("\n", " ").left(32)
+
+
+static func _thin(world: PackedVector2Array) -> Array:
+	var out: Array = []
+	var step := maxf(world.size() / float(OUTLINE_POINTS), 1.0)
+	var i := 0.0
+	while int(i) < world.size():
+		var p := world[int(i)]
+		out.append([snappedf(p.x, 0.1), snappedf(p.y, 0.1)])
+		i += step
+	return out
+
+
+static func _path(file: String) -> String:
+	return "%s/%s.json" % [dir(), file]
+
+
+static func _write(rec: Dictionary) -> bool:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir()))
+	var f := FileAccess.open(_path(String(rec["id"])), FileAccess.WRITE)
+	if f == null:
+		push_warning("could not save %s (%s)" % [_path(String(rec["id"])), error_string(FileAccess.get_open_error())])
+		return false
+	f.store_string(JSON.stringify(rec, "\t", false, true))
+	f.close()
+	_cache[String(rec["id"])] = rec
+	return true
+
+
+## Reads the folder when it changes (another launch, or a test switching folders).
+static func _refresh() -> void:
+	var d := dir()
+	if d == _cache_dir:
+		return
+	_cache_dir = d
+	reload()
+
+
+static func reload() -> void:
+	_cache.clear()
+	_cache_dir = dir()
+	if not DirAccess.dir_exists_absolute(_cache_dir):
+		return
+	for f in DirAccess.get_files_at(_cache_dir):
+		if not f.ends_with(".json"):
+			continue
+		var data = JSON.parse_string(FileAccess.get_file_as_string("%s/%s" % [_cache_dir, f]))
+		if data is Dictionary and data.has("id") and data.has("stroke"):
+			_cache[String(data["id"])] = data

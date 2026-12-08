@@ -7,6 +7,8 @@ const THREADS := 6
 const BUDGET := 0.5
 const SHOW_RESULT := 6.0
 
+signal tuned(ok: bool)
+
 var car: Car
 var race: RaceDirector
 var budget := BUDGET
@@ -60,7 +62,8 @@ static func covered(t: CarTuning, line: RacingLine = null) -> bool:
 	defaults.tire_grip = grip
 	if tuning_key(defaults) != tuning_key(t):
 		return false
-	if absf(grip - 1.15) < 0.001:
+	# The shipped tune at grip 1.15 covers the built-in circuit only; a drawn track has none.
+	if absf(grip - 1.15) < 0.001 and (line == null or not line.track.custom):
 		return true
 	if line != null:
 		for tune in TrackTune.grip_table(line, t.car_id):
@@ -119,12 +122,21 @@ func _process(delta: float) -> void:
 
 
 func _start(key: String) -> void:
-	if race.tune == null:
+	var base := race.tune
+	var cache := ProjectSettings.globalize_path("res://ai/racing_line.tres")
+	if race.track.custom:
+		# A drawn track has no tune to adapt: start from the default parameters on the
+		# solved line (an empty line_offsets keeps it), as racer_tune does for a drawing.
+		cache = ""
+		if base == null:
+			base = TrackTune.new()
+			base.signature = race.line.signature()
+			base.line_offsets = PackedFloat32Array()
+	if base == null:
 		return
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CACHE_DIR))
 	var out := ProjectSettings.globalize_path(cache_path(race.line, car.tuning))
-	var cache := ProjectSettings.globalize_path("res://ai/racing_line.tres")
-	if _native.start(race.track.native, car.tuning, race.tune, cache, out, THREADS, budget):
+	if _native.start(race.track.native, car.tuning, base, cache, out, THREADS, budget):
 		_active_key = key
 
 
@@ -139,3 +151,4 @@ func _finish() -> void:
 	else:
 		_message = "AI kept its previous tune (%s)" % _native.phase()
 	_message_left = SHOW_RESULT
+	tuned.emit(_native.succeeded())

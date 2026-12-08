@@ -39,6 +39,14 @@ static var sketch_length := 2400.0
 ## of the proving ground at the origin, like the built-in circuit.
 const SKETCH_OFFSET := Vector3(0, 0, 240)
 
+## The catalogue id to build ("circuit" or a saved track's "user:<id>"), set by the
+## drive scene before this node is ready. Left empty, the sketch statics and the
+## SKETCH_TRACK variable above still pick a drawing (the prototype and tests).
+var track_id := ""
+## What was actually built: track_id, or "sketch" for a drawing from the statics or
+## SKETCH_TRACK, or "circuit".
+var built_id := "circuit"
+
 var points := PackedVector3Array()
 var tangents := PackedVector3Array()
 var curvature := PackedFloat32Array()
@@ -100,6 +108,18 @@ func _ready() -> void:
 
 
 func _resolve_control_points() -> PackedVector2Array:
+	if UserTracks.is_user_id(track_id):
+		var rec := UserTracks.find(track_id)
+		var cps := UserTracks.control_points(rec) if not rec.is_empty() else PackedVector2Array()
+		if cps.size() >= 8:
+			custom = true
+			built_id = track_id
+			origin_offset = SKETCH_OFFSET
+			return cps
+		push_warning("saved track %s could not be rebuilt; using the built-in circuit" % track_id)
+		return _builtin_points()
+	if track_id != "":
+		return _builtin_points()
 	var stroke := sketch_stroke.duplicate()
 	var length := sketch_length
 	var path := OS.get_environment("SKETCH_TRACK")
@@ -114,9 +134,15 @@ func _resolve_control_points() -> PackedVector2Array:
 		var cps: PackedVector2Array = native.clean_sketch(stroke, length)
 		if cps.size() >= 8:
 			custom = true
+			built_id = "sketch"
 			origin_offset = SKETCH_OFFSET
 			return cps
 		push_warning("sketch could not be cleaned; using the built-in circuit")
+	return _builtin_points()
+
+
+func _builtin_points() -> PackedVector2Array:
+	built_id = "circuit"
 	var out := PackedVector2Array()
 	for c: Vector2 in CONTROL_POINTS:
 		out.append(c)
@@ -126,7 +152,11 @@ func _resolve_control_points() -> PackedVector2Array:
 ## Identifies the layout for caches (racing line, AI tunes). The built-in circuit keeps
 ## the hash its shipped caches were saved with.
 func layout_hash() -> int:
-	return Array(control_points).hash() if custom else CONTROL_POINTS.hash()
+	return hash_of(control_points) if custom else CONTROL_POINTS.hash()
+
+
+static func hash_of(cps: PackedVector2Array) -> int:
+	return Array(cps).hash()
 
 
 func on_deck(i: int) -> bool:

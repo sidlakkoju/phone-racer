@@ -58,17 +58,29 @@ Feasible. Everything except the phone UI works end to end in the prototype:
 
 Every new path is taken only when a track has crossings or was drawn. `cargo test` gives the same results as `main` (`line_parity` already fails on `main`). The garage, rewind and menu tests pass, and the elevation report for the built-in track is identical.
 
+## Drawing and saving in the front end
+
+The track step lists the built-in circuit, the player's saved tracks (name, length, crossings, an outline, and the AI status), then **Draw a new track**.
+
+- **Drawing screen** (`scripts/menu/track_sketch.gd`): draw one loop; the cleaned circuit is drawn over it with each crossing marked bridge or tunnel. Short, medium or long (1.6, 2.4, 3.4 km), a name (defaults to "Track N"), Clear, Save, Back. A line or an open stroke is refused with a message before cleaning.
+- **Saving** (`scripts/world/user_tracks.gd`): one JSON file per track in `user://tracks/<id>.json` (`PHONE_RACER_TRACKS_DIR` moves it). It keeps the raw stroke (rounded to 0.1 px), the length, the name, created and last-raced dates, the best lap per car, the cars the AI has been tuned for, and `layout_hash` (`RaceTrack.layout_hash()` of the cleaned control points). The outline and crossings are stored too, only for thumbnails. The track itself is always rebuilt from the stroke and length, since `clean_sketch` is deterministic.
+- **Picking a track** stores `user:<id>` in `RaceSettings.track`. The drive scene is built around one track, so choosing a different one rebuilds the scene (`DriveScene.rebuild_for_track`) with the same settings and reopens the menu on the same step; the 3D background then previews the chosen track. Stepping through the list waits 0.6 s before rebuilding. Picking the circuit again rebuilds the circuit, which resets everything drawn-track specific.
+- **Rename and delete**: buttons on the track card, or R and Del; delete asks first.
+- **AI**: `AiTuner` starts a drawn track from the default parameters on the solved line (an empty `TrackTune`), as `racer_tune` does for a drawing, and caches the result per layout and car as before. A drawn track no longer counts as covered by the circuit's shipped tune.
+- Test: `tests/user_tracks_test.gd`.
+
 ## Trying it
 
-- **Desktop drawing:** `godot --path game res://scenes/sketch_pad.tscn`. Drag to draw, Enter to drive, 1/2/3 for 1.6/2.4/3.4 km.
+- **In the game:** Track step → Draw a new track.
+- **Desktop drawing prototype:** `godot --path game res://scenes/sketch_pad.tscn`. Drag to draw, Enter to drive, 1/2/3 for 1.6/2.4/3.4 km.
 - **From a file:** `SKETCH_TRACK=stroke.json` (a JSON array of `[x, y]`) builds that drawing in place of the circuit, in the game or any test.
 - **Tuning the AI for it:** `SKETCH=stroke.json WORK=… INSTALL=0 racer_tune pipeline`, then `TRACK_TUNE=…/track_tune.tres` loads the tune in the game.
 
 ## What the prototype leaves out
 
 - **Phone drawing.** Proposed: a full-screen SwiftUI `Canvas` with a `DragGesture`. The stroke goes to the game as a new `sketch` command of int16 points, chunked to stay under 1.2 KB per packet (about 280 points each) with a sequence number and a final chunk flag. Old games ignore the unknown command, and old phones never send it, so it stays compatible both ways. The game answers with the cleaned outline, so the phone can show it.
-- **Menu and saving.** The sketch pad is its own scene. A real version needs a "Draw a track" entry in the front end, saved tracks (`user://tracks/<hash>.json`) in `TrackCatalog`, and a per-track AI tune cache keyed by `layout_hash()` and car, like the background tuner's cache.
-- **Tuning on creation.** An untuned AI is slow and spins. The simplest product: build the track (about 3 s), let the player drive at once, run the existing background tuner (`ai_tuner.gd`, about 3 minutes, paused while racing), and offer races once it finishes. A shorter "quick" pipeline could make that about a minute.
+- ~~**Menu and saving.**~~ Done: see [Drawing and saving in the front end](#drawing-and-saving-in-the-front-end).
+- **Tuning on creation.** The background tuner now runs for a saved track while it is shown in the menu or driven (about 75 s for the figure eight on this machine, paused while racing). Races are offered straight away; the AI is untuned until it finishes. A shorter "quick" pipeline could make that faster.
 - **Visual gaps at crossings.** Grass under the deck is lowered as if under a road; the terrain shader's surface field near a crossing can pick the wrong road; the floodlights still light the road surface inside a tunnel.
 - **Pit lane.** Only drawings with a straight of at least 100 m get one. The figure eight's pit building was dropped as overlapping a road.
 
