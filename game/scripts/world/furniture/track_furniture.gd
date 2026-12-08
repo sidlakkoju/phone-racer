@@ -32,6 +32,9 @@ const SPONSOR_CURVATURE := 1.0 / 120.0
 const BOARD_GAP := 1.2
 const WALL_FRICTION := 0.3
 const ROAD_CLEAR := 0.5
+## A marshal post is not put where the ground under it rises or falls more than this.
+const POST_RELIEF := 1.3
+const PIT_BAND_STEP := 2.5
 const LIGHT_RED := Color(1.0, 0.06, 0.03)
 const PANEL_GREEN := Color(0.05, 1.0, 0.18)
 const PANEL_YELLOW := Color(1.0, 0.66, 0.0)
@@ -82,7 +85,14 @@ var straight_to := 0.0
 var line_d := {}
 var line_kind := {}
 var req := {}
+## Each item is [asset, LOD class, transform, family, grass] and, for a barrier tile,
+## its joint trim: Vector4(lean at start, lean at end, drop at start, drop at end). A
+## lean slides an end section along the run by that many metres per metre of depth, so
+## it lies in the mitre plane it shares with the next tile; a drop lowers an end to its
+## neighbour's height. furniture.gdshaderinc applies it; the collision box stays square.
 var items: Array = []
+## Every run of barrier tiles, in laying order: the tiles' entries in `items`.
+var runs: Array = []
 var board_items: Array = []
 var start_lights: Array[GeometryInstance3D] = []
 var marshal_panels: Array = []
@@ -256,11 +266,14 @@ func _on_pit_road(q: Vector3, hint: int) -> bool:
 	if pit_side == 0.0 or track.surfaces == null or track.surfaces.pit.size() < 8:
 		return false
 	var s := s_rel(hint)
-	if s >= pad[2] and s <= pad[3]:
+	# The band is sampled every 2 m, so the lane's own edges reach one sample past the
+	# pit wall's ends; the wall's last tile there is not on the lane.
+	if s >= pad[2] - PIT_BAND_STEP and s <= pad[3] + PIT_BAND_STEP:
 		return false
 	var b := track.surfaces.pit_band(s)
 	var lat := track.lateral_offset(q, hint) * pit_side
-	return b.y > 0.0 and lat > b.x - ROAD_CLEAR and lat < b.y + ROAD_CLEAR
+	# A barrier laid exactly ROAD_CLEAR off the paving is clear of it.
+	return b.y > 0.0 and lat > b.x - ROAD_CLEAR + 0.01 and lat < b.y + ROAD_CLEAR - 0.01
 
 
 func ground(flat: PackedVector2Array) -> PackedFloat64Array:
@@ -350,6 +363,9 @@ func _barrier_lines() -> void:
 			smooth[i] = d[i] - cut[i]
 		for i in n:
 			if fit[i] < 0.0 or smooth[i] < r[i] - 0.05 or _violation(_at(i, sd, smooth[i]), i) > 0.4:
+				smooth[i] = -1.0
+			# A bridge's parapets and a tunnel's walls are the barrier where they stand.
+			if track.structures != null and (track.structures.keep_clear[sd] as PackedByteArray)[i] == 1:
 				smooth[i] = -1.0
 		line_d[sd] = smooth
 		var kinds := PackedByteArray()
@@ -501,13 +517,98 @@ func _lay_run(sd: int, idx: PackedInt32Array, kind: int, gap_before: bool, gap_a
 			heads.append("armco_start")
 		if tail_gap:
 			tails.append("armco_end")
-	_lay_poly(poly, toward, family, heads, tails, true)
+	var tangled := _tile_count(poly, family, heads, tails)
+	if not _untangle(poly, toward):
+		_lay_poly(poly, toward, family, heads, tails, true)
+		return
+	# Cutting a loop out leaves a corner where the line crossed itself.
+	var corners := PackedInt32Array()
+	for k in range(1, poly.size() - 1):
+		var d0 := Vector2(poly[k].x - poly[k - 1].x, poly[k].z - poly[k - 1].z)
+		var d1 := Vector2(poly[k + 1].x - poly[k].x, poly[k + 1].z - poly[k].z)
+		if absf(d0.angle_to(d1)) > deg_to_rad(50.0):
+			corners.append(k)
+	# Each stretch between two corners is its own run, so tiles end on the corner
+	# instead of cutting across it.
+	var laid := 0
+	var none: Array[String] = []
+	corners.append(poly.size() - 1)
+	var from := 0
+	for c in corners.size():
+		var to := corners[c]
+		laid += _lay_poly(poly.slice(from, to + 1), toward.slice(from, to + 1), family, heads if c == 0 else none, tails if c == corners.size() - 1 else none, true)
+		from = to
+	# Take the random picks the tangled line would have, so every later choice of
+	# variant and sponsor is the one it was before this run was straightened.
+	for k in tangled - laid:
+		_rng.randi()
 
 
-func _lay_poly(poly: PackedVector3Array, toward: PackedVector3Array, family: String, heads: Array[String], tails: Array[String], grass: bool) -> void:
+## Removes the loops of a barrier line. On the inside of a bend tighter than the line's
+## distance from the road, the offset line runs backwards and crosses itself, and the
+## tiles laid along it pile up in a knot. Each backward stretch is cut out at the point
+## where the line crosses itself. Returns whether anything changed.
+func _untangle(poly: PackedVector3Array, toward: PackedVector3Array) -> bool:
+	var changed := false
+	for pass_i in 8:
+		var m := poly.size()
+		var a := -1
+		for k in m - 1:
+			# `toward` points at the road; with the road on the right the line runs this way.
+			var ahead := Vector3.UP.cross(toward[k]).lerp(Vector3.UP.cross(toward[k + 1]), 0.5)
+			if (poly[k + 1] - poly[k]).dot(ahead) < 0.0:
+				a = k
+				break
+		if a < 0:
+			break
+		var b := a
+		while b < m - 2 and (poly[b + 2] - poly[b + 1]).dot(Vector3.UP.cross(toward[b + 1])) < 0.0:
+			b += 1
+		var cut_from := a
+		var cut_to := b + 1
+		var cross := poly[a].lerp(poly[b + 1], 0.5)
+		var found := false
+		for i in range(a - 1, maxi(a - 30, -1), -1):
+			for j in range(b + 1, mini(b + 30, m - 1)):
+				var hit = Geometry2D.segment_intersects_segment(Vector2(poly[i].x, poly[i].z), Vector2(poly[i + 1].x, poly[i + 1].z), Vector2(poly[j].x, poly[j].z), Vector2(poly[j + 1].x, poly[j + 1].z))
+				if hit != null:
+					cut_from = i + 1
+					cut_to = j
+					cross = Vector3(hit.x, lerpf(poly[i].y, poly[j + 1].y, 0.5), hit.y)
+					found = true
+					break
+			if found:
+				break
+		var tw := (toward[maxi(cut_from - 1, 0)] + toward[mini(cut_to + 1, m - 1)]).normalized()
+		for k in range(cut_to, cut_from - 1, -1):
+			poly.remove_at(k)
+			toward.remove_at(k)
+		poly.insert(cut_from, cross)
+		toward.insert(cut_from, tw)
+		changed = true
+	return changed
+
+
+## How many tiles `_lay_poly` lays along a line (one random pick each).
+func _tile_count(poly: PackedVector3Array, family: String, heads: Array[String], tails: Array[String]) -> int:
+	var total := 0.0
+	for k in range(1, poly.size()):
+		total += Vector2(poly[k].x - poly[k - 1].x, poly[k].z - poly[k - 1].z).length()
+	var fixed := 0.0
+	for h in heads + tails:
+		fixed += FurnitureCatalog.TILE[h]
+	var count := roundi((total - fixed) / FurnitureCatalog.TILE[family])
+	if count < 1:
+		if poly.size() < 2 or total < 6.0:
+			return 0
+		count = 1
+	return count + heads.size() + tails.size()
+
+
+func _lay_poly(poly: PackedVector3Array, toward: PackedVector3Array, family: String, heads: Array[String], tails: Array[String], grass: bool) -> int:
 	var m := poly.size()
 	if m < 2:
-		return
+		return 0
 	var arc := PackedFloat32Array()
 	arc.resize(m)
 	arc[0] = 0.0
@@ -521,7 +622,7 @@ func _lay_poly(poly: PackedVector3Array, toward: PackedVector3Array, family: Str
 	var count := roundi((total - fixed) / tile)
 	if count < 1:
 		if total < 6.0:
-			return
+			return 0
 		count = 1
 	var scale := (total - fixed) / (count * tile)
 	var plan: Array = []
@@ -545,6 +646,7 @@ func _lay_poly(poly: PackedVector3Array, toward: PackedVector3Array, family: Str
 		specs.append([asset, entry[0], a[0], b[0], (a[1] + b[1]).normalized(), nominal])
 		u = u1
 	_place_pieces(specs, grass)
+	return specs.size()
 
 
 func _poly_at(poly: PackedVector3Array, toward: PackedVector3Array, arc: PackedFloat32Array, u: float) -> Array:
@@ -571,6 +673,7 @@ func _place_pieces(specs: Array, grass: bool) -> void:
 		for q in [p0, p1, (p0 + p1) * 0.5, p0 - tw * depth, p1 - tw * depth]:
 			flat.append(Vector2(q.x, q.z))
 	var ys := ground(flat)
+	var run: Array = []
 	for k in specs.size():
 		var sp: Array = specs[k]
 		var p0: Vector3 = sp[2]
@@ -591,6 +694,35 @@ func _place_pieces(specs: Array, grass: bool) -> void:
 		var xf := Transform3D(Basis(x_full / nominal, Vector3.UP, z), o)
 		var fam: String = sp[1]
 		_add(sp[0], _class_of(fam), xf, fam, grass)
+		run.append(items[items.size() - 1])
+	_trim_joints(run)
+	runs.append(run)
+
+
+## Works out each tile's joint trim (see `items`), so neighbours meet on a shared
+## section on the back face as well as the front, and at one height.
+func _trim_joints(run: Array) -> void:
+	var trims: Array[Vector4] = []
+	trims.resize(run.size())
+	trims.fill(Vector4.ZERO)
+	for k in run.size() - 1:
+		var a: Transform3D = run[k][2]
+		var b: Transform3D = run[k + 1][2]
+		var la: float = FurnitureCatalog.TILE[run[k][3]]
+		var xa := Vector3(a.basis.x.x, 0.0, a.basis.x.z)
+		var xb := Vector3(b.basis.x.x, 0.0, b.basis.x.z)
+		var cos1 := 1.0 + a.basis.z.dot(b.basis.z)
+		# Past 120 degrees a mitre would run away; leave the tiles square.
+		if cos1 > 0.5:
+			var mitre := (a.basis.z + b.basis.z) / cos1
+			trims[k].y = mitre.dot(xa) / xa.length_squared()
+			trims[k + 1].x = mitre.dot(xb) / xb.length_squared()
+		var end_a := a.origin.y + a.basis.x.y * la
+		var joint := minf(end_a, b.origin.y)
+		trims[k].w = joint - end_a
+		trims[k + 1].z = joint - b.origin.y
+	for k in run.size():
+		(run[k] as Array).append(trims[k])
 
 
 func _class_of(family: String) -> String:
@@ -640,6 +772,21 @@ func _seat(xf: Transform3D, size: Vector3, sink: float) -> Transform3D:
 		lo = minf(lo, y)
 	xf.origin.y = lo - sink
 	return xf
+
+
+## The difference between the highest and lowest ground under a footprint.
+func _relief(xf: Transform3D, size: Vector3) -> float:
+	var flat := PackedVector2Array()
+	for fx in [0.0, 0.5, 1.0]:
+		for fz in [0.0, 0.5, 1.0]:
+			var q := xf * Vector3(size.x * fx, 0.0, -size.z * fz)
+			flat.append(Vector2(q.x, q.z))
+	var lo := INF
+	var hi := -INF
+	for y in ground(flat):
+		lo = minf(lo, y)
+		hi = maxf(hi, y)
+	return hi - lo
 
 
 func _seat_centre(xf: Transform3D, radius: float, sink: float) -> Transform3D:
@@ -866,6 +1013,9 @@ func _marshal_posts() -> void:
 				if not _free_behind(i, side_try, from, 4.2, 5.6):
 					continue
 				var xf := _prop_span(s_at[i] - 1.9, s_at[i] + 1.9, side_try, from)
+				# Not across a cutting's edge or a retaining wall.
+				if _relief(xf, Vector3(4.2, 0.0, 3.8)) > POST_RELIEF:
+					continue
 				xf = _seat(xf, Vector3(4.2, 0.0, 3.8), 0.05)
 				_add("marshal_post", "prop", xf, "marshal_post", false)
 				marshal_panels.append([s_at[i], xf, null])
@@ -1081,18 +1231,29 @@ func _build_garages() -> void:
 
 func _render(list: Array, root: Node3D) -> void:
 	var groups := {}
+	var trims := {}
 	for it: Array in list:
 		var xf: Transform3D = it[2]
 		var cell := Vector2i(floori(xf.origin.x / CELL), floori(xf.origin.z / CELL))
 		var key := "%s|%s|%d|%d" % [it[0], it[1], cell.x, cell.y]
+		var trim := Color(0, 0, 0, 0)
+		if it.size() > 5:
+			# As the shader wants it: the value at the start and its change per metre.
+			var t: Vector4 = it[5]
+			var tile: float = FurnitureCatalog.TILE[it[3]]
+			trim = Color(t.x, (t.y - t.x) / tile, t.z, (t.w - t.z) / tile)
 		if not groups.has(key):
 			groups[key] = []
+			trims[key] = []
 		(groups[key] as Array).append(xf)
+		(trims[key] as Array).append(trim)
 		if it[4]:
 			var gkey := "%s|grass|%d|%d" % [it[0], cell.x, cell.y]
 			if not groups.has(gkey):
 				groups[gkey] = []
+				trims[gkey] = []
 			(groups[gkey] as Array).append(xf)
+			(trims[gkey] as Array).append(trim)
 	for key: String in groups:
 		var parts := key.split("|")
 		var asset := parts[0]
@@ -1101,7 +1262,7 @@ func _render(list: Array, root: Node3D) -> void:
 		if cls == "grass":
 			var gm: Mesh = FurnitureCatalog.asset(asset).get("grass")
 			if gm != null:
-				_mmi(root, gm, xfs, 0.0, LOD_CLASS["grass"][0], INF, false, false)
+				_mmi(root, gm, xfs, 0.0, LOD_CLASS["grass"][0], INF, false, false, false, trims[key])
 			continue
 		var spec: Array = LOD_CLASS[cls]
 		var begin := 0.0
@@ -1111,21 +1272,27 @@ func _render(list: Array, root: Node3D) -> void:
 			var end: float = spec[l]
 			if mesh != null:
 				var proxied: bool = l == 0 and proxy != null and spec[3][0]
-				_mmi(root, mesh, xfs, begin, end, spec[2], spec[3][l] and not proxied, not proxied)
+				_mmi(root, mesh, xfs, begin, end, spec[2], spec[3][l] and not proxied, not proxied, false, trims[key])
 				if proxied:
-					_mmi(root, proxy, xfs, begin, end, spec[2], true, true, true)
+					_mmi(root, proxy, xfs, begin, end, spec[2], true, true, true, trims[key])
 			begin = end
 		_specials(asset, xfs, root)
 
 
-func _mmi(root: Node3D, mesh: Mesh, xfs: Array, begin: float, end: float, cap: float, shadow: bool, can_shadow: bool, shadow_only := false) -> void:
+func _mmi(root: Node3D, mesh: Mesh, xfs: Array, begin: float, end: float, cap: float, shadow: bool, can_shadow: bool, shadow_only := false, trims: Array = []) -> void:
 	FurnitureMaterials.fix_mesh(mesh)
+	var trimmed := false
+	for t: Color in trims:
+		trimmed = trimmed or t != Color(0, 0, 0, 0)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = trimmed
 	mm.mesh = mesh
 	mm.instance_count = xfs.size()
 	for k in xfs.size():
 		mm.set_instance_transform(k, xfs[k])
+		if trimmed:
+			mm.set_instance_custom_data(k, trims[k])
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.set_meta("gfx_lod", [begin, end, cap, shadow, can_shadow, shadow_only])

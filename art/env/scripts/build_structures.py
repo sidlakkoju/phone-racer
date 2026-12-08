@@ -3,8 +3,9 @@
     python art/env/scripts/texgen_structures.py
     blender -b --factory-startup -P art/env/scripts/build_structures.py
 
-Every piece is a 2 m module that TrackStructures tiles, scales along its run and shears,
-so one kit fits any span, skew, bank and crest. Blender axes: X along the run, front face
+Every piece is a 2 m module that TrackStructures tiles along a run and bends between the
+joint frames at its two ends (RunBend), so one kit fits any span, skew, bank and crest
+with closed joints. Blender axes: X along the run, front face
 on Y = 0 with the body behind it (+Y), Z up. Tunnel linings and portals instead have X
 across the lower road and their origin on the crown of the roof.
 """
@@ -121,7 +122,10 @@ def pilaster(finish):
 
 
 def deck_slab(lod):
-    """The slab under the upper road with an edge beam each side; the road mesh covers the middle."""
+    """The slab under the upper road with an edge beam each side; the road mesh covers the middle.
+
+    The road mesh is 6.5 m wide each side, not 7.5: TrackStructures.deck_mesh moves the
+    footway's inner edge (KIT_FOOTWAY_EDGE) in under the road. Change both together."""
     mb = MB()
     for sd in (-1, 1):
         y0, y1 = sorted((sd * 7.5, sd * DECK_HALF))

@@ -7,7 +7,9 @@ extends Node3D
 ## Track::deck, raycast by the wheels like the terrain), and the ground follows the road
 ## underneath. Everything here is looks and walls: a kit of 2 m modules (built by
 ## art/env/scripts/build_structures.py) is tiled along the deck and along the lower
-## road, scaled along each run and sheared, so it fits any span, skew, bank and crest.
+## road. Every run is a list of joint frames, and each module is bent between the two
+## frames at its ends (RunBend), so neighbours meet exactly on both faces on any curve,
+## skew, bank and crest. `runs` records every run for tests/structure_audit.gd.
 ##
 ## The ground between the two roads is a cliff: the terrain steps from the embankment of
 ## the upper road down to the lower road, 11 to 14 m from the lower road's centre line,
@@ -32,6 +34,13 @@ const BEAM_HALF := 9.2
 const TUNNEL_EXTRA := 6.0
 const WALL_FRICTION := 0.3
 const MODULE := 2.0
+const BARRIER_TILE := 4.0
+## Trackside barriers start this many track points beyond a deck's end, which leaves
+## the link from the parapet room to swing out to their line.
+const LINK_POINTS := 6
+## Modules baked into one mesh. Each mesh fades between detail levels as a whole, so a
+## long run is cut into stretches this many modules long.
+const BAKE_CHUNK := 8
 const WALL_THICK := 0.6
 ## Deck points beyond the span that still carry the deck (Track::build_deck).
 const DECK_OVERLAP := 2
@@ -53,6 +62,11 @@ const LOD_FADE := 0.1
 const LOD_FADE_MIN := 3.0
 const TURF_SHADER := "res://scripts/world/structure_turf.gdshader"
 
+const DECKS := ["deck_slab", "steel_deck"]
+## Where the kit's footway ends on the road side, and where the game moves that edge to.
+const KIT_FOOTWAY_EDGE := 7.5
+const FOOTWAY_EDGE := RaceTrack.HALF_WIDTH - 0.15
+
 const BRIDGES := ["beam", "steel", "arch"]
 const TUNNELS := ["box", "brick", "green"]
 const VARIANTS := {
@@ -71,9 +85,22 @@ var variants: PackedStringArray = []
 ## crossing order: under-road point, covered half-length along it in metres, roof height
 ## above the road, and the wall's distance from its centre line.
 var covers: Array[Dictionary] = []
+## Every run of modules laid, for tests/structure_audit.gd. Each is a Dictionary:
+## `crossing` (index), `name`, `deep` (pieces that hang far below their top edge, whose
+## heights may step at a pilaster) and `pieces`, each [asset, frame a, frame b, RunBend
+## axis, module length].
+var runs: Array[Dictionary] = []
+## Per side (-1, 1), 1 for every track point where the structure is the barrier: beside
+## a deck and its parapets, and beside the lower road where the tunnel, abutments and
+## wing walls stand. TrackFurniture lays no trackside barrier there; `link_barriers`
+## joins the parapets to where its barriers begin.
+var keep_clear := {}
+static var _deck_meshes := {}
 var _body: StaticBody3D
 var _n := 0
 var _items := {}
+var _bent := {}
+var _crossing := 0
 var _turf: SurfaceTool
 var _turf_material: ShaderMaterial
 var _root: Node3D
@@ -99,6 +126,10 @@ func build() -> void:
 			var v = track.surfaces.terrain_material.get_shader_parameter(key)
 			if v != null:
 				_turf_material.set_shader_parameter(key, v)
+	for sd: int in [-1, 1]:
+		var clear := PackedByteArray()
+		clear.resize(_n)
+		keep_clear[sd] = clear
 	var forced := OS.get_environment("STRUCTURE_VARIANT")
 	var c := track.crossings
 	for k in range(0, c.size(), 5):
@@ -117,6 +148,8 @@ func build() -> void:
 				variant = name
 		variants.append(variant)
 		_items = {}
+		_bent = {}
+		_crossing = k / 5
 		_turf = SurfaceTool.new()
 		_turf.begin(Mesh.PRIMITIVE_TRIANGLES)
 		_root = Node3D.new()
@@ -128,6 +161,14 @@ func build() -> void:
 		else:
 			_bridge(x)
 		_flush()
+		for sd: int in [-1, 1]:
+			var clear: PackedByteArray = keep_clear[sd]
+			for j in range(-x.reach - LINK_POINTS + 1, x.reach + LINK_POINTS):
+				clear[x.oi(j)] = 1
+			for m in range(-TRACE_REACH, TRACE_REACH + 1):
+				if x.has_wall(sd, m) or absf(m * MODULE) <= x.cover_half + MODULE:
+					clear[x.ui(m)] = 1
+			keep_clear[sd] = clear
 		covers.append({"under": under, "variant": variant, "half": x.cover_half, "ceiling": x.cover_ceiling, "wall": x.cover_wall})
 		print("structure: %s (%s) at %.0f m over %.0f m, %.0f deg, clearance %.1f m, headroom %.1f m" % [
 			"tunnel" if x.spec["tunnel"] else "bridge", variant, track.surfaces.s_at_fi(over) if track.surfaces else 0.0,
@@ -219,20 +260,31 @@ class Crossing:
 	func uside(m: int) -> Vector3:
 		return flat(s.track.tangents[ui(m)]).cross(Vector3.UP)
 
-	## Banked frame of the upper road at deck point k: [forward, side, up].
-	func oframe(k: int) -> Array:
-		var fwd := (op(k + 1) - op(k - 1)).normalized()
-		var side := fwd.cross(Vector3.UP).normalized()
-		side = (side + Vector3.UP * s.track.bank[oi(k)]).normalized()
-		return [fwd, side, side.cross(fwd).normalized()]
+	func oside(k: int) -> Vector3:
+		return flat(s.track.tangents[oi(k)]).cross(Vector3.UP)
+
+	## One metre across the deck at point k: a metre to the right and the bank's rise
+	## over it. The road surface is built the same way (Track::build_deck), so a piece
+	## laid with this follows the road's cross-fall exactly.
+	func ocross(k: int) -> Vector3:
+		return oside(k) + Vector3.UP * s.track.bank[oi(k)]
 
 	## A point on the deck surface at fractional deck point kf and lateral offset lat.
 	func deck_at(kf: float, lat: float) -> Vector3:
 		var k := int(floor(kf))
 		var t := kf - k
-		var a := op(k) + (oframe(k)[1] as Vector3) * lat
-		var b := op(k + 1) + (oframe(k + 1)[1] as Vector3) * lat
+		var a := op(k) + ocross(k) * lat
+		var b := op(k + 1) + ocross(k + 1) * lat
 		return a.lerp(b, t)
+
+	## The joint frame of a run along the deck at fractional point kf, `lat` metres off
+	## the centre line. `travel` is +1 for a run laid with the track and -1 against it;
+	## the face of the run is on the right of that direction.
+	func deck_frame(kf: float, lat: float, travel: float) -> Transform3D:
+		var k := int(floor(kf))
+		var t := kf - k
+		var along := flat(s.track.tangents[oi(k)].lerp(s.track.tangents[oi(k + 1)], t)) * travel
+		return RunBend.frame(deck_at(kf, lat), along, ocross(k).lerp(ocross(k + 1), t) * travel)
 
 	## Where q sits relative to the deck: [surface height there, lateral offset, on the deck's length].
 	func deck_coords(q: Vector3) -> Array:
@@ -415,7 +467,7 @@ func _bridge(x: Crossing) -> void:
 			var none := PackedByteArray()
 			none.resize(rear.size())
 			none.fill(1)
-			_wall_line(rear, none, sd, spec["wall"], false)
+			_wall_line(rear, none, sd, spec["wall"], false, -1, "shelf wall")
 			_fill_behind(x, sd, pts, zone)
 		else:
 			_fill_behind(x, sd, pts, zone)
@@ -427,26 +479,25 @@ func _bridge(x: Crossing) -> void:
 
 
 func _deck(x: Crossing, asset: String) -> void:
-	for k in range(-x.reach, x.reach):
-		var a := x.op(k)
-		var b := x.op(k + 1)
-		var f := x.oframe(k)
-		var fwd := b - a
-		var up: Vector3 = (f[1] as Vector3).cross(fwd.normalized()).normalized()
-		_emit(asset, Transform3D(Basis(fwd / MODULE * 1.004, up, f[1]), a))
+	var frames: Array[Transform3D] = []
+	for k in range(-x.reach, x.reach + 1):
+		frames.append(x.deck_frame(k, 0.0, 1.0))
+	_lay("deck", asset, frames)
 
 
 func _parapets(x: Crossing, asset: String, height: float) -> void:
 	for sd: int in [-1, 1]:
-		for k in range(-x.reach, x.reach):
-			var k0 := k if sd < 0 else k + 1
-			var k1 := k + 1 if sd < 0 else k
-			var lat := float(sd) * (DECK_HALF - PARAPET_THICK)
-			var a := x.deck_at(k0, lat)
-			var b := x.deck_at(k1, lat)
-			var xf := _run(a, b)
-			_emit(asset, xf)
-			var ortho := Basis((b - a).normalized(), xf.basis.y, xf.basis.z).orthonormalized()
+		# The road-side face is on the right of the laying direction.
+		var frames: Array[Transform3D] = []
+		for k in range(-x.reach, x.reach + 1):
+			frames.append(x.deck_frame(k, float(sd) * (DECK_HALF - PARAPET_THICK), -float(sd)))
+		if sd > 0:
+			frames.reverse()
+		_lay("parapet", asset, frames)
+		for i in frames.size() - 1:
+			var a := frames[i].origin
+			var b := frames[i + 1].origin
+			var ortho := Basis((b - a).normalized(), Vector3.UP, frames[i].basis.z.lerp(frames[i + 1].basis.z, 0.5)).orthonormalized()
 			_collide(Vector3((b - a).length() + 0.05, height + 0.4, PARAPET_THICK), Transform3D(ortho, (a + b) * 0.5 + Vector3.UP * (height - 0.4) * 0.5 - ortho.z * PARAPET_THICK * 0.5))
 
 
@@ -454,28 +505,35 @@ func _parapets(x: Crossing, asset: String, height: float) -> void:
 ## the approach slab never shows from the side.
 func _return_walls(x: Crossing, finish: String, drop: float, gap: Dictionary) -> void:
 	for sd: int in [-1, 1]:
-		for k in range(-x.reach, x.reach):
-			var k0 := k if sd > 0 else k + 1
-			var k1 := k + 1 if sd > 0 else k
-			var lat := float(sd) * (DECK_HALF - 0.05)
-			var a := x.deck_at(k0, lat)
-			var b := x.deck_at(k1, lat)
+		var lat := float(sd) * (DECK_HALF - 0.05)
+		var pieces: Array = []
+		var ks := range(-x.reach, x.reach)
+		if sd < 0:
+			ks.reverse()
+		for k: int in ks:
+			var k0 := float(k if sd > 0 else k + 1)
+			var k1 := float(k + 1 if sd > 0 else k)
 			# Open between the abutments (or tunnel walls); a piece that straddles one is cut at it.
-			var la := x.lat_u(a)
-			var lb := x.lat_u(b)
+			var la := x.lat_u(x.deck_at(k0, lat))
+			var lb := x.lat_u(x.deck_at(k1, lat))
 			var ea := absf(la) - float(gap[1 if la > 0.0 else -1]) - 0.3
 			var eb := absf(lb) - float(gap[1 if lb > 0.0 else -1]) - 0.3
 			if ea < 0.0 and eb < 0.0:
+				_lay_pieces("return wall", "wall_" + finish, pieces, true)
+				pieces = []
 				continue
 			if ea < 0.0:
-				a = a.lerp(b, ea / (ea - eb))
+				k0 = lerpf(k0, k1, ea / (ea - eb))
 			elif eb < 0.0:
-				b = b.lerp(a, eb / (eb - ea))
-			if a.distance_to(b) < 0.15:
+				k1 = lerpf(k1, k0, eb / (eb - ea))
+			if absf(k1 - k0) * MODULE < 0.15:
 				continue
-			a.y -= drop
-			b.y -= drop
-			_emit("wall_" + finish, _run(a, b))
+			var a := x.deck_frame(k0, lat, float(sd))
+			var b := x.deck_frame(k1, lat, float(sd))
+			a.origin.y -= drop
+			b.origin.y -= drop
+			pieces.append([a, b])
+		_lay_pieces("return wall", "wall_" + finish, pieces, true)
 
 
 func _girders(x: Crossing, gap: Dictionary, drop: float) -> void:
@@ -495,13 +553,12 @@ func _girders(x: Crossing, gap: Dictionary, drop: float) -> void:
 			prev = d
 		if is_nan(from) or is_nan(to):
 			continue
-		var count := maxi(1, int(round((to - from))))
-		for i in count:
-			var a := x.deck_at(from + (to - from) * i / count, lat)
-			var b := x.deck_at(from + (to - from) * (i + 1) / count, lat)
-			var f := x.oframe(int(round(from + (to - from) * (i + 0.5) / count)))
-			var fwd := b - a
-			_emit("girder", Transform3D(Basis(fwd / MODULE * 1.003, (f[1] as Vector3).cross(fwd.normalized()).normalized(), f[1]), a))
+		# A joint at each end and at every deck joint between, so the girder bends with the deck.
+		var frames: Array[Transform3D] = [x.deck_frame(from, lat, 1.0)]
+		for k in range(int(ceil(from + 0.3)), int(floor(to - 0.3)) + 1):
+			frames.append(x.deck_frame(k, lat, 1.0))
+		frames.append(x.deck_frame(to, lat, 1.0))
+		_lay("girder", "girder", frames)
 		for end: float in [from + 0.2, to - 0.2]:
 			var p := x.deck_at(end, lat)
 			var bottom := p.y - 1.3
@@ -571,16 +628,21 @@ func _tunnel(x: Crossing) -> void:
 		var ca := crowns[m + mp]
 		var cb := crowns[m + 1 + mp]
 		x.headroom = minf(x.headroom, minf(ca - a.y, cb - b.y))
-		var d := Crossing.flat(b - a)
-		var seg := Vector2(b.x - a.x, b.z - a.z).length()
-		var side := d.cross(Vector3.UP)
-		_emit(spec["lining"], Transform3D(Basis(side, Vector3.UP, -(d * seg * 1.004 + Vector3.UP * (cb - ca)) / MODULE), Vector3(a.x, ca, a.z)))
 		var mid := (a + b) * 0.5
 		var wall_h := maxf(ca, cb) - mid.y + 1.0
 		for sd: float in [-1.0, 1.0]:
-			var at: Vector3 = mid + side * sd * (TUNNEL_HALF + 0.4)
+			# Each box's inner face runs between the same two points as the lining's wall.
+			var wa := a + x.uside(m) * sd * TUNNEL_HALF
+			var wb := b + x.uside(m + 1) * sd * TUNNEL_HALF
+			var wd := Crossing.flat(wb - wa)
+			var at := (wa + wb) * 0.5 + wd.cross(Vector3.UP) * sd * 0.4
 			at.y = mid.y - 1.0 + wall_h * 0.5
-			_collide(Vector3(0.8, wall_h, seg + 0.05), Transform3D(Basis(side, Vector3.UP, -d), at))
+			_collide(Vector3(0.8, wall_h, Vector2(wb.x - wa.x, wb.z - wa.z).length() + 0.05), Transform3D(Basis(wd.cross(Vector3.UP), Vector3.UP, -wd), at))
+	var rings: Array[Transform3D] = []
+	for m in range(-mp, mp + 1):
+		var p := x.up(m)
+		rings.append(Transform3D(Basis(x.uside(m), Vector3.UP, -Crossing.flat(x.s.track.tangents[x.ui(m)])), Vector3(p.x, crowns[m + mp], p.z)))
+	_lay("lining", spec["lining"], rings, false, MODULE, RunBend.ALONG_NEG_Z)
 	var half: float = spec["half"]
 	for e: int in [-1, 1]:
 		var m := e * mp
@@ -721,12 +783,19 @@ func _set_lamps() -> void:
 
 ## A wall along `pts` (front-top corners, in order of increasing station). Its face
 ## turns to the lower road. `zone` marks the points under the deck, which get no coping.
-func _wall_line(pts: Array[Vector3], zone: PackedByteArray, sd: int, finish: String, collide: bool, skip_post := -1) -> void:
+func _wall_line(pts: Array[Vector3], zone: PackedByteArray, sd: int, finish: String, collide: bool, skip_post := -1, name := "wall") -> void:
 	if pts.size() < 2:
 		return
 	var order := range(pts.size())
 	if sd > 0:
 		order.reverse()
+	var line: Array[Vector3] = []
+	for o: int in order:
+		line.append(pts[o])
+	# Mitred at every bend, so the wall and its coping keep their thickness round it.
+	var joints := RunBend.mitred(line)
+	var walls: Array = []
+	var copings: Array = []
 	for oi in order.size() - 1:
 		var ia: int = order[oi]
 		var ib: int = order[oi + 1]
@@ -742,15 +811,25 @@ func _wall_line(pts: Array[Vector3], zone: PackedByteArray, sd: int, finish: Str
 				# The step from the bearing shelf up to the wing wall happens at a pilaster.
 				p.y = maxf(a.y, b.y) if open else minf(a.y, b.y)
 				q.y = p.y
-			var xf := _run(p, q)
-			_emit("wall_" + finish, xf)
+			var piece := [_between(joints[oi], joints[oi + 1], float(i) / count, p), _between(joints[oi], joints[oi + 1], float(i + 1) / count, q)]
+			walls.append(piece)
 			if open:
-				_emit("coping", xf)
+				copings.append(piece)
+			elif not copings.is_empty():
+				_lay_pieces("coping", "coping", copings, true)
+				copings = []
 		if collide:
 			var dir := Vector3(b.x - a.x, 0.0, b.z - a.z).normalized()
 			var basis := Basis(dir, Vector3.UP, dir.cross(Vector3.UP))
 			var top := maxf(a.y, b.y)
-			_collide(Vector3(flat_len + 0.1, 9.0, WALL_THICK), Transform3D(basis, Vector3((a.x + b.x) * 0.5, top - 4.5, (a.z + b.z) * 0.5) - basis.z * WALL_THICK * 0.5))
+			# Where the wall turns away from the road its back runs on past the corner; the
+			# box goes with it, so the boxes of the two walls leave no notch between them.
+			var before := maxf(0.0, WALL_THICK * joints[oi].basis.z.dot(dir))
+			var after := maxf(0.0, -WALL_THICK * joints[oi + 1].basis.z.dot(dir))
+			var mid := Vector3((a.x + b.x) * 0.5, top - 4.5, (a.z + b.z) * 0.5) + dir * (after - before) * 0.5
+			_collide(Vector3(flat_len + before + after + 0.1, 9.0, WALL_THICK), Transform3D(basis, mid - basis.z * WALL_THICK * 0.5))
+	_lay_pieces(name, "wall_" + finish, walls, true)
+	_lay_pieces("coping", "coping", copings, true)
 	for i in pts.size():
 		var edge := i == 0 or i == pts.size() - 1
 		var step := not edge and (zone[i] != zone[i - 1] or zone[i] != zone[i + 1]) and zone[i] == 0
@@ -771,22 +850,25 @@ func _wall_line(pts: Array[Vector3], zone: PackedByteArray, sd: int, finish: Str
 ## A level shelf of ground behind each wing wall, from its top back to where the
 ## terrain reaches that height.
 func _fill_behind(x: Crossing, sd: int, pts: Array[Vector3], zone: PackedByteArray) -> void:
+	if pts.size() < 2:
+		return
+	# One near and one far point per wall point, shared by the quads either side of it,
+	# so the shelf is one strip with no slits where the wall bends.
+	var joints := RunBend.mitred(pts)
+	var near: Array[Vector3] = []
+	var far: Array[Vector3] = []
+	for i in pts.size():
+		# The face is on the right of the laying direction (see _wall_line); the fill goes behind it.
+		var away := joints[i].basis.z.normalized() * (1.0 if sd > 0 else -1.0)
+		near.append(pts[i] + away * (WALL_THICK - 0.1) + Vector3.DOWN * 0.06)
+		far.append(_shelf_end(near[i], away))
 	for i in pts.size() - 1:
 		if zone[i] == 1 and zone[i + 1] == 1:
 			continue
-		var a := pts[i]
-		var b := pts[i + 1]
-		var along := Vector3(b.x - a.x, 0.0, b.z - a.z).normalized()
-		# The face is on the right of the laying direction (see _wall_line); the fill goes behind it.
-		var away := along.cross(Vector3.UP) * (1.0 if sd > 0 else -1.0)
-		var a0 := a + away * (WALL_THICK - 0.1) + Vector3.DOWN * 0.06
-		var b0 := b + away * (WALL_THICK - 0.1) + Vector3.DOWN * 0.06
-		var a1 := _shelf_end(a0, away)
-		var b1 := _shelf_end(b0, away)
 		if sd > 0:
-			_turf_quad(a0, a1, b1, b0)
+			_turf_quad(near[i], far[i], far[i + 1], near[i + 1])
 		else:
-			_turf_quad(a0, b0, b1, a1)
+			_turf_quad(near[i], near[i + 1], far[i + 1], far[i])
 
 
 ## The far edge of the shelf behind a wall: where the ground comes up to the wall's
@@ -810,6 +892,8 @@ func link_barriers(furniture: TrackFurniture) -> void:
 		var over := int(c[k])
 		var reach := int(c[k + 3]) + DECK_OVERLAP
 		_items = {}
+		_bent = {}
+		_crossing = k / 5
 		_turf = SurfaceTool.new()
 		_turf.begin(Mesh.PRIMITIVE_TRIANGLES)
 		_root = get_child(1 + k / 5)
@@ -830,53 +914,132 @@ func link_barriers(furniture: TrackFurniture) -> void:
 				if found == 1:
 					continue
 				var pts: Array[Vector3] = []
+				var end_face := Vector3.ZERO
 				for j in count + 1:
 					var idx := posmod(over + e * (reach + j), _n)
 					var side := Crossing.flat(track.tangents[idx]).cross(Vector3.UP)
+					if j == 0:
+						# The parapet's end section, so the first barrier starts square to it.
+						end_face = (side + Vector3.UP * track.bank[idx]) * -float(sd)
 					var q := track.points[idx] + side * float(sd) * lerpf(inner, target, smoothstep(0.0, 1.0, float(j) / count))
-					q.y = (track.points[idx].y if j == 0 else track.surface_height(q.x, q.z)) - 0.04
+					if j == 0:
+						# On the deck, at the foot of the parapet's face.
+						q.y = track.points[idx].y + track.bank[idx] * float(sd) * inner
+					else:
+						# On the lower of the ground under its face and under its back, so
+						# it never hangs over the embankment's slope.
+						var back := q + side * float(sd) * 0.6
+						q.y = minf(track.surface_height(q.x, q.z), track.surface_height(back.x, back.z))
+					q.y -= 0.04
 					pts.append(q)
 				# Lay with the road on the right of the direction of travel.
 				if (e > 0) == (sd > 0):
 					pts.reverse()
-				_barrier_line(pts)
+				_barrier_line(pts, pts.size() - 1 if (e > 0) == (sd > 0) else 0, end_face)
 		_flush()
 
 
-func _barrier_line(pts: Array[Vector3]) -> void:
+## Lays concrete barriers along `pts`. `anchor` is the point at the parapet's foot, which
+## stays at deck height; the rest settle onto the ground. `end_face` is the face direction
+## of the parapet's end section, which the barrier's end at the anchor takes over.
+func _barrier_line(pts: Array[Vector3], anchor: int, end_face: Vector3) -> void:
 	var length := 0.0
 	for i in pts.size() - 1:
 		length += pts[i].distance_to(pts[i + 1])
-	var count := maxi(1, int(round(length / 4.0)))
+	var count := maxi(1, int(round(length / BARRIER_TILE)))
 	var tile := length / count
 	var at := 0
 	var run := 0.0
-	var prev := pts[0]
+	var line: Array[Vector3] = [pts[0]]
 	for t in range(1, count + 1):
 		var want := tile * t
 		while at < pts.size() - 2 and run + pts[at].distance_to(pts[at + 1]) < want:
 			run += pts[at].distance_to(pts[at + 1])
 			at += 1
 		var seg := pts[at].distance_to(pts[at + 1])
-		var q := pts[at].lerp(pts[at + 1], clampf((want - run) / maxf(seg, 0.001), 0.0, 1.0))
-		var d := q - prev
+		line.append(pts[at].lerp(pts[at + 1], clampf((want - run) / maxf(seg, 0.001), 0.0, 1.0)))
+	var joints := RunBend.mitred(line)
+	var fixed := 0 if anchor == 0 else count
+	joints[fixed].basis.z = end_face
+	# A tile is straight between its joints: where the ground dips under its middle, both
+	# joints go down until it rests on it.
+	for pass_i in 2:
+		for t in count:
+			var mid := line[t].lerp(line[t + 1], 0.5)
+			var back := mid - joints[t].basis.z.lerp(joints[t + 1].basis.z, 0.5).normalized() * 0.6
+			var over := mid.y + 0.04 - minf(track.surface_height(mid.x, mid.z), track.surface_height(back.x, back.z))
+			if over <= 0.0:
+				continue
+			for j: int in [t, t + 1]:
+				if j != fixed:
+					line[j].y -= over * (2.0 if t == fixed or t + 1 == fixed else 1.0)
+	for j in joints.size():
+		joints[j].origin = line[j]
+	var pieces: Array = []
+	var assets: Array = []
+	for t in count:
+		pieces.append([joints[t], joints[t + 1]])
+		assets.append(["concrete_barrier", "concrete_barrier_b", "concrete_barrier_c"][_rng.randi() % 3])
+		var d := line[t + 1] - line[t]
 		var dir := Vector3(d.x, 0.0, d.z).normalized()
 		var front := dir.cross(Vector3.UP)
-		_emit(["concrete_barrier", "concrete_barrier_b", "concrete_barrier_c"][_rng.randi() % 3], Transform3D(Basis(d / 4.0 * 1.002, Vector3.UP, front), prev))
-		_collide(Vector3(d.length() + 0.05, 1.4, 0.6), Transform3D(Basis(dir, Vector3.UP, front), (prev + q) * 0.5 + Vector3.UP * 0.5 - front * 0.3))
-		prev = q
+		_collide(Vector3(d.length() + 0.05, 1.4, 0.6), Transform3D(Basis(dir, Vector3.UP, front), (line[t] + line[t + 1]) * 0.5 + Vector3.UP * 0.5 - front * 0.3))
+	_lay_pieces("barrier link", assets, pieces, false, BARRIER_TILE)
 
 
 # ---------------------------------------------------------------------------------------
 # Pieces
 
 
-## Places a 2 m run piece from a to b: stretched to their distance, sheared to their
-## heights, its front face on the right of the direction of travel.
-func _run(a: Vector3, b: Vector3) -> Transform3D:
-	var d := b - a
-	var dir := Vector3(d.x, 0.0, d.z).normalized()
-	return Transform3D(Basis(d / MODULE * 1.003, Vector3.UP, dir.cross(Vector3.UP)), a)
+## The deck module with its footways widened inwards to the road's edge. The kit's
+## footway starts 7.5 m from the centre line, but the road mesh ends at HALF_WIDTH and
+## kerbs only run through corners, which left the deck open to the road or tunnel below
+## along a 1 m slot each side. The footway's inner edge is moved under the road's edge.
+static func deck_mesh(mesh: Mesh) -> Mesh:
+	var key := mesh.get_instance_id()
+	if _deck_meshes.has(key):
+		return _deck_meshes[key]
+	var out := ArrayMesh.new()
+	for s in mesh.get_surface_count():
+		var arrays := mesh.surface_get_arrays(s)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		for i in verts.size():
+			if absf(absf(verts[i].z) - KIT_FOOTWAY_EDGE) < 0.06 and verts[i].y > -0.1:
+				verts[i].z = signf(verts[i].z) * FOOTWAY_EDGE
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		out.surface_set_material(s, mesh.surface_get_material(s))
+	_deck_meshes[key] = out
+	return out
+
+
+## Lays one module between each pair of consecutive joint frames.
+func _lay(name: String, asset: String, frames: Array[Transform3D], deep := false, length := MODULE, axis := RunBend.ALONG_X) -> void:
+	var pieces: Array = []
+	for i in frames.size() - 1:
+		pieces.append([frames[i], frames[i + 1]])
+	_lay_pieces(name, asset, pieces, deep, length, axis)
+
+
+## Lays a run of modules, each bent between its own two joint frames ([a, b]). `asset`
+## is one name for the whole run or an Array with a name per piece.
+func _lay_pieces(name: String, asset: Variant, pieces: Array, deep := false, length := MODULE, axis := RunBend.ALONG_X) -> void:
+	if pieces.is_empty():
+		return
+	var rec: Array = []
+	for i in pieces.size():
+		var which: String = asset[i] if asset is Array else asset
+		var key := [which, axis, length]
+		if not _bent.has(key):
+			_bent[key] = []
+		(_bent[key] as Array).append(pieces[i])
+		rec.append([which, pieces[i][0], pieces[i][1], axis, length])
+	runs.append({"crossing": _crossing, "name": name, "deep": deep, "pieces": rec})
+
+
+## The joint frame a fraction `t` of the way from frame a to frame b, moved to `origin`.
+static func _between(a: Transform3D, b: Transform3D, t: float, origin: Vector3) -> Transform3D:
+	return Transform3D(Basis(a.basis.x.lerp(b.basis.x, t), a.basis.y.lerp(b.basis.y, t), a.basis.z.lerp(b.basis.z, t)), origin)
 
 
 func _emit(asset: String, xf: Transform3D) -> void:
@@ -923,11 +1086,34 @@ func _flush() -> void:
 			var mi := MultiMeshInstance3D.new()
 			mi.multimesh = mm
 			# Roofs are modelled from below only, so they shadow from both faces.
-			var roof := asset.begins_with("lining_") or asset in ["arch_vault", "deck_slab", "steel_deck"]
+			var roof := asset == "arch_vault"
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED if roof else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			mi.set_meta("gfx_lod", [begin, end])
 			_root.add_child(mi)
 			_apply_lod(mi)
+			begin = end
+	for key: Array in _bent:
+		var pieces: Array = _bent[key]
+		var begin := 0.0
+		for l in FurnitureCatalog.LODS:
+			var mesh: Mesh = FurnitureCatalog.asset(key[0]).get("lod%d" % l)
+			var end: float = LOD_RANGE[l]
+			if mesh == null or DisplayServer.get_name() == "headless":
+				continue
+			FurnitureMaterials.fix_mesh(mesh)
+			if key[0] in DECKS:
+				mesh = deck_mesh(mesh)
+			for from in range(0, pieces.size(), BAKE_CHUNK):
+				var chunk := pieces.slice(from, from + BAKE_CHUNK)
+				var origin: Vector3 = (chunk[chunk.size() / 2][0] as Transform3D).origin
+				var mi := MeshInstance3D.new()
+				mi.mesh = RunBend.bake(mesh, chunk, key[1], key[2], origin)
+				mi.position = origin
+				var roof: bool = (key[0] as String).begins_with("lining_") or key[0] in ["deck_slab", "steel_deck"]
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED if roof else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+				mi.set_meta("gfx_lod", [begin, end])
+				_root.add_child(mi)
+				_apply_lod(mi)
 			begin = end
 	var mesh := _turf.commit()
 	if mesh != null and mesh.get_surface_count() > 0:

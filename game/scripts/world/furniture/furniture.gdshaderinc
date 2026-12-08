@@ -71,6 +71,10 @@ float lod_dither(vec2 p) {
 
 void vertex() {
 	lod_keep = vec2(1.0);
+	// Joint trim of a barrier tile (TrackFurniture.items): its lean at the start and the
+	// lean's change per metre, then the same for its drop. Zero for everything else.
+	VERTEX.x += VERTEX.z * (INSTANCE_CUSTOM.x + INSTANCE_CUSTOM.y * VERTEX.x);
+	VERTEX.y += INSTANCE_CUSTOM.z + INSTANCE_CUSTOM.w * VERTEX.x;
 	model_pos = vec4((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, VERTEX.y);
 	if (!IN_SHADOW_PASS && lod_fade.z + lod_fade.w > 0.0) {
 		float d = distance(MODEL_MATRIX[3].xyz, CAMERA_POSITION_WORLD);
