@@ -4,7 +4,8 @@ extends SceneTree
 # follow the car:
 # - the wing stays stowed when slow, goes to high downforce at speed, to low
 #   drag on a fast straight and to the air brake under hard braking
-# - the front flap, bargeboards and skirts follow downforce demand
+# - the front flap and skirts follow downforce demand; the bargeboards stay
+#   out whenever the wing is up, low drag included
 # - the down-thrusters stay fixed, even under hard braking
 # - the headlight covers open with the headlights, with no glow showing over
 #   them by day
@@ -48,7 +49,8 @@ func _at(name: String, key: String) -> bool:
 	var rest: Transform3D = rests[name]
 	var want := rest.basis
 	if key != "":
-		want = rest.basis * Basis(Vector3.RIGHT, deg_to_rad(float(extras[name][key])))
+		var axis := CarActuators.blender_axis(String(extras[name].get("open_axis", "X")))
+		want = rest.basis * Basis(axis, deg_to_rad(float(extras[name][key])))
 	for i in 3:
 		if (n.transform.basis[i] - want[i]).length() > 1e-3:
 			return false
@@ -92,7 +94,7 @@ func _physics_process(delta: float) -> bool:
 		"setup":
 			car.reset_to(Transform3D(Basis(), Vector3(0, 0.7, 1900.0)))
 			act = car._model.actuators
-			for name in ["wing_strut_slide", "wing_rod_slide", "wing_pivot", "flap_front_hinge", "headlight_hinge_l", "thruster_down_fl", "thruster_down_rl"]:
+			for name in ["wing_strut_slide", "wing_rod_slide", "wing_pivot", "flap_front_hinge", "bargeboard_hinge_l", "bargeboard_hinge_r", "headlight_hinge_l", "thruster_down_fl", "thruster_down_rl"]:
 				var n: Node3D = car._model.scene.find_child(name, true, false)
 				nodes[name] = n
 				rests[name] = n.transform
@@ -127,7 +129,8 @@ func _physics_process(delta: float) -> bool:
 				var lift := car.global_transform.affine_inverse() * wing.global_position - _wing_rest_global
 				_check(lift.y > 0.15 and lift.z > 0.3, "wing slid up %.2f m and back %.2f m" % [lift.y, lift.z])
 				_check(_at("flap_front_hinge", "open_deg"), "front flap open for downforce")
-				_check(act.state("downforce") == 1.0, "skirts and bargeboards out for downforce")
+				_check(act.state("downforce") == 1.0, "skirts out for downforce")
+				_check(_at("bargeboard_hinge_l", "open_deg") and _at("bargeboard_hinge_r", "open_deg"), "bargeboards out with the wing up")
 				car.linear_velocity = -car.global_transform.basis.z * (235.0 / 3.6)
 				for w in car.wheels:
 					w.spin = (235.0 / 3.6) / w.radius
@@ -138,7 +141,8 @@ func _physics_process(delta: float) -> bool:
 			if t > 2.0:
 				_check(act.mode == "low", "low drag on a straight at %.0f km/h" % kmh)
 				_check(_wing_out(1.0) and _at("wing_pivot", "low_drag_deg"), "wing out and flat for low drag")
-				_check(_at("flap_front_hinge", "") and act.state("downforce") == 0.0, "front flap, skirts and bargeboards in for low drag")
+				_check(_at("flap_front_hinge", "") and act.state("downforce") == 0.0, "front flap and skirts in for low drag")
+				_check(_at("bargeboard_hinge_l", "open_deg") and _at("bargeboard_hinge_r", "open_deg"), "bargeboards stay out at %.0f km/h" % kmh)
 				stage = "brake"
 				t = 0.0
 		"brake":
