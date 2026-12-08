@@ -18,25 +18,30 @@ const REAR_FADE_BEGIN := 18.0
 const REAR_FADE_LENGTH := 10.0
 const REAR_KEEP := 4
 const REAR_RATE := 3.0
-# Low beams: an unshadowed spot light per headlamp, toed out a little, with
-# the top of its cone on the cut-off line so nothing above the lamps is lit
-# and the pool runs out to the car's beam reach. Only the cars nearest the
-# camera get them. The distance falloff is flat (attenuation 0): the road is
-# lit at a grazing angle, so it still dims with distance, and a physical
-# inverse square would leave only a puddle by the bumper. Godot's light
-# projectors would give a truer pattern but light nothing in this renderer.
-const BEAM_ENERGY := 40.0
-const BEAM_ANGLE := 16.0
-const BEAM_TOE := 7.0
-const BEAM_FOCUS := 0.5
-const BEAM_DECAY := 0.0
+# Low beams: one spot light per car, centred between the headlamps, shaped by
+# a projector texture worked out for that car: an even carpet of light over
+# the road and verges that ends at a hard cut-off (LED and laser lamps), or a
+# warmer, shorter pool with a soft hot centre (halogen). Only the cars nearest
+# the camera get one. Godot only maps a projector for a light with shadows on,
+# so the beam has shadows enabled with no shadow casters, which keeps the
+# shadow pass empty.
+const BEAM_LIGHT := 3.0
+const BEAM_ANGLE := 40.0
+# Distance falloff of -1 cancels the 1/d of light grazing a flat road, so
+# each texel holds the road light wanted there and the 8-bit projector keeps
+# its full range for the shape (no banding near the car). Upright surfaces
+# keep the same brightness relative to the road whatever this is.
+const BEAM_DECAY := -1.0
 const BEAM_SPECULAR := 0.3
 const BEAM_KEEP := 6
 const BEAM_FADE_BEGIN := 80.0
 const BEAM_FADE_LENGTH := 30.0
+const BEAM_TEX_W := 256
+const BEAM_TEX_H := 1024
 
 static var on := false
 static var beam_level := 0.0
+static var _patterns := {}
 static var _all: Array[CarLights] = []
 static var _ranked := -1
 
@@ -59,7 +64,7 @@ var _rear_level := 0.0
 var _rear_snap := true
 var _beam_goal := 0.0
 var _beam_level := 0.0
-var _beam_energy := BEAM_ENERGY
+var _beam_energy := 0.0
 
 
 static func set_on(v: bool) -> void:
@@ -224,33 +229,95 @@ func _apply() -> void:
 		mi.visible = on
 
 
-# One spot per headlamp, just ahead of the lens. Each is pitched down by its
-# cone angle plus the cut-off angle, so the top of the cone meets the road at
-# the car's beam reach, and toed out so the two pools merge into one wide
-# beam. Colour, reach and power come from the car's definition.
+# The beam sits between the headlamps, just ahead of the lenses, pitched
+# down so the middle row of its pattern (the cut-off) meets the road at the
+# car's beam reach. Colour, reach, width, power and lamp type come from the
+# car's definition.
 func _add_beams(car: Car, heads: Array[Vector3]) -> void:
 	var def := car.definition
 	var reach := def.beam_reach if def != null else 32.0
-	_beam_energy = BEAM_ENERGY * (def.beam_power if def != null else 0.8)
+	var width := def.beam_width if def != null else 5.0
+	var halogen := def.beam_halogen if def != null else true
+	var at := Vector3.ZERO
 	for h in heads:
-		var height := maxf(h.y - car.tuning.ground_offset(), 0.3)
-		var b := SpotLight3D.new()
-		b.name = "LowBeam"
-		b.position = h + Vector3(0.0, 0.0, -0.1)
-		b.rotation = Vector3(-deg_to_rad(BEAM_ANGLE) - atan2(height, reach), deg_to_rad(BEAM_TOE) * -signf(h.x), 0.0)
-		b.light_color = def.beam_color if def != null else Color(1.0, 0.84, 0.64)
-		b.spot_angle = BEAM_ANGLE
-		b.spot_angle_attenuation = BEAM_FOCUS
-		b.spot_range = reach * 1.4
-		b.spot_attenuation = BEAM_DECAY
-		b.light_specular = BEAM_SPECULAR
-		b.shadow_enabled = false
-		b.distance_fade_enabled = true
-		b.distance_fade_begin = BEAM_FADE_BEGIN
-		b.distance_fade_length = BEAM_FADE_LENGTH
-		b.visible = false
-		add_child(b)
-		beams.append(b)
+		at += h
+	at /= float(heads.size())
+	var height := maxf(at.y - car.tuning.ground_offset(), 0.3)
+	var pattern: Array = _beam_pattern(height, reach, width, halogen)
+	_beam_energy = BEAM_LIGHT * float(pattern[1]) * (def.beam_power if def != null else 0.8)
+	var b := SpotLight3D.new()
+	b.name = "LowBeam"
+	b.position = at + Vector3(0.0, 0.0, -0.1)
+	b.rotation = Vector3(-atan2(height, reach), 0.0, 0.0)
+	b.light_color = def.beam_color if def != null else Color(1.0, 0.84, 0.64)
+	b.light_projector = pattern[0]
+	b.spot_angle = BEAM_ANGLE
+	b.spot_angle_attenuation = 0.0
+	b.spot_range = reach * 1.6
+	b.spot_attenuation = BEAM_DECAY
+	b.light_specular = BEAM_SPECULAR
+	b.shadow_enabled = true
+	b.shadow_caster_mask = 0
+	b.distance_fade_enabled = true
+	b.distance_fade_begin = BEAM_FADE_BEGIN
+	b.distance_fade_length = BEAM_FADE_LENGTH
+	b.visible = false
+	add_child(b)
+	beams.append(b)
+
+
+# The pattern as seen from the lamp: a texture over the spot's square, linear
+# in the tangent of the angle off its axis, with the cut-off on the middle
+# row. Each texel gets the intensity that puts the wanted light on a flat road
+# at its distance d and side offset x (road light = intensity * height /
+# d^(decay + 1)), so the carpet is even however far away it is. Returns the
+# texture and the peak it was normalised by.
+static func _beam_pattern(height: float, reach: float, width: float, halogen: bool) -> Array:
+	var key := "%.2f|%.1f|%.1f|%s" % [height, reach, width, halogen]
+	if _patterns.has(key):
+		return _patterns[key]
+	var span := tan(deg_to_rad(BEAM_ANGLE))
+	var cut := atan2(height, reach)
+	var px := span * 2.0 / float(BEAM_TEX_H)
+	var soft := px * (4.0 if halogen else 1.0)
+	var vals := PackedFloat32Array()
+	vals.resize(BEAM_TEX_W * BEAM_TEX_H)
+	var peak := 0.0
+	for y in BEAM_TEX_H:
+		var v := (1.0 - (float(y) + 0.5) / float(BEAM_TEX_H) * 2.0) * -span
+		var edge := smoothstep(-soft, soft, v)
+		if edge <= 0.0:
+			continue
+		var d := height / tan(maxf(cut + atan(v), cut * 0.5))
+		var ground: float
+		if halogen:
+			ground = (0.3 + 0.7 * smoothstep(1.0, 5.0, d)) * exp(-pow(maxf(d - 8.0, 0.0) / (0.5 * reach), 2.0))
+		else:
+			ground = (0.55 + 0.45 * smoothstep(2.0, 10.0, d)) * (1.0 - 0.6 * smoothstep(0.35 * reach, reach, d))
+		for x in BEAM_TEX_W:
+			var u := ((float(x) + 0.5) / float(BEAM_TEX_W) * 2.0 - 1.0) * span
+			var side := absf(d * u)
+			# Halogen: a soft hot centre. LED: brightest down the middle, fading
+			# gently over the verges rather than ending at a hard side edge.
+			var spread := exp(-pow(side / (width * 0.75), 2.0)) if halogen else (1.0 - smoothstep(width * 0.3, width * 1.25, side)) * (0.7 + 0.3 * exp(-pow(u / 0.2, 2.0)))
+			spread *= 1.0 - smoothstep(0.7 * span, span, absf(u))
+			var ray := d * sqrt(1.0 + u * u)
+			var i := edge * ground * spread * pow(ray, BEAM_DECAY + 1.0) / height
+			vals[y * BEAM_TEX_W + x] = i
+			peak = maxf(peak, i)
+	var data := PackedByteArray()
+	data.resize(BEAM_TEX_W * BEAM_TEX_H * 4)
+	for k in vals.size():
+		var g := int(clampf(vals[k] / peak, 0.0, 1.0) * 255.0 + 0.5)
+		data[k * 4] = g
+		data[k * 4 + 1] = g
+		data[k * 4 + 2] = g
+		data[k * 4 + 3] = 255
+	var img := Image.create_from_data(BEAM_TEX_W, BEAM_TEX_H, false, Image.FORMAT_RGBA8, data)
+	img.generate_mipmaps()
+	var out := [ImageTexture.create_from_image(img), peak]
+	_patterns[key] = out
+	return out
 
 
 func _add_drl(pos: Vector3) -> void:

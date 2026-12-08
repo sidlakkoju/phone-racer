@@ -19,10 +19,14 @@ extends Resource
 @export var paints: Array[Color] = []
 @export var paint_names: PackedStringArray = []
 # Low-beam headlights: the colour of their light, how far ahead the cut-off
-# meets the road (m), and how bright they are against a typical beam.
+# meets the road (m), how far either side of the car the pool spreads (m),
+# how bright they are against a typical beam, and whether they are halogen
+# (a softer, shorter pool with a hot centre) rather than LED or laser.
 @export var beam_color := Color(1.0, 0.84, 0.64)
 @export var beam_reach := 32.0
+@export var beam_width := 5.0
 @export var beam_power := 0.8
+@export var beam_halogen := true
 
 
 func model_scene() -> PackedScene:
