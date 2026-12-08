@@ -78,7 +78,10 @@ void fragment() {
 	if (p.y < -half_size.y && abs(p.x - taxiway.x) < taxiway.y * 0.5) {
 		out_d = vec2(0.0);
 	}
-	float grass = smoothstep(0.0, 3.0, length(out_d) + (texture(noise_map, w * 0.05).a - 0.5) * 4.0);
+	// The noise roughens the edge only outside the pavement: on the paved
+	// area itself the distance is 0 and the jitter alone would let patches of
+	// meadow show through the asphalt.
+	float grass = smoothstep(0.0, 3.0, length(out_d) + (texture(noise_map, w * 0.05).a - 0.5) * 4.0) * smoothstep(0.0, 1.5, length(out_d));
 	vec3 g = vec3(0.0);
 	if (grass > 0.001) {
 		vec4 ma = texture(meadow_ar, w / 3.1);
