@@ -14,6 +14,6 @@ if [[ ! -x "$cache/venv/bin/scons" ]]; then
   "$cache/venv/bin/pip" -q install scons
 fi
 cd "$src"
-"$cache/venv/bin/scons" platform=ios target=template_debug arch=arm64 simulator=yes -j$(sysctl -n hw.ncpu)
+"$cache/venv/bin/scons" platform=ios target=template_debug arch=arm64 simulator=yes disable_path_overrides=no -j$(sysctl -n hw.ncpu)
 cp bin/libgodot.ios.template_debug.arm64.simulator.a "$out"
 echo "arm64 simulator template built: $out"

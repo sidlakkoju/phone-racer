@@ -15,6 +15,8 @@ func _initialize() -> void:
 	OS.set_environment("PHONE_RACER_NO_SAVE", "1")
 	OS.set_environment("PHONE_RACER_TOUCH", "1")
 	out_dir = OS.get_environment("OUT")
+	if out_dir == "":
+		out_dir = OS.get_user_data_dir().path_join("touch_shots")
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	DisplayServer.window_set_size(Vector2i(1748, 804))
 	var d: DriveScene = load("res://scenes/drive.tscn").instantiate()
@@ -24,6 +26,8 @@ func _initialize() -> void:
 
 
 func _wait(n: int) -> void:
+	if Graphics.software_gl():
+		n = maxi(n / 6, 2)
 	for i in n:
 		await process_frame
 
