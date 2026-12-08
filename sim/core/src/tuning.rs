@@ -43,6 +43,8 @@ pub struct CarTuning {
     pub damper_rebound: f64,
     pub rest_length: f64,
     pub max_compression: f64,
+    pub bump_travel_front: f64,
+    pub bump_travel_rear: f64,
     pub anti_roll_front: f64,
     pub anti_roll_rear: f64,
     pub tire_grip: f64,
@@ -120,6 +122,8 @@ impl Default for CarTuning {
             damper_rebound: 4200.0,
             rest_length: 0.30,
             max_compression: 0.24,
+            bump_travel_front: 0.0,
+            bump_travel_rear: 0.0,
             anti_roll_front: 22000.0,
             anti_roll_rear: 12000.0,
             tire_grip: 1.3,
@@ -189,6 +193,20 @@ impl CarTuning {
 
     pub fn axle_rear(&self) -> f64 {
         self.wheelbase * 0.5
+    }
+
+    /// Spring compression with the car at rest (weight plus fan downforce).
+    pub fn static_compression(&self, front: bool) -> f64 {
+        let wf = self.front_weight();
+        let share = if front { wf } else { 1.0 - wf };
+        (self.mass + self.fan_downforce) * -GRAVITY.y * share * 0.5 / if front { self.spring_front } else { self.spring_rear }.max(1.0)
+    }
+
+    /// Bump stop: compression where the wheel meets its stop (just short of
+    /// the wheel arch), or None when the car has no bump stop set.
+    pub fn bump_stop(&self, front: bool) -> Option<f64> {
+        let travel = if front { self.bump_travel_front } else { self.bump_travel_rear };
+        (travel > 0.0).then(|| self.static_compression(front) + travel)
     }
 
     pub fn front_weight(&self) -> f64 {
@@ -321,7 +339,7 @@ impl CarTuning {
             set!(
                 wheelbase, track_front, track_rear, wheel_radius_front, wheel_radius_rear, wheel_width_front, wheel_width_rear, mount_height, body_length, body_width, body_height, body_center_y, inertia_length, inertia_width, inertia_height,
                 mass, com_height, com_forward, drag_area, downforce_front, downforce_rear, fan_downforce, aero_ride_sensitivity, rolling_resistance, spring_front, spring_rear,
-                damper_bump, damper_rebound, rest_length, max_compression, anti_roll_front, anti_roll_rear, tire_grip,
+                damper_bump, damper_rebound, rest_length, max_compression, bump_travel_front, bump_travel_rear, anti_roll_front, anti_roll_rear, tire_grip,
                 rear_grip_scale, peak_slip_ratio, peak_slip_angle_deg, tire_falloff, load_sensitivity, low_speed_slip_floor,
                 max_steer_deg, high_speed_steer_deg, steer_speed_ref, steer_smoothing, countersteer_assist, keyboard_steer_rate,
                 idle_rpm, redline_rpm, peak_torque, peak_torque_rpm, engine_braking, launch_rpm, final_drive, reverse_ratio,
