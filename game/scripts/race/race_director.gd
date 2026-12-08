@@ -56,7 +56,8 @@ func _ready() -> void:
 	process_physics_priority = -8
 	native.set_history_capacity(TimeControl.CAPACITY)
 	if settings == null:
-		settings = load(SETTINGS_PATH) if ResourceLoader.exists(SETTINGS_PATH) else RaceSettings.new()
+		var saved := SavePath.read(SETTINGS_PATH)
+		settings = load(saved) if ResourceLoader.exists(saved) else RaceSettings.new()
 
 
 func build_line(tuning: CarTuning) -> void:

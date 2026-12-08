@@ -28,7 +28,8 @@ var _buzz_left := 0.0
 func _ready() -> void:
 	process_physics_priority = 20
 	if tuning == null:
-		tuning = load(TUNING_PATH) if ResourceLoader.exists(TUNING_PATH) else HapticsTuning.new()
+		var saved := SavePath.read(TUNING_PATH)
+		tuning = load(saved) if ResourceLoader.exists(saved) else HapticsTuning.new()
 
 
 func _physics_process(delta: float) -> void:
