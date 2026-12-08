@@ -5,10 +5,10 @@ struct PedalStrip: UIViewRepresentable {
     enum Kind {
         case brake, throttle
 
-        var color: UIColor {
+        var colors: [UIColor] {
             switch self {
-            case .brake: return UIColor(red: 0.95, green: 0.33, blue: 0.3, alpha: 1)
-            case .throttle: return UIColor(red: 0.3, green: 0.85, blue: 0.48, alpha: 1)
+            case .brake: return [UIColor(red: 1, green: 0.416, blue: 0.361, alpha: 1), UIColor(red: 0.851, green: 0.157, blue: 0.114, alpha: 1)]
+            case .throttle: return [UIColor(red: 1, green: 0.835, blue: 0.42, alpha: 1), UIColor(red: 1, green: 0.69, blue: 0, alpha: 1)]
             }
         }
 
@@ -21,39 +21,61 @@ struct PedalStrip: UIViewRepresentable {
     }
 
     let kind: Kind
+    var visual: UIEdgeInsets = .zero
     let onChange: (Float) -> Void
 
     func makeUIView(context: Context) -> PedalStripView {
         PedalStripView(kind: kind, onChange: onChange)
     }
 
-    func updateUIView(_ uiView: PedalStripView, context: Context) {}
+    func updateUIView(_ uiView: PedalStripView, context: Context) {
+        if uiView.visual != visual {
+            uiView.visual = visual
+            uiView.setNeedsLayout()
+        }
+    }
 }
 
 final class PedalStripView: UIView {
+    private let kind: PedalStrip.Kind
     private let onChange: (Float) -> Void
-    private let fill = CALayer()
+    private let fill = CAGradientLayer()
     private let track = CALayer()
+    private let number = UILabel()
     private let label = UILabel()
     private var active = Set<UITouch>()
     private var value: Float = 0
+    var visual: UIEdgeInsets = .zero
 
     init(kind: PedalStrip.Kind, onChange: @escaping (Float) -> Void) {
+        self.kind = kind
         self.onChange = onChange
         super.init(frame: .zero)
         isMultipleTouchEnabled = true
         backgroundColor = .clear
-        track.backgroundColor = UIColor(white: 1, alpha: 0.06).cgColor
-        track.cornerRadius = 22
+        track.backgroundColor = UIColor(white: 0.114, alpha: 1).cgColor
+        track.cornerRadius = 30
+        track.cornerCurve = .continuous
         track.masksToBounds = true
-        fill.backgroundColor = kind.color.withAlphaComponent(0.85).cgColor
+        fill.colors = kind.colors.map(\.cgColor)
+        fill.startPoint = CGPoint(x: 0.5, y: 0)
+        fill.endPoint = CGPoint(x: 0.5, y: 1)
+        fill.isHidden = true
         layer.addSublayer(track)
         track.addSublayer(fill)
+        number.font = UIFont(name: "BigShouldersDisplay-Black", size: 46) ?? .systemFont(ofSize: 46, weight: .black)
+        number.textAlignment = .center
+        number.text = "0%"
         label.text = kind.title
-        label.font = .systemFont(ofSize: 15, weight: .semibold)
-        label.textColor = UIColor(white: 1, alpha: 0.5)
+        label.font = UIFont(name: "JetBrainsMono-Bold", size: 12) ?? .monospacedSystemFont(ofSize: 12, weight: .bold)
         label.textAlignment = .center
+        label.attributedText = NSAttributedString(string: kind.title, attributes: [.kern: 2])
+        addSubview(number)
         addSubview(label)
+        isAccessibilityElement = true
+        accessibilityLabel = kind == .brake ? "Brake" : "Throttle"
+        accessibilityTraits = .allowsDirectInteraction
+        applyColors()
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -67,19 +89,44 @@ final class PedalStripView: UIView {
         return CGRect(x: bounds.minX, y: top, width: bounds.width, height: bottom - top)
     }
 
+    private var trackFrame: CGRect {
+        bounds.inset(by: visual)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        track.frame = travel.insetBy(dx: 16, dy: 0)
-        label.frame = CGRect(x: 0, y: travel.maxY + 8, width: bounds.width, height: 24)
+        let t = trackFrame
+        track.frame = t
+        number.frame = CGRect(x: t.minX, y: t.minY + 14, width: t.width, height: 50)
+        label.frame = CGRect(x: t.minX, y: t.maxY - 34, width: t.width, height: 20)
         layoutFill()
         CATransaction.commit()
     }
 
     private func layoutFill() {
-        let h = track.bounds.height * CGFloat(value)
-        fill.frame = CGRect(x: 0, y: track.bounds.height - h, width: track.bounds.width, height: h)
+        let t = trackFrame
+        guard value > 0 else {
+            fill.isHidden = true
+            return
+        }
+        let travelTop = travel.maxY - travel.height * CGFloat(value)
+        let top = min(max(travelTop - t.minY, 0), t.height)
+        fill.isHidden = false
+        fill.frame = CGRect(x: 0, y: top, width: t.width, height: t.height - top)
+    }
+
+    private func applyColors() {
+        let ink = UIColor(red: 0.1, green: 0.07, blue: 0.024, alpha: 1)
+        switch kind {
+        case .brake:
+            number.textColor = value > 0.75 ? .white : UIColor(white: 1, alpha: 0.85)
+            label.textColor = .white
+        case .throttle:
+            number.textColor = value > 0.75 ? ink : UIColor(white: 1, alpha: 0.85)
+            label.textColor = value > 0.1 ? ink : .white
+        }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -113,6 +160,8 @@ final class PedalStripView: UIView {
         CATransaction.setDisableActions(true)
         layoutFill()
         CATransaction.commit()
+        number.text = "\(Int((value * 100).rounded()))%"
+        applyColors()
         onChange(value)
     }
 }

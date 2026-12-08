@@ -7,6 +7,7 @@ struct ContentView: View {
     let menu: MenuStore
     @State private var showingSettings = false
     @AppStorage("macHosts") private var savedHosts = ""
+    @AppStorage("diagnostics") private var diagnostics = false
     @State private var game = GameState()
     @State private var lookingBack = false
     private let stateTimer = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
@@ -15,8 +16,9 @@ struct ContentView: View {
     @State private var enteringHost = false
     @State private var manualHost = ""
     @State private var rewindHeld = false
-    @State private var lookArea: CGRect = .zero
     @State private var look = LookUI()
+    @State private var moreOpen = false
+    @State private var resetSpin = 0.0
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -30,7 +32,7 @@ struct ContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: menu.visible)
-        .background(Color(red: 0.06, green: 0.07, blue: 0.09))
+        .background(Gr.ground)
         .onReceive(stateTimer) { _ in
             var next = link.gameState()
             if !next.paused {
@@ -43,6 +45,9 @@ struct ContentView: View {
         }
         .onChange(of: menu.visible) { _, visible in
             if visible { releaseInputs() }
+        }
+        .onChange(of: game.paused) { _, paused in
+            if paused { moreOpen = false }
         }
         .onChange(of: game.garage) { _, inGarage in
             if inGarage {
@@ -99,383 +104,482 @@ struct ContentView: View {
         }
     }
 
+    private struct Layout {
+        let size: CGSize
+        let side: CGFloat
+        let column: CGFloat
+        let gap: CGFloat
+        let top: CGFloat
+        let pad: CGFloat
+        let bottom: CGFloat
+
+        init(_ size: CGSize) {
+            self.size = size
+            side = max(16, min(48, size.width * 0.047))
+            column = size.width * 0.194
+            gap = 14
+            top = 14
+            pad = 70
+            bottom = 14
+        }
+
+        var lookBack: CGRect { CGRect(x: side, y: top, width: column, height: pad) }
+        var lookAround: CGRect { CGRect(x: size.width - side - column, y: top, width: column, height: pad) }
+        var stripTop: CGFloat { top + pad + 12 }
+        var center: CGRect {
+            let x = side + column + gap
+            return CGRect(x: x, y: top, width: size.width - 2 * x, height: size.height - top - bottom)
+        }
+        var lockTarget: CGRect {
+            let s: CGFloat = 58
+            return CGRect(x: lookAround.midX - s / 2, y: lookAround.maxY + 50, width: s, height: s)
+        }
+        var brakeFrame: CGRect { CGRect(x: 0, y: 0, width: side + column + gap / 2, height: size.height) }
+        var throttleFrame: CGRect { CGRect(x: size.width - side - column - gap / 2, y: 0, width: side + column + gap / 2, height: size.height) }
+        var brakeVisual: UIEdgeInsets { UIEdgeInsets(top: stripTop, left: side, bottom: bottom, right: gap / 2) }
+        var throttleVisual: UIEdgeInsets { UIEdgeInsets(top: stripTop, left: gap / 2, bottom: bottom, right: side) }
+    }
+
     private var controller: some View {
         GeometryReader { geo in
-            let compact = geo.size.height < 400 || geo.size.width * 0.46 < 380
-            let pad = lookPadFrame(geo.size)
-            let target = lockTargetFrame(pad)
-            HStack(spacing: 0) {
-                PedalStrip(kind: .brake) { link.setBrake($0) }
-                    .frame(width: geo.size.width * 0.27)
-                centerPanel(compact: compact)
-                    .frame(width: geo.size.width * 0.46)
-                    .frame(maxHeight: .infinity)
-                PedalStrip(kind: .throttle) { link.setThrottle($0) }
-                    .frame(width: geo.size.width * 0.27)
-            }
-            .overlay(alignment: .topLeading) {
-                lookOverlay(pad: pad, target: target, compact: compact)
+            let l = Layout(geo.size)
+            let center = l.center
+            let lookArea = CGRect(x: center.minX, y: center.minY + 116, width: center.width, height: center.height - 116)
+            ZStack(alignment: .topLeading) {
+                RadialGradient(colors: [Color(white: 0.114), Gr.ground], center: UnitPoint(x: 0.5, y: 0.3), startRadius: 0, endRadius: geo.size.width * 0.55)
+                PedalStrip(kind: .brake, visual: l.brakeVisual) { link.setBrake($0) }
+                    .frame(width: l.brakeFrame.width, height: l.brakeFrame.height)
+                PedalStrip(kind: .throttle, visual: l.throttleVisual) { link.setThrottle($0) }
+                    .frame(width: l.throttleFrame.width, height: l.throttleFrame.height)
+                    .offset(x: l.throttleFrame.minX)
+                centerColumn(width: center.width, height: center.height)
+                    .frame(width: center.width, height: center.height, alignment: .top)
+                    .offset(x: center.minX, y: center.minY)
+                lookLock(l, area: lookArea)
                     .allowsHitTesting(false)
+                lookBackButton
+                    .frame(width: l.lookBack.width, height: l.lookBack.height)
+                    .offset(x: l.lookBack.minX, y: l.lookBack.minY)
+                lookPad
+                    .frame(width: l.lookAround.width, height: l.lookAround.height)
+                    .offset(x: l.lookAround.minX, y: l.lookAround.minY)
+                    .allowsHitTesting(false)
+                OrbitSurface(pad: l.lookAround, lockTarget: l.lockTarget, viewArea: lookArea) { setOrbit($0) }
             }
-            .overlay {
-                OrbitSurface(pad: pad, lockTarget: target, viewArea: lookArea) { setOrbit($0) }
-            }
-            .overlay(alignment: .topLeading) {
-                let back = lookBackFrame(geo.size, pad: pad)
-                lookBackButton(compact: compact)
-                    .frame(width: back.width, height: back.height)
-                    .offset(x: back.minX, y: back.minY)
-            }
-            .coordinateSpace(name: "screen")
-            .onPreferenceChange(LookAreaFrameKey.self) { lookArea = $0 }
+            .foregroundStyle(.white)
         }
         .ignoresSafeArea()
     }
 
-    private func releaseInputs() {
-        link.setThrottle(0)
-        link.setBrake(0)
-        setRewinding(false)
-        lookingBack = false
-        link.setLookBack(false)
-        look = LookUI()
-        link.setOrbit(held: false, glance: false, yaw: 0, pitch: 0, zoom: 1)
-    }
-
-    private var savedPayload: PairingPayload? {
-        let hosts = savedHosts.split(separator: ",").map(String.init).filter { !$0.isEmpty }
-        guard !hosts.isEmpty, let port = UInt16(exactly: savedPort) else { return nil }
-        return PairingPayload(hosts: hosts, port: port)
-    }
-
-    private func apply(_ payload: PairingPayload) {
-        savedHosts = payload.hosts.joined(separator: ",")
-        savedPort = Int(payload.port)
-        scanning = false
-        link.pair(payload)
-    }
-
-    private func centerPanel(compact: Bool) -> some View {
-        Group {
-            VStack(spacing: compact ? 8 : 10) {
-                topRow(game, compact: compact)
-                Group {
-                    if game.paused {
-                        pausePanel(game, compact: compact)
-                    } else {
-                        drivePanel(game, compact: compact)
-                    }
-                }
-                .background {
-                    GeometryReader { g in
-                        Color.clear.preference(key: LookAreaFrameKey.self, value: g.frame(in: .named("screen")))
-                    }
-                }
+    private func centerColumn(width: CGFloat, height: CGFloat) -> some View {
+        ZStack(alignment: .top) {
+            VStack(spacing: 12) {
+                topRow
+                    .frame(height: 104)
+                Spacer(minLength: 0)
             }
-            .padding(10)
-            .background {
-                if game.paused {
-                    RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .fill(Color.white.opacity(0.07))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.2), lineWidth: 1)
-                        }
-                }
-            }
+            driveDeck
+                .padding(.top, 116)
+                .opacity(game.paused ? 0 : (moreOpen ? 0.15 : 1))
+                .offset(y: game.paused ? 16 : 0)
+                .allowsHitTesting(!game.paused && !moreOpen)
+            moreTray
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .offset(y: moreOpen && !game.paused ? 0 : 200)
+                .opacity(moreOpen && !game.paused ? 1 : 0)
+                .allowsHitTesting(moreOpen && !game.paused)
+            pauseCard
+                .padding(.top, 116)
+                .scaleEffect(game.paused ? 1 : 0.96)
+                .opacity(game.paused ? 1 : 0)
+                .allowsHitTesting(game.paused)
         }
-        .foregroundStyle(.white)
-        .padding(.vertical, 6)
+        .animation(Gr.spring, value: game.paused)
+        .animation(Gr.spring, value: moreOpen)
+        .clipped()
     }
 
-    private func topRow(_ game: GameState, compact: Bool) -> some View {
+    private var topRow: some View {
         let rewindOn = rewindHeld || game.rewinding
-        let gauge: CGFloat = compact ? 68 : 86
-        return HStack(spacing: compact ? 8 : 12) {
+        return HStack(spacing: 10) {
             Button {
                 link.pressPause()
                 haptics.tap()
             } label: {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(game.paused ? Color.green.opacity(0.85) : Color.white.opacity(0.1))
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Color.white.opacity(game.paused ? 0 : 0.35), lineWidth: 2)
-                    VStack(spacing: 6) {
-                        Image(systemName: game.paused ? "play.fill" : "pause.fill")
-                            .font(.title2.bold())
-                        Text(game.paused ? "Resume" : "Pause")
-                            .font(.headline)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                    }
-                    .padding(.horizontal, 6)
+                VStack(spacing: 8) {
+                    Image(systemName: game.paused ? "play.fill" : "pause.fill")
+                        .font(.system(size: 24, weight: .bold))
+                        .contentTransition(.symbolEffect(.replace))
+                    Text(game.paused ? "Resume" : "Pause")
+                        .font(Gr.title(14))
                 }
+                .foregroundStyle(game.paused ? Color(red: 0.024, green: 0.149, blue: 0.082) : .white)
+                .frame(width: 96, height: 104)
+                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(game.paused ? Gr.green : Gr.tile))
+                .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             }
-            .buttonStyle(.plain)
-            .frame(minWidth: 76, maxWidth: 120)
-            Group {
-                if game.paused {
-                    Text("Paused")
-                        .font(.system(size: compact ? 26 : 30, weight: .heavy, design: .rounded))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                } else {
-                    TimelineView(.animation) { _ in
-                        let angle = link.currentSteer()
-                        VStack(spacing: compact ? 4 : 6) {
-                            SteeringGauge(angle: angle)
-                                .frame(width: gauge, height: gauge)
-                                .padding(.top, 16)
-                            Text(String(format: "Tilt %+.1f°", angle * 180 / .pi))
-                                .font(.system(.subheadline, design: .monospaced).bold())
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                        }
-                    }
-                }
+            .buttonStyle(GrPress())
+            TimelineView(.animation) { _ in
+                TiltGauge(angle: link.currentSteer())
             }
-            .frame(minWidth: 100, maxWidth: 130)
-            ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(rewindOn ? Color.orange.opacity(0.85) : Color.white.opacity(0.1))
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.orange.opacity(0.7), lineWidth: 2)
-                VStack(spacing: 4) {
-                    Image(systemName: "backward.fill")
-                        .font(.title2.bold())
-                    Text(rewindOn ? "Rewinding" : "Rewind")
-                        .font(.headline)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    Text("hold")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .opacity(rewindOn ? 0 : 1)
-                }
-                .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity)
+            VStack(spacing: 6) {
+                Image(systemName: "backward.fill")
+                    .font(.system(size: 24, weight: .bold))
+                Text(rewindOn ? "Rewinding" : "Rewind")
+                    .font(Gr.title(14))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(rewindOn ? "RELEASE TO PLAY" : "HOLD")
+                    .font(Gr.mono(9))
+                    .tracking(0.8)
+                    .opacity(0.7)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
-            .frame(minWidth: 76, maxWidth: 120)
+            .foregroundStyle(rewindOn ? Gr.ink : .white)
+            .padding(.horizontal, 6)
+            .frame(width: 96, height: 104)
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(rewindOn ? Color.white : Gr.tile))
+            .scaleEffect(rewindOn ? 0.96 : 1)
+            .animation(Gr.snap, value: rewindOn)
             .overlay {
                 HoldPad { setRewinding($0) }
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Rewind")
         }
-        .frame(height: compact ? 104 : 124)
     }
 
-    private func drivePanel(_ game: GameState, compact: Bool) -> some View {
-        VStack(spacing: compact ? 8 : 10) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    pairButton
-                    raceMenu
-                    lineButton(game, compact: true)
-                    centerButton
-                    resetButton
-                    tuneButton
-                }
-                HStack(spacing: 6) {
-                    pairButton
-                    raceMenu
-                    lineButton(game, compact: true)
-                    centerButton
-                    resetButton
-                    tuneButton
-                }
-                .controlSize(.small)
-                VStack(spacing: 6) {
-                    HStack(spacing: 6) {
-                        pairButton
-                        raceMenu
-                        lineButton(game, compact: true)
-                        tuneButton
+    private var driveDeck: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Button {
+                    link.pressNextView()
+                    haptics.tap()
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "camera")
+                            .font(.system(size: 19, weight: .semibold))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("View")
+                                .font(Gr.title(15))
+                            Text(viewName)
+                                .font(Gr.mono(10))
+                                .tracking(1)
+                                .foregroundStyle(Gr.amber)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .contentTransition(.opacity)
+                        }
+                        Spacer(minLength: 0)
                     }
-                    HStack(spacing: 6) {
-                        centerButton
-                        resetButton
-                    }
+                    .padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 62)
+                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Gr.tile))
+                    .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 }
-                .controlSize(.small)
-            }
-            cameraRow(game, compact: compact)
-            TimelineView(.periodic(from: .now, by: 0.2)) { _ in
-                let s = link.snapshot()
-                VStack(spacing: compact ? 5 : 8) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(s.linked ? Color.green : Color.orange)
-                            .frame(width: 8, height: 8)
-                        Text(s.state)
+                .buttonStyle(GrPress(scale: 0.95))
+                Button {
+                    link.pressCameraReset()
+                    haptics.tap()
+                    withAnimation(Gr.spring) { resetSpin -= 360 }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.system(size: 17, weight: .bold))
+                            .rotationEffect(.degrees(resetSpin))
+                        Text("Reset view")
+                            .font(Gr.title(15))
                             .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 62)
+                    .frame(maxWidth: .infinity)
+                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Gr.tile))
+                    .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                }
+                .buttonStyle(GrPress(scale: 0.95))
+                .frame(maxWidth: 160)
+            }
+            statusRow
+            if diagnostics {
+                diagnosticsGrid
+                    .transition(.opacity.combined(with: .offset(y: -6)))
+            }
+            Spacer(minLength: 0)
+        }
+        .animation(Gr.spring, value: diagnostics)
+    }
+
+    private var viewName: String {
+        game.watching.isEmpty ? "NEXT CAMERA" : "WATCHING \(game.watching.uppercased())"
+    }
+
+    private var statusRow: some View {
+        HStack(spacing: 8) {
+            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                let s = link.snapshot()
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(s.linked ? Gr.green : Gr.amber)
+                        .frame(width: 8, height: 8)
+                    if game.frozenAfterRewind {
+                        Text("PRESS THROTTLE TO RESUME")
+                            .foregroundStyle(Gr.green)
+                    } else if s.linked {
+                        Text("CONNECTED")
+                        Text(String(format: "· %.0f MS", s.rttP50Ms))
+                            .foregroundStyle(Gr.dim)
+                    } else {
+                        Text(s.state.uppercased())
+                            .foregroundStyle(Gr.dim)
                             .truncationMode(.middle)
                     }
-                    .font(compact ? .caption : .footnote)
-                    .foregroundStyle(.secondary)
-                    .onLongPressGesture { enteringHost = true }
-                    Grid(alignment: .leading, horizontalSpacing: compact ? 10 : 14, verticalSpacing: compact ? 2 : 3) {
-                        stat("Send / echo", String(format: "%.0f / %.0f Hz", s.sendRate, s.echoRate))
-                        stat("RTT p50 / p95", String(format: "%.1f / %.1f ms", s.rttP50Ms, s.rttP95Ms))
-                        stat("RTT max", String(format: "%.1f ms", s.rttMaxMs))
-                        stat("Haptics", haptics.status())
-                        if !game.watching.isEmpty {
-                            stat("Watching", game.watching)
-                        }
-                        if !game.aiText.isEmpty {
-                            stat("AI", game.aiText, lines: 2)
-                        }
-                        if !s.motionAvailable {
-                            stat("Motion", "unavailable (steer fixed at 0)")
-                        }
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            }
+            .font(Gr.mono(11))
+            .tracking(0.8)
+            .contentShape(Rectangle())
+            .onLongPressGesture { enteringHost = true }
+            Spacer(minLength: 4)
+            Button {
+                haptics.tap()
+                moreOpen.toggle()
+            } label: {
+                Text("••• MORE")
+                    .font(Gr.mono(11))
+                    .tracking(1)
+                    .padding(.horizontal, 14)
+                    .frame(height: 30)
+                    .background(Capsule().fill(Gr.tile))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(GrPress())
+        }
+        .frame(height: 30)
+    }
+
+    private var diagnosticsGrid: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            let s = link.snapshot()
+            Grid(horizontalSpacing: 16, verticalSpacing: 2) {
+                GridRow {
+                    stat("SEND / ECHO", String(format: "%.0f / %.0f HZ", s.sendRate, s.echoRate))
+                    stat("RTT P50/P95", String(format: "%.1f / %.1f MS", s.rttP50Ms, s.rttP95Ms))
+                }
+                GridRow {
+                    stat("HAPTICS", haptics.status().uppercased())
+                    stat("MOTION", s.motionAvailable ? "100 HZ" : "OFF · STEER 0")
+                }
+                if !game.aiText.isEmpty {
+                    GridRow {
+                        stat("AI", game.aiText.uppercased())
+                            .gridCellColumns(2)
                     }
-                    .font(.system(compact ? .caption : .footnote, design: .monospaced))
                 }
             }
+            .font(Gr.mono(10))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(white: 0.1)))
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .top) {
-            if game.rewinding || game.frozenAfterRewind {
-                rewindStatus(game)
-                    .font(.headline)
+    }
+
+    private func stat(_ name: String, _ value: String) -> some View {
+        HStack(spacing: 6) {
+            Text(name).foregroundStyle(Gr.dim).fixedSize()
+            Spacer(minLength: 4)
+            Text(value).lineLimit(1).minimumScaleFactor(0.6)
+        }
+    }
+
+    private var moreTray: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Text("MORE")
+                    .font(Gr.mono(10))
+                    .tracking(1.4)
+                    .foregroundStyle(Gr.dim)
+                Spacer()
+                Button {
+                    haptics.tap()
+                    moreOpen = false
+                } label: {
+                    Text("CLOSE")
+                        .font(Gr.mono(11))
+                        .tracking(1)
+                        .foregroundStyle(Gr.ink)
+                        .padding(.horizontal, 14)
+                        .frame(height: 28)
+                        .background(Capsule().fill(Color.white))
+                }
+                .buttonStyle(GrPress())
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                trayButton("CENTER", "scope") { link.recenter() }
+                trayButton("RESET CAR", "arrow.counterclockwise.circle") { link.pressReset() }
+                Menu {
+                    Button("Start race", systemImage: "flag.checkered") { tuning.go(to: "race"); moreOpen = false }
+                    Button("AI hot lap (Alien)", systemImage: "stopwatch") { tuning.go(to: "hotlap"); moreOpen = false }
+                    Button("AI hot lap (race level)", systemImage: "stopwatch") { tuning.go(to: "hotlap_level"); moreOpen = false }
+                    Button("Free drive", systemImage: "car") { tuning.go(to: "track"); moreOpen = false }
+                } label: {
+                    trayTile("RACE", "flag.checkered", on: false)
+                }
+                trayButton("LINE", "point.topleft.down.to.point.bottomright.curvepath", on: game.line, closes: false) {
+                    link.sendCommand(["op": "racing_line"])
+                }
+                Menu {
+                    Button("Next car", systemImage: "chevron.right") { link.sendCommand(["op": "watch", "dir": 1]) }
+                    Button("Previous car", systemImage: "chevron.left") { link.sendCommand(["op": "watch", "dir": -1]) }
+                    Button("My car", systemImage: "person.fill") { link.sendCommand(["op": "watch", "dir": 0]) }
+                    Divider()
+                    Button(game.overlay ? "Hide planner" : "Show planner", systemImage: "point.3.connected.trianglepath.dotted") {
+                        link.sendCommand(["op": "overlay"])
+                    }
+                } label: {
+                    trayTile("WATCH", "binoculars", on: !game.watching.isEmpty || game.overlay)
+                } primaryAction: {
+                    haptics.tap()
+                    link.sendCommand(["op": "watch", "dir": 1])
+                }
+                trayButton("PAIR", "qrcode.viewfinder") { scanning = true }
+                trayButton("SETTINGS", "gearshape") { showingSettings = true }
+            }
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(Color(white: 0.118).opacity(0.97))
+                .shadow(color: .black.opacity(0.5), radius: 15, y: -12)
+        )
+    }
+
+    private func trayTile(_ title: String, _ symbol: String, on: Bool) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .semibold))
+            Text(title)
+                .font(Gr.mono(10))
+                .tracking(0.8)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .foregroundStyle(on ? Gr.ink : .white)
+        .frame(maxWidth: .infinity)
+        .frame(height: 52)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(on ? Color.white : Color(white: 0.173)))
+        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func trayButton(_ title: String, _ symbol: String, on: Bool = false, closes: Bool = true, action: @escaping () -> Void) -> some View {
+        Button {
+            haptics.tap()
+            action()
+            if closes { moreOpen = false }
+        } label: {
+            trayTile(title, symbol, on: on)
+        }
+        .buttonStyle(GrPress())
+    }
+
+    private var pauseCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text("Paused")
+                    .font(Gr.title(20))
+                if let history = game.history {
+                    Text(String(format: "%.1f S OF REWIND HISTORY", history))
+                        .font(Gr.mono(10))
+                        .tracking(1)
+                        .foregroundStyle(Gr.dim)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                Spacer(minLength: 0)
+            }
+            if game.rewinding || game.frozenAfterRewind || !game.aiText.isEmpty {
+                Text(game.rewinding ? "REWINDING" : (game.frozenAfterRewind ? "PRESS THROTTLE TO RESUME" : game.aiText.uppercased()))
+                    .font(Gr.mono(10))
+                    .tracking(0.6)
+                    .foregroundStyle(game.rewinding ? .white : (game.frozenAfterRewind ? Gr.green : Gr.dim))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.black.opacity(0.8), in: Capsule())
             }
+            Button {
+                link.pressPause()
+                haptics.tap()
+            } label: {
+                Text("Resume")
+                    .font(Gr.title(17))
+                    .foregroundStyle(Gr.ink)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(Capsule().fill(Color.white))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(GrPress(scale: 0.96))
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                pauseButton(game.race ? "RESTART RACE" : "START RACE") { tuning.go(to: "race") }
+                pauseButton("MAIN MENU", enabled: game.menu != nil) { menu.open() }
+                pauseButton("RACING LINE", on: game.line) { link.sendCommand(["op": "racing_line"]) }
+                pauseButton("TUNE THE CAR") { showingSettings = true }
+            }
+            Spacer(minLength: 0)
         }
+        .padding(14)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Gr.well))
     }
 
-    private func pausePanel(_ game: GameState, compact: Bool) -> some View {
-        VStack(spacing: compact ? 8 : 12) {
-            rewindStatus(game)
-                .font(.headline)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            if !game.aiText.isEmpty {
-                Text(game.aiText)
-                    .font(compact ? .footnote : .subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
-                    .padding(.horizontal, 6)
-            }
-            if let history = game.history {
-                Text(String(format: "%.1f s of rewind available", history))
-                    .font((compact ? Font.footnote : Font.subheadline).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    pauseMenuButton(game)
-                    pauseRaceButton(game)
-                    pauseDriveButton
-                    lineButton(game, compact: false)
-                    pauseTuneButton
-                }
-                VStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        pauseMenuButton(game)
-                        pauseRaceButton(game)
-                        pauseDriveButton
-                    }
-                    HStack(spacing: 8) {
-                        lineButton(game, compact: false)
-                        pauseTuneButton
-                    }
-                }
-                VStack(spacing: 6) {
-                    HStack(spacing: 6) {
-                        pauseMenuButton(game)
-                        pauseRaceButton(game)
-                        pauseDriveButton
-                    }
-                    HStack(spacing: 6) {
-                        lineButton(game, compact: false)
-                        pauseTuneButton
-                    }
-                }
-                .controlSize(.small)
-            }
-            .buttonStyle(.bordered)
-            .lineLimit(1)
-            cameraRow(game, compact: compact)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func cameraRow(_ game: GameState, compact: Bool) -> some View {
-        HStack(spacing: compact ? 6 : 8) {
-            cameraButton(title: "View", symbol: "camera.rotate", compact: compact) {
-                link.pressNextView()
-            }
-            watchMenu(game, compact: compact)
-            cameraButton(title: "Reset view", symbol: "arrow.counterclockwise", compact: compact) {
-                link.pressCameraReset()
-            }
-        }
-        .frame(height: compact ? 44 : 52)
-    }
-
-    private func cameraTile(title: String, symbol: String, tint: Color? = nil) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: symbol)
-                .font(.headline)
-            Text(title)
-                .font(.subheadline.bold())
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .foregroundStyle(tint ?? .white)
-        .padding(.horizontal, 6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background((tint ?? .white).opacity(tint == nil ? 0.1 : 0.22), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    private func cameraButton(title: String, symbol: String, compact: Bool, action: @escaping () -> Void) -> some View {
+    private func pauseButton(_ title: String, on: Bool = false, enabled: Bool = true, action: @escaping () -> Void) -> some View {
         Button {
-            action()
             haptics.tap()
+            action()
         } label: {
-            cameraTile(title: title, symbol: symbol)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func lookPadFrame(_ size: CGSize) -> CGRect {
-        let x = size.width * 0.73 + 14
-        let height = min(64, max(48, size.height * (1 - PedalStripView.fullTravel) - 30))
-        return CGRect(x: x, y: 14, width: max(size.width - 30 - x, 120), height: height)
-    }
-
-    private func lookBackFrame(_ size: CGSize, pad: CGRect) -> CGRect {
-        CGRect(x: size.width - pad.maxX, y: pad.minY, width: pad.width, height: pad.height)
-    }
-
-    private func lookBackButton(compact: Bool) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(lookingBack ? Color.orange.opacity(0.85) : Color.white.opacity(0.1))
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.orange.opacity(lookingBack ? 1 : 0.7), lineWidth: 2)
-            HStack(spacing: 8) {
-                Image(systemName: "arrow.uturn.backward")
-                    .font(.title3.bold())
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(lookingBack ? "Looking back" : "Look back")
-                        .font(.subheadline.bold())
-                    Text(lookingBack ? "release to look ahead" : "hold")
-                        .font(.caption2)
-                        .foregroundStyle(lookingBack ? .white : .secondary)
-                }
+            Text(title)
+                .font(Gr.mono(12))
+                .tracking(1)
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            }
-            .padding(.horizontal, 8)
+                .minimumScaleFactor(0.7)
+                .foregroundStyle(on ? Gr.ink : .white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 42)
+                .background(Capsule().fill(on ? Color.white : Color(white: 0.165)))
+                .contentShape(Capsule())
         }
-        .foregroundStyle(.white)
+        .buttonStyle(GrPress())
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.4)
+    }
+
+    private var lookBackButton: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.uturn.backward")
+                .font(.system(size: 20, weight: .bold))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(lookingBack ? "Looking back" : "Look back")
+                    .font(Gr.title(15))
+                Text(lookingBack ? "RELEASE" : "HOLD")
+                    .font(Gr.mono(10))
+                    .tracking(1)
+                    .opacity(0.7)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .foregroundStyle(lookingBack ? Gr.ink : .white)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(lookingBack ? Gr.amber : Gr.tile))
+        .scaleEffect(lookingBack ? 0.96 : 1)
+        .animation(Gr.snap, value: lookingBack)
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 0)
@@ -491,36 +595,84 @@ struct ContentView: View {
                     link.setLookBack(false)
                 }
         )
+        .accessibilityLabel("Look back")
     }
 
-    private func lockTargetFrame(_ pad: CGRect) -> CGRect {
-        let size: CGFloat = 58
-        return CGRect(x: pad.midX - size / 2, y: pad.maxY + 50, width: size, height: size)
+    private static let lookBlue = Color(red: 0.184, green: 0.42, blue: 1)
+
+    private var lookPad: some View {
+        let on = look.holding || look.locked
+        let title: String
+        let hint: String
+        if look.locked {
+            title = "Look locked"
+            hint = "TAP TO UNLOCK"
+        } else if look.lockSliding {
+            title = "Pull to lock"
+            hint = "LIFT TO CANCEL"
+        } else if look.glancing || look.holding {
+            title = "Looking"
+            hint = "PULL DOWN TO LOCK"
+        } else {
+            title = "Look around"
+            hint = "DRAG · PULL DOWN TO LOCK"
+        }
+        return ZStack(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(on ? Self.lookBlue : Gr.tile)
+            Canvas { ctx, size in
+                var dots = Path()
+                var y: CGFloat = 5
+                while y < size.height {
+                    var x: CGFloat = 5
+                    while x < size.width {
+                        dots.addEllipse(in: CGRect(x: x - 1.2, y: y - 1.2, width: 2.4, height: 2.4))
+                        x += 10
+                    }
+                    y += 10
+                }
+                ctx.fill(dots, with: .color(.white.opacity(on ? 0.3 : 0.1)))
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            HStack(spacing: 10) {
+                Image(systemName: look.locked ? "lock.fill" : "rotate.3d")
+                    .font(.system(size: 19, weight: .bold))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(Gr.title(15))
+                    Text(hint)
+                        .font(Gr.mono(9))
+                        .tracking(0.6)
+                        .opacity(0.75)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            }
+            .padding(.horizontal, 14)
+        }
+        .animation(.easeOut(duration: 0.15), value: on)
     }
 
-    private func lookOverlay(pad: CGRect, target: CGRect, compact: Bool) -> some View {
+    private func lookLock(_ l: Layout, area: CGRect) -> some View {
         ZStack(alignment: .topLeading) {
-            if look.locked && lookArea != .zero {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(Color.cyan, lineWidth: 3)
-                    .frame(width: lookArea.width + 10, height: lookArea.height + 10)
-                    .offset(x: lookArea.minX - 5, y: lookArea.minY - 5)
-                Label("Drag to look · pinch to zoom", systemImage: "lock.fill")
-                    .font(.caption.bold())
-                    .foregroundStyle(.black)
+            if look.locked {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(Self.lookBlue, lineWidth: 3)
+                    .frame(width: area.width + 10, height: area.height + 10)
+                    .offset(x: area.minX - 5, y: area.minY - 5)
+                Text("DRAG TO LOOK · PINCH TO ZOOM")
+                    .font(Gr.mono(10))
+                    .tracking(0.8)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Color.cyan, in: Capsule())
+                    .frame(height: 22)
+                    .background(Capsule().fill(Self.lookBlue))
                     .fixedSize()
-                    .frame(width: lookArea.width, alignment: .center)
-                    .offset(x: lookArea.minX, y: lookArea.maxY - 6)
+                    .frame(width: area.width, alignment: .center)
+                    .offset(x: area.minX, y: area.maxY - 8)
             }
             if look.holding && !look.locked {
-                lockTrack(pad: pad, target: target)
+                lockTrack(pad: l.lookAround, target: l.lockTarget)
             }
-            lookPad(compact: compact)
-                .frame(width: pad.width, height: pad.height)
-                .offset(x: pad.minX, y: pad.minY)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .animation(.easeOut(duration: 0.15), value: look.locked)
@@ -539,79 +691,57 @@ struct ContentView: View {
                 .frame(width: 6, height: max(bottom - top, 0))
                 .offset(x: pad.midX - 3, y: top)
             Circle()
-                .fill(active ? Color.cyan.opacity(0.35 + 0.5 * look.lockProgress) : Color.black.opacity(0.75))
-                .overlay { Circle().strokeBorder(Color.cyan, lineWidth: 2) }
+                .fill(active ? Self.lookBlue.opacity(0.4 + 0.6 * look.lockProgress) : Color.black.opacity(0.8))
+                .overlay { Circle().strokeBorder(Self.lookBlue, lineWidth: 2) }
                 .overlay {
                     Image(systemName: look.lockProgress > 0.85 ? "lock.fill" : "lock.open.fill")
-                        .font(.title3.bold())
-                        .foregroundStyle(active ? Color.black : Color.cyan)
+                        .font(.system(size: 18, weight: .bold))
                 }
                 .frame(width: target.width, height: target.height)
                 .offset(x: target.minX, y: target.minY)
             if active {
                 Circle()
-                    .fill(Color.cyan)
+                    .fill(Color.white)
                     .overlay {
-                        Image(systemName: "rotate.3d")
-                            .font(.footnote.bold())
-                            .foregroundStyle(.black)
+                        Circle().strokeBorder(Gr.ink, lineWidth: 3)
                     }
                     .frame(width: puck, height: puck)
                     .offset(x: pad.midX - puck / 2, y: pad.midY + travel * look.lockProgress - puck / 2)
             }
-            Text("Slide to lock")
-                .font(.caption2.bold())
-                .foregroundStyle(.cyan)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(.black.opacity(0.6), in: Capsule())
+            Text("PULL TO LOCK")
+                .font(Gr.mono(9))
+                .tracking(0.8)
+                .padding(.horizontal, 8)
+                .frame(height: 18)
+                .background(Capsule().fill(Color.black.opacity(0.7)))
                 .fixedSize()
                 .frame(width: 120)
                 .offset(x: target.midX - 60, y: target.maxY + 4)
         }
     }
 
-    private func lookPad(compact: Bool) -> some View {
-        let locked = look.locked
-        let title: String
-        let subtitle: String
-        if locked {
-            title = "Locked"
-            subtitle = "tap to unlock"
-        } else if look.lockSliding {
-            title = "Slide to lock"
-            subtitle = "lift to cancel"
-        } else if look.glancing {
-            title = "Glancing"
-            subtitle = "lift to spring back"
-        } else if look.holding {
-            title = "Drag to look"
-            subtitle = "2nd finger · slide ↓ to lock"
-        } else {
-            title = "Look around"
-            subtitle = "hold · slide ↓ to lock"
-        }
-        return ZStack {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(locked ? Color.cyan : (look.holding ? Color.cyan.opacity(0.35) : Color.white.opacity(0.1)))
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.cyan.opacity(locked ? 1 : 0.7), lineWidth: 2)
-            HStack(spacing: 8) {
-                Image(systemName: locked ? "lock.fill" : "rotate.3d")
-                    .font(.title3.bold())
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .font(.subheadline.bold())
-                    Text(subtitle)
-                        .font(.caption2)
-                        .opacity(0.75)
-                }
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            }
-            .foregroundStyle(locked ? Color.black : Color.white)
-            .padding(.horizontal, 8)
-        }
+    private func releaseInputs() {
+        link.setThrottle(0)
+        link.setBrake(0)
+        setRewinding(false)
+        lookingBack = false
+        link.setLookBack(false)
+        look = LookUI()
+        moreOpen = false
+        link.setOrbit(held: false, glance: false, yaw: 0, pitch: 0, zoom: 1)
+    }
+
+    private var savedPayload: PairingPayload? {
+        let hosts = savedHosts.split(separator: ",").map(String.init).filter { !$0.isEmpty }
+        guard !hosts.isEmpty, let port = UInt16(exactly: savedPort) else { return nil }
+        return PairingPayload(hosts: hosts, port: port)
+    }
+
+    private func apply(_ payload: PairingPayload) {
+        savedHosts = payload.hosts.joined(separator: ",")
+        savedPort = Int(payload.port)
+        scanning = false
+        link.pair(payload)
     }
 
     private func setOrbit(_ g: OrbitGesture) {
@@ -622,204 +752,56 @@ struct ContentView: View {
         link.setOrbit(held: g.held, glance: g.glance, yaw: g.yaw, pitch: g.pitch, zoom: g.zoom)
     }
 
-    private var pairButton: some View {
-        Button {
-            scanning = true
-        } label: {
-            Image(systemName: "qrcode.viewfinder")
-        }
-        .buttonStyle(.bordered)
-    }
-
-    private var raceMenu: some View {
-        Menu {
-            Button("Start race") { tuning.go(to: "race") }
-            Button("AI hot lap (Alien)") { tuning.go(to: "hotlap") }
-            Button("AI hot lap (race level)") { tuning.go(to: "hotlap_level") }
-            Button("Free drive") { tuning.go(to: "track") }
-        } label: {
-            Image(systemName: "flag.checkered")
-        }
-        .buttonStyle(.bordered)
-    }
-
-    private func watchMenu(_ game: GameState, compact: Bool) -> some View {
-        Menu {
-            Button("Next car", systemImage: "chevron.right") { link.sendCommand(["op": "watch", "dir": 1]) }
-            Button("Previous car", systemImage: "chevron.left") { link.sendCommand(["op": "watch", "dir": -1]) }
-            Button("My car", systemImage: "person.fill") { link.sendCommand(["op": "watch", "dir": 0]) }
-            Divider()
-            Button(game.overlay ? "Hide planner" : "Show planner", systemImage: "point.3.connected.trianglepath.dotted") {
-                link.sendCommand(["op": "overlay"])
-            }
-        } label: {
-            cameraTile(title: "Watch", symbol: "binoculars", tint: game.watching.isEmpty && !game.overlay ? nil : .cyan)
-        } primaryAction: {
-            link.sendCommand(["op": "watch", "dir": 1])
-            haptics.tap()
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var centerButton: some View {
-        Button {
-            link.recenter()
-        } label: {
-            Text("Center")
-                .lineLimit(1)
-                .fixedSize()
-        }
-        .buttonStyle(.bordered)
-    }
-
-    private var resetButton: some View {
-        Button {
-            link.pressReset()
-        } label: {
-            Text("Reset")
-                .lineLimit(1)
-                .fixedSize()
-        }
-        .buttonStyle(.bordered)
-        .tint(.orange)
-    }
-
-    private var tuneButton: some View {
-        Button {
-            showingSettings = true
-        } label: {
-            Label("Settings", systemImage: "gearshape")
-                .lineLimit(1)
-                .fixedSize()
-        }
-        .buttonStyle(.borderedProminent)
-    }
-
-    private func pauseRaceButton(_ game: GameState) -> some View {
-        Button {
-            tuning.go(to: "race")
-        } label: {
-            Label(game.race ? "Restart race" : "Start race", systemImage: "flag.checkered")
-                .fixedSize()
-        }
-    }
-
-    private var pauseDriveButton: some View {
-        Button {
-            tuning.go(to: "track")
-        } label: {
-            Label("Free drive", systemImage: "car")
-                .fixedSize()
-        }
-    }
-
-    private var pauseTuneButton: some View {
-        Button {
-            showingSettings = true
-        } label: {
-            Label("Settings", systemImage: "gearshape")
-                .fixedSize()
-        }
-    }
-
-    @ViewBuilder
-    private func pauseMenuButton(_ game: GameState) -> some View {
-        if game.menu != nil {
-            Button {
-                menu.open()
-                haptics.tap()
-            } label: {
-                Label("Main menu", systemImage: "house.fill")
-                    .fixedSize()
-            }
-            .tint(MenuStyle.accent)
-        }
-    }
-
-    @ViewBuilder
-    private func rewindStatus(_ game: GameState) -> some View {
-        if game.rewinding {
-            Label("Rewinding", systemImage: "backward.fill")
-                .foregroundStyle(.orange)
-                .symbolEffect(.pulse)
-        } else if game.frozenAfterRewind {
-            Label("Press throttle to resume", systemImage: "pedal.accelerator")
-                .foregroundStyle(.green)
-        }
-    }
-
-    private func lineButton(_ game: GameState, compact: Bool) -> some View {
-        Button {
-            link.sendCommand(["op": "racing_line"])
-            haptics.tap()
-        } label: {
-            if compact {
-                Image(systemName: "road.lanes.curved.right")
-            } else {
-                Label("Line", systemImage: "road.lanes.curved.right")
-                    .fixedSize()
-            }
-        }
-        .buttonStyle(.bordered)
-        .tint(game.line ? .green : nil)
-    }
-
     private func setRewinding(_ held: Bool) {
         let started = held && !rewindHeld
         rewindHeld = held
         link.setRewind(held)
         if started { haptics.tap() }
     }
-
-    private func stat(_ name: String, _ value: String, lines: Int = 1) -> some View {
-        GridRow {
-            Text(name)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .fixedSize()
-            Text(value)
-                .lineLimit(lines)
-                .minimumScaleFactor(0.7)
-        }
-    }
 }
 
-struct SteeringGauge: View {
+struct TiltGauge: View {
     let angle: Double
 
     var body: some View {
-        GeometryReader { geo in
-            let r = min(geo.size.width, geo.size.height) / 2
-            ZStack {
+        let degrees = angle * 180 / .pi
+        VStack(spacing: 0) {
+            GeometryReader { g in
+                let r = min(g.size.width / 2 - 8, g.size.height - 6)
+                let c = CGPoint(x: g.size.width / 2, y: g.size.height + r * 0.05)
+                let a = Angle.degrees(-90 + max(min(degrees * 2, 80), -80))
                 ZStack {
-                    Circle().stroke(Color.white.opacity(0.35), lineWidth: 8)
-                    Rectangle()
-                        .fill(Color.white.opacity(0.35))
-                        .frame(height: 5)
-                    Capsule()
-                        .fill(Color.blue)
-                        .frame(width: 6, height: r * 1.07)
-                        .offset(y: -r * 0.54)
-                    Circle().fill(Color.blue).frame(width: 14, height: 14)
+                    ForEach(0..<17, id: \.self) { k in
+                        let t = Angle.degrees(-170 + Double(k) * 10)
+                        Circle()
+                            .fill(Color(white: 0.3))
+                            .frame(width: 3.5, height: 3.5)
+                            .position(x: c.x + cos(t.radians) * r, y: c.y + sin(t.radians) * r)
+                    }
+                    Path { p in
+                        p.move(to: CGPoint(x: c.x, y: c.y - r - 9))
+                        p.addLine(to: CGPoint(x: c.x, y: c.y - r + 1))
+                    }
+                    .stroke(Color.white, lineWidth: 2)
+                    Circle()
+                        .fill(Gr.amber)
+                        .frame(width: 16, height: 16)
+                        .shadow(color: Gr.amber.opacity(0.6), radius: 6)
+                        .position(x: c.x + cos(a.radians) * r, y: c.y + sin(a.radians) * r)
                 }
-                .rotationEffect(.radians(-angle))
-                Triangle()
-                    .fill(Color.orange)
-                    .frame(width: 14, height: 11)
-                    .offset(y: -r - 9)
             }
-            .frame(width: geo.size.width, height: geo.size.height)
+            .frame(height: 42)
+            Text(String(format: "%@%.1f°", degrees >= 0 ? "+" : "−", abs(degrees)))
+                .font(Gr.display(40))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text("TILT")
+                .font(Gr.mono(10))
+                .tracking(1.5)
+                .foregroundStyle(Color(white: 0.55))
         }
-    }
-}
-
-struct Triangle: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
-        p.closeSubpath()
-        return p
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(String(format: "Tilt %.1f degrees", degrees))
     }
 }
