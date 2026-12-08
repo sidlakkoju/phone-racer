@@ -22,7 +22,7 @@ mkdir -p "$godot_out" "$usdz_out"
 : > "$log"
 
 convert() {
-  "$blender" -b --factory-startup -P "$tools/glb_to_usdz.py" -- "$@" >> "$log" 2>&1 || {
+  "$blender" -b --factory-startup --python-exit-code 1 -P "$tools/glb_to_usdz.py" -- "$@" >> "$log" 2>&1 || {
     echo "Blender conversion failed for $1 (see $log)" >&2
     exit 1
   }
@@ -50,7 +50,7 @@ for car in $(python3 -c 'import json,sys; print(" ".join(c["id"] for c in json.l
     convert "$source" "$usdz_out/car_$car.usdz" --max-tris 100000000
   else
     standin=($(python3 -c 'import json,sys; s=next(c["standin"] for c in json.load(open(sys.argv[1])) if c["id"] == sys.argv[2]); print(s["length"], s["width"], s["wheelbase"], s["track"], s["wheel_radius"], s["wheel_width"], *s["color"])' "$stage/cars.json" "$car"))
-    "$blender" -b --factory-startup -P "$tools/make_standin.py" -- "$usdz_out/car_$car.usdz" \
+    "$blender" -b --factory-startup --python-exit-code 1 -P "$tools/make_standin.py" -- "$usdz_out/car_$car.usdz" \
       --length $standin[1] --width $standin[2] --wheelbase $standin[3] --track $standin[4] \
       --wheel-radius $standin[5] --wheel-width $standin[6] --color $standin[7] $standin[8] $standin[9] >> "$log" 2>&1 || {
       echo "Blender stand-in failed for $car (see $log)" >&2
