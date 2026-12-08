@@ -19,6 +19,14 @@ const BOXES := {
 	"marshal_post": [[Vector3(-0.5, 0.0, -0.25), Vector3(4.7, 0.8, 0.25)], [Vector3(0.0, 0.0, -2.5), Vector3(2.6, 3.7, 1.8)], [Vector3(2.6, 0.0, -2.0), Vector3(1.1, 1.1, 1.0)], [Vector3(3.7, 0.0, -2.0), Vector3(1.1, 0.5, 1.0)]],
 	"paddock": [[Vector3(4.0, 0.0, -35.0), Vector3(27.0, 10.7, 14.4)], [Vector3(35.0, 0.0, -35.0), Vector3(27.0, 7.2, 14.4)], [Vector3(67.0, 0.0, -35.0), Vector3(27.0, 10.7, 14.4)], [Vector3(99.0, 0.0, -35.0), Vector3(27.0, 7.2, 14.4)], [Vector3(8.0, 0.0, -42.05), Vector3(16.2, 4.0, 2.55)], [Vector3(30.0, 0.0, -42.05), Vector3(16.2, 4.0, 2.55)], [Vector3(70.0, 0.0, -42.05), Vector3(16.2, 4.0, 2.55)], [Vector3(92.0, 0.0, -42.05), Vector3(16.2, 4.0, 2.55)], [Vector3(50.0, 0.0, -45.75), Vector3(16.2, 4.0, 2.55)], [Vector3(-5.4, 0.0, -5.5), Vector3(4.0, 3.3, 4.5)], [Vector3(131.4, 0.0, -5.5), Vector3(4.0, 3.3, 4.5)]],
 	"flag_pole": [[Vector3(-0.35, 0.0, -0.35), Vector3(0.7, 0.15, 0.7)], [Vector3(-0.06, 0.15, -0.06), Vector3(0.12, 7.85, 0.12)]],
+	"pit_building_m": [[Vector3(0, 0, -0.3), Vector3(0.5, 4.6, 0.3)], [Vector3(0, 0, -8.6), Vector3(0.15, 4.6, 8.3)], [Vector3(5.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(5.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(11.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(11.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(17.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(17.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(23.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(23.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(29.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(29.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(35.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(35.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(41.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(41.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(47.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(47.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(53.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(53.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(59.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(59.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(65.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(65.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(71.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(71.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(77.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(77.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(83.5, 0, -0.3), Vector3(0.5, 4.6, 0.3)], [Vector3(83.85, 0, -8.6), Vector3(0.15, 4.6, 8.3)], [Vector3(0, 0, -12.5), Vector3(84, 4.6, 3.9)], [Vector3(84, 0, -12.5), Vector3(10, 12.2, 12.5)]],
+	"pit_building_s": [[Vector3(0, 0, -0.3), Vector3(0.5, 4.6, 0.3)], [Vector3(0, 0, -8.6), Vector3(0.15, 4.6, 8.3)], [Vector3(5.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(5.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(11.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(11.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(17.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(17.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(23.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(23.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(29.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(29.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(35.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(35.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(41.5, 0, -0.3), Vector3(1, 4.6, 0.3)], [Vector3(41.85, 0, -8.6), Vector3(0.3, 4.6, 8.3)], [Vector3(47.5, 0, -0.3), Vector3(0.5, 4.6, 0.3)], [Vector3(47.85, 0, -8.6), Vector3(0.15, 4.6, 8.3)], [Vector3(0, 0, -12.5), Vector3(48, 4.6, 3.9)], [Vector3(48, 0, -12.5), Vector3(10, 7.8, 12.5)]],
+	"pit_wall_m": [[Vector3(0, 0, -0.3), Vector3(90, 1, 0.3)]],
+	"pit_wall_s": [[Vector3(0, 0, -0.3), Vector3(54, 1, 0.3)]],
+	"paddock_m": [[Vector3(3.5, 0, -35), Vector3(27, 7.265, 14.4)], [Vector3(33.5, 0, -35), Vector3(27, 10.76, 14.4)], [Vector3(63.5, 0, -35), Vector3(27, 7.265, 14.4)], [Vector3(6, 0, -42.05), Vector3(16.2, 4, 2.55)], [Vector3(28, 0, -42.05), Vector3(16.2, 4, 2.55)], [Vector3(66, 0, -42.05), Vector3(16.2, 4, 2.55)], [Vector3(46, 0, -45.75), Vector3(16.2, 4, 2.55)], [Vector3(0.6, 0, -5.5), Vector3(4, 3.3, 4.5)], [Vector3(89.4, 0, -5.5), Vector3(4, 3.3, 4.5)]],
+	"paddock_s": [[Vector3(4.5, 0, -35), Vector3(24, 7.265, 14.4)], [Vector3(33, 0, -35), Vector3(21, 3.765, 14.4)], [Vector3(5, 0, -42.05), Vector3(16.2, 4, 2.55)], [Vector3(33, 0, -45.75), Vector3(16.2, 4, 2.55)], [Vector3(0.6, 0, -5.5), Vector3(4, 3.3, 4.5)]],
+	"grandstand_small": [[Vector3(0, 0, -18), Vector3(24, 3, 18)], [Vector3(0, 0, -18), Vector3(24, 4.5, 14.2)], [Vector3(0, 0, -18), Vector3(24, 6.2, 11)], [Vector3(0, 0, -18.6), Vector3(24, 11.6, 8.4)]],
+	"grandstand_large": [[Vector3(0, 0, -18), Vector3(64, 3, 18)], [Vector3(0, 0, -18), Vector3(64, 4.5, 14.2)], [Vector3(0, 0, -18), Vector3(64, 6.2, 11)], [Vector3(0, 0, -18.6), Vector3(64, 15.8, 8.4)]],
 }
 
 const GARAGE := {
@@ -31,6 +39,56 @@ const GARAGE := {
 	"depth": 9.3,
 	"inner_half_width": 2.85,
 	"floor": 0.065,
+}
+
+const VENUES := {
+	"S": {
+		"pit_building": "pit_building_s", "building_length": 58.0, "garages": 8,
+		"pit_wall": "pit_wall_s", "pit_wall_length": 54.0,
+		"paddock": "paddock_s", "paddock_length": 58.0,
+		"grandstand": "grandstand_small", "grandstand_length": 24.0, "grandstands": 1,
+	},
+	"M": {
+		"pit_building": "pit_building_m", "building_length": 94.0, "garages": 14,
+		"pit_wall": "pit_wall_m", "pit_wall_length": 90.0,
+		"paddock": "paddock_m", "paddock_length": 94.0,
+		"grandstand": "grandstand_small", "grandstand_length": 24.0, "grandstands": 2,
+	},
+	"L": {
+		"pit_building": "pit_building", "building_length": 130.0, "garages": 20,
+		"pit_wall": "pit_wall", "pit_wall_length": 126.0,
+		"paddock": "paddock", "paddock_length": 142.0,
+		"grandstand": "grandstand", "grandstand_length": 40.0, "grandstands": 2,
+	},
+}
+
+const VENUE_DEFAULT := "L"
+const PIT_DEPTH := 12.5
+const PADDOCK_DEPTH := 47.4
+const STAND_DEPTH := 18.6
+const PIT_WALL_PITCH := 14.0
+
+const KIND := {
+	"pit_building_m": "pit_building",
+	"pit_building_s": "pit_building",
+	"pit_wall_m": "pit_wall",
+	"pit_wall_s": "pit_wall",
+	"paddock_m": "paddock",
+	"paddock_s": "paddock",
+	"grandstand_small": "grandstand",
+	"grandstand_large": "grandstand",
+}
+
+const STANDS := {
+	"grandstand_small": {"length": 24.0, "roof": 11.0, "lights": [6.0, 18.0]},
+	"grandstand": {"length": 40.0, "roof": 13.0, "lights": [6.0, 20.0, 34.0]},
+	"grandstand_large": {"length": 64.0, "roof": 17.0, "lights": [6.4, 19.2, 32.0, 44.8, 57.6]},
+}
+
+const PIT_ROOF := {
+	"pit_building": 13.0,
+	"pit_building_m": 9.0,
+	"pit_building_s": 7.6,
 }
 
 const TILE := {
@@ -90,6 +148,33 @@ static var _cache := {}
 
 static func has_hd() -> bool:
 	return ResourceLoader.exists(HD_DIR + "/armco.glb")
+
+
+static func kind(name: String) -> String:
+	return KIND.get(name, name)
+
+
+static func venue_of(name: String) -> String:
+	for size: String in VENUES:
+		var v: Dictionary = VENUES[size]
+		if name in [v["pit_building"], v["pit_wall"], v["paddock"]]:
+			return size
+	return ""
+
+
+static func garage_count(pit_building: String) -> int:
+	var size := venue_of(pit_building)
+	return VENUES[size if size != "" else VENUE_DEFAULT]["garages"]
+
+
+static func pit_wall_length(pit_wall: String) -> float:
+	var size := venue_of(pit_wall)
+	return VENUES[size if size != "" else VENUE_DEFAULT]["pit_wall_length"]
+
+
+static func stand_in(family: String) -> Color:
+	var fam: String = COLLISION_FAMILY.get(family, family)
+	return STAND_IN.get(fam, STAND_IN.get(kind(fam), Color(0.6, 0.6, 0.6)))
 
 
 static func boxes(family: String) -> Array:

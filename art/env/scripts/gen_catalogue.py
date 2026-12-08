@@ -14,7 +14,9 @@ out = ["# Phase 3 trackside furniture: asset catalogue", "",
        "```", "python art/env/scripts/texgen.py            (needs numpy and Pillow)",
        "blender -b --factory-startup -P art/env/scripts/build_barriers.py",
        "blender -b --factory-startup -P art/env/scripts/build_signage.py",
-       "blender -b --factory-startup -P art/env/scripts/build_buildings.py", "```", "",
+       "blender -b --factory-startup -P art/env/scripts/build_buildings.py",
+       "blender -b --factory-startup -P art/env/scripts/build_venues.py", "```", "",
+       "A family whose statistics (`art/env/source/stats/<family>.json`, git-ignored) are missing keeps the section it already has in this file.", "",
        "## Conventions", "",
        "- Units are metres. Blender is Z-up; GLBs are exported Y-up, so Blender +X stays +X, Blender +Z becomes Godot +Y and Blender -Y becomes Godot +Z.",
        "- Every GLB holds `<asset>_lod0`, `<asset>_lod1`, `<asset>_lod2` and `<asset>_col` as separate objects sharing one origin, plus any special meshes listed below.",
@@ -66,22 +68,64 @@ out = ["# Phase 3 trackside furniture: asset catalogue", "",
        "- `Region.uv` clamps U for swatch regions, so a tube that wraps more than once no longer samples the neighbouring swatch (this was the green stripe on the floodlight pole).", "",
        "### Triangles: v2 and modern pass", "",
        "| Asset | LOD0 | LOD1 | LOD2 |", "|---|---|---|---|"]
+VENUE_NOTES = ["## Venue sizes (`build_venues.py`)", "",
+       "Drawn tracks have start/finish straights of different lengths, so the start/finish venue comes in three sizes. `FurnitureCatalog.VENUES` holds the asset names, lengths and garage count of each; the large one is the buildings family above, unchanged.", "",
+       "| Size | Pit building | Garages | Pit wall | Paddock | Main grandstand |", "|---|---|---|---|---|---|",
+       "| L | `pit_building`, 130 m | 20 | `pit_wall`, 126 m | `paddock`, 142 m | 2 x `grandstand` (40 m) |",
+       "| M | `pit_building_m`, 94 m | 14 | `pit_wall_m`, 90 m | `paddock_m`, 94 m | 2 x `grandstand_small` (24 m) |",
+       "| S | `pit_building_s`, 58 m | 8 | `pit_wall_s`, 54 m | `paddock_s`, 58 m | 1 x `grandstand_small` |", "",
+       "`grandstand_large` (64 m) is a covered main stand for long straights; no size uses it by default.", "",
+       "- **Shared with the large venue.** Origin, axes and depths (pit building 12.5 m, paddock 47.4 m, stands 18.6 m), the garage bay (`FurnitureCatalog.GARAGE`: 6 m pitch, first bay at 2 m, door 5.0 x 3.6 m), the `pit_building_bay` and `pit_building_door` meshes (taken from `pit_building.glb`), the 14 m pit-wall pitch, and the buildings atlas. No texture was added. A building is its garages plus a 10 m control block at the +X end and 2 m at each end.",
+       "- **`pit_building_m`** (14 garages) is a national circuit's pit building, not the large one cut short: one upper floor of glazed suites behind a 1.3 m balcony with a glass rail, a mono-pitch roof that rises towards the track on tapered brackets, and a three-storey control tower with an upright glazed control room (15.4 m to its roof slab).",
+       "- **`pit_building_s`** (8 garages) is a club circuit's: a single storey with a slim door canopy on tie rods, a roof terrace behind a parapet with benches and a light canopy, and a two-storey block with a glazed race control cab (10.75 m).",
+       "- **`pit_wall_m`, `pit_wall_s`.** 90 m with six 12 m team-stand decks and 54 m with three 8 m decks. The gaps stay centred on multiples of 14 m, so the placement code slides them like the large wall.",
+       "- **`paddock_m`** has three 27 m hospitality units (two, three and two storeys), four trucks and two gatehouses. **`paddock_s`** has a 24 m two-storey unit, a 21 m single-storey unit, a two-truck yard and one gatehouse. Both keep the 22 m boulevard and the perimeter fence.",
+       "- **`grandstand_small`** is 24 m: sixteen rows, one vomitory, a concourse with two kiosks behind the top row instead of boxes, and a light roof on rear columns with props. **`grandstand_large`** is 64 m: four vomitories, two levels of glass-fronted boxes (15.8 m) and a mast-and-stay cantilever roof over every row with an LED fascia.",
+       "- **Game.** `FurnitureCatalog.kind()` maps a sized asset to the family whose behaviour it shares (`pit_building`, `pit_wall`, `paddock`, `grandstand`), `STANDS` holds each stand's length, roof height and lamp positions, and `PitGarages.setup` takes the garage count. `tests/venue_shots.gd` puts a size on the built-in straight and photographs it (`VENUE=S|M|L|XL`, where XL is the large venue with one `grandstand_large`; `PRESETS`, `ONLY`, `OUT`, `RES`, `WINDOWED` as in `env_shots.gd`). It rebuilds the venue itself; the track builder still places the large one.",
+       "- **Coplanar check.** `venues.blend` reports the same kind of joints as the buildings: paving slabs, rail ends and truss nodes of one material.", ""]
 PREV = {"armco": [1572, 644, 196], "armco_end": [2094, 890, 260], "tyre_wall": [6830, 3058, 824], "tyre_wall_painted": [6830, 3058, 824], "concrete_barrier": [212, 86, 38],
         "concrete_fence": [918, 512, 96], "braking_board_300": [748, 292, 32], "corner_board_01": [470, 206, 22], "sponsor_board_1": [510, 200, 52],
         "pit_building": [16410, 3138, 654], "pit_wall": [6470, 1294, 960], "grandstand": [36318, 18962, 4642], "paddock": None, "floodlight": [4028, 550, 198],
         "start_gantry": [6702, 1670, 660], "marshal_post": [1296, 384, 128], "flag_pole": [348, 118, 23]}
+ASSETS = os.path.join(ENV, "ASSETS.md")
+OLD = open(ASSETS).read().split("\n") if os.path.exists(ASSETS) else []
+
+
+def stats(fam):
+    p = os.path.join(ENV, "source", "stats", fam + ".json")
+    return json.load(open(p)) if os.path.exists(p) else None
+
+
+def kept(start, stop):
+    if start not in OLD:
+        return []
+    i = OLD.index(start)
+    j = next((k for k in range(i + 1, len(OLD)) if OLD[k].startswith(stop)), len(OLD))
+    while j > i and not OLD[j - 1]:
+        j -= 1
+    return OLD[i:j] + [""]
+
+
 NOW = {}
 for fam in ("barriers", "signage", "buildings"):
-    NOW.update(json.load(open(os.path.join(ENV, "source", "stats", fam + ".json"))))
-for k, pv in PREV.items():
-    if pv is None:
-        out.append("| %s | %s |" % (k, " | ".join("new: %d" % b for b in NOW[k]["tris"])))
-    else:
-        out.append("| %s | %s |" % (k, " | ".join("%d → %d" % (a, b) for a, b in zip(pv, NOW[k]["tris"]))))
-out.append("")
-for fam in ("barriers", "signage", "buildings"):
-    st = json.load(open(os.path.join(ENV, "source", "stats", fam + ".json")))
-    out += ["## Family: %s (`art/env/%s.blend`)" % (fam, fam), ""]
+    NOW.update(stats(fam) or {})
+if all(k in NOW for k in PREV):
+    for k, pv in PREV.items():
+        if pv is None:
+            out.append("| %s | %s |" % (k, " | ".join("new: %d" % b for b in NOW[k]["tris"])))
+        else:
+            out.append("| %s | %s |" % (k, " | ".join("%d → %d" % (a, b) for a, b in zip(pv, NOW[k]["tris"]))))
+    out.append("")
+else:
+    out += kept(out[-2], "## ")[2:]
+out += VENUE_NOTES
+for fam in ("barriers", "signage", "buildings", "venues"):
+    st = stats(fam)
+    head = "## Family: %s (`art/env/%s.blend`)" % (fam, fam)
+    if st is None:
+        out += kept(head, "## ")
+        continue
+    out += [head, ""]
     for k, v in st.items():
         out += ["### %s" % k, "",
                 "- **File:** `game/env/hd/%s.glb`" % k,
@@ -95,4 +139,6 @@ for fam in ("barriers", "signage", "buildings"):
         sp = ["`%s` (collision, %d triangles)" % (v["col"], v["col_tris"])] if v["col"] else []
         sp += ["`%s` (%d triangles)" % (n, t) for n, t in v["extras"].items()]
         out += ["- **Special meshes:** " + ", ".join(sp), ""]
-open(os.path.join(ENV, "ASSETS.md"), "w").write("\n".join(out))
+while out and not out[-1]:
+    out.pop()
+open(ASSETS, "w").write("\n".join(out))

@@ -43,14 +43,6 @@ const BUILDING_LENGTH := 130.0
 const STAND_DEPTH := 18.6
 ## Venue sizes, matching VENUE_BUILDING in sim/core/src/track.rs. `FurnitureCatalog.VENUES`
 ## (with the models) takes precedence; this is the contract it follows.
-const VENUE_FALLBACK := {
-	"S": {"pit_building": "pit_building_s", "pit_wall": "pit_wall_s", "pit_wall_length": 54.0, "paddock": "paddock_s", "garages": 8,
-		"stands": ["grandstand_small"], "stand_length": 24.0},
-	"M": {"pit_building": "pit_building_m", "pit_wall": "pit_wall_m", "pit_wall_length": 90.0, "paddock": "paddock_m", "garages": 14,
-		"stands": ["grandstand_small", "grandstand_small"], "stand_length": 24.0},
-	"L": {"pit_building": "pit_building", "pit_wall": "pit_wall", "pit_wall_length": PIT_WALL_LENGTH, "paddock": "paddock", "garages": 20,
-		"stands": ["grandstand", "grandstand"], "stand_length": 40.0},
-}
 const SIZE_NAMES := ["S", "M", "L"]
 ## Gap either side of the start gantry's leg between two grandstands.
 const STAND_GAP := 7.6
@@ -99,7 +91,7 @@ var probe_boxes: Array = []
 var lit_count := -1
 var garages: PitGarages
 var pit_half := BUILDING_LENGTH * 0.5
-var venue: Dictionary = VENUE_FALLBACK["L"]
+var venue: Dictionary = _venue("L")
 
 var _grid := {}
 var _rng := RandomNumberGenerator.new()
@@ -610,7 +602,7 @@ func _class_of(family: String) -> String:
 		return "barrier"
 	if family.contains("board"):
 		return "board"
-	if family == "start_gantry" or ["pit_building", "grandstand", "pit_wall", "paddock"].any(func(f: String) -> bool: return family.begins_with(f)):
+	if FurnitureCatalog.kind(family) in ["pit_building", "grandstand", "pit_wall", "start_gantry", "paddock"]:
 		return "building"
 	if family == "floodlight":
 		return "tower"
@@ -694,8 +686,12 @@ func _free_behind(i: int, sd: int, from: float, depth: float, along: float) -> b
 
 
 func _venue(size: String) -> Dictionary:
-	var table: Dictionary = (FurnitureCatalog as Script).get_script_constant_map().get("VENUES", VENUE_FALLBACK)
-	return table.get(size, VENUE_FALLBACK[size])
+	var v: Dictionary = FurnitureCatalog.VENUES[size]
+	var stands := []
+	for k in int(v["grandstands"]):
+		stands.append(v["grandstand"])
+	return {"pit_building": v["pit_building"], "pit_wall": v["pit_wall"], "pit_wall_length": v["pit_wall_length"],
+		"paddock": v["paddock"], "stands": stands, "stand_length": v["grandstand_length"]}
 
 
 ## Whether a model exists (the S and M venue models come with FurnitureCatalog.VENUES).
@@ -794,13 +790,13 @@ func _grandstands(sd: int, stands: Array, stand_len: float) -> void:
 ## A track with no room for a pit lane still gets a grandstand at the line, on whichever
 ## side has room behind the barrier.
 func _start_stands() -> void:
-	var i0 := index_at(-(VENUE_FALLBACK["S"]["stand_length"] * 0.5 + STAND_GAP))
+	var i0 := index_at(-(FurnitureCatalog.VENUES["S"]["grandstand_length"] * 0.5 + STAND_GAP))
 	for sd in [1, -1]:
 		var back := _barrier_back(i0, sd)
 		if back < 0.0:
 			continue
-		if _free_behind(i0, sd, back + WALK, STAND_DEPTH + 6.0, VENUE_FALLBACK["S"]["stand_length"] + 6.0):
-			_grandstands(sd, ["grandstand_small"], VENUE_FALLBACK["S"]["stand_length"])
+		if _free_behind(i0, sd, back + WALK, STAND_DEPTH + 6.0, FurnitureCatalog.VENUES["S"]["grandstand_length"] + 6.0):
+			_grandstands(sd, ["grandstand_small"], FurnitureCatalog.VENUES["S"]["grandstand_length"])
 			return
 
 
@@ -1075,13 +1071,11 @@ func _build_collision() -> void:
 
 func _build_garages() -> void:
 	for it: Array in items:
-		if (it[3] as String).begins_with("pit_building"):
+		if FurnitureCatalog.kind(it[3]) == "pit_building":
 			garages = PitGarages.new()
 			garages.name = "Garages"
-			if "count" in garages:
-				garages.set("count", venue["garages"])
 			add_child(garages)
-			garages.setup(it[2])
+			garages.setup(it[2], FurnitureCatalog.garage_count(it[3]))
 			return
 
 
@@ -1181,8 +1175,8 @@ func apply_graphics() -> void:
 
 
 func _specials(asset: String, xfs: Array, root: Node3D) -> void:
-	var a := FurnitureCatalog.asset(asset)
-	match asset:
+	var a := FurnitureCatalog.asset(FurnitureCatalog.kind(asset))
+	match FurnitureCatalog.kind(asset):
 		"start_gantry":
 			for xf: Transform3D in xfs:
 				for k in 5:
@@ -1259,7 +1253,7 @@ func _render_stand_ins() -> void:
 		var mesh := BoxMesh.new()
 		mesh.size = size
 		var mat := StandardMaterial3D.new()
-		mat.albedo_color = FurnitureCatalog.STAND_IN.get(fam, Color(0.6, 0.6, 0.6))
+		mat.albedo_color = FurnitureCatalog.stand_in(fam)
 		mat.roughness = 0.75
 		mesh.material = mat
 		var off := Transform3D(Basis(), pos + size * 0.5)

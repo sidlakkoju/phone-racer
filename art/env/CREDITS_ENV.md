@@ -24,6 +24,10 @@ Used as base layers inside the generated atlases (`art/env/scripts/texgen.py`):
 
 Reference photos of real circuits from Wikimedia Commons are kept in `art/env/reference/` (git-ignored) for visual guidance only. Nothing from them is reproduced in the assets.
 
+## Venue sizes
+
+The smaller venue buildings and the two extra grandstands (`art/env/scripts/build_venues.py`) use the existing atlases only. No third-party material was added for them.
+
 ## Original work
 
 All meshes, sign graphics, sponsor brands (Korvane, Zephriq, Talviq, Orbexa, Miradox, Velkyr), the flag design and the timing screens are invented for this project. Lettering uses fonts installed with macOS.

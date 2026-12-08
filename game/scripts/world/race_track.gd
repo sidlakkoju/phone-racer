@@ -98,15 +98,18 @@ func _ready() -> void:
 
 
 func _resolve_control_points() -> PackedVector2Array:
-	var stroke := sketch_stroke
+	var stroke := sketch_stroke.duplicate()
+	var length := sketch_length
 	var path := OS.get_environment("SKETCH_TRACK")
 	if stroke.is_empty() and path != "" and FileAccess.file_exists(path):
+		if OS.get_environment("SKETCH_LENGTH") != "":
+			length = OS.get_environment("SKETCH_LENGTH").to_float()
 		var data = JSON.parse_string(FileAccess.get_file_as_string(path))
 		if data is Array:
 			for p in data:
 				stroke.append(Vector2(float(p[0]), float(p[1])))
 	if stroke.size() >= 8 and native.has_method("clean_sketch"):
-		var cps: PackedVector2Array = native.clean_sketch(stroke, sketch_length)
+		var cps: PackedVector2Array = native.clean_sketch(stroke, length)
 		if cps.size() >= 8:
 			custom = true
 			origin_offset = SKETCH_OFFSET
