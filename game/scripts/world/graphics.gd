@@ -354,7 +354,7 @@ static func use_tier(name: String) -> bool:
 
 
 static func mobile() -> bool:
-	return OS.has_feature("mobile") and not software_gl()
+	return (OS.has_feature("mobile") or OS.get_environment("GFX_MOBILE") == "1") and not software_gl()
 
 
 static func device_class() -> String:
@@ -380,6 +380,10 @@ static func mobile_default_tier(cls := "") -> String:
 		"mid":
 			return "medium"
 	return "low"
+
+
+static func mobile_default_frame_rate(cls := "") -> int:
+	return 120 if (cls if cls != "" else device_class()) == "high" else 60
 
 
 static func _mobile(s: Dictionary, name: String) -> void:

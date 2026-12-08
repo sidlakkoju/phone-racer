@@ -8,5 +8,6 @@ extends Resource
 @export var paint := 0.0
 @export var lighting := 0.0
 @export var graphics := 2.0
+@export var frame_rate := 0.0
 @export var track := "circuit"
 @export var mode := "race"

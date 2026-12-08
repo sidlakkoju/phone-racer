@@ -2,6 +2,8 @@ class_name SettingsPanel
 extends MenuDraw
 
 const ROWS := ["graphics", "lighting", "tuning", "back"]
+const MOBILE_ROWS := ["graphics", "frame_rate", "lighting", "tuning", "back"]
+const RATES := [60, 120]
 const WIDTH := 620.0
 
 var drive: DriveScene
@@ -12,6 +14,10 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
+
+
+func rows() -> Array:
+	return MOBILE_ROWS if Graphics.mobile() else ROWS
 
 
 func open() -> void:
@@ -30,6 +36,8 @@ func _act(row: String, dir: int) -> void:
 			drive.menu.set_value("graphics", posmod(drive.menu.graphics_index() + dir, Graphics.TIERS.size()))
 		"lighting":
 			drive.menu.set_value("lighting", posmod(drive.menu.lighting_index() + dir, Lighting.count()))
+		"frame_rate":
+			drive.menu.set_value("frame_rate", RATES[posmod(_rate_index() + dir, RATES.size())])
 		"tuning":
 			if dir == 0:
 				close()
@@ -45,15 +53,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	match key.physical_keycode:
 		KEY_UP:
-			focus = posmod(focus - 1, ROWS.size())
+			focus = posmod(focus - 1, rows().size())
 		KEY_DOWN:
-			focus = posmod(focus + 1, ROWS.size())
+			focus = posmod(focus + 1, rows().size())
 		KEY_LEFT:
-			_act(ROWS[focus], -1)
+			_act(rows()[focus], -1)
 		KEY_RIGHT:
-			_act(ROWS[focus], 1)
+			_act(rows()[focus], 1)
 		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
-			_act(ROWS[focus], 0 if ROWS[focus] in ["tuning", "back"] else 1)
+			_act(rows()[focus], 0 if rows()[focus] in ["tuning", "back"] else 1)
 		KEY_ESCAPE, KEY_TAB:
 			close()
 		_:
@@ -70,7 +78,7 @@ func _draw() -> void:
 	_fade = 1.0
 	hit(Rect2(Vector2.ZERO, size), func() -> void: pass)
 	var pitch := 64.0
-	var h := 96.0 + ROWS.size() * pitch + (20.0 if touch_ui() else 56.0)
+	var h := 96.0 + rows().size() * pitch + (20.0 if touch_ui() else 56.0)
 	var r := Rect2(Vector2(size.x * 0.5 - WIDTH * 0.5, size.y * 0.5 - h * 0.5), Vector2(WIDTH, h))
 	layer(k, Vector2(0, (1.0 - k) * 22.0), 0.95 + 0.05 * k, r.get_center())
 	panel(r, 0.76)
@@ -79,11 +87,11 @@ func _draw() -> void:
 	var x := r.position.x + PAD
 	var w := WIDTH - PAD * 2.0
 	var fy := spring("focus", y0 + focus * pitch)
-	var on_link := focus >= 2
+	var on_link := String(rows()[focus]) in ["tuning", "back"]
 	var link_k := spring("focus_link", 1.0 if on_link else 0.0, 18.0, 0.9)
 	pill(Rect2(Vector2(x, fy), Vector2(w, 54)), Color(1, 1, 1, lerpf(0.09, 1.0, link_k)))
-	for i in ROWS.size():
-		var row_key: String = ROWS[i]
+	for i in rows().size():
+		var row_key: String = rows()[i]
 		var rr := Rect2(Vector2(x, y0 + i * pitch), Vector2(w, 54))
 		var on := clampf(1.0 - absf(fy - rr.position.y) / pitch, 0.0, 1.0)
 		var focused := focus == i
@@ -95,6 +103,10 @@ func _draw() -> void:
 				for t: String in Graphics.TIERS:
 					labels.append(t.to_upper())
 				segmented("graphics", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), labels, drive.menu.graphics_index(), _set_row.bind("graphics", i), [], 13)
+			"frame_rate":
+				hit(rr, func() -> void: focus = i)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Frame rate", DIM.lerp(TEXT, on), 16)
+				segmented("frame_rate", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), ["60 FPS", "120 FPS"], _rate_index(), _set_rate.bind(i), [], 13)
 			"lighting":
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Lighting", DIM.lerp(TEXT, on), 16)
@@ -122,3 +134,12 @@ func _link(r: Rect2, title: String, detail: String, on: float, _focused: bool, a
 	if detail != "":
 		label_r(Vector2(r.end.x - 48, r.get_center().y + 6), detail, 14, Graphite.MUTED.lerp(Color(0.25, 0.25, 0.25), on))
 	label_c(Vector2(r.end.x - 24, r.get_center().y + 7), "›", 22, col, 700)
+
+
+func _rate_index() -> int:
+	return 1 if roundi(drive.race.settings.frame_rate) >= 120 else 0
+
+
+func _set_rate(j: int, i: int) -> void:
+	focus = i
+	drive.menu.set_value("frame_rate", RATES[j])

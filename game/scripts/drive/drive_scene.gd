@@ -205,9 +205,13 @@ func _ready() -> void:
 	elif Graphics.mobile() and carried_settings == null and not ResourceLoader.exists(SavePath.of(RaceDirector.SETTINGS_PATH)):
 		race.settings.graphics = float(Graphics.TIERS.find(Graphics.mobile_default_tier()))
 	if Graphics.mobile():
+		if race.settings.frame_rate <= 0.0:
+			race.settings.frame_rate = float(Graphics.mobile_default_frame_rate())
+		_apply_frame_rate()
 		var guard := FrameGuard.new()
 		guard.name = "FrameGuard"
 		guard.viewport = get_viewport()
+		guard.drive = self
 		add_child(guard)
 	_apply_lighting()
 	_apply_graphics()
@@ -805,6 +809,15 @@ func _apply_lighting() -> void:
 func set_graphics(i: int) -> void:
 	race.settings.graphics = float(i)
 	_apply_graphics()
+
+
+func set_frame_rate(fps: int) -> void:
+	race.settings.frame_rate = float(fps)
+	_apply_frame_rate()
+
+
+func _apply_frame_rate() -> void:
+	Engine.max_fps = 60 if roundi(race.settings.frame_rate) == 60 else 0
 
 
 func _apply_graphics() -> void:
