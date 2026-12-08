@@ -59,22 +59,39 @@ const SPOT_RANGE := 40.0
 const SPOT_FADE_BEGIN := 220.0
 const SPOT_FADE_LENGTH := 60.0
 const SPOT_COLOR := Color(1.0, 0.95, 0.88)
-# Billboarded additive halo: 1.6 m across up close, never under about 0.35%
-# of the distance (a few pixels), fading out by day.
+# Billboarded additive halo whose look depends on distance. Far off it is a
+# soft 1.6 m glow that never shrinks below a few pixels, so the airfield reads
+# from the air. Up close it tightens to a small, dimmer bloom round the lamp
+# (as a real inset light looks from a car), and it fades out where it meets
+# the ground instead of being cut off by it. It fades out by day.
 const GLOW_SHADER := """shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 uniform float strength = 1.0;
+uniform float near_size = 0.55;
+uniform float far_size = 1.6;
+uniform vec2 near_far = vec2(6.0, 45.0);
+uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 varying vec3 tint;
+varying float far_k;
+varying float size;
 void vertex() {
 	tint = COLOR.rgb;
 	vec3 at = MODEL_MATRIX[3].xyz;
-	float size = max(1.6, distance(at, CAMERA_POSITION_WORLD) * 0.0035);
+	float d = distance(at, CAMERA_POSITION_WORLD);
+	far_k = smoothstep(near_far.x, near_far.y, d);
+	size = max(mix(near_size, far_size, far_k), d * 0.0035);
 	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0] * size, INV_VIEW_MATRIX[1] * size, INV_VIEW_MATRIX[2], vec4(at, 1.0));
 }
 void fragment() {
 	float r = length(UV - 0.5) * 2.0;
-	float a = pow(max(1.0 - r, 0.0), 2.2);
-	ALBEDO = tint * a * strength * 1.6;
+	// A tight core up close, a broad soft glow far off.
+	float a = pow(max(1.0 - r, 0.0), mix(3.5, 2.2, far_k));
+	// Soft edge against whatever is behind (the ground under an inset light).
+	float raw = texture(depth_tex, SCREEN_UV).r;
+	vec4 v = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw, 1.0);
+	float behind = (-v.z / v.w) - (-VERTEX.z);
+	a *= clamp(behind / (0.35 * size), 0.0, 1.0);
+	ALBEDO = tint * a * strength * mix(0.55, 1.6, far_k);
 }
 """
 const CIRCLES := [Vector3(-120, 125, 24), Vector3(120, 125, 24)]
@@ -242,7 +259,8 @@ func _build_ground_lights() -> void:
 	_glow_material.shader.code = GLOW_SHADER
 	var quad := QuadMesh.new()
 	quad.material = _glow_material
-	_add_lights("LightGlow", raised + inset, Vector3.ZERO, 0.3, quad)
+	_add_lights("EdgeGlow", raised, Vector3.ZERO, 0.2, quad)
+	_add_lights("InsetGlow", inset, Vector3.ZERO, 0.06, quad)
 
 
 func set_lighting(preset: SkyPreset) -> void:
