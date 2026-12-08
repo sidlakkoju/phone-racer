@@ -1,15 +1,23 @@
 class_name DriveHud
 extends Control
 
-const TEXT := Color(0.95, 0.96, 0.97)
-const DIM := Color(0.62, 0.65, 0.7)
-const PANEL := Color(0.05, 0.06, 0.08, 0.72)
-const GOOD := Color(0.35, 0.85, 0.5)
-const WARN := Color(0.97, 0.75, 0.25)
-const BAD := Color(0.96, 0.36, 0.33)
-const ACCENT := Color(0.42, 0.66, 1.0)
+const TEXT := Graphite.TEXT
+const DIM := Graphite.DIM
+const MUTED := Graphite.MUTED
+const GOOD := Graphite.GREEN
+const WARN := Graphite.AMBER
+const BAD := Graphite.RED
+const ACCENT := Graphite.AMBER
 const WHEEL_NAMES := ["FL", "FR", "RL", "RR"]
 const TRACE_BIN := 5.0
+const M := 45.0
+const TOP := 40.0
+const CARD_W := 362.0
+const TOWER_W := 362.0
+const ROW := 34.0
+const MAP := Vector2(300, 210)
+const SPEED := Vector2(430, 196)
+const R := 28.0
 
 var car: Car
 var receiver: PhoneReceiver
@@ -22,21 +30,39 @@ var minimap_overview := false
 var minimap_zoom := 1.1
 var watched: Competitor
 
-var _font: Font
+var springs := Graphite.Springs.new()
+var glass: Graphite.Glass
 var _ai_bottom := 0.0
+var _alert_bottom := 0.0
 var _trace := PackedFloat32Array()
 var _best_trace := PackedFloat32Array()
 var _trace_of: Competitor
 var _trace_laps := -1
 var _widths := {}
+var _gear_seen := 0
+var _map_of: RaceTrack
+var _map_pts := PackedVector2Array()
+var _map_hint := -1
+var _hint_key := ""
+var _hint_text := ""
+var _hint_size := 12
+
+
+func _init() -> void:
+	glass = Graphite.Glass.new(self)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and glass != null:
+		glass.release()
 
 
 func _ready() -> void:
-	_font = get_theme_default_font()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	springs.step(delta)
 	_track_hot_lap()
 	queue_redraw()
 
@@ -46,98 +72,156 @@ func view_car() -> Car:
 
 
 func _draw() -> void:
+	glass.clear()
 	if car == null:
 		return
-	_draw_speedo(Vector2(size.x * 0.5, size.y - 40))
-	if watched != null:
-		_draw_watch(watched, Vector2(24, size.y - 268))
-	else:
-		_draw_inputs(Vector2(24, size.y - 190))
-	var link_pos := Vector2(size.x - 300, size.y - 120)
-	_draw_link(link_pos)
-	var tuning_open := drive != null and drive.tuning_panel != null and drive.tuning_panel.visible
-	_ai_bottom = 0.0
-	if drive != null and drive.ai_tuner != null:
-		var ai_text := drive.ai_tuner.status_text()
-		if ai_text != "":
-			var max_w := 470.0
-			if tuning_open:
-				max_w = minf(max_w, 2.0 * (size.x * 0.5 - TuningPanel.WIDTH - 36.0))
-			var w := clampf(_width(ai_text, 15) + 40.0, minf(420.0, max_w), max_w)
-			var lines := _wrap(ai_text, 15, w - 32.0)
-			var r := Rect2(Vector2(size.x * 0.5 - w * 0.5, 150), Vector2(w, 34 + 19 * (lines.size() - 1)))
-			draw_rect(r, PANEL)
-			if drive.ai_tuner.running():
-				draw_rect(Rect2(r.position + Vector2(0, r.size.y - 4), Vector2(w * drive.ai_tuner.progress(), 4)), ACCENT)
-			for i in lines.size():
-				_text_c(Vector2(size.x * 0.5, r.position.y + 23 + 19 * i), lines[i], 15, TEXT)
-			_ai_bottom = r.end.y
+	Graphite.tune_glass(get_viewport())
 	var racing := drive != null and drive.race != null and drive.race.in_race()
+	var tuning_open := drive != null and drive.tuning_panel != null and drive.tuning_panel.visible
+	var details := show_details and not racing
+	var speed_r := Rect2(Vector2(size.x - M - SPEED.x, size.y - 40.0 - SPEED.y), SPEED)
+	_draw_speedo(speed_r)
+	var map_r := Rect2(Vector2(M, size.y - 40.0 - MAP.y), MAP)
+	var playground := drive != null and drive.in_playground()
+	var left_bottom := size.y - 40.0
+	if not playground and not tuning_open:
+		_draw_minimap(map_r)
+		left_bottom = map_r.position.y - 14.0
+	if watched != null:
+		_draw_watch(watched, Vector2(M, left_bottom - 250.0))
+	elif details:
+		_draw_inputs(Vector2(M, left_bottom - 150.0))
+	if details:
+		_draw_link(Rect2(Vector2(speed_r.end.x - 300.0, speed_r.position.y - 14.0 - 128.0), Vector2(300, 128)))
+	_alert_bottom = TOP
 	if racing and drive.race.hot_lap:
 		_draw_hot_lap(drive.race)
 	elif racing:
 		_draw_race(drive.race)
 	else:
-		if show_details:
-			_draw_wheels(Vector2(24, 24))
+		if details:
+			_draw_wheels(Vector2(M, TOP))
 		if drive != null and drive.solo_hot_lap:
 			_draw_solo_lap(drive)
-		elif drive != null and drive.in_playground():
-			_draw_top_speed(Vector2(size.x * 0.5 - 170, 20))
+		elif playground:
+			_draw_top_speed()
 		else:
-			_draw_lap(Vector2(size.x * 0.5 - 170, 20))
-	if drive != null and drive.in_playground():
-		pass
-	elif not tuning_open and minimap_overview:
-		_draw_minimap(Rect2(Vector2(size.x - 24 - 340, size.y - 120 - 14 - 250), Vector2(340, 250)))
-	elif not tuning_open:
-		_draw_minimap(Rect2(Vector2(size.x - 24 - 290, size.y - 120 - 14 - 290), Vector2(290, 290)))
+			_draw_lap()
+	_draw_alerts(racing, tuning_open)
 	var race_keys := "Esc end race · L restart race · H AI hot lap" if racing else "Esc pause menu · L race · H AI hot lap"
 	if racing and drive.race.hot_lap:
 		race_keys = "Esc end hot lap · H next level · L race"
 	var hint := "R reset · T track · %s · P pause · hold Backspace rewind · V racing line · O planner · [ ] watch car · \\ own car · C camera (%s) · B rear view · hold Q look back · drag look around · wheel zoom · X reset view · M map · Tab tuning · F1 details · WASD/arrows drive" % [race_keys, camera.mode_name() if camera else ChaseCamera.MODES[0]]
-	var hint_w := link_pos.x - 16.0 - 24.0
-	_text(Vector2(24, size.y - 14), hint, _fit_size(hint, 14, hint_w, 11), DIM, hint_w)
+	var hx0 := (map_r.end.x if not playground and not tuning_open else M) + 24.0
+	var hint_w := speed_r.position.x - 24.0 - hx0
+	var key := "%s|%d" % [hint, int(hint_w)]
+	if key != _hint_key:
+		_hint_key = key
+		_hint_size = _fit_size(hint, 12, hint_w, 10)
+		_hint_text = _fit(hint, _hint_size, hint_w)
+	draw_string(Graphite.mono(500), Vector2(hx0, size.y - 18), _hint_text, HORIZONTAL_ALIGNMENT_LEFT, -1, _hint_size, Color(1, 1, 1, 0.5))
 	if drive != null and drive.time != null:
 		_draw_time(drive.time)
+
+
+func _card(r: Rect2, tint := Graphite.GLASS, radius := R) -> void:
+	glass.panel(r, radius, tint)
+	Graphite.outline(self, r, Graphite.HAIRLINE, minf(radius, minf(r.size.x, r.size.y) * 0.5))
+
+
+func _caps(pos: Vector2, s: String, size_px: int, col: Color, max_w := -1.0) -> void:
+	var f := Graphite.caps()
+	var t := s.to_upper()
+	if max_w > 0.0:
+		t = Graphite.fit(t, f, size_px, max_w)
+	Graphite.text(self, pos, t, f, size_px, col)
+
+
+func _caps_r(pos: Vector2, s: String, size_px: int, col: Color) -> void:
+	Graphite.text_r(self, pos, s.to_upper(), Graphite.caps(), size_px, col)
+
+
+func _alert(text: String, bg: Color, fg: Color) -> void:
+	var f := Graphite.caps()
+	var w := Graphite.width(f, text, 17) + 46.0
+	var r := Rect2(Vector2(size.x * 0.5 - w * 0.5, _alert_bottom + 2.0), Vector2(w, 42))
+	Graphite.pill(self, Rect2(r.position + Vector2(0, 7), r.size), Color(0, 0, 0, 0.22))
+	Graphite.pill(self, r, bg)
+	Graphite.text_c(self, Vector2(r.get_center().x, r.get_center().y + 6), text, f, 17, fg)
+	_alert_bottom = r.end.y + 10.0
+
+
+func _draw_alerts(racing: bool, tuning_open: bool) -> void:
+	_alert_bottom = TOP
+	var me: Competitor = drive.race.player if racing and drive.race != null and not drive.race.hot_lap else null
+	var off := car.wheels.any(func(w): return w.grounded and w.surface < 0.8)
+	var off_k := springs.value("off_track", 1.0 if off else 0.0, 14.0, 0.9)
+	if me != null and me.finished:
+		_alert("FINISHED · P%d" % me.position, GOOD, Graphite.GREEN_INK)
+	elif me != null and drive.race.state == RaceDirector.State.RACING and me.crossings == drive.race.laps and drive.race.laps > 1:
+		_alert("FINAL LAP", TEXT, Graphite.INK)
+	if off_k > 0.02 and watched == null:
+		var y0 := _alert_bottom
+		_alert_bottom += (1.0 - off_k) * -20.0
+		_alert("! OFF TRACK !", Color(WARN, off_k), Color(Graphite.INK, off_k))
+		_alert_bottom = lerpf(y0, _alert_bottom, off_k)
+	_ai_bottom = _alert_bottom
+	if drive != null and drive.ai_tuner != null:
+		var ai_text := drive.ai_tuner.status_text()
+		if ai_text != "":
+			var max_w := 520.0
+			if tuning_open:
+				max_w = minf(max_w, 2.0 * (size.x * 0.5 - TuningPanel.WIDTH - 36.0))
+			var w := clampf(_width(ai_text, 14) + 56.0, minf(420.0, max_w), max_w)
+			var lines := _wrap(ai_text, 14, w - 44.0)
+			var running := drive.ai_tuner.running()
+			var r := Rect2(Vector2(size.x * 0.5 - w * 0.5, _alert_bottom + 2.0), Vector2(w, 40 + 19 * (lines.size() - 1) + (10 if running else 0)))
+			_card(r, Graphite.GLASS, 20.0)
+			for i in lines.size():
+				Graphite.text_c(self, Vector2(size.x * 0.5, r.position.y + 25 + 19 * i), lines[i], Graphite.mono(500), 14, TEXT)
+			if running:
+				var bar := Rect2(Vector2(r.position.x + 22, r.end.y - 14), Vector2(w - 44, 6))
+				Graphite.dotted_bar(self, bar, Color(1, 1, 1, 0.25), 8.0, 1.5)
+				Graphite.pill(self, Rect2(bar.position, Vector2(maxf(bar.size.x * drive.ai_tuner.progress(), 6.0), 6)), ACCENT)
+			_ai_bottom = r.end.y
 
 
 func _draw_time(time: TimeControl) -> void:
 	if not time.paused:
 		return
 	var cx := size.x * 0.5
-	var max_w := size.x - 48.0
+	var max_w := size.x - 2.0 * M
 	if time.rewinding or time.frozen:
-		var title := "◀◀  REWIND" if time.rewinding else "REWOUND"
+		var title := "◀◀ Rewind" if time.rewinding else "Rewound"
 		var detail := "−%.1f s · %.1f s more available" % [time.rewind_offset(), time.history_seconds()]
 		var resume := "Press throttle to resume · P resume · hold Backspace to rewind further" if time.frozen else ""
-		var w := clampf(maxf(_width(detail, 15), _width(resume, 16)) + 48.0, 460.0, max_w)
-		var r := Rect2(Vector2(cx - w * 0.5, maxf(size.y * 0.18, _ai_bottom + 16.0)), Vector2(w, 128 if time.frozen else 96))
-		draw_rect(r, PANEL)
-		_text_c(Vector2(cx, r.position.y + 34), title, 26, WARN if time.rewinding else TEXT, w - 40.0)
-		_text_c(Vector2(cx, r.position.y + 58), detail, 15, DIM, w - 40.0)
-		var bar := Rect2(r.position + Vector2(20, 70), Vector2(r.size.x - 40, 8))
-		draw_rect(bar, Color(1, 1, 1, 0.1))
+		var w := clampf(maxf(_width(detail, 15), _width(resume, 15)) + 64.0, 480.0, max_w)
+		var r := Rect2(Vector2(cx - w * 0.5, maxf(size.y * 0.18, _ai_bottom + 16.0)), Vector2(w, 150 if time.frozen else 118))
+		_card(r, Graphite.GLASS, 30.0)
+		Graphite.text_c(self, Vector2(cx, r.position.y + 48), title, Graphite.title(), 30, WARN if time.rewinding else TEXT)
+		Graphite.text_c(self, Vector2(cx, r.position.y + 76), _fit(detail, 15, w - 48.0), Graphite.mono(500), 15, MUTED)
+		var bar := Rect2(r.position + Vector2(32, 92), Vector2(r.size.x - 64, 10))
+		Graphite.dotted_bar(self, bar, Color(1, 1, 1, 0.28), 12.0, 2.0)
 		var total := maxf(time.history_seconds() + time.rewind_offset(), 0.01)
-		draw_rect(Rect2(bar.position, Vector2(bar.size.x * time.history_seconds() / total, bar.size.y)), WARN)
+		Graphite.pill(self, Rect2(bar.position + Vector2(0, 1), Vector2(maxf(bar.size.x * time.history_seconds() / total, 8.0), 8)), WARN)
 		if time.frozen:
-			_text_c(Vector2(cx, r.position.y + 108), resume, 16, TEXT, w - 40.0)
+			Graphite.text_c(self, Vector2(cx, r.position.y + 132), _fit(resume, 15, w - 48.0), Graphite.mono(700), 15, TEXT)
 		return
-	var right := size.x - 24.0
-	var top := 24.0
+	var right := size.x - M - CARD_W - 14.0
+	var top := TOP
 	if drive.tuning_panel.visible:
 		right = minf(right, drive.tuning_panel.position.x - 16.0)
-	if drive.pairing.visible:
-		top = drive.pairing.position.y + drive.pairing.size.y + 12.0
-	var box := Rect2(Vector2(right - 48.0, top), Vector2(48.0, 48.0))
-	draw_rect(box, PANEL)
+	var c := Vector2(right - 28.0, top + 28.0)
+	var box := Rect2(c - Vector2(28, 28), Vector2(56, 56))
+	_card(box, Graphite.GLASS, 28.0)
 	for k in 2:
-		draw_rect(Rect2(box.position + Vector2(15.0 + 11.0 * k, 13.0), Vector2(7.0, 22.0)), TEXT)
+		Graphite.pill(self, Rect2(c + Vector2(-9.0 + 11.0 * k, -11.0), Vector2(7.0, 22.0)), TEXT, 2.5)
 
 
 func _draw_minimap(r: Rect2) -> void:
 	if drive == null or drive.track == null or drive.track.points.is_empty():
 		return
+	_card(r, Graphite.GLASS, R)
 	var track := drive.track
 	var me := view_car()
 	var car_xf := me.get_global_transform_interpolated()
@@ -145,184 +229,225 @@ func _draw_minimap(r: Rect2) -> void:
 	var heading := Vector2(-car_xf.basis.z.x, -car_xf.basis.z.z)
 	if heading.length_squared() < 1e-6:
 		heading = Vector2(0, -1)
-	var center := r.get_center()
-	var radius := minf(r.size.x, r.size.y) * 0.5 - 6.0
-	var to_screen: Callable
-	var clip_shape := PackedVector2Array()
+	var inner := r.grow(-14)
+	var center := inner.get_center()
+	var clip_shape := _rounded(inner, 16.0)
+	var xf: Transform2D
 	if minimap_overview:
-		draw_rect(r, PANEL)
-		var inner := r.grow(-14)
 		var b := track.bounds.grow(-RaceTrack.VERGE_WIDTH + 10.0)
 		var fit := minf(inner.size.x / b.size.x, inner.size.y / b.size.y)
-		var offset := inner.get_center() - b.get_center() * fit
-		to_screen = func(p: Vector2) -> Vector2: return offset + p * fit
-		clip_shape = PackedVector2Array([inner.position, Vector2(inner.end.x, inner.position.y), inner.end, Vector2(inner.position.x, inner.end.y)])
+		xf = Transform2D(0.0, Vector2(fit, fit), 0.0, inner.get_center() - b.get_center() * fit)
 	else:
-		draw_circle(center, radius + 6.0, PANEL)
-		draw_arc(center, radius + 6.0, 0, TAU, 64, Color(1, 1, 1, 0.15), 2.0, true)
-		var zoom := minimap_zoom
 		var rot := -heading.angle() - PI / 2.0
-		to_screen = func(p: Vector2) -> Vector2: return center + (p - car_pos).rotated(rot) * zoom
-		for i in 48:
-			clip_shape.append(center + Vector2.RIGHT.rotated(TAU * i / 48.0) * radius)
-	var line := PackedVector2Array()
-	var n := track.points.size()
-	for i in range(0, n + 1):
-		var p := track.points[i % n]
-		line.append(to_screen.call(Vector2(p.x, p.z)))
+		xf = Transform2D(rot, Vector2(minimap_zoom, minimap_zoom), 0.0, center + Vector2(0, inner.size.y * 0.18)) * Transform2D(0.0, -car_pos)
+	if _map_of != track or _map_pts.size() != track.points.size() + 1:
+		_map_of = track
+		_map_pts.clear()
+		for i in track.points.size() + 1:
+			var p := track.points[i % track.points.size()]
+			_map_pts.append(Vector2(p.x, p.z))
+	var line: PackedVector2Array = xf * _map_pts
 	var width := 0.0 if minimap_overview else RaceTrack.HALF_WIDTH * 2.0 * minimap_zoom
 	for segment: PackedVector2Array in Geometry2D.intersect_polyline_with_polygon(line, clip_shape):
 		if segment.size() > 1:
-			draw_polyline(segment, Color(0.85, 0.87, 0.9, 0.95), maxf(width + 4.0, 7.0), true)
-			draw_polyline(segment, Color(0.17, 0.18, 0.21), maxf(width, 3.5), true)
+			if minimap_overview:
+				draw_polyline(segment, Color(0, 0, 0, 0.35), 10.0, true)
+				draw_polyline(segment, Color(1, 1, 1, 0.92), 5.0, true)
+			else:
+				draw_polyline(segment, Color(1, 1, 1, 0.9), maxf(width + 4.0, 7.0), true)
+				draw_polyline(segment, Color(0.1, 0.1, 0.1, 0.95), maxf(width, 3.5), true)
 	var start := track.points[0]
 	var start_side := track.tangents[0].cross(Vector3.UP).normalized() * RaceTrack.HALF_WIDTH * 1.3
-	var s0: Vector2 = to_screen.call(Vector2(start.x + start_side.x, start.z + start_side.z))
-	var s1: Vector2 = to_screen.call(Vector2(start.x - start_side.x, start.z - start_side.z))
+	var s0: Vector2 = xf * Vector2(start.x + start_side.x, start.z + start_side.z)
+	var s1: Vector2 = xf * Vector2(start.x - start_side.x, start.z - start_side.z)
 	if Geometry2D.is_point_in_polygon(s0, clip_shape) and Geometry2D.is_point_in_polygon(s1, clip_shape):
-		draw_line(s0, s1, Color.WHITE, 3.0, true)
+		draw_line(s0, s1, BAD, 4.0, true)
 	if drive.race != null and drive.race.in_race():
 		for c: Competitor in drive.race.competitors:
 			if c.car == me or not is_instance_valid(c.car) or not c.car.visible:
 				continue
 			var cp := c.car.get_global_transform_interpolated().origin
-			var dot_pos: Vector2 = to_screen.call(Vector2(cp.x, cp.z))
-			if minimap_overview or Geometry2D.is_point_in_polygon(dot_pos, clip_shape):
-				draw_circle(dot_pos, 6.0, c.color)
-				draw_arc(dot_pos, 6.0, 0, TAU, 16, Color(0, 0, 0, 0.6), 1.5, true)
-	var car_screen: Vector2 = to_screen.call(car_pos)
+			var dot_pos: Vector2 = xf * Vector2(cp.x, cp.z)
+			if Geometry2D.is_point_in_polygon(dot_pos, clip_shape):
+				draw_circle(dot_pos, 6.5, Color(0.81, 0.81, 0.81), true, -1.0, true)
+				draw_circle(dot_pos, 3.0, c.color, true, -1.0, true)
+	var car_screen: Vector2 = xf * car_pos
 	var dir := Vector2.UP
 	if minimap_overview:
-		dir = (to_screen.call(car_pos + heading.normalized()) - car_screen).normalized()
-		var inner := r.grow(-14)
+		dir = (xf * (car_pos + heading.normalized()) - car_screen).normalized()
 		car_screen = Vector2(clampf(car_screen.x, inner.position.x, inner.end.x), clampf(car_screen.y, inner.position.y, inner.end.y))
 	var side := Vector2(-dir.y, dir.x)
-	var tri := PackedVector2Array([car_screen + dir * 12.0, car_screen - dir * 8.0 + side * 8.0, car_screen - dir * 8.0 - side * 8.0])
-	draw_colored_polygon(tri, BAD)
-	draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), Color.WHITE, 1.5, true)
+	draw_circle(car_screen, 10.5, Graphite.INK, true, -1.0, true)
+	draw_circle(car_screen, 8.0, ACCENT, true, -1.0, true)
+	draw_colored_polygon(PackedVector2Array([car_screen + dir * 18.0, car_screen + dir * 9.0 + side * 6.0, car_screen + dir * 9.0 - side * 6.0]), ACCENT)
 	if not minimap_overview:
-		var nearest := track.points[track.nearest(Vector3(car_pos.x, 0, car_pos.y), -1)]
-		var target: Vector2 = to_screen.call(Vector2(nearest.x, nearest.z))
-		if target.distance_to(center) > radius:
+		_map_hint = track.nearest(Vector3(car_pos.x, 0, car_pos.y), _map_hint if _map_hint < track.points.size() else -1)
+		var nearest := track.points[_map_hint]
+		var target: Vector2 = xf * Vector2(nearest.x, nearest.z)
+		if not Geometry2D.is_point_in_polygon(target, clip_shape):
 			var toward := (target - center).normalized()
-			var tip := center + toward * (radius - 4.0)
+			var reach := _edge_distance(inner, toward) - 6.0
+			var tip := center + toward * reach
 			var perp := Vector2(-toward.y, toward.x)
 			draw_colored_polygon(PackedVector2Array([tip, tip - toward * 14.0 + perp * 8.0, tip - toward * 14.0 - perp * 8.0]), WARN)
-			_text_c(center + Vector2(0, radius - 18), "to track", 13, WARN)
+			_caps(Vector2(inner.position.x + 6, inner.end.y - 6), "to track", 12, WARN)
 
 
-func _draw_lap(pos: Vector2) -> void:
+static func _edge_distance(r: Rect2, d: Vector2) -> float:
+	var h := r.size * 0.5
+	var tx := h.x / maxf(absf(d.x), 1e-4)
+	var ty := h.y / maxf(absf(d.y), 1e-4)
+	return minf(tx, ty)
+
+
+static func _rounded(r: Rect2, rad: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var corners := [Vector2(r.end.x - rad, r.position.y + rad), Vector2(r.end.x - rad, r.end.y - rad), Vector2(r.position.x + rad, r.end.y - rad), Vector2(r.position.x + rad, r.position.y + rad)]
+	for k in 4:
+		for j in 5:
+			pts.append(corners[k] + Vector2.from_angle(-PI * 0.5 + PI * 0.5 * k + PI * 0.5 * j / 4.0) * rad)
+	return pts
+
+
+func _timer_card(caption: String, right: String, big: String, best: String, delta: float, foot: String, foot_col := MUTED, unit := "") -> void:
+	var has_foot := foot != ""
+	var h := 150.0 + (26.0 if has_foot else 0.0)
+	var r := Rect2(Vector2(size.x - M - CARD_W, TOP), Vector2(CARD_W, h))
+	_card(r)
+	var x0 := r.position.x + 24.0
+	var x1 := r.end.x - 24.0
+	_caps(Vector2(x0, r.position.y + 32), caption, 15, DIM, x1 - x0 - 110.0)
+	_caps_r(Vector2(x1, r.position.y + 32), right, 15, TEXT)
+	var f := Graphite.display(800)
+	var idle := big.begins_with("-")
+	if idle:
+		big = "0:00.000"
+	var bw := Graphite.width(f, big, 74)
+	var ux := x1
+	if unit != "":
+		var uw := Graphite.width(Graphite.caps(), unit, 15)
+		_caps_r(Vector2(x1, r.position.y + 100), unit, 15, Graphite.SOFT)
+		ux = x1 - uw - 8.0
+	Graphite.text(self, Vector2(ux - bw, r.position.y + 104), big, f, 74, Color(1, 1, 1, 0.28) if idle else TEXT)
+	var y := r.position.y + 134.0
+	var px := x1
+	if not is_nan(delta):
+		var dt := ("−%.3f" if delta < 0.0 else "+%.3f") % absf(delta)
+		var dw := Graphite.width(Graphite.mono(700), dt, 15) + 22.0
+		var good := delta <= 0.0
+		var k := springs.value("delta_good", 1.0 if good else 0.0, 14.0, 0.9)
+		var bg := WARN.lerp(GOOD, k)
+		var fg := Graphite.INK.lerp(Graphite.GREEN_INK, k)
+		Graphite.pill(self, Rect2(Vector2(x1 - dw, y - 19), Vector2(dw, 28)), bg)
+		Graphite.text(self, Vector2(x1 - dw + 11, y), dt, Graphite.mono(700), 15, fg)
+		px = x1 - dw - 12.0
+	if best != "":
+		Graphite.text_r(self, Vector2(px, y), best.to_upper(), Graphite.mono(700), 15, MUTED)
+	if has_foot:
+		_caps(Vector2(x0, y + 28), foot, 13, foot_col, x1 - x0)
+	_alert_bottom = TOP
+
+
+func _draw_lap() -> void:
 	if drive == null:
 		return
-	var r := Rect2(pos, Vector2(340, 74))
-	draw_rect(r, PANEL)
-	_text(pos + Vector2(16, 42), _lap_text(drive.lap_time) if drive.lap_time >= 0.0 else "--:--.---", 32, TEXT, 176.0)
-	_text(pos + Vector2(200, 28), "last " + _lap_text(drive.last_lap), 15, DIM, r.size.x - 214.0)
-	_text(pos + Vector2(200, 52), "best " + _lap_text(drive.best_lap), 15, GOOD if drive.best_lap > 0.0 else DIM, r.size.x - 214.0)
-	if car.wheels.any(func(w): return w.grounded and w.surface < 0.8):
-		_text(pos + Vector2(16, 66), "OFF TRACK", 13, WARN)
-	elif drive.best_lap > 0.0:
+	var foot := ""
+	var foot_col := MUTED
+	if drive.best_lap > 0.0:
 		var refs := drive.race.tune.reference_laps if drive.race != null and drive.race.tune != null else PackedFloat32Array()
 		var lvl := AiSkill.suggest(drive.best_lap, refs)
-		_text(pos + Vector2(16, 66), "Your pace ≈ AI level %.2f (%s) · L to race" % [lvl, AiSkill.level_name(roundf(lvl))], 13, ACCENT, r.size.x - 32.0)
+		foot = "Your pace ≈ AI level %.2f (%s) · L to race" % [lvl, AiSkill.level_name(roundf(lvl))]
+	_timer_card("Free drive", "last " + _lap_text(drive.last_lap) if drive.last_lap > 0.0 else "", _lap_text(drive.lap_time) if drive.lap_time >= 0.0 else "--:--.---", "best " + _lap_text(drive.best_lap), NAN, foot, foot_col)
 
 
-# On the playground: the fastest speed of this run (since the start or the last
-# reset) and of the session, in km/h and mph.
-func _draw_top_speed(pos: Vector2) -> void:
-	var r := Rect2(pos, Vector2(340, 74))
-	draw_rect(r, PANEL)
-	_text(pos + Vector2(16, 24), "TOP SPEED", 13, DIM)
-	_text(pos + Vector2(16, 60), "%d km/h" % roundi(drive.run_top * 3.6), 30, TEXT, 176.0)
-	_text(pos + Vector2(200, 28), "%d mph" % roundi(drive.run_top * 2.23694), 15, DIM, r.size.x - 214.0)
-	_text(pos + Vector2(200, 52), "best %d km/h" % roundi(drive.best_top * 3.6), 15, GOOD if drive.best_top > 0.0 else DIM, r.size.x - 214.0)
+func _draw_top_speed() -> void:
+	_timer_card("Top speed", "%d mph" % roundi(drive.run_top * 2.23694), "%d" % roundi(drive.run_top * 3.6), "best %d km/h" % roundi(drive.best_top * 3.6), NAN, "", MUTED, "KM/H")
 
 
 func _draw_race(race: RaceDirector) -> void:
 	var me := race.player
-	var total := race.competitors.size()
-	var top := Rect2(Vector2(size.x * 0.5 - 230, 20), Vector2(460, 84))
-	draw_rect(top, PANEL)
 	if me != null:
-		var place := "P%d" % me.position
-		_text(top.position + Vector2(18, 56), place, 46, TEXT)
-		_text(top.position + Vector2(18 + _width(place, 46) + 8, 56), "/ %d" % total, 22, DIM, 144.0 - _width(place, 46))
 		var lap := clampi(me.crossings, 1, race.laps)
-		_text(top.position + Vector2(170, 34), "LAP %d / %d" % [lap, race.laps] if not me.finished else "FINISHED", 20, ACCENT if not me.finished else GOOD, 138.0)
 		var current := race.race_clock - me.lap_start if me.lap_start >= 0.0 and not me.finished else -1.0
-		_text(top.position + Vector2(170, 64), _lap_text(current), 22, TEXT, 138.0)
-		_text(top.position + Vector2(318, 34), "last " + _lap_text(me.last_lap), 14, DIM, top.size.x - 332.0)
-		_text(top.position + Vector2(318, 56), "best " + _lap_text(me.best_lap), 14, GOOD if me.best_lap > 0.0 else DIM, top.size.x - 332.0)
-	_text(top.position + Vector2(318, 76), "AI %s" % AiSkill.level_name(race.level), 14, WARN, top.size.x - 332.0)
-	_draw_tower(race, Vector2(24, 24))
+		var foot := "AI %s · last %s" % [AiSkill.level_name(race.level), _lap_text(me.last_lap)]
+		_timer_card("Lap", "%d / %d" % [lap, race.laps] if not me.finished else "Finished", _lap_text(current), "best " + _lap_text(me.best_lap), NAN, foot)
+	_draw_tower(race, Vector2(M, TOP))
 	if race.state == RaceDirector.State.COUNTDOWN or (race.state == RaceDirector.State.RACING and race.race_clock < 1.2):
 		_draw_lights(race)
 	if me != null and me.finished:
 		_draw_results(race)
 
 
+func _gap_text(race: RaceDirector, order: Array, i: int) -> String:
+	var c: Competitor = order[i]
+	var leader: Competitor = order[0] if order.size() > 0 else null
+	if i == 0:
+		return "Leader" if not c.finished else _lap_text(c.finish_time)
+	if c.finished and leader != null and leader.finished:
+		return "+%.3f" % (c.finish_time - leader.finish_time)
+	var ahead: Competitor = order[i - 1]
+	var laps_down := int(floorf((leader.progress - c.progress) / race.line.length)) if leader != null else 0
+	return "+%d lap" % laps_down if laps_down >= 1 else "+%.3f" % race.gap_seconds(ahead, c)
+
+
 func _draw_tower(race: RaceDirector, pos: Vector2) -> void:
 	var order := race.standings()
-	var row_h := 30.0
-	var r := Rect2(pos, Vector2(250, 16 + row_h * order.size()))
-	draw_rect(r, PANEL)
-	var leader: Competitor = order[0] if order.size() > 0 else null
+	var r := Rect2(pos, Vector2(TOWER_W, 16.0 + ROW * order.size()))
+	_card(r, Graphite.GLASS, 26.0)
+	var f := Graphite.mono(500)
+	var fb := Graphite.mono(700)
 	for i in order.size():
 		var c: Competitor = order[i]
-		var y := pos.y + 8 + row_h * i
-		if c.is_player:
-			draw_rect(Rect2(Vector2(pos.x, y), Vector2(r.size.x, row_h)), Color(1, 1, 1, 0.12))
+		var y := pos.y + 8.0 + springs.value("tower:%s" % c.name, ROW * i, 13.0, 0.72)
+		var rr := Rect2(Vector2(pos.x + 8, y), Vector2(TOWER_W - 16, ROW))
+		var me := c.is_player
+		if me:
+			Graphite.pill(self, rr, TEXT)
 		if c == watched:
-			draw_rect(Rect2(Vector2(pos.x + 1, y + 1), Vector2(r.size.x - 2, row_h - 2)), ACCENT, false, 2.0)
-		_text(Vector2(pos.x + 12, y + 21), "%d" % c.position, 16, TEXT)
-		draw_rect(Rect2(Vector2(pos.x + 40, y + 7), Vector2(6, 16)), c.color)
-		_text(Vector2(pos.x + 54, y + 21), c.name, 16, TEXT if not c.is_player else ACCENT, 98.0)
-		var gap := ""
-		if i == 0:
-			gap = "Leader" if not c.finished else _lap_text(c.finish_time)
-		elif c.finished and leader != null and leader.finished:
-			gap = "+%.1f" % (c.finish_time - leader.finish_time)
-		else:
-			var ahead: Competitor = order[i - 1]
-			var laps_down := int(floorf((leader.progress - c.progress) / race.line.length)) if leader != null else 0
-			gap = "+%d lap" % laps_down if laps_down >= 1 else "+%.1f" % race.gap_seconds(ahead, c)
-		_text(Vector2(pos.x + 160, y + 21), gap, 15, DIM, r.size.x - 170.0)
+			Graphite.outline(self, rr.grow(-1), ACCENT, ROW * 0.5, 2.0)
+		var col := Graphite.INK if me else Color(0.88, 0.88, 0.88)
+		var cy := rr.get_center().y + 6
+		Graphite.text(self, Vector2(rr.position.x + 14, cy), "P%d" % c.position, fb if me else f, 16, Graphite.INK if me else DIM)
+		draw_circle(Vector2(rr.position.x + 62, cy - 6), 4.0, c.color, true, -1.0, true)
+		var name := ("YOU" if me else c.name.to_upper())
+		var nw := Graphite.width(fb if me else f, name, 16)
+		Graphite.text(self, Vector2(rr.position.x + 74, cy), name, fb if me else f, 16, col)
+		var gap := _gap_text(race, order, i).to_upper()
+		var gw := Graphite.width(fb if me else f, gap, 16)
+		Graphite.text(self, Vector2(rr.end.x - 14 - gw, cy), gap, fb if me else f, 16, col)
+		Graphite.leader(self, rr.position.x + 74 + nw + 10, rr.end.x - 14 - gw - 10, cy - 1, Graphite.LEADER_ON if me else Graphite.LEADER)
 
 
 func _draw_watch(c: Competitor, pos: Vector2) -> void:
 	var race := drive.race
 	var vc := view_car()
 	var dr := c.driver
-	var r := Rect2(pos, Vector2(370, 228))
-	var w := r.size.x - 32.0
-	draw_rect(r, PANEL)
-	draw_rect(Rect2(pos, Vector2(6, r.size.y)), c.color)
-	_text(pos + Vector2(18, 20), "WATCHING", 12, DIM)
+	var r := Rect2(pos, Vector2(392, 250))
+	var w := r.size.x - 48.0
+	_card(r, Graphite.GLASS, R)
+	var x := pos.x + 24.0
+	draw_circle(Vector2(x + 5, pos.y + 27), 5.0, c.color, true, -1.0, true)
+	_caps(Vector2(x + 18, pos.y + 32), "Watching", 13, DIM)
 	var place := "P%d / %d" % [c.position, race.competitors.size()] if not race.hot_lap else "hot lap"
-	_text_r(pos + Vector2(r.size.x - 14, 20), place, 15, TEXT, 120.0)
+	_caps_r(Vector2(r.end.x - 24, pos.y + 32), place, 14, TEXT)
 	var level := ""
 	if dr != null and dr.skill != null:
 		level = AiSkill.level_name(dr.skill.level_value)
 	var who := c.name + ("  ·  " + level if level != "" else "") + ("  ·  you" if c.is_player else "")
-	_text(pos + Vector2(18, 44), who, 19, TEXT, w)
+	Graphite.text(self, Vector2(x, pos.y + 62), Graphite.fit(who, Graphite.title(), 22, w), Graphite.title(), 22, TEXT)
 	var kmh := absf(vc.speed) * 3.6
-	_text(pos + Vector2(18, 74), "%d km/h" % roundi(kmh), 22, TEXT, 130.0)
+	Graphite.text(self, Vector2(x, pos.y + 92), "%d KM/H" % roundi(kmh), Graphite.mono(700), 17, TEXT)
 	if dr != null:
 		var plan := dr.target_speed * 3.6
 		var gap := plan - kmh
 		var col := GOOD if gap > 3.0 else (BAD if gap < -3.0 else WARN)
-		_text(pos + Vector2(150, 74), "plan %d  (%+d)" % [roundi(plan), roundi(gap)], 15, col, w - 132.0)
-	var bar := Rect2(pos + Vector2(18, 86), Vector2(r.size.x - 36, 12))
-	draw_rect(bar, Color(1, 1, 1, 0.08))
-	var mid := bar.position.x + bar.size.x * 0.5
-	var sw := bar.size.x * 0.5 * clampf(vc.input_steer, -1.0, 1.0)
-	draw_rect(Rect2(Vector2(minf(mid, mid + sw), bar.position.y), Vector2(absf(sw), bar.size.y)), ACCENT)
-	draw_line(Vector2(mid, bar.position.y - 3), Vector2(mid, bar.end.y + 3), TEXT, 1)
-	_vbar(Rect2(pos + Vector2(18, 104), Vector2((r.size.x - 44) * 0.5, 22)), vc.input_throttle, GOOD, "THR")
-	_vbar(Rect2(pos + Vector2(26 + (r.size.x - 44) * 0.5, 104), Vector2((r.size.x - 44) * 0.5, 22)), vc.input_brake, BAD, "BRK")
+		Graphite.text(self, Vector2(x + 130, pos.y + 92), _fit("PLAN %d  (%+d)" % [roundi(plan), roundi(gap)], 15, w - 130.0), Graphite.mono(500), 15, col)
+	_steer_bar(Rect2(Vector2(x, pos.y + 104), Vector2(w, 12)), clampf(vc.input_steer, -1.0, 1.0))
+	_vbar(Rect2(Vector2(x, pos.y + 124), Vector2((w - 8) * 0.5, 22)), vc.input_throttle, GOOD, "THR")
+	_vbar(Rect2(Vector2(x + 8 + (w - 8) * 0.5, pos.y + 124), Vector2((w - 8) * 0.5, 22)), vc.input_brake, BAD, "BRK")
 	var lines := _intent(c)
 	for i in mini(lines.size(), 3):
-		_text(pos + Vector2(18, 150 + 21 * i), lines[i], 15, ACCENT if i == 0 else TEXT, w)
+		Graphite.text(self, Vector2(x, pos.y + 170 + 21 * i), _fit(lines[i], 14, w), Graphite.mono(500), 14, ACCENT if i == 0 else TEXT)
 	var foot := ""
 	if dr != null and dr.skill != null:
 		var pv := drive.planner_view
@@ -331,7 +456,7 @@ func _draw_watch(c: Competitor, pos: Vector2) -> void:
 			foot += " · overlay %.2f ms" % (pv.build_usec / 1000.0)
 		elif pv != null and not pv.visible:
 			foot += " · O shows the plan"
-	_text(pos + Vector2(18, r.size.y - 10), foot + ("  ·  [ ] next car · \\ own car" if not race.hot_lap else ""), 12, DIM, w)
+	Graphite.text(self, Vector2(x, r.end.y - 14), _fit(foot + ("  ·  [ ] next car · \\ own car" if not race.hot_lap else ""), 12, w), Graphite.mono(500), 12, DIM)
 
 
 func _intent(c: Competitor) -> PackedStringArray:
@@ -405,69 +530,82 @@ func _hot_lap_delta(c: Competitor, race: RaceDirector) -> float:
 
 func _draw_hot_lap(race: RaceDirector) -> void:
 	var c: Competitor = race.competitors[0]
-	var top := Rect2(Vector2(size.x * 0.5 - 250, 20), Vector2(500, 96))
-	draw_rect(top, PANEL)
-	_text(top.position + Vector2(18, 26), "AI HOT LAP  ·  %s" % AiSkill.level_name(race.level), 15, WARN, 300.0)
 	var current := race.race_clock - c.lap_start if c.lap_start >= 0.0 else -1.0
-	_text(top.position + Vector2(18, 72), _lap_text(current), 38, TEXT, 220.0)
 	var delta := _hot_lap_delta(c, race)
-	if not is_nan(delta):
-		_text(top.position + Vector2(18, 90), "%+.2f s to best" % delta, 14, GOOD if delta <= 0.0 else BAD, 220.0)
-	else:
-		_text(top.position + Vector2(18, 90), "lap %d" % maxi(c.lap_times.size() + 1, 1), 14, DIM, 220.0)
-	var col := Vector2(top.position.x + 260, top.position.y)
-	_text(col + Vector2(0, 30), "last " + _lap_text(c.last_lap), 15, DIM, top.size.x - 274.0)
-	_text(col + Vector2(0, 54), "best " + _lap_text(c.best_lap), 15, GOOD if c.best_lap > 0.0 else DIM, top.size.x - 274.0)
 	var ref := race.tune.reference_lap(race.level) if race.tune != null else -1.0
-	_text(col + Vector2(0, 78), "level ref " + _lap_text(ref), 14, DIM, top.size.x - 274.0)
+	var foot := "last %s · level ref %s" % [_lap_text(c.last_lap), _lap_text(ref)]
+	if is_nan(delta):
+		foot = "lap %d · %s" % [maxi(c.lap_times.size() + 1, 1), foot]
+	_timer_card("AI hot lap", AiSkill.level_name(race.level), _lap_text(current), "best " + _lap_text(c.best_lap), delta, foot)
 
 
 func _draw_solo_lap(d: DriveScene) -> void:
-	var top := Rect2(Vector2(size.x * 0.5 - 250, 20), Vector2(500, 96))
-	draw_rect(top, PANEL)
-	_text(top.position + Vector2(18, 26), "HOT LAP", 15, WARN, 300.0)
-	_text(top.position + Vector2(18, 72), _lap_text(d.lap_time), 38, TEXT, 220.0)
 	var delta := d.hot_lap_delta()
-	if not is_nan(delta):
-		_text(top.position + Vector2(18, 90), "%+.2f s to best" % delta, 14, GOOD if delta <= 0.0 else BAD, 220.0)
-	elif d.lap_time < 0.0:
-		_text(top.position + Vector2(18, 90), "cross the line to start the clock", 14, DIM, 240.0)
-	var col := Vector2(top.position.x + 260, top.position.y)
-	_text(col + Vector2(0, 30), "last " + _lap_text(d.last_lap), 15, DIM, top.size.x - 274.0)
-	_text(col + Vector2(0, 54), "best " + _lap_text(d.best_lap), 15, GOOD if d.best_lap > 0.0 else DIM, top.size.x - 274.0)
-	if car.wheels.any(func(w): return w.grounded and w.surface < 0.8):
-		_text(col + Vector2(0, 78), "OFF TRACK", 14, WARN, top.size.x - 274.0)
+	var foot := "last " + _lap_text(d.last_lap)
+	if is_nan(delta) and d.lap_time < 0.0:
+		foot = "cross the line to start the clock"
+	_timer_card("Hot lap", "", _lap_text(d.lap_time), "best " + _lap_text(d.best_lap), delta, foot)
 
 
 func _draw_lights(race: RaceDirector) -> void:
 	var center := Vector2(size.x * 0.5, size.y * 0.3)
-	var r := Rect2(center - Vector2(190, 40), Vector2(380, 80))
-	draw_rect(r, PANEL)
+	var r := Rect2(center - Vector2(206, 46), Vector2(412, 92))
+	_card(r, Graphite.GLASS, 46.0)
 	var lit := race.start_lights()
 	var go := race.state == RaceDirector.State.RACING
 	for i in 5:
-		var p := center + Vector2((i - 2) * 72, 0)
-		var col := GOOD if go else (BAD if i < lit else Color(0.2, 0.2, 0.22))
-		draw_circle(p, 26.0, col)
+		var p := center + Vector2((i - 2) * 76, 0)
+		var on := go or i < lit
+		var col := GOOD if go else (BAD if i < lit else Color(1, 1, 1, 0.1))
+		if on:
+			draw_circle(p, 34.0, Color(col, 0.18), true, -1.0, true)
+		draw_circle(p, 27.0, col, true, -1.0, true)
 	if go:
-		_text_c(center + Vector2(0, 90), "GO", 48, GOOD)
+		var k := springs.value("go", 1.0, 16.0, 0.45)
+		var s := "GO"
+		var fs := 72
+		var gw := Graphite.hero_width(s, fs)
+		draw_set_transform(center + Vector2(0, 122), 0.0, Vector2(k, k))
+		Graphite.hero(self, Vector2(-gw * 0.5, 0), s, fs, 1.0, 4)
+		draw_set_transform(Vector2.ZERO)
+	else:
+		springs.snap("go", 0.6)
 
 
 func _draw_results(race: RaceDirector) -> void:
 	var order := race.standings()
-	var r := Rect2(Vector2(size.x * 0.5 - 260, maxf(size.y * 0.22, _ai_bottom + 16.0)), Vector2(520, 104 + 34 * order.size()))
-	draw_rect(r, Color(0.03, 0.04, 0.06, 0.88))
-	_text(r.position + Vector2(24, 44), "Results  ·  AI %s" % AiSkill.level_name(race.level), 26, TEXT, r.size.x - 48.0)
+	var pitch := 40.0
+	var w := 640.0
+	var r := Rect2(Vector2(size.x * 0.5 - w * 0.5, maxf(size.y * 0.2, _ai_bottom + 16.0)), Vector2(w, 120 + pitch * order.size()))
+	_card(r, 0.78, 32.0)
+	var x0 := r.position.x + 30.0
+	var x1 := r.end.x - 30.0
+	Graphite.text(self, Vector2(x0, r.position.y + 54), "Results", Graphite.title(), 32, TEXT)
+	_caps_r(Vector2(x1, r.position.y + 50), "AI %s" % AiSkill.level_name(race.level), 15, DIM)
+	var f := Graphite.mono(500)
+	var fb := Graphite.mono(700)
 	for i in order.size():
 		var c: Competitor = order[i]
-		var y := r.position.y + 84 + 34 * i
-		var col := ACCENT if c.is_player else TEXT
-		_text(Vector2(r.position.x + 24, y), "%d" % c.position, 20, col)
-		draw_rect(Rect2(Vector2(r.position.x + 60, y - 16), Vector2(6, 18)), c.color)
-		_text(Vector2(r.position.x + 76, y), c.name, 20, col, 144.0)
-		_text(Vector2(r.position.x + 230, y), _lap_text(c.finish_time) if c.finished else "running", 18, col if c.finished else DIM, 140.0)
-		_text(Vector2(r.position.x + 380, y), "best " + _lap_text(c.best_lap), 16, DIM, r.size.x - 400.0)
-	_text(r.position + Vector2(24, r.size.y - 18), "L race again  ·  Esc free drive", 15, DIM, r.size.x - 48.0)
+		var rr := Rect2(Vector2(r.position.x + 16, r.position.y + 76 + pitch * i), Vector2(w - 32, pitch - 4))
+		var me := c.is_player
+		if me:
+			Graphite.pill(self, rr, TEXT)
+		var col := Graphite.INK if me else Color(0.88, 0.88, 0.88)
+		var cy := rr.get_center().y + 6
+		var ff := fb if me else f
+		Graphite.text(self, Vector2(rr.position.x + 16, cy), "P%d" % c.position, ff, 17, Graphite.INK if me else DIM)
+		draw_circle(Vector2(rr.position.x + 68, cy - 6), 4.5, c.color, true, -1.0, true)
+		var name := "YOU" if me else c.name.to_upper()
+		Graphite.text(self, Vector2(rr.position.x + 82, cy), name, ff, 17, col)
+		var t := _lap_text(c.finish_time) if c.finished else "RUNNING"
+		var best := "BEST " + _lap_text(c.best_lap)
+		var bw := Graphite.width(f, best, 15)
+		Graphite.text(self, Vector2(rr.end.x - 16 - bw, cy), best, f, 15, Color(0.3, 0.3, 0.3) if me else DIM)
+		var tw := Graphite.width(ff, t, 17)
+		var tx := rr.end.x - 16 - bw - 28 - tw
+		Graphite.text(self, Vector2(tx, cy), t, ff, 17, col if c.finished else DIM)
+		Graphite.leader(self, rr.position.x + 82 + Graphite.width(ff, name, 17) + 12, tx - 12, cy - 1, Graphite.LEADER_ON if me else Graphite.LEADER)
+	_caps(Vector2(x0, r.end.y - 18), "L race again   ·   esc free drive", 13, Color(1, 1, 1, 0.55))
 
 
 static func _lap_text(seconds: float) -> String:
@@ -476,99 +614,146 @@ static func _lap_text(seconds: float) -> String:
 	return "%d:%06.3f" % [int(seconds) / 60, fmod(seconds, 60.0)]
 
 
-func _draw_speedo(bottom_center: Vector2) -> void:
-	var car := view_car()
-	var r := Rect2(bottom_center + Vector2(-190, -130), Vector2(380, 126))
-	draw_rect(r, PANEL)
-	var kmh := absf(car.speed) * 3.6
-	_text_c(Vector2(bottom_center.x - 40, r.position.y + 70), "%d" % roundi(kmh), 60, TEXT)
-	_text(Vector2(bottom_center.x + 30, r.position.y + 70), "km/h", 18, DIM)
-	var gear_text := "R" if car.gear < 0 else str(car.gear)
-	_text(Vector2(r.position.x + 20, r.position.y + 70), gear_text, 44, ACCENT)
-	var bar := Rect2(r.position + Vector2(20, 88), Vector2(r.size.x - 40, 12))
-	draw_rect(bar, Color(1, 1, 1, 0.08))
-	var t := car.tuning
-	var frac := clampf(car.engine_rpm / t.redline_rpm, 0.0, 1.0)
-	var rpm_color := BAD if car.limiter else (WARN if car.engine_rpm > t.shift_up_rpm * 0.92 else GOOD)
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x * frac, bar.size.y)), rpm_color)
-	_text(Vector2(r.position.x + 20, r.end.y - 8), "%d rpm" % roundi(car.engine_rpm), 13, DIM)
+func _draw_speedo(r: Rect2) -> void:
+	var vc := view_car()
+	_card(r, Graphite.GLASS, 32.0)
+	var kmh := absf(vc.speed) * 3.6
+	var x1 := r.end.x - 28.0
+	var base_y := r.position.y + 146.0
+	var unit_w := Graphite.width(Graphite.caps(), "KM/H", 16)
+	_caps_r(Vector2(x1, base_y - 12), "km/h", 16, Graphite.SOFT)
+	var s := "%d" % roundi(kmh)
+	var sw := Graphite.hero_width(s, 150)
+	Graphite.hero(self, Vector2(x1 - unit_w - 10.0 - sw, base_y), s, 150, 1.0, 4, 2)
+	var gear_text := "R" if vc.gear < 0 else ("N" if vc.gear == 0 else str(vc.gear))
+	if vc.gear != _gear_seen:
+		_gear_seen = vc.gear
+		springs.kick("gear", 1.25, 0.0)
+	var gk := springs.value("gear", 1.0, 20.0, 0.42)
+	var gc := Vector2(r.position.x + 28 + 36, base_y - 34.0)
+	draw_circle(gc + Vector2(0, 6), 36.0 * gk, Color(0, 0, 0, 0.25), true, -1.0, true)
+	draw_circle(gc, 35.0 * gk, TEXT, true, -1.0, true)
+	var gf := Graphite.display(900)
+	Graphite.text_c(self, gc + Vector2(0, 17.0 * gk), gear_text, gf, int(48 * gk), Graphite.INK)
+	var t := vc.tuning
+	var frac := clampf(vc.engine_rpm / t.redline_rpm, 0.0, 1.0)
+	var bar := Rect2(Vector2(x1 - 300.0, base_y + 18.0), Vector2(300, 12))
+	Graphite.dotted_bar(self, bar, Color(1, 1, 1, 0.35), 12.0, 2.0)
+	var fill := Rect2(Vector2(bar.position.x, bar.position.y + 3), Vector2(maxf(bar.size.x * frac, 6.0), 6))
+	var shift := clampf((vc.engine_rpm - t.shift_up_rpm * 0.92) / maxf(t.redline_rpm - t.shift_up_rpm * 0.92, 1.0), 0.0, 1.0)
+	var head := TEXT.lerp(ACCENT, shift)
+	if vc.limiter:
+		head = BAD
+	_gradient_pill(fill, TEXT, head)
 	var flags := []
-	if car.tc_active:
+	if vc.tc_active:
 		flags.append("TC")
-	if car.abs_active:
+	if vc.abs_active:
 		flags.append("ABS")
-	if car.shifting > 0.0:
+	if vc.shifting > 0.0:
 		flags.append("SHIFT")
-	_text_r(Vector2(r.end.x - 20, r.end.y - 8), "  ".join(flags), 13, WARN, r.size.x - 120.0)
-	var df := car.downforce_kg()
-	var total := df.x + df.y
-	var balance := "%d%% front" % roundi(100.0 * df.x / total) if total > 5.0 else ""
-	var aero := "downforce %d kg" % roundi(total)
-	var aero_w := r.end.x - 16.0 - (bottom_center.x + 30.0)
-	if balance == "" or _width(aero + "  " + balance, 13) <= aero_w:
-		_text_r(Vector2(r.end.x - 16, r.position.y + 24), aero + ("  " + balance if balance != "" else ""), 13, DIM, aero_w)
-	else:
-		_text_r(Vector2(r.end.x - 16, r.position.y + 22), aero, 13, DIM, aero_w)
-		_text_r(Vector2(r.end.x - 16, r.position.y + 39), balance, 13, DIM, aero_w)
+	var fx := r.position.x + 24.0
+	for fl: String in flags:
+		var fw := Graphite.width(Graphite.caps(), fl, 13) + 20.0
+		Graphite.pill(self, Rect2(Vector2(fx, r.position.y + 18), Vector2(fw, 26)), WARN)
+		Graphite.text(self, Vector2(fx + 10, r.position.y + 36), fl, Graphite.caps(), 13, Graphite.INK)
+		fx += fw + 6.0
+
+
+func _gradient_pill(r: Rect2, from: Color, to: Color) -> void:
+	Graphite.pill(self, r, from)
+	if to == from or r.size.x < 30.0:
+		return
+	var k := 24
+	var x0 := r.end.x - minf(r.size.x * 0.25, 70.0)
+	var pts := PackedVector2Array()
+	var cols := PackedColorArray()
+	for i in k + 1:
+		var a := -PI * 0.5 + PI * i / k
+		pts.append(Vector2(r.end.x - r.size.y * 0.5, r.get_center().y) + Vector2.from_angle(a) * r.size.y * 0.5)
+		cols.append(to)
+	pts.append(Vector2(x0, r.end.y))
+	cols.append(Color(to, 0.0))
+	pts.append(Vector2(x0, r.position.y))
+	cols.append(Color(to, 0.0))
+	draw_polygon(pts, cols)
+
+
+func _steer_bar(r: Rect2, v: float) -> void:
+	Graphite.dotted_bar(self, r, Color(1, 1, 1, 0.3), 10.0, 1.6)
+	var mid := r.position.x + r.size.x * 0.5
+	var sw := r.size.x * 0.5 * v
+	Graphite.pill(self, Rect2(Vector2(minf(mid, mid + sw), r.position.y + 2), Vector2(maxf(absf(sw), 4.0), r.size.y - 4)), TEXT)
+	draw_line(Vector2(mid, r.position.y - 3), Vector2(mid, r.end.y + 3), Color(1, 1, 1, 0.6), 1.5)
 
 
 func _draw_inputs(pos: Vector2) -> void:
-	var r := Rect2(pos, Vector2(250, 150))
-	draw_rect(r, PANEL)
-	_text(pos + Vector2(14, 22), "Input: %s" % input_source, 14, DIM, 222.0)
-	var steer_bar := Rect2(pos + Vector2(14, 34), Vector2(222, 14))
-	draw_rect(steer_bar, Color(1, 1, 1, 0.08))
-	var mid := steer_bar.position.x + steer_bar.size.x * 0.5
-	var w := steer_bar.size.x * 0.5 * steer_input
-	draw_rect(Rect2(Vector2(minf(mid, mid + w), steer_bar.position.y), Vector2(absf(w), steer_bar.size.y)), ACCENT)
-	draw_line(Vector2(mid, steer_bar.position.y - 3), Vector2(mid, steer_bar.end.y + 3), TEXT, 1)
-	_text(pos + Vector2(14, 66), "Wheel angle %+.1f°   slip %+.1f°" % [rad_to_deg(car.steer_angle), rad_to_deg(car.body_slip)], 13, DIM, 222.0)
-	_vbar(Rect2(pos + Vector2(14, 76), Vector2(222, 26)), car.input_throttle, GOOD, "THR")
-	_vbar(Rect2(pos + Vector2(14, 110), Vector2(222, 26)), car.input_brake, BAD, "BRK")
+	var r := Rect2(pos, Vector2(300, 150))
+	_card(r)
+	var x := pos.x + 22.0
+	var w := r.size.x - 44.0
+	_caps(Vector2(x, pos.y + 30), "Input · %s" % input_source, 13, DIM, w)
+	_steer_bar(Rect2(Vector2(x, pos.y + 42), Vector2(w, 12)), steer_input)
+	Graphite.text(self, Vector2(x, pos.y + 78), _fit("WHEEL %+.1f°   SLIP %+.1f°" % [rad_to_deg(car.steer_angle), rad_to_deg(car.body_slip)], 13, w), Graphite.mono(500), 13, MUTED)
+	_vbar(Rect2(Vector2(x, pos.y + 90), Vector2(w, 22)), car.input_throttle, GOOD, "THR")
+	_vbar(Rect2(Vector2(x, pos.y + 118), Vector2(w, 22)), car.input_brake, BAD, "BRK")
 
 
 func _vbar(r: Rect2, value: float, color: Color, label: String) -> void:
-	draw_rect(r, Color(1, 1, 1, 0.08))
-	draw_rect(Rect2(r.position, Vector2(r.size.x * value, r.size.y)), color)
-	_text(r.position + Vector2(6, 18), label, 13, TEXT)
+	Graphite.pill(self, r, Color(1, 1, 1, 0.08))
+	if value > 0.01:
+		Graphite.pill(self, Rect2(r.position, Vector2(maxf(r.size.x * value, r.size.y), r.size.y)), color)
+	Graphite.text(self, r.position + Vector2(10, 16), label, Graphite.caps(), 12, Graphite.INK if value > 0.12 else TEXT)
 
 
-func _draw_link(pos: Vector2) -> void:
-	var r := Rect2(pos, Vector2(276, 96))
-	draw_rect(r, PANEL)
-	var w := r.size.x - 28.0
+func _draw_link(r: Rect2) -> void:
+	_card(r)
+	var x := r.position.x + 22.0
+	var w := r.size.x - 44.0
+	var f := Graphite.mono(500)
 	if receiver.connected:
-		_text(pos + Vector2(14, 24), "Phone connected", 15, GOOD, w)
-		_text(pos + Vector2(14, 46), receiver.peer_address, _fit_size(receiver.peer_address, 13, w, 11), DIM, w)
+		draw_circle(Vector2(x + 5, r.position.y + 25), 4.5, GOOD, true, -1.0, true)
+		_caps(Vector2(x + 16, r.position.y + 30), "Phone connected", 13, TEXT, w - 16)
+		Graphite.text(self, Vector2(x, r.position.y + 52), _fit(receiver.peer_address, 12, w), f, 12, DIM)
 		var stats := "lost %d · ignored %d · age %.1f ms" % [receiver.lost, receiver.ignored, receiver.last_packet_age_usec / 1000.0]
-		_text(pos + Vector2(14, 68), stats, _fit_size(stats, 13, w, 11), DIM, w)
+		Graphite.text(self, Vector2(x, r.position.y + 72), _fit(stats, 12, w), f, 12, DIM)
 	else:
-		_text(pos + Vector2(14, 24), "No phone", 15, WARN, w)
-		_text(pos + Vector2(14, 46), "Scan the QR code to pair", 13, DIM, w)
-	_text(pos + Vector2(14, 88), "%d fps · physics %d Hz" % [Engine.get_frames_per_second(), Engine.physics_ticks_per_second], 13, DIM, w)
+		draw_circle(Vector2(x + 5, r.position.y + 25), 4.5, WARN, true, -1.0, true)
+		_caps(Vector2(x + 16, r.position.y + 30), "No phone", 13, WARN, w - 16)
+		Graphite.text(self, Vector2(x, r.position.y + 52), "Pair from the menu", f, 12, DIM)
+	var df := car.downforce_kg()
+	var total := df.x + df.y
+	var aero := "downforce %d kg" % roundi(total) + (" · %d%% front" % roundi(100.0 * df.x / total) if total > 5.0 else "")
+	Graphite.text(self, Vector2(x, r.position.y + 94), _fit(aero + " · %d rpm" % roundi(car.engine_rpm), 12, w), f, 12, DIM)
+	Graphite.text(self, Vector2(x, r.position.y + 114), "%d fps · physics %d Hz" % [Engine.get_frames_per_second(), Engine.physics_ticks_per_second], f, 12, DIM)
 
 
 func _draw_wheels(pos: Vector2) -> void:
+	var f := Graphite.mono(500)
 	for i in 4:
 		var w: Car.Wheel = car.wheels[i]
 		var col := i % 2
 		var row := i / 2
-		var r := Rect2(pos + Vector2(col * 186, row * 126), Vector2(178, 118))
-		draw_rect(r, PANEL)
+		var r := Rect2(pos + Vector2(col * 214, row * 140), Vector2(204, 130))
+		_card(r, Graphite.GLASS, 24.0)
 		var usage := w.grip_usage
 		var usage_color := GOOD if usage < 0.85 else (WARN if usage < 1.25 else BAD)
-		draw_rect(Rect2(r.position, Vector2(6, r.size.y)), usage_color if w.grounded else Color(0.4, 0.4, 0.45))
 		var t := car.tuning
-		var tw := r.size.x - 26.0
-		_text(r.position + Vector2(16, 20), WHEEL_NAMES[i], 15, TEXT)
-		_text(r.position + Vector2(56, 20), "%.2f kN" % (w.load / 1000.0), 14, TEXT, r.size.x - 66.0)
-		_text(r.position + Vector2(16, 42), "slip ratio %+.3f" % w.slip_ratio, 13, DIM, tw)
-		_text(r.position + Vector2(16, 60), "slip angle %+.1f°" % rad_to_deg(w.slip_angle), 13, DIM, tw)
-		_text(r.position + Vector2(16, 78), "grip used %d%%" % roundi(minf(usage, 9.99) * 100.0), 13, usage_color, tw)
-		var comp := Rect2(r.position + Vector2(16, 90), Vector2(146, 8))
-		draw_rect(comp, Color(1, 1, 1, 0.08))
-		draw_rect(Rect2(comp.position, Vector2(comp.size.x * clampf(w.compression / t.max_compression, 0.0, 1.0), comp.size.y)), ACCENT)
-		_text(r.position + Vector2(16, 112), "%d rad/s" % roundi(w.spin), 12, DIM, tw)
+		var x := r.position.x + 20.0
+		var tw := r.size.x - 40.0
+		draw_circle(Vector2(x + 4, r.position.y + 22), 4.5, usage_color if w.grounded else FAINT_COL, true, -1.0, true)
+		_caps(Vector2(x + 16, r.position.y + 27), WHEEL_NAMES[i], 14, TEXT)
+		Graphite.text_r(self, Vector2(r.end.x - 20, r.position.y + 27), "%.2f KN" % (w.load / 1000.0), Graphite.mono(700), 14, TEXT)
+		Graphite.text(self, Vector2(x, r.position.y + 50), _fit("SLIP RATIO %+.3f" % w.slip_ratio, 12, tw), f, 12, MUTED)
+		Graphite.text(self, Vector2(x, r.position.y + 68), _fit("SLIP ANGLE %+.1f°" % rad_to_deg(w.slip_angle), 12, tw), f, 12, MUTED)
+		Graphite.text(self, Vector2(x, r.position.y + 86), "GRIP USED %d%%" % roundi(minf(usage, 9.99) * 100.0), Graphite.mono(700), 12, usage_color)
+		var comp := Rect2(Vector2(x, r.position.y + 96), Vector2(tw, 8))
+		Graphite.pill(self, comp, Color(1, 1, 1, 0.1))
+		Graphite.pill(self, Rect2(comp.position, Vector2(maxf(comp.size.x * clampf(w.compression / t.max_compression, 0.0, 1.0), 8.0), comp.size.y)), TEXT)
+		Graphite.text(self, Vector2(x, r.position.y + 120), "%d RAD/S" % roundi(w.spin), f, 12, DIM)
+
+
+const FAINT_COL := Color(0.42, 0.42, 0.42)
 
 
 func _width(s: String, font_size: int) -> float:
@@ -582,7 +767,7 @@ func _width(s: String, font_size: int) -> float:
 		return w
 	if by_size.size() > 4096:
 		by_size.clear()
-	var measured := _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var measured := Graphite.mono(500).get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	by_size[s] = measured
 	return measured
 
@@ -619,14 +804,4 @@ func _wrap(s: String, font_size: int, max_w: float) -> PackedStringArray:
 
 
 func _text(pos: Vector2, s: String, font_size: int, color: Color, max_w := -1.0) -> void:
-	draw_string(_font, pos, _fit(s, font_size, max_w), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
-
-
-func _text_r(pos: Vector2, s: String, font_size: int, color: Color, max_w := -1.0) -> void:
-	var t := _fit(s, font_size, max_w)
-	draw_string(_font, pos - Vector2(_width(t, font_size), 0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
-
-
-func _text_c(pos: Vector2, s: String, font_size: int, color: Color, max_w := -1.0) -> void:
-	var t := _fit(s, font_size, max_w)
-	draw_string(_font, pos - Vector2(_width(t, font_size) * 0.5, 0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	draw_string(Graphite.mono(500), pos, _fit(s, font_size, max_w), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
