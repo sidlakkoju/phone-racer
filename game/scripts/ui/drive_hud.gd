@@ -170,8 +170,6 @@ func _draw_alerts(racing: bool, tuning_open: bool) -> void:
 		var ai_text := drive.ai_tuner.status_text()
 		if ai_text != "":
 			var max_w := 520.0
-			if tuning_open:
-				max_w = minf(max_w, 2.0 * (size.x * 0.5 - TuningPanel.WIDTH - 36.0))
 			var w := clampf(_width(ai_text, 14) + 56.0, minf(420.0, max_w), max_w)
 			var lines := _wrap(ai_text, 14, w - 44.0)
 			var running := drive.ai_tuner.running()
@@ -209,8 +207,6 @@ func _draw_time(time: TimeControl) -> void:
 		return
 	var right := size.x - M - CARD_W - 14.0
 	var top := TOP
-	if drive.tuning_panel.visible:
-		right = minf(right, drive.tuning_panel.position.x - 16.0)
 	var c := Vector2(right - 28.0, top + 28.0)
 	var box := Rect2(c - Vector2(28, 28), Vector2(56, 56))
 	_card(box, Graphite.GLASS, 28.0)

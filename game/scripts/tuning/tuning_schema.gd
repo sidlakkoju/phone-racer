@@ -18,18 +18,23 @@ const ROWS := [
 	["Assists", "car", "tc_min_speed", 5.0, 0.0, 200.0],
 	["Assists", "car", "tc_slip_limit", 0.1, 1.0, 4.0],
 	["Assists", "car", "abs_enabled", 1.0, 0.0, 1.0],
-	["Tires", "car", "tire_grip", 0.02, 0.5, 1.7],
-	["Tires", "car", "rear_grip_scale", 0.01, 0.6, 1.4],
-	["Tires", "car", "peak_slip_ratio", 0.005, 0.03, 0.3],
-	["Tires", "car", "peak_slip_angle_deg", 0.25, 2.0, 20.0],
-	["Tires", "car", "tire_falloff", 0.05, 1.05, 1.95],
-	["Tires", "car", "load_sensitivity", 0.01, 0.6, 1.0],
+	["Tyres", "car", "tire_grip", 0.02, 0.5, 1.7],
+	["Tyres", "car", "rear_grip_scale", 0.01, 0.6, 1.4],
+	["Tyres", "car", "peak_slip_ratio", 0.005, 0.03, 0.3],
+	["Tyres", "car", "peak_slip_angle_deg", 0.25, 2.0, 20.0],
+	["Tyres", "car", "tire_falloff", 0.05, 1.05, 1.95],
+	["Tyres", "car", "load_sensitivity", 0.01, 0.6, 1.0],
+	["Brakes", "car", "brake_torque", 250.0, 1000.0, 30000.0],
+	["Brakes", "car", "brake_bias_front", 0.01, 0.3, 0.9],
 	["Suspension", "car", "spring_front", 1000.0, 10000.0, 250000.0],
 	["Suspension", "car", "spring_rear", 1000.0, 10000.0, 250000.0],
 	["Suspension", "car", "damper_bump", 100.0, 500.0, 20000.0],
 	["Suspension", "car", "damper_rebound", 100.0, 500.0, 20000.0],
 	["Suspension", "car", "anti_roll_front", 1000.0, 0.0, 150000.0],
 	["Suspension", "car", "anti_roll_rear", 1000.0, 0.0, 150000.0],
+	["Body", "car", "mass", 25.0, 600.0, 3000.0],
+	["Body", "car", "com_height", 0.01, -0.3, 0.6],
+	["Body", "car", "com_forward", 0.02, -0.6, 0.6],
 	["Engine", "car", "peak_torque", 10.0, 100.0, 1500.0],
 	["Engine", "car", "final_drive", 0.05, 2.0, 10.0],
 	["Engine", "car", "shift_up_rpm", 100.0, 4000.0, 9500.0],
@@ -38,23 +43,97 @@ const ROWS := [
 	["Engine", "car", "lsd_preload", 10.0, 0.0, 1000.0],
 	["Engine", "car", "torque_vectoring", 0.5, 0.0, 20.0],
 	["Engine", "car", "reverse_engage_kmh", 0.5, 0.5, 20.0],
-	["Brakes", "car", "brake_torque", 250.0, 1000.0, 30000.0],
-	["Brakes", "car", "brake_bias_front", 0.01, 0.3, 0.9],
-	["Body", "car", "mass", 25.0, 600.0, 3000.0],
-	["Body", "car", "com_height", 0.01, -0.3, 0.6],
-	["Body", "car", "com_forward", 0.02, -0.6, 0.6],
-	["Downforce (kg at 200 km/h)", "car", "downforce_front", 5.0, 0.0, 500.0],
-	["Downforce (kg at 200 km/h)", "car", "downforce_rear", 5.0, 0.0, 700.0],
+	["Downforce", "car", "downforce_front", 5.0, 0.0, 500.0],
+	["Downforce", "car", "downforce_rear", 5.0, 0.0, 700.0],
 	["Aero", "car", "fan_downforce", 50.0, 0.0, 5000.0],
 	["Aero", "car", "aero_ride_sensitivity", 0.05, 0.0, 2.0],
 	["Aero", "car", "drag_area", 0.02, 0.1, 2.0],
 ]
+
+const CATEGORIES := ["Controls", "Tyres & brakes", "Suspension & body", "Engine & drivetrain", "Aero", "Feedback", "Race"]
+const TOGGLES := ["flat"]
+const META := {
+	"max_tilt_deg": ["Controls", "Max tilt", "°", "Phone tilt that gives full steering lock.", 1.0],
+	"deadzone": ["Controls", "Centre deadzone", "%", "Tilt around centre that is ignored, as a share of max tilt.", 100.0],
+	"exponent": ["Controls", "Response curve", "", "1 is linear. Higher is calmer near centre and quicker near full tilt.", 1.0],
+	"max_steer_deg": ["Controls", "Steering lock", "°", "Front wheel angle at full lock when slow.", 1.0],
+	"high_speed_steer_deg": ["Controls", "High-speed lock", "°", "Front wheel angle at full lock once at speed.", 1.0],
+	"steer_speed_ref": ["Controls", "Lock fade speed", "km/h", "Speed at which the lock has narrowed to the high-speed angle.", 3.6],
+	"steer_smoothing": ["Controls", "Steering smoothing", "ms", "How long the wheels take to follow your tilt. Lower is sharper.", 1000.0],
+	"countersteer_assist": ["Controls", "Countersteer assist", "", "How much the car steers into a slide by itself. 0 is off.", 1.0],
+	"rear_steer_low": ["Controls", "Rear steer, slow", "%", "Rear wheel angle as a share of the front at low speed. Negative tightens turns.", 100.0],
+	"rear_steer_high": ["Controls", "Rear steer, fast", "%", "Rear wheel angle as a share of the front at speed. Positive steadies the car.", 100.0],
+	"tc_enabled": ["Controls", "Traction control", "", "Cuts power when the driven wheels spin.", 1.0],
+	"tc_min_speed": ["Controls", "Traction control from", "km/h", "Traction control stays off below this speed.", 1.0],
+	"tc_slip_limit": ["Controls", "Traction control slip", "×", "Wheelspin allowed before it cuts in, as a multiple of the tyre's peak slip.", 1.0],
+	"abs_enabled": ["Controls", "ABS", "", "Eases the brakes when a wheel starts to lock.", 1.0],
+	"tire_grip": ["Tyres & brakes", "Tyre grip", "μ", "Peak friction of all four tyres.", 1.0],
+	"rear_grip_scale": ["Tyres & brakes", "Rear grip balance", "×", "Rear grip relative to the front. Below 1 loosens the rear.", 1.0],
+	"peak_slip_ratio": ["Tyres & brakes", "Peak slip ratio", "%", "Wheelspin or lock-up at which traction peaks.", 100.0],
+	"peak_slip_angle_deg": ["Tyres & brakes", "Peak slip angle", "°", "Slip angle at which cornering grip peaks.", 1.0],
+	"tire_falloff": ["Tyres & brakes", "Grip falloff", "", "How sharply grip drops past the peak. Higher is less forgiving.", 1.0],
+	"load_sensitivity": ["Tyres & brakes", "Load sensitivity", "", "Below 1, a heavily loaded tyre gains proportionally less grip.", 1.0],
+	"brake_torque": ["Tyres & brakes", "Brake torque", "N·m", "Total braking torque at full pedal.", 1.0],
+	"brake_bias_front": ["Tyres & brakes", "Brake bias", "% front", "Share of braking done by the front wheels.", 100.0],
+	"spring_front": ["Suspension & body", "Front springs", "kN/m", "Stiffer holds the body flatter but rides bumps worse.", 0.001, 1],
+	"spring_rear": ["Suspension & body", "Rear springs", "kN/m", "Stiffer holds the body flatter but rides bumps worse.", 0.001, 1],
+	"damper_bump": ["Suspension & body", "Bump damping", "kN·s/m", "Resistance as the suspension compresses.", 0.001],
+	"damper_rebound": ["Suspension & body", "Rebound damping", "kN·s/m", "Resistance as the suspension extends again.", 0.001],
+	"anti_roll_front": ["Suspension & body", "Front anti-roll bar", "kN/m", "Stiffer reduces roll and adds understeer.", 0.001, 1],
+	"anti_roll_rear": ["Suspension & body", "Rear anti-roll bar", "kN/m", "Stiffer reduces roll and adds oversteer.", 0.001, 1],
+	"mass": ["Suspension & body", "Mass", "kg", "Weight of the car.", 1.0],
+	"com_height": ["Suspension & body", "Centre of mass height", "cm", "Raises or lowers the weight. Higher transfers more load.", 100.0],
+	"com_forward": ["Suspension & body", "Centre of mass forward", "cm", "Moves the weight toward the front axle, or the rear if negative.", 100.0],
+	"peak_torque": ["Engine & drivetrain", "Peak torque", "N·m", "Engine torque at its peak. Scales the whole torque curve.", 1.0],
+	"final_drive": ["Engine & drivetrain", "Final drive", ":1", "Higher accelerates harder but tops out sooner.", 1.0],
+	"shift_up_rpm": ["Engine & drivetrain", "Upshift at", "rpm", "Engine speed for an automatic upshift.", 1.0],
+	"shift_down_rpm": ["Engine & drivetrain", "Downshift at", "rpm", "Engine speed for an automatic downshift.", 1.0],
+	"lsd_stiffness": ["Engine & drivetrain", "Diff locking", "", "How hard the limited-slip diff ties the driven wheels together.", 1.0],
+	"lsd_preload": ["Engine & drivetrain", "Diff preload", "N·m", "Locking torque the diff holds even off throttle.", 1.0],
+	"torque_vectoring": ["Engine & drivetrain", "Torque vectoring", "", "Strength of the active torque split between the wheels. 0 is off.", 1.0],
+	"reverse_engage_kmh": ["Engine & drivetrain", "Reverse below", "km/h", "Holding the brake below this speed selects reverse.", 1.0],
+	"downforce_front": ["Aero", "Front downforce", "kg", "Downforce on the front axle at 200 km/h.", 1.0],
+	"downforce_rear": ["Aero", "Rear downforce", "kg", "Downforce on the rear axle at 200 km/h.", 1.0],
+	"fan_downforce": ["Aero", "Fan downforce", "kg", "Suction from ground-effect fans, at any speed.", 1.0],
+	"aero_ride_sensitivity": ["Aero", "Ride-height sensitivity", "×", "How much downforce changes with ride height. 0 ignores it.", 1.0],
+	"drag_area": ["Aero", "Drag area", "m²", "Body drag (CdA), before the wings add their own.", 1.0],
+	"master": ["Feedback", "Overall strength", "%", "Scales every vibration the phone plays.", 100.0],
+	"load_feel": ["Feedback", "Cornering load", "%", "Weight that builds up as you corner and brake.", 100.0],
+	"slip_feel": ["Feedback", "Tyre slip", "%", "Buzz as the tyres slide past their grip.", 100.0],
+	"bump_feel": ["Feedback", "Bumps", "%", "Knocks from bumps in the road.", 100.0],
+	"curb_feel": ["Feedback", "Kerbs", "%", "Rumble when the wheels run over a kerb.", 100.0],
+	"engine_feel": ["Feedback", "Engine vibration", "%", "Constant hum that follows the revs.", 100.0],
+	"volume": ["Feedback", "Master volume", "%", "Overall volume of the car sounds.", 100.0],
+	"engine_volume": ["Feedback", "Engine volume", "%", "Engine and exhaust volume.", 100.0],
+	"tire_volume": ["Feedback", "Tyre volume", "%", "Tyre squeal and surface noise.", 100.0],
+	"wind_road_volume": ["Feedback", "Wind and road volume", "%", "Wind rush and road roar.", 100.0],
+	"impact_volume": ["Feedback", "Impact volume", "%", "Crashes, scrapes and kerb hits.", 100.0],
+	"slide_ducking": ["Feedback", "Duck engine in slides", "%", "Turns the engine down while the tyres squeal.", 100.0],
+	"reverb": ["Feedback", "Reverb", "%", "Echo off walls, stands and tunnels.", 100.0],
+	"opponent_volume": ["Feedback", "Opponent volume", "%", "Volume of the other cars.", 100.0],
+	"cylinders": ["Feedback", "Cylinders", "", "Number of cylinders the engine sound fires.", 1.0],
+	"flat": ["Feedback", "Flat engine", "", "Boxer firing order instead of a V or inline engine.", 1.0],
+	"engine_burble": ["Feedback", "Idle burble", "%", "Lumpy beat at low revs.", 100.0],
+	"exhaust_tone": ["Feedback", "Exhaust pitch", "×", "Raises or lowers the exhaust note.", 1.0],
+	"engine_rasp": ["Feedback", "Rasp", "%", "Harsh edge on the exhaust note.", 100.0],
+	"intake_roar": ["Feedback", "Intake roar", "%", "Induction noise under throttle.", 100.0],
+	"overrun_crackle": ["Feedback", "Overrun crackle", "%", "Pops and crackles when you lift off.", 100.0],
+	"scream": ["Feedback", "High-rev scream", "%", "Metallic wail near the redline.", 100.0],
+	"motor_whine": ["Feedback", "Motor whine", "%", "Tones of the electric motor and its gears.", 100.0],
+	"gear_rush": ["Feedback", "Gear rush", "%", "Mechanical noise under the motor whine.", 100.0],
+	"inverter_sing": ["Feedback", "Inverter sing", "%", "High note as the car pulls away.", 100.0],
+	"fan_hum": ["Feedback", "Fan hum", "%", "Ground-effect fans, which run from a standstill.", 100.0],
+	"ai_level": ["Race", "AI level", "", "Opponent pace, from 1 (Rookie) to 5 (Alien).", 1.0],
+	"opponents": ["Race", "Opponents", "cars", "Number of AI cars on the grid.", 1.0],
+	"laps": ["Race", "Laps", "", "Race length.", 1.0],
+}
 
 var car: Car
 var rows: Array = ROWS.duplicate()
 var _targets := {}
 var _paths := {}
 var _defaults := {}
+var unsaved := false
 
 
 func _init(target_car: Car, target_shaper: SteeringShaper) -> void:
@@ -79,7 +158,130 @@ func register(key: String, resource: Resource, path: String, extra_rows: Array =
 
 
 func is_toggle(i: int) -> bool:
-	return String(rows[i][2]).ends_with("_enabled")
+	var field := String(rows[i][2])
+	return field.ends_with("_enabled") or field in TOGGLES
+
+
+func field(i: int) -> String:
+	return String(rows[i][2])
+
+
+func group(i: int) -> String:
+	return String(rows[i][0])
+
+
+func step(i: int) -> float:
+	return float(rows[i][3])
+
+
+func min_value(i: int) -> float:
+	return float(rows[i][4])
+
+
+func max_value(i: int) -> float:
+	return float(rows[i][5])
+
+
+func _meta(i: int) -> Array:
+	return META.get(field(i), [])
+
+
+func category(i: int) -> String:
+	var m := _meta(i)
+	return String(m[0]) if m.size() > 0 else group(i)
+
+
+func label(i: int) -> String:
+	var m := _meta(i)
+	return String(m[1]) if m.size() > 1 else pretty(field(i))
+
+
+func unit(i: int) -> String:
+	var m := _meta(i)
+	return String(m[2]) if m.size() > 2 else ""
+
+
+func help(i: int) -> String:
+	var m := _meta(i)
+	return String(m[3]) if m.size() > 3 else ""
+
+
+func display_scale(i: int) -> float:
+	var m := _meta(i)
+	return float(m[4]) if m.size() > 4 else 1.0
+
+
+func precision(i: int) -> int:
+	var m := _meta(i)
+	return int(m[5]) if m.size() > 5 else decimals(step(i) * display_scale(i))
+
+
+static func pretty(name: String) -> String:
+	var s := name.replace("_", " ").strip_edges()
+	return s.left(1).to_upper() + s.substr(1)
+
+
+static func decimals(display_step: float) -> int:
+	var x := absf(display_step)
+	for d in 4:
+		var scaled := x * pow(10.0, d)
+		if absf(scaled - roundf(scaled)) < 1e-6 * maxf(1.0, scaled):
+			return d
+	return 3
+
+
+func format_value(i: int, v: float) -> String:
+	if is_toggle(i):
+		return "On" if v > 0.5 else "Off"
+	var s := display_scale(i)
+	var text := ("%." + str(precision(i)) + "f") % (v * s)
+	if text.begins_with("-") and text.trim_prefix("-").to_float() == 0.0:
+		text = text.trim_prefix("-")
+	return text.replace("-", "−")
+
+
+func display(i: int) -> String:
+	return format_value(i, value(i))
+
+
+func changed(i: int) -> bool:
+	return absf(value(i) - default_value(i)) > step(i) * 0.05
+
+
+func categories() -> Array:
+	var out: Array = []
+	for c: String in CATEGORIES:
+		for i in rows.size():
+			if category(i) == c:
+				out.append(c)
+				break
+	for i in rows.size():
+		if not out.has(category(i)):
+			out.append(category(i))
+	return out
+
+
+func rows_in(cat: String) -> Array:
+	var out: Array = []
+	for i in rows.size():
+		if category(i) == cat:
+			out.append(i)
+	return out
+
+
+func changed_count(cat: String) -> int:
+	var n := 0
+	for i in rows_in(cat):
+		if changed(i):
+			n += 1
+	return n
+
+
+func find_row(name: String) -> int:
+	for i in rows.size():
+		if field(i) == name:
+			return i
+	return -1
 
 
 func _target(i: int) -> Resource:
@@ -105,6 +307,8 @@ func set_value(i: int, v: float) -> void:
 		v = 1.0 if v > 0.5 else 0.0
 	else:
 		v = clampf(snappedf(v, float(row[3]) * 0.1), float(row[4]), float(row[5]))
+	if not is_equal_approx(float(target.get(row[2])), v):
+		unsaved = true
 	target.set(row[2], v)
 	if row[1] == "car":
 		car.apply_tuning()
@@ -121,20 +325,50 @@ func reset(i: int) -> void:
 	set_value(i, default_value(i))
 
 
+func reset_all() -> void:
+	for i in rows.size():
+		reset(i)
+
+
+func reset_category(cat: String) -> void:
+	for i in rows_in(cat):
+		reset(i)
+
+
 func save() -> String:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://tuning"))
 	var failed: PackedStringArray = []
 	for key in _targets:
 		if ResourceSaver.save(_targets[key], _paths[key]) != OK:
 			failed.append(key)
-	return "Saved" if failed.is_empty() else "Save failed: %s" % ", ".join(failed)
+	if failed.is_empty():
+		unsaved = false
+		return "Saved"
+	return "Save failed: %s" % ", ".join(failed)
+
+
+func car_name() -> String:
+	return car.definition.name_shown() if car != null and car.definition != null else ""
+
+
+func row_dict(i: int) -> Dictionary:
+	var row: Array = rows[i]
+	var out := {"g": row[0], "n": row[2], "s": row[3], "min": row[4], "max": row[5], "d": default_value(i), "b": is_toggle(i), "c": category(i), "l": label(i)}
+	if unit(i) != "":
+		out["u"] = unit(i)
+	if help(i) != "":
+		out["h"] = help(i)
+	if display_scale(i) != 1.0:
+		out["k"] = display_scale(i)
+	if _meta(i).size() > 5:
+		out["p"] = precision(i)
+	return out
 
 
 func schema_dict() -> Dictionary:
 	var out := []
 	for i in rows.size():
-		var row: Array = rows[i]
-		out.append({"g": row[0], "n": row[2], "s": row[3], "min": row[4], "max": row[5], "d": default_value(i), "b": is_toggle(i)})
+		out.append(row_dict(i))
 	return {"t": "schema", "rows": out, "v": values()}
 
 
