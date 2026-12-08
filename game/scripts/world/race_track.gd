@@ -30,6 +30,23 @@ const TERRAIN_TILE := 128.0
 
 @export var origin_offset := Vector3(0, 0, 520)
 
+## A hand-drawn stroke to build instead of the built-in circuit (set by the sketch screen
+## before the scene loads). `SKETCH_TRACK=/path/stroke.json` does the same for tests:
+## a JSON array of [x, y] points in any units.
+static var sketch_stroke := PackedVector2Array()
+static var sketch_length := 2400.0
+## Where a drawn track goes: its control points start at z = 0, and this keeps it clear
+## of the proving ground at the origin, like the built-in circuit.
+const SKETCH_OFFSET := Vector3(0, 0, 240)
+
+## The catalogue id to build ("circuit" or a saved track's "user:<id>"), set by the
+## drive scene before this node is ready. Left empty, the sketch statics and the
+## SKETCH_TRACK variable above still pick a drawing (the prototype and tests).
+var track_id := ""
+## What was actually built: track_id, or "sketch" for a drawing from the statics or
+## SKETCH_TRACK, or "circuit".
+var built_id := "circuit"
+
 var points := PackedVector3Array()
 var tangents := PackedVector3Array()
 var curvature := PackedFloat32Array()
@@ -39,17 +56,42 @@ var bounds := Rect2()
 var bank := PackedFloat64Array()
 var elevated := true
 var native: NativeTrack
+var control_points := PackedVector2Array()
+var custom := false
+## Five numbers per crossing (see NativeTrack.crossings) and the per-point deck mask.
+var crossings := PackedFloat64Array()
+var deck := PackedByteArray()
+var structures: TrackStructures
 var surfaces: TrackSurfaces
 var furniture: TrackFurniture
 
 
+## Progress of prepare(), from 0 to 1, and what it is doing, for the menu's build card.
+var build_progress := 0.0
+var build_stage := ""
+## Set once prepare() has run, so _ready only does the part that must be on the main thread.
+var prepared := false
+
+
 func _ready() -> void:
-	_sample()
+	if not prepared:
+		prepare()
+	_finish()
+
+
+## The heavy part of building the track: the native build (elevation, terrain, crossings),
+## the terrain and road meshes and their collision. It touches nothing outside this node,
+## so DriveScene.rebuild_for_track runs it on a worker thread before the node enters the
+## tree, and the menu stays responsive meanwhile.
+func prepare() -> void:
+	_stage(0.02, "Shaping the circuit")
 	native = NativeTrack.new()
-	var cps := PackedVector2Array()
-	for c: Vector2 in CONTROL_POINTS:
-		cps.append(c)
+	control_points = _resolve_control_points()
+	_sample()
+	var cps := control_points
+	_stage(0.05, "Building terrain and elevation")
 	var count: int = native.build_elevated(cps, origin_offset, ELEVATION_SEED) if elevated else native.build(cps, origin_offset)
+	_stage(0.55, "Laying the road")
 	if count != points.size():
 		push_error("native track sampling differs from RaceTrack")
 	bank.resize(points.size())
@@ -63,8 +105,23 @@ func _ready() -> void:
 		bank = native.bank()
 		for i in points.size():
 			points[i].y = heights[i]
+		crossings = native.crossings() if native.has_method("crossings") else PackedFloat64Array()
+		deck = native.deck_mask() if crossings.size() > 0 else PackedByteArray()
 		_build_terrain()
 	_build_meshes()
+	prepared = true
+	_stage(0.8, "Placing barriers and buildings")
+
+
+## Structures and furniture. They make many rendering calls, each of which would wait a
+## frame on a worker thread, so they stay on the main thread.
+func _finish() -> void:
+	if crossings.size() > 0:
+		structures = TrackStructures.new()
+		structures.name = "Structures"
+		structures.track = self
+		add_child(structures)
+		structures.build()
 	if OS.get_environment("FURNITURE") != "0":
 		furniture = TrackFurniture.new()
 		furniture.name = "Furniture"
@@ -73,6 +130,70 @@ func _ready() -> void:
 		furniture.build()
 		if furniture.garages != null:
 			surfaces.set_pit_boxes(furniture.garages)
+	if structures != null:
+		structures.link_barriers(furniture)
+	_stage(1.0, "Done")
+
+
+func _stage(p: float, what: String) -> void:
+	build_progress = p
+	build_stage = what
+
+
+func _resolve_control_points() -> PackedVector2Array:
+	if UserTracks.is_user_id(track_id):
+		var rec := UserTracks.find(track_id)
+		var cps := UserTracks.control_points(rec) if not rec.is_empty() else PackedVector2Array()
+		if cps.size() >= 8:
+			custom = true
+			built_id = track_id
+			origin_offset = SKETCH_OFFSET
+			return cps
+		push_warning("saved track %s could not be rebuilt; using the built-in circuit" % track_id)
+		return _builtin_points()
+	if track_id != "":
+		return _builtin_points()
+	var stroke := sketch_stroke.duplicate()
+	var length := sketch_length
+	var path := OS.get_environment("SKETCH_TRACK")
+	if stroke.is_empty() and path != "" and FileAccess.file_exists(path):
+		if OS.get_environment("SKETCH_LENGTH") != "":
+			length = OS.get_environment("SKETCH_LENGTH").to_float()
+		var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if data is Array:
+			for p in data:
+				stroke.append(Vector2(float(p[0]), float(p[1])))
+	if stroke.size() >= 8 and native.has_method("clean_sketch"):
+		var cps: PackedVector2Array = native.clean_sketch(stroke, length)
+		if cps.size() >= 8:
+			custom = true
+			built_id = "sketch"
+			origin_offset = SKETCH_OFFSET
+			return cps
+		push_warning("sketch could not be cleaned; using the built-in circuit")
+	return _builtin_points()
+
+
+func _builtin_points() -> PackedVector2Array:
+	built_id = "circuit"
+	var out := PackedVector2Array()
+	for c: Vector2 in CONTROL_POINTS:
+		out.append(c)
+	return out
+
+
+## Identifies the layout for caches (racing line, AI tunes). The built-in circuit keeps
+## the hash its shipped caches were saved with.
+func layout_hash() -> int:
+	return hash_of(control_points) if custom else CONTROL_POINTS.hash()
+
+
+static func hash_of(cps: PackedVector2Array) -> int:
+	return Array(cps).hash()
+
+
+func on_deck(i: int) -> bool:
+	return not deck.is_empty() and deck[i] == 1
 
 
 func surface_height(x: float, z: float) -> float:
@@ -87,6 +208,8 @@ func start_transform() -> Transform3D:
 
 
 func nearest(p: Vector3, hint: int) -> int:
+	if crossings.size() > 0:
+		return _nearest_layered(p, hint)
 	var n := points.size()
 	var best := hint if hint >= 0 and hint < n else 0
 	var best_d := _flat_dist2(points[best], p)
@@ -107,6 +230,36 @@ func nearest(p: Vector3, hint: int) -> int:
 				best = j
 				improved = true
 	return best
+
+
+## Matches Track::nearest_layered in sim/core: a stretch of road far above or below
+## does not count as near, so a car on a bridge never snaps to the road under it.
+func _nearest_layered(p: Vector3, hint: int) -> int:
+	var n := points.size()
+	var best := hint if hint >= 0 and hint < n else 0
+	var best_d := _layer_dist2(points[best], p)
+	if hint < 0 or best_d > 900.0:
+		for i in range(0, n, 2):
+			var d := _layer_dist2(points[i], p)
+			if d < best_d:
+				best_d = d
+				best = i
+	var moved := true
+	while moved:
+		moved = false
+		for step in [-1, 1]:
+			var j := wrapi(best + step, 0, n)
+			var d := _layer_dist2(points[j], p)
+			if d < best_d:
+				best_d = d
+				best = j
+				moved = true
+	return best
+
+
+static func _layer_dist2(a: Vector3, b: Vector3) -> float:
+	var dy := maxf(absf(a.y - b.y) - 3.0, 0.0)
+	return _flat_dist2(a, b) + 16.0 * dy * dy
 
 
 func lateral_offset(p: Vector3, index: int) -> float:
@@ -144,7 +297,7 @@ static func _flat_dist2(a: Vector3, b: Vector3) -> float:
 
 func _sample() -> void:
 	var cps: Array[Vector3] = []
-	for c: Vector2 in CONTROL_POINTS:
+	for c: Vector2 in control_points:
 		cps.append(Vector3(c.x, 0, c.y) + origin_offset)
 	var dense := PackedVector3Array()
 	var n := cps.size()

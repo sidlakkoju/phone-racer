@@ -7,6 +7,10 @@ const BOTTOM := 116.0
 const LEFT_W := 470.0
 const STEP_TITLES := {"car": "CAR", "track": "TRACK", "mode": "MODE"}
 const HINT := "↑↓ select   ←→ change   Enter next   Esc back   Tab settings"
+const TRACK_ROW_H := 66.0
+const TRACK_ROW_GAP := 8.0
+const BRIDGE := Color(0.29, 0.64, 1.0)
+const TUNNEL := Color(1.0, 0.48, 0.27)
 
 static var _infos := {}
 
@@ -18,6 +22,10 @@ var _toast := ""
 var _toast_t := 0.0
 var _screen_seen := ""
 var _panel_h := {}
+var _list_top := 0
+## An open dialog over the track step: {"kind": "rename" or "delete", "id": track id}.
+var dialog := {}
+var _name_edit: LineEdit
 
 
 func _ready() -> void:
@@ -35,7 +43,7 @@ func rows() -> Array:
 		"car":
 			return ["car", "paint"]
 		"track":
-			return ["track", "lighting"]
+			return ["track", "draw", "lighting"]
 		"mode":
 			if menu().mode() == "race":
 				return ["mode", "ai_level", "opponents", "laps", "graphics"]
@@ -44,10 +52,14 @@ func rows() -> Array:
 
 
 func _process(delta: float) -> void:
-	visible = menu().active and not drive.settings_panel.visible and not drive.tuning_panel.visible
+	visible = menu().active and menu().screen != FrontEnd.DRAW and not drive.settings_panel.visible and not drive.tuning_panel.visible
 	if menu().screen != _screen_seen:
+		var from := _screen_seen
 		_screen_seen = menu().screen
-		focus = 0
+		focus = rows().find("draw") if from == FrontEnd.DRAW else 0
+		close_dialog()
+	if _name_edit != null:
+		_name_edit.visible = visible and dialog.get("kind", "") == "rename"
 	focus = clampi(focus, 0, maxi(rows().size() - 1, 0))
 	_toast_t -= delta
 	if visible:
@@ -85,18 +97,46 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			drive.tuning_panel.visible = false
 			get_viewport().set_input_as_handled()
 		return
-	if drive.settings_panel.visible:
+	if drive.settings_panel.visible or menu().screen == FrontEnd.DRAW:
+		return
+	if menu().rebuilding():
+		get_viewport().set_input_as_handled()
+		return
+	if not dialog.is_empty():
+		match key.physical_keycode:
+			KEY_ESCAPE:
+				close_dialog()
+			KEY_ENTER, KEY_KP_ENTER:
+				if not key.is_echo():
+					confirm_dialog()
+		get_viewport().set_input_as_handled()
 		return
 	var list := rows()
+	if menu().screen == "track":
+		var picked := menu().track_id()
+		match key.physical_keycode:
+			KEY_R, KEY_F2, KEY_DELETE, KEY_X:
+				if TrackCatalog.is_drawn(picked) and not key.is_echo():
+					open_dialog("rename" if key.physical_keycode in [KEY_R, KEY_F2] else "delete", picked)
+				get_viewport().set_input_as_handled()
+				return
+			KEY_ENTER, KEY_KP_ENTER:
+				if list[focus] == "draw":
+					if not key.is_echo():
+						open_draw()
+					get_viewport().set_input_as_handled()
+					return
 	match key.physical_keycode:
 		KEY_UP:
 			focus = posmod(focus - 1, list.size())
 		KEY_DOWN:
 			focus = posmod(focus + 1, list.size())
 		KEY_LEFT, KEY_A:
-			_change(list[focus], -1)
+			if list[focus] != "draw":
+				_change(list[focus], -1)
 		KEY_RIGHT, KEY_D:
-			_change(list[focus], 1)
+			if list[focus] != "draw":
+				_change(list[focus], 1)
 		KEY_ENTER, KEY_KP_ENTER:
 			if not key.is_echo():
 				menu().next()
@@ -154,6 +194,10 @@ func _draw() -> void:
 		"mode":
 			_mode_step(left)
 	_bottom_bar()
+	if not dialog.is_empty():
+		_dialog()
+	if m.rebuilding() or m.building():
+		_building_card()
 	if _toast_t > 0.0 and _toast != "":
 		var w := text_width(_toast, 17, 700) + 48.0
 		var r := Rect2(Vector2(size.x * 0.5 - w * 0.5, size.y - 190), Vector2(w, 46))
@@ -201,6 +245,8 @@ func _bottom_bar() -> void:
 		text = "START %s  ›" % String(FrontEnd.MODE_NAMES[m.mode()]).to_upper()
 	button(nr, text, m.next, true)
 	var hint := HINT + ("   drag to spin" if m.screen == "car" else "")
+	if m.screen == "track" and TrackCatalog.is_drawn(m.track_id()):
+		hint = "↑↓ select   ←→ change   Enter next   R rename   Del delete   Esc back"
 	label_c(Vector2(size.x * 0.5, y + 34), hint, 13, DIM, 500)
 
 
@@ -281,15 +327,43 @@ func _car_step(r: Rect2) -> void:
 		caps(p + Vector2(0, 20), keys[k][1], DIM, 11)
 
 
+var _sel_seen := ""
+
+
 func _track_step(r: Rect2) -> void:
 	var m := menu()
+	var list := rows()
 	_left_panel(r)
+	var ids := TrackCatalog.ids()
 	var y := _section(r, r.position.y + 34, "Track", "track")
-	for i in TrackCatalog.count():
-		var id := TrackCatalog.id_at(i)
-		var cr := Rect2(Vector2(r.position.x + 20, y), Vector2(r.size.x - 40, 70))
-		_card(cr, TrackCatalog.display_name(id), TrackCatalog.detail(id, drive.track), id == m.track_id(), true, _pick.bind("track", id))
-		y += 78.0
+	var row := TRACK_ROW_H + TRACK_ROW_GAP
+	var lighting_h := 22.0 + 18.0 + 4.0 + Lighting.count() * 60.0
+	var room := r.end.y - y - lighting_h - row - 14.0 - 24.0
+	var fits := maxi(int(room / row), 1)
+	var sel := ids.find(m.track_id())
+	if m.track_id() != _sel_seen:
+		_sel_seen = m.track_id()
+		if sel >= 0 and sel < _list_top:
+			_list_top = sel
+		elif sel >= _list_top + fits:
+			_list_top = sel - fits + 1
+	_list_top = clampi(_list_top, 0, maxi(ids.size() - fits, 0))
+	if _list_top > 0:
+		var up := Rect2(Vector2(r.end.x - 150, y - 34), Vector2(130, 26))
+		var over := hit(up, func() -> void: _list_top -= 1)
+		label_r(Vector2(up.end.x, up.position.y + 18), "▲  %d more" % _list_top, 13, TEXT if over else DIM, 700)
+	for i in range(_list_top, mini(_list_top + fits, ids.size())):
+		var cr := Rect2(Vector2(r.position.x + 20, y), Vector2(r.size.x - 40, TRACK_ROW_H))
+		_track_card(cr, ids[i], i == sel)
+		y += row
+	var below := ids.size() - (_list_top + fits)
+	if below > 0:
+		var dn := Rect2(Vector2(r.position.x + 20, y - 4), Vector2(r.size.x - 40, 24))
+		var over := hit(dn, func() -> void: _list_top += 1)
+		label_c(Vector2(dn.get_center().x, dn.position.y + 17), "▼  %d more" % below, 13, TEXT if over else DIM, 700)
+		y += 24.0
+	_draw_entry(Rect2(Vector2(r.position.x + 20, y), Vector2(r.size.x - 40, TRACK_ROW_H)), list.find("draw") == focus)
+	y += row
 	y += 22.0
 	y = _section(r, y, "Lighting", "lighting")
 	y += 4.0
@@ -305,14 +379,159 @@ func _track_step(r: Rect2) -> void:
 			label_r(Vector2(lr.end.x - 18, lr.get_center().y + 8), "●", 14, ACCENT)
 		y += 60.0
 	_fit_panel(r, y)
-	var card := Rect2(Vector2(size.x - MARGIN - 420, size.y - BOTTOM - 300), Vector2(420, 300))
+	_track_card_info()
+
+
+func _track_card(r: Rect2, id: String, selected: bool) -> void:
+	var over := hit(r, _pick.bind("track", id))
+	draw_rect(r, ROW_ON if selected else (Color(1, 1, 1, 0.09) if over else ROW))
+	if selected:
+		draw_rect(Rect2(r.position, Vector2(4, r.size.y)), ACCENT)
+		label_r(Vector2(r.end.x - 16, r.get_center().y + 7), "●", 13, ACCENT)
+	var thumb := Rect2(Vector2(r.end.x - 40 - 78, r.position.y + 9), Vector2(78, r.size.y - 18))
+	var drawn := TrackCatalog.is_drawn(id)
+	var e := TrackCatalog.entry(id)
+	_outline(thumb, TrackCatalog.outline(id), e.get("record", {}).get("crossings", []), 1.6, TEXT if selected else DIM, drawn)
+	var text_w := thumb.position.x - r.position.x - 32
+	label(r.position + Vector2(20, 29), TrackCatalog.display_name(id), 20, TEXT if selected else Color(TEXT, 0.88), 800, text_w)
+	var detail := TrackCatalog.detail(id, drive.track if drive.built_track_id() == id else null)
+	if detail == "" and not drawn:
+		detail = "Built-in"
+	label(r.position + Vector2(20, 51), detail, 14, DIM, 500, text_w)
+	var ai := _ai_tag(id)
+	if ai[0] != "":
+		var x := r.position.x + 20 + minf(text_width(detail, 14), text_w) + 12
+		if x + text_width(String(ai[0]).to_upper(), 11, 700) < thumb.position.x - 8:
+			caps(Vector2(x, r.position.y + 50), ai[0], ai[1], 11)
+
+
+## Short AI status for a drawn track's entry: [text, colour] (empty for built-ins).
+func _ai_tag(id: String) -> Array:
+	if not TrackCatalog.is_drawn(id):
+		return ["", DIM]
+	if drive.built_track_id() == id:
+		if drive.ai_tuner.running():
+			return ["AI tuning… %d%%" % roundi(drive.ai_tuner.progress() * 100.0), ACCENT]
+		if drive.race.tune != null:
+			return ["AI tuned", GOOD]
+	var left := AiTuner.orphan_progress(id, menu().car_def().id)
+	if left >= 0.0:
+		return ["AI tuning… %d%%" % roundi(left * 100.0), ACCENT]
+	var rec: Dictionary = TrackCatalog.entry(id).get("record", {})
+	if menu().car_def().id in rec.get("ai_tuned", []):
+		return ["AI tuned", GOOD]
+	return ["AI untuned", FAINT]
+
+
+func _draw_entry(r: Rect2, focused: bool) -> void:
+	var over := hit(r, open_draw)
+	draw_rect(r, ROW_ON if focused else (Color(1, 1, 1, 0.09) if over else Color(1, 1, 1, 0.025)))
+	draw_rect(r, Color(1, 1, 1, 0.24 if focused or over else 0.14), false, 1.0)
+	if focused:
+		draw_rect(Rect2(r.position, Vector2(4, r.size.y)), ACCENT)
+	var c := Vector2(r.position.x + 38, r.get_center().y)
+	draw_arc(c, 15.0, 0, TAU, 32, ACCENT, 2.0, true)
+	draw_line(c - Vector2(7, 0), c + Vector2(7, 0), ACCENT, 2.0)
+	draw_line(c - Vector2(0, 7), c + Vector2(0, 7), ACCENT, 2.0)
+	label(r.position + Vector2(66, 29), "Draw a new track", 20, TEXT, 800)
+	label(r.position + Vector2(66, 51), "Sketch a loop with the mouse or a finger", 14, DIM, 500, r.size.x - 84)
+
+
+func open_draw() -> void:
+	focus = rows().find("draw")
+	menu().set_screen(FrontEnd.DRAW)
+
+
+func _track_card_info() -> void:
+	var m := menu()
+	var id := m.track_id()
+	var drawn := TrackCatalog.is_drawn(id)
+	var built := drive.built_track_id() == id
+	var h := 420.0 if drawn else 300.0
+	var card := Rect2(Vector2(size.x - MARGIN - 420, size.y - BOTTOM - h), Vector2(420, h))
 	panel(card)
 	draw_rect(Rect2(card.position, Vector2(card.size.x, 3)), ACCENT)
-	var id := m.track_id()
 	label(card.position + Vector2(24, 44), TrackCatalog.display_name(id), 26, TEXT, 850, card.size.x - 48)
-	label(card.position + Vector2(24, 68), TrackCatalog.detail(id, drive.track), 14, DIM)
-	var map := Rect2(card.position + Vector2(24, 88), card.size - Vector2(48, 108))
-	_track_map(map)
+	label(card.position + Vector2(24, 68), TrackCatalog.detail(id, drive.track if built else null), 14, DIM)
+	var map_h := 150.0 if drawn else card.size.y - 108.0
+	var map := Rect2(card.position + Vector2(24, 88), Vector2(card.size.x - 48, map_h))
+	var rec: Dictionary = TrackCatalog.entry(id).get("record", {})
+	if built:
+		_track_map(map)
+		if drawn:
+			_crossing_marks(map, rec.get("crossings", []))
+	else:
+		_outline(map, TrackCatalog.outline(id), rec.get("crossings", []), 3.0, TEXT, drawn)
+	if not drawn:
+		return
+	var y := map.end.y + 28.0
+	var laps: Dictionary = rec.get("best_laps", {})
+	var car_id := m.car_def().id
+	var lap_text := _lap(float(laps[car_id])) if laps.has(car_id) else "None yet in this car"
+	var others := laps.size() - (1 if laps.has(car_id) else 0)
+	if others > 0:
+		lap_text += "   (+%d other car%s)" % [others, "" if others == 1 else "s"]
+	var ai := _ai_tag(id)
+	var ai_text := "Not tuned for this car yet"
+	if ai[0] == "AI tuned":
+		ai_text = "Tuned for this car"
+	elif String(ai[0]).begins_with("AI tuning"):
+		ai_text = "Tuning for this car… %d%%" % roundi(drive.ai_tuner.progress() * 100.0)
+	elif built:
+		ai_text = "Not tuned yet: tuning starts here"
+	var lines := [
+		["Best lap", lap_text],
+		["Created", _date(String(rec.get("created", "")))],
+		["Last raced", _date(String(rec.get("last_raced", ""))) if String(rec.get("last_raced", "")) != "" else "Never"],
+		["AI", ai_text],
+	]
+	for l: Array in lines:
+		caps(Vector2(card.position.x + 24, y), l[0], DIM, 11)
+		label(Vector2(card.position.x + 120, y + 1), l[1], 14, TEXT if l[0] != "AI" else ai[1].lerp(TEXT, 0.35), 600, card.size.x - 144)
+		y += 24.0
+	var bw := (card.size.x - 48 - 12) * 0.5
+	button(Rect2(Vector2(card.position.x + 24, card.end.y - 58), Vector2(bw, 40)), "RENAME", open_dialog.bind("rename", id))
+	button(Rect2(Vector2(card.position.x + 36 + bw, card.end.y - 58), Vector2(bw, 40)), "DELETE", open_dialog.bind("delete", id))
+
+
+func _crossing_marks(r: Rect2, marks: Array) -> void:
+	if marks.is_empty():
+		return
+	var track := drive.track
+	var b := track.bounds.grow(-RaceTrack.VERGE_WIDTH + 6.0)
+	var fit := minf(r.size.x / b.size.x, r.size.y / b.size.y)
+	var off := r.get_center() - b.get_center() * fit
+	var o := Vector2(track.origin_offset.x, track.origin_offset.z)
+	for mk: Array in marks:
+		draw_circle(off + (Vector2(float(mk[0]), float(mk[1])) + o) * fit, 5.5, BRIDGE if int(mk[2]) == 0 else TUNNEL)
+
+
+func _outline(r: Rect2, pts: PackedVector2Array, marks: Array, width: float, col: Color, start: bool) -> void:
+	if pts.size() < 2:
+		return
+	var b := Rect2(pts[0], Vector2.ZERO)
+	for p in pts:
+		b = b.expand(p)
+	var fit := minf(r.size.x / maxf(b.size.x, 1.0), r.size.y / maxf(b.size.y, 1.0))
+	var off := r.get_center() - b.get_center() * fit
+	var loop := PackedVector2Array()
+	for p in pts:
+		loop.append(off + p * fit)
+	loop.append(loop[0])
+	draw_polyline(loop, Color(1, 1, 1, 0.16), width * 3.0, true)
+	draw_polyline(loop, col, width, true)
+	for mk: Array in marks:
+		draw_circle(off + Vector2(float(mk[0]), float(mk[1])) * fit, width + 2.2, BRIDGE if int(mk[2]) == 0 else TUNNEL)
+	if start:
+		draw_circle(loop[0], width + 1.4, ACCENT)
+
+
+static func _lap(t: float) -> String:
+	return "%d:%06.3f" % [int(t / 60.0), fmod(t, 60.0)]
+
+
+static func _date(iso: String) -> String:
+	return iso.substr(0, 10) if iso != "" else "—"
 
 
 func _track_map(r: Rect2) -> void:
@@ -355,6 +574,116 @@ func _playground_map(r: Rect2) -> void:
 		draw_polyline(pts, TEXT, 2.0, true)
 	var s := Playground.SPAWN
 	draw_circle(c + Vector2(s.x, s.z) * fit, 5.0, ACCENT)
+
+
+## Rename and delete confirmations for a saved track.
+func open_dialog(kind: String, id: String) -> void:
+	if not TrackCatalog.is_drawn(id):
+		return
+	dialog = {"kind": kind, "id": id}
+	if kind == "rename":
+		if _name_edit == null:
+			_name_edit = MenuUi.name_field()
+			add_child(_name_edit)
+			_name_edit.text_submitted.connect(func(_t: String) -> void: confirm_dialog())
+		_name_edit.text = TrackCatalog.display_name(id)
+		_name_edit.visible = true
+		_place_name_edit()
+		_name_edit.grab_focus()
+		_name_edit.select_all()
+
+
+func close_dialog() -> void:
+	dialog = {}
+	if _name_edit != null:
+		_name_edit.release_focus()
+		_name_edit.visible = false
+
+
+func confirm_dialog() -> void:
+	var id := String(dialog.get("id", ""))
+	match String(dialog.get("kind", "")):
+		"rename":
+			if not menu().rename_track(id, _name_edit.text):
+				toast("Give the track a name")
+				return
+			toast("Renamed to %s" % TrackCatalog.display_name(id))
+		"delete":
+			var was := TrackCatalog.display_name(id)
+			if menu().delete_track(id):
+				toast("Deleted %s" % was)
+	close_dialog()
+
+
+func _dialog_rect() -> Rect2:
+	var w := 540.0
+	var h := 236.0
+	return Rect2(size * 0.5 - Vector2(w, h) * 0.5, Vector2(w, h))
+
+
+func _place_name_edit() -> void:
+	var d := _dialog_rect()
+	_name_edit.position = d.position + Vector2(28, 84)
+	_name_edit.size = Vector2(d.size.x - 56, 52)
+
+
+func _dialog() -> void:
+	var id := String(dialog["id"])
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55))
+	hit(Rect2(Vector2.ZERO, size), func() -> void: pass)
+	var d := _dialog_rect()
+	panel(d, Color(0.03, 0.035, 0.05, 0.97))
+	draw_rect(Rect2(d.position, Vector2(d.size.x, 3)), ACCENT)
+	var rename: bool = dialog["kind"] == "rename"
+	label(d.position + Vector2(28, 50), "Rename track" if rename else "Delete %s?" % TrackCatalog.display_name(id), 24, TEXT, 850, d.size.x - 56)
+	if rename:
+		_place_name_edit()
+	else:
+		label(d.position + Vector2(28, 96), "Its drawing and best laps go with it.", 16, DIM, 500, d.size.x - 56)
+		label(d.position + Vector2(28, 120), "This can't be undone.", 16, DIM, 500, d.size.x - 56)
+	var bw := 170.0
+	var by := d.end.y - 76.0
+	button(Rect2(Vector2(d.end.x - 28 - bw * 2 - 12, by), Vector2(bw, 52)), "CANCEL", close_dialog)
+	button(Rect2(Vector2(d.end.x - 28 - bw, by), Vector2(bw, 52)), "SAVE" if rename else "DELETE", confirm_dialog, true)
+
+
+func _building_card() -> void:
+	var id := drive.building_track_id()
+	var text := "Building %s…" % TrackCatalog.display_name(id if id != "" else menu().track_id())
+	var stage := drive.track_build_stage()
+	var p := clampf(drive.track_build_progress(), 0.0, 1.0)
+	var w := maxf(text_width(text, 20, 800) + 72.0, 420.0)
+	# Bottom centre, between the track list and the track card, clear of both.
+	var r := Rect2(Vector2(size.x * 0.5 - w * 0.5, size.y - 250.0), Vector2(w, 118))
+	panel(r, Color(0.03, 0.035, 0.05, 0.94))
+	draw_rect(Rect2(r.position, Vector2(4, r.size.y)), ACCENT)
+	caps(r.position + Vector2(32, 34), stage if stage != "" else "Track", DIM, 12)
+	label(r.position + Vector2(32, 64), text, 20, TEXT, 800, w - 60)
+	var bar := Rect2(r.position + Vector2(32, 86), Vector2(w - 64 - 52, 6))
+	draw_rect(bar, Color(1, 1, 1, 0.12))
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * p, bar.size.y)), ACCENT)
+	label(Vector2(bar.end.x + 12, bar.position.y + 8), "%d%%" % roundi(p * 100.0), 13, DIM, 700, 48)
+
+
+## A text field in the menu's style (track names).
+static func name_field() -> LineEdit:
+	var e := LineEdit.new()
+	e.max_length = 32
+	e.add_theme_font_override("font", MenuDraw.font(700))
+	e.add_theme_font_size_override("font_size", 18)
+	e.add_theme_color_override("font_color", TEXT)
+	e.add_theme_color_override("font_placeholder_color", FAINT)
+	e.add_theme_color_override("caret_color", ACCENT)
+	e.add_theme_color_override("selection_color", Color(ACCENT, 0.4))
+	for state in ["normal", "focus", "read_only"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(1, 1, 1, 0.08)
+		sb.border_color = ACCENT if state == "focus" else Color(1, 1, 1, 0.22)
+		sb.set_border_width_all(1)
+		sb.content_margin_left = 16
+		sb.content_margin_right = 16
+		e.add_theme_stylebox_override(state, sb)
+	return e
 
 
 func _mode_step(r: Rect2) -> void:

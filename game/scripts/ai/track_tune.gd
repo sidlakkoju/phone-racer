@@ -39,6 +39,10 @@ func reference_lap(lvl: float) -> float:
 
 
 static func base_path(car_id: String) -> String:
+	# A drawn track has no shipped tune; TRACK_TUNE points at one made for it by racer_tune.
+	var override := OS.get_environment("TRACK_TUNE")
+	if override != "":
+		return override
 	return (DIR % car_id) + "/track_tune.tres"
 
 

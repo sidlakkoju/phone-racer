@@ -223,6 +223,11 @@ impl IAudioStreamPlayback for NativeSpatialMixerPlayback {
         if self.playing {
             sync(&mut self.mixer, &self.shared, &mut self.version);
             self.mixer.render(n, &mut self.scratch);
+            if !crate::finite_or_silence(&mut self.scratch) {
+                let rate = self.mixer.rate;
+                self.mixer = SpatialMixer::new(rate);
+                self.version = u64::MAX;
+            }
             for (o, s) in out.iter_mut().zip(&self.scratch) {
                 o.left = s[0];
                 o.right = s[1];

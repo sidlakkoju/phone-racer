@@ -12,6 +12,8 @@ var failures: PackedStringArray = []
 
 func _initialize() -> void:
 	OS.set_environment("PHONE_RACER_NO_SAVE", "1")
+	# Leave the player's saved tracks out of it: the checks below expect the circuit.
+	OS.set_environment("PHONE_RACER_TRACKS_DIR", "user://menu_test_no_tracks")
 	shots = OS.get_environment("SHOTS")
 	if shots != "":
 		DirAccess.make_dir_recursive_absolute(shots)

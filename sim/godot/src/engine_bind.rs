@@ -154,8 +154,12 @@ impl NativeEngineSynth {
     #[func]
     #[allow(clippy::too_many_arguments)]
     fn set_control(&mut self, rpm: f64, load: f64, throttle: f64, limit: f64, gain: f64, interior: f64, cabin: f64) {
+        // A NaN here would reach the bus reverbs and compressors, whose state keeps it
+        // for good: the car would go silent until the scene is rebuilt.
+        let v = |x: f64| if x.is_finite() { x as f32 } else { 0.0 };
         let mut shared = self.shared.lock().unwrap();
-        shared.control = EngineControl { rpm: rpm as f32, load: load as f32, throttle: throttle as f32, limit: limit as f32, gain: gain as f32, interior: interior as f32, cabin: cabin as f32 };
+        let rpm = if rpm.is_finite() { rpm as f32 } else { shared.control.rpm };
+        shared.control = EngineControl { rpm, load: v(load), throttle: v(throttle), limit: v(limit), gain: v(gain), interior: v(interior), cabin: v(cabin) };
     }
 
     #[func]
@@ -237,9 +241,19 @@ impl IAudioStreamPlayback for NativeEngineSynthPlayback {
             Some(voice) if self.playing => {
                 self.scratch.resize(n, [0.0, 0.0]);
                 voice.render_stereo(&control, &mut self.scratch);
-                for (o, s) in out.iter_mut().zip(&self.scratch) {
-                    o.left = s[0];
-                    o.right = s[1];
+                if crate::finite_or_silence(&mut self.scratch) {
+                    for (o, s) in out.iter_mut().zip(&self.scratch) {
+                        o.left = s[0];
+                        o.right = s[1];
+                    }
+                } else {
+                    // Start the voice over from the model on the next block.
+                    self.voice = None;
+                    self.version = u64::MAX;
+                    for o in out.iter_mut() {
+                        o.left = 0.0;
+                        o.right = 0.0;
+                    }
                 }
             }
             _ => {

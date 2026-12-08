@@ -167,7 +167,13 @@ func _build_field() -> void:
 	terrain_material.set_shader_parameter("field_texel", Vector2(1.0 / dims.x, 1.0 / dims.y))
 
 
-func _heights(flat: PackedVector2Array) -> PackedFloat64Array:
+func _heights(flat: PackedVector2Array, near_y := PackedFloat32Array()) -> PackedFloat64Array:
+	if track.elevated and track.crossings.size() > 0 and near_y.size() == flat.size():
+		var q := PackedVector3Array()
+		q.resize(flat.size())
+		for k in flat.size():
+			q[k] = Vector3(flat[k].x, near_y[k], flat[k].y)
+		return track.native.layered_heights_at(q)
 	if track.elevated:
 		return track.native.heights_at(flat)
 	var z := PackedFloat64Array()
@@ -182,6 +188,8 @@ func _build_road() -> void:
 	var rows := n + 1
 	var flat := PackedVector2Array()
 	flat.resize(rows * cols)
+	var near_y := PackedFloat32Array()
+	near_y.resize(rows * cols)
 	for r in rows:
 		var i := r % n
 		var side := track.tangents[i].cross(Vector3.UP).normalized()
@@ -189,7 +197,8 @@ func _build_road() -> void:
 			var d := lerpf(-hw, hw, float(c) / (cols - 1))
 			var p := track.points[i] + side * d
 			flat[r * cols + c] = Vector2(p.x, p.z)
-	var ys := _heights(flat)
+			near_y[r * cols + c] = track.points[i].y
+	var ys := _heights(flat, near_y)
 	var verts := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var uv2s := PackedVector2Array()
@@ -557,6 +566,8 @@ func _build_curbs() -> void:
 		for side_sign in [-1.0, 1.0]:
 			var flat := PackedVector2Array()
 			flat.resize((steps + 1) * cols)
+			var near_y := PackedFloat32Array()
+			near_y.resize((steps + 1) * cols)
 			var along := PackedFloat32Array()
 			along.resize(steps + 1)
 			var fidx := PackedFloat32Array()
@@ -572,7 +583,8 @@ func _build_curbs() -> void:
 					var off: float = (RaceTrack.HALF_WIDTH + a * RaceTrack.CURB_WIDTH) * side_sign
 					var q: Vector3 = fr[0] + (fr[1] as Vector3) * off
 					flat[st * cols + c] = Vector2(q.x, q.z)
-			var ys := _heights(flat)
+					near_y[st * cols + c] = q.y
+			var ys := _heights(flat, near_y)
 			var base := verts.size()
 			for st in steps + 1:
 				var dist_end := minf(along[st] - s0, s0 + run_len - along[st])

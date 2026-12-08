@@ -2,6 +2,8 @@ class_name RacingLine
 extends RefCounted
 
 const DEFAULT_CACHE := "res://ai/racing_line.tres"
+## Drawn tracks keep their solved line here, one file per layout, so a track is solved once.
+const USER_CACHE_DIR := "user://lines"
 const LINE_MARGIN := 0.9
 const EDGE_MARGIN := 1.2
 const CURB_REACH := 0.2
@@ -35,6 +37,8 @@ var lambda_used := DEFAULT_LAMBDA
 var edge_margin := EDGE_MARGIN
 var curb_reach := CURB_REACH
 var cache_path := DEFAULT_CACHE
+## 0..1 while solve() runs (it may run on a worker thread; the menu reads this).
+var solve_progress := 0.0
 var stations := 0
 var station_loss: Array[PackedFloat32Array] = []
 var apexes := PackedInt32Array()
@@ -52,6 +56,8 @@ func _init(target: RaceTrack, car_limits: CarLimits) -> void:
 		curb_reach = float(OS.get_environment("LINE_CURB"))
 	if OS.get_environment("LINE_FILE") != "":
 		cache_path = OS.get_environment("LINE_FILE")
+	elif track.custom:
+		cache_path = "%s/%s.tres" % [USER_CACHE_DIR, str(track.layout_hash())]
 	_compute_wmax()
 	pts.resize(n)
 	tan2.resize(n)
@@ -92,13 +98,13 @@ func _compute_wmax() -> void:
 
 
 func signature() -> String:
-	return "%d:%.3f:%.3f:%s:%.1f:v5" % [n, length, wmax, str(RaceTrack.CONTROL_POINTS.hash()), RaceTrack.START_SHIFT]
+	return "%d:%.3f:%.3f:%s:%.1f:v5" % [n, length, wmax, str(track.layout_hash()), RaceTrack.START_SHIFT]
 
 
 func build(use_cache := true) -> void:
 	var loaded := false
 	if use_cache and ResourceLoader.exists(cache_path):
-		var data: Resource = load(cache_path)
+		var data: Resource = ResourceLoader.load(cache_path, "", ResourceLoader.CACHE_MODE_IGNORE)
 		if data != null and data.get("signature") == signature():
 			line_d = data.get("offsets")
 			lambda_used = data.get("lambda")
@@ -106,6 +112,8 @@ func build(use_cache := true) -> void:
 	if not loaded:
 		line_d = solve(DEFAULT_LAMBDA)
 		lambda_used = DEFAULT_LAMBDA
+		if use_cache and track.custom and OS.get_environment("LINE_FILE") == "":
+			save_cache()
 	refresh()
 
 
@@ -114,7 +122,7 @@ func save_cache() -> int:
 	data.signature = signature()
 	data.offsets = line_d
 	data.lambda = lambda_used
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://ai"))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(cache_path.get_base_dir()))
 	return ResourceSaver.save(data, cache_path)
 
 
@@ -191,9 +199,13 @@ func solve(lam: float) -> PackedFloat32Array:
 		r.seed = jitter
 		for i in n:
 			d[i] = clampf(sin(float(i) / n * TAU * (2 + jitter % 5)) * r.randf_range(0.5, 2.5), -wmax_at[i], wmax_at[i])
-	for h: int in [48, 32, 20, 12, 7, 4, 2]:
-		_smooth(d, h, 400 if h > 4 else 200)
-	return refine(d, 40.0)
+	var steps := [48, 32, 20, 12, 7, 4, 2]
+	for k in steps.size():
+		_smooth(d, steps[k], 400 if steps[k] > 4 else 200)
+		solve_progress = 0.15 * float(k + 1) / steps.size()
+	var out := refine(d, 40.0)
+	solve_progress = 1.0
+	return out
 
 
 func _smooth(d: PackedFloat32Array, h: int, sweeps: int) -> void:
@@ -226,6 +238,7 @@ func refine(start: PackedFloat32Array, seconds: float) -> PackedFloat32Array:
 				var improved := false
 				var c := 0
 				while c < n:
+					solve_progress = 0.15 + 0.85 * minf(float(Time.get_ticks_msec() - t0) / (seconds * 1000.0), 0.99)
 					for dir: float in [1.0, -1.0]:
 						var trial := d.duplicate()
 						for k in range(-w, w + 1):

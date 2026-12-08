@@ -3,6 +3,11 @@ extends Node
 
 const AI_LEVELS := AiSkill.LEVEL_NAMES
 const SCREENS := ["car", "track", "mode"]
+## The drawing screen opens from the track step; it is not one of the numbered steps.
+const DRAW := "draw"
+## How long the track choice has to rest before the scene is rebuilt around it, so
+## stepping through the list doesn't rebuild every track on the way.
+const REBUILD_DELAY := 0.6
 const MODE_NAMES := {"race": "Race", "free": "Free drive", "hotlap": "Hot lap", "topspeed": "Top speed"}
 const MODE_DETAILS := {
 	"race": "Grid start and lights against AI opponents",
@@ -27,6 +32,9 @@ var _beat := 0.0
 var _save_in := -1.0
 var _sender_ip := ""
 var _sender_port := 0
+var _rebuild_in := -1.0
+var _rebuild_frames := -1
+var _rebuild_to := ["track", ""]
 
 
 func _ready() -> void:
@@ -40,7 +48,7 @@ func settings() -> RaceSettings:
 func open(to := "car") -> void:
 	var entering := not active
 	active = true
-	screen = to if to in SCREENS else "car"
+	screen = to if to in SCREENS or to == DRAW else "car"
 	if entering:
 		drive.enter_menu()
 		_fix_choices()
@@ -57,30 +65,110 @@ func close() -> void:
 
 
 func set_screen(to: String) -> void:
-	if active and to in SCREENS and to != screen:
+	if active and (to in SCREENS or to == DRAW) and to != screen:
 		screen = to
 		_bump()
 
 
 func next() -> void:
+	if rebuilding():
+		return
+	if screen == DRAW:
+		return
 	var i := SCREENS.find(screen)
-	if i < SCREENS.size() - 1:
+	if screen == "track" and needs_rebuild():
+		_rebuild("mode")
+	elif i < SCREENS.size() - 1:
 		set_screen(SCREENS[i + 1])
 	else:
 		start()
 
 
 func back() -> void:
+	if screen == DRAW:
+		set_screen("track")
+		return
 	var i := SCREENS.find(screen)
 	if i > 0:
 		set_screen(SCREENS[i - 1])
 
 
 func start() -> void:
-	if not active:
+	if not active or rebuilding():
 		return
 	_flush_save()
+	if needs_rebuild():
+		_rebuild("mode", mode())
+		return
 	drive.start_mode(mode(), track_id())
+
+
+## The chosen track differs from the one the scene was built with.
+func needs_rebuild() -> bool:
+	var want := scene_track_id()
+	return want != drive.built_track_id() and not (drive.built_track_id() == "sketch" and want == "circuit")
+
+
+## The track the scene is built around for the chosen entry: the playground sits beside
+## the hillside circuit, so it needs that scene rather than one of its own.
+func scene_track_id() -> String:
+	return "circuit" if track_id() == "playground" else track_id()
+
+
+## True for the two frames between asking for a rebuild and handing it to the scene, which
+## then builds the track in the background (see building()).
+func rebuilding() -> bool:
+	return _rebuild_frames >= 0
+
+
+## True while the chosen track is being built in the background. The menu stays usable.
+func building() -> bool:
+	return drive.track_building()
+
+
+func rebuild_pending() -> bool:
+	return _rebuild_in > 0.0 or rebuilding() or building()
+
+
+## Rebuild now (after two frames, so the "Building track" card is on screen first).
+func _rebuild(to_screen := "track", then_mode := "") -> void:
+	_rebuild_in = -1.0
+	_rebuild_to = [to_screen, then_mode]
+	_rebuild_frames = 2
+	_bump()
+
+
+## Saves a drawing as a new track and shows it. Returns the record ({} with "error"
+## when it can't be cleaned or saved).
+func save_drawing(stroke: PackedVector2Array, length: float, track_name: String) -> Dictionary:
+	var rec := UserTracks.create(stroke, length, track_name)
+	if rec.has("error"):
+		return rec
+	set_value("track", UserTracks.catalog_id(rec))
+	screen = "track"
+	if needs_rebuild():
+		_rebuild("track")
+	_bump()
+	return rec
+
+
+func rename_track(id: String, new_name: String) -> bool:
+	var ok := UserTracks.rename(id, new_name)
+	if ok:
+		_bump()
+	return ok
+
+
+func delete_track(id: String) -> bool:
+	if not UserTracks.is_user_id(id) or not UserTracks.remove(id):
+		return false
+	if settings().track == id:
+		settings().track = TrackCatalog.id_at(0)
+		_save_in = SAVE_DELAY
+	if needs_rebuild():
+		_rebuild("track")
+	_bump()
+	return true
 
 
 func car_index() -> int:
@@ -137,6 +225,7 @@ func set_value(key: String, value: Variant) -> bool:
 			s.track = id
 			if not s.mode in modes():
 				s.mode = modes()[0]
+			_rebuild_in = REBUILD_DELAY if needs_rebuild() else -1.0
 		"lighting":
 			drive.set_lighting(clampi(int(value), 0, Lighting.count() - 1))
 		"mode":
@@ -252,6 +341,15 @@ func _send_to(ip: String, port: int) -> void:
 
 
 func _process(delta: float) -> void:
+	if _rebuild_in > 0.0:
+		_rebuild_in -= delta
+		if _rebuild_in <= 0.0:
+			_rebuild(screen if screen in SCREENS else "track")
+	if _rebuild_frames >= 0:
+		_rebuild_frames -= 1
+		if _rebuild_frames < 0:
+			drive.rebuild_for_track(scene_track_id(), _rebuild_to[0], _rebuild_to[1])
+			return
 	if _save_in > 0.0:
 		_save_in -= delta
 		if _save_in <= 0.0:

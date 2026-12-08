@@ -39,6 +39,40 @@ const OWN_OPEN_CUTOFF := 20000.0
 const SIDE_PAN := 0.5
 const EVENT_BUSES := ["Engine", "Tires", "Impacts"]
 const RERENDER_DELAY := 0.5
+## Height of a car's engine and tyres (the sound sources) above the road, and the nearest
+## they count as being to the listener: a car's noise comes from all over it (exhaust,
+## four tyres), so even from the driver's seat it is a couple of metres away on average.
+const SOURCE_HEIGHT := 0.45
+const SOURCE_SPREAD := 2.0
+## The cockpit hears the cabin's muffled engine, but a tunnel sends back the car's outside
+## noise, which comes in through the glass: in-car recordings lift 2-4 kHz by 5-8 dB.
+const COCKPIT_WET := 2.2
+## Where the tunnel listener sits along the track: at the car's nose, plus how far the car
+## goes in this long. The chase camera trails the car by several metres and audio reaches
+## the speakers a few blocks late, so a fast car was well inside before the echo began.
+const LISTENER_LEAD := 0.06
+## Fades for pausing and rewinding. The players keep running under a muted Car bus: when
+## the tree paused them, every voice stopped and restarted mid-waveform (pops), and a
+## paused playback could fail to come back.
+const PAUSE_FADE_OUT := 0.08
+const PAUSE_FADE_IN := 0.15
+
+
+## Fades the Car bus while the tree is paused. It runs while paused, which CarAudio can't.
+class PauseGate extends Node:
+	var level := 1.0
+
+	func _ready() -> void:
+		process_mode = Node.PROCESS_MODE_ALWAYS
+
+	func _process(delta: float) -> void:
+		var target := 0.0 if get_tree().paused else 1.0
+		if level == target:
+			return
+		level = move_toward(level, target, delta / (PAUSE_FADE_OUT if target < level else PAUSE_FADE_IN))
+		var bus := AudioServer.get_bus_index("Car")
+		if bus > 0:
+			AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(level * level, 0.0001)))
 
 var car: Car
 var subject: Car
@@ -81,6 +115,22 @@ var _subject_feedback: CarFeedback
 var _own_panner: AudioEffectPanner
 var _own_filter: AudioEffectLowPassFilter
 var _own_gain := 1.0
+## Tunnels and bridges (drawn tracks only; nothing is added on the built-in circuit).
+var acoustics: TunnelAcoustics
+var tunnel_own: NativeTunnelEffect
+var tunnel_opponents: NativeTunnelEffect
+## The listener's enclosure (0 in the open), and the enclosure of the opponent the
+## Opponents bus is tuned to, weighted by its share of what is heard of the opponents.
+var enclosure := 0.0
+var opponent_enclosure := 0.0
+var _acoustics_track: RaceTrack
+var _subject_index := -1
+var _listener_cover := -1
+var _listener_along := 0.0
+var _listener_lateral := 0.0
+var _listener_height := 2.0
+var _tunnel_open := true
+var _opponents_open := true
 
 
 func _ready() -> void:
@@ -230,6 +280,7 @@ func _start_players() -> void:
 		player.stream = _stream(director.clip_names[i])
 		player.bus = director.bus_names[i]
 		player.volume_linear = 0.0
+		player.process_mode = Node.PROCESS_MODE_ALWAYS
 		add_child(player)
 		_players.append(player)
 	for bus in EVENT_BUSES:
@@ -238,6 +289,7 @@ func _start_players() -> void:
 		poly.polyphony = 12
 		player.stream = poly
 		player.bus = bus
+		player.process_mode = Node.PROCESS_MODE_ALWAYS
 		add_child(player)
 		player.play()
 		_event_playbacks[bus] = player.get_stream_playback()
@@ -247,9 +299,11 @@ func _start_players() -> void:
 	_engine_player = AudioStreamPlayer.new()
 	_engine_player.stream = _engine_synth
 	_engine_player.bus = "Engine"
+	_engine_player.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(_engine_player)
 	_engine_player.play()
 	_start_opponents()
+	add_child(PauseGate.new())
 	ready_to_play = true
 
 
@@ -261,6 +315,7 @@ func _start_opponents() -> void:
 	_opponent_player = AudioStreamPlayer.new()
 	_opponent_player.stream = _mixer
 	_opponent_player.bus = "Opponents"
+	_opponent_player.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(_opponent_player)
 	_opponent_player.play()
 
@@ -271,10 +326,12 @@ func _update_opponents(delta: float) -> void:
 	_mixer.set_volume(tuning.opponent_volume)
 	var camera := get_viewport().get_camera_3d()
 	var others: Array[Car] = []
+	var indices := PackedInt32Array()
 	if race != null and camera != null:
 		for c in race.competitors:
 			if c.car != null and c.car != subject and is_instance_valid(c.car):
 				others.append(c.car)
+				indices.append(c.idx)
 	if camera != null:
 		var pos := camera.global_position
 		if _listener_valid and delta > 0.0:
@@ -285,6 +342,12 @@ func _update_opponents(delta: float) -> void:
 		_listener_prev = pos
 		_listener_valid = true
 	_mixer.set_voice_count(others.size())
+	var loudest := -1
+	var loudest_value := 0.0
+	var loudest_distance := 0.0
+	var energy := 0.0
+	var enclosures := PackedFloat32Array()
+	var distances := PackedFloat32Array()
 	if camera != null:
 		var inv := camera.global_transform.affine_inverse()
 		var basis_inv := camera.global_transform.basis.inverse()
@@ -292,7 +355,23 @@ func _update_opponents(delta: float) -> void:
 			var other := others[i]
 			var source := other.global_transform * Vector3(0, 0.45, other.tuning.wheelbase * 0.5)
 			var rel := basis_inv * (other.linear_velocity - _listener_velocity)
-			_mixer.set_voice(i, inv * source, rel, other.engine_rpm, other.engine_load, other.input_throttle, other.limiter, _squeal(other), absf(other.speed), other.visible)
+			var local := inv * source
+			_mixer.set_voice(i, local, rel, other.engine_rpm, other.engine_load, other.input_throttle, other.limiter, _squeal(other), absf(other.speed), other.visible)
+			if acoustics != null:
+				var distance := maxf(local.length(), 1.0)
+				distances.append(distance)
+				enclosures.append(acoustics.enclosure(indices[i]) if other.visible and indices[i] >= 0 else 0.0)
+				if other.visible:
+					energy += 1.0 / (distance * distance)
+	# The Opponents bus has one tunnel effect: give it the enclosed opponent that makes up
+	# most of what is heard of them, scaled by that share.
+	for i in enclosures.size():
+		var value := enclosures[i] / (distances[i] * distances[i] * maxf(energy, 1e-6))
+		if value > loudest_value:
+			loudest_value = value
+			loudest = i
+			loudest_distance = distances[i]
+	_place_opponents(loudest, indices[loudest] if loudest >= 0 else -1, loudest_value, loudest_distance)
 
 
 func _follow_subject() -> Car:
@@ -337,6 +416,83 @@ func _update_own(camera: ChaseCamera, delta: float) -> void:
 	_own_filter.cutoff_hz = lerpf(_own_filter.cutoff_hz, cutoff, k)
 	_own_gain = lerpf(_own_gain, gain, k)
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Own"), linear_to_db(maxf(_own_gain, 0.0001)))
+
+
+## Finds the tunnels and bridges of the track the car is on, and puts the tunnel effect
+## on the buses the first time a track has any.
+func _resolve_acoustics() -> void:
+	var t: RaceTrack = car.track if car != null else null
+	if t == _acoustics_track:
+		return
+	_acoustics_track = t
+	acoustics = TunnelAcoustics.for_track(t)
+	_subject_index = -1
+	if acoustics == null:
+		if tunnel_own != null:
+			tunnel_own.open_air()
+			tunnel_opponents.open_air()
+		return
+	if tunnel_own == null:
+		# The listener's tunnel goes on the Car bus after the compressor, which would
+		# otherwise pull the level back down: real tunnels make cars louder. Everything
+		# the listener hears is in it, opponents included. The Opponents bus only adds the
+		# tunnel an opponent is in while the listener is out in the open.
+		tunnel_own = NativeTunnelEffect.new()
+		tunnel_opponents = NativeTunnelEffect.new()
+		var car_bus := AudioServer.get_bus_index("Car")
+		AudioServer.add_bus_effect(car_bus, tunnel_own, AudioServer.get_bus_effect_count(car_bus) - 1)
+		AudioServer.add_bus_effect(AudioServer.get_bus_index("Opponents"), tunnel_opponents)
+
+
+## Puts the listener in the tunnel or under the bridge it is nearest. Along the track it
+## is at the followed car's nose (see LISTENER_LEAD); across and above, at the camera.
+func _update_tunnel(camera: ChaseCamera) -> void:
+	_resolve_acoustics()
+	_listener_cover = -1
+	enclosure = 0.0
+	if acoustics == null or camera == null or subject == null or not is_instance_valid(subject):
+		return
+	var t := acoustics.track
+	_subject_index = t.nearest(subject.global_position, _subject_index)
+	var i := _subject_index
+	var forward := t.tangents[i].normalized()
+	var side := forward.cross(Vector3.UP).normalized()
+	var ahead := (subject.global_position - t.points[i]).dot(forward) + subject.tuning.wheelbase * 0.5
+	ahead += maxf(subject.linear_velocity.dot(forward), 0.0) * LISTENER_LEAD
+	var at := acoustics.locate(i, ahead)
+	if at[0] < 0:
+		if not _tunnel_open:
+			_tunnel_open = true
+			tunnel_own.open_air()
+		return
+	_tunnel_open = false
+	_listener_cover = at[0]
+	_listener_along = at[1]
+	_listener_lateral = (camera.global_position - t.points[i]).dot(side)
+	_listener_height = clampf(camera.global_position.y - t.points[i].y, 0.5, 6.0)
+	var engine_at := subject.global_transform * Vector3(0, SOURCE_HEIGHT, subject.tuning.wheelbase * 0.5)
+	var source_distance := maxf((camera.global_position - engine_at).length(), SOURCE_SPREAD)
+	var cabin := camera.is_inside()
+	enclosure = tunnel_own.place(acoustics.fields[_listener_cover], _listener_along, _listener_lateral, source_distance, _listener_height, SOURCE_HEIGHT, 1.0, COCKPIT_WET if cabin else 1.0)
+
+
+## While the listener is in the open (or less enclosed than the loudest opponent), the
+## Opponents bus hears the tunnel that opponent is in: amplified and ringing, from the
+## portal. Inside, the listener's own tunnel on the Car bus covers the opponents too.
+func _place_opponents(loudest: int, index: int, value: float, distance: float) -> void:
+	opponent_enclosure = value
+	if acoustics == null:
+		return
+	if loudest >= 0 and value > enclosure:
+		var at := acoustics.locate(index)
+		if at[0] >= 0:
+			_opponents_open = false
+			var share := value / maxf(NativeTunnelEffect.enclosure(acoustics.fields[at[0]], at[1]), 1e-3)
+			tunnel_opponents.place(acoustics.fields[at[0]], at[1], 0.0, clampf(distance, SOURCE_SPREAD, 80.0), _listener_height, SOURCE_HEIGHT, share * (1.0 - enclosure), 1.0)
+			return
+	if not _opponents_open:
+		_opponents_open = true
+		tunnel_opponents.open_air()
 
 
 func _squeal(other: Car) -> float:
@@ -396,6 +552,7 @@ func _process(delta: float) -> void:
 	_surface_panner.pan = director.surface_pan
 	_engine_synth.set_control(director.rpm, director.load_mix, director.engine_throttle, director.limit, director.engine_gain, maxf(director.hood, 0.45 * director.bumper), director.cabin)
 	_update_own(camera, delta)
+	_update_tunnel(camera)
 	_update_opponents(delta)
 	if absf(_tire_filter.cutoff_hz - director.tire_cutoff) > 20.0:
 		_tire_filter.cutoff_hz = director.tire_cutoff

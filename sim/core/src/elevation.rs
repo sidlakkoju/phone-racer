@@ -1,4 +1,5 @@
 use crate::rng::Rng;
+use crate::sketch::Crossing;
 use glam::{DVec2, DVec3};
 
 pub const G: f64 = 9.81;
@@ -304,6 +305,120 @@ fn score_profile(h: &[f64], speed: &[f64], ds: f64, p: &ElevationParams) -> f64 
     score
 }
 
+/// Vertical distance between the two road surfaces where the track crosses itself
+/// (5.2 m headroom under a 1.3 m deck).
+/// How far the ground under a deck stays below the road on top.
+pub const DECK_GAP: f64 = 0.35;
+pub const CLEARANCE: f64 = 6.5;
+
+fn gaussian_bump(h: &mut [f64], centre: usize, amp: f64, sigma: f64, ds: f64) {
+    let n = h.len();
+    let reach = (3.5 * sigma / ds).ceil() as i64;
+    for k in -reach..=reach {
+        let x = k as f64 * ds;
+        h[wrap(centre as i64 + k, n)] += amp * (-x * x / (2.0 * sigma * sigma)).exp();
+    }
+}
+
+/// Enforces the gradient and vertical-load rules by smoothing only where they are broken,
+/// so a grade separation is not flattened away by the global rescale `shape_profile` uses.
+/// Points with `hold` keep their height. Returns the worst remaining violation.
+fn enforce_local(h: &mut [f64], speed: &[f64], ds: f64, p: &ElevationParams, hold: &[bool]) -> f64 {
+    let n = h.len();
+    let mut mark = vec![false; n];
+    let mut worst = 0.0f64;
+    for round in 0..400 {
+        let (grade, vcurv) = derivatives(h, ds);
+        mark.fill(false);
+        worst = 0.0;
+        let radius: i64 = if round < 100 { 3 } else { 8 };
+        for i in 0..n {
+            let load = vcurv[i] * speed[i] * speed[i] / G;
+            let v = (grade[i].abs() / p.max_grade - 1.0).max(-load / p.crest_g - 1.0).max(load / p.sag_g - 1.0);
+            if v > 1e-3 {
+                worst = worst.max(v);
+                for k in -radius..=radius {
+                    mark[wrap(i as i64 + k, n)] = true;
+                }
+            }
+        }
+        if worst <= 1e-3 {
+            return 0.0;
+        }
+        for _ in 0..2 {
+            let src = h.to_vec();
+            for j in 0..n {
+                if mark[j] && !hold[j] {
+                    h[j] = 0.25 * src[wrap(j as i64 - 1, n)] + 0.5 * src[j] + 0.25 * src[(j + 1) % n];
+                }
+            }
+        }
+    }
+    worst
+}
+
+/// Lifts one road over the other at every crossing. The road whose landscape is higher
+/// goes over, so the earthworks are as small as possible; the bridge/tunnel choice was
+/// already made at random by `find_crossings`. Each road gets a Gaussian hump (over) or
+/// dip (under) wide enough to respect the crest, compression and gradient rules at the
+/// speed the car arrives, then the rules are re-enforced locally and the gap re-checked.
+/// Returns the separated profile and a score penalty for earthworks and any missing clearance.
+fn separate(h: &mut [f64], h0: &[f64], cross: &mut [Crossing], speed: &[f64], ds: f64, p: &ElevationParams) -> (Vec<f64>, f64) {
+    let n = h.len();
+    for c in cross.iter_mut() {
+        let a_up = h[c.a] - h[c.b] + 0.3 * (h0[c.a] - h0[c.b]);
+        (c.over, c.under) = if a_up >= 0.0 { (c.a, c.b) } else { (c.b, c.a) };
+    }
+    let base = h.to_vec();
+    // The level start/finish zone gives way near a crossing: clearance matters more than a level grid.
+    let near = (140.0 / ds) as usize;
+    let flat: Vec<bool> = (0..n)
+        .map(|i| {
+            flat_weight(i, n, ds, p) > 0.999
+                && cross.iter().all(|c| [c.a, c.b].iter().all(|&k| {
+                    let d = (i + n - k) % n;
+                    d.min(n - d) > near
+                }))
+        })
+        .collect();
+    let mut deficit_left = 0.0;
+    let mut worst = 0.0;
+    for _round in 0..60 {
+        let mut any = false;
+        for c in cross.iter() {
+            let gap = h[c.over] - h[c.under];
+            let need = CLEARANCE + 0.3 - gap;
+            if need <= 0.0 {
+                continue;
+            }
+            any = true;
+            // Split the lift so both humps need about the same length: the crest on the over road
+            // is limited by crest_g at its speed, the dip's shoulders by about 0.45 of its depth.
+            let (vo, vu) = (speed[c.over].max(12.0), speed[c.under].max(12.0));
+            let wo = 1.0 / (vo * vo / p.crest_g);
+            let wu = 1.0 / (0.446 * vu * vu / p.crest_g);
+            let share_over = wo / (wo + wu);
+            for (idx, amp, crest_like) in [(c.over, need * share_over, 1.0), (c.under, -need * (1.0 - share_over), 0.446)] {
+                let v = speed[idx].max(12.0);
+                let a = amp.abs();
+                let s_load = (crest_like * a * v * v / (G * p.crest_g * 0.8)).sqrt();
+                let s_grade = 0.607 * a / (0.8 * p.max_grade);
+                let sigma = s_load.max(s_grade).max(12.0);
+                gaussian_bump(h, idx, amp, sigma, ds);
+            }
+        }
+        worst = enforce_local(h, speed, ds, p, &flat);
+        if !any {
+            break;
+        }
+    }
+    for c in cross.iter() {
+        deficit_left += (CLEARANCE - (h[c.over] - h[c.under])).max(0.0);
+    }
+    let earth: f64 = (0..n).map(|i| (h[i] - base[i]).abs()).sum::<f64>() * ds / n as f64;
+    (h.to_vec(), earth * 0.5 + deficit_left * 20.0 + worst * 10.0)
+}
+
 pub fn bank_profile(points: &[DVec3], tangents: &[DVec3], sides: &[DVec3], speed: &[f64], cross: &[f64], ds: f64, p: &ElevationParams) -> Vec<f64> {
     let n = points.len();
     let max = p.max_bank_deg.to_radians().tan();
@@ -328,25 +443,35 @@ pub fn bank_profile(points: &[DVec3], tangents: &[DVec3], sides: &[DVec3], speed
     (0..n).map(|i| smooth[i] * fade[i] * (1.0 - flat_weight(i, n, ds, p))).collect()
 }
 
-pub fn build_profile(points: &[DVec3], tangents: &[DVec3], sides: &[DVec3], curvature: &[f64], bounds: (f64, f64, f64, f64), p: &ElevationParams) -> Profile {
+pub fn build_profile(points: &[DVec3], tangents: &[DVec3], sides: &[DVec3], curvature: &[f64], bounds: (f64, f64, f64, f64), p: &ElevationParams, crossings: &mut [Crossing]) -> Profile {
     let n = points.len();
     let seg: Vec<f64> = (0..n).map(|i| points[i].distance(points[(i + 1) % n])).collect();
     let ds = seg.iter().sum::<f64>() / n as f64;
     let speed = speed_estimate(curvature, &seg, p.design_grip);
     let (bx, bz, bw, bh) = bounds;
     let (cx, cz) = (bx + bw * 0.5, bz + bh * 0.5);
-    let mut best: Option<Profile> = None;
+    let mut best: Option<(Profile, Vec<Crossing>)> = None;
     for k in 0..p.candidates.max(1) as u64 {
         let seed = p.seed.wrapping_mul(1000).wrapping_add(k);
         let land = Landscape::new(seed, cx, cz, bw * 0.5, bh * 0.5);
         let h0: Vec<f64> = points.iter().map(|q| land.eval(q.x, q.z)).collect();
-        let h = shape_profile(&h0, &speed, ds, p);
-        let score = score_profile(&h, &speed, ds, p);
-        if best.as_ref().map_or(true, |b| score > b.score) {
-            best = Some(Profile { seed, score, heights: h, ..Default::default() });
+        let mut h = shape_profile(&h0, &speed, ds, p);
+        let hold: Vec<bool> = (0..n).map(|i| flat_weight(i, n, ds, p) > 0.999).collect();
+        let left = enforce_local(&mut h, &speed, ds, p, &hold);
+        let mut score = score_profile(&h, &speed, ds, p);
+        let mut cand = crossings.to_vec();
+        if !cand.is_empty() {
+            let (sep, cost) = separate(&mut h, &h0, &mut cand, &speed, ds, p);
+            h = sep;
+            score = score_profile(&h, &speed, ds, p) - cost;
+        }
+        score -= left * 10.0;
+        if best.as_ref().map_or(true, |b| score > b.0.score) {
+            best = Some((Profile { seed, score, heights: h, ..Default::default() }, cand));
         }
     }
-    let mut prof = best.unwrap();
+    let (mut prof, chosen) = best.unwrap();
+    crossings.copy_from_slice(&chosen);
     let land = Landscape::new(prof.seed, cx, cz, bw * 0.5, bh * 0.5);
     let cross: Vec<f64> = (0..n)
         .map(|i| {
@@ -363,13 +488,16 @@ pub fn build_profile(points: &[DVec3], tangents: &[DVec3], sides: &[DVec3], curv
     prof
 }
 
-fn blended_base(points: &[DVec3], sides: &[DVec3], heights: &[f64], bank: &[f64], offset: &[f64], near: usize, x: f64, z: f64, band: f64) -> Option<(f64, f64, f64)> {
+fn blended_base(points: &[DVec3], sides: &[DVec3], heights: &[f64], bank: &[f64], offset: &[f64], skip: &[bool], near: usize, x: f64, z: f64, band: f64) -> Option<(f64, f64, f64)> {
     let n = points.len();
     let p = DVec2::new(x, z);
     let mut cands: Vec<(f64, f64, f64)> = Vec::with_capacity(16);
     for off in -40i64..=40 {
         let a = wrap(near as i64 + off, n);
         let b = (a + 1) % n;
+        if !skip.is_empty() && (skip[a] || skip[b]) {
+            continue;
+        }
         let pa = DVec2::new(points[a].x, points[a].z);
         let pb = DVec2::new(points[b].x, points[b].z);
         let ab = pb - pa;
@@ -477,7 +605,9 @@ fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
 }
 
 impl Terrain {
-    pub fn build(points: &[DVec3], sides: &[DVec3], prof: &mut Profile, bounds: (f64, f64, f64, f64), road_half: f64, pads: &[(f64, usize, usize, f64)], rects: &[RectPad], p: &ElevationParams) -> Terrain {
+    /// `skip` marks track points the terrain must ignore: the stretch of road carried
+    /// over another by a bridge or tunnel roof. The ground there follows the road below.
+    pub fn build(points: &[DVec3], sides: &[DVec3], prof: &mut Profile, bounds: (f64, f64, f64, f64), road_half: f64, pads: &[(f64, usize, usize, f64)], rects: &[RectPad], p: &ElevationParams, skip: &[bool]) -> Terrain {
         let n = points.len();
         let (bx, bz, bw, bh) = bounds;
         let x0 = bx - p.margin;
@@ -490,6 +620,9 @@ impl Terrain {
         let mut nearest_k = vec![0usize; nx * nz];
         let span = (reach / p.cell).ceil() as i64;
         for (k, q) in points.iter().enumerate() {
+            if !skip.is_empty() && skip[k] {
+                continue;
+            }
             let ci = ((q.x - x0) / p.cell).round() as i64;
             let cj = ((q.z - z0) / p.cell).round() as i64;
             for j in (cj - span).max(0)..=(cj + span).min(nz as i64 - 1) {
@@ -526,7 +659,7 @@ impl Terrain {
                 }
                 let k = nearest_k[idx0];
                 let idx = idx0;
-                let (ad, base, off) = match blended_base(points, sides, &prof.heights, &prof.bank, &offset_at, k, x, z, band) {
+                let (ad, base, off) = match blended_base(points, sides, &prof.heights, &prof.bank, &offset_at, skip, k, x, z, band) {
                     Some(v) => v,
                     None => {
                         let q = points[k];
@@ -601,6 +734,38 @@ impl Terrain {
         }
         for v in prof.heights.iter_mut() {
             *v += lift;
+        }
+        // Under a deck the ground must stay below the road on top, or the wheels (which take
+        // the nearer of deck and terrain) ride up onto a lip where the embankment meets the
+        // structure. Cover the deck's full width plus a cell, so no terrain triangle that
+        // reaches under the deck edge can poke through it.
+        if !skip.is_empty() {
+            let reach_lat = road_half + p.cell + 0.5;
+            let r = (reach_lat.hypot(2.0) / p.cell).ceil() as i64 + 1;
+            for k in 0..n {
+                if !skip[k] {
+                    continue;
+                }
+                let (a, b) = (points[(k + n - 1) % n], points[(k + 1) % n]);
+                let tan = DVec2::new(b.x - a.x, b.z - a.z).normalize_or_zero();
+                let side = DVec2::new(sides[k].x, sides[k].z);
+                let q = points[k];
+                let half_step = 0.5 * DVec2::new(b.x - q.x, b.z - q.z).length().max(DVec2::new(q.x - a.x, q.z - a.z).length()) + 0.1;
+                let ci = ((q.x - x0) / p.cell).round() as i64;
+                let cj = ((q.z - z0) / p.cell).round() as i64;
+                for j in (cj - r).max(0)..=(cj + r).min(nz as i64 - 1) {
+                    for i in (ci - r).max(0)..=(ci + r).min(nx as i64 - 1) {
+                        let d = DVec2::new(x0 + i as f64 * p.cell - q.x, z0 + j as f64 * p.cell - q.z);
+                        let lat = d.dot(side);
+                        if d.dot(tan).abs() > half_step || lat.abs() > reach_lat {
+                            continue;
+                        }
+                        let road = prof.heights[k] + lat.clamp(-road_half, road_half) * prof.bank[k];
+                        let idx = j as usize * nx + i as usize;
+                        h[idx] = h[idx].min(road - DECK_GAP);
+                    }
+                }
+            }
         }
         let cx = nx - 1;
         let cz = nz - 1;
@@ -719,7 +884,7 @@ impl Terrain {
     }
 }
 
-fn ray_triangle(origin: DVec3, dir: DVec3, tri: &[DVec3; 3]) -> Option<(f64, DVec3)> {
+pub fn ray_triangle(origin: DVec3, dir: DVec3, tri: &[DVec3; 3]) -> Option<(f64, DVec3)> {
     let e1 = tri[1] - tri[0];
     let e2 = tri[2] - tri[0];
     let mut normal = e1.cross(e2);
