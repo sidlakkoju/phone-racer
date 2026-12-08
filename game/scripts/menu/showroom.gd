@@ -22,6 +22,8 @@ var active := false
 var yaw := 0.0
 var spin := AUTO_SPIN
 var zoom := 1.0
+# Set while the car controls are in use, so the part being worked holds still.
+var hold_spin := false
 
 var _car_index := -1
 var _paint_index := -1
@@ -183,6 +185,8 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	_sync_display()
+	if display != null and display.visible:
+		display.animate_parked(delta)
 	var screen := drive.menu.screen
 	var target := camera.global_transform
 	key_light.visible = screen == "car"
@@ -205,7 +209,7 @@ func _process(delta: float) -> void:
 
 
 func _turntable(delta: float) -> Transform3D:
-	spin = lerpf(spin, AUTO_SPIN, 1.0 - exp(-delta * SPIN_DECAY))
+	spin = lerpf(spin, 0.0 if hold_spin else AUTO_SPIN, 1.0 - exp(-delta * (SPIN_DECAY * 3.0 if hold_spin else SPIN_DECAY)))
 	yaw = wrapf(yaw + spin * delta, -PI, PI)
 	var fr := _track_frame(drive.track.surfaces.s_at[SPOT_INDEX])
 	var spot: Vector3 = _surface(fr[0])

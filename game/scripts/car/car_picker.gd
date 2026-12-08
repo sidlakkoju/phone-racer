@@ -1,0 +1,187 @@
+class_name CarPicker
+extends RefCounted
+
+# Finds which of a car's controls (CarActuators.CONTROLS) is under the cursor.
+# Every visible mesh of the model gets a static body on its own collision layer,
+# shaped like the mesh and riding on its node, so moving parts stay pickable as
+# they open, and the body, wheels and cabin hide whatever is behind them. Only
+# cars someone points at get these bodies, and only once.
+
+const LAYER := 1 << 19
+const REACH := 400.0
+# Which control a mesh belongs to, by the name of the mesh or of a node above it.
+const OWNERS := [
+	["wing_", "wing"],
+	["bargeboard", "bargeboards"],
+	["flap_front", "flap"],
+	["skirt_", "fans"],
+	["fan_", "fans"],
+	["headlight", "headlights"],
+	["light_head", "headlights"],
+	["door_hinge_l", "door_l"],
+	["door_hinge_r", "door_r"],
+	["trunk", "trunk"],
+	["glass_trunk", "trunk"],
+	["copv_trunk", "trunk"],
+]
+# The mesh a control's label points at: the one of these nearest the camera.
+const ANCHORS := {
+	"wing": ["wing_main"],
+	"bargeboards": ["bargeboard_l", "bargeboard_r"],
+	"flap": ["flap_front"],
+	"fans": ["skirt_side_l", "skirt_side_r", "skirt_front", "skirt_rear"],
+	"headlights": ["headlight_cover_l", "headlight_cover_r"],
+	"door_l": ["door_l"],
+	"door_r": ["door_r"],
+	"trunk": ["trunk"],
+}
+
+static var _shapes := {}
+
+var car: Car
+var model: CarModel
+# Control id -> its meshes, for highlights and labels.
+var meshes := {}
+var _anchors := {}
+var _bounds := AABB()
+var _query := PhysicsRayQueryParameters3D.new()
+
+
+static func for_car(c: Car) -> CarPicker:
+	if c == null or not is_instance_valid(c) or c.model() == null:
+		return null
+	var m := c.model()
+	if m.has_meta("picker"):
+		return m.get_meta("picker")
+	var p := CarPicker.new()
+	p._build(c, m)
+	m.set_meta("picker", p)
+	return p
+
+
+static func owner_of(n: Node, root: Node) -> String:
+	while n != null and n != root:
+		var name := String(n.name)
+		for o: Array in OWNERS:
+			if name.begins_with(o[0]):
+				return o[1]
+		n = n.get_parent()
+	return ""
+
+
+func _build(c: Car, m: CarModel) -> void:
+	car = c
+	model = m
+	var offered := m.actuators.controls()
+	var to_car := c.global_transform.affine_inverse()
+	# The wheels hang from the car's visual root rather than the model's scene.
+	var root := m.get_parent()
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null or not mi.is_visible_in_tree():
+			continue
+		var id := owner_of(mi, root)
+		if id != "" and not id in offered:
+			id = ""
+		# The windscreen hides in the cockpit view, so it never blocks a click.
+		if id == "" and String(mi.name).begins_with("glass"):
+			continue
+		var body := StaticBody3D.new()
+		body.name = "Pick"
+		body.collision_layer = LAYER
+		body.collision_mask = 0
+		body.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		body.set_meta("control", id)
+		body.set_meta("car", c.get_instance_id())
+		var shape := CollisionShape3D.new()
+		shape.shape = _shape(mi.mesh)
+		body.add_child(shape)
+		mi.add_child(body)
+		var box := (to_car * mi.global_transform) * mi.get_aabb()
+		_bounds = box if _bounds.size == Vector3.ZERO else _bounds.merge(box)
+		if id != "":
+			if not meshes.has(id):
+				meshes[id] = []
+			meshes[id].append(mi)
+			for anchor: String in ANCHORS.get(id, []):
+				if String(mi.name) == anchor:
+					if not _anchors.has(id):
+						_anchors[id] = []
+					_anchors[id].append(mi)
+	_query.collision_mask = LAYER
+	_query.hit_back_faces = true
+
+
+static func _shape(mesh: Mesh) -> Shape3D:
+	var key := mesh.get_instance_id()
+	if not _shapes.has(key):
+		_shapes[key] = mesh.create_trimesh_shape()
+	return _shapes[key]
+
+
+func controls() -> Array:
+	var out := []
+	for id in model.actuators.controls():
+		if meshes.has(id):
+			out.append(id)
+	return out
+
+
+## The control under a screen point, "" for another part of this car, or null
+## when the ray misses the car.
+func pick(camera: Camera3D, at: Vector2) -> Variant:
+	var hit := _ray(camera.project_ray_origin(at), camera.project_ray_normal(at) * REACH)
+	if hit.is_empty():
+		return null
+	return hit["collider"].get_meta("control", "")
+
+
+## Whether nothing of this car stands between the camera and a control's label
+## point; a hit just short of it, on the part itself, counts as clear.
+func clear_view(camera: Camera3D, id: String, point: Vector3) -> bool:
+	var from := camera.global_position
+	var hit := _ray(from, (point - from) * 1.02)
+	return hit.is_empty() or hit["collider"].get_meta("control", "") == id or from.distance_to(hit["position"]) > from.distance_to(point) - 0.05
+
+
+func _ray(from: Vector3, along: Vector3) -> Dictionary:
+	if not car.is_inside_tree():
+		return {}
+	_query.from = from
+	_query.to = from + along
+	var hit := car.get_world_3d().direct_space_state.intersect_ray(_query)
+	if hit.is_empty() or int(hit["collider"].get_meta("car", 0)) != car.get_instance_id():
+		return {}
+	return hit
+
+
+## The point a control's label points at, on the side facing the camera.
+func anchor(id: String, camera: Camera3D) -> Vector3:
+	var list: Array = _anchors.get(id, meshes.get(id, []))
+	var best := Vector3.ZERO
+	var best_d := INF
+	for mi: MeshInstance3D in list:
+		var p := mi.global_transform * mi.get_aabb().get_center()
+		var d := p.distance_squared_to(camera.global_position)
+		if d < best_d:
+			best_d = d
+			best = p
+	return best
+
+
+## The car's outline on screen, for placing labels above and below it.
+func screen_rect(camera: Camera3D) -> Rect2:
+	var xf := car.global_transform
+	var r := Rect2()
+	var first := true
+	for i in 8:
+		var p := xf * _bounds.get_endpoint(i)
+		if camera.is_position_behind(p):
+			continue
+		var s := camera.unproject_position(p)
+		if first:
+			r = Rect2(s, Vector2.ZERO)
+			first = false
+		else:
+			r = r.expand(s)
+	return r

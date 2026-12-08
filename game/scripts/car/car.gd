@@ -90,6 +90,7 @@ var _shape: CollisionShape3D
 var _visual_root: Node3D
 var _paint_materials: Array[BaseMaterial3D] = []
 var _model: CarModel
+var _fan_scale := 1.0
 var _lights: CarLights
 
 
@@ -215,6 +216,11 @@ func _physics_process(delta: float) -> void:
 	_inputs[5] = gear
 	for i in 4:
 		_inputs[6 + i] = wheels[i].spin
+	# Fans switched off from the car controls spin down, and their suction with them.
+	var fans := _model.actuators.fan_level() if _model != null else 1.0
+	if fans != _fan_scale:
+		_fan_scale = fans
+		_core.set_fan_scale(fans)
 	var o := _core.step(delta, global_transform, linear_velocity, angular_velocity, center_of_mass, _inputs, _hits)
 	apply_central_force(Vector3(o[0], o[1], o[2]))
 	apply_torque(Vector3(o[3], o[4], o[5]))
@@ -401,6 +407,20 @@ func _add_lights() -> void:
 	_lights = CarLights.new()
 	add_child(_lights)
 	_lights.setup(self, _model)
+
+
+## The car's 3D model, or null for a car drawn from boxes.
+func model() -> CarModel:
+	return _model
+
+
+## Moves the model's active parts and lights for a car whose own processing is
+## off, like the one on the menu's turntable.
+func animate_parked(delta: float) -> void:
+	if _model != null:
+		_model.actuators.update(self, delta)
+	if _lights != null and _lights.process_mode != Node.PROCESS_MODE_PAUSABLE:
+		_lights.process_mode = Node.PROCESS_MODE_PAUSABLE
 
 
 func set_interior_view(on: bool) -> void:

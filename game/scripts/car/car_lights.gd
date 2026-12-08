@@ -162,9 +162,10 @@ func setup(car: Car, model: CarModel) -> void:
 
 
 func _process(delta: float) -> void:
-	if (1 if on else 0) != _shown or (_covered and _cover_open() != _cover):
+	var lit := is_lit()
+	if (1 if lit else 0) != _shown or (_covered and _cover_open() != _cover):
 		_apply()
-	if rear == null or (not on and beam_strength() <= 0.0):
+	if rear == null or (not lit and beam_strength() <= 0.0) or _forced() == 0:
 		for b in beams:
 			b.visible = false
 		return
@@ -173,7 +174,7 @@ func _process(delta: float) -> void:
 		_ranked = frame
 		_rank(get_viewport().get_camera_3d())
 	var rate := delta * REAR_RATE
-	var rear_goal := _rear_goal if on else 0.0
+	var rear_goal := _rear_goal if lit else 0.0
 	_rear_level = rear_goal if _rear_snap else move_toward(_rear_level, rear_goal, rate)
 	_beam_level = _beam_goal if _rear_snap else move_toward(_beam_level, _beam_goal, rate)
 	_rear_snap = false
@@ -212,11 +213,24 @@ func _beam_point() -> Vector3:
 	return global_transform * Vector3(0.0, 0.0, -12.0)
 
 
+## -1 when this car's headlights follow the lighting, else the player's 0 (off)
+## or 1 (on) from the car controls.
+func _forced() -> int:
+	return _model.actuators.lights_forced() if _model != null and _model.actuators != null else -1
+
+
+## Whether this car's lights are on: the lighting's choice unless the player set them.
+func is_lit() -> bool:
+	var f := _forced()
+	return on if f < 0 else f == 1
+
+
 func _cover_open() -> float:
 	return _model.actuators.state("headlight") if _covered else 1.0
 
 
 func _apply() -> void:
+	var on := is_lit()
 	_shown = 1 if on else 0
 	_cover = _cover_open()
 	var c := _cover
