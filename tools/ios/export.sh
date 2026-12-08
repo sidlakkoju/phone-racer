@@ -19,6 +19,11 @@ out="$root/build/ios"
 mkdir -p "$out"
 cd "$root/game"
 godot --headless --import >/dev/null 2>&1 || true
-godot --headless --export-$mode "$preset" "$out/PhoneRacerGame.xcodeproj" 2>&1 | grep -E "ERROR|error" || true
-[[ -d "$out/PhoneRacerGame.xcodeproj" ]] || { echo "export failed" >&2; exit 1; }
+log="$out/export.log"
+if ! godot --headless --export-$mode "$preset" "$out/PhoneRacerGame.xcodeproj" >"$log" 2>&1 || grep -q "ERROR: Project export" "$log"; then
+  grep -E "ERROR|error" "$log" >&2 || tail -20 "$log" >&2
+  echo "export failed; full log in ${log#$root/}" >&2
+  exit 1
+fi
+[[ -d "$out/PhoneRacerGame.xcodeproj" ]] || { echo "export failed; full log in ${log#$root/}" >&2; exit 1; }
 echo "Xcode project exported to ${out#$root/}/PhoneRacerGame.xcodeproj"
