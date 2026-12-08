@@ -259,11 +259,12 @@ func select_list(key: String, x: float, y: float, w: float, items: Array, select
 		var lead := 0.0
 		var tex: Texture2D = it[4] if it.size() > 4 else null
 		if tex != null:
-			var th := ROW_H - 22.0
-			var tw := th * tex.get_width() / tex.get_height()
-			var tr := Rect2(Vector2(r.position.x + 16, r.get_center().y - th * 0.5 + 1.0), Vector2(tw, th))
-			draw_texture_rect(tex, tr, false, a(row_color(on, enabled)))
-			lead = tw + 8.0
+			var slot := Rect2(Vector2(r.position.x + 14, r.position.y + 10), Vector2(104, r.size.y - 20))
+			var fit := minf(slot.size.x / tex.get_width(), slot.size.y / tex.get_height())
+			var ts := Vector2(tex.get_width(), tex.get_height()) * fit
+			var tr := Rect2(Vector2(slot.get_center().x - ts.x * 0.5, slot.end.y - ts.y), ts)
+			draw_texture_rect(tex, tr, false, a(Color(1, 1, 1, 1.0 if enabled else 0.4)))
+			lead = slot.size.x + 6.0
 		row(r, String(it[0]), String(it[1]), on, enabled, it[3] if it.size() > 3 else Color.TRANSPARENT, lead)
 	return y + items.size() * ROW_PITCH
 
