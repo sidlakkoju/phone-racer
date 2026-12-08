@@ -291,6 +291,7 @@ func goto(to: String) -> void:
 	if to == "playground" or to == "runway":
 		race.end_race()
 		car.reset_to(Playground.runway_start() if to == "runway" else Playground.spawn_transform())
+		playground.reset_lineup()
 		camera.snap()
 		_lap_start = -1.0
 		_track_index = -1

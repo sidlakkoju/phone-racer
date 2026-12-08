@@ -382,17 +382,24 @@ func _build_lineup() -> void:
 		c.definition = def
 		c.tuning = def.load_tuning()
 		c.body_color = def.paint(int(LINEUP[k][1]))
-		c.process_mode = Node.PROCESS_MODE_DISABLED
-		c.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		c.freeze = true
 		_lineup_root.add_child(c)
-		for w in c.wheels:
-			w.compression = c.tuning.static_compression(w.front)
-			w.pivot.position = w.mount - Vector3(0, c.tuning.rest_length - w.compression, 0)
-		var at := CENTER + LINEUP_AT + Vector3(0, 0, -LINEUP_PITCH * k)
-		c.global_transform = Transform3D(Basis(Vector3.UP, -PI * 0.5), at - Vector3(0, c.tuning.ground_offset(), 0))
 		Graphics.apply_car(c, false)
 		lineup.append(c)
+	reset_lineup()
+
+
+# The parked cars are real cars: simulated, solid, with the parking brake on,
+# so they sit on their suspension and are shoved and spun when something hits
+# them. This puts them back in their row, at rest.
+func reset_lineup() -> void:
+	for k in lineup.size():
+		var c := lineup[k]
+		var at := CENTER + LINEUP_AT + Vector3(0, 0, -LINEUP_PITCH * k)
+		c.reset_to(Transform3D(Basis(Vector3.UP, -PI * 0.5), at - Vector3(0, c.tuning.ground_offset(), 0)))
+		c.input_throttle = 0.0
+		c.input_brake = 0.0
+		c.input_steer = 0.0
+		c.hold = true
 
 
 func _place(model: String, offset: Vector3, yaw_deg: float) -> void:

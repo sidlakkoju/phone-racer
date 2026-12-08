@@ -21,6 +21,8 @@ var failed := false
 var top := 0.0
 var inverted_high := false
 var wall_y := 0.0
+var home: Array = []
+var closest := INF
 
 
 func _initialize() -> void:
@@ -130,7 +132,9 @@ func _physics_process(delta: float) -> bool:
 				_check(pg.lineup.size() == Playground.LINEUP.size(), "%d parked cars in the jump line" % pg.lineup.size())
 				var ids := pg.lineup.map(func(c: Car) -> String: return c.definition.id)
 				_check(ids.has("gt3rs") and ids.has("classic") and ids.count("roadster") >= 2, "the line has the GT3 RS, the Classic and Roadsters (%s)" % ", ".join(ids))
-				_check(pg.lineup.all(func(c: Car) -> bool: return c.freeze and c.collision_layer & Car.CAR_LAYER), "the parked cars are fixed and solid")
+				_check(pg.lineup.all(func(c: Car) -> bool: return not c.freeze and c.can_process() and c.collision_layer & Car.CAR_LAYER), "the parked cars are simulated, solid cars")
+				var settled := pg.lineup.all(func(c: Car) -> bool: return c.linear_velocity.length() < 0.2 and c.global_transform.basis.y.y > 0.99)
+				_check(settled, "and they sit at rest on their wheels with the parking brake on")
 				# Wall climb, as in Tesla's demo: from a standstill at the foot of the
 				# ramp, drive up to the vertical, stop dead there on the brakes,
 				# then drive on past vertical onto the overhang.
@@ -164,16 +168,39 @@ func _physics_process(delta: float) -> bool:
 			if car.global_transform.basis.y.y < -0.8 or t - mark > 6.0:
 				_key(KEY_W, false)
 				_check(car.global_transform.basis.y.y < -0.8 and car.global_position.y > wall_y + 3.0, "set off again and climbed onto the overhang upside down (%.1f m)" % car.global_position.y)
-				drive.start_mode("topspeed", "playground")
+				# Drive into the side of the first parked car: it has to block
+				# the player and be shoved, not let the player through.
+				car.reset_to(Playground.lineup_start())
+				home = drive.playground.lineup.map(func(c: Car) -> Vector3: return c.global_position)
+				closest = INF
+				_key(KEY_W, true)
 				_next()
 		10:
+			var hit: Car = drive.playground.lineup[0]
+			closest = minf(closest, Vector2(car.global_position.x - hit.global_position.x, car.global_position.z - hit.global_position.z).length())
+			if t - mark > 3.0:
+				_key(KEY_W, false)
+				var moved := hit.global_position.distance_to(home[0])
+				_check(closest > 1.2, "the player can't drive through a parked car (closest centres %.2f m)" % closest)
+				_check(moved > 0.3, "and the hit car is shoved (moved %.2f m)" % moved)
+				drive.start_mode("free", "playground")
+				_next()
+		11:
+			if t - mark > 1.5:
+				var back := true
+				for k in drive.playground.lineup.size():
+					back = back and drive.playground.lineup[k].global_position.distance_to(home[k]) < 0.3
+				_check(back, "restarting puts the parked cars back in their row")
+				drive.start_mode("topspeed", "playground")
+				_next()
+		12:
 			if t - mark > 1.0:
 				var start := Playground.runway_start().origin
 				_check(drive.place == "runway", "top speed goes to the runway (place %s)" % drive.place)
 				_check(car.global_position.distance_to(start) < 1.0, "car waits at the runway threshold")
 				_key(KEY_W, true)
 				_next()
-		11:
+		13:
 			if not Playground.contains(car.global_position):
 				_key(KEY_W, false)
 				_check(false, "stayed on the runway (left it at %s after %.1f s)" % [car.global_position, t - mark])
