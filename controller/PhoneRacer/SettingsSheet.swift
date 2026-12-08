@@ -6,6 +6,7 @@ struct SettingsSheet: View {
     let onPair: () -> Void
     let onMainMenu: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("diagnostics") private var diagnostics = false
 
     var body: some View {
         NavigationStack {
@@ -14,36 +15,87 @@ struct SettingsSheet: View {
                     NavigationLink {
                         TuningView(store: tuning, onDone: { dismiss() })
                     } label: {
-                        Label("Advanced tuning", systemImage: "slider.horizontal.3")
+                        row("Advanced tuning", "slider.horizontal.3")
                     }
+                } header: {
+                    header("Car")
                 } footer: {
-                    Text("Live car, AI and world parameters on the Mac.")
+                    footer("Live car, AI and world parameters on the Mac.")
                 }
-                Section("Mac") {
+                Section {
                     Button {
                         onPair()
                     } label: {
-                        Label("Pair with a Mac", systemImage: "qrcode.viewfinder")
+                        row("Pair with a Mac", "qrcode.viewfinder")
                     }
                     if menuAvailable {
                         Button {
                             onMainMenu()
                             dismiss()
                         } label: {
-                            Label("Main menu", systemImage: "house")
+                            row("Main menu", "house")
                         }
                     }
+                } header: {
+                    header("Mac")
+                }
+                Section {
+                    Toggle(isOn: $diagnostics) {
+                        row("Diagnostics", "waveform.path.ecg")
+                    }
+                    .tint(Gr.green)
+                } header: {
+                    header("Controller")
+                } footer: {
+                    footer("Shows send and echo rates, round trip times, haptics and motion under the camera buttons.")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Gr.ground)
+            .listRowBackground(Gr.tile)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("Settings")
+                        .font(Gr.title(16))
+                }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                        .bold()
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("DONE")
+                            .font(Gr.mono(12))
+                            .tracking(1)
+                    }
                 }
             }
         }
-        .tint(MenuStyle.accent)
+        .tint(.white)
+        .preferredColorScheme(.dark)
+    }
+
+    private func row(_ title: String, _ symbol: String) -> some View {
+        Label {
+            Text(title)
+                .font(Gr.title(15, heavy: false))
+                .foregroundStyle(.white)
+        } icon: {
+            Image(systemName: symbol)
+                .foregroundStyle(Gr.amber)
+        }
+    }
+
+    private func header(_ text: String) -> some View {
+        Text(text.uppercased())
+            .font(Gr.mono(10))
+            .tracking(1.4)
+            .foregroundStyle(Gr.dim)
+    }
+
+    private func footer(_ text: String) -> some View {
+        Text(text)
+            .font(Gr.title(12, heavy: false))
+            .foregroundStyle(Gr.faint)
     }
 }
