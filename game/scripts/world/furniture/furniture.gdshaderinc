@@ -29,6 +29,7 @@ uniform float wave_amp = 0.42;
 uniform float wave_speed = 6.5;
 uniform float flag_length = 2.4;
 instance uniform vec4 flag_rect = vec4(0.0, 0.0, 1.0, 1.0);
+global uniform float flag_clock;
 #endif
 #ifdef GLASS
 uniform vec4 glass_rows = vec4(0.25, 0.375, 0.5625, 0.625);
@@ -90,12 +91,17 @@ void vertex() {
 	float u = UV2.x;
 	float v = UV2.y;
 	float ph = dot(NODE_POSITION_WORLD.xz, vec2(0.37, 0.21));
-	float t = TIME * wave_speed;
+#ifdef FLAG_TIME
+	float clock = TIME;
+#else
+	float clock = flag_clock;
+#endif
+	float t = clock * wave_speed;
 	float k1 = 4.6;
 	float k2 = 10.5;
 	float p1 = u * k1 - t + ph + v * 0.5;
 	float p2 = u * k2 - t * 1.6 + ph * 1.3 - v * 1.2;
-	float gust = 0.75 + 0.25 * sin(TIME * 0.7 + ph);
+	float gust = 0.75 + 0.25 * sin(clock * 0.7 + ph);
 	float amp = wave_amp * gust * u;
 	float w = (sin(p1) + 0.35 * sin(p2)) * amp;
 	float dw = (cos(p1) * k1 + 0.35 * cos(p2) * k2) * amp + (sin(p1) + 0.35 * sin(p2)) * wave_amp * gust;

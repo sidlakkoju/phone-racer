@@ -51,6 +51,10 @@ gfx_dither={
 "type": "float",
 "value": 0.0
 }
+flag_clock={
+"type": "float",
+"value": 0.0
+}
 flood_map_a={
 "type": "sampler2D",
 "value": ""

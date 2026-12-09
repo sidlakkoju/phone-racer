@@ -64,6 +64,8 @@ func relight() -> void:
 
 
 func _process(_delta: float) -> void:
+	if Graphics.mobile():
+		RenderingServer.global_shader_parameter_set("flag_clock", fmod(Time.get_ticks_usec() / 1000000.0, 3600.0))
 	var cars: Array = cars_source.call() if cars_source.is_valid() else []
 	if cars != _cars or watched != _marked:
 		_cars = cars.duplicate()
