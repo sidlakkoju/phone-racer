@@ -27,6 +27,14 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
 
 - Work the native build does on threads runs inline (`spawn_detached` in
   `sim/godot/src/lib.rs`, the inline mode in `audio_bank.gd`).
+- The sound effects the native build synthesises on worker threads are baked
+  instead: `build_web.sh` runs `game/tools/bake_sfx.gd` before the export, which
+  saves the clips to `game/audio/baked/sfx_bank.res` (removed again after the
+  export; `game/tests/baked_sfx_test.gd` checks a bake against a fresh render). The
+  web build plays those bytes and keeps every clip for the session, so a track
+  rebuild renders nothing. If you export by hand (`godot --export-pack Web`), run
+  `godot --headless --path game --script res://tools/bake_sfx.gd` first, or the
+  page renders the clips itself at load and freezes for a few seconds.
 - Shaders do their colour maths through `compat_color.gdshaderinc`, because
   Compatibility treats colours and textures as sRGB.
 - WebGL compiles each material the first time it is drawn, so expect short hitches

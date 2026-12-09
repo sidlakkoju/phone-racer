@@ -96,6 +96,14 @@ rm -rf "$out"
 mkdir -p "$out"
 cd "$root/game"
 godot --headless --import >/dev/null 2>&1 || true
+# The web build has one thread, so it plays sound effects baked here instead of
+# rendering them at run time (BakedSfx). The bake is removed after the export, so a
+# later export can't pick up a stale one.
+baked="$root/game/audio/baked"
+trap 'cp "$root/sim/target/web-patch/Cargo.lock" "$root/sim/Cargo.lock"; rm -rf "$baked"; rmdir "${baked:h}" 2>/dev/null || true' EXIT
+rm -rf "$baked"
+PHONE_RACER_PORT=0 godot --headless --script res://tools/bake_sfx.gd 2>&1 | grep -E "bake_sfx|ERROR" || true
+[[ -f "$baked/sfx_bank.res" ]] || { echo "sound effect bake failed" >&2; exit 1; }
 godot --headless --export-release Web "$out/index.html" > "$out.log" 2>&1 || true
 grep -E "ERROR|SCRIPT ERROR" "$out.log" | head -20 || true
 [[ -f "$out/index.pck" ]] || { echo "export failed, see $out.log" >&2; exit 1; }
