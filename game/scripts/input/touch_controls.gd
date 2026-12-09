@@ -308,6 +308,10 @@ func _unit() -> float:
 	return size.y / (win.y / scale)
 
 
+func safe_rect() -> Rect2:
+	return _safe()
+
+
 func _safe() -> Rect2:
 	var win := Vector2(DisplayServer.window_get_size())
 	var full := Rect2(Vector2.ZERO, size)
@@ -493,6 +497,9 @@ func _down(index: int, p: Vector2) -> bool:
 			HapticsLink.tap()
 		_claim(index, "rewind", p)
 		return true
+	if drive.car_controls != null and drive.car_controls.press_card(p):
+		_claim(index, "card", p)
+		return true
 	if _r("brake_zone").has_point(p):
 		_pedal_down(index, "brake", p)
 		return true
@@ -598,6 +605,8 @@ func _up(index: int, p: Vector2, canceled: bool) -> bool:
 	var grow := 12.0 * u
 	if owner == "center":
 		if p.distance_to(t["start"]) < TAP_TRAVEL * u:
+			if drive.car_controls != null and drive.car_controls.tap(t["start"]):
+				return true
 			HapticsLink.tap()
 			_pulse(BUTTON_NEXT_VIEW)
 			_show_toast("camera")
@@ -905,6 +914,7 @@ func _draw_coach() -> void:
 	_shadow_text(Vector2(tz.position.x + tz.size.x * 0.55, cy), "Throttle", Graphite.title(), _px(22), Color.WHITE)
 	_shadow_text(Vector2(tz.position.x + tz.size.x * 0.55, cy + 20.0 * u), "HOLD ANYWHERE · SLIDE DOWN TO EASE", Graphite.caps(), _px(9), Color(1, 1, 1, 0.9))
 	var mid := _r("center").get_center().x
+	_fade = k * (1.0 - spring("coach_mid_hide", 1.0 if drive.car_controls != null and drive.car_controls.open_id != "" else 0.0, 14.0, 1.0))
 	_shadow_text(Vector2(mid, size.y * 0.52), "MIDDLE", Graphite.caps(), _px(9), Color(1, 1, 1, 0.9))
 	_shadow_text(Vector2(mid, size.y * 0.52 + 15.0 * u), "TAP · VIEW", Graphite.caps(), _px(9), Color(1, 1, 1, 0.75))
 	_shadow_text(Vector2(mid, size.y * 0.52 + 30.0 * u), "HOLD · LOOK BACK", Graphite.caps(), _px(9), Color(1, 1, 1, 0.75))

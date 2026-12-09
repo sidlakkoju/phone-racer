@@ -19,6 +19,8 @@ const PILL_GAP := 8.0
 const MAX_W := 560.0
 const GAP := 34.0
 const CLICK_SLOP := 6.0
+const TOUCH_SLOP := 16.0
+const TOUCH_ZOOM := 1.3
 # An open card closes once the driver has been on the throttle or brake for
 # this long, so it doesn't sit over the road.
 const DRIVE_CLOSE_S := 1.0
@@ -88,6 +90,8 @@ func target() -> Car:
 	if drive == null:
 		return null
 	if drive.settings_panel.visible or drive.tuning_panel.visible or drive.pause_menu.visible:
+		return null
+	if drive.touch != null and drive.touch.sheet_open():
 		return null
 	if drive.menu.active:
 		var ui := drive.menu_ui
@@ -193,6 +197,8 @@ func camera() -> Camera3D:
 func set_control(id: String, value: String) -> void:
 	if _act == null:
 		return
+	if touch_ui():
+		HapticsLink.tap()
 	_act.set_control(id, value)
 	if not id in BINARY:
 		saved[id] = value
@@ -208,6 +214,8 @@ func reveal(id: String, spot: Node3D = null, local := Vector3.ZERO) -> void:
 	if open_id != id:
 		springs.snap("card", 0.0)
 		_driven = 0.0
+		if touch_ui():
+			HapticsLink.tap()
 	open_id = id
 	_spot = spot
 	_spot_local = local
@@ -220,8 +228,38 @@ func toggle(id: String) -> void:
 		set_control(id, "closed" if _act.get_control(id) == "open" else "open")
 
 
+func touch_driving() -> bool:
+	return drive != null and drive.touch != null and drive.touch.visible
+
+
+func press_card(at: Vector2) -> bool:
+	if not visible or picker == null or open_id == "" or not card_rect.has_point(at):
+		return false
+	click_at(at)
+	return true
+
+
+func tap(at: Vector2) -> bool:
+	if not visible or picker == null:
+		return false
+	var hit := _pick_hit(at)
+	var picked: Variant = hit.get("control")
+	if picked != null and String(picked) != "":
+		if open_id == picked:
+			open_id = ""
+		else:
+			reveal(String(picked), hit["mesh"], hit["local"])
+		return true
+	if open_id != "":
+		open_id = ""
+		return true
+	return false
+
+
 func _input(event: InputEvent) -> void:
 	if not visible or picker == null:
+		return
+	if touch_driving() and (event is InputEventMouse):
 		return
 	var key := event as InputEventKey
 	if key != null:
@@ -232,6 +270,10 @@ func _input(event: InputEvent) -> void:
 	var mm := event as InputEventMouseMotion
 	if mm != null:
 		hover = mm.position
+		if touch_ui():
+			if mm.position.distance_to(_press_at) >= TOUCH_SLOP:
+				hover_id = ""
+			return
 		hover_id = ""
 		if not (open_id != "" and card_rect.has_point(mm.position)):
 			var picked: Variant = _pick(mm.position)
@@ -249,10 +291,15 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		_press_id = _pick(mb.position)
+		if touch_ui() and _press_id != null:
+			hover_id = String(_press_id)
 		return
+	if touch_ui():
+		hover_id = ""
+		hover = Vector2(-1, -1)
 	# A click, not a drag to turn the car or the camera: on a part it shows that
 	# part's card, anywhere else it puts the card away.
-	if mb.position.distance_to(_press_at) < CLICK_SLOP and not (in_menu() and drive.menu_ui.over_hit(mb.position)):
+	if mb.position.distance_to(_press_at) < (TOUCH_SLOP if touch_ui() else CLICK_SLOP) and not (in_menu() and drive.menu_ui.over_hit(mb.position)):
 		var hit := _pick_hit(mb.position)
 		var picked: Variant = hit.get("control")
 		if picked != null and picked == _press_id and String(picked) != "":
@@ -294,37 +341,45 @@ func _draw() -> void:
 		return
 	var p := cam.unproject_position(p3)
 	var actions := _actions(id)
+	var z := TOUCH_ZOOM if touch_ui() else 1.0
+	var pad := PAD * z
+	var name_size := roundi(NAME_SIZE * z)
+	var verb_size := roundi(VERB_SIZE * z)
+	var pill_size := roundi(15 * z)
+	var pill_h := PILL_H * z
+	var pill_gap := PILL_GAP * z
+	var right_edge := _right_edge()
 	# Lay the buttons out in rows to find the card's size.
-	var inner := MAX_W - PAD * 2.0
+	var inner := minf(MAX_W * z, right_edge - _left_edge()) - pad * 2.0
 	var rows: Array = [[]]
 	var row_w := 0.0
 	var widest := 0.0
 	for act: Array in actions:
-		var w := Graphite.width(Graphite.caps(), String(act[1]).to_upper(), 15) + 34.0
-		if row_w > 0.0 and row_w + PILL_GAP + w > inner:
+		var w := Graphite.width(Graphite.caps(), String(act[1]).to_upper(), pill_size) + 34.0 * z
+		if row_w > 0.0 and row_w + pill_gap + w > inner:
 			rows.append([])
 			row_w = 0.0
-		row_w += (PILL_GAP if row_w > 0.0 else 0.0) + w
+		row_w += (pill_gap if row_w > 0.0 else 0.0) + w
 		widest = maxf(widest, row_w)
 		rows[-1].append([act, w])
-	var head_w := maxf(Graphite.width(Graphite.title(600), NAMES[id], NAME_SIZE), Graphite.width(Graphite.title(500), _verb(id), VERB_SIZE))
-	var w := maxf(widest, head_w) + PAD * 2.0
-	var h := PAD + VERB_SIZE + 6.0 + NAME_SIZE + 14.0 + rows.size() * (PILL_H + PILL_GAP) - PILL_GAP + PAD
+	var head_w := maxf(Graphite.width(Graphite.title(600), NAMES[id], name_size), Graphite.width(Graphite.title(500), _verb(id), verb_size))
+	var w := maxf(widest, head_w) + pad * 2.0
+	var h := pad + verb_size + 6.0 * z + name_size + 14.0 * z + rows.size() * (pill_h + pill_gap) - pill_gap + pad
 	# Above the car where there is room, else below it; the leader drops to the part.
 	var inside := cam is ChaseCamera and (cam as ChaseCamera).is_inside()
 	# The car at rest and the part as it is now, so a raised door or lid stays clear.
 	var outline := picker.screen_rect(cam).merge(picker.part_rect(id, cam))
-	var floor_y := 112.0 if in_menu() else 20.0
+	var floor_y := 112.0 if in_menu() or touch_driving() else 20.0
 	# Above the car where there is room; else beside it, on whichever side has
 	# room; else below. The leader runs from the card's near edge to the part.
-	var x := clampf(p.x - 26.0, _left_edge(), size.x - w - 16.0)
+	var x := clampf(p.x - 26.0, _left_edge(), right_edge - w)
 	var y := (p.y - 90.0 if inside else minf(outline.position.y, p.y) - GAP) - h
 	var side := "above"
 	if y < floor_y:
 		var right := maxf(outline.end.x, p.x) + GAP
 		var left := minf(outline.position.x, p.x) - GAP - w
 		y = clampf(p.y - h * 0.5, floor_y, size.y - h - 16.0)
-		if not inside and right + w <= size.x - 16.0:
+		if not inside and right + w <= right_edge:
 			side = "right"
 			x = right
 		elif not inside and left >= _left_edge():
@@ -352,32 +407,32 @@ func _draw() -> void:
 	var drift := (edge - p).normalized() * (1.0 - k) * -8.0
 	layer(smoothstep(0.0, 1.0, k), drift, 0.97 + 0.03 * k, edge)
 	hit(r, func() -> void: pass, "card")
-	panel(r, Graphite.GLASS, 20.0)
-	var tx := r.position.x + PAD
-	var ty := r.position.y + PAD + VERB_SIZE
-	Graphite.text(self, Vector2(tx, ty), _verb(id), Graphite.title(500), VERB_SIZE, a(VERB))
+	panel(r, Graphite.GLASS, 20.0 * z)
+	var tx := r.position.x + pad
+	var ty := r.position.y + pad + verb_size
+	Graphite.text(self, Vector2(tx, ty), _verb(id), Graphite.title(500), verb_size, a(VERB))
 	if _moving(id):
 		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
-		draw_circle(Vector2(tx + Graphite.width(Graphite.title(500), _verb(id), VERB_SIZE) + 9.0, ty - VERB_SIZE * 0.35), 3.0, a(Graphite.AMBER, 0.4 + 0.6 * pulse), true, -1.0, true)
-	ty += 6.0 + NAME_SIZE
-	Graphite.text(self, Vector2(tx, ty), NAMES[id], Graphite.title(600), NAME_SIZE, a(TEXT))
-	var by := ty + 14.0
+		draw_circle(Vector2(tx + Graphite.width(Graphite.title(500), _verb(id), verb_size) + 9.0 * z, ty - verb_size * 0.35), 3.0 * z, a(Graphite.AMBER, 0.4 + 0.6 * pulse), true, -1.0, true)
+	ty += 6.0 * z + name_size
+	Graphite.text(self, Vector2(tx, ty), NAMES[id], Graphite.title(600), name_size, a(TEXT))
+	var by := ty + 14.0 * z
 	for row: Array in rows:
 		var bx := tx
 		for item: Array in row:
 			var act: Array = item[0]
 			var bw: float = item[1]
-			var br := Rect2(Vector2(bx, by), Vector2(bw, PILL_H))
+			var br := Rect2(Vector2(bx, by), Vector2(bw, pill_h))
 			buttons[String(act[0])] = Rect2(_xf * br.position, br.size * _xf.get_scale())
-			_pill_button(br, String(act[1]).to_upper(), act[2], bool(act[3]), "car:%s:%s" % [id, act[0]])
-			bx += bw + PILL_GAP
-		by += PILL_H + PILL_GAP
+			_pill_button(br, String(act[1]).to_upper(), act[2], bool(act[3]), "car:%s:%s" % [id, act[0]], pill_size)
+			bx += bw + pill_gap
+		by += pill_h + pill_gap
 	end_layer()
 
 
 # A setting or action: white when it is the one in use (or the only action),
 # glass otherwise, both in the same capitals.
-func _pill_button(r: Rect2, text: String, action: Callable, on: bool, key: String) -> void:
+func _pill_button(r: Rect2, text: String, action: Callable, on: bool, key: String, text_size := 15) -> void:
 	var over := hit(r, action, key)
 	var rr := _scaled(r, press(key))
 	var lit := spring(key + ":on", 1.0 if on else 0.0, 20.0, 0.85)
@@ -387,7 +442,7 @@ func _pill_button(r: Rect2, text: String, action: Callable, on: bool, key: Strin
 		pill(rr, Color(1, 1, 1, 0.1))
 	if lit > 0.01:
 		pill(rr, Color(1, 1, 1, lit * (0.94 if over else 1.0)))
-	Graphite.text_c(self, Vector2(rr.get_center().x, rr.get_center().y + 15 * 0.36), text, Graphite.caps(), 15, a(TEXT.lerp(Graphite.INK, lit)))
+	Graphite.text_c(self, Vector2(rr.get_center().x, rr.get_center().y + text_size * 0.36), text, Graphite.caps(), text_size, a(TEXT.lerp(Graphite.INK, lit)))
 
 
 # What a part's card offers, as [key, text, action, highlighted]: one button for
@@ -405,7 +460,21 @@ func _actions(id: String) -> Array:
 
 # Cards keep clear of the menu's car panel on the left.
 func _left_edge() -> float:
-	return MARGIN + MenuUi.LEFT_W + 16.0 if in_menu() else 16.0
+	if in_menu():
+		return drive.menu_ui.offset_left + MARGIN + MenuUi.LEFT_W + 16.0
+	return _bounds().position.x + 16.0
+
+
+func _right_edge() -> float:
+	if in_menu() and touch_ui():
+		return drive.menu_ui.offset_left + drive.menu_ui.size.x - MARGIN - MenuUi.CARD_W + 20.0 - 16.0
+	return _bounds().end.x - 16.0
+
+
+func _bounds() -> Rect2:
+	if drive != null and drive.touch != null:
+		return drive.touch.safe_rect()
+	return Rect2(Vector2.ZERO, size)
 
 
 # --- state text --------------------------------------------------------------
