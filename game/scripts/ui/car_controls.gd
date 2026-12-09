@@ -300,28 +300,45 @@ func _draw() -> void:
 	var h := PAD + VERB_SIZE + 6.0 + NAME_SIZE + 14.0 + rows.size() * (PILL_H + PILL_GAP) - PILL_GAP + PAD
 	# Above the car where there is room, else below it; the leader drops to the part.
 	var inside := cam is ChaseCamera and (cam as ChaseCamera).is_inside()
-	var outline := picker.screen_rect(cam)
+	# The car at rest and the part as it is now, so a raised door or lid stays clear.
+	var outline := picker.screen_rect(cam).merge(picker.part_rect(id, cam))
 	var floor_y := 112.0 if in_menu() else 20.0
+	# Above the car where there is room; else beside it, on whichever side has
+	# room; else below. The leader runs from the card's near edge to the part.
 	var x := clampf(p.x - 26.0, _left_edge(), size.x - w - 16.0)
 	var y := (p.y - 90.0 if inside else minf(outline.position.y, p.y) - GAP) - h
-	var above := y >= floor_y
-	if not above:
-		y = clampf((p.y + 90.0 if inside else maxf(outline.end.y, p.y) + GAP), floor_y, size.y - h - 16.0)
+	var side := "above"
+	if y < floor_y:
+		var right := maxf(outline.end.x, p.x) + GAP
+		var left := minf(outline.position.x, p.x) - GAP - w
+		y = clampf(p.y - h * 0.5, floor_y, size.y - h - 16.0)
+		if not inside and right + w <= size.x - 16.0:
+			side = "right"
+			x = right
+		elif not inside and left >= _left_edge():
+			side = "left"
+			x = left
+		else:
+			side = "below"
+			y = clampf((p.y + 90.0 if inside else maxf(outline.end.y, p.y) + GAP), floor_y, size.y - h - 16.0)
 	var r := Rect2(Vector2(x, y), Vector2(w, h))
 	card_rect = r
 	var k := spring("card", 1.0, 20.0, 0.85)
-	var lx := clampf(p.x, r.position.x + 18.0, r.end.x - 18.0)
-	var ly := r.end.y if above else r.position.y
+	var edge: Vector2
+	match side:
+		"above":
+			edge = Vector2(clampf(p.x, r.position.x + 18.0, r.end.x - 18.0), r.end.y)
+		"below":
+			edge = Vector2(clampf(p.x, r.position.x + 18.0, r.end.x - 18.0), r.position.y)
+		"right":
+			edge = Vector2(r.position.x, clampf(p.y, r.position.y + 18.0, r.end.y - 18.0))
+		_:
+			edge = Vector2(r.end.x, clampf(p.y, r.position.y + 18.0, r.end.y - 18.0))
 	var leader := Color(LEADER.r, LEADER.g, LEADER.b, LEADER.a * k)
-	var reach := lerpf(ly, p.y, smoothstep(0.0, 1.0, k))
-	if absf(lx - p.x) < 1.0:
-		draw_line(Vector2(p.x, ly), Vector2(p.x, reach), leader, 1.0, true)
-	else:
-		var knee := Vector2(p.x, ly + (10.0 if above else -10.0))
-		draw_line(Vector2(lx, ly), knee, leader, 1.0, true)
-		draw_line(knee, knee.lerp(p, smoothstep(0.0, 1.0, k)), leader, 1.0, true)
+	draw_line(edge, edge.lerp(p, smoothstep(0.0, 1.0, k)), leader, 1.0, true)
 	draw_circle(p, 3.0, Color(1, 1, 1, 0.8 * k), true, -1.0, true)
-	layer(smoothstep(0.0, 1.0, k), Vector2(0, (1.0 - k) * (8.0 if above else -8.0)), 0.97 + 0.03 * k, Vector2(lx, ly))
+	var drift := (edge - p).normalized() * (1.0 - k) * -8.0
+	layer(smoothstep(0.0, 1.0, k), drift, 0.97 + 0.03 * k, edge)
 	hit(r, func() -> void: pass, "card")
 	panel(r, Graphite.GLASS, 20.0)
 	var tx := r.position.x + PAD

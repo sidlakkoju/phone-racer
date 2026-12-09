@@ -14,23 +14,31 @@ const GLASS_LAYER := 1 << 20
 const REACH := 400.0
 # Which control a mesh belongs to, by the name of the mesh or of a node above it.
 const OWNERS := [
+	# The recess the wing stows into.
+	["wing_well", "wing"],
 	["wing_", "wing"],
 	["bargeboard", "bargeboards"],
+	# The bullet fairings on the bargeboards' faces.
+	["thruster_fairing_f", "bargeboards"],
 	["flap_front", "flap"],
+	# The opening under the flap, seen when it is open.
+	["body_front_duct", "flap"],
 	["skirt_", "fans"],
 	["fan_", "fans"],
-	# The fans blow out through a duct in the tail, behind the rear panel, so the
-	# panel and the duct stand for them from the usual views.
+	# The four-cell duct box in the tail the fans blow out of, and the
+	# underfloor ramp that feeds them.
+	["body_rear", "fans"],
 	["body_under_duct", "fans"],
-	["body_blade", "fans"],
 	["headlight", "headlights"],
 	["light_head", "headlights"],
 	["door_hinge_l", "door_l"],
 	["door_hinge_r", "door_r"],
 	["trunk", "trunk"],
-	["glass_trunk", "trunk"],
 	["copv_trunk", "trunk"],
 ]
+# Meshes that pick their control but don't glow with it: fixed body around a
+# moving part, and things seen through glass, which would tint the whole window.
+const NO_GLOW := ["wing_well", "thruster_fairing_f", "body_front_duct", "body_rear", "body_under_duct", "door_card_", "copv_trunk", "headlight_bucket"]
 # The mesh a control's label points at: the one of these nearest the camera.
 const ANCHORS := {
 	"wing": ["wing_main"],
@@ -47,7 +55,7 @@ static var _shapes := {}
 
 var car: Car
 var model: CarModel
-# Control id -> its meshes, for highlights and labels.
+# Control id -> its meshes that glow when it is picked.
 var meshes := {}
 var _anchors := {}
 var _bounds := AABB()
@@ -109,7 +117,8 @@ func _build(c: Car, m: CarModel) -> void:
 		if id != "":
 			if not meshes.has(id):
 				meshes[id] = []
-			meshes[id].append(mi)
+			if not CarModel._named(String(mi.name), NO_GLOW):
+				meshes[id].append(mi)
 			for anchor: String in ANCHORS.get(id, []):
 				if String(mi.name) == anchor:
 					if not _anchors.has(id):
@@ -188,6 +197,22 @@ func anchor(id: String, camera: Camera3D) -> Vector3:
 
 
 ## The car's outline on screen, for placing labels above and below it.
+## Where a control's parts are on screen now, opened or not.
+func part_rect(id: String, camera: Camera3D) -> Rect2:
+	var r := Rect2()
+	var first := true
+	for mi: MeshInstance3D in meshes.get(id, []):
+		var box := mi.get_aabb()
+		for i in 8:
+			var p := mi.global_transform * box.get_endpoint(i)
+			if camera.is_position_behind(p):
+				continue
+			var s := camera.unproject_position(p)
+			r = Rect2(s, Vector2.ZERO) if first else r.expand(s)
+			first = false
+	return r
+
+
 func screen_rect(camera: Camera3D) -> Rect2:
 	var xf := car.global_transform
 	var r := Rect2()

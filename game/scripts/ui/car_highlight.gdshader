@@ -11,5 +11,5 @@ void fragment() {
 	float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	float rim = pow(1.0 - facing, 2.0);
 	ALBEDO = tint;
-	ALPHA = clamp(pick_glow * (0.22 + 0.55 * rim), 0.0, 1.0);
+	ALPHA = clamp(pick_glow * (0.3 + 0.3 * rim), 0.0, 1.0);
 }
