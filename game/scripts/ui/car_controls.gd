@@ -1,25 +1,24 @@
 class_name CarControls
 extends MenuDraw
 
-# Click a part of the car to work it, after Tesla's parked view: each part that
-# moves gets a thin leader line up (or down) to a two-line label, a grey state
-# or verb over the white part name, and the model moving is the feedback. The
-# doors and trunk act on one click; the aero parts, fans and headlights open a
-# small chooser of their settings. Clicking the part itself does the same as
-# its label, and the part glows while the cursor is on it.
-#
-# On the menu's car step the labels stay up around the turntable car; while
-# driving they show only while the cursor is on your car or a label, so they
-# don't sit over the race.
+# Click a part of the car to work it, after Tesla's parked view. Nothing shows
+# at rest: a part glows while the cursor is on it, and clicking it reveals one
+# card on a thin leader line, its state in grey over the part's white name, with
+# what it can do underneath. A second click there works the part: Open or Close
+# for the doors and trunk, a row of settings for the wing, bargeboards, front
+# flap, fans and headlights (each pair of bargeboards and headlights moves as
+# one). The model moving is the feedback. It works the same on the menu's
+# turntable car and on the car being driven.
 
-const LEADER := Color(1, 1, 1, 0.32)
+const LEADER := Color(1, 1, 1, 0.4)
 const VERB := Color(0.733, 0.737, 0.745)
-const NAME_SIZE := 19
-const VERB_SIZE := 15
-const ROW := 46.0
-const GAP := 26.0
+const NAME_SIZE := 20
+const VERB_SIZE := 14
+const PILL_H := 40.0
+const PILL_GAP := 8.0
+const MAX_W := 560.0
+const GAP := 34.0
 const CLICK_SLOP := 6.0
-const LINGER := 0.8
 const NAMES := {
 	"wing": "Rear wing",
 	"bargeboards": "Bargeboards",
@@ -43,17 +42,6 @@ const OPTION_NAMES := {
 	"off": "Off",
 	"on": "On",
 }
-const OPTION_NOTES := {
-	"wing:auto": "Follows speed, corners and braking",
-	"bargeboards:auto": "Out whenever the wing is up",
-	"flap:auto": "Open for downforce",
-	"fans:auto": "Run from a standstill",
-	"fans:off": "No fan suction",
-	"fans:on": "Skirts down, full suction",
-	"headlights:auto": "With the lighting",
-}
-# Labels for parts low on the car hang below it rather than above.
-const BELOW := ["fans", "flap", "bargeboards"]
 const BINARY := ["door_l", "door_r", "trunk"]
 const HIGHLIGHT := preload("res://scripts/ui/car_highlight.gdshader")
 
@@ -65,14 +53,20 @@ static var _highlight: ShaderMaterial
 var drive: DriveScene
 var car: Car
 var picker: CarPicker
+## The part whose card is showing, "" for none.
 var open_id := ""
 var hover_id := ""
+## Where the card is drawn, and each of its buttons by setting, for tests.
+var card_rect := Rect2()
+var buttons := {}
 var _act: CarActuators
 var _press_at := Vector2(-1, -1)
 var _press_id: Variant = null
-var _reveal_t := 0.0
+# Where the card's leader lands: the point clicked, on the part that was clicked.
+var _spot: Node3D
+var _spot_local := Vector3.ZERO
 var _glowing := {}
-var _label_rects := {}
+var _cursor := false
 
 
 func _ready() -> void:
@@ -104,7 +98,7 @@ func in_menu() -> bool:
 	return drive != null and drive.menu.active
 
 
-func _update(delta: float) -> void:
+func _update(_delta: float) -> void:
 	var c := target()
 	if c != car:
 		_set_glow("")
@@ -126,22 +120,33 @@ func _update(delta: float) -> void:
 	else:
 		picker = null
 	if picker == null:
+		hover_id = ""
+		_set_cursor(false)
 		visible = false
 		return
 	visible = true
 	if open_id != "" and not open_id in picker.controls():
 		open_id = ""
-	_reveal_t = LINGER if open_id != "" or hover_id != "" else _reveal_t - delta
 	if in_menu():
 		drive.showroom.hold_spin = hover_id != "" or open_id != ""
-	var want := hover_id if hover_id != "" else open_id
-	_set_glow(want, 1.0 if hover_id != "" else 0.55)
+	_set_cursor(hover_id != "" or (open_id != "" and over_hit(hover) and not card_rect.has_point(hover)) or _over_button(hover))
+	if hover_id != "":
+		_set_glow(hover_id, 1.0)
+	else:
+		_set_glow(open_id, 0.6)
 
 
-func revealed() -> float:
-	if picker == null:
-		return 0.0
-	return spring("reveal", 1.0 if in_menu() or _reveal_t > 0.0 else 0.0, 9.0, 1.0)
+func _set_cursor(on: bool) -> void:
+	if on != _cursor:
+		_cursor = on
+		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if on else Input.CURSOR_ARROW)
+
+
+func _over_button(at: Vector2) -> bool:
+	for r: Rect2 in buttons.values():
+		if r.has_point(at):
+			return true
+	return false
 
 
 func _set_glow(id: String, level := 1.0) -> void:
@@ -182,14 +187,25 @@ func set_control(id: String, value: String) -> void:
 		saved[id] = value
 
 
-func activate(id: String) -> void:
-	if _act == null or id == "":
-		return
-	if id in BINARY:
-		set_control(id, "closed" if _act.get_control(id) == "open" else "open")
+## Shows a part's card, or hides it when it is already showing. The leader
+## points at the given spot on the part (a mesh and a point in its frame), or
+## at the part's middle.
+func reveal(id: String, spot: Node3D = null, local := Vector3.ZERO) -> void:
+	if open_id == id and spot == null:
 		open_id = ""
-	else:
-		open_id = "" if open_id == id else id
+		return
+	if open_id != id:
+		springs.snap("card", 0.0)
+	open_id = id
+	_spot = spot
+	_spot_local = local
+
+
+## Opens a door or the trunk that is shut or closing, and closes one that is
+## open or opening.
+func toggle(id: String) -> void:
+	if _act != null:
+		set_control(id, "closed" if _act.get_control(id) == "open" else "open")
 
 
 func _input(event: InputEvent) -> void:
@@ -204,7 +220,11 @@ func _input(event: InputEvent) -> void:
 	var mm := event as InputEventMouseMotion
 	if mm != null:
 		hover = mm.position
-		_update_hover(mm.position)
+		hover_id = ""
+		if not (open_id != "" and card_rect.has_point(mm.position)):
+			var picked: Variant = _pick(mm.position)
+			if picked != null:
+				hover_id = String(picked)
 		return
 	var mb := event as InputEventMouseButton
 	if mb == null or mb.button_index != MOUSE_BUTTON_LEFT:
@@ -213,174 +233,150 @@ func _input(event: InputEvent) -> void:
 	if mb.pressed:
 		_press_at = mb.position
 		_press_id = null
-		if revealed() > 0.3 and click_at(mb.position):
+		if open_id != "" and click_at(mb.position):
 			get_viewport().set_input_as_handled()
 			return
-		open_id = ""
 		_press_id = _pick(mb.position)
 		return
-	var picked: Variant = _pick(mb.position) if mb.position.distance_to(_press_at) < CLICK_SLOP else null
-	if picked != null and picked == _press_id:
-		activate(String(picked))
+	# A click, not a drag to turn the car or the camera: on a part it shows that
+	# part's card, anywhere else it puts the card away.
+	if mb.position.distance_to(_press_at) < CLICK_SLOP and not (in_menu() and drive.menu_ui.over_hit(mb.position)):
+		var hit := _pick_hit(mb.position)
+		var picked: Variant = hit.get("control")
+		if picked != null and picked == _press_id and String(picked) != "":
+			if open_id == picked:
+				open_id = ""
+			else:
+				reveal(String(picked), hit["mesh"], hit["local"])
+		elif not (open_id != "" and card_rect.has_point(mb.position)):
+			open_id = ""
 	_press_id = null
 
 
-func _update_hover(at: Vector2) -> void:
-	hover_id = ""
-	for id: String in _label_rects:
-		if (_label_rects[id] as Rect2).has_point(at) and revealed() > 0.3:
-			hover_id = id
-			return
-	if open_id != "" and over_hit(at):
-		return
-	var picked: Variant = _pick(at)
-	if picked != null:
-		hover_id = String(picked)
-		_reveal_t = LINGER
-
-
 func _pick(at: Vector2) -> Variant:
+	return _pick_hit(at).get("control")
+
+
+func _pick_hit(at: Vector2) -> Dictionary:
 	var cam := camera()
 	if cam == null or picker == null:
-		return null
+		return {}
 	if in_menu() and drive.menu_ui.over_hit(at):
-		return null
-	return picker.pick(cam, at)
+		return {}
+	return picker.pick_hit(cam, at)
 
 
 # --- drawing -----------------------------------------------------------------
 
 func _draw() -> void:
 	_begin()
-	_label_rects.clear()
+	buttons.clear()
 	var cam := camera()
-	var k := revealed()
-	if cam == null or picker == null or k < 0.01:
+	if cam == null or picker == null or open_id == "" or _act == null:
+		card_rect = Rect2()
 		return
+	var id := open_id
+	var p3 := _spot.global_transform * _spot_local if is_instance_valid(_spot) else picker.anchor(id, cam)
+	if cam.is_position_behind(p3):
+		card_rect = Rect2()
+		return
+	var p := cam.unproject_position(p3)
+	var actions := _actions(id)
+	# Lay the buttons out in rows to find the card's size.
+	var inner := MAX_W - PAD * 2.0
+	var rows: Array = [[]]
+	var row_w := 0.0
+	var widest := 0.0
+	for act: Array in actions:
+		var w := Graphite.width(Graphite.caps(), String(act[1]).to_upper(), 15) + 34.0
+		if row_w > 0.0 and row_w + PILL_GAP + w > inner:
+			rows.append([])
+			row_w = 0.0
+		row_w += (PILL_GAP if row_w > 0.0 else 0.0) + w
+		widest = maxf(widest, row_w)
+		rows[-1].append([act, w])
+	var head_w := maxf(Graphite.width(Graphite.title(600), NAMES[id], NAME_SIZE), Graphite.width(Graphite.title(500), _verb(id), VERB_SIZE))
+	var w := maxf(widest, head_w) + PAD * 2.0
+	var h := PAD + VERB_SIZE + 6.0 + NAME_SIZE + 14.0 + rows.size() * (PILL_H + PILL_GAP) - PILL_GAP + PAD
+	# Above the car where there is room, else below it; the leader drops to the part.
 	var inside := cam is ChaseCamera and (cam as ChaseCamera).is_inside()
 	var outline := picker.screen_rect(cam)
-	var labels := []
-	for id: String in picker.controls():
-		if inside and id != hover_id and id != open_id:
-			continue
-		var p3 := picker.anchor(id, cam)
-		if cam.is_position_behind(p3):
-			continue
-		var p := cam.unproject_position(p3)
-		var clear := picker.clear_view(cam, id, p3)
-		var shown := spring("seen:" + id, 1.0 if clear or id == hover_id or id == open_id else 0.32, 8.0, 1.0)
-		var w := maxf(Graphite.width(Graphite.title(600), NAMES[id], NAME_SIZE), Graphite.width(Graphite.title(500), _verb(id), VERB_SIZE)) + 18.0
-		labels.append({"id": id, "at": p, "w": w, "below": id in BELOW, "alpha": shown, "row": 0})
-	_stack(labels, false)
-	_stack(labels, true)
-	var open_label := {}
-	for l: Dictionary in labels:
-		var below: bool = l["below"]
-		var p: Vector2 = l["at"]
-		var row: int = l["row"]
-		var y: float
-		if inside:
-			y = p.y - 70.0
-			below = false
-		elif below:
-			y = maxf(outline.end.y, p.y) + GAP + 22.0 + row * ROW
-		else:
-			y = minf(outline.position.y, p.y) - GAP - row * ROW
-		_label(l, y, below, k)
-		if l["id"] == open_id:
-			open_label = l
-	if not open_label.is_empty():
-		_chooser(open_label, k)
-
-
-# Spreads one band of labels over rows so none overlap, nearest the car first.
-func _stack(labels: Array, below: bool) -> void:
-	var band := labels.filter(func(l: Dictionary) -> bool: return l["below"] == below)
-	band.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["at"].x < b["at"].x)
-	var ends := []
-	for l: Dictionary in band:
-		var x: float = l["at"].x
-		var row := 0
-		while row < ends.size() and x < float(ends[row]) + 16.0:
-			row += 1
-		if row == ends.size():
-			ends.append(0.0)
-		ends[row] = x + float(l["w"])
-		l["row"] = row
-
-
-func _label(l: Dictionary, y: float, below: bool, k: float) -> void:
-	var id: String = l["id"]
-	var p: Vector2 = l["at"]
-	var alpha: float = l["alpha"] * k
-	var x := clampf(p.x, 12.0, size.x - float(l["w"]) - 12.0)
-	var top := y - VERB_SIZE - 10.0 if not below else y - VERB_SIZE - 10.0
-	var r := Rect2(Vector2(x - 10.0, top - 8.0), Vector2(float(l["w"]) + 14.0, NAME_SIZE + VERB_SIZE + 28.0))
-	_label_rects[id] = r
-	var on := id == hover_id or id == open_id
-	var lift := spring("lbl:" + id, 1.0 if on else 0.0, 18.0, 0.8)
-	hit(r, func() -> void: activate(id), "lbl:" + id)
-	if lift > 0.01:
-		glass.panel(r, 14.0, Graphite.GLASS_SOFT, alpha * lift, Transform2D.IDENTITY)
-		pill(r, Color(1, 1, 1, 0.06 * lift * alpha), 14.0)
-	var line_x := x if absf(x - p.x) < 1.0 else x
-	var end_y := y + 8.0 if not below else top - 6.0
-	var leader := Color(LEADER.r, LEADER.g, LEADER.b, LEADER.a * alpha * (1.0 + 0.8 * lift))
-	if absf(x - p.x) < 1.0:
-		draw_line(Vector2(p.x, p.y), Vector2(p.x, end_y), leader, 1.0, true)
-	else:
-		# Pushed in from the screen edge: the leader bends to reach the label.
-		var mid := Vector2(p.x, end_y)
-		draw_line(p, mid, leader, 1.0, true)
-		draw_line(mid, Vector2(line_x, end_y), leader, 1.0, true)
-	draw_circle(p, 2.0 + 1.0 * lift, Color(1, 1, 1, 0.55 * alpha), true, -1.0, true)
-	var moving := _moving(id)
-	var verb_col := VERB.lerp(Graphite.TEXT, lift)
-	Graphite.text(self, Vector2(x + 4.0, top + VERB_SIZE), _verb(id), Graphite.title(500), VERB_SIZE, Color(verb_col.r, verb_col.g, verb_col.b, alpha))
-	if moving:
-		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
-		draw_circle(Vector2(x - 3.0, top + VERB_SIZE * 0.6), 2.5, Color(Graphite.AMBER.r, Graphite.AMBER.g, Graphite.AMBER.b, alpha * (0.4 + 0.6 * pulse)), true, -1.0, true)
-	Graphite.text(self, Vector2(x + 4.0, top + VERB_SIZE + 6.0 + NAME_SIZE), NAMES[id], Graphite.title(600), NAME_SIZE, Color(1, 1, 1, alpha))
-
-
-# The settings of one part, in a small glass card by its label.
-func _chooser(l: Dictionary, k: float) -> void:
-	var id: String = l["id"]
-	var options: Array = CarActuators.CONTROLS[id]["options"]
-	var w := 300.0
-	var row_h := 50.0
-	var h := 62.0 + options.size() * row_h + 12.0
-	var lr: Rect2 = _label_rects[id]
-	var x := clampf(lr.position.x, 12.0, size.x - w - 12.0)
-	var y := lr.end.y + 10.0
-	if y + h > size.y - 12.0:
-		y = lr.position.y - h - 10.0
-	y = clampf(y, 12.0, size.y - h - 12.0)
-	var open := spring("chooser:" + id, 1.0, 20.0, 0.82)
-	layer(k * smoothstep(0.0, 1.0, open), Vector2(0, (1.0 - open) * 8.0), 0.97 + 0.03 * open, Vector2(x, y))
+	var floor_y := 112.0 if in_menu() else 20.0
+	var x := clampf(p.x - 26.0, _left_edge(), size.x - w - 16.0)
+	var y := (p.y - 90.0 if inside else minf(outline.position.y, p.y) - GAP) - h
+	var above := y >= floor_y
+	if not above:
+		y = clampf((p.y + 90.0 if inside else maxf(outline.end.y, p.y) + GAP), floor_y, size.y - h - 16.0)
 	var r := Rect2(Vector2(x, y), Vector2(w, h))
-	hit(r, func() -> void: pass, "chooser")
-	panel(r, Graphite.GLASS, 22.0)
-	caps(Vector2(x + 22.0, y + 32.0), NAMES[id], DIM, 14)
-	var current := _act.get_control(id)
-	var cy := y + 50.0
-	for o: String in options:
-		var rr := Rect2(Vector2(x + 10.0, cy), Vector2(w - 20.0, row_h - 6.0))
-		var over := hit(rr, func() -> void: set_control(id, o), "opt:%s:%s" % [id, o])
-		var on := o == current
-		var sel := spring("opt:%s:%s" % [id, o], 1.0 if on else (0.35 if over else 0.0), 20.0, 0.85)
-		if sel > 0.01:
-			pill(_scaled(rr, press("opt:%s:%s" % [id, o])), Color(1, 1, 1, 0.13 * sel), 14.0)
-		heading(Vector2(rr.position.x + 16.0, rr.position.y + 21.0), OPTION_NAMES[o], 17, TEXT if on else Graphite.SOFT)
-		var note: String = OPTION_NOTES.get(id + ":" + o, "")
-		if on and o == "auto":
-			note = "Now " + _auto_state(id).to_lower()
-		if note != "":
-			label(Vector2(rr.position.x + 16.0, rr.position.y + 38.0), note, 11, DIM)
-		if on:
-			draw_circle(Vector2(rr.end.x - 20.0, rr.get_center().y), 4.5, a(Graphite.TEXT), true, -1.0, true)
-		cy += row_h
+	card_rect = r
+	var k := spring("card", 1.0, 20.0, 0.85)
+	var lx := clampf(p.x, r.position.x + 18.0, r.end.x - 18.0)
+	var ly := r.end.y if above else r.position.y
+	var leader := Color(LEADER.r, LEADER.g, LEADER.b, LEADER.a * k)
+	var reach := lerpf(ly, p.y, smoothstep(0.0, 1.0, k))
+	if absf(lx - p.x) < 1.0:
+		draw_line(Vector2(p.x, ly), Vector2(p.x, reach), leader, 1.0, true)
+	else:
+		var knee := Vector2(p.x, ly + (10.0 if above else -10.0))
+		draw_line(Vector2(lx, ly), knee, leader, 1.0, true)
+		draw_line(knee, knee.lerp(p, smoothstep(0.0, 1.0, k)), leader, 1.0, true)
+	draw_circle(p, 3.0, Color(1, 1, 1, 0.8 * k), true, -1.0, true)
+	layer(smoothstep(0.0, 1.0, k), Vector2(0, (1.0 - k) * (8.0 if above else -8.0)), 0.97 + 0.03 * k, Vector2(lx, ly))
+	hit(r, func() -> void: pass, "card")
+	panel(r, Graphite.GLASS, 20.0)
+	var tx := r.position.x + PAD
+	var ty := r.position.y + PAD + VERB_SIZE
+	Graphite.text(self, Vector2(tx, ty), _verb(id), Graphite.title(500), VERB_SIZE, a(VERB))
+	if _moving(id):
+		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
+		draw_circle(Vector2(tx + Graphite.width(Graphite.title(500), _verb(id), VERB_SIZE) + 9.0, ty - VERB_SIZE * 0.35), 3.0, a(Graphite.AMBER, 0.4 + 0.6 * pulse), true, -1.0, true)
+	ty += 6.0 + NAME_SIZE
+	Graphite.text(self, Vector2(tx, ty), NAMES[id], Graphite.title(600), NAME_SIZE, a(TEXT))
+	var by := ty + 14.0
+	for row: Array in rows:
+		var bx := tx
+		for item: Array in row:
+			var act: Array = item[0]
+			var bw: float = item[1]
+			var br := Rect2(Vector2(bx, by), Vector2(bw, PILL_H))
+			buttons[String(act[0])] = Rect2(_xf * br.position, br.size * _xf.get_scale())
+			_pill_button(br, String(act[1]).to_upper(), act[2], bool(act[3]), "car:%s:%s" % [id, act[0]])
+			bx += bw + PILL_GAP
+		by += PILL_H + PILL_GAP
 	end_layer()
+
+
+# A setting or action: white when it is the one in use (or the only action),
+# glass otherwise, both in the same capitals.
+func _pill_button(r: Rect2, text: String, action: Callable, on: bool, key: String) -> void:
+	var over := hit(r, action, key)
+	var rr := _scaled(r, press(key))
+	var lit := spring(key + ":on", 1.0 if on else 0.0, 20.0, 0.85)
+	if lit < 0.99:
+		panel(rr, Graphite.GLASS_SOFT, rr.size.y * 0.5)
+	if over and lit < 0.5:
+		pill(rr, Color(1, 1, 1, 0.1))
+	if lit > 0.01:
+		pill(rr, Color(1, 1, 1, lit * (0.94 if over else 1.0)))
+	Graphite.text_c(self, Vector2(rr.get_center().x, rr.get_center().y + 15 * 0.36), text, Graphite.caps(), 15, a(TEXT.lerp(Graphite.INK, lit)))
+
+
+# What a part's card offers, as [key, text, action, highlighted]: one button for
+# a door or the trunk, a button per setting for the rest, the current one lit.
+func _actions(id: String) -> Array:
+	if id in BINARY:
+		var open := _act.get_control(id) == "open"
+		return [["toggle", "Close" if open else "Open", func() -> void: toggle(id), true]]
+	var out := []
+	var current := _act.get_control(id)
+	for o: String in CarActuators.CONTROLS[id]["options"]:
+		out.append([o, OPTION_NAMES[o], func() -> void: set_control(id, o), o == current])
+	return out
+
+
+# Cards keep clear of the menu's car panel on the left.
+func _left_edge() -> float:
+	return MARGIN + MenuUi.LEFT_W + 16.0 if in_menu() else 16.0
 
 
 # --- state text --------------------------------------------------------------
@@ -399,7 +395,7 @@ func _verb(id: String) -> String:
 	if id in BINARY:
 		if _moving(id):
 			return "Opening" if c == "open" else "Closing"
-		return "Close" if c == "open" else "Open"
+		return "Open" if c == "open" else "Closed"
 	if c == "auto":
 		return "Auto · " + _auto_state(id)
 	return OPTION_NAMES[c]

@@ -8,6 +8,9 @@ extends RefCounted
 # cars someone points at get these bodies, and only once.
 
 const LAYER := 1 << 19
+# The windscreen and other glass that isn't part of a control: it blocks clicks
+# from outside the car, and is let through from the cockpit, where it hides.
+const GLASS_LAYER := 1 << 20
 const REACH := 400.0
 # Which control a mesh belongs to, by the name of the mesh or of a node above it.
 const OWNERS := [
@@ -16,6 +19,7 @@ const OWNERS := [
 	["flap_front", "flap"],
 	["skirt_", "fans"],
 	["fan_", "fans"],
+	["body_under_duct", "fans"],
 	["headlight", "headlights"],
 	["light_head", "headlights"],
 	["door_hinge_l", "door_l"],
@@ -29,7 +33,7 @@ const ANCHORS := {
 	"wing": ["wing_main"],
 	"bargeboards": ["bargeboard_l", "bargeboard_r"],
 	"flap": ["flap_front"],
-	"fans": ["skirt_side_l", "skirt_side_r", "skirt_front", "skirt_rear"],
+	"fans": ["fan_2", "fan_3"],
 	"headlights": ["headlight_cover_l", "headlight_cover_r"],
 	"door_l": ["door_l"],
 	"door_r": ["door_r"],
@@ -83,14 +87,14 @@ func _build(c: Car, m: CarModel) -> void:
 		var id := owner_of(mi, root)
 		if id != "" and not id in offered:
 			id = ""
-		# The windscreen hides in the cockpit view, so it never blocks a click.
-		if id == "" and String(mi.name).begins_with("glass"):
-			continue
+		var glass := id == "" and String(mi.name).begins_with("glass")
 		var body := StaticBody3D.new()
 		body.name = "Pick"
-		body.collision_layer = LAYER
+		body.collision_layer = GLASS_LAYER if glass else LAYER
 		body.collision_mask = 0
 		body.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		# The menu's turntable car doesn't process, and a disabled body leaves the world.
+		body.process_mode = Node.PROCESS_MODE_ALWAYS
 		body.set_meta("control", id)
 		body.set_meta("car", c.get_instance_id())
 		var shape := CollisionShape3D.new()
@@ -108,7 +112,6 @@ func _build(c: Car, m: CarModel) -> void:
 					if not _anchors.has(id):
 						_anchors[id] = []
 					_anchors[id].append(mi)
-	_query.collision_mask = LAYER
 	_query.hit_back_faces = true
 
 
@@ -130,10 +133,19 @@ func controls() -> Array:
 ## The control under a screen point, "" for another part of this car, or null
 ## when the ray misses the car.
 func pick(camera: Camera3D, at: Vector2) -> Variant:
+	var hit := pick_hit(camera, at)
+	return null if hit.is_empty() else hit["control"]
+
+
+## The pick under a screen point with where it landed: {"control", "mesh",
+## "local"} (the point in the mesh's own frame, so it rides on a moving part),
+## or {} on a miss.
+func pick_hit(camera: Camera3D, at: Vector2) -> Dictionary:
 	var hit := _ray(camera.project_ray_origin(at), camera.project_ray_normal(at) * REACH)
 	if hit.is_empty():
-		return null
-	return hit["collider"].get_meta("control", "")
+		return {}
+	var mesh := (hit["collider"] as Node).get_parent() as Node3D
+	return {"control": String(hit["collider"].get_meta("control", "")), "mesh": mesh, "local": mesh.global_transform.affine_inverse() * (hit["position"] as Vector3)}
 
 
 ## Whether nothing of this car stands between the camera and a control's label
@@ -147,6 +159,8 @@ func clear_view(camera: Camera3D, id: String, point: Vector3) -> bool:
 func _ray(from: Vector3, along: Vector3) -> Dictionary:
 	if not car.is_inside_tree():
 		return {}
+	var inside := _bounds.grow(-0.05).has_point(car.global_transform.affine_inverse() * from)
+	_query.collision_mask = LAYER if inside else LAYER | GLASS_LAYER
 	_query.from = from
 	_query.to = from + along
 	var hit := car.get_world_3d().direct_space_state.intersect_ray(_query)

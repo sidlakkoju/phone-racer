@@ -5,3 +5,5 @@
 [resource]
 script = ExtResource("1_4hsw1")
 ai_level = 5.0
+car = 2.0
+mode = "free"

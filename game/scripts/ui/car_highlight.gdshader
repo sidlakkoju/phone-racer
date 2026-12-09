@@ -9,5 +9,5 @@ uniform vec3 tint : source_color = vec3(0.78, 0.86, 1.0);
 void fragment() {
 	float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	float rim = pow(1.0 - facing, 2.5);
-	ALBEDO = tint * pick_glow * (0.07 + 0.55 * rim);
+	ALBEDO = tint * pick_glow * (0.16 + 0.9 * rim);
 }
