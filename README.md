@@ -40,7 +40,7 @@ Install Godot 4.7 from your distribution (on Arch: `pacman -S godot`), then buil
 
 ### Web
 
-The game also runs in the browser at <https://sidlakkoju.github.io/phone-racer/>, with the keyboard on a computer, and with tilt and touch on a phone. `tools/build_web.sh --serve` builds it locally; [tools/web/README.md](tools/web/README.md) has the details.
+The game also runs in the browser at <https://sidlakkoju.github.io/phone-racer/>, with the keyboard or the iPhone controller on a computer, and with tilt and touch on a phone. `tools/build_web.sh --serve` builds it locally; [tools/web/README.md](tools/web/README.md) has the details.
 
 ### iPhone (first time)
 
@@ -152,6 +152,7 @@ The tuning panel covers the car, handling, AI level and field size, lighting (su
 - `controller/`: the SwiftUI iPhone app. The Xcode project is generated from `project.yml` with `xcodegen generate`.
 - `art/`: Blender sources and build scripts for the car and trackside assets, plus audio analysis material.
 - `tools/`: install, build, tuning and debugging scripts.
+- `web/signal/`: the pairing server that introduces the iPhone controller to the web version.
 - `docs/`: design notes:
   - [PLAN](docs/PLAN.md)
   - [AI tuning](docs/AI_TUNING.md)

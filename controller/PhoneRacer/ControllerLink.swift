@@ -35,22 +35,44 @@ struct GameState: Equatable {
 struct PairingPayload {
     let hosts: [String]
     let port: UInt16
+    /// Set when pairing with the web build: the game is in a browser, reached
+    /// over WebRTC after meeting in this room on the pairing server.
+    let room: String?
+    let signal: URL?
+
+    var isWeb: Bool { room != nil && signal != nil }
 
     init(hosts: [String], port: UInt16) {
         self.hosts = hosts
         self.port = port
+        self.room = nil
+        self.signal = nil
     }
 
+    init(room: String, signal: URL) {
+        self.hosts = []
+        self.port = ControllerLink.defaultPort
+        self.room = room
+        self.signal = signal
+    }
+
+    /// phoneracer://pair?hosts=<a,b>&port=<n> from the desktop game, or
+    /// phoneracer://pair?room=<code>&signal=<wss URL> from the web build.
     init?(string: String) {
         guard let c = URLComponents(string: string), c.scheme == "phoneracer", c.host == "pair" else { return nil }
         let items = c.queryItems ?? []
+        if let room = items.first(where: { $0.name == "room" })?.value, !room.isEmpty,
+           let signal = items.first(where: { $0.name == "signal" })?.value.flatMap(URL.init(string:)),
+           ["ws", "wss"].contains(signal.scheme ?? "") {
+            self.init(room: room, signal: signal)
+            return
+        }
         let hosts = (items.first { $0.name == "hosts" }?.value ?? "")
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
         guard !hosts.isEmpty else { return nil }
-        self.hosts = hosts
-        self.port = items.first { $0.name == "port" }?.value.flatMap(UInt16.init) ?? ControllerLink.defaultPort
+        self.init(hosts: hosts, port: items.first { $0.name == "port" }?.value.flatMap(UInt16.init) ?? ControllerLink.defaultPort)
     }
 }
 
@@ -98,6 +120,7 @@ final class ControllerLink: @unchecked Sendable {
     private let netQueue = DispatchQueue(label: "controller.net", qos: .userInteractive)
 
     private var connection: NWConnection?
+    private var web: WebRTCLink?
     private var fallbackTimer: DispatchSourceTimer?
     private var watchdog: DispatchSourceTimer?
     private var started = false
@@ -169,8 +192,30 @@ final class ControllerLink: @unchecked Sendable {
         port = payload.port
         lastEcho = 0
         rttFilled = 0
+        let oldWeb = web
+        web = nil
+        let oldConnection = payload.isWeb ? connection : nil
+        if payload.isWeb { connection = nil }
         lock.unlock()
-        openCurrentHost()
+        oldWeb?.close()
+        oldConnection?.cancel()
+        if let room = payload.room, let signal = payload.signal {
+            openWeb(room: room, signal: signal)
+        } else {
+            openCurrentHost()
+        }
+    }
+
+    private func openWeb(room: String, signal: URL) {
+        let link = WebRTCLink(signal: signal, room: room)
+        link.onPacket = { [weak self] data in self?.handleIncoming(data) }
+        link.onState = { [weak self] text in self?.setState(text) }
+        lock.lock()
+        web = link
+        attemptStarted = Self.nowMicros()
+        state = "Looking for the game in room \(room)…"
+        lock.unlock()
+        link.start()
     }
 
     func setThrottle(_ value: Float) {
@@ -271,7 +316,8 @@ final class ControllerLink: @unchecked Sendable {
             return sorted[min(sorted.count - 1, Int((p * Double(sorted.count - 1)).rounded()))]
         }
         let linked = lastEcho > 0 && now - lastEcho < 1_000_000
-        let host = hosts.isEmpty ? "" : hosts[hostIndex]
+        let host = web != nil ? "the browser" : (hosts.isEmpty ? "" : hosts[hostIndex])
+        let paired = web != nil || !hosts.isEmpty
         return LinkSnapshot(
             steerRad: steer,
             throttle: Double(throttle),
@@ -281,7 +327,7 @@ final class ControllerLink: @unchecked Sendable {
             rttP50Ms: pct(0.5),
             rttP95Ms: pct(0.95),
             rttMaxMs: sorted.last ?? 0,
-            state: linked ? "Connected to \(host)" : (hosts.isEmpty ? "Not paired" : state),
+            state: linked ? "Connected to \(host)" : (paired ? state : "Not paired"),
             linked: linked,
             motionAvailable: fallbackTimer == nil
         )
@@ -317,7 +363,7 @@ final class ControllerLink: @unchecked Sendable {
         lock.lock()
         let now = Self.nowMicros()
         let lastHeard = max(lastEcho, attemptStarted)
-        let shouldAdvance = !hosts.isEmpty && attemptStarted > 0 && now - lastHeard > 1_500_000
+        let shouldAdvance = web == nil && !hosts.isEmpty && attemptStarted > 0 && now - lastHeard > 1_500_000
         if shouldAdvance {
             hostIndex = (hostIndex + 1) % hosts.count
         }
@@ -354,9 +400,10 @@ final class ControllerLink: @unchecked Sendable {
         let pitch = orbitPitch
         let zoom = orbitZoom
         let conn = connection
-        if conn != nil { sentCount += 1 }
+        let web = self.web
+        if conn != nil || web?.isOpen == true { sentCount += 1 }
         lock.unlock()
-        guard let conn else { return }
+        guard conn != nil || web != nil else { return }
         packet.withUnsafeMutableBytes { p in
             p.storeBytes(of: Wire.magic.littleEndian, toByteOffset: 0, as: UInt16.self)
             p.storeBytes(of: Wire.version, toByteOffset: 2, as: UInt8.self)
@@ -371,7 +418,11 @@ final class ControllerLink: @unchecked Sendable {
             p.storeBytes(of: pitch.bitPattern.littleEndian, toByteOffset: 36, as: UInt32.self)
             p.storeBytes(of: zoom.bitPattern.littleEndian, toByteOffset: 40, as: UInt32.self)
         }
-        conn.send(content: packet, completion: .idempotent)
+        if let web {
+            web.send(packet)
+        } else {
+            conn?.send(content: packet, completion: .idempotent)
+        }
     }
 
     private func receive(on conn: NWConnection) {
@@ -393,8 +444,13 @@ final class ControllerLink: @unchecked Sendable {
         packet.append(body)
         lock.lock()
         let conn = connection
+        let web = self.web
         lock.unlock()
-        conn?.send(content: packet, completion: .idempotent)
+        if let web {
+            web.send(packet)
+        } else {
+            conn?.send(content: packet, completion: .idempotent)
+        }
     }
 
     private func handleIncoming(_ data: Data) {

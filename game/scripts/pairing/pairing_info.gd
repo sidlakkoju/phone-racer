@@ -22,6 +22,8 @@ static func local_hosts() -> PackedStringArray:
 
 
 static func pairing_url(port: int) -> String:
+	if OS.has_feature("web"):
+		return WebPhoneLink.pairing_url()
 	return "phoneracer://pair?hosts=%s&port=%d" % [",".join(local_hosts()), port]
 
 

@@ -1,5 +1,7 @@
 # Builds the web version (tools/build_web.sh) and publishes it on GitHub Pages.
 # Pull requests that touch the game build it too, without publishing.
+# Repository variable PHONE_RACER_SIGNAL is the pairing server's wss:// URL
+# (web/signal); without it the site runs but can't pair an iPhone.
 name: Web
 
 on:
@@ -76,6 +78,8 @@ jobs:
           restore-keys: cargo-web-
 
       - name: Build
+        env:
+          PHONE_RACER_SIGNAL: ${{ vars.PHONE_RACER_SIGNAL }}
         run: |
           tools/build_native.sh
           # A fresh checkout needs a full import before export sees every script class.

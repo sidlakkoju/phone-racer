@@ -12,6 +12,8 @@ struct ContentView: View {
     @State private var lookingBack = false
     private let stateTimer = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
     @AppStorage("macPort") private var savedPort = Int(ControllerLink.defaultPort)
+    @AppStorage("webRoom") private var savedRoom = ""
+    @AppStorage("webSignal") private var savedSignal = ""
     @State private var scanning = false
     @State private var enteringHost = false
     @State private var manualHost = ""
@@ -734,6 +736,9 @@ struct ContentView: View {
     }
 
     private var savedPayload: PairingPayload? {
+        if !savedRoom.isEmpty, let signal = URL(string: savedSignal) {
+            return PairingPayload(room: savedRoom, signal: signal)
+        }
         let hosts = savedHosts.split(separator: ",").map(String.init).filter { !$0.isEmpty }
         guard !hosts.isEmpty, let port = UInt16(exactly: savedPort) else { return nil }
         return PairingPayload(hosts: hosts, port: port)
@@ -742,6 +747,8 @@ struct ContentView: View {
     private func apply(_ payload: PairingPayload) {
         savedHosts = payload.hosts.joined(separator: ",")
         savedPort = Int(payload.port)
+        savedRoom = payload.room ?? ""
+        savedSignal = payload.signal?.absoluteString ?? ""
         scanning = false
         link.pair(payload)
     }

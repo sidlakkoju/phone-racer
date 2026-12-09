@@ -99,6 +99,9 @@ godot --headless --import >/dev/null 2>&1 || true
 godot --headless --export-release Web "$out/index.html" > "$out.log" 2>&1 || true
 grep -E "ERROR|SCRIPT ERROR" "$out.log" | head -20 || true
 [[ -f "$out/index.pck" ]] || { echo "export failed, see $out.log" >&2; exit 1; }
+# The pairing server the phone link uses (web/signal); ?signal= overrides it.
+signal=${PHONE_RACER_SIGNAL:-}
+printf 'window.phoneRacerConfig = %s;\n' "$(python3 -c 'import json,sys; print(json.dumps({"signal": sys.argv[1]}))' "$signal")" > "$out/config.js"
 mkdir -p "$out/fonts"
 cp "$root/game/ui/fonts/InterTight.ttf" "$root/game/ui/fonts/JetBrainsMono.ttf" "$out/fonts/"
 du -sh "$out"/*

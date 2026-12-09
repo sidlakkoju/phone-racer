@@ -15,6 +15,10 @@ const SEQ_MOD := 0x100000000
 const SEQ_HALF := 0x80000000
 const SESSION_RESET_BACKSTEP := 512
 const MAX_PENDING_SAMPLES := 4096
+# The web build's phone has no address: replies to it go back over WebRTC
+# whatever address they name, so it is given this one for the code that checks.
+const WEB_PEER_IP := "webrtc"
+const WEB_PEER_PORT := 1
 
 @export var port := 47800
 @export var timeout_usec := 500000
@@ -38,6 +42,7 @@ var last_packet_age_usec := -1
 var local := OS.has_feature("ios") or OS.get_environment("PHONE_RACER_TOUCH") == "1" or WebPage.touch()
 
 var _udp := PacketPeerUDP.new()
+var _web: WebPhoneLink
 var _thread := Thread.new()
 var _mutex := Mutex.new()
 var _running := false
@@ -75,8 +80,11 @@ func _ready() -> void:
 		port = port_override.to_int()
 	if local:
 		return
-	# Browsers have no UDP sockets.
+	# Browsers have no UDP sockets: the web build reaches the phone over WebRTC,
+	# polled from _physics_process on the main thread.
 	if OS.has_feature("web"):
+		_web = WebPhoneLink.new()
+		_running = true
 		return
 	var err := _udp.bind(port, "*")
 	if err != OK:
@@ -91,14 +99,18 @@ func _exit_tree() -> void:
 	if _thread.is_started():
 		_thread.wait_to_finish()
 	_udp.close()
+	if _web != null:
+		_web.close()
 	if _log:
 		_log.close()
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if local:
 		connected = true
 		return
+	if _web != null:
+		_poll_web(delta)
 	var now := Time.get_ticks_usec()
 	_mutex.lock()
 	steer_rad = _steer
@@ -156,6 +168,9 @@ func send_message(ip: String, to_port: int, type: int, payload: PackedByteArray)
 	packet[2] = VERSION
 	packet[3] = type
 	packet.append_array(payload)
+	if _web != null:
+		_web.send(packet)
+		return
 	_mutex.lock()
 	_outbox.append([ip, to_port, packet])
 	_mutex.unlock()
@@ -194,31 +209,58 @@ func _receive_loop() -> void:
 			var arrival := Time.get_ticks_usec()
 			var ip := _udp.get_packet_ip()
 			var from_port := _udp.get_packet_port()
-			if _is_command_packet(packet):
-				_mutex.lock()
-				_commands.append({"ip": ip, "port": from_port, "body": packet.slice(4).get_string_from_utf8()})
-				_mutex.unlock()
-				continue
 			if not _is_input_packet(packet):
+				_take_command(packet, ip, from_port)
 				continue
-			var seq := packet.decode_u32(4)
-			var phone_time := packet.decode_u64(8)
 			if ip != dest_ip or from_port != dest_port:
 				dest_ip = ip
 				dest_port = from_port
 				_udp.set_dest_address(dest_ip, dest_port)
-			echo.encode_u32(4, seq)
-			echo.encode_u64(8, phone_time)
-			echo.encode_u32(16, Time.get_ticks_usec() - arrival)
-			_udp.put_packet(echo)
-			var peer := "%s:%d" % [ip, from_port]
-			if _log:
-				_log.store_line("%d,%d,%d,%s" % [arrival, seq, phone_time, peer])
-			_mutex.lock()
-			if _ingest(packet, seq, phone_time, arrival, peer):
-				_peer_ip = ip
-				_peer_port = from_port
-			_mutex.unlock()
+			_udp.put_packet(_echo(echo, packet, arrival))
+			_take_input(packet, ip, from_port, arrival)
+
+
+func _poll_web(delta: float) -> void:
+	var echo := PackedByteArray()
+	echo.resize(ECHO_SIZE)
+	echo.encode_u16(0, MAGIC)
+	echo[2] = VERSION
+	echo[3] = TYPE_ECHO
+	for packet in _web.poll(delta):
+		var arrival := Time.get_ticks_usec()
+		if not _is_input_packet(packet):
+			_take_command(packet, WEB_PEER_IP, WEB_PEER_PORT)
+			continue
+		_web.send(_echo(echo, packet, arrival))
+		_take_input(packet, WEB_PEER_IP, WEB_PEER_PORT, arrival)
+
+
+func _echo(echo: PackedByteArray, packet: PackedByteArray, arrival: int) -> PackedByteArray:
+	echo.encode_u32(4, packet.decode_u32(4))
+	echo.encode_u64(8, packet.decode_u64(8))
+	echo.encode_u32(16, Time.get_ticks_usec() - arrival)
+	return echo
+
+
+func _take_command(packet: PackedByteArray, ip: String, from_port: int) -> void:
+	if not _is_command_packet(packet):
+		return
+	_mutex.lock()
+	_commands.append({"ip": ip, "port": from_port, "body": packet.slice(4).get_string_from_utf8()})
+	_mutex.unlock()
+
+
+func _take_input(packet: PackedByteArray, ip: String, from_port: int, arrival: int) -> void:
+	var seq := packet.decode_u32(4)
+	var phone_time := packet.decode_u64(8)
+	var peer := "%s:%d" % [ip, from_port]
+	if _log:
+		_log.store_line("%d,%d,%d,%s" % [arrival, seq, phone_time, peer])
+	_mutex.lock()
+	if _ingest(packet, seq, phone_time, arrival, peer):
+		_peer_ip = ip
+		_peer_port = from_port
+	_mutex.unlock()
 
 
 func _is_command_packet(packet: PackedByteArray) -> bool:

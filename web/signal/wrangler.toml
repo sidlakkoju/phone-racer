@@ -1,0 +1,12 @@
+# Pairing server for the web build: tools/web/README.md has the deploy steps.
+name = "phone-racer-signal"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
