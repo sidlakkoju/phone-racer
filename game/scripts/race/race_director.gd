@@ -57,6 +57,7 @@ func _ready() -> void:
 	native.set_history_capacity(TimeControl.CAPACITY)
 	if settings == null:
 		settings = load(SETTINGS_PATH) if ResourceLoader.exists(SETTINGS_PATH) else RaceSettings.new()
+	SpeedUnits.apply(settings.units)
 
 
 func build_line(tuning: CarTuning) -> void:

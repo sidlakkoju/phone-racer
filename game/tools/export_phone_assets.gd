@@ -184,7 +184,7 @@ func _cars() -> Array:
 	var cars := []
 	for i in CarCatalog.count():
 		var def := CarCatalog.get_car(i)
-		var info := CarStats.describe(def)
+		var info := CarStats.describe(def, true)
 		var paints := []
 		for p in def.paints.size():
 			var c: Color = def.paints[p]

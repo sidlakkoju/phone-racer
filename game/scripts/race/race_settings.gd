@@ -10,3 +10,4 @@ extends Resource
 @export var graphics := 2.0
 @export var track := "circuit"
 @export var mode := "race"
+@export var units := "mph"
