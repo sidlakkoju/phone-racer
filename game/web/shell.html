@@ -213,6 +213,14 @@ window.phoneRacer = {
 	gl.getParameter = function (p) {
 		if (p === this.SCISSOR_TEST) return of(this).scissor;
 		if (p === this.FRAMEBUFFER_BINDING) return of(this).draw;
+		// Godot keeps its own textures (sky reflections, sun shadow) in the units
+		// just under this limit and numbers a material's from 0. With Apple's 16
+		// they meet, and WebGL refuses the draw (the terrain went white). Unit
+		// numbers only have to stay under the combined limit (32 there), while a
+		// shader may still read at most 16, so report the larger range.
+		if (p === this.MAX_TEXTURE_IMAGE_UNITS) {
+			return Math.max(getParameter.call(this, p), Math.min(getParameter.call(this, this.MAX_COMBINED_TEXTURE_IMAGE_UNITS), 32));
+		}
 		return getParameter.call(this, p);
 	};
 	const check = gl.checkFramebufferStatus;
