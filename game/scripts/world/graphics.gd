@@ -342,7 +342,9 @@ const WEB := {
 
 ## Tallest 3D picture the desktop web version draws, in pixels.
 const WEB_MAX_HEIGHT := 1440.0
-# Phones render the 3D at this fraction of the screen and draw the UI sharp.
+# Phones render the 3D at this fraction of the screen's real resolution and
+# draw the UI sharp. The page reports at most a 2x screen (web/shell.html), so
+# on a 3x phone the fraction of the canvas is 1.5 times this.
 const WEB_TOUCH_OUTPUT := {"low": 0.5, "medium": 0.6, "default": 0.667, "max": 0.8}
 
 static var tier := _env_tier()
@@ -350,6 +352,10 @@ static var settings := _load(tier)
 static var _variants := {}
 static var flood := false
 static var view: Viewport
+## The web FrameGuard's cuts: a factor on the 3D resolution, and the sun's
+## shadow drawn near the camera only (1) or not at all (2).
+static var guard_scale := 1.0
+static var guard_shadows := 0
 
 
 static func _env_tier() -> String:
@@ -447,7 +453,9 @@ static func _load(name: String) -> Dictionary:
 	elif web():
 		s.merge(WEB, true)
 		if WebPage.touch():
-			s.output = WEB_TOUCH_OUTPUT.get(name, 0.6)
+			s.output = minf(WEB_TOUCH_OUTPUT.get(name, 0.6) * WebPage.pixel_ratio_cut(), 1.0)
+			# Phone GPUs pay for every sample; 2x keeps the edges clean at this size.
+			s.aa = "msaa2"
 		else:
 			# A high-density screen makes the canvas twice the page's size or more;
 			# draw the 3D at no more than WEB_MAX_HEIGHT rows and let the browser scale.
@@ -507,7 +515,7 @@ static func _atlas_size(want: int) -> int:
 static func apply(viewport: Viewport) -> void:
 	view = viewport
 	quality()
-	viewport.scaling_3d_scale = settings.scale
+	viewport.scaling_3d_scale = settings.scale * guard_scale
 	viewport.anisotropic_filtering_level = settings.aniso as Viewport.AnisotropicFiltering
 	viewport.mesh_lod_threshold = settings.mesh_lod_threshold
 	viewport.use_debanding = settings.debanding
@@ -540,6 +548,8 @@ static func apply(viewport: Viewport) -> void:
 			temporal = true
 		"msaa":
 			viewport.msaa_3d = Viewport.MSAA_4X
+		"msaa2":
+			viewport.msaa_3d = Viewport.MSAA_2X
 		"fxaa":
 			viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 		"metalfx":
@@ -599,6 +609,11 @@ static func tweak(env: Environment, sun: DirectionalLight3D, sun_angle: float) -
 	sun.shadow_bias = settings.shadow_bias
 	sun.shadow_normal_bias = settings.shadow_normal_bias
 	sun.light_angular_distance = sun_angle if settings.shadow_sun_size else 0.0
+	if guard_shadows == 1:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		sun.directional_shadow_max_distance = minf(settings.shadow_distance, FrameGuard.WEB_SHADOW_NEAR)
+	elif guard_shadows >= 2:
+		sun.shadow_enabled = false
 
 
 static func shader(path: String, no_flood := false, extra := "") -> Shader:

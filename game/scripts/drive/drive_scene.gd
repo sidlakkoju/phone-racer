@@ -160,6 +160,7 @@ func _ready() -> void:
 	add_child(race)
 	playground = Playground.new()
 	playground.name = "Playground"
+	playground.cars_source = _marking_cars
 	add_child(playground)
 	audio.race = race
 	_apply_car_choice()
@@ -231,9 +232,9 @@ func _ready() -> void:
 	if Graphics.mobile() or Graphics.settings.output < 1.0:
 		view = View3D.new()
 		add_child(view)
-	if Graphics.mobile():
+	if Graphics.mobile() or Graphics.web():
 		if race.settings.frame_rate <= 0.0:
-			race.settings.frame_rate = float(Graphics.mobile_default_frame_rate())
+			race.settings.frame_rate = 60.0 if Graphics.web() else float(Graphics.mobile_default_frame_rate())
 		_apply_frame_rate()
 		var guard := FrameGuard.new()
 		guard.name = "FrameGuard"
@@ -936,9 +937,10 @@ func _apply_frame_rate() -> void:
 	var fps := 60 if roundi(race.settings.frame_rate) == 60 else 120
 	Engine.max_fps = fps if fps < 120 else 0
 	if Graphics.web():
-		# The browser paces frames to the display; a cap would only spin the one
-		# thread the page has between them.
+		# A cap would skip frames by the clock and beat against the display;
+		# the page drops whole display frames instead (web/shell.html).
 		Engine.max_fps = 0
+		WebPage.set_frame_rate(fps)
 		return
 	if not OS.has_feature("ios") or not ClassDB.class_exists("NativeDevice"):
 		return

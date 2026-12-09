@@ -17,6 +17,9 @@ func _ready() -> void:
 
 
 func rows() -> Array:
+	if Graphics.web():
+		# The page runs the game at 60 unless the screen is faster and 120 is asked for.
+		return MOBILE_ROWS if WebPage.display_hz() > 90 else ROWS
 	return MOBILE_ROWS if Graphics.mobile() else ROWS
 
 

@@ -22,6 +22,9 @@ var _message := ""
 var _message_left := 0.0
 var _apply_frame := -1
 var _active_out := ""
+# The values tuning_key() reads, so the key is only rebuilt when one changes.
+var _values_seen := []
+var _key_cached := ""
 
 ## Tuners for a drawn track the player switched away from. They keep running (a tune takes
 ## a minute or more) and save their result on their own thread; coming back to that track
@@ -43,6 +46,36 @@ static func tuning_key(t: CarTuning) -> String:
 				items.append("%.4f" % x)
 			parts.append("%s=[%s]" % [p["name"], ",".join(items)])
 	return ";".join(parts)
+
+
+# tuning_key(car.tuning), rebuilt only when a value it reads has changed: the
+# key's text costs more each frame than comparing the values.
+func _current_key() -> String:
+	var t := car.tuning
+	var values := []
+	for p in _key_props(t):
+		var v: Variant = t.get(p)
+		# A packed array can be changed in place, under a stored reference.
+		values.append(v.duplicate() if v is PackedFloat32Array else v)
+	values.append(t)
+	if values != _values_seen or _key_cached == "":
+		_values_seen = values
+		_key_cached = tuning_key(t)
+	return _key_cached
+
+
+static var _props_of := {}
+
+
+static func _key_props(t: CarTuning) -> PackedStringArray:
+	var script: Script = t.get_script()
+	if not _props_of.has(script):
+		var names := PackedStringArray()
+		for p in t.get_property_list():
+			if p["usage"] & PROPERTY_USAGE_SCRIPT_VARIABLE != 0:
+				names.append(p["name"])
+		_props_of[script] = names
+	return _props_of[script]
 
 
 static func cache_path(line: RacingLine, t: CarTuning) -> String:
@@ -141,7 +174,7 @@ func _process(delta: float) -> void:
 		return
 	if _native.is_finished() and _active_key != "":
 		_finish()
-	var key := tuning_key(car.tuning)
+	var key := _current_key()
 	if key != _key_seen:
 		_key_seen = key
 		_steady = 0.0
