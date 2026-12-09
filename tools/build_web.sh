@@ -104,6 +104,7 @@ signal=${PHONE_RACER_SIGNAL:-}
 printf 'window.phoneRacerConfig = %s;\n' "$(python3 -c 'import json,sys; print(json.dumps({"signal": sys.argv[1]}))' "$signal")" > "$out/config.js"
 mkdir -p "$out/fonts"
 cp "$root/game/ui/fonts/InterTight.ttf" "$root/game/ui/fonts/JetBrainsMono.ttf" "$out/fonts/"
+cp "$root/art/env/brand/roadster_side.png" "$out/roadster.png"
 du -sh "$out"/*
 
 if [[ ${1:-} == --serve ]]; then
