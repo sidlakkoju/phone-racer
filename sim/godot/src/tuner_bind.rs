@@ -104,6 +104,10 @@ impl NativeTuner {
     #[func]
     fn start(&mut self, track: Gd<NativeTrack>, tuning: Gd<Resource>, base_tune: Gd<Resource>, line_cache: GString, out_path: GString, threads: i64, budget: f64) -> bool {
         self.cancel();
+        // The tuner needs worker threads, which the single-threaded web build lacks.
+        if cfg!(target_family = "wasm") {
+            return false;
+        }
         let Some(tr) = track.bind().track.clone() else {
             return false;
         };

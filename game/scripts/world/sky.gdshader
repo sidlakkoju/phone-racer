@@ -1,6 +1,8 @@
 shader_type sky;
 render_mode use_debanding;
 
+#include "res://scripts/world/compat_color.gdshaderinc"
+
 uniform sampler2D band_0 : filter_linear_mipmap, repeat_disable, hint_default_black;
 uniform sampler2D band_1 : filter_linear_mipmap, repeat_disable, hint_default_black;
 uniform int tiles = 1;
@@ -128,4 +130,7 @@ void sky() {
 		vec3 gc = mix(vec3(dot(g, vec3(0.2126, 0.7152, 0.0722))), g, grade_cube_sat) * grade_cube;
 		COLOR = mix(c * energy + add * cube_grade, clamp(gc, vec3(0.0), vec3(sun_clamp)), grade_mix) * cube_energy;
 	}
+	// The Compatibility renderer converts COLOR from sRGB after this (with the
+	// environment's sky energy, 1 here, applied first).
+	COLOR = srgb_out(COLOR);
 }

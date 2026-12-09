@@ -79,17 +79,17 @@ void fragment() {
 		vec4 nh_b = textureGrad(asphalt_nh, t.uv_b, t.dx, t.dy);
 		float tw = tiling_weight(t, nh_a, nh_b);
 		nh = mix(nh_a, nh_b, tw);
-		ar = tiled(asphalt_ar, t, tw);
+		ar = lin4(tiled(asphalt_ar, t, tw));
 	} else {
 		nh = vec4(0.5, 0.5, textureGrad(asphalt_nh, t.uv_a, t.dx, t.dy).b, 0.5);
-		ar = textureGrad(asphalt_ar, t.uv_a, t.dx, t.dy);
+		ar = lin4(textureGrad(asphalt_ar, t.uv_a, t.dx, t.dy));
 	}
 
 	vec4 n_big = texture(noise_map, wp * 0.0045);
 	float macro = n_big.r;
 	float meso = n_big.g;
 	float lane_tone = hash12(vec2(floor((d + 40.0) / 3.3), floor(s / 120.0))) - 0.5;
-	vec3 albedo = ar.rgb * asphalt_tint * asphalt_gain * (0.9 + 0.2 * macro) * (0.96 + 0.08 * meso) * (1.0 + 0.04 * lane_tone);
+	vec3 albedo = ar.rgb * lin3(asphalt_tint) * asphalt_gain * (0.9 + 0.2 * macro) * (0.96 + 0.08 * meso) * (1.0 + 0.04 * lane_tone);
 	if (detail < 1.0) {
 		float far_tone = textureGrad(noise_map, wp * 0.03 + 0.17, wx * 0.03, wy * 0.03).g;
 		albedo *= 1.0 + (far_tone - 0.5) * 0.12 * (1.0 - detail);
@@ -108,7 +108,7 @@ void fragment() {
 	float use = 0.5 + 0.3 * abs(meta.a) + 0.45 * line.b + 0.3 * line.a;
 	float rubber = clamp((0.6 * core + 0.6 * tracks + 0.12 * halo) * use * streaky, 0.0, 1.0) * on_track;
 	albedo *= 1.08;
-	albedo = mix(albedo, rubber_color, rubber * 0.75);
+	albedo = mix(albedo, lin3(rubber_color), rubber * 0.75);
 	rough = mix(rough, 0.68, clamp(rubber * 1.2, 0.0, 1.0));
 	sparkle *= 1.0 - rubber;
 	nstr *= 1.0 - 0.45 * rubber;
@@ -159,10 +159,10 @@ void fragment() {
 			float work = smoothstep(pit_lane.x + 6.0, pit_lane.x + 6.15, pd);
 			float agl = clamp(dot(ar.rgb, vec3(0.333)) * 4.0, 0.0, 1.0);
 			float coat_n = textureGrad(noise_map, wp * 0.21 + 0.4, wx * 0.21, wy * 0.21).g;
-			vec3 coat = pit_coat * (0.95 + 0.07 * agl) * (0.94 + 0.1 * coat_n);
+			vec3 coat = lin3(pit_coat) * (0.95 + 0.07 * agl) * (0.94 + 0.1 * coat_n);
 			float fl = pd - (pit_lane.x + 3.0);
 			float lane_rub = (1.0 - smoothstep(0.7, 1.15, abs(fl))) * (1.0 - work) * (0.75 + 0.5 * streaky) * 0.5;
-			albedo = mix(albedo, rubber_color, clamp(lane_rub, 0.0, 1.0) * 0.6);
+			albedo = mix(albedo, lin3(rubber_color), clamp(lane_rub, 0.0, 1.0) * 0.6);
 			rough = mix(rough, 0.7, lane_rub);
 			float jw = max(fwidth(sr), 1e-4);
 			float joint_s = abs(fract(sr / 5.0 + 0.5) - 0.5) * 5.0;
@@ -199,7 +199,7 @@ void fragment() {
 				oil = max(oil, drip * 0.5);
 				rough = mix(rough, 0.38, inner_box * (1.0 - oil) * 0.8);
 				albedo = mix(albedo, vec3(0.03, 0.028, 0.026), clamp(oil * 0.7, 0.0, 0.7) * inbox);
-				albedo = mix(albedo, rubber_color * 0.5, clamp(tyre + patch_t, 0.0, 0.75) * inbox);
+				albedo = mix(albedo, lin3(rubber_color) * 0.5, clamp(tyre + patch_t, 0.0, 0.75) * inbox);
 				rough = mix(rough, 0.35, oil * inbox * 0.8);
 				rough = mix(rough, 0.75, clamp(tyre + patch_t, 0.0, 1.0) * inbox);
 				yellow *= 1.0 - 0.3 * clamp(tyre + patch_t, 0.0, 1.0);
@@ -259,8 +259,8 @@ void fragment() {
 #endif
 	float paint = max(max(max(edge, grid), finish_white), pit_paint) * mix(1.0, 0.85, rubber);
 	float agg = clamp(dot(ar.rgb, vec3(0.333)) * 4.0, 0.0, 1.0);
-	albedo = mix(albedo, paint_white * (0.88 + 0.14 * agg) * (0.97 + 0.03 * meso), paint);
-	albedo = mix(albedo, box_yellow * (0.85 + 0.15 * agg), pit_yellow);
+	albedo = mix(albedo, lin3(paint_white) * (0.88 + 0.14 * agg) * (0.97 + 0.03 * meso), paint);
+	albedo = mix(albedo, lin3(box_yellow) * (0.85 + 0.15 * agg), pit_yellow);
 	albedo = mix(albedo, vec3(0.012), finish_black);
 	rough = mix(rough, 0.52, max(max(paint, pit_yellow), finish_black));
 	nstr *= 1.0 - 0.45 * max(paint, finish_black);
@@ -275,4 +275,5 @@ void fragment() {
 	vec3 n = nstr > 0.001 ? world_normal(normalize(world_nrm), nh.rg, nstr) : normalize(world_nrm);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	EMISSION += flood_light(world_pos, n, ALBEDO, ROUGHNESS, CAMERA_POSITION_WORLD);
+	COMPAT_ENCODE_OUTPUT
 }

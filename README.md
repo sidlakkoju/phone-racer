@@ -38,6 +38,10 @@ Without a phone, drive with the keyboard or send fake input with `python3 tools/
 
 Install Godot 4.7 from your distribution (on Arch: `pacman -S godot`), then build and run as above; the script installs `game/bin/libracer_godot.so`. The game renders with Vulkan, and the MetalFX upscaler setting falls back to FSR2. The phone reaches the game on UDP port 47800, so allow that through the firewall from your LAN, for example `ufw allow from 192.168.0.0/24 to any port 47800 proto udp`. The Blender export scripts look for `blender` on `PATH`, or set `BLENDER`.
 
+### Web
+
+The game also runs in the browser at <https://sidlakkoju.github.io/phone-racer/>, with the keyboard on a computer, and with tilt and touch on a phone. `tools/build_web.sh --serve` builds it locally; [tools/web/README.md](tools/web/README.md) has the details.
+
 ### iPhone (first time)
 
 1. Plug in the iPhone, tap Trust, and turn on Settings → Privacy & Security → Developer Mode.

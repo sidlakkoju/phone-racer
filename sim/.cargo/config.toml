@@ -1,0 +1,12 @@
+# Web build (tools/build_web.sh): a side module loaded by Godot's single-threaded
+# "dlink" web template, built with Emscripten 4.0.20 to match Godot 4.7.2.
+[target.wasm32-unknown-emscripten]
+rustflags = [
+    "-C", "link-args=-sSIDE_MODULE=2",
+    "-C", "link-args=-sWASM_BIGINT",
+    "-Zlink-native-libraries=no",
+    "-Cllvm-args=-enable-emscripten-cxx-exceptions=0",
+    # Godot's web template has no exception tag to unwind with, so a Rust
+    # panic aborts the game instead of being caught at the gdext boundary.
+    "-C", "panic=abort",
+]

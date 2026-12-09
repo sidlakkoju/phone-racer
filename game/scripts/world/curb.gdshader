@@ -44,7 +44,7 @@ void fragment() {
 	float uw = max(fwidth(u), 1e-4) * 1.2;
 	float red = clamp((square_cum(u + 0.5 * uw) - square_cum(u - 0.5 * uw)) / uw, 0.0, 1.0);
 	vec3 paint = mix(white_paint, red_paint, red);
-	vec4 grain = texture(asphalt_ar, wp / 0.9);
+	vec4 grain = lin4(texture(asphalt_ar, wp / 0.9));
 	vec4 gnh = texture(asphalt_nh, wp / 0.9);
 	float g = dot(grain.rgb, vec3(0.333));
 	float grit = smoothstep(0.14, 0.05, g) * (1.0 - smoothstep(0.05, 0.2, uw * bl));
@@ -101,4 +101,5 @@ void fragment() {
 	n = world_normal(n, gnh.rg, 0.3 + 0.2 * rub);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	EMISSION += flood_light(world_pos, n, ALBEDO, ROUGHNESS, CAMERA_POSITION_WORLD);
+	COMPAT_ENCODE_OUTPUT
 }

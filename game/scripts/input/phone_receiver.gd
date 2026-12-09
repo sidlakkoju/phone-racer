@@ -35,7 +35,7 @@ var lost := 0
 var out_of_order := 0
 var ignored := 0
 var last_packet_age_usec := -1
-var local := OS.has_feature("ios") or OS.get_environment("PHONE_RACER_TOUCH") == "1"
+var local := OS.has_feature("ios") or OS.get_environment("PHONE_RACER_TOUCH") == "1" or WebPage.touch()
 
 var _udp := PacketPeerUDP.new()
 var _thread := Thread.new()
@@ -74,6 +74,9 @@ func _ready() -> void:
 	if port_override.is_valid_int():
 		port = port_override.to_int()
 	if local:
+		return
+	# Browsers have no UDP sockets.
+	if OS.has_feature("web"):
 		return
 	var err := _udp.bind(port, "*")
 	if err != OK:

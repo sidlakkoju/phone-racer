@@ -5,6 +5,8 @@ shader_type spatial;
 // preset's fog settings.
 render_mode blend_add, unshaded, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
+#include "res://scripts/world/compat_color.gdshaderinc"
+
 uniform float energy = 0.0;
 uniform vec3 tint = vec3(1.0);
 uniform float core_weight = 1.0;
@@ -44,5 +46,5 @@ void fragment() {
 	// it is zero wherever the halo adds nothing, and divide it back out.
 	float w = clamp(max(glow.r, max(glow.g, glow.b)), 0.0, 1.0);
 	ALPHA = w;
-	ALBEDO = glow / max(w, 1e-6);
+	ALBEDO = srgb_out(glow / max(w, 1e-6));
 }

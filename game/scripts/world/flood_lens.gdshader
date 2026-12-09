@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_back;
 
+#include "res://scripts/world/compat_color.gdshaderinc"
+
 uniform float energy = 0.0;
 uniform vec3 tint = vec3(1.0);
 
@@ -22,4 +24,5 @@ void fragment() {
 	ROUGHNESS = 0.18;
 	METALLIC = 0.0;
 	EMISSION = tint * energy * module * led * vary * (0.02 + facing);
+	COMPAT_ENCODE_OUTPUT
 }

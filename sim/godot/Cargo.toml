@@ -10,8 +10,15 @@ crate-type = ["cdylib"]
 racer_core = { path = "../core" }
 racer_tune = { path = "../tune" }
 glam = { workspace = true }
-godot = { version = "0.5.6", features = ["api-4-7", "experimental-threads"] }
 godot-core = { version = "=0.5.6", default-features = false }
+
+# The audio streams are mixed on Godot's audio thread natively; the web build is
+# single-threaded, where gdext forbids experimental-threads.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+godot = { version = "0.5.6", features = ["api-4-7", "experimental-threads"] }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+godot = { version = "0.5.6", features = ["api-4-7", "experimental-wasm", "experimental-wasm-nothreads"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2 = "0.6"

@@ -9,6 +9,8 @@ config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.png"
 boot_splash/bg_color.ios=Color(0.067, 0.067, 0.067, 1)
 boot_splash/show_image.ios=false
+boot_splash/bg_color.web=Color(0.067, 0.067, 0.067, 1)
+boot_splash/show_image.web=false
 
 [display]
 
@@ -21,6 +23,7 @@ window/handheld/orientation=4
 
 [audio]
 
+general/default_playback_type.web=0
 general/ios/session_category=5
 
 [physics]

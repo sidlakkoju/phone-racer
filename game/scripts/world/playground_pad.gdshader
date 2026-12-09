@@ -1,5 +1,7 @@
 shader_type spatial;
 
+#include "res://scripts/world/compat_color.gdshaderinc"
+
 // The playground's paved lot: asphalt with a few painted guides (a boundary
 // line, a run-up lane to the ramp, two drift circles), fading into the meadow
 // at its edges. Distances are in metres in the lot's own frame (centre 0,0;
@@ -45,7 +47,7 @@ float ring(vec2 p, vec4 c) {
 void fragment() {
 	vec2 w = world_pos.xz;
 	vec2 p = w - center;
-	vec3 tar = mix(texture(asphalt_ar, w / 3.2).rgb, texture(asphalt_ar, w / 11.3 + 0.37).rgb, 0.5) * asphalt_tint * asphalt_gain;
+	vec3 tar = mix(lin4(texture(asphalt_ar, w / 3.2)).rgb, lin4(texture(asphalt_ar, w / 11.3 + 0.37)).rgb, 0.5) * lin3(asphalt_tint) * asphalt_gain;
 	tar *= (0.88 + 0.22 * texture(noise_map, w * 0.0093 + 0.5).g) * (0.95 + 0.1 * texture(noise_map, w * 0.04 + 0.2).r);
 	// Darker rubbed-in tyre wear in the run-up lane and round the circles.
 	float wear = smoothstep(4.0, 0.0, abs(p.x)) * step(lane_y.x - 20.0, p.y) * step(p.y, lane_y.y);
@@ -62,16 +64,16 @@ void fragment() {
 	float chev_y = p.y - lane_y.x;
 	float chev = step(abs(p.x), lane_x.y - 0.6) * step(0.0, chev_y) * step(chev_y, 24.0);
 	float band = fract((chev_y + abs(p.x) * 0.6) / 3.0);
-	col = mix(col, line_color, max(edge, lane));
-	col = mix(col, mix(red_color, line_color, step(0.5, band)), chev * 0.85);
+	col = mix(col, lin3(line_color), max(edge, lane));
+	col = mix(col, mix(lin3(red_color), lin3(line_color), step(0.5, band)), chev * 0.85);
 	vec2 bd = abs(p - jump_box.xy) - jump_box.zw;
 	float box = stripe(max(bd.x, bd.y), 0.12);
 	vec2 rd = abs(p - jump_row.xy) - jump_row.zw;
 	float row = stripe(max(rd.x, rd.y), 0.1) * step(0.5, fract((p.x + p.y) / 2.0));
-	col = mix(col, line_color, box);
-	col = mix(col, red_color, row);
+	col = mix(col, lin3(line_color), box);
+	col = mix(col, lin3(red_color), row);
 	float rings = max(ring(p, circle_a), ring(p, circle_b));
-	col = mix(col, paint_color, rings);
+	col = mix(col, lin3(paint_color), rings);
 	float speckle = fract(sin(dot(floor(w * 4.0), vec2(12.9898, 78.233))) * 43758.5453);
 	col *= 0.96 + speckle * 0.06;
 	vec2 out_d = max(abs(p) - half_size, vec2(0.0));
@@ -84,14 +86,15 @@ void fragment() {
 	float grass = smoothstep(0.0, 3.0, length(out_d) + (texture(noise_map, w * 0.05).a - 0.5) * 4.0) * smoothstep(0.0, 1.5, length(out_d));
 	vec3 g = vec3(0.0);
 	if (grass > 0.001) {
-		vec4 ma = texture(meadow_ar, w / 3.1);
-		vec4 la = texture(lawn_ar, w / 2.4 + 0.37);
+		vec4 ma = lin4(texture(meadow_ar, w / 3.1));
+		vec4 la = lin4(texture(lawn_ar, w / 2.4 + 0.37));
 		float n_lo = texture(noise_map, w * 0.0021).r;
 		float n_mid = texture(noise_map, w * 0.0093).g;
-		g = mix(ma.rgb, la.rgb, 0.35) * meadow_tint * (0.8 + 0.35 * n_mid) * mix(vec3(1.0), vec3(1.08, 1.02, 0.86), n_lo);
+		g = mix(ma.rgb, la.rgb, 0.35) * lin3(meadow_tint) * (0.8 + 0.35 * n_mid) * mix(vec3(1.0), vec3(1.08, 1.02, 0.86), n_lo);
 	}
 	ALBEDO = mix(col, g, grass);
 	// The meadow here is drawn exactly as ground.gdshader draws it, so the
 	// pad's outer edge meets the ground plane without a seam.
 	ROUGHNESS = mix(mix(0.88, 0.8, wear), 0.95, grass);
+	COMPAT_ENCODE_OUTPUT
 }

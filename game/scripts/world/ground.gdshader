@@ -1,5 +1,7 @@
 shader_type spatial;
 
+#include "res://scripts/world/compat_color.gdshaderinc"
+
 uniform vec3 line_color : source_color = vec3(0.86, 0.87, 0.89);
 uniform vec3 paint_color : source_color = vec3(0.95, 0.78, 0.22);
 uniform vec2 skidpad_center = vec2(-120.0, -100.0);
@@ -36,10 +38,10 @@ void fragment() {
 	float ring = 1.0 - smoothstep(0.18, 0.18 + fwidth(ring_d) * 1.5, ring_d);
 	float lane_d = abs(abs(p.x) - 12.0);
 	float lane = (1.0 - smoothstep(0.12, 0.12 + fwidth(lane_d) * 1.5, lane_d)) * step(p.y, 0.0) * step(-2000.0, p.y);
-	vec3 tar = mix(texture(asphalt_ar, p / 3.2).rgb, texture(asphalt_ar, p / 11.3 + 0.37).rgb, 0.5) * asphalt_tint * asphalt_gain;
+	vec3 tar = mix(lin4(texture(asphalt_ar, p / 3.2)).rgb, lin4(texture(asphalt_ar, p / 11.3 + 0.37)).rgb, 0.5) * lin3(asphalt_tint) * asphalt_gain;
 	tar *= (0.9 + 0.2 * texture(noise_map, p * 0.0093 + 0.5).g) * (0.95 + 0.1 * texture(noise_map, p * 0.04 + 0.2).r);
-	vec3 col = mix(tar, line_color, lines);
-	col = mix(col, paint_color, max(ring, lane));
+	vec3 col = mix(tar, lin3(line_color), lines);
+	col = mix(col, lin3(paint_color), max(ring, lane));
 	float speckle = fract(sin(dot(floor(p * 4.0), vec2(12.9898, 78.233))) * 43758.5453);
 	col *= 0.96 + speckle * 0.06;
 	vec2 lo = pad_rect.xy;
@@ -47,13 +49,14 @@ void fragment() {
 	vec2 out_d = max(max(lo - p, p - hi), vec2(0.0));
 	float grass = smoothstep(0.0, 3.0, length(out_d) + (texture(noise_map, p * 0.05).a - 0.5) * 4.0);
 	if (grass > 0.001) {
-		vec4 ma = texture(meadow_ar, p / 3.1);
-		vec4 la = texture(lawn_ar, p / 2.4 + 0.37);
+		vec4 ma = lin4(texture(meadow_ar, p / 3.1));
+		vec4 la = lin4(texture(lawn_ar, p / 2.4 + 0.37));
 		float n_lo = texture(noise_map, p * 0.0021).r;
 		float n_mid = texture(noise_map, p * 0.0093).g;
-		vec3 g = mix(ma.rgb, la.rgb, 0.35) * meadow_tint * (0.8 + 0.35 * n_mid) * mix(vec3(1.0), vec3(1.08, 1.02, 0.86), n_lo);
+		vec3 g = mix(ma.rgb, la.rgb, 0.35) * lin3(meadow_tint) * (0.8 + 0.35 * n_mid) * mix(vec3(1.0), vec3(1.08, 1.02, 0.86), n_lo);
 		col = mix(col, g, grass);
 	}
 	ALBEDO = col;
 	ROUGHNESS = mix(0.92, 0.95, grass);
+	COMPAT_ENCODE_OUTPUT
 }

@@ -447,7 +447,7 @@ func _build_menu() -> void:
 		ui.add_child(touch)
 		hud.show_details = false
 		TouchControls.apply_ui_scale(get_tree().root)
-		if OS.has_feature("mobile"):
+		if OS.has_feature("mobile") or WebPage.touch():
 			Input.emulate_mouse_from_touch = false
 		else:
 			Input.emulate_touch_from_mouse = true
@@ -838,6 +838,11 @@ func set_frame_rate(fps: int) -> void:
 func _apply_frame_rate() -> void:
 	var fps := 60 if roundi(race.settings.frame_rate) == 60 else 120
 	Engine.max_fps = fps if fps < 120 else 0
+	if Graphics.web():
+		# The browser paces frames to the display; a cap would only spin the one
+		# thread the page has between them.
+		Engine.max_fps = 0
+		return
 	if not OS.has_feature("ios") or not ClassDB.class_exists("NativeDevice"):
 		return
 	if fps == _display_rate or NativeDevice.set_display_rate(fps):
@@ -893,6 +898,7 @@ func restore_state(s: Array) -> void:
 func _process(delta: float) -> void:
 	if _poll_build():
 		return
+	WebPage.ready()
 	remote.process()
 	if watched != null and (not race.in_race() or not race.competitors.has(watched) or not is_instance_valid(watched.car)):
 		watch_own()

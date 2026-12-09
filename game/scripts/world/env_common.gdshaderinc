@@ -1,3 +1,5 @@
+#include "res://scripts/world/compat_color.gdshaderinc"
+
 #ifndef DETAIL_FILTER
 #define DETAIL_FILTER filter_linear_mipmap
 #endif

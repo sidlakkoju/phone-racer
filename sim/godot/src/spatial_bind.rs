@@ -113,7 +113,7 @@ impl NativeSpatialMixer {
             pending.request += 1;
             pending.request
         };
-        std::thread::spawn(move || {
+        crate::spawn_detached(move || {
             let model = model_for(profile, rate);
             if let Ok(mut shared) = shared.lock() {
                 if shared.request == request {

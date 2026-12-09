@@ -4,7 +4,9 @@ shader_type spatial;
 // white car in full sun as well as on a black one at night.
 render_mode unshaded, blend_mix, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
 
-instance uniform float pick_glow = 0.0;
+#include "res://scripts/world/compat_color.gdshaderinc"
+
+PER_OBJECT float pick_glow = 0.0;
 uniform vec3 tint : source_color = vec3(0.32, 0.62, 1.0);
 
 void fragment() {

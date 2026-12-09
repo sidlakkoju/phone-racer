@@ -21,3 +21,4 @@ art/env/renders/
 art/**/renders/
 controller/PhoneRacer/Models/
 build/
+game/bin/

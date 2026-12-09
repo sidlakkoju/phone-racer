@@ -1,6 +1,21 @@
 shader_type spatial;
 render_mode cull_disabled;
 
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+// WebGL allows 16 textures per draw (Safari, Chrome on Macs and phones) and the
+// renderer takes up to three of them, more than this shader's 23 at night. The
+// web version goes without the detail normal maps and the floodlight car shadows
+// on the grass: NH() stands in for a normal map read, and NHT() passes the
+// colour map in place of a normal map so the unused one isn't bound.
+#define NH(tex, uv, dx, dy) NH_FLAT
+#define NHT(nh, ar) ar
+#define NO_FLOOD_CARS
+#else
+#define NH(tex, uv, dx, dy) textureGrad(tex, uv, dx, dy)
+#define NHT(nh, ar) nh
+#endif
+#define NH_FLAT vec4(0.5, 0.5, 0.9, 0.5)
+
 #include "res://scripts/world/env_common.gdshaderinc"
 #include "res://scripts/world/flood.gdshaderinc"
 
@@ -65,16 +80,20 @@ void vertex() {
 vec4 layer(sampler2D ar_tex, sampler2D nh_tex, vec2 uv, vec2 dx, vec2 dy, float detail, out vec4 nh) {
 	if (detail > 0.001) {
 		Tiling t = tiling(noise_map, uv, dx, dy);
-		vec4 a0 = textureGrad(ar_tex, t.uv_a, t.dx, t.dy);
-		vec4 a1 = textureGrad(ar_tex, t.uv_b, t.dx, t.dy);
+		vec4 a0 = lin4(textureGrad(ar_tex, t.uv_a, t.dx, t.dy));
+		vec4 a1 = lin4(textureGrad(ar_tex, t.uv_b, t.dx, t.dy));
 		float w = tiling_weight(t, a0, a1);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		nh = NH_FLAT;
+#else
 		nh = tiled(nh_tex, t, w);
+#endif
 		return mix(a0, a1, w);
 	}
-	nh = vec4(0.5, 0.5, 0.9, 0.5);
+	nh = NH_FLAT;
 	Tiling t = tiling(noise_map, uv, dx, dy);
-	vec4 a0 = textureGrad(ar_tex, t.uv_a, t.dx, t.dy);
-	vec4 a1 = textureGrad(ar_tex, t.uv_b, t.dx, t.dy);
+	vec4 a0 = lin4(textureGrad(ar_tex, t.uv_a, t.dx, t.dy));
+	vec4 a1 = lin4(textureGrad(ar_tex, t.uv_b, t.dx, t.dy));
 	return mix(a0, a1, smoothstep(0.0, 1.0, t.f));
 }
 
@@ -94,8 +113,8 @@ vec4 stochastic(sampler2D ar_tex, sampler2D nh_tex, vec2 uv, vec2 dx, vec2 dy, o
 		float a = h.x * 6.2831853;
 		mat2 r = mat2(vec2(cos(a), sin(a)), vec2(-sin(a), cos(a)));
 		vec2 u = r * uv + h.yz * 13.0;
-		sa[k] = textureGrad(ar_tex, u, r * dx, r * dy);
-		sn[k] = textureGrad(nh_tex, u, r * dx, r * dy);
+		sa[k] = lin4(textureGrad(ar_tex, u, r * dx, r * dy));
+		sn[k] = NH(nh_tex, u, r * dx, r * dy);
 		sn[k].rg = transpose(r) * (sn[k].rg - 0.5) + 0.5;
 		score[k] = sn[k].a + w * 1.2;
 		top = max(top, score[k]);
@@ -148,7 +167,7 @@ void fragment() {
 
 	if (near > 0.001) {
 		vec4 ln;
-		vec4 la = layer(lawn_ar, lawn_nh, wp / lawn_size, wx / lawn_size, wy / lawn_size, detail, ln);
+		vec4 la = layer(lawn_ar, NHT(lawn_nh, lawn_ar), wp / lawn_size, wx / lawn_size, wy / lawn_size, detail, ln);
 		float lx = texture(field, clamp(fuv + vec2(field_texel.x, 0.0), vec2(0.0), vec2(1.0))).r - f.r;
 		float lz = texture(field, clamp(fuv + vec2(0.0, field_texel.y), vec2(0.0), vec2(1.0))).r - f.r;
 		vec2 across = normalize(vec2(lx, lz) + vec2(1e-5));
@@ -162,17 +181,17 @@ void fragment() {
 		vec3 hue = mix(vec3(0.97, 1.0, 0.98), vec3(1.03, 1.01, 0.94), n_lo) * (0.96 + 0.08 * n_mid);
 		vec3 lc = la.rgb;
 		if (detail > 0.001) {
-			vec4 lb = textureGrad(lawn_ar, wp / (lawn_size * 3.3) + 0.41, wx / (lawn_size * 3.3), wy / (lawn_size * 3.3));
+			vec4 lb = lin4(textureGrad(lawn_ar, wp / (lawn_size * 3.3) + 0.41, wx / (lawn_size * 3.3), wy / (lawn_size * 3.3)));
 			lc = mix(la.rgb, lb.rgb, 0.25 * detail);
 		}
-		albedo += lc * lawn_tint * mow * hue * near;
+		albedo += lc * lin3(lawn_tint) * mow * hue * near;
 		nh += (ln - vec4(0.5, 0.5, 0.9, 0.5)) * near;
 		ao *= mix(1.0, la.a, 0.5 * near * detail);
 	}
 	if (near < 0.999) {
 		vec4 mn;
-		vec4 ma = layer(meadow_ar, meadow_nh, wp / meadow_size, wx / meadow_size, wy / meadow_size, detail, mn);
-		vec3 meadow = ma.rgb * meadow_tint * (0.95 + 0.1 * n_mid) * mix(vec3(0.97, 1.0, 0.98), vec3(1.04, 1.02, 0.94), n_lo) * (0.96 + 0.08 * n_hi);
+		vec4 ma = layer(meadow_ar, NHT(meadow_nh, meadow_ar), wp / meadow_size, wx / meadow_size, wy / meadow_size, detail, mn);
+		vec3 meadow = ma.rgb * lin3(meadow_tint) * (0.95 + 0.1 * n_mid) * mix(vec3(0.97, 1.0, 0.98), vec3(1.04, 1.02, 0.94), n_lo) * (0.96 + 0.08 * n_hi);
 		float far = 1.0 - near;
 		albedo += meadow * far;
 		nh += (mn - vec4(0.5, 0.5, 0.9, 0.5)) * far;
@@ -181,7 +200,7 @@ void fragment() {
 
 	float dry = 0.0;
 	if (dry > 0.001) {
-		vec4 da = textureGrad(dry_ar, wp / 3.3, wx / 3.3, wy / 3.3);
+		vec4 da = lin4(textureGrad(dry_ar, wp / 3.3, wx / 3.3, wy / 3.3));
 		albedo = mix(albedo, da.rgb * vec3(0.85, 0.82, 0.7), dry);
 	}
 
@@ -194,8 +213,8 @@ void fragment() {
 	float dirt = smoothstep(0.86, 0.94, n_lo * 0.5 + n_cell * 0.15 + n_mid * 0.45) * (1.0 - near) * 0.05 + smoothstep(0.36, 0.46, slope + (n_hi - 0.5) * 0.1) * (1.0 - rock) * 0.25 * (1.0 - near) + cut * 0.15;
 	dirt = clamp(dirt, 0.0, 1.0);
 	if (dirt > 0.001) {
-		vec4 da = textureGrad(dirt_ar, wp / 3.0, wx / 3.0, wy / 3.0);
-		vec4 dn = textureGrad(dirt_nh, wp / 3.0, wx / 3.0, wy / 3.0);
+		vec4 da = lin4(textureGrad(dirt_ar, wp / 3.0, wx / 3.0, wy / 3.0));
+		vec4 dn = NH(dirt_nh, wp / 3.0, wx / 3.0, wy / 3.0);
 		float hb = clamp(dirt * 1.6 - 0.3 + (dn.a - 0.5) * 0.8, 0.0, 1.0);
 		albedo = mix(albedo, da.rgb, hb);
 		nh = mix(nh, dn, hb);
@@ -205,8 +224,8 @@ void fragment() {
 		bw /= bw.x + bw.y + bw.z;
 		vec3 px = dFdx(world_pos) / 6.0;
 		vec3 py = dFdy(world_pos) / 6.0;
-		vec4 ra = textureGrad(rock_ar, world_pos.zy / 6.0, px.zy, py.zy) * bw.x + textureGrad(rock_ar, wp / 6.0, px.xz, py.xz) * bw.y + textureGrad(rock_ar, world_pos.xy / 6.0, px.xy, py.xy) * bw.z;
-		vec4 rn = textureGrad(rock_nh, wp / 6.0, px.xz, py.xz);
+		vec4 ra = lin4(textureGrad(rock_ar, world_pos.zy / 6.0, px.zy, py.zy)) * bw.x + lin4(textureGrad(rock_ar, wp / 6.0, px.xz, py.xz)) * bw.y + lin4(textureGrad(rock_ar, world_pos.xy / 6.0, px.xy, py.xy)) * bw.z;
+		vec4 rn = NH(rock_nh, wp / 6.0, px.xz, py.xz);
 		float hb = clamp(rock * 1.5 - 0.25 + (rn.a - 0.5) * 0.9, 0.0, 1.0);
 		albedo = mix(albedo, ra.rgb * vec3(0.78, 0.82, 0.8), hb);
 		nh = mix(nh, rn, hb);
@@ -233,7 +252,7 @@ void fragment() {
 	vec2 rut_tilt = vec2(0.0);
 	float gd = -10.0;
 	if (gdepth > -1.5 && ad < 900.0) {
-		vec4 ga = stochastic(gravel_ar, gravel_nh, wp / gravel_size, wx / gravel_size, wy / gravel_size, gn);
+		vec4 ga = stochastic(gravel_ar, NHT(gravel_nh, gravel_ar), wp / gravel_size, wx / gravel_size, wy / gravel_size, gn);
 		float big = textureGrad(noise_map, wp * 0.055 + 0.21, wx * 0.055, wy * 0.055).r;
 		float wob = (textureGrad(noise_map, wp * 0.06 + 0.5, wx * 0.06, wy * 0.06).g - 0.5) * 0.5 + (textureGrad(noise_map, wp * 0.21, wx * 0.21, wy * 0.21).a - 0.5) * 0.26 + (textureGrad(noise_map, wp * 0.9 + 0.3, wx * 0.9, wy * 0.9).b - 0.5) * 0.1 + (textureGrad(noise_map, wp * 4.1 + 0.7, wx * 4.1, wy * 4.1).g - 0.5) * 0.06;
 		float gwid = smoothstep(0.4, 1.5, abs(edges.g) - abs(edges.r));
@@ -247,7 +266,7 @@ void fragment() {
 		}
 		gravel *= 1.0 - clump;
 
-		vec3 gmean = textureLod(gravel_ar, vec2(0.5), 11.0).rgb;
+		vec3 gmean = lin4(textureLod(gravel_ar, vec2(0.5), 11.0)).rgb;
 		float gfp = length(wx) + length(wy);
 		float near_g = 1.0 - smoothstep(0.004, 0.02, gfp);
 		vec3 gc = max(gmean + (ga.rgb - gmean) * gravel_contrast, vec3(0.0)) * mix(1.0, ga.a, 0.5 + 0.3 * near_g);
@@ -269,7 +288,7 @@ void fragment() {
 		float far_g = smoothstep(0.008, 0.05, gfp);
 		if (far_g > 0.001) {
 			vec2 muv = vec2(wp.x * 0.8 - wp.y * 0.6, wp.x * 0.6 + wp.y * 0.8) / (gravel_size * 2.7);
-			vec3 gmac = textureGrad(gravel_ar, muv + 0.37, wx / (gravel_size * 2.7), wy / (gravel_size * 2.7)).rgb;
+			vec3 gmac = lin4(textureGrad(gravel_ar, muv + 0.37, wx / (gravel_size * 2.7), wy / (gravel_size * 2.7))).rgb;
 			float mlum = dot(gmac - gmean, vec3(0.333)) / max(dot(gmean, vec3(0.333)), 0.01);
 			stone *= mix(1.0, clamp(0.9 + mlum * 3.5, 0.45, 1.5), far_g);
 		}
@@ -344,7 +363,7 @@ void fragment() {
 		float b0 = textureLod(noise_map, wp * 0.05 + 0.4, 2.0).g;
 		rut_tilt = world_grad * (rut_slope * 0.9 + cos(rake_ph) * 0.025 * rake_vis) - lip_grad * lip_k * 0.6 + vec2(bx - b0, bz - b0) * 0.12 + drift_tilt;
 		float tone = 0.95 + 0.1 * textureGrad(noise_map, wp * 0.09 + 0.2, wx * 0.09, wy * 0.09).g;
-		gcol = stone * gravel_gain * gravel_tint * tone * rake * (1.0 - 0.4 * ruts) * (1.0 + 0.22 * rim_k);
+		gcol = stone * gravel_gain * lin3(gravel_tint) * tone * rake * (1.0 - 0.4 * ruts) * (1.0 + 0.22 * rim_k);
 		ao *= mix(1.0, 1.0 - 0.5 * ruts, gravel);
 		ao *= mix(1.0, mix(1.0, ga.a, 0.8 * detail), gravel);
 	}
@@ -363,24 +382,24 @@ void fragment() {
 		vec2 tdx = vec2(wx.x + wx.y, wx.x - wx.y) * (0.7071 / turf_size);
 		vec2 tdy = vec2(wy.x + wy.y, wy.x - wy.y) * (0.7071 / turf_size);
 		vec4 ta = textureGrad(turf_ar, tuv, tdx, tdy);
-		vec4 tn = textureGrad(turf_nh, tuv, tdx, tdy);
+		vec4 tn = NH(turf_nh, tuv, tdx, tdy);
 		vec4 tb = textureGrad(turf_ar, tuv * 3.7 + 0.31, tdx * 3.7, tdy * 3.7);
 		float fib = 1.0 + ((ta.r - 0.5) * 0.7 + (tb.r - 0.5) * 0.6) * turf_contrast;
 		float corner_k = clamp(abs(meta.a) * 1.5, 0.0, 1.0);
 		float n_scuff = textureGrad(noise_map, wp * 0.09, wx * 0.09, wy * 0.09).a;
 		float wear = clamp(smoothstep(0.6, 0.85, n_scuff * 0.7 + n_mid * 0.4) * (1.0 - smoothstep(0.0, 0.6, across_t)) * corner_k, 0.0, 1.0) * 0.5;
-		vec4 tg = textureGrad(asphalt_ar, wp / 0.9, wx / 0.9, wy / 0.9);
+		vec4 tg = lin4(textureGrad(asphalt_ar, wp / 0.9, wx / 0.9, wy / 0.9));
 		float tgv = clamp(dot(tg.rgb, vec3(0.333)) * 4.4, 0.0, 1.0);
-		vec3 tc = turf_color * mix(1.0, fib, 0.35) * (0.95 + 0.1 * n_mid) * mix(1.0, 0.86 + 0.24 * tgv, detail);
+		vec3 tc = lin3(turf_color) * mix(1.0, fib, 0.35) * (0.95 + 0.1 * n_mid) * mix(1.0, 0.86 + 0.24 * tgv, detail);
 		tc *= 1.0 - smoothstep(0.2, 0.05, tgv) * 0.3 * detail;
 		float fade_n = textureGrad(noise_map, wp * 0.17 + 0.8, wx * 0.17, wy * 0.17).g;
-		vec3 bare = tg.rgb * asphalt_tint * 4.7;
+		vec3 bare = tg.rgb * lin3(asphalt_tint) * 4.7;
 		tc = mix(tc, mix(tc, bare, 0.55), smoothstep(0.55, 0.8, fade_n) * 0.7);
 		tc = mix(tc, tc * vec3(0.9, 0.86, 0.8), wear);
 		float seam = aa_band(across_t, gravel_gap - 0.03, gravel_gap) * 0.25;
 		tc *= 1.0 - seam;
 		albedo = mix(albedo, tc, turf);
-		vec4 tgn = textureGrad(asphalt_nh, wp / 0.9, wx / 0.9, wy / 0.9);
+		vec4 tgn = NH(asphalt_nh, wp / 0.9, wx / 0.9, wy / 0.9);
 		nh = mix(nh, vec4(mix(vec2(0.5), mix(tn.rg, tgn.rg, 0.6), 0.6), 0.82, tgn.a), turf * mix(1.0, 0.7, wear));
 		ao = mix(ao, ao * mix(1.0, ta.a * tb.a, 0.6 * detail), turf);
 		turf_rough = mix(1.0, 0.85, turf);
@@ -406,10 +425,10 @@ void fragment() {
 	}
 	if (runoff > 0.001) {
 		vec2 auv = wp / 3.2;
-		vec4 pa = textureGrad(asphalt_ar, auv, wx / 3.2, wy / 3.2);
-		vec4 pn = textureGrad(asphalt_nh, auv, wx / 3.2, wy / 3.2);
+		vec4 pa = lin4(textureGrad(asphalt_ar, auv, wx / 3.2, wy / 3.2));
+		vec4 pn = NH(asphalt_nh, auv, wx / 3.2, wy / 3.2);
 		float ag = clamp(dot(pa.rgb, vec3(0.333)) * 4.4, 0.0, 1.0);
-		vec3 tarmac = pa.rgb * asphalt_tint * 5.4 * (0.92 + 0.16 * textureGrad(noise_map, wp * 0.03 + 0.6, wx * 0.03, wy * 0.03).g);
+		vec3 tarmac = pa.rgb * lin3(asphalt_tint) * 5.4 * (0.92 + 0.16 * textureGrad(noise_map, wp * 0.03 + 0.6, wx * 0.03, wy * 0.03).g);
 		float u = (edges.a + rz * stripe_slant) / stripe_width;
 		float uw = max(fwidth(u), 1e-4) * 1.2 + 0.03;
 		vec2 ue = vec2(u - 0.5 * uw, u + 0.5 * uw);
@@ -420,7 +439,7 @@ void fragment() {
 		float behind = rz - half_width - curb_width;
 		float pdw = max(fwidth(behind), 0.02);
 		float paint_k = (1.0 - smoothstep(runoff_paint - pdw - 0.04, runoff_paint + pdw + 0.04, behind + (textureGrad(noise_map, wp * 1.7, wx * 1.7, wy * 1.7).a - 0.5) * 0.06)) * smoothstep(0.3, 0.7, meta.r);
-		vec4 pg = textureGrad(asphalt_ar, wp / 0.9, wx / 0.9, wy / 0.9);
+		vec4 pg = lin4(textureGrad(asphalt_ar, wp / 0.9, wx / 0.9, wy / 0.9));
 		float pgv = clamp(dot(pg.rgb, vec3(0.333)) * 4.4, 0.0, 1.0);
 		vec3 painted = paint * mix(1.0, 0.9 + 0.16 * pgv, detail);
 		painted *= 1.0 - smoothstep(0.2, 0.05, pgv) * 0.25 * detail;
@@ -462,4 +481,5 @@ void fragment() {
 	vec3 n = detail > 0.001 ? world_normal(nu, nh.rg, detail) : nu;
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	EMISSION += flood_light(world_pos, n, ALBEDO, ROUGHNESS, CAMERA_POSITION_WORLD);
+	COMPAT_ENCODE_OUTPUT
 }

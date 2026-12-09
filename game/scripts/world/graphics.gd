@@ -320,6 +320,31 @@ const SOFTWARE_GL := {
 	"static_probes": false,
 }
 
+# The web build runs on WebGL 2 (Godot's Compatibility renderer), which has no
+# SSAO, SSIL, SSR, SDFGI or temporal upscalers, and caps per-instance shader
+# parameters at a few hundred objects, too few for the LOD fades.
+const WEB := {
+	"aa": "msaa",
+	"scale": 1.0,
+	"output": 1.0,
+	"scale_mode": "bilinear",
+	"lod_fade": false,
+	"ssao": false,
+	"ssil": false,
+	"ssr": false,
+	"sdfgi": false,
+	"car_probe": false,
+	"car_gi_dynamic": false,
+	"static_probes": false,
+	"glow_bicubic": false,
+	"sky_radiance": 256,
+}
+
+## Tallest 3D picture the desktop web version draws, in pixels.
+const WEB_MAX_HEIGHT := 1440.0
+# Phones render the 3D at this fraction of the screen and draw the UI sharp.
+const WEB_TOUCH_OUTPUT := {"low": 0.5, "medium": 0.6, "default": 0.667, "max": 0.8}
+
 static var tier := _env_tier()
 static var settings := _load(tier)
 static var _variants := {}
@@ -328,7 +353,7 @@ static var view: Viewport
 
 
 static func _env_tier() -> String:
-	var t := OS.get_environment("GFX_TIER")
+	var t := env("GFX_TIER")
 	return t if t in TIERS else "default"
 
 
@@ -352,7 +377,7 @@ static func tier_count() -> int:
 
 
 static func env_tier_set() -> bool:
-	return OS.get_environment("GFX_TIER") in TIERS
+	return env("GFX_TIER") in TIERS
 
 
 static func use_tier(name: String) -> bool:
@@ -364,7 +389,7 @@ static func use_tier(name: String) -> bool:
 
 
 static func mobile() -> bool:
-	return (OS.has_feature("mobile") or OS.get_environment("GFX_MOBILE") == "1") and not software_gl()
+	return (OS.has_feature("mobile") or WebPage.touch() or env("GFX_MOBILE") == "1") and not software_gl()
 
 
 static func device_class() -> String:
@@ -401,6 +426,16 @@ static func _mobile(s: Dictionary, name: String) -> void:
 		s[key] = false
 
 
+## An environment variable, or on the web build the page's URL parameter of
+## that name, so ?GFX_TIER=low works like GFX_TIER=low does on the desktop.
+static func env(name: String) -> String:
+	return WebPage.param(name) if WebPage.active() else OS.get_environment(name)
+
+
+static func web() -> bool:
+	return OS.has_feature("web")
+
+
 static func software_gl() -> bool:
 	return OS.has_feature("ios") and RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
@@ -409,30 +444,40 @@ static func _load(name: String) -> Dictionary:
 	var s := table(name).duplicate()
 	if software_gl():
 		s.merge(SOFTWARE_GL, true)
-	elif OS.has_feature("mobile") or OS.get_environment("GFX_MOBILE") == "1":
+	elif web():
+		s.merge(WEB, true)
+		if WebPage.touch():
+			s.output = WEB_TOUCH_OUTPUT.get(name, 0.6)
+		else:
+			# A high-density screen makes the canvas twice the page's size or more;
+			# draw the 3D at no more than WEB_MAX_HEIGHT rows and let the browser scale.
+			var rows := float(DisplayServer.window_get_size().y)
+			if rows > WEB_MAX_HEIGHT:
+				s.output = WEB_MAX_HEIGHT / rows
+	elif OS.has_feature("mobile") or env("GFX_MOBILE") == "1":
 		_mobile(s, name)
-	if OS.get_environment("GFX_AA") != "":
-		s.aa = OS.get_environment("GFX_AA")
-	if OS.get_environment("GFX_SCALE") != "":
-		s.scale = float(OS.get_environment("GFX_SCALE"))
-	if OS.get_environment("GFX_OUTPUT") != "":
-		s.output = float(OS.get_environment("GFX_OUTPUT"))
-	if OS.get_environment("GFX_SOFT_Q").is_valid_int():
-		s.shadow_soft_quality = OS.get_environment("GFX_SOFT_Q").to_int()
-	if OS.get_environment("GFX_SSAO_Q").is_valid_int():
-		s.ssao_quality = OS.get_environment("GFX_SSAO_Q").to_int()
-	if OS.get_environment("GFX_SHADOW_DIST") != "":
-		s.shadow_distance = float(OS.get_environment("GFX_SHADOW_DIST"))
-	for key in OS.get_environment("GFX_ON").split(",", false):
+	if env("GFX_AA") != "":
+		s.aa = env("GFX_AA")
+	if env("GFX_SCALE") != "":
+		s.scale = float(env("GFX_SCALE"))
+	if env("GFX_OUTPUT") != "":
+		s.output = float(env("GFX_OUTPUT"))
+	if env("GFX_SOFT_Q").is_valid_int():
+		s.shadow_soft_quality = env("GFX_SOFT_Q").to_int()
+	if env("GFX_SSAO_Q").is_valid_int():
+		s.ssao_quality = env("GFX_SSAO_Q").to_int()
+	if env("GFX_SHADOW_DIST") != "":
+		s.shadow_distance = float(env("GFX_SHADOW_DIST"))
+	for key in env("GFX_ON").split(",", false):
 		if s.has(key):
 			s[key] = true
 	var off := {"soft": "shadow_sun_size", "shadow": "shadows"}
-	for key in OS.get_environment("GFX_OFF").split(",", false):
+	for key in env("GFX_OFF").split(",", false):
 		if key == "splits":
 			s.shadow_splits = 2
 		elif s.has(off.get(key, key)):
 			s[off.get(key, key)] = false
-	for pair in OS.get_environment("GFX_SET").split(",", false):
+	for pair in env("GFX_SET").split(",", false):
 		var kv := pair.split("=")
 		if kv.size() != 2 or not s.has(kv[0]):
 			continue
