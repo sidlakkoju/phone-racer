@@ -33,6 +33,11 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   the first time new parts of the circuit come into view (most land in the menu).
 - `shell.html` answers WebGL state queries the engine makes every frame from state
   it tracks, since each one stalls the page waiting for the GPU process.
+- `shell.html` also reports Apple's 16 texture units as 32, the combined limit, so
+  Godot's own textures sit at units 21-30 instead of colliding with a material's.
+  Shaders still have to read 16 textures at most, so the terrain leaves out its
+  detail normal maps on the web, and shaders only declare the floodlight textures
+  they read.
 - `graphics.gd` uses its `WEB` profile and a lower resolution on touch devices.
 
 ## The phone link
@@ -55,6 +60,16 @@ gh variable set PHONE_RACER_SIGNAL --body "wss://<worker>.workers.dev"
 ```
 
 ## Tests
+
+`test_texture_units.mjs` drives by day and by night with WebGL limited to what
+Apple devices allow (16 textures per shader, 32 in all). Linux and Windows browsers
+allow 32 per shader, so a shader over the limit, or Godot's own textures sharing a
+unit with a material's (which turned the grass white on Macs and iPhones), only
+shows up there. Run it after changing a shader:
+
+```bash
+node tools/web/test_texture_units.mjs http://localhost:8060
+```
 
 `test_phone_link.mjs` pairs the game in Chrome or Firefox with a fake phone
 (`fake_phone.html`) and checks the whole link: input echoes and round-trip time,

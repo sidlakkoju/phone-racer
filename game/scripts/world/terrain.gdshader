@@ -6,7 +6,8 @@ render_mode cull_disabled;
 // renderer takes up to three of them, more than this shader's 23 at night. The
 // web version goes without the detail normal maps and the floodlight car shadows
 // on the grass: NH() stands in for a normal map read, and NHT() passes the
-// colour map in place of a normal map so the unused one isn't bound.
+// colour map in place of a normal map. The normal maps aren't even declared
+// there, since a declared sampler takes a unit whether it is read or not.
 #define NH(tex, uv, dx, dy) NH_FLAT
 #define NHT(nh, ar) ar
 #define NO_FLOOD_CARS
@@ -20,20 +21,34 @@ render_mode cull_disabled;
 #include "res://scripts/world/flood.gdshaderinc"
 
 uniform sampler2D asphalt_ar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 uniform sampler2D asphalt_nh : DETAIL_FILTER, repeat_enable;
+#endif
 uniform sampler2D lawn_ar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 uniform sampler2D lawn_nh : DETAIL_FILTER, repeat_enable;
+#endif
 uniform sampler2D meadow_ar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 uniform sampler2D meadow_nh : DETAIL_FILTER, repeat_enable;
+#endif
 uniform sampler2D dry_ar : source_color, DETAIL_FILTER, repeat_enable;
 uniform sampler2D dirt_ar : source_color, DETAIL_FILTER, repeat_enable;
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 uniform sampler2D dirt_nh : DETAIL_FILTER, repeat_enable;
+#endif
 uniform sampler2D rock_ar : source_color, DETAIL_FILTER, repeat_enable;
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 uniform sampler2D rock_nh : DETAIL_FILTER, repeat_enable;
+#endif
 uniform sampler2D turf_ar : filter_linear_mipmap_anisotropic, repeat_enable;
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 uniform sampler2D turf_nh : filter_linear_mipmap_anisotropic, repeat_enable;
+#endif
 uniform sampler2D gravel_ar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 uniform sampler2D gravel_nh : DETAIL_FILTER, repeat_enable;
+#endif
 uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
 uniform sampler2D field : filter_linear, repeat_disable;
 uniform float data_rows = 4.0;
