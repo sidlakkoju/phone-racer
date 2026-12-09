@@ -36,7 +36,7 @@ func _restart_title() -> String:
 
 func wanted() -> bool:
 	var t := drive.time
-	return t != null and t.paused and not t.rewinding and not t.frozen and not drive.menu.active and not drive.settings_panel.visible and not drive.tuning_panel.visible
+	return t != null and t.paused and not t.rewinding and not t.frozen and not drive.menu.active and not drive.settings_panel.visible and not drive.tuning_panel.visible and not touch_ui()
 
 
 func _update(_delta: float) -> void:
