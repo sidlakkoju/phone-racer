@@ -1,8 +1,8 @@
 class_name SettingsPanel
 extends MenuDraw
 
-const ROWS := ["graphics", "lighting", "tuning", "back"]
-const MOBILE_ROWS := ["graphics", "frame_rate", "lighting", "tuning", "back"]
+const ROWS := ["graphics", "lighting", "units", "tuning", "back"]
+const MOBILE_ROWS := ["graphics", "frame_rate", "lighting", "units", "tuning", "back"]
 const RATES := [60, 120]
 const WIDTH := 620.0
 
@@ -38,6 +38,8 @@ func _act(row: String, dir: int) -> void:
 			drive.menu.set_value("lighting", posmod(drive.menu.lighting_index() + dir, Lighting.count()))
 		"frame_rate":
 			drive.menu.set_value("frame_rate", RATES[posmod(_rate_index() + dir, RATES.size())])
+		"units":
+			drive.menu.step("units", dir)
 		"tuning":
 			if dir == 0:
 				close()
@@ -111,6 +113,10 @@ func _draw() -> void:
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Lighting", DIM.lerp(TEXT, on), 16)
 				segmented("lighting", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), LIGHT_NAMES, drive.menu.lighting_index(), _set_row.bind("lighting", i), LIGHT_PILL, 13)
+			"units":
+				hit(rr, func() -> void: focus = i)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Speed", DIM.lerp(TEXT, on), 16)
+				segmented("units", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), SpeedUnits.NAMES, drive.menu.units_index(), _set_row.bind("units", i), [], 13)
 			"tuning":
 				_link(rr, "Advanced tuning", "Car setup, steering and race sliders", on * link_k, focused, _act.bind(row_key, 0), i)
 			"back":

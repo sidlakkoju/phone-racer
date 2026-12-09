@@ -19,6 +19,10 @@ extends RefCounted
 # front fenders) deploy with the wing and stay out at any speed while it is up. The thrusters are fixed to the
 # body, as on the real car, so nothing here moves them. The ground-effect fans
 # run from a standstill, as on the real car, and speed up as the car does.
+#
+# The player can take any part off automatic from the car controls (click a
+# part of the car, see CarControls): each control in CONTROLS is "auto" or a
+# fixed position, and the doors and trunk only move when asked.
 
 const G := 9.81
 const AERO_ON := 80.0 / 3.6
@@ -36,13 +40,30 @@ const FAN_IDLE := 60.0
 const FAN_PER_MS := 3.0
 const MODE_TRAVEL := 0.45
 const MODES := ["high", "low", "brake"]
+const FAN_SPIN_UP := 0.6
+const FAN_SPIN_DOWN := 1.4
 const TRAVEL := {
 	"wing": 1.0,
-	"downforce": 0.6,
+	"flap": 0.6,
+	"skirt": 0.6,
 	"bargeboard": 0.6,
 	"headlight": 0.45,
-	"door": 1.2,
+	"door_l": 1.2,
+	"door_r": 1.2,
 	"trunk": 1.0,
+}
+# What the player can set from the car controls: each control's groups (it is
+# offered when the model has one of them, or fans for "fans") and its settings,
+# the first being the default.
+const CONTROLS := {
+	"wing": {"groups": ["wing"], "options": ["auto", "stowed", "high", "low", "brake"]},
+	"bargeboards": {"groups": ["bargeboard"], "options": ["auto", "in", "out"]},
+	"flap": {"groups": ["flap"], "options": ["auto", "closed", "open"]},
+	"fans": {"groups": ["skirt"], "options": ["auto", "off", "on"]},
+	"headlights": {"groups": ["headlight"], "options": ["auto", "off", "on"]},
+	"door_l": {"groups": ["door_l"], "options": ["closed", "open"]},
+	"door_r": {"groups": ["door_r"], "options": ["closed", "open"]},
+	"trunk": {"groups": ["trunk"], "options": ["closed", "open"]},
 }
 
 var _parts: Array[Dictionary] = []
@@ -54,9 +75,9 @@ var _fan_angle := 0.0
 var _aero_up := false
 var _low_time := 0.0
 var mode := "high"
-# Doors and trunk stay shut until the game has a reason to open them.
-var doors_open := false
-var trunk_open := false
+# The player's setting for each control in CONTROLS.
+var control := {}
+var _fan_run := 1.0
 
 
 static func blender_axis(name: String) -> Vector3:
@@ -73,7 +94,9 @@ static func blender_axis(name: String) -> Vector3:
 
 
 static func _group(name: String) -> String:
-	for g in [["wing", "wing"], ["bargeboard", "bargeboard"], ["flap_front", "downforce"], ["skirt", "downforce"], ["headlight", "headlight"], ["door", "door"], ["trunk", "trunk"]]:
+	if name.begins_with("door"):
+		return "door_r" if name.ends_with("_r") else "door_l"
+	for g in [["wing", "wing"], ["bargeboard", "bargeboard"], ["flap_front", "flap"], ["skirt", "skirt"], ["headlight", "headlight"], ["trunk", "trunk"]]:
 		if name.begins_with(g[0]):
 			return g[1]
 	return ""
@@ -113,6 +136,8 @@ func build(scene: Node) -> void:
 	for g in TRAVEL:
 		_state[g] = 0.0
 		_target[g] = 0.0
+	for c in CONTROLS:
+		control[c] = CONTROLS[c]["options"][0]
 	_apply_all()
 
 
@@ -125,6 +150,45 @@ func has_group(group: String) -> bool:
 
 func is_empty() -> bool:
 	return _parts.is_empty() and _fans.is_empty()
+
+
+## The controls this model has parts for, in CONTROLS order.
+func controls() -> Array:
+	var out := []
+	for c: String in CONTROLS:
+		if c == "fans" and not _fans.is_empty():
+			out.append(c)
+			continue
+		for g: String in CONTROLS[c]["groups"]:
+			if has_group(g):
+				out.append(c)
+				break
+	return out
+
+
+func get_control(id: String) -> String:
+	return control.get(id, "")
+
+
+func set_control(id: String, value: String) -> void:
+	if CONTROLS.has(id) and value in CONTROLS[id]["options"]:
+		control[id] = value
+
+
+## The headlights' own setting: -1 follows the lighting, 0 off, 1 on.
+func lights_forced() -> int:
+	match control.get("headlights", "auto"):
+		"on":
+			return 1
+		"off":
+			return 0
+	return -1
+
+
+## How hard the ground-effect fans run, 0 (stopped) to 1, for their sound;
+## 1 on a car without them, whose sound has no fans anyway.
+func fan_level() -> float:
+	return _fan_run if not _fans.is_empty() else 1.0
 
 
 func state(group: String) -> float:
@@ -143,12 +207,20 @@ func update(car: Car, delta: float) -> void:
 	elif v < AERO_OFF:
 		_aero_up = false
 	_update_mode(v, braking, steer, lat_g, delta)
-	_target["wing"] = 1.0 if _aero_up else 0.0
-	_target["downforce"] = 1.0 if _aero_up and mode != "low" else 0.0
-	_target["bargeboard"] = 1.0 if _aero_up else 0.0
-	_target["headlight"] = 1.0 if CarLights.on else 0.0
-	_target["door"] = 1.0 if doors_open else 0.0
-	_target["trunk"] = 1.0 if trunk_open else 0.0
+	var wing: String = control["wing"]
+	if wing in MODES:
+		mode = wing
+	var wing_up := _aero_up if wing == "auto" else wing != "stowed"
+	var downforce := wing_up and mode != "low"
+	_target["wing"] = 1.0 if wing_up else 0.0
+	_target["flap"] = _forced("flap", "open", "closed", downforce)
+	_target["bargeboard"] = _forced("bargeboards", "out", "in", wing_up)
+	_target["skirt"] = _forced("fans", "on", "off", downforce)
+	var lit := lights_forced()
+	_target["headlight"] = 1.0 if (CarLights.on if lit < 0 else lit == 1) else 0.0
+	_target["door_l"] = 1.0 if control["door_l"] == "open" else 0.0
+	_target["door_r"] = 1.0 if control["door_r"] == "open" else 0.0
+	_target["trunk"] = 1.0 if control["trunk"] == "open" else 0.0
 	var moved := false
 	for g in TRAVEL:
 		var s: float = _state[g]
@@ -165,10 +237,17 @@ func update(car: Car, delta: float) -> void:
 	if moved:
 		_apply_all()
 	if not _fans.is_empty():
-		_fan_angle = wrapf(_fan_angle + (FAN_IDLE + FAN_PER_MS * v) * delta, -PI, PI)
+		var run := 0.0 if control["fans"] == "off" else 1.0
+		_fan_run = move_toward(_fan_run, run, delta / (FAN_SPIN_UP if run > _fan_run else FAN_SPIN_DOWN))
+		_fan_angle = wrapf(_fan_angle + (FAN_IDLE + FAN_PER_MS * v) * _fan_run * _fan_run * delta, -PI, PI)
 		for f in _fans:
 			var rest: Transform3D = f["rest"]
 			(f["node"] as Node3D).transform = Transform3D(rest.basis * Basis(f["axis"], _fan_angle), rest.origin)
+
+
+func _forced(id: String, on: String, off: String, auto: bool) -> float:
+	var c: String = control[id]
+	return 1.0 if c == on or (c == "auto" and auto) else 0.0
 
 
 func _update_mode(v: float, braking: float, steer: float, lat_g: float, delta: float) -> void:

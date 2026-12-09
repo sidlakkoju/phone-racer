@@ -374,6 +374,13 @@ impl NativeCar {
         self.car.set_tuning(read_tuning(&tuning));
     }
 
+    /// How hard the ground-effect fans run, 0 (off) to 1 (normal), scaling the
+    /// tuning's fan downforce.
+    #[func]
+    fn set_fan_scale(&mut self, scale: f64) {
+        self.car.fan_scale = if scale.is_finite() { scale.clamp(0.0, 1.0) } else { 1.0 };
+    }
+
     #[func]
     fn inertia(&self) -> Vector3 {
         if self.car.tuning.inertia_length > 0.0 {

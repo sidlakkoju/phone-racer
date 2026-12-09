@@ -129,7 +129,7 @@ func _physics_process(delta: float) -> bool:
 				var lift := car.global_transform.affine_inverse() * wing.global_position - _wing_rest_global
 				_check(lift.y > 0.15 and lift.z > 0.3, "wing slid up %.2f m and back %.2f m" % [lift.y, lift.z])
 				_check(_at("flap_front_hinge", "open_deg"), "front flap open for downforce")
-				_check(act.state("downforce") == 1.0, "skirts out for downforce")
+				_check(act.state("skirt") == 1.0, "skirts out for downforce")
 				_check(_at("bargeboard_hinge_l", "open_deg") and _at("bargeboard_hinge_r", "open_deg"), "bargeboards out with the wing up")
 				car.linear_velocity = -car.global_transform.basis.z * (235.0 / 3.6)
 				for w in car.wheels:
@@ -141,7 +141,7 @@ func _physics_process(delta: float) -> bool:
 			if t > 2.0:
 				_check(act.mode == "low", "low drag on a straight at %.0f km/h" % kmh)
 				_check(_wing_out(1.0) and _at("wing_pivot", "low_drag_deg"), "wing out and flat for low drag")
-				_check(_at("flap_front_hinge", "") and act.state("downforce") == 0.0, "front flap and skirts in for low drag")
+				_check(_at("flap_front_hinge", "") and act.state("skirt") == 0.0, "front flap and skirts in for low drag")
 				_check(_at("bargeboard_hinge_l", "open_deg") and _at("bargeboard_hinge_r", "open_deg"), "bargeboards stay out at %.0f km/h" % kmh)
 				stage = "brake"
 				t = 0.0

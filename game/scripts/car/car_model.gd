@@ -187,12 +187,12 @@ func _update_readout(car: Car) -> void:
 			_readout_key = -2
 			readout.text = ""
 		return
-	var kmh := int(roundf(absf(car.speed) * 3.6))
-	var key := kmh * 16 + clampi(car.gear + 1, 0, 15)
+	var shown := int(roundf(SpeedUnits.from_mps(absf(car.speed))))
+	var key := (shown * 16 + clampi(car.gear + 1, 0, 15)) * 2 + int(SpeedUnits.metric)
 	if key == _readout_key:
 		return
 	_readout_key = key
-	readout.text = "%s   %d" % ["R" if car.gear < 0 else ("N" if car.gear == 0 else str(car.gear)), kmh]
+	readout.text = "%s   %d" % ["R" if car.gear < 0 else ("N" if car.gear == 0 else str(car.gear)), shown]
 
 
 func _update_needle(rpm: float, delta: float) -> void:

@@ -58,6 +58,7 @@ func _ready() -> void:
 	if settings == null:
 		var saved := SavePath.read(SETTINGS_PATH)
 		settings = load(saved) if ResourceLoader.exists(saved) else RaceSettings.new()
+	SpeedUnits.apply(settings.units)
 
 
 func build_line(tuning: CarTuning) -> void:

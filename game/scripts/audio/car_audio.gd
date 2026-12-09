@@ -552,6 +552,8 @@ func _process(delta: float) -> void:
 			_players[i].pitch_scale = p
 	_surface_panner.pan = director.surface_pan
 	_engine_synth.set_control(director.rpm, director.load_mix, director.engine_throttle, director.limit, director.engine_gain, maxf(director.hood, 0.45 * director.bumper), director.cabin)
+	var model := subject.model() if subject != null and is_instance_valid(subject) else null
+	_engine_synth.set_fans(model.actuators.fan_level() if model != null else 1.0)
 	_update_own(camera, delta)
 	_update_tunnel(camera)
 	_update_opponents(delta)

@@ -124,6 +124,7 @@ The simulator has no Metal support for Godot, so it renders with the OpenGL Comp
 | C | View | cycle cameras: chase, far chase, hood, cockpit, bumper |
 | Q (hold) | Look back (hold) | look behind |
 | mouse drag, scroll | Look around (hold or lock), pinch | look around and zoom |
+| click a part of the car | | show its card, click again to work it: doors, trunk, wing, bargeboards, front flap, fans, headlights (menu and driving) |
 | X | Reset view | reset the camera |
 | V | road button | racing line |
 | P, hold Backspace | Pause, Hold to rewind | pause, rewind up to 30 s |

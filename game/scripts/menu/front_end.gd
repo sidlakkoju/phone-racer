@@ -214,6 +214,10 @@ func graphics_index() -> int:
 	return clampi(roundi(settings().graphics), 0, Graphics.TIERS.size() - 1)
 
 
+func units_index() -> int:
+	return maxi(SpeedUnits.IDS.find(settings().units), 0)
+
+
 func set_value(key: String, value: Variant) -> bool:
 	var s := settings()
 	match key:
@@ -252,6 +256,12 @@ func set_value(key: String, value: Variant) -> bool:
 			drive.set_graphics(clampi(int(value), 0, Graphics.TIERS.size() - 1))
 		"frame_rate":
 			drive.set_frame_rate(120 if int(value) >= 120 else 60)
+		"units":
+			var u: String = SpeedUnits.IDS[clampi(int(value), 0, SpeedUnits.IDS.size() - 1)] if value is int or value is float else String(value)
+			if not u in SpeedUnits.IDS:
+				return false
+			s.units = u
+			SpeedUnits.apply(u)
 		_:
 			return false
 	_save_in = SAVE_DELAY
@@ -285,6 +295,8 @@ func step(key: String, dir: int) -> void:
 			set_value("laps", int(settings().laps) + dir)
 		"graphics":
 			set_value("graphics", clampi(graphics_index() + dir, 0, Graphics.TIERS.size() - 1))
+		"units":
+			set_value("units", posmod(units_index() + dir, SpeedUnits.IDS.size()))
 
 
 func state() -> Dictionary:
