@@ -35,6 +35,8 @@ NOTCH_RC, NOTCH_RF = 0.035, 0.025   # radius of its inner corners, and of the fi
 NOTCH_BZ = 0.015                # width of the carbon lip round it
 EYE = (DX, -0.47, 1.02)
 HOOP_Y = -0.63
+PART_T = 0.004                  # thickness of the glass partition and of the fixed roof ahead of it
+CANOPY_SIDE = 0.035             # the fixed roof runs this far past the trunk lid's side edges, into the cant rails
 HEAD_Y = 0.335
 A_SLIM_Y = 0.44
 DP_W, DP_D, DP_BACK = 0.108, 0.064, 0.034
@@ -1365,19 +1367,77 @@ def build_tub(pr):
     part(bm, bulkhead, 0.006, 2)
 
     def partition(b):
+        # a pane with two faces and an edge: the game draws one side of a face, and a single sheet facing the
+        # cabin is not there at all when seen from the open trunk
         y = BULK_Y - 0.07
-        O = Vector((0.0, y, BULK_Z))
-        vs = []
-        for k in range(103):
-            th = math.radians(-12 + 204 * k / 102)
-            d = Vector((math.cos(th), 0.0, math.sin(th)))
-            p, n, kind = pr.cast(O, d, 2.0)
-            t = ((p - O).length - 0.022) if p is not None else 1.0
-            vs.append(b.verts.new(O + d * t))
-        vc = b.verts.new(O)
-        for v0, v1 in zip(vs, vs[1:]):
-            b.faces.new((vc, v0, v1)).material_index = GD
+        fans = []
+        for yy in (y, y - PART_T):
+            O = Vector((0.0, yy, BULK_Z))
+            vs = []
+            for k in range(103):
+                th = math.radians(-12 + 204 * k / 102)
+                d = Vector((math.cos(th), 0.0, math.sin(th)))
+                p, n, kind = pr.cast(O, d, 2.0)
+                t = ((p - O).length - 0.022) if p is not None else 1.0
+                vs.append(b.verts.new(O + d * t))
+            vc = b.verts.new(O)
+            for v0, v1 in zip(vs, vs[1:]):
+                b.faces.new((vc, v0, v1)).material_index = GD
+            fans.append([vc] + vs + [vc])
+        for k in range(len(fans[0]) - 1):
+            b.faces.new((fans[0][k], fans[0][k + 1], fans[1][k + 1], fans[1][k])).material_index = GD
     part(bm, partition, 0.0, 1)
+
+    def canopy(b):
+        """A fixed inner roof from the top of the partition forward into the hoop, under the trunk lid's glass.
+
+        The lid reaches 31 cm forward of the partition, over the seats' heads. Without this, lifting the lid opens
+        the cabin: you look down past the tank at the seats. It hugs the lid 22 mm down, like the partition's edge,
+        and runs sideways into the cant rails. Dark glass on top, headliner underneath."""
+        lid_v, lid_p = [], []
+        for n in ("trunk", "glass_trunk"):
+            o = bpy.data.objects.get(n)
+            if o and o.type == "MESH":
+                k = len(lid_v)
+                lid_v += [o.matrix_world @ v.co for v in o.data.vertices]
+                lid_p += [tuple(i + k for i in pl.vertices) for pl in o.data.polygons]
+        if not lid_p:
+            return
+        lid = BVHTree.FromPolygons(lid_v, lid_p)
+        y0, y1 = BULK_Y - 0.07 - PART_T - 0.004, HOOP_Y - 0.015
+        ny, nx = 8, 22
+        top, bot = [], []
+        for j in range(ny + 1):
+            O = Vector((0.0, y0 + (y1 - y0) * j / ny, BULK_Z))
+            on = []
+            for k in range(141):
+                th = math.radians(20 + k)
+                d = Vector((math.cos(th), 0.0, math.sin(th)))
+                p, n, kind = pr.cast(O, d, 2.0)
+                h = lid.ray_cast(O, d, 2.0)
+                if p is not None and h[0] is not None and (h[0] - p).length < 0.002:
+                    on.append((th, (p - O).length))
+            if not on:
+                return
+            a0, a1 = on[0][0] - CANOPY_SIDE / on[0][1], on[-1][0] + CANOPY_SIDE / on[-1][1]
+            rt, rb = [], []
+            for i in range(nx + 1):
+                th = a0 + (a1 - a0) * i / nx
+                d = Vector((math.cos(th), 0.0, math.sin(th)))
+                p, n, kind = pr.cast(O, d, 2.0)
+                t = (p - O).length if p is not None else 0.5
+                rt.append(b.verts.new(O + d * (t - 0.022)))
+                rb.append(b.verts.new(O + d * (t - 0.022 - PART_T)))
+            top.append(rt)
+            bot.append(rb)
+        for j in range(ny):
+            for i in range(nx):
+                b.faces.new((top[j][i], top[j][i + 1], top[j + 1][i + 1], top[j + 1][i])).material_index = GD
+                b.faces.new((bot[j][i], bot[j + 1][i], bot[j + 1][i + 1], bot[j][i + 1])).material_index = HL
+        ring = [(j, 0) for j in range(ny)] + [(ny, i) for i in range(nx)] + [(j, nx) for j in range(ny, 0, -1)] + [(0, i) for i in range(nx, 0, -1)]
+        for (j0, i0), (j1, i1) in zip(ring, ring[1:] + ring[:1]):
+            b.faces.new((top[j0][i0], top[j1][i1], bot[j1][i1], bot[j0][i0])).material_index = GD
+    part(bm, canopy, 0.0, 1)
 
     def sides(b):
         for sx in (-1, 1):
@@ -1854,6 +1914,129 @@ def card_at(y):
     return acc
 
 
+DOOR_EDGE_IN = 0.005            # the card stops this far inside the door's own outline
+DOOR_SHUT_SINK = 0.003          # the shut face runs this far into the door's panel, so no slot is left along the join
+
+
+def door_outline(sx):
+    """The straight runs of the door's outline seen from the side, as (point, outward normal) pairs in (y, z).
+
+    The door is a leaning four-sided panel with a kink at the front of the belt line. Its top edge, under the glass,
+    is left out: the liner deals with that."""
+    from mathutils.geometry import convex_hull_2d
+    o = bpy.data.objects.get("door_" + ("l" if sx < 0 else "r"))
+    if not o or o.type != "MESH":
+        return []
+    pts = [(o.matrix_world @ v.co).yz for v in o.data.vertices]
+    hull = [pts[i] for i in convex_hull_2d(pts)]
+    # drop the corners that only round off a straight run
+    k = 0
+    while k < len(hull) and len(hull) > 3:
+        a, q, c = hull[k - 1], hull[k], hull[(k + 1) % len(hull)]
+        d = (c - a).normalized()
+        if abs((q - a).x * d.y - (q - a).y * d.x) < 0.002:
+            hull.pop(k)
+            k = max(k - 1, 0)
+        else:
+            k += 1
+    cen = sum(hull, Vector((0.0, 0.0))) / len(hull)
+    out = []
+    for a, c in zip(hull, hull[1:] + hull[:1]):
+        d = c - a
+        if d.length < 0.06:
+            continue
+        n = Vector((d.y, -d.x)).normalized()
+        if n.dot(a - cen) < 0:
+            n = -n
+        if n.y < 0.8:
+            out.append((a, n))
+    return out
+
+
+def door_fit(bm, sx):
+    """Make the card and the liner one solid with the door. Returns what is left over, for the body.
+
+    The card was a loose sheet standing 1 to 6 cm off the door and reaching up to 11 cm past the door's front and
+    rear edges. With the door up, the slot between the two showed daylight, and from outside the overhang was not
+    there at all, because the game draws one side of each face.
+
+    Now the card is cut off just inside the door's outline, and every free edge of the card and of the liner gets
+    a shut face: a strip from that edge straight back into the door's panel, facing out of the solid. The pieces
+    cut off stay on the body as jamb trim (the caller adds them to interior), so the closed cabin looks as before."""
+    jamb = None
+    for a, n in door_outline(sx):
+        co = Vector((0.0, a.x, a.y)) - Vector((0.0, n.x, n.y)) * DOOR_EDGE_IN
+        no = Vector((0.0, n.x, n.y))
+        geom = list(bm.verts) + list(bm.edges) + list(bm.faces)
+        bmesh.ops.bisect_plane(bm, geom=geom, dist=0.00005, plane_co=co, plane_no=no, clear_inner=False, clear_outer=False)
+        off = [f for f in bm.faces if (f.calc_center_median() - co).dot(no) > 0 and f.material_index != K_GL]
+        if not off:
+            continue
+        bm.faces.index_update()
+        cut = bm.copy()
+        cut.faces.ensure_lookup_table()
+        idx = {f.index for f in off}
+        bmesh.ops.delete(cut, geom=[f for f in cut.faces if f.index not in idx], context="FACES")
+        bmesh.ops.delete(bm, geom=off, context="FACES")
+        if jamb is None:
+            jamb = cut
+        else:
+            merge(jamb, cut)
+    o = bpy.data.objects.get("door_" + ("l" if sx < 0 else "r"))
+    if o and o.type == "MESH":
+        db = bmesh.new()
+        db.from_mesh(o.data)
+        db.transform(o.matrix_world)
+        tree = BVHTree.FromBMesh(db)
+        bm.normal_update()
+        made = {}
+
+        def sunk(v):
+            if v not in made:
+                loc, nor, _, dist = tree.find_nearest(v.co)
+                d = (loc - v.co).normalized() if dist > 1e-5 else -nor
+                made[v] = bm.verts.new(loc + d * DOOR_SHUT_SINK)
+            return made[v]
+
+        for e in [e for e in bm.edges if len(e.link_faces) == 1 and e.link_faces[0].material_index != K_GL]:
+            l = e.link_loops[0]
+            a, c = l.link_loop_next.vert, l.vert
+            try:
+                bm.faces.new((a, c, sunk(c), sunk(a))).material_index = K_TB
+            except ValueError:
+                pass
+        db.free()
+        bm.normal_update()
+    return jamb
+
+
+def add_trim(o, src, mats):
+    """Add the faces of a bmesh to an object's mesh, keeping each face's material by name."""
+    if not o or src is None:
+        return
+    names = [m.name for m in o.data.materials]
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    inv = o.matrix_world.inverted()
+    uv = bm.loops.layers.uv.verify()
+    vs = {v: bm.verts.new(inv @ v.co) for v in src.verts}
+    for f in src.faces:
+        mn = mats[f.material_index]
+        if mn not in names:
+            o.data.materials.append(bpy.data.materials.get(mn) or mat(mn))
+            names.append(mn)
+        g = bm.faces.new([vs[v] for v in f.verts])
+        g.material_index = names.index(mn)
+        g.smooth = True
+        ax = max(range(3), key=lambda i: abs(f.normal[i]))
+        i, j = [(1, 2), (0, 2), (0, 1)][ax]
+        for lp in g.loops:
+            lp[uv].uv = (lp.vert.co[i] * UV_TILES, lp.vert.co[j] * UV_TILES)
+    bm.to_mesh(o.data)
+    bm.free()
+    src.free()
+
+
 def build_door_card(name, sx, pr=None):
     bm = bmesh.new()
     dx = door_probe(sx)
@@ -2039,7 +2222,12 @@ def build_door_card(name, sx, pr=None):
     face_toward(bm, lambda c: Vector((-sx, 0.0, 0.0)))
     if pr:
         pr.tuck(bm, clear=0.004)
-    o = new_obj(name, bm, ["cabin_grey", "trim_black", "ambient_red", "carbon", "leather_white", "gloss_black", "cabin_suede", "door_glow"], angle=35)
+    mats = ["cabin_grey", "trim_black", "ambient_red", "carbon", "leather_white", "gloss_black", "cabin_suede", "door_glow"]
+    jamb = door_fit(bm, sx)
+    if jamb is not None:
+        jamb.normal_update()
+        add_trim(bpy.data.objects.get("interior"), jamb, mats)
+    o = new_obj(name, bm, mats, angle=35)
     # the pad reads its light and its own colour off the two ramps: v says how much light reaches each point
     me = o.data
     ga = me.attributes.get("glow")

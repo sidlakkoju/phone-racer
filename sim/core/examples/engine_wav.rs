@@ -70,7 +70,7 @@ fn main() {
             limit *= (-dt / 0.09).exp();
         }
         let cabin = header.iter().position(|h| *h == "cabin").map_or(0.0, |c| r[c]);
-        let ctl = EngineControl { rpm: r[crpm], load, throttle: r[cthr], limit, gain: 0.85, interior: 0.0, cabin };
+        let ctl = EngineControl { rpm: r[crpm], load, throttle: r[cthr], limit, gain: 0.85, interior: 0.0, cabin, fans: 1.0 };
         voice.render_stereo(&ctl, chunk);
     }
     let render_ms = started.elapsed().as_secs_f64() * 1e3;

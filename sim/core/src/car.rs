@@ -153,6 +153,9 @@ pub struct Car {
     pub ground_hits: Option<[Option<(DVec3, DVec3)>; 4]>,
     pub aero_front: f64,
     pub aero_rear: f64,
+    /// How hard the ground-effect fans run, 0 (switched off) to 1, scaling
+    /// tuning.fan_downforce. The game sets it from the car controls.
+    pub fan_scale: f64,
     force: DVec3,
     torque: DVec3,
 }
@@ -192,6 +195,7 @@ impl Car {
             ground_hits: None,
             aero_front: 0.0,
             aero_rear: 0.0,
+            fan_scale: 1.0,
             force: DVec3::ZERO,
             torque: DVec3::ZERO,
         }
@@ -293,7 +297,7 @@ impl Car {
         let tow = TOW_ACCEL * self.draft * (self.speed * self.speed / (TOW_FULL_SPEED * TOW_FULL_SPEED)).clamp(0.0, 1.0);
         let mass = t.mass;
         let sealed = self.wheels.iter().filter(|w| w.grounded).count() as f64 / 4.0;
-        let fan = up * (t.fan_downforce * GRAVITY.y * sealed);
+        let fan = up * (t.fan_downforce * self.fan_scale.clamp(0.0, 1.0) * GRAVITY.y * sealed);
         let front_at = self.to_global(DVec3::new(0.0, t.mount_height, t.axle_front()));
         let rear_at = self.to_global(DVec3::new(0.0, t.mount_height, t.axle_rear()));
         self.apply_force(-up * self.aero_front, front_at);
