@@ -170,9 +170,9 @@ func _exit_tree() -> void:
 		if player != null:
 			player.stop()
 	if bank != null:
-		bank.finish()
+		bank.cancel()
 	if _pending != null:
-		_pending.finish()
+		_pending.cancel()
 	if offline:
 		return
 	for i in range(BUSES.size() - 1, -1, -1):

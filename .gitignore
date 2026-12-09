@@ -22,3 +22,4 @@ art/**/renders/
 controller/PhoneRacer/Models/
 build/
 game/bin/
+game/audio/baked/

@@ -17,6 +17,18 @@ var _inline := false
 
 # Main-thread time spent rendering clips per poll() where there are no threads.
 const INLINE_BUDGET_USEC := 6000
+## The web build's clips, baked at export (see BakedSfx). Not in git: tools/build_web.sh
+## bakes it before exporting and removes it after.
+const BAKED := "res://audio/baked/sfx_bank.res"
+
+## The single-threaded web build would render every clip on the main thread, freezing
+## the page for seconds, and again after every track rebuild (each scene makes a new
+## CarAudio). There it starts from the baked clips and keeps every clip it has, for the
+## rest of the session: names other than the pops here, and the pops by exhaust tone.
+## Native builds render on worker threads and use none of this.
+static var _shared := {}
+static var _pops := {}
+static var _baked_loaded := false
 
 
 static func engine_params(sound: EngineSound, idle: float, redline: float) -> Dictionary:
@@ -63,9 +75,12 @@ func start(params: Dictionary, include_sfx: bool) -> void:
 	_started = Time.get_ticks_usec()
 	_next = 0
 	_done = 0
-	# The single-threaded web build renders a few clips per poll() instead.
+	# The single-threaded web build renders a few clips per poll() instead, after taking
+	# the ones it already has.
 	if OS.has_feature("nothreads"):
 		_inline = true
+		if not keep_float:
+			_reuse()
 		return
 	var workers := clampi(OS.get_processor_count() - 3, 2, 7)
 	if OS.get_environment("AUDIO_THREADS") != "":
@@ -74,6 +89,48 @@ func start(params: Dictionary, include_sfx: bool) -> void:
 		var thread := Thread.new()
 		thread.start(AudioBank._worker.bind(self), Thread.PRIORITY_LOW)
 		_threads.append(thread)
+
+
+## Takes the clips this session already has (baked or rendered by an earlier bank), so
+## only the rest are rendered.
+func _reuse() -> void:
+	_load_baked()
+	for job: Dictionary in _jobs:
+		var have: Variant = (_pops.get(job["tone"], {}) as Dictionary).get(job["name"]) if job["kind"] == "pop" else _shared.get(job["name"])
+		if have != null:
+			job["kind"] = "reuse"
+			job["clip"] = have
+
+
+## Remembers the clips this bank rendered for later banks (web only, see _shared).
+func _keep(clip: AudioClip, job: Dictionary) -> void:
+	if job["kind"] == "reuse":
+		return
+	if job["kind"] == "pop":
+		if not _pops.has(job["tone"]):
+			_pops[job["tone"]] = {}
+		_pops[job["tone"]][clip.name] = clip
+	else:
+		_shared[clip.name] = clip
+
+
+static func _load_baked() -> void:
+	if _baked_loaded:
+		return
+	_baked_loaded = true
+	if not ResourceLoader.exists(BAKED):
+		return
+	var baked := load(BAKED) as BakedSfx
+	if baked == null:
+		return
+	for e: Dictionary in baked.clips:
+		var clip := BakedSfx.clip(e)
+		if e["tone"] == null:
+			_shared[clip.name] = clip
+		else:
+			if not _pops.has(e["tone"]):
+				_pops[e["tone"]] = {}
+			_pops[e["tone"]][clip.name] = clip
 
 
 static func _worker(bank: AudioBank) -> void:
@@ -96,11 +153,14 @@ func _work() -> void:
 
 func poll() -> bool:
 	if _inline:
+		# At least one clip per poll, then more while the last one's time still fits.
 		var until := Time.get_ticks_usec() + INLINE_BUDGET_USEC
-		while _next < _jobs.size() and Time.get_ticks_usec() < until:
+		var last := 0
+		while _next < _jobs.size() and Time.get_ticks_usec() + last < until:
 			_next += 1
 			_run(_next - 1)
 			_done += 1
+			last = _jobs[_next - 1]["usec"]
 		if _next < _jobs.size():
 			return false
 		finish()
@@ -117,6 +177,7 @@ func poll() -> bool:
 
 
 func finish() -> void:
+	var reusing := _inline and not keep_float
 	if _inline:
 		while _next < _jobs.size():
 			_next += 1
@@ -133,8 +194,19 @@ func finish() -> void:
 		var clip: AudioClip = _results[i]
 		clips[clip.name] = clip
 		job_msec[clip.name] = _jobs[i]["usec"] / 1000.0
+		if reusing:
+			_keep(clip, _jobs[i])
 	_results = []
 	_jobs = []
+
+
+## Like finish(), but the single-threaded web build drops the clips it hasn't rendered
+## yet instead of rendering them all now: a scene being freed doesn't need them.
+func cancel() -> void:
+	if _inline:
+		_jobs.resize(_next)
+		_results.resize(_next)
+	finish()
 
 
 func _run(i: int) -> void:
@@ -142,6 +214,8 @@ func _run(i: int) -> void:
 	var started := Time.get_ticks_usec()
 	var clip: AudioClip
 	match job["kind"]:
+		"reuse":
+			clip = job["clip"]
 		"pop":
 			clip = EngineSynth.render_pop(job["index"], job["tone"])
 		"wind_low":
