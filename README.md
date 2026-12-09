@@ -106,8 +106,8 @@ If command-line signing fails (for example "No Accounts" or "No profiles"):
 The first launch on the phone may ask you to trust the developer in **Settings → General → VPN & Device Management**. Free signing expires after 7 days; rerun the install script to refresh it.
 
 **Notes:**
-- The first launch takes longer while Godot compiles its shaders for the phone. Later launches are quicker.
-- The high-resolution sky and ground textures are not in git (see "Notes for agents"). Without `tools/env/build_env_assets.sh` the app uses the small fallbacks, like the Mac.
+- The export bakes the game's Metal shaders into the app (Godot's shader baker), so the phone doesn't compile them while you play. The baker needs Forward+ running in the editor, so `export.sh` briefly opens a Godot editor window for the device export instead of running headless. It also needs Xcode's `metal` compiler.
+- The high-resolution sky and ground textures are not in git (see "Notes for agents"). Without `tools/env/build_env_assets.sh` the app uses the small fallbacks, like the Mac. On the phone, the HD sky loads on a worker thread: a lighting change shows the small sky at once and sharpens a moment later. If the GPU can't sample the HD sky's BPTC format, that thread also decodes it, at half size, instead of the renderer doing it on the main thread.
 - `tools/ios/install_game.sh debug` builds the debug template instead, which prints Godot's log to Xcode's console.
 
 #### iOS Simulator

@@ -94,11 +94,35 @@ func has_hd() -> bool:
 func band_textures() -> Array[Texture2D]:
 	var out: Array[Texture2D] = []
 	if has_hd():
-		for t in tiles:
-			out.append(ImageTexture.create_from_image(load("%s/%s_band_%d.res" % [HD_DIR, key, t])))
+		for path in hd_paths():
+			out.append(ImageTexture.create_from_image(load(path)))
 	else:
-		out.append(ImageTexture.create_from_image(load("%s/%s_fallback.res" % [LIGHT_DIR, key])))
+		out.append(fallback_texture())
 	return out
+
+
+func hd_paths() -> PackedStringArray:
+	var out := PackedStringArray()
+	for t in tiles:
+		out.append("%s/%s_band_%d.res" % [HD_DIR, key, t])
+	return out
+
+
+func fallback_texture() -> Texture2D:
+	return ImageTexture.create_from_image(load("%s/%s_fallback.res" % [LIGHT_DIR, key]))
+
+
+# For GPUs without BPTC (iPhones): the renderer would otherwise decode the 8224x4552 band on
+# the main thread at upload and keep it as half floats, about 400 MB per band with mipmaps.
+# Decode it here instead, at half size, packed as RGBE9995: about 50 MB, and the tile ratios
+# the sky shader uses are unchanged.
+static func decode_band(img: Image) -> void:
+	img.clear_mipmaps()
+	if img.is_compressed():
+		img.decompress()
+	img.resize(maxi(img.get_width() / 2, 1), maxi(img.get_height() / 2, 1), Image.INTERPOLATE_BILINEAR)
+	img.generate_mipmaps()
+	img.convert(Image.FORMAT_RGBE9995)
 
 
 func fill_color() -> Color:

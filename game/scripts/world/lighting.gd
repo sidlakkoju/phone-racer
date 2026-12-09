@@ -10,6 +10,10 @@ var sky_material: ShaderMaterial
 var preset: SkyPreset
 var index := -1
 var _agx_default := 1.0
+# Phones load the HD sky bands on a worker thread. See _load_hd().
+var _hd_task := -1
+var _hd_key := ""
+var _hd_images: Array[Image] = []
 
 
 func _init() -> void:
@@ -70,14 +74,14 @@ func apply(i: int) -> void:
 
 func apply_preset(p: SkyPreset) -> void:
 	preset = p
-	var bands := preset.band_textures()
-	var hd := preset.has_hd()
-	var width := float(preset.tile_core + 2 * preset.tile_pad) if hd else float(bands[0].get_width())
-	sky_material.set_shader_parameter("band_0", bands[0])
-	sky_material.set_shader_parameter("band_1", bands[1] if bands.size() > 1 else bands[0])
-	sky_material.set_shader_parameter("tiles", bands.size())
-	sky_material.set_shader_parameter("core_frac", (preset.tile_core if hd else width) / width)
-	sky_material.set_shader_parameter("pad_frac", (preset.tile_pad if hd else 0.0) / width)
+	if _async_sky() and preset.has_hd():
+		# Show the small band now and swap the HD bands in when they are ready. Loading them
+		# here froze the phone for seconds on every lighting change and at launch.
+		var small: Array[Texture2D] = [preset.fallback_texture()]
+		_set_bands(small, false)
+		_load_hd()
+	else:
+		_set_bands(preset.band_textures(), preset.has_hd())
 	sky_material.set_shader_parameter("band_bottom", deg_to_rad(preset.band_bottom_deg))
 	sky_material.set_shader_parameter("yaw", deg_to_rad(preset.yaw_deg))
 	sky_material.set_shader_parameter("energy", preset.sky_energy)
@@ -159,3 +163,68 @@ func refresh_graphics() -> void:
 		sun.shadow_normal_bias = preset.shadow_normal_bias
 	if preset != null and preset.glow_screen:
 		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+
+
+func _set_bands(bands: Array[Texture2D], hd: bool) -> void:
+	var width := float(preset.tile_core + 2 * preset.tile_pad) if hd else float(bands[0].get_width())
+	sky_material.set_shader_parameter("band_0", bands[0])
+	sky_material.set_shader_parameter("band_1", bands[1] if bands.size() > 1 else bands[0])
+	sky_material.set_shader_parameter("tiles", bands.size())
+	sky_material.set_shader_parameter("core_frac", (preset.tile_core if hd else width) / width)
+	sky_material.set_shader_parameter("pad_frac", (preset.tile_pad if hd else 0.0) / width)
+
+
+static func _async_sky() -> bool:
+	return Graphics.mobile() or OS.get_environment("GFX_SKY_ASYNC") == "1"
+
+
+static func _decode_sky() -> bool:
+	return not RenderingServer.has_os_feature("bptc") or OS.get_environment("GFX_SKY_DECODE") == "1"
+
+
+func _load_hd() -> void:
+	if _hd_task >= 0:
+		return
+	_hd_key = preset.key
+	_hd_images = []
+	_hd_task = WorkerThreadPool.add_task(_read_bands.bind(preset.hd_paths(), _decode_sky()), false, "Sky bands")
+
+
+# Worker thread: touches nothing but its arguments and _hd_images, which the main thread reads
+# only after the task has completed.
+func _read_bands(paths: PackedStringArray, decode: bool) -> void:
+	var out: Array[Image] = []
+	for path in paths:
+		var img := ResourceLoader.load(path, "Image", ResourceLoader.CACHE_MODE_IGNORE) as Image
+		if img == null:
+			return
+		if decode:
+			SkyPreset.decode_band(img)
+		out.append(img)
+	_hd_images = out
+
+
+func _process(_delta: float) -> void:
+	if _hd_task < 0 or not WorkerThreadPool.is_task_completed(_hd_task):
+		return
+	WorkerThreadPool.wait_for_task_completion(_hd_task)
+	_hd_task = -1
+	var images := _hd_images
+	_hd_images = []
+	if preset == null or not preset.has_hd() or not _async_sky():
+		return
+	if _hd_key != preset.key:
+		_load_hd()
+		return
+	if images.size() != preset.tiles:
+		return
+	var bands: Array[Texture2D] = []
+	for img in images:
+		bands.append(ImageTexture.create_from_image(img))
+	_set_bands(bands, true)
+
+
+func _exit_tree() -> void:
+	if _hd_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_hd_task)
+		_hd_task = -1
