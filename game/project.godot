@@ -7,9 +7,9 @@ config/name.ios="Racer"
 run/main_scene="res://scenes/drive.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.png"
-boot_splash/bg_color.ios=Color(0.067, 0.067, 0.067, 1)
+boot_splash/bg_color=Color(0.067, 0.067, 0.067, 1)
+boot_splash/image="res://ui/boot_splash.png"
 boot_splash/show_image.ios=false
-boot_splash/bg_color.web=Color(0.067, 0.067, 0.067, 1)
 boot_splash/show_image.web=false
 
 [display]
