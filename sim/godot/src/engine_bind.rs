@@ -159,7 +159,16 @@ impl NativeEngineSynth {
         let v = |x: f64| if x.is_finite() { x as f32 } else { 0.0 };
         let mut shared = self.shared.lock().unwrap();
         let rpm = if rpm.is_finite() { rpm as f32 } else { shared.control.rpm };
-        shared.control = EngineControl { rpm, load: v(load), throttle: v(throttle), limit: v(limit), gain: v(gain), interior: v(interior), cabin: v(cabin) };
+        let fans = shared.control.fans;
+        shared.control = EngineControl { rpm, load: v(load), throttle: v(throttle), limit: v(limit), gain: v(gain), interior: v(interior), cabin: v(cabin), fans };
+    }
+
+    /// How hard the ground-effect fans run, 0 (off) to 1 (normal); kept apart from
+    /// set_control so callers that don't know about fans leave them running.
+    #[func]
+    fn set_fans(&mut self, level: f64) {
+        let level = if level.is_finite() { level.clamp(0.0, 1.0) as f32 } else { 1.0 };
+        self.shared.lock().unwrap().control.fans = level;
     }
 
     #[func]

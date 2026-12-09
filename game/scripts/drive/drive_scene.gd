@@ -42,6 +42,7 @@ var showroom: Showroom
 var menu_ui: MenuUi
 var track_sketch: TrackSketch
 var pause_menu: PauseMenu
+var car_controls: CarControls
 var settings_panel: SettingsPanel
 var touch: TouchControls
 var open_menu := -1
@@ -417,6 +418,10 @@ func _build_menu() -> void:
 	track_sketch.name = "TrackSketch"
 	track_sketch.drive = self
 	ui.add_child(track_sketch)
+	car_controls = CarControls.new()
+	car_controls.name = "CarControls"
+	car_controls.drive = self
+	ui.add_child(car_controls)
 	pause_menu = PauseMenu.new()
 	pause_menu.name = "PauseMenu"
 	pause_menu.drive = self

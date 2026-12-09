@@ -11,3 +11,4 @@ extends Resource
 @export var frame_rate := 0.0
 @export var track := "circuit"
 @export var mode := "race"
+@export var units := "mph"

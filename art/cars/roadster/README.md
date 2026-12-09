@@ -18,7 +18,7 @@ print(len(bpy.data.collections['car'].objects), 'objects')
 "
 ```
 
-That rebuilds in memory and saves nothing. A good build exports 95 nodes and about 271,000 triangles (the cabin and tanks are roughly 111,000 of them).
+That rebuilds in memory and saves nothing. A good build exports 95 nodes and about 274,000 triangles (the cabin and tanks are roughly 114,000 of them).
 
 The build runs in this order, and the order matters: body, wheels, nose, tail, floor and drive unit, **then** the cabin (it ray-casts the finished shell to fit its trim), then tanks and thrusters, then hinges, then the scale step.
 
@@ -133,6 +133,11 @@ The game draws one side of every face and hides the glass objects in the cockpit
 - `glass_surrounds()` builds a dark band round every pane of the fixed glass and of the trunk lid's glass, 6 mm inside the glass: 3 cm in from the pane's edge and 6 cm out past it. It hides the painted edge of the body's opening, which otherwise shows as a bright line round each window. Along the foot of the windscreen the band is 12.5 cm deep, and along the foot of the quarter lights it hangs 11 cm down behind the ends of the dash. The bands are part of `interior` and `trunk`, never of a `glass…` object.
 - The door liner (`frame()` in `build_door_card`) runs the whole length of the door and has a cap from its top edge out to the glass, over the door's painted top lip.
 
+The same rule applies from outside when a part is open. Two things are closed solids for that reason:
+
+- **Each door.** `door_fit()` cuts the card off 5 mm inside the door's outline and joins every free edge of the card and liner to the door's panel with a shut face, so door, card and liner are one closed body. The parts of the card that lay past the door's edges are jamb trim in `interior` and stay on the body when the door opens.
+- **The trunk.** The glass partition is a pane with two faces, and `canopy()` is a fixed inner roof from the partition's top forward into the hoop, under the part of the trunk lid that reaches over the cabin. With the lid up the trunk is shut off from the cabin.
+
 To check a change, render with back-face culling on and the glass hidden from the game's eye point, or cast rays from it and count the ones that reach paint or leave the car without passing glass. At the last check a quarter-degree sweep found 12 samples of paint and 20 of daylight, all slivers at the foot of the left A-pillar and at the rear hoop.
 
 ### Door cards
@@ -153,6 +158,7 @@ The light:
 - Emission strength is 1.2. The game tonemaps with AgX, which turns a strong pure red pink, so a higher strength makes the light look flatter and paler, not brighter. The old value of 9 did exactly that.
 - `mat()` refreshes `door_glow` on every build (both ramps and the strength), because the material in the saved blend is reused rather than made again.
 - Both cards hang on their door hinges and swing with the doors.
+- The card ends 5 mm inside the door's front, rear and bottom edges and is closed to the door all round (`door_fit()`); see "What the driver's camera sees".
 
 ### Camera housing
 

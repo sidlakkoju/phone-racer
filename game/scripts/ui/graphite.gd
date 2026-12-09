@@ -182,6 +182,37 @@ static func text_r(ci: CanvasItem, pos: Vector2, s: String, font: Font, size: in
 	text(ci, pos - Vector2(width(font, s, size), 0), s, font, size, col)
 
 
+# Big Shoulders has no tabular figures (a "1" is about half as wide as a "2"),
+# so a right-aligned readout slides sideways as its digits change. These lay
+# every digit in a cell as wide as a "0" and centre it there, so the string's
+# width depends only on how many characters it has.
+static func digit_cell(font: Font, size: int) -> float:
+	return font.get_char_size(48, size).x
+
+
+static func tabular_width(font: Font, s: String, size: int) -> float:
+	var cell := digit_cell(font, size)
+	var w := 0.0
+	for ch in s:
+		w += cell if ch >= "0" and ch <= "9" else font.get_char_size(ch.unicode_at(0), size).x
+	return w
+
+
+static func text_tabular(ci: CanvasItem, pos: Vector2, s: String, font: Font, size: int, col: Color) -> void:
+	if col.a <= 0.001 or s == "":
+		return
+	var cell := digit_cell(font, size)
+	var x := pos.x
+	for ch in s:
+		var adv := font.get_char_size(ch.unicode_at(0), size).x
+		if ch >= "0" and ch <= "9":
+			ci.draw_char(font, Vector2(x + (cell - adv) * 0.5, pos.y), ch, size, col)
+			x += cell
+		else:
+			ci.draw_char(font, Vector2(x, pos.y), ch, size, col)
+			x += adv
+
+
 static func text_c(ci: CanvasItem, pos: Vector2, s: String, font: Font, size: int, col: Color) -> void:
 	text(ci, pos - Vector2(width(font, s, size) * 0.5, 0), s, font, size, col)
 

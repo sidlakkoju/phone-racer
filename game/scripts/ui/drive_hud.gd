@@ -16,7 +16,8 @@ const CARD_W := 362.0
 const TOWER_W := 362.0
 const ROW := 34.0
 const MAP := Vector2(300, 210)
-const SPEED := Vector2(430, 196)
+const SPEED := Vector2(262, 80)
+const SPEED_BOTTOM := 22.0
 const R := 28.0
 
 var car: Car
@@ -79,7 +80,7 @@ func _draw() -> void:
 	var racing := drive != null and drive.race != null and drive.race.in_race()
 	var tuning_open := drive != null and drive.tuning_panel != null and drive.tuning_panel.visible
 	var details := show_details and not racing
-	var speed_r := Rect2(Vector2(size.x - M - SPEED.x, size.y - 40.0 - SPEED.y), SPEED)
+	var speed_r := Rect2(Vector2(roundf((size.x - SPEED.x) * 0.5), size.y - SPEED_BOTTOM - SPEED.y), SPEED)
 	_draw_speedo(speed_r)
 	var map_r := Rect2(Vector2(M, size.y - 40.0 - MAP.y), MAP)
 	var playground := drive != null and drive.in_playground()
@@ -92,7 +93,7 @@ func _draw() -> void:
 	elif details:
 		_draw_inputs(Vector2(M, left_bottom - 150.0))
 	if details:
-		_draw_link(Rect2(Vector2(speed_r.end.x - 300.0, speed_r.position.y - 14.0 - 128.0), Vector2(300, 128)))
+		_draw_link(Rect2(Vector2(size.x - M - 300.0, size.y - 40.0 - 128.0), Vector2(300, 128)))
 	_alert_bottom = TOP
 	if racing and drive.race.hot_lap:
 		_draw_hot_lap(drive.race)
@@ -112,8 +113,8 @@ func _draw() -> void:
 	if racing and drive.race.hot_lap:
 		race_keys = "Esc end hot lap · H next level · L race"
 	var hint := "R reset · T track · %s · P pause · hold Backspace rewind · V racing line · O planner · [ ] watch car · \\ own car · C camera (%s) · B rear view · hold Q look back · drag look around · wheel zoom · X reset view · M map · Tab tuning · F1 details · WASD/arrows drive" % [race_keys, camera.mode_name() if camera else ChaseCamera.MODES[0]]
-	var hx0 := (map_r.end.x if not playground and not tuning_open else M) + 24.0
-	var hint_w := speed_r.position.x - 24.0 - hx0
+	var hx0 := speed_r.end.x + 24.0
+	var hint_w := size.x - M - hx0
 	var key := "%s|%d" % [hint, int(hint_w)]
 	if key != _hint_key:
 		_hint_key = key
@@ -319,13 +320,13 @@ func _timer_card(caption: String, right: String, big: String, best: String, delt
 	var idle := big.begins_with("-")
 	if idle:
 		big = "0:00.000"
-	var bw := Graphite.width(f, big, 74)
+	var bw := Graphite.tabular_width(f, big, 74)
 	var ux := x1
 	if unit != "":
 		var uw := Graphite.width(Graphite.caps(), unit, 15)
 		_caps_r(Vector2(x1, r.position.y + 100), unit, 15, Graphite.SOFT)
 		ux = x1 - uw - 8.0
-	Graphite.text(self, Vector2(ux - bw, r.position.y + 104), big, f, 74, Color(1, 1, 1, 0.28) if idle else TEXT)
+	Graphite.text_tabular(self, Vector2(ux - bw, r.position.y + 104), big, f, 74, Color(1, 1, 1, 0.28) if idle else TEXT)
 	var y := r.position.y + 134.0
 	var px := x1
 	if not is_nan(delta):
@@ -358,7 +359,9 @@ func _draw_lap() -> void:
 
 
 func _draw_top_speed() -> void:
-	_timer_card("Top speed", "%d mph" % roundi(drive.run_top * 2.23694), "%d" % roundi(drive.run_top * 3.6), "best %d km/h" % roundi(drive.best_top * 3.6), NAN, "", MUTED, "KM/H")
+	var other := SpeedUnits.from_mps(drive.run_top, not SpeedUnits.metric)
+	var unit := SpeedUnits.label()
+	_timer_card("Top speed", "%d %s" % [roundi(other), SpeedUnits.label(not SpeedUnits.metric)], "%d" % roundi(SpeedUnits.from_mps(drive.run_top)), "best %d %s" % [roundi(SpeedUnits.from_mps(drive.best_top)), unit], NAN, "", MUTED, unit.to_upper())
 
 
 func _draw_race(race: RaceDirector) -> void:
@@ -432,11 +435,11 @@ func _draw_watch(c: Competitor, pos: Vector2) -> void:
 		level = AiSkill.level_name(dr.skill.level_value)
 	var who := c.name + ("  ·  " + level if level != "" else "") + ("  ·  you" if c.is_player else "")
 	Graphite.text(self, Vector2(x, pos.y + 62), Graphite.fit(who, Graphite.title(), 22, w), Graphite.title(), 22, TEXT)
-	var kmh := absf(vc.speed) * 3.6
-	Graphite.text(self, Vector2(x, pos.y + 92), "%d KM/H" % roundi(kmh), Graphite.mono(700), 17, TEXT)
+	var shown := SpeedUnits.from_mps(absf(vc.speed))
+	Graphite.text(self, Vector2(x, pos.y + 92), "%d %s" % [roundi(shown), SpeedUnits.label().to_upper()], Graphite.mono(700), 17, TEXT)
 	if dr != null:
-		var plan := dr.target_speed * 3.6
-		var gap := plan - kmh
+		var plan := SpeedUnits.from_mps(dr.target_speed)
+		var gap := plan - shown
 		var col := GOOD if gap > 3.0 else (BAD if gap < -3.0 else WARN)
 		Graphite.text(self, Vector2(x + 130, pos.y + 92), _fit("PLAN %d  (%+d)" % [roundi(plan), roundi(gap)], 15, w - 130.0), Graphite.mono(500), 15, col)
 	_steer_bar(Rect2(Vector2(x, pos.y + 104), Vector2(w, 12)), clampf(vc.input_steer, -1.0, 1.0))
@@ -613,30 +616,27 @@ static func _lap_text(seconds: float) -> String:
 
 func _draw_speedo(r: Rect2) -> void:
 	var vc := view_car()
-	_card(r, Graphite.GLASS, 32.0)
-	var kmh := absf(vc.speed) * 3.6
-	var x1 := r.end.x - 28.0
-	var base_y := r.position.y + 146.0
-	var unit_w := Graphite.width(Graphite.caps(), "KM/H", 16)
-	_caps_r(Vector2(x1, base_y - 12), "km/h", 16, Graphite.SOFT)
-	var s := "%d" % roundi(kmh)
-	var sw := Graphite.hero_width(s, 150)
-	Graphite.hero(self, Vector2(x1 - unit_w - 10.0 - sw, base_y), s, 150, 1.0, 4, 2)
+	_card(r, Graphite.GLASS, 26.0)
+	var shown := SpeedUnits.from_mps(absf(vc.speed))
+	var x1 := r.end.x - 74.0
+	var base_y := r.position.y + 52.0
+	_caps(Vector2(x1 + 8.0, base_y - 4.0), SpeedUnits.label(), 13, Graphite.SOFT)
+	var s := "%d" % roundi(shown)
+	Graphite.hero(self, Vector2(x1 - Graphite.hero_width(s, 60), base_y), s, 60, 1.0, 4, 2)
 	var gear_text := "R" if vc.gear < 0 else ("N" if vc.gear == 0 else str(vc.gear))
 	if vc.gear != _gear_seen:
 		_gear_seen = vc.gear
 		springs.kick("gear", 1.25, 0.0)
 	var gk := springs.value("gear", 1.0, 20.0, 0.42)
-	var gc := Vector2(r.position.x + 28 + 36, base_y - 34.0)
-	draw_circle(gc + Vector2(0, 6), 36.0 * gk, Color(0, 0, 0, 0.25), true, -1.0, true)
-	draw_circle(gc, 35.0 * gk, TEXT, true, -1.0, true)
-	var gf := Graphite.display(900)
-	Graphite.text_c(self, gc + Vector2(0, 17.0 * gk), gear_text, gf, int(48 * gk), Graphite.INK)
+	var gc := Vector2(r.position.x + 40.0, r.position.y + 38.0)
+	draw_circle(gc + Vector2(0, 5), 27.0 * gk, Color(0, 0, 0, 0.25), true, -1.0, true)
+	draw_circle(gc, 26.0 * gk, TEXT, true, -1.0, true)
+	Graphite.text_c(self, gc + Vector2(0, 13.0 * gk), gear_text, Graphite.display(900), int(36 * gk), Graphite.INK)
 	var t := vc.tuning
 	var frac := clampf(vc.engine_rpm / t.redline_rpm, 0.0, 1.0)
-	var bar := Rect2(Vector2(x1 - 300.0, base_y + 18.0), Vector2(300, 12))
-	Graphite.dotted_bar(self, bar, Color(1, 1, 1, 0.35), 12.0, 2.0)
-	var fill := Rect2(Vector2(bar.position.x, bar.position.y + 3), Vector2(maxf(bar.size.x * frac, 6.0), 6))
+	var bar := Rect2(Vector2(r.position.x + 80.0, r.end.y - 19.0), Vector2(r.size.x - 98.0, 10))
+	Graphite.dotted_bar(self, bar, Color(1, 1, 1, 0.35), 12.0, 1.6)
+	var fill := Rect2(Vector2(bar.position.x, bar.position.y + 2.5), Vector2(maxf(bar.size.x * frac, 5.0), 5))
 	var shift := clampf((vc.engine_rpm - t.shift_up_rpm * 0.92) / maxf(t.redline_rpm - t.shift_up_rpm * 0.92, 1.0), 0.0, 1.0)
 	var head := TEXT.lerp(ACCENT, shift)
 	if vc.limiter:
@@ -649,12 +649,18 @@ func _draw_speedo(r: Rect2) -> void:
 		flags.append("ABS")
 	if vc.shifting > 0.0:
 		flags.append("SHIFT")
-	var fx := r.position.x + 24.0
+	if flags.is_empty():
+		return
+	var widths := []
+	var total := -6.0
 	for fl: String in flags:
-		var fw := Graphite.width(Graphite.caps(), fl, 13) + 20.0
-		Graphite.pill(self, Rect2(Vector2(fx, r.position.y + 18), Vector2(fw, 26)), WARN)
-		Graphite.text(self, Vector2(fx + 10, r.position.y + 36), fl, Graphite.caps(), 13, Graphite.INK)
-		fx += fw + 6.0
+		widths.append(Graphite.width(Graphite.caps(), fl, 12) + 18.0)
+		total += widths[-1] + 6.0
+	var fx := r.get_center().x - total * 0.5
+	for i in flags.size():
+		Graphite.pill(self, Rect2(Vector2(fx, r.position.y - 32.0), Vector2(widths[i], 24)), WARN)
+		Graphite.text(self, Vector2(fx + 9, r.position.y - 15.0), flags[i], Graphite.caps(), 12, Graphite.INK)
+		fx += widths[i] + 6.0
 
 
 func _gradient_pill(r: Rect2, from: Color, to: Color) -> void:

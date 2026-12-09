@@ -2,6 +2,46 @@
 
 Newest first. Dimensions are metres at real scale.
 
+## 2026-12-08 (twelfth pass): the doors are solid, and the trunk is shut off from the cabin
+
+Two notes from the owner, each with a screenshot from the game with a part open.
+
+### The door
+
+"With the door open, looking at it from the side, the door is see-through: there is a gap between the outer skin and the inner panel."
+
+**What was wrong.** The door itself was already a closed panel 22 mm thick. The door card was not part of it: it was a loose sheet standing 1 to 6 cm off the door's inner face with every edge open, and it was a different shape from the door. The card is a rectangle and the door leans, so the card reached past the door's front edge by 7 to 11 cm, past the rear edge by up to 5 cm low down, and below it by up to 4 cm. With the door up, that overhang hung in the air beside the door's white edge with daylight between the two. From outside it was not there at all, because the game draws one side of each face and the card faces the cabin.
+
+**What it is now.** `door_fit()` in `rd_cabin.py`, called from `build_door_card`:
+
+- **The card stops at the door.** It is cut along the door's own front, rear and bottom edges, 5 mm inside them (`DOOR_EDGE_IN`). `door_outline()` reads those edges off the door's mesh, so the cut follows the door if the body changes.
+- **The cut-off pieces stay on the body.** They go into `interior` as jamb trim (`add_trim()`), so with the doors closed the cabin looks exactly as before. With a door open they stay where a real car's jamb trim would.
+- **A shut face all the way round.** Every free edge of the card and of the liner above it gets a strip in `trim_black` that runs straight back into the door's panel and ends 3 mm inside it (`DOOR_SHUT_SINK`). The strips face out of the solid. Card, liner and door are now one closed body about 3 to 8 cm thick, with no slot at any edge.
+- Nothing about the door's outside, its hinge or its nodes changed. `glass_door_l/r` still hold only glass.
+
+### The trunk
+
+"With the trunk lid open there is a gap from the trunk into the cabin": looking down past the tank you saw the seats.
+
+**What was wrong.** Two things. The trunk lid reaches 31 cm forward of the glass partition, over the seats' heads, as far as the hoop. Lifting it took the roof off that strip of the cabin. And the partition was one sheet facing the cabin, so from the trunk it was not drawn.
+
+**What it is now.** Both in `build_tub`:
+
+- **The partition** is a pane 4 mm thick (`PART_T`) with a face each side and an edge.
+- **A fixed inner roof** (`canopy()`) runs from the top of the partition forward into the hoop, 22 mm under the lid's glass, and sideways 3.5 cm past the lid's edges into the cant rails (`CANOPY_SIDE`). It finds the lid's edges by ray, so it follows the lid. Dark glass on top, headliner underneath. It is part of `interior`.
+- From the cabin, the strip of roof glass behind the hoop is now lined. It is behind the driver's head and the glass there is 90 % opaque, so nothing else changes.
+- The trunk liner already met the partition and the opening's edges; it is unchanged. `trunk`, `glass_trunk`, `trunk_hinge` and `copv_trunk` are unchanged.
+
+**Checked.** Rendered with back faces culled against a magenta background, so any hole shows: door open from the side, rear, front, below, three-quarter and from inside; trunk open from above, rear three-quarter and the side; both closed from outside and from the driver's eye. No background shows through either part. The closed cabin views toward the door are the same picture as before. Door card vertices outside the shell: 2, against 79 before (the overhang).
+
+**Export.** 95 nodes, same names, transforms, materials and images. 273,905 triangles (270,799 before): each door card +371, `interior` +2,364 (the jamb pieces, the partition's second face and the inner roof).
+
+**Not done.**
+
+- The pad's rear end, where it runs off the back of the card, is an open section a few millimetres tall. The card is behind it, so nothing shows through.
+- Above the card's rear end the door's own dark inner face shows for about 7 cm, because the card is shorter than the door there.
+- Not yet seen in the game.
+
 ## 2026-12-06 (eleventh pass): the sill stops for the front thrusters
 
 The owner, with a side photo of the real car and a crop of ours: "the cars front thrusters are inside the bottom trim which is incorrect, properly carve the trim for the thruster."

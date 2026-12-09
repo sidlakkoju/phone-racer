@@ -56,11 +56,14 @@ pub struct EngineControl {
     pub gain: f32,
     pub interior: f32,
     pub cabin: f32,
+    /// How hard the ground-effect fans run, 0 (switched off) to 1 (normal). The
+    /// voice eases towards it, so the hum spins down and up rather than cutting.
+    pub fans: f32,
 }
 
 impl Default for EngineControl {
     fn default() -> Self {
-        EngineControl { rpm: 900.0, load: 0.0, throttle: 0.0, limit: 0.0, gain: 1.0, interior: 0.0, cabin: 0.0 }
+        EngineControl { rpm: 900.0, load: 0.0, throttle: 0.0, limit: 0.0, gain: 1.0, interior: 0.0, cabin: 0.0, fans: 1.0 }
     }
 }
 
@@ -274,7 +277,7 @@ impl EngineModel {
                     let mut done = 0;
                     while done < total {
                         let t = done as f32 / total as f32;
-                        let ctl = EngineControl { rpm: rpm * lerp(0.94, 1.06, t), load, throttle: load, limit: 0.0, gain: 1.0, interior: 0.0, cabin: 0.0 };
+                        let ctl = EngineControl { rpm: rpm * lerp(0.94, 1.06, t), load, throttle: load, limit: 0.0, gain: 1.0, interior: 0.0, cabin: 0.0, fans: 1.0 };
                         voice.render_mono(&ctl, &mut buf);
                         done += buf.len();
                         if done <= skip {
@@ -997,6 +1000,7 @@ struct MotorVoice {
     gain: f32,
     cabin: f32,
     fan_speed: f32,
+    fans: f32,
     rot: f64,
     mesh: f32,
     mid: f32,
@@ -1046,6 +1050,7 @@ impl MotorVoice {
             gain: 0.0,
             cabin: 0.0,
             fan_speed: 1.0,
+            fans: 1.0,
             rot: (seed % 89) as f64 / 89.0,
             mesh: (seed % 31) as f32 / 31.0,
             mid: (seed % 53) as f32 / 53.0,
@@ -1103,6 +1108,7 @@ impl MotorVoice {
             self.drive = load;
             self.gain = ctl.gain;
             self.cabin = ctl.cabin.clamp(0.0, 1.0);
+            self.fans = ctl.fans.clamp(0.0, 1.0);
             self.inc = want_rpm / (60.0 * self.rate);
         }
         // Wheelspin under traction control makes rpm hunt at several hertz,
@@ -1160,12 +1166,17 @@ impl MotorVoice {
         let pwm = p.inverter * PWM_LEVEL * MOTOR_LEVEL * torque.powf(0.7) * launch;
         let pwm_amp = [0.12 * pwm * rolloff(PWM_HZ), pwm * rolloff(PWM_HZ + sweep), pwm * rolloff((PWM_HZ - sweep).abs())];
 
-        let speed = 0.9 + 0.2 * lin + 0.05 * torque;
+        // Switched off, the fans spin down over a second or so: the pitch falls
+        // with the speed and the hum fades with it.
+        let fans = ctl.fans.clamp(0.0, 1.0);
+        self.fans += (fans - self.fans) * (1.0 - (-dt / if fans > self.fans { 0.5 } else { 0.9 }).exp());
+        let run = self.fans;
+        let speed = (0.9 + 0.2 * lin + 0.05 * torque) * (0.35 + 0.65 * run);
         let fk = 1.0 - (-dt / 0.6).exp();
         self.fan_speed += (speed - self.fan_speed) * fk;
         let fan_speed = self.fan_speed;
         self.tune_fan(fan_speed, cabin);
-        let fan = p.fan * FAN_LEVEL * (0.85 + 0.2 * lin) * (1.0 - 0.15 * cabin) * (1.0 + 0.08 * self.wobble[MOTOR_N + 1]);
+        let fan = p.fan * FAN_LEVEL * run * run * (0.85 + 0.2 * lin) * (1.0 - 0.15 * cabin) * (1.0 + 0.08 * self.wobble[MOTOR_N + 1]);
         Targets { amp, pwm_amp, rush_amp, rumble_amp, fan, inc: rot_hz / self.rate }
     }
 
@@ -1384,6 +1395,14 @@ mod tests {
         let x = &fans[12000..];
         assert!(tone_power(x, 6000.0) < tone_power(x, 600.0) * 0.2, "fan bed hisses");
         assert!(tone_power(x, 80.0) < tone_power(x, 600.0), "fan bed rumbles");
+    }
+
+    #[test]
+    fn fans_switched_off_go_quiet() {
+        let stopped = EngineControl { rpm: 100.0, load: 0.0, throttle: 0.0, ..Default::default() };
+        let on = rms(&render(roadster(), stopped, 4.0)[150000..]);
+        let off = rms(&render(roadster(), EngineControl { fans: 0.0, ..stopped }, 4.0)[150000..]);
+        assert!(off < on * 0.02, "fans off {off} vs on {on}");
     }
 
     fn band_share(x: &[f32], low: f32, high: f32) -> f32 {
