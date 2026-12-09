@@ -44,7 +44,7 @@ func observe(measured: float) -> void:
 	if _settle > 0.0 or _idle():
 		return
 	var top: float = Graphics.settings.scale
-	var lowest := minf(MIN_SCALE, top)
+	var lowest := top if Graphics.mobile() else minf(MIN_SCALE, top)
 	if fps < FLOOR_FPS * 0.95:
 		_good = 0.0
 		if top - cut > lowest + 0.001:

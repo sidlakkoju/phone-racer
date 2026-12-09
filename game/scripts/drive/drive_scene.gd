@@ -83,6 +83,7 @@ var _best_trace := PackedFloat32Array()
 ## rebuild_for_track), so anything that keeps a DriveScene should read this.
 static var current: DriveScene
 static var _bench_started := false
+static var _display_rate := 120
 
 
 func _enter_tree() -> void:
@@ -837,7 +838,10 @@ func set_frame_rate(fps: int) -> void:
 func _apply_frame_rate() -> void:
 	var fps := 60 if roundi(race.settings.frame_rate) == 60 else 120
 	Engine.max_fps = fps if fps < 120 else 0
-	if OS.has_feature("ios") and ClassDB.class_exists("NativeDevice") and NativeDevice.set_display_rate(fps):
+	if not OS.has_feature("ios") or not ClassDB.class_exists("NativeDevice"):
+		return
+	if fps == _display_rate or NativeDevice.set_display_rate(fps):
+		_display_rate = fps
 		Engine.max_fps = 0
 
 

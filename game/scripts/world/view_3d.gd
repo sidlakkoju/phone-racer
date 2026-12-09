@@ -77,7 +77,7 @@ func _sync() -> void:
 	var src := get_tree().root.get_camera_3d()
 	if src == null:
 		return
-	camera.global_transform = src.get_global_transform_interpolated()
+	camera.global_transform = src.get_global_transform_interpolated() if src.is_physics_interpolated_and_enabled() else src.global_transform
 	camera.projection = src.projection
 	camera.fov = src.fov
 	camera.size = src.size
