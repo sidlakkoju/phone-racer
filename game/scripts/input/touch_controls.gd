@@ -407,7 +407,7 @@ func _input(event: InputEvent) -> void:
 			if handled:
 				get_viewport().set_input_as_handled()
 				return
-		elif _touches.has(sd.index):
+		elif _touches.has(sd.index) or _adopt(sd.index, sd.position):
 			_move(sd.index, sd.position)
 			get_viewport().set_input_as_handled()
 			return
@@ -416,16 +416,32 @@ func _input(event: InputEvent) -> void:
 
 
 func _released_index(index: int, p: Vector2) -> int:
-	if _touches.has(index):
-		return index
-	var best := index
 	var reach := LOST_RELEASE * float(_l.get("u", 1.0))
+	if _touches.has(index) and (_touches[index]["pos"] as Vector2).distance_to(p) <= reach:
+		return index
+	var near := _nearest(p, reach, -1)
+	return near if near >= 0 else index
+
+
+func _nearest(p: Vector2, reach: float, skip: int) -> int:
+	var best := -1
 	for i: int in _touches:
+		if i == skip:
+			continue
 		var d := (_touches[i]["pos"] as Vector2).distance_to(p)
 		if d <= reach:
 			reach = d
 			best = i
 	return best
+
+
+func _adopt(index: int, p: Vector2) -> bool:
+	var near := _nearest(p, LOST_RELEASE * float(_l.get("u", 1.0)), index)
+	if near < 0:
+		return false
+	_touches[index] = _touches[near]
+	_touches.erase(near)
+	return true
 
 
 func _pointer(event: InputEvent) -> void:
