@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<!--
+Pretends to be the iPhone controller for the web build, the way
+tools/fake_phone.py does over UDP for the desktop game. It joins the pairing
+room as the phone, answers the game's WebRTC offer and sends input packets on
+the data channel, counting what comes back. tools/web/test_phone_link.mjs
+drives it; it also works by hand:
+
+  fake_phone.html?room=<code>&signal=ws://localhost:8787
+-->
+<html lang="en">
+<head><meta charset="utf-8"><title>Fake phone</title></head>
+<body style="font: 14px monospace; background: #111; color: #eee">
+<pre id="out">starting</pre>
+<script>
+const MAGIC = 0x5052, VERSION = 1, TYPE_INPUT = 1, TYPE_COMMAND = 4;
+const NAMES = { 2: 'echo', 3: 'tuning', 5: 'haptics', 6: 'state', 7: 'menu', 8: 'tracks' };
+const params = new URLSearchParams(location.search);
+const fake = window.fake = {
+  steer: 0, throttle: 0, brake: 0, buttons: 0,
+  open: false, sent: 0, received: {}, rtt: [], last: {}, log: [],
+  command(body) { send(packet(TYPE_COMMAND, new TextEncoder().encode(JSON.stringify(body)))); },
+};
+let ws, pc, dc, seq = 0;
+const start = performance.now();
+
+function log(s) { fake.log.push(s); document.getElementById('out').textContent = fake.log.slice(-30).join('\n'); }
+
+function packet(type, body) {
+  const p = new Uint8Array(4 + body.length);
+  new DataView(p.buffer).setUint16(0, MAGIC, true);
+  p[2] = VERSION; p[3] = type; p.set(body, 4);
+  return p;
+}
+
+function input() {
+  const b = new DataView(new ArrayBuffer(40));
+  b.setUint32(0, ++seq, true);
+  b.setBigUint64(4, BigInt(Math.round((performance.now() - start) * 1000)), true);
+  b.setFloat32(12, fake.steer, true);
+  b.setFloat32(16, fake.throttle, true);
+  b.setFloat32(20, fake.brake, true);
+  b.setUint32(24, fake.buttons, true);
+  b.setFloat32(28, 0, true); b.setFloat32(32, 0, true); b.setFloat32(36, 1, true);
+  return packet(TYPE_INPUT, new Uint8Array(b.buffer));
+}
+
+function send(p) { if (dc && dc.readyState === 'open') { dc.send(p); fake.sent++; } }
+
+function onPacket(data) {
+  const v = new DataView(data);
+  if (v.byteLength < 4 || v.getUint16(0, true) !== MAGIC) return;
+  const type = v.getUint8(3), name = NAMES[type] || ('type' + type);
+  fake.received[name] = (fake.received[name] || 0) + 1;
+  if (type === 2) {
+    const sent = Number(v.getBigUint64(8, true)) / 1000;
+    fake.rtt.push(performance.now() - start - sent);
+  } else if (type === 6 || type === 7) {
+    try { fake.last[name] = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4))); } catch (e) {}
+  }
+}
+
+function signal(msg) { ws.send(JSON.stringify(msg)); }
+
+async function onSignal(msg) {
+  if (msg.type === 'offer') {
+    if (pc) pc.close();
+    pc = new RTCPeerConnection({ iceServers: [] });
+    dc = pc.createDataChannel('racer', { negotiated: true, id: 0, ordered: false, maxRetransmits: 0 });
+    dc.binaryType = 'arraybuffer';
+    dc.onopen = () => { fake.open = true; log('channel open'); };
+    dc.onclose = () => { fake.open = false; log('channel closed'); };
+    dc.onmessage = (e) => onPacket(e.data);
+    pc.onicecandidate = (e) => {
+      if (e.candidate) signal({ type: 'candidate', mid: e.candidate.sdpMid, index: e.candidate.sdpMLineIndex, candidate: e.candidate.candidate });
+    };
+    await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    signal({ type: 'answer', sdp: answer.sdp });
+    log('answered');
+  } else if (msg.type === 'candidate' && pc) {
+    await pc.addIceCandidate({ candidate: msg.candidate, sdpMid: msg.mid, sdpMLineIndex: msg.index }).catch((e) => log('candidate: ' + e));
+  } else {
+    log('signal ' + JSON.stringify(msg));
+  }
+}
+
+ws = new WebSocket(`${params.get('signal')}/room/${params.get('room')}?role=phone`);
+ws.onopen = () => log('signal open');
+ws.onclose = (e) => log('signal closed ' + e.code);
+ws.onmessage = (e) => onSignal(JSON.parse(e.data));
+setInterval(() => send(input()), 10);
+</script>
+</body>
+</html>

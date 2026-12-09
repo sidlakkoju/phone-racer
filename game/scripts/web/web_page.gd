@@ -23,6 +23,20 @@ static func param(name: String) -> String:
 	return str(value) if value != null else ""
 
 
+## A value from the page's config.js (written by tools/build_web.sh), "" when unset.
+static func config(key: String) -> String:
+	if not active():
+		return ""
+	var value: Variant = JavaScriptBridge.eval("String(((window.phoneRacerConfig || {})[%s]) || '')" % JSON.stringify(key), true)
+	return str(value) if value != null else ""
+
+
+## Shows a value on window.phoneRacer for tests and debugging.
+static func publish(key: String, value: String) -> void:
+	if active():
+		JavaScriptBridge.eval("window.phoneRacer && (window.phoneRacer[%s] = %s)" % [JSON.stringify(key), JSON.stringify(value)], true)
+
+
 ## True on phones and tablets, where the game drives by touch and tilt
 ## instead of a keyboard or a paired phone. ?touch=1 or ?touch=0 overrides it.
 static func touch() -> bool:
