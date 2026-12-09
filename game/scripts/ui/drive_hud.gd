@@ -318,13 +318,13 @@ func _timer_card(caption: String, right: String, big: String, best: String, delt
 	var idle := big.begins_with("-")
 	if idle:
 		big = "0:00.000"
-	var bw := Graphite.width(f, big, 74)
+	var bw := Graphite.tabular_width(f, big, 74)
 	var ux := x1
 	if unit != "":
 		var uw := Graphite.width(Graphite.caps(), unit, 15)
 		_caps_r(Vector2(x1, r.position.y + 100), unit, 15, Graphite.SOFT)
 		ux = x1 - uw - 8.0
-	Graphite.text(self, Vector2(ux - bw, r.position.y + 104), big, f, 74, Color(1, 1, 1, 0.28) if idle else TEXT)
+	Graphite.text_tabular(self, Vector2(ux - bw, r.position.y + 104), big, f, 74, Color(1, 1, 1, 0.28) if idle else TEXT)
 	var y := r.position.y + 134.0
 	var px := x1
 	if not is_nan(delta):
