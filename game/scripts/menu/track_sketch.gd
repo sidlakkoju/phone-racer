@@ -288,7 +288,7 @@ static func _bounds(p: PackedVector2Array) -> Rect2:
 
 
 func _seg_x() -> float:
-	return MARGIN + 160 + 16 + 140 + 24
+	return MARGIN + 140 + 24
 
 
 func _name_x() -> float:
@@ -345,7 +345,7 @@ func _draw() -> void:
 		var t := "Draw one closed loop"
 		heading(c.get_center() - Vector2(heading_width(t, 40) * 0.5, 8), t, 40, Color(1, 1, 1, 0.6))
 		label_c(c.get_center() + Vector2(0, 32), "Where it crosses itself, one road goes over the other on a bridge or through a tunnel", 16, Color(1, 1, 1, 0.5))
-	top_bar(1, "DRAW")
+	top_bar(1, "DRAW", back)
 	_status(c)
 	_footer()
 	end_layer()
@@ -374,8 +374,7 @@ func _status(c: Rect2) -> void:
 
 func _footer() -> void:
 	var y := size.y - 42.0 - 72.0
-	button(Rect2(Vector2(MARGIN, y + 4), Vector2(160, 64)), "‹ BACK", back, false, true, "back")
-	button(Rect2(Vector2(MARGIN + 176, y + 4), Vector2(140, 64)), "CLEAR", clear, false, not stroke.is_empty(), "clear")
+	button(Rect2(Vector2(MARGIN, y + 4), Vector2(140, 64)), "CLEAR", clear, false, not stroke.is_empty(), "clear")
 	var labels := []
 	for i in UserTracks.LENGTHS.size():
 		labels.append("%s %.1f" % [String(UserTracks.LENGTH_NAMES[i]).to_upper(), UserTracks.LENGTHS[i] / 1000.0])
