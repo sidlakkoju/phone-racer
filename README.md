@@ -52,11 +52,14 @@ Free signing expires after 7 days; rerun the install script to refresh it.
 The whole game also runs on the iPhone as its own app, **Racer** (`com.phoneracer.game.p3x24ujsh2`), separate from the controller. It is built from `game/` with Godot's iOS export.
 
 **Controls:**
-- **Steering:** tilt the phone like a wheel. CENTER in the More tray, or a tap on the tilt gauge, re-centres it.
-- **Pedals:** brake and throttle are the full-height strips at the left and right edges.
-- **Top bar:** Pause, Rewind (hold), View (next camera), Reset view, and ••• More for the rest. More has center, reset car, race modes, racing line, watch, tune, settings and the main menu.
-- **Look back:** hold the top-left pad.
-- **Look around:** hold the top-right pad and drag, or pull it down to lock the look. While it's locked, drag the view to look around and pinch to zoom.
+- **Steering:** tilt the phone like a wheel. It re-centres at each race countdown, and Re-centre in the pause sheet does it any time.
+- **Pedals:** there are no buttons. Press anywhere on the left 42% of the screen to brake, or on the right 42% for throttle.
+  - Throttle starts at full; slide your thumb down to ease off.
+  - Brake starts at 35%; slide up to brake harder.
+  - A ring under the thumb, a line on that screen edge and two small gauges beside the speedo show how much. The first few drives show the zones until you use a pedal.
+- **The middle of the screen:** tap for the next camera, hold to look back.
+- **Rewind:** after a spin, a crash or leaving the track, a Hold to rewind button appears above the speedo for 5 s. It's also in the pause sheet.
+- **Pause** (top left) opens the pause sheet: Resume, Rewind (hold), Restart, Reset car, Camera, Racing line, Re-centre, Modes (race, free drive, AI hot laps, watch), Tune car, Settings and Main menu. While paused, drag the scene to look around, pinch to zoom and double-tap to reset the view.
 
 Settings has the graphics tier and a 60 / 120 fps choice. Both start from defaults for the phone's model and are saved on the phone.
 

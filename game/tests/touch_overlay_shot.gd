@@ -21,10 +21,9 @@ func _shot(name: String) -> void:
 func _go() -> void:
 	for i in 8:
 		await process_frame
-	var t := DriveScene.current.touch
 	await _shot("overlay")
-	t.more_open = true
-	for i in 6:
+	DriveScene.current.time.pause()
+	for i in 20:
 		await process_frame
-	await _shot("overlay_tray")
+	await _shot("overlay_paused")
 	quit()

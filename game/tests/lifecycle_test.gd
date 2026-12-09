@@ -27,7 +27,7 @@ func _go() -> void:
 	await _wait(30)
 	var d := DriveScene.current
 	var t := d.touch
-	var th := t._r("throttle")
+	var th := t._r("throttle_zone")
 	var e := InputEventScreenTouch.new()
 	e.index = 1
 	e.position = th.get_center() * Vector2(get_root().size) / t.size
@@ -41,7 +41,7 @@ func _go() -> void:
 	_check(d.receiver.throttle == 0.0, "losing focus releases the held throttle")
 	get_root().propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	await _wait(5)
-	_check(d.time.paused and d.pause_menu.visible, "the game stays paused with the pause menu on return")
+	_check(d.time.paused and t.sheet_open(), "the game stays paused with the pause sheet on return")
 	d.menu.open("car")
 	await _wait(5)
 	get_root().propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)

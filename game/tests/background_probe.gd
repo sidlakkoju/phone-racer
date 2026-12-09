@@ -22,7 +22,7 @@ func _go() -> void:
 	var t := d.touch
 	var e := InputEventScreenTouch.new()
 	e.index = 1
-	e.position = t._r("throttle").get_center() * Vector2(get_root().size) / t.size
+	e.position = t._r("throttle_zone").get_center() * Vector2(get_root().size) / t.size
 	e.pressed = true
 	Input.parse_input_event(e)
 	await _wait(4)
