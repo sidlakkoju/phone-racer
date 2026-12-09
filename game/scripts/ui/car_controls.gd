@@ -91,7 +91,7 @@ func target() -> Car:
 		return null
 	if drive.settings_panel.visible or drive.tuning_panel.visible or drive.pause_menu.visible:
 		return null
-	if drive.touch != null and drive.touch.sheet_open():
+	if drive.touch != null and drive.touch.active() and not drive.touch.inspecting():
 		return null
 	if drive.menu.active:
 		var ui := drive.menu_ui
@@ -136,6 +136,8 @@ func _update(delta: float) -> void:
 	visible = true
 	if open_id != "" and not open_id in picker.controls():
 		open_id = ""
+	if not in_menu() and get_tree().paused:
+		car.animate_parked(delta)
 	if open_id != "" and not in_menu() and maxf(car.input_throttle, car.input_brake) > PEDAL_ON:
 		_driven += delta
 		if _driven >= DRIVE_CLOSE_S:

@@ -141,55 +141,70 @@ func _drive_checks() -> void:
 	Input.emulate_mouse_from_touch = true
 	d.menu.set_value("mode", "free")
 	d.menu.start()
-	_check(await _wait_for(func() -> bool: return not d.menu.active and d.touch.visible and d.car.visible and cc().picker != null, 40.0), "driving the Roadster with the touch controls")
+	_check(await _wait_for(func() -> bool: return not d.menu.active and d.touch.visible and d.car.visible, 40.0), "driving the Roadster with the touch controls")
 	Input.emulate_mouse_from_touch = false
 	await create_timer(1.5).timeout
 	var t := d.touch
-	var part := _visible_part(t._r("center"))
-	_check(not part.is_empty(), "a part of the driven car is in the middle of the screen")
+	_check(cc().picker == null, "no part cards while driving")
+	var mode := d.camera.mode
+	var on_car := d.camera.unproject_position(d.car.global_position + Vector3(0, 0.8, 0))
+	await _tap(on_car)
+	await _wait(5)
+	await create_timer(0.4).timeout
+	_check(d.camera.mode != mode and cc().open_id == "", "tapping the car while driving changes the camera (%s)" % d.camera.mode_name())
+	d.camera.set_mode(ChaseCamera.COCKPIT)
+	await create_timer(0.4).timeout
+	await _tap(t._r("pause").get_center())
+	await _wait(10)
+	_check(t.sheet_open() and not t.inspecting(), "Pause opens the pause sheet")
+	await _tap(t._r("look").get_center())
+	await _wait(10)
+	_check(t.inspecting() and d.time.paused, "Look around puts the sheet away and stays paused")
+	_check(d.camera.mode == ChaseCamera.CHASE, "looking around from the cockpit moves out to the chase camera")
+	_check(await _wait_for(func() -> bool: return cc().picker != null, 5.0), "the car's parts can be worked while looking around")
+	await create_timer(0.6).timeout
+	var part := _visible_part()
+	_check(not part.is_empty(), "a part of the car is in view")
 	if part.is_empty():
 		return
 	var id: String = part[0]
 	var at: Vector2 = part[1]
-	var mode := d.camera.mode
 	await _tap(at)
 	await _wait(5)
-	await create_timer(0.4).timeout
-	_check(cc().open_id == id, "tapping the %s while driving shows its card" % id)
-	_check(d.camera.mode == mode, "tapping a part doesn't change the camera")
-	await _wait(5)
+	_check(cc().open_id == id, "tapping the %s shows its card" % id)
 	var act := cc().car.model().actuators
 	var key := "toggle" if id in CarControls.BINARY else _other_option(id)
 	var before := act.get_control(id)
-	var b := _button(key)
-	await _tap(b)
+	await _tap(_button(key))
 	await _wait(4)
 	_check(act.get_control(id) != before, "tapping %s on the card works the %s (%s -> %s)" % [key, id, before, act.get_control(id)])
-	_check(d.receiver.throttle == 0.0 and d.receiver.brake == 0.0, "the card's buttons don't press a pedal")
-	var sky := Vector2(t._r("center").get_center().x, cc().size.y * 0.2)
-	await _tap(sky)
+	_check(d.time.paused, "still paused")
+	act.set_control("door_l", "open")
+	var door := act.state("door_l")
+	await create_timer(0.8).timeout
+	_check(act.state("door_l") > door + 0.2, "parts move while paused (door %.2f -> %.2f)" % [door, act.state("door_l")])
+	var yaw := d.camera.orbit_yaw
+	var from := Vector2(cc().size.x * 0.3, cc().size.y * 0.3)
+	_touch(0, from, true)
+	await _wait(3)
+	for i in 10:
+		_drag(0, from + Vector2(20.0 * (i + 1), 0.0))
+		await _wait(2)
+	_touch(0, from + Vector2(200.0, 0.0), false)
+	await _wait(6)
+	_check(d.camera.orbiting and not is_equal_approx(d.camera.orbit_yaw, yaw), "dragging orbits the camera around the car")
+	_check(cc().open_id == id, "dragging leaves the card open")
+	await _tap(Vector2(cc().size.x * 0.5, cc().size.y * 0.12))
 	await _wait(5)
+	_check(cc().open_id == "", "a tap off the car puts the card away")
+	await _tap(t._r("done").get_center())
+	await _wait(10)
+	_check(t.sheet_open() and not t.inspecting(), "Done brings the pause sheet back")
+	_check(d.camera.mode == ChaseCamera.COCKPIT, "and the cockpit camera")
+	await _tap(t._r("resume").get_center())
+	await _wait(10)
 	await create_timer(0.4).timeout
-	_check(cc().open_id == "" and d.camera.mode == mode, "a tap in the middle off the car puts the card away first")
-	await _tap(sky)
-	await _wait(5)
-	await create_timer(0.4).timeout
-	_check(d.camera.mode != mode, "the next tap changes the camera (%s)" % d.camera.mode_name())
-	d.camera.mode = mode
-	await create_timer(0.5).timeout
-	part = _visible_part(t._r("center"))
-	if part.is_empty():
-		_check(false, "the part is back in view")
-		return
-	await _tap(part[1])
-	await _wait(5)
-	_check(cc().open_id != "", "the card shows again")
-	var thr := Vector2(cc().size.x * 0.85, cc().size.y * 0.8)
-	_touch(1, thr, true)
-	await create_timer(1.5).timeout
-	_check(cc().open_id == "", "the throttle puts the card away")
-	_touch(1, thr, false)
-	await _wait(5)
+	_check(not d.time.paused and cc().picker == null, "Resume drives on with no card")
 
 
 func _finish() -> void:

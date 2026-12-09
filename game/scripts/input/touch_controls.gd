@@ -62,6 +62,7 @@ var throttle := 0.0
 var brake := 0.0
 var buttons := 0
 var submenu := ""
+var inspect := false
 
 var _raw := 0.0
 var _center := NAN
@@ -93,6 +94,7 @@ var _coach_left := COACH_RUNS
 var _coach_done := false
 var _brake_full := false
 var _toast_text := ""
+var _inspect_mode := -1
 
 
 static func apply_ui_scale(root: Window) -> void:
@@ -120,6 +122,30 @@ func paused() -> bool:
 func sheet_open() -> bool:
 	var t := drive.time if drive != null else null
 	return t != null and t.paused and not t.rewinding and not t.frozen
+
+
+func inspecting() -> bool:
+	return inspect and sheet_open()
+
+
+func look_around() -> void:
+	HapticsLink.tap()
+	submenu = ""
+	inspect = true
+	var cam := drive.camera
+	if cam != null and cam.mode in [ChaseCamera.HOOD, ChaseCamera.COCKPIT, ChaseCamera.BUMPER]:
+		_inspect_mode = cam.mode
+		cam.set_mode(ChaseCamera.CHASE)
+
+
+func end_look_around() -> void:
+	if not inspect:
+		return
+	inspect = false
+	springs.snap("sheet", 0.0)
+	if _inspect_mode >= 0 and drive.camera != null:
+		drive.camera.set_mode(_inspect_mode)
+	_inspect_mode = -1
 
 
 func recenter() -> void:
@@ -150,6 +176,7 @@ func _update(delta: float) -> void:
 	visible = on
 	if not sheet_open():
 		submenu = ""
+		end_look_around()
 		if _held and not _owned("look"):
 			_end_look()
 	_l = _layout()
@@ -353,7 +380,10 @@ func _layout() -> Dictionary:
 	var sheet := Rect2(s.x * 0.5 - sw * 0.5, maxf(s.y * 0.5 - sh * 0.5, top), sw, sh)
 	l["sheet"] = sheet
 	var inner := sheet.grow(-pad)
-	l["resume"] = Rect2(inner.position.x, inner.position.y + 34.0 * u + 12.0 * u, inner.size.x, 48.0 * u)
+	var look_w := 150.0 * u
+	l["resume"] = Rect2(inner.position.x, inner.position.y + 34.0 * u + 12.0 * u, inner.size.x - look_w - gap, 48.0 * u)
+	l["look"] = Rect2((l["resume"] as Rect2).end.x + gap, (l["resume"] as Rect2).position.y, look_w, 48.0 * u)
+	l["done"] = Rect2(left, top, 96.0 * u, PAUSE_SIZE * u)
 	var ty: float = (l["resume"] as Rect2).end.y + 12.0 * u
 	var tw := (inner.size.x - gap * 4.0) / 5.0
 	for i in TILES.size():
@@ -486,6 +516,8 @@ func _claim(index: int, owner: String, p: Vector2) -> Dictionary:
 
 
 func _down(index: int, p: Vector2) -> bool:
+	if inspecting():
+		return _inspect_down(index, p)
 	if sheet_open():
 		return _sheet_down(index, p)
 	if _r("pause").grow(8.0 * _l["u"]).has_point(p):
@@ -496,9 +528,6 @@ func _down(index: int, p: Vector2) -> bool:
 		if not _owned("rewind"):
 			HapticsLink.tap()
 		_claim(index, "rewind", p)
-		return true
-	if drive.car_controls != null and drive.car_controls.press_card(p):
-		_claim(index, "card", p)
 		return true
 	if _r("brake_zone").has_point(p):
 		_pedal_down(index, "brake", p)
@@ -535,6 +564,10 @@ func _sheet_down(index: int, p: Vector2) -> bool:
 		_claim(index, "btn:resume", p)
 		springs.kick("press:resume", 0.95, 0.0)
 		return true
+	if _r("look").has_point(p):
+		_claim(index, "btn:look", p)
+		springs.kick("press:look", 0.95, 0.0)
+		return true
 	for it: Array in TILES:
 		var key := String(it[0])
 		if _r("tile:" + key).has_point(p):
@@ -548,6 +581,24 @@ func _sheet_down(index: int, p: Vector2) -> bool:
 		_claim(index, "none", p)
 		return true
 	submenu = ""
+	if _view.is_empty() and _clock - _last_look_tap < DOUBLE_TAP and p.distance_to(_last_look_at) < TAP_TRAVEL * 2.0 * float(_l["u"]):
+		_reset_look()
+		_claim(index, "none", p)
+		return true
+	_claim(index, "look", p)
+	_view[index] = p
+	_held = true
+	return true
+
+
+func _inspect_down(index: int, p: Vector2) -> bool:
+	if _r("done").grow(8.0 * _l["u"]).has_point(p):
+		_claim(index, "btn:done", p)
+		springs.kick("press:done", 0.95, 0.0)
+		return true
+	if drive.car_controls != null and drive.car_controls.press_card(p):
+		_claim(index, "card", p)
+		return true
 	if _view.is_empty() and _clock - _last_look_tap < DOUBLE_TAP and p.distance_to(_last_look_at) < TAP_TRAVEL * 2.0 * float(_l["u"]):
 		_reset_look()
 		_claim(index, "none", p)
@@ -591,9 +642,12 @@ func _up(index: int, p: Vector2, canceled: bool) -> bool:
 	var u: float = _l.get("u", 1.0)
 	if owner == "look":
 		_view.erase(index)
-		if not _view_live and (t["start"] as Vector2).distance_to(p) < TAP_TRAVEL * u:
-			_last_look_tap = _clock
-			_last_look_at = p
+		if not _view_live and (t["start"] as Vector2).distance_to(p) < TAP_TRAVEL * u and not canceled:
+			if inspecting() and drive.car_controls != null and drive.car_controls.tap(t["start"]):
+				_last_look_tap = -10.0
+			else:
+				_last_look_tap = _clock
+				_last_look_at = p
 		if _view.is_empty():
 			_view_live = false
 			_view_travel = 0.0
@@ -605,8 +659,6 @@ func _up(index: int, p: Vector2, canceled: bool) -> bool:
 	var grow := 12.0 * u
 	if owner == "center":
 		if p.distance_to(t["start"]) < TAP_TRAVEL * u:
-			if drive.car_controls != null and drive.car_controls.tap(t["start"]):
-				return true
 			HapticsLink.tap()
 			_pulse(BUTTON_NEXT_VIEW)
 			_show_toast("camera")
@@ -633,6 +685,10 @@ func _press(key: String) -> void:
 	match key:
 		"pause", "resume":
 			_pulse(BUTTON_PAUSE)
+		"look":
+			look_around()
+		"done":
+			end_look_around()
 
 
 func _tile(key: String) -> void:
@@ -760,6 +816,9 @@ func _px(pt: float) -> int:
 func _draw() -> void:
 	_begin()
 	if _l.is_empty():
+		return
+	if inspecting():
+		_draw_inspect()
 		return
 	if sheet_open():
 		_draw_sheet()
@@ -948,6 +1007,9 @@ func _draw_sheet() -> void:
 	var rr := _scaled(_r("resume"), press("resume"))
 	pill(rr, Color.WHITE)
 	Graphite.text_c(self, Vector2(rr.get_center().x, rr.get_center().y + 6.5 * u), "Resume", Graphite.title(), _px(18), a(Graphite.INK))
+	var lr := _scaled(_r("look"), press("look"))
+	pill(lr, Color(1, 1, 1, 0.12))
+	Graphite.text_c(self, Vector2(lr.get_center().x, lr.get_center().y + 5.0 * u), "Look around", Graphite.title(600), _px(14), a(Color.WHITE))
 	if submenu == "modes":
 		for it: Array in MODE_ITEMS:
 			var key := String(it[0])
@@ -963,6 +1025,20 @@ func _draw_sheet() -> void:
 	var hint := "DRAG TO LOOK AROUND · PINCH TO ZOOM · DOUBLE-TAP TO RESET"
 	_shadow_text(Vector2(size.x * 0.5, size.y - 18.0 * u), hint, Graphite.caps(), _px(9), Color(1, 1, 1, 0.85))
 	_fade = saved
+
+
+func _draw_inspect() -> void:
+	var u: float = _l["u"]
+	var dr := _scaled(_r("done"), press("done"))
+	panel(dr, 0.6, dr.size.y * 0.5)
+	var c := dr.get_center()
+	var k := 5.0 * u
+	var cx := dr.position.x + 22.0 * u
+	draw_polyline(PackedVector2Array([Vector2(cx + k * 0.45, c.y - k), Vector2(cx - k * 0.55, c.y), Vector2(cx + k * 0.45, c.y + k)]), a(Color.WHITE), 2.0 * u, true)
+	Graphite.text(self, Vector2(cx + 12.0 * u, c.y + 5.0 * u), "Done", Graphite.title(600), _px(14), a(Color.WHITE))
+	var parts := drive.car_controls != null and drive.car_controls.picker != null
+	var hint := "DRAG TO LOOK AROUND · PINCH TO ZOOM · " + ("TAP A PART TO WORK IT" if parts else "DOUBLE-TAP TO RESET")
+	_shadow_text(Vector2(size.x * 0.5, size.y - 18.0 * u), hint, Graphite.caps(), _px(9), Color(1, 1, 1, 0.85))
 
 
 func _sheet_detail() -> String:
