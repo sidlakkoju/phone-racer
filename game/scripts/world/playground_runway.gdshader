@@ -1,5 +1,7 @@
 shader_type spatial;
 
+#include "res://scripts/world/compat_color.gdshaderinc"
+
 // The playground's 4-mile runway and its taxiway, in the runway's own frame:
 // x along the runway from -length/2 (west, where top speed runs start) to
 // +length/2, y across it. Asphalt with airfield paint: threshold bars at both
@@ -45,7 +47,7 @@ void fragment() {
 	vec2 p = w - center;
 	float half_len = runway_length * 0.5;
 	float half_w = runway_width * 0.5;
-	vec3 tar = mix(texture(asphalt_ar, w / 3.2).rgb, texture(asphalt_ar, w / 11.3 + 0.37).rgb, 0.5) * asphalt_tint * asphalt_gain;
+	vec3 tar = mix(lin4(texture(asphalt_ar, w / 3.2)).rgb, lin4(texture(asphalt_ar, w / 11.3 + 0.37)).rgb, 0.5) * lin3(asphalt_tint) * asphalt_gain;
 	tar *= (0.88 + 0.22 * texture(noise_map, w * 0.0037 + 0.5).g) * (0.95 + 0.1 * texture(noise_map, w * 0.04 + 0.2).r);
 	// Rubber from launches near the west end and down the middle.
 	float rubber = smoothstep(half_w * 0.6, 0.0, abs(p.y)) * (0.35 + 0.65 * smoothstep(-half_len + 600.0, -half_len + 40.0, p.x));
@@ -76,10 +78,10 @@ void fragment() {
 	float qd = (fract(q + 0.5) - 0.5) * 402.336;
 	float quarter = stripe(qd, 0.6) * step(0.5, q) * step(q, 15.5) * step(abs(p.y), half_w - 3.0) * step(3.0, abs(p.y));
 	paint = max(paint, quarter);
-	col = mix(col, line_color, paint * on_runway);
+	col = mix(col, lin3(line_color), paint * on_runway);
 	vec3 taxi_tar = tar * 1.08;
 	col = mix(col, taxi_tar, on_taxi * (1.0 - on_runway) * (1.0 - on_shoulder));
-	col = mix(col, taxi_color, stripe(t.x, 0.2) * on_taxi * (1.0 - on_runway));
+	col = mix(col, lin3(taxi_color), stripe(t.x, 0.2) * on_taxi * (1.0 - on_runway));
 	float speckle = fract(sin(dot(floor(w * 4.0), vec2(12.9898, 78.233))) * 43758.5453);
 	col *= 0.96 + speckle * 0.06;
 	// Outside the paved area: the meadow, drawn exactly as ground.gdshader.
@@ -94,12 +96,13 @@ void fragment() {
 	float grass = smoothstep(0.0, 3.0, paved_d + (texture(noise_map, w * 0.05).a - 0.5) * 4.0) * smoothstep(0.0, 1.5, paved_d);
 	vec3 g = vec3(0.0);
 	if (grass > 0.001) {
-		vec4 ma = texture(meadow_ar, w / 3.1);
-		vec4 la = texture(lawn_ar, w / 2.4 + 0.37);
+		vec4 ma = lin4(texture(meadow_ar, w / 3.1));
+		vec4 la = lin4(texture(lawn_ar, w / 2.4 + 0.37));
 		float n_lo = texture(noise_map, w * 0.0021).r;
 		float n_mid = texture(noise_map, w * 0.0093).g;
-		g = mix(ma.rgb, la.rgb, 0.35) * meadow_tint * (0.8 + 0.35 * n_mid) * mix(vec3(1.0), vec3(1.08, 1.02, 0.86), n_lo);
+		g = mix(ma.rgb, la.rgb, 0.35) * lin3(meadow_tint) * (0.8 + 0.35 * n_mid) * mix(vec3(1.0), vec3(1.08, 1.02, 0.86), n_lo);
 	}
 	ALBEDO = mix(col, g, grass);
 	ROUGHNESS = mix(mix(0.88, 0.78, rubber), 0.95, grass);
+	COMPAT_ENCODE_OUTPUT
 }

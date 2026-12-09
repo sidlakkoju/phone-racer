@@ -40,6 +40,9 @@ static func _variation(file: String, weight: int, spacing := 0, features := {}) 
 		return found
 	var fv := FontVariation.new()
 	fv.base_font = load("res://ui/fonts/%s.ttf" % file)
+	# Key symbols (⏎ ⇥ ⌫ ⌦ ↺ ✕) the bundled fonts lack. Desktops find them in
+	# system fonts, but a browser gives Godot none.
+	fv.fallbacks = [load("res://ui/fonts/DejaVuSymbols.ttf")]
 	var ts := TextServerManager.get_primary_interface()
 	fv.variation_opentype = {ts.name_to_tag("wght"): weight}
 	if spacing != 0:

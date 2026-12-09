@@ -1,3 +1,5 @@
+#include "res://scripts/world/compat_color.gdshaderinc"
+
 global uniform sampler2D flood_map_a : filter_nearest;
 global uniform sampler2D flood_map_b : filter_nearest;
 global uniform sampler2D flood_masts : filter_nearest;
@@ -21,6 +23,7 @@ float flood_shadow(vec3 p, ivec2 tc, out vec4 near0, out vec4 near1, out vec4 di
 	dir0 = vec4(1.0);
 	dir1 = vec4(1.0);
 	int found = 0;
+#ifndef NO_FLOOD_CARS
 	vec2 gm = texelFetch(flood_grid, tc / 4, 0).rg * 255.0;
 	int mask = int(gm.x + 0.5) + int(gm.y + 0.5) * 256;
 	for (int i = 0; i < 16; i++) {
@@ -47,6 +50,7 @@ float flood_shadow(vec3 p, ivec2 tc, out vec4 near0, out vec4 near1, out vec4 di
 		}
 		found++;
 	}
+#endif
 	return occ;
 }
 

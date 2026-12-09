@@ -20,6 +20,15 @@ use racer_core::elevation::ElevationParams;
 
 struct RacerExtension;
 
+/// Runs `job` on a new thread, or right here on the single-threaded web build,
+/// where Emscripten without pthreads cannot spawn one.
+pub(crate) fn spawn_detached(job: impl FnOnce() + Send + 'static) {
+    #[cfg(target_family = "wasm")]
+    job();
+    #[cfg(not(target_family = "wasm"))]
+    std::thread::spawn(job);
+}
+
 #[gdextension]
 unsafe impl ExtensionLibrary for RacerExtension {}
 

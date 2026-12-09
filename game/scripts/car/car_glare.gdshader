@@ -1,9 +1,11 @@
 shader_type spatial;
 render_mode blend_add, unshaded, depth_draw_never, cull_disabled, shadows_disabled;
 
-instance uniform vec4 glare_color : source_color = vec4(1.0);
-instance uniform float glare_energy = 0.0;
-instance uniform vec3 glare_axis = vec3(0.0, 0.0, -1.0);
+#include "res://scripts/world/compat_color.gdshaderinc"
+
+PER_OBJECT vec4 glare_color : source_color = vec4(1.0);
+PER_OBJECT float glare_energy = 0.0;
+PER_OBJECT vec3 glare_axis = vec3(0.0, 0.0, -1.0);
 uniform float core = 0.12;
 uniform float streak = 0.0;
 uniform float sharpness = 7.0;
@@ -23,5 +25,5 @@ void fragment() {
 	float facing = clamp(dot(normalize(CAMERA_POSITION_WORLD - centre), axis), 0.0, 1.0);
 	float f = pow(facing, sharpness);
 	float glow = exp(-r2 * 7.0) * 0.35 + exp(-r2 / (core * core)) * 1.5 + streak * exp(-c.y * c.y * 900.0) * exp(-abs(c.x) * 4.0);
-	ALBEDO = glare_color.rgb * glare_energy * glow * f * (1.0 - smoothstep(0.6, 1.0, r2));
+	ALBEDO = srgb_out(lin4(glare_color).rgb * glare_energy * glow * f * (1.0 - smoothstep(0.6, 1.0, r2)));
 }

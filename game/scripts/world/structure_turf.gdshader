@@ -23,10 +23,11 @@ void fragment() {
 	}
 	vec2 wp = world_pos.xz;
 	float n = texture(noise_map, wp * 0.013).g;
-	vec3 a = mix(texture(lawn_ar, wp / lawn_size).rgb, texture(lawn_ar, wp / (lawn_size * 3.3) + 0.37).rgb, 0.35);
-	a *= lawn_tint * (0.94 + 0.12 * n);
+	vec3 a = mix(lin4(texture(lawn_ar, wp / lawn_size)).rgb, lin4(texture(lawn_ar, wp / (lawn_size * 3.3) + 0.37)).rgb, 0.35);
+	a *= lin3(lawn_tint) * (0.94 + 0.12 * n);
 	ALBEDO = a;
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.3;
 	EMISSION = flood_light(world_pos, normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz), a, 0.9, CAMERA_POSITION_WORLD);
+	COMPAT_ENCODE_OUTPUT
 }

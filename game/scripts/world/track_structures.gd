@@ -1134,7 +1134,10 @@ func _apply_lod(mi: GeometryInstance3D) -> void:
 		mi.visibility_range_begin_margin = 4.0 if begin > 0.0 else 0.0
 		mi.visibility_range_end = end
 		mi.visibility_range_end_margin = 4.0
-		mi.set_instance_shader_parameter("lod_fade", Vector4.ZERO)
+		# Only clear a fade set before: each instance given a parameter takes a
+		# slot, and WebGL has room for a few hundred.
+		if mi.get_instance_shader_parameter("lod_fade") != null:
+			mi.set_instance_shader_parameter("lod_fade", Vector4.ZERO)
 		return
 	var bm := maxf(begin * LOD_FADE, LOD_FADE_MIN) if begin > 0.0 else 0.0
 	var em := maxf(end * LOD_FADE, LOD_FADE_MIN)
@@ -1143,7 +1146,10 @@ func _apply_lod(mi: GeometryInstance3D) -> void:
 	mi.visibility_range_begin_margin = 0.0
 	mi.visibility_range_end = end + em + slack
 	mi.visibility_range_end_margin = 0.0
-	mi.set_instance_shader_parameter("lod_fade", Vector4(begin, end, bm, em))
+	# Compatibility shaders treat lod_fade as a constant; setting it would
+	# still take one of WebGL's few instance slots.
+	if not InstanceParam.compat():
+		mi.set_instance_shader_parameter("lod_fade", Vector4(begin, end, bm, em))
 
 
 func apply_graphics() -> void:

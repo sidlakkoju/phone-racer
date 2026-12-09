@@ -250,14 +250,14 @@ func _apply() -> void:
 	for b in beams:
 		b.visible = false
 	for mi in _drl:
-		mi.set_instance_shader_parameter("drl_energy", (DRL_NIGHT if on else DRL_DAY) * c)
-		mi.set_instance_shader_parameter("beam_energy", (PROJECTOR_NIGHT if on else 0.0) * c)
+		InstanceParam.put(mi, "drl_energy", (DRL_NIGHT if on else DRL_DAY) * c)
+		InstanceParam.put(mi, "beam_energy", (PROJECTOR_NIGHT if on else 0.0) * c)
 		mi.visible = c > 0.0
 	for mi in _head_glare:
-		mi.set_instance_shader_parameter("glare_energy", HEAD_GLARE * c if on else 0.0)
+		InstanceParam.put(mi, "glare_energy", HEAD_GLARE * c if on else 0.0)
 		mi.visible = on and c > 0.0
 	for mi in _tail_glare:
-		mi.set_instance_shader_parameter("glare_energy", TAIL_GLARE if on else 0.0)
+		InstanceParam.put(mi, "glare_energy", TAIL_GLARE if on else 0.0)
 		mi.visible = on
 
 
@@ -377,8 +377,8 @@ func _glare(pos: Vector3, axis: Vector3, color: Color, size: float) -> MeshInsta
 	mi.mesh = q
 	mi.position = pos
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.set_instance_shader_parameter("glare_color", color)
-	mi.set_instance_shader_parameter("glare_axis", axis)
+	InstanceParam.put(mi, "glare_color", color)
+	InstanceParam.put(mi, "glare_axis", axis)
 	mi.visible = false
 	add_child(mi)
 	return mi

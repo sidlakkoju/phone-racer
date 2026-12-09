@@ -221,7 +221,7 @@ func _inset_hud(on: bool) -> void:
 
 
 func _read_tilt() -> void:
-	var g := Input.get_gravity()
+	var g := WebPage.gravity() if WebPage.active() else Input.get_gravity()
 	if g.length_squared() < 0.01:
 		return
 	_raw = atan2(g.x, -g.y)

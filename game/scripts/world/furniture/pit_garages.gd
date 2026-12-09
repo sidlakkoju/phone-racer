@@ -73,7 +73,8 @@ func add_visuals(root: Node3D, door: Callable, bay: Callable) -> void:
 	for i in count:
 		var mi: MeshInstance3D = door.call()
 		mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		mi.set_instance_shader_parameter("inst_tone", 0.95 + 0.1 * fposmod(sin(float(i) * 12.9898) * 43758.5453, 1.0))
+		if not InstanceParam.compat():
+			mi.set_instance_shader_parameter("inst_tone", 0.95 + 0.1 * fposmod(sin(float(i) * 12.9898) * 43758.5453, 1.0))
 		doors.append(mi)
 		var interior: MeshInstance3D = bay.call()
 		if interior != null:

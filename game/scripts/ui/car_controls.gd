@@ -55,6 +55,7 @@ const HIGHLIGHT := preload("res://scripts/ui/car_highlight.gdshader")
 # on to the next car; the doors and trunk are left to each car.
 static var saved := {}
 static var _highlight: ShaderMaterial
+static var _part_highlights := {}
 
 var drive: DriveScene
 var car: Car
@@ -184,8 +185,15 @@ func _glow_meshes(id: String, g: float) -> void:
 		if not is_instance_valid(mi):
 			continue
 		if g > 0.005:
-			mi.material_overlay = _highlight
-			mi.set_instance_shader_parameter("pick_glow", g)
+			if InstanceParam.compat():
+				# One overlay per part, holding its glow (see InstanceParam).
+				if not _part_highlights.has(id):
+					_part_highlights[id] = _highlight.duplicate()
+				mi.material_overlay = _part_highlights[id]
+				(_part_highlights[id] as ShaderMaterial).set_shader_parameter("pick_glow", g)
+			else:
+				mi.material_overlay = _highlight
+				mi.set_instance_shader_parameter("pick_glow", g)
 		else:
 			mi.material_overlay = null
 	if g <= 0.005:

@@ -28,7 +28,7 @@ uniform float tone_var = 0.03;
 uniform float wave_amp = 0.42;
 uniform float wave_speed = 6.5;
 uniform float flag_length = 2.4;
-instance uniform vec4 flag_rect = vec4(0.0, 0.0, 1.0, 1.0);
+PER_OBJECT vec4 flag_rect = vec4(0.0, 0.0, 1.0, 1.0);
 global uniform float flag_clock;
 #endif
 #ifdef GLASS
@@ -43,8 +43,8 @@ uniform float room_boost = 1.0;
 uniform float always_lit = 0.0;
 #endif
 #ifdef LAMP
-instance uniform vec4 lamp_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
-instance uniform float lamp_energy = 0.0;
+PER_OBJECT vec4 lamp_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
+PER_OBJECT float lamp_energy = 0.0;
 #endif
 #ifdef LED
 uniform vec4 led_rect = vec4(0.0, 0.0, 1.0, 1.0);
@@ -53,8 +53,15 @@ uniform float panel_scale = 1.0;
 #endif
 
 global uniform float gfx_dither;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+// WebGL has per-instance parameter slots for a few hundred objects, fewer than
+// the circuit's furniture, so the web build skips the LOD fade and tone jitter.
+const vec4 lod_fade = vec4(0.0);
+const float inst_tone = 1.0;
+#else
 instance uniform vec4 lod_fade = vec4(0.0);
 instance uniform float inst_tone = 1.0;
+#endif
 
 varying flat vec2 lod_keep;
 varying vec4 model_pos;
@@ -132,8 +139,8 @@ void fragment() {
 #ifdef FLAG_WAVE
 	tex_uv = flag_rect.xy + clamp(UV, vec2(0.002), vec2(0.998)) * flag_rect.zw;
 #endif
-	vec4 a = texture(albedo_tex, tex_uv);
-	vec3 c = a.rgb * tint * mix(vec3(1.0), COLOR.rgb, vertex_ao);
+	vec4 a = lin4(texture(albedo_tex, tex_uv));
+	vec3 c = a.rgb * lin3(tint) * mix(vec3(1.0), COLOR.rgb, vertex_ao);
 	float upness = abs((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y);
 	c *= 1.0 - base_dark * exp(-max(model_pos.w, 0.0) * 3.5) * (1.0 - smoothstep(0.5, 0.9, upness));
 	c *= inst_tone;
@@ -148,7 +155,7 @@ void fragment() {
 		NORMAL_MAP = texture(normal_tex, tex_uv).rgb;
 		NORMAL_MAP_DEPTH = normal_depth;
 	}
-	vec3 e = emission_color * emission_energy * texture(emission_tex, UV).rgb;
+	vec3 e = lin3(emission_color) * emission_energy * lin4(texture(emission_tex, UV)).rgb;
 	if (emission_facing > 0.0) {
 		vec3 lens_n = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
 		lens_n = normalize(vec3(lens_n.x, lens_n.y * 0.25, lens_n.z));
@@ -158,7 +165,7 @@ void fragment() {
 		e *= mix(1.0, (0.02 + 1.4 * facing) * vary, emission_facing);
 	}
 #ifdef LAMP
-	e += lamp_color.rgb * lamp_energy * (0.25 + 0.75 * smoothstep(0.02, 0.25, max(a.r, max(a.g, a.b))));
+	e += lin4(lamp_color).rgb * lamp_energy * (0.25 + 0.75 * smoothstep(0.02, 0.25, max(a.r, max(a.g, a.b))));
 #endif
 #ifdef LED
 	vec2 q = (UV - led_rect.xy) / led_rect.zw;
@@ -173,14 +180,14 @@ void fragment() {
 	vec2 edge = min(q, 1.0 - q);
 	float frame = smoothstep(0.035, 0.05, min(edge.x, edge.y));
 	float view = pow(clamp(dot(NORMAL, VIEW), 0.0, 1.0), 0.6);
-	float pulse = lamp_color.r > 0.5 ? 0.25 + 0.75 * (0.5 + 0.5 * sin(TIME * 3.4)) : 1.0;
+	float pulse = lin4(lamp_color).r > 0.5 ? 0.25 + 0.75 * (0.5 + 0.5 * sin(TIME * 3.4)) : 1.0;
 	ALBEDO = vec3(0.01);
 	ROUGHNESS = 0.6;
 	SPECULAR = 0.0;
 	METALLIC = 0.0;
 	AO = 1.0;
 	FOG = vec4(0.0);
-	e = lamp_color.rgb * lamp_energy * panel_scale * led / fill * frame * view * pulse;
+	e = lin4(lamp_color).rgb * lamp_energy * panel_scale * led / fill * frame * view * pulse;
 	e += vec3(max(e.r, max(e.g, e.b))) * 0.45 * dot_ * dot_ * sharp;
 #endif
 #ifdef GLASS
@@ -199,7 +206,7 @@ void fragment() {
 	float local = fract(UV.x * 16.0);
 	float shifted = clamp(local - view_ts.x / max(facing, 0.3) * interior_depth, 0.02, 0.98);
 	vec2 in_uv = vec2((floor(rnd.x * 32.0) + shifted) / 32.0, mix(glass_rows.z, glass_rows.w, row));
-	vec3 inside = texture(albedo_tex, in_uv).rgb;
+	vec3 inside = lin4(texture(albedo_tex, in_uv)).rgb;
 	float lum = dot(inside, vec3(0.333));
 	float ceiling = mix(1.0, 0.42, smoothstep(0.05, 0.95, row));
 	float lit_day = step(0.3, rnd.y);
@@ -235,6 +242,7 @@ void fragment() {
 	e += flood_light((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz), flood_albedo, ROUGHNESS, CAMERA_POSITION_WORLD) * flood_gain;
 #endif
 	EMISSION = e;
+	COMPAT_ENCODE_OUTPUT
 #ifdef ALPHA_FENCE
 	ALPHA = clamp(a.a * alpha_gain, 0.0, 1.0);
 #endif

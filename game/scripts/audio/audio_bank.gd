@@ -13,6 +13,10 @@ var _mutex := Mutex.new()
 var _next := 0
 var _done := 0
 var _started := 0
+var _inline := false
+
+# Main-thread time spent rendering clips per poll() where there are no threads.
+const INLINE_BUDGET_USEC := 6000
 
 
 static func engine_params(sound: EngineSound, idle: float, redline: float) -> Dictionary:
@@ -36,7 +40,7 @@ static func engine_params(sound: EngineSound, idle: float, redline: float) -> Di
 
 
 func busy() -> bool:
-	return not _threads.is_empty()
+	return _inline or not _threads.is_empty()
 
 
 func start(params: Dictionary, include_sfx: bool) -> void:
@@ -59,6 +63,10 @@ func start(params: Dictionary, include_sfx: bool) -> void:
 	_started = Time.get_ticks_usec()
 	_next = 0
 	_done = 0
+	# The single-threaded web build renders a few clips per poll() instead.
+	if OS.has_feature("nothreads"):
+		_inline = true
+		return
 	var workers := clampi(OS.get_processor_count() - 3, 2, 7)
 	if OS.get_environment("AUDIO_THREADS") != "":
 		workers = int(OS.get_environment("AUDIO_THREADS"))
@@ -87,6 +95,16 @@ func _work() -> void:
 
 
 func poll() -> bool:
+	if _inline:
+		var until := Time.get_ticks_usec() + INLINE_BUDGET_USEC
+		while _next < _jobs.size() and Time.get_ticks_usec() < until:
+			_next += 1
+			_run(_next - 1)
+			_done += 1
+		if _next < _jobs.size():
+			return false
+		finish()
+		return true
 	if _threads.is_empty():
 		return false
 	_mutex.lock()
@@ -99,7 +117,12 @@ func poll() -> bool:
 
 
 func finish() -> void:
-	if _threads.is_empty():
+	if _inline:
+		while _next < _jobs.size():
+			_next += 1
+			_run(_next - 1)
+		_inline = false
+	elif _threads.is_empty():
 		return
 	for thread in _threads:
 		thread.wait_to_finish()

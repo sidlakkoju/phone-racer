@@ -1,0 +1,101 @@
+# Builds the web version (tools/build_web.sh) and publishes it on GitHub Pages.
+# Pull requests that touch the game build it too, without publishing.
+name: Web
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "game/**"
+      - "sim/**"
+      - "tools/build_web.sh"
+      - "tools/web/**"
+      - ".github/workflows/web.yml"
+  pull_request:
+    paths:
+      - "game/**"
+      - "sim/**"
+      - "tools/build_web.sh"
+      - "tools/web/**"
+      - ".github/workflows/web.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.7.2
+  EM_VERSION: 4.0.20
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: sudo apt-get update -q && sudo apt-get install -yq zsh unzip
+
+      - name: Godot
+        run: |
+          curl -fsSL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo install /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          godot --version
+
+      - name: Godot web templates
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-web-templates-${{ env.GODOT_VERSION }}
+
+      - name: Emscripten
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/emsdk
+          key: emsdk-${{ env.EM_VERSION }}
+
+      - name: Rust
+        run: |
+          # tools/build_web.sh installs the nightly it pins.
+          rustup toolchain install stable --profile minimal
+
+      - name: Rust cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            sim/target
+          key: cargo-web-${{ hashFiles('sim/Cargo.lock', 'sim/.cargo/config.toml') }}
+          restore-keys: cargo-web-
+
+      - name: Build
+        run: |
+          tools/build_native.sh
+          # A fresh checkout needs a full import before export sees every script class.
+          (cd game && godot --headless --import >/dev/null 2>&1 || true)
+          tools/build_web.sh
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

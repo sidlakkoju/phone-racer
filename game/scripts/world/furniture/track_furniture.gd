@@ -178,7 +178,7 @@ func _process(delta: float) -> void:
 	if lit != lit_count:
 		lit_count = lit
 		for k in start_lights.size():
-			start_lights[k].set_instance_shader_parameter("lamp_energy", 7.0 if k < lit else 0.0)
+			InstanceParam.put(start_lights[k], "lamp_energy", 7.0 if k < lit else 0.0)
 	_marshal_timer -= delta
 	if _marshal_timer <= 0.0:
 		_marshal_timer = 0.25
@@ -1289,12 +1289,19 @@ func _mmi(root: Node3D, mesh: Mesh, xfs: Array, begin: float, end: float, cap: f
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = trimmed
+	# The Compatibility renderer (the web build) reads COLOR as zero from a
+	# multimesh with custom data but no colours, which blacks out the barriers;
+	# white instance colours leave the mesh's vertex colours as they are.
+	var white := trimmed and RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	mm.use_colors = white
 	mm.mesh = mesh
 	mm.instance_count = xfs.size()
 	for k in xfs.size():
 		mm.set_instance_transform(k, xfs[k])
 		if trimmed:
 			mm.set_instance_custom_data(k, trims[k])
+		if white:
+			mm.set_instance_color(k, Color.WHITE)
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.set_meta("gfx_lod", [begin, end, cap, shadow, can_shadow, shadow_only])
@@ -1321,7 +1328,10 @@ func _fade_range(mi: GeometryInstance3D, begin: float, end: float) -> void:
 		mi.visibility_range_begin_margin = 4.0 if begin > 0.0 else 0.0
 		mi.visibility_range_end = end
 		mi.visibility_range_end_margin = 4.0 if end > 0.0 else 0.0
-		mi.set_instance_shader_parameter("lod_fade", Vector4.ZERO)
+		# Only clear a fade set before: each instance given a parameter takes a
+		# slot, and WebGL has room for a few hundred.
+		if mi.get_instance_shader_parameter("lod_fade") != null:
+			mi.set_instance_shader_parameter("lod_fade", Vector4.ZERO)
 		return
 	var bm := maxf(begin * LOD_FADE, LOD_FADE_MIN) if begin > 0.0 else 0.0
 	var em := maxf(end * LOD_FADE, LOD_FADE_MIN) if end > 0.0 else 0.0
@@ -1330,7 +1340,10 @@ func _fade_range(mi: GeometryInstance3D, begin: float, end: float) -> void:
 	mi.visibility_range_begin_margin = 0.0
 	mi.visibility_range_end = end + em + slack if end > 0.0 else 0.0
 	mi.visibility_range_end_margin = 0.0
-	mi.set_instance_shader_parameter("lod_fade", Vector4(begin, end, bm, em))
+	# Compatibility shaders treat lod_fade as a constant; setting it would
+	# still take one of WebGL's few instance slots.
+	if not InstanceParam.compat():
+		mi.set_instance_shader_parameter("lod_fade", Vector4(begin, end, bm, em))
 
 
 func apply_graphics() -> void:
@@ -1354,8 +1367,8 @@ func _specials(asset: String, xfs: Array, root: Node3D) -> void:
 						continue
 					var mi := _special(root, mesh, xf, 600.0)
 					mi.material_override = FurnitureMaterials.lamp_material(mesh.surface_get_material(0))
-					mi.set_instance_shader_parameter("lamp_color", LIGHT_RED)
-					mi.set_instance_shader_parameter("lamp_energy", 0.0)
+					InstanceParam.put(mi, "lamp_color", LIGHT_RED)
+					InstanceParam.put(mi, "lamp_energy", 0.0)
 					start_lights.append(mi)
 		"marshal_post":
 			var mesh: Mesh = a.get("marshal_light_panel")
@@ -1364,8 +1377,8 @@ func _specials(asset: String, xfs: Array, root: Node3D) -> void:
 					if (m[1] as Transform3D).origin.is_equal_approx(xf.origin) and mesh != null:
 						var mi := _special(root, mesh, xf, 400.0)
 						mi.material_override = FurnitureMaterials.panel_material(mesh)
-						mi.set_instance_shader_parameter("lamp_color", PANEL_GREEN)
-						mi.set_instance_shader_parameter("lamp_energy", 2.0)
+						InstanceParam.put(mi, "lamp_color", PANEL_GREEN)
+						InstanceParam.put(mi, "lamp_energy", 2.0)
 						m[2] = mi
 						var spill := OmniLight3D.new()
 						spill.position = mesh.get_aabb().get_center()
@@ -1389,7 +1402,7 @@ func _specials(asset: String, xfs: Array, root: Node3D) -> void:
 			if cloth != null:
 				for k in xfs.size():
 					var flag := _special(root, cloth, xfs[k], 500.0)
-					flag.set_instance_shader_parameter("flag_rect", flag_rect(k))
+					InstanceParam.put(flag, "flag_rect", flag_rect(k))
 
 
 static func flag_rect(k: int) -> Vector4:
@@ -1475,8 +1488,8 @@ func _update_marshals() -> void:
 			if ds < MARSHAL_REACH:
 				yellow = true
 				break
-		mi.set_instance_shader_parameter("lamp_color", PANEL_YELLOW if yellow else PANEL_GREEN)
-		mi.set_instance_shader_parameter("lamp_energy", 3.5 if yellow else 2.0)
+		InstanceParam.put(mi, "lamp_color", PANEL_YELLOW if yellow else PANEL_GREEN)
+		InstanceParam.put(mi, "lamp_energy", 3.5 if yellow else 2.0)
 		for c in mi.get_children():
 			if c is OmniLight3D:
 				(c as OmniLight3D).light_color = PANEL_YELLOW if yellow else PANEL_GREEN
