@@ -109,7 +109,8 @@ var _rng := RandomNumberGenerator.new()
 var _lamp_energy := 0.0
 
 
-func build() -> void:
+## With a pacer (the web build) the work is spread over frames; callers await it.
+func build(pacer: BuildPacer = null) -> void:
 	_n = track.points.size()
 	_body = StaticBody3D.new()
 	_body.name = "StructureWalls"
@@ -133,6 +134,8 @@ func build() -> void:
 	var forced := OS.get_environment("STRUCTURE_VARIANT")
 	var c := track.crossings
 	for k in range(0, c.size(), 5):
+		if pacer != null and pacer.due():
+			await pacer.frame()
 		var over := int(c[k])
 		var under := int(c[k + 1])
 		var tunnel := int(c[k + 2]) == 1
@@ -160,7 +163,9 @@ func build() -> void:
 			_tunnel(x)
 		else:
 			_bridge(x)
-		_flush()
+		if pacer != null and pacer.due():
+			await pacer.frame()
+		await _flush(pacer)
 		for sd: int in [-1, 1]:
 			var clear: PackedByteArray = keep_clear[sd]
 			for j in range(-x.reach - LINK_POINTS + 1, x.reach + LINK_POINTS):
@@ -1067,7 +1072,7 @@ func _collide(size: Vector3, xf: Transform3D) -> void:
 
 
 ## Turns the crossing's pieces into one MultiMesh per asset and detail level.
-func _flush() -> void:
+func _flush(pacer: BuildPacer = null) -> void:
 	for asset: String in _items:
 		var xfs: Array = _items[asset]
 		var begin := 0.0
@@ -1104,6 +1109,8 @@ func _flush() -> void:
 			if key[0] in DECKS:
 				mesh = deck_mesh(mesh)
 			for from in range(0, pieces.size(), BAKE_CHUNK):
+				if pacer != null and pacer.due():
+					await pacer.frame()
 				var chunk := pieces.slice(from, from + BAKE_CHUNK)
 				var origin: Vector3 = (chunk[chunk.size() / 2][0] as Transform3D).origin
 				var mi := MeshInstance3D.new()
@@ -1115,6 +1122,8 @@ func _flush() -> void:
 				_root.add_child(mi)
 				_apply_lod(mi)
 			begin = end
+	if pacer != null and pacer.due():
+		await pacer.frame()
 	var mesh := _turf.commit()
 	if mesh != null and mesh.get_surface_count() > 0:
 		var mi := MeshInstance3D.new()

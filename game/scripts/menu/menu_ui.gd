@@ -36,6 +36,10 @@ var _was_visible := false
 var pair_open := false
 var pair_presence := 0.0
 var _under := 1.0
+## Where the build card was last drawn (in the viewport) and its title, for the page's
+## busy card that stands in for it while the game can't draw (see WebPage.busy).
+var build_card := Rect2()
+var build_title := ""
 
 
 func _ready() -> void:
@@ -812,6 +816,8 @@ func _building_card() -> void:
 	var gap_x1 := size.x - MARGIN - CARD_W
 	var w := minf(clampf(heading_width(text, 24) + 72.0, 440.0, 520.0), gap_x1 - gap_x0 - 24.0)
 	var r := Rect2(Vector2((gap_x0 + gap_x1) * 0.5 - w * 0.5, size.y - 42.0 - 128.0), Vector2(w, 128))
+	build_card = get_global_transform_with_canvas() * r
+	build_title = text
 	layer(k * _under, Vector2(0, (1.0 - k) * 18.0), 0.96 + 0.04 * k, r.get_center())
 	panel(r, 0.76)
 	caps(r.position + Vector2(30, 40), Graphite.fit((stage if stage != "" else "Track").to_upper(), Graphite.caps(), 14, w - 60), DIM, 14)

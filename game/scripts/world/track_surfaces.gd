@@ -60,7 +60,8 @@ static func has_hd() -> bool:
 	return ResourceLoader.exists("%s/asphalt_ar.png" % HD_DIR)
 
 
-func build() -> void:
+## With a pacer (the web build) the work is spread over frames; callers await it.
+func build(pacer: BuildPacer = null) -> void:
 	var n := track.points.size()
 	s_at.resize(n + 1)
 	s_at[0] = 0.0
@@ -70,7 +71,11 @@ func build() -> void:
 	if kerbs.size() != n:
 		kerbs = track.curbed
 	_build_data()
+	if pacer != null and pacer.due():
+		await pacer.frame()
 	_build_field()
+	if pacer != null and pacer.due():
+		await pacer.frame()
 	for m: ShaderMaterial in [road_material, curb_material, terrain_material]:
 		m.set_shader_parameter("track_data", data_texture)
 		m.set_shader_parameter("point_count", float(n))
@@ -84,9 +89,13 @@ func build() -> void:
 	road_material.set_shader_parameter("grid_slots", 12.0)
 	_load_pit()
 	_build_road()
+	if pacer != null and pacer.due():
+		await pacer.frame()
 	_build_pit_lane()
 	_sync_road()
-	_build_curbs()
+	if pacer != null and pacer.due():
+		await pacer.frame()
+	await _build_curbs(pacer)
 	marks = TyreMarks.new()
 	marks.name = "TyreMarks"
 	marks.track = track
@@ -551,7 +560,7 @@ func _curb_height(a: float, s: float, taper: float) -> float:
 	return (CURB_HEIGHT * rise * lip + CURB_RIDGE * ridge * smoothstep(0.15, 0.4, a) * (1.0 - smoothstep(0.85, 1.0, a))) * taper - (ROAD_LIFT - 0.002) * (1.0 - taper)
 
 
-func _build_curbs() -> void:
+func _build_curbs(pacer: BuildPacer = null) -> void:
 	var verts := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var uv2s := PackedVector2Array()
@@ -564,6 +573,8 @@ func _build_curbs() -> void:
 		var run_len := s_at_fi(fi1) - s0
 		var steps := maxi(int(run_len / CURB_STEP), 2)
 		for side_sign in [-1.0, 1.0]:
+			if pacer != null and pacer.due():
+				await pacer.frame()
 			var flat := PackedVector2Array()
 			flat.resize((steps + 1) * cols)
 			var near_y := PackedFloat32Array()
@@ -612,6 +623,8 @@ func _build_curbs() -> void:
 		return
 	var normals := PackedVector3Array()
 	normals.resize(verts.size())
+	if pacer != null and pacer.due():
+		await pacer.frame()
 	for t in range(0, idx.size(), 3):
 		var fa := verts[idx[t]]
 		var fn := (verts[idx[t + 1]] - fa).cross(verts[idx[t + 2]] - fa)
@@ -628,7 +641,9 @@ func _build_curbs() -> void:
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
 	arrays[Mesh.ARRAY_INDEX] = idx
-	add_child(MeshTiles.build("Curbs", arrays, curb_material, CURB_TILE))
+	if pacer != null and pacer.due():
+		await pacer.frame()
+	add_child(await MeshTiles.build("Curbs", arrays, curb_material, CURB_TILE, pacer))
 
 
 func _curb_a(c: int) -> float:

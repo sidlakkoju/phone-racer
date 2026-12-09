@@ -71,27 +71,37 @@ var build_progress := 0.0
 var build_stage := ""
 ## Set once prepare() has run, so _ready only does the part that must be on the main thread.
 var prepared := false
+## Set once finish() has run. The web build runs it before the node enters the tree
+## (see DriveScene._paced_build), so _ready skips it.
+var finished := false
 
 
 func _ready() -> void:
 	if not prepared:
 		prepare()
-	_finish()
+	if not finished:
+		finish()
 
 
 ## The heavy part of building the track: the native build (elevation, terrain, crossings),
 ## the terrain and road meshes and their collision. It touches nothing outside this node,
 ## so DriveScene.rebuild_for_track runs it on a worker thread before the node enters the
-## tree, and the menu stays responsive meanwhile.
-func prepare() -> void:
+## tree, and the menu stays responsive meanwhile. On the web, which has no threads, it
+## runs on the main thread with a pacer instead and is awaited; without one it never
+## suspends.
+func prepare(pacer: BuildPacer = null) -> void:
 	_stage(0.02, "Shaping the circuit")
 	native = NativeTrack.new()
 	control_points = _resolve_control_points()
 	_sample()
 	var cps := control_points
 	_stage(0.05, "Building terrain and elevation")
+	if pacer != null:
+		await pacer.frame()
 	var count: int = native.build_elevated(cps, origin_offset, ELEVATION_SEED) if elevated else native.build(cps, origin_offset)
 	_stage(0.55, "Laying the road")
+	if pacer != null:
+		await pacer.frame()
 	if count != points.size():
 		push_error("native track sampling differs from RaceTrack")
 	bank.resize(points.size())
@@ -107,31 +117,35 @@ func prepare() -> void:
 			points[i].y = heights[i]
 		crossings = native.crossings() if native.has_method("crossings") else PackedFloat64Array()
 		deck = native.deck_mask() if crossings.size() > 0 else PackedByteArray()
-		_build_terrain()
-	_build_meshes()
+		await _build_terrain(pacer)
+	await _build_meshes(pacer)
 	prepared = true
 	_stage(0.8, "Placing barriers and buildings")
 
 
 ## Structures and furniture. They make many rendering calls, each of which would wait a
-## frame on a worker thread, so they stay on the main thread.
-func _finish() -> void:
+## frame on a worker thread, so they stay on the main thread: in _ready natively, and
+## before the node enters the tree, paced, on the web.
+func finish(pacer: BuildPacer = null) -> void:
 	if crossings.size() > 0:
+		_stage(0.82, "Building bridges and tunnels")
 		structures = TrackStructures.new()
 		structures.name = "Structures"
 		structures.track = self
 		add_child(structures)
-		structures.build()
+		await structures.build(pacer)
 	if OS.get_environment("FURNITURE") != "0":
+		_stage(0.9, "Placing barriers and buildings")
 		furniture = TrackFurniture.new()
 		furniture.name = "Furniture"
 		furniture.track = self
 		add_child(furniture)
-		furniture.build()
+		await furniture.build(pacer)
 		if furniture.garages != null:
 			surfaces.set_pit_boxes(furniture.garages)
 	if structures != null:
 		structures.link_barriers(furniture)
+	finished = true
 	_stage(1.0, "Done")
 
 
@@ -358,7 +372,7 @@ static func _catmull_rom(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: 
 	return 0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
 
 
-func _build_meshes() -> void:
+func _build_meshes(pacer: BuildPacer = null) -> void:
 	if not elevated:
 		var grass := MeshInstance3D.new()
 		var plane := PlaneMesh.new()
@@ -368,23 +382,29 @@ func _build_meshes() -> void:
 		grass.position = Vector3(bounds.get_center().x, 0.004, bounds.get_center().y)
 		grass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(grass)
-	surfaces.build()
+	await surfaces.build(pacer)
 
 
-func _build_terrain() -> void:
+func _build_terrain(pacer: BuildPacer = null) -> void:
 	var data := native.terrain_mesh(TERRAIN_STRIDE)
 	if data.size() < 4:
 		return
+	if pacer != null and pacer.due():
+		await pacer.frame()
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = data[0]
 	arrays[Mesh.ARRAY_NORMAL] = data[1]
 	arrays[Mesh.ARRAY_TEX_UV] = data[2]
 	arrays[Mesh.ARRAY_INDEX] = data[3]
-	var terrain := MeshTiles.build("Terrain", arrays, surfaces.terrain_material, TERRAIN_TILE)
+	var terrain: Node3D = await MeshTiles.build("Terrain", arrays, surfaces.terrain_material, TERRAIN_TILE, pacer)
 	terrain.position = Vector3(0, -0.02, 0)
 	add_child(terrain)
+	if pacer != null and pacer.due():
+		await pacer.frame()
 	_build_shadow_caster()
+	if pacer != null and pacer.due():
+		await pacer.frame()
 	var body := StaticBody3D.new()
 	body.name = "TerrainBody"
 	body.collision_layer = Car.GROUND_LAYER

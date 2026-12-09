@@ -9,6 +9,7 @@ static var _page: JavaScriptObject
 static var _tilt: JavaScriptObject
 static var _touch := -1
 static var _ready_sent := false
+static var _busy := false
 
 
 static func active() -> bool:
@@ -57,6 +58,35 @@ static func ready() -> void:
 		return
 	_ready_sent = true
 	JavaScriptBridge.eval("window.phoneRacer && window.phoneRacer.onGameReady && window.phoneRacer.onGameReady()", true)
+
+
+## Shows the page's busy card over the game: for a block the game can't split up (a new
+## scene entering the tree), during which it can't draw. The card animates on the
+## page's compositor meanwhile; it shows from the next frame drawn.
+## `card` is where the game's own card is drawn and `view` the interface's size, both in
+## interface units; an empty card puts it low in the centre.
+static func busy(stage: String, title := "", card := Rect2(), view := Vector2.ZERO) -> void:
+	if not active():
+		return
+	_busy = true
+	var data := {"stage": stage, "title": title, "x": card.position.x, "y": card.position.y, "w": card.size.x, "h": card.size.y, "vw": view.x, "vh": view.y}
+	JavaScriptBridge.eval("window.phoneRacer && window.phoneRacer.busy && window.phoneRacer.busy(%s)" % JSON.stringify(data), true)
+
+
+## Takes the busy card down. Cheap to call every frame.
+static func idle() -> void:
+	if not _busy:
+		return
+	_busy = false
+	JavaScriptBridge.eval("window.phoneRacer && window.phoneRacer.idle && window.phoneRacer.idle()", true)
+
+
+## Progress of the first track build on the loading screen: `fraction` 0..1, or below 0
+## for a part that can't report progress.
+static func loading(stage: String, fraction: float) -> void:
+	if not active():
+		return
+	JavaScriptBridge.eval("window.phoneRacer && window.phoneRacer.buildProgress && window.phoneRacer.buildProgress(%s, %s)" % [JSON.stringify(stage), JSON.stringify(snappedf(fraction, 0.001))], true)
 
 
 ## The direction of gravity in the device's frame (x right, y up the screen

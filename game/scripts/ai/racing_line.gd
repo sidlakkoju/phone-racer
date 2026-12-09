@@ -43,6 +43,7 @@ var stations := 0
 var station_loss: Array[PackedFloat32Array] = []
 var apexes := PackedInt32Array()
 var zone_of := PackedInt32Array()
+var _solved := PackedFloat32Array()
 
 
 func _init(target: RaceTrack, car_limits: CarLimits) -> void:
@@ -101,7 +102,11 @@ func signature() -> String:
 	return "%d:%.3f:%.3f:%s:%.1f:v5" % [n, length, wmax, str(track.layout_hash()), RaceTrack.START_SHIFT]
 
 
-func build(use_cache := true) -> void:
+## Loads the line saved for this layout, or solves it (and saves it for a drawn track).
+## `and_refresh` false leaves refresh() to the caller, which RaceDirector.build_line runs
+## once it has set the car's limits and any tune. With a pacer (the web build) the solve
+## is spread over frames; callers await it.
+func build(use_cache := true, and_refresh := true, pacer: BuildPacer = null) -> void:
 	var loaded := false
 	if use_cache and ResourceLoader.exists(cache_path):
 		var data: Resource = ResourceLoader.load(cache_path, "", ResourceLoader.CACHE_MODE_IGNORE)
@@ -110,11 +115,13 @@ func build(use_cache := true) -> void:
 			lambda_used = data.get("lambda")
 			loaded = line_d.size() == n
 	if not loaded:
-		line_d = solve(DEFAULT_LAMBDA)
+		await _solve(DEFAULT_LAMBDA, pacer)
+		line_d = _solved
 		lambda_used = DEFAULT_LAMBDA
 		if use_cache and track.custom and OS.get_environment("LINE_FILE") == "":
 			save_cache()
-	refresh()
+	if and_refresh:
+		refresh()
 
 
 func save_cache() -> int:
@@ -191,6 +198,12 @@ func _find_apexes() -> void:
 
 
 func solve(lam: float) -> PackedFloat32Array:
+	_solve(lam, null)
+	return _solved
+
+
+## Leaves the line in _solved. Without a pacer it never suspends.
+func _solve(lam: float, pacer: BuildPacer) -> void:
 	var d := PackedFloat32Array()
 	d.resize(n)
 	var jitter := int(OS.get_environment("LINE_SEED")) if OS.get_environment("LINE_SEED") != "" else 0
@@ -201,15 +214,16 @@ func solve(lam: float) -> PackedFloat32Array:
 			d[i] = clampf(sin(float(i) / n * TAU * (2 + jitter % 5)) * r.randf_range(0.5, 2.5), -wmax_at[i], wmax_at[i])
 	var steps := [48, 32, 20, 12, 7, 4, 2]
 	for k in steps.size():
-		_smooth(d, steps[k], 400 if steps[k] > 4 else 200)
+		await _smooth(d, steps[k], 400 if steps[k] > 4 else 200, pacer)
 		solve_progress = 0.15 * float(k + 1) / steps.size()
-	var out := refine(d, 40.0)
+	await _refine(d, 40.0, pacer)
 	solve_progress = 1.0
-	return out
 
 
-func _smooth(d: PackedFloat32Array, h: int, sweeps: int) -> void:
+func _smooth(d: PackedFloat32Array, h: int, sweeps: int, pacer: BuildPacer = null) -> void:
 	for sweep in sweeps:
+		if pacer != null and pacer.due():
+			await pacer.frame()
 		for i in n:
 			var im2 := (i - 2 * h + n * 4) % n
 			var im1 := (i - h + n * 4) % n
@@ -229,16 +243,28 @@ func _smooth(d: PackedFloat32Array, h: int, sweeps: int) -> void:
 
 
 func refine(start: PackedFloat32Array, seconds: float) -> PackedFloat32Array:
+	_refine(start, seconds, null)
+	return _solved
+
+
+## Leaves the line in _solved. `seconds` caps the time spent refining; with a pacer,
+## the frames drawn in between don't count, so a paced solve does the same work.
+func _refine(start: PackedFloat32Array, seconds: float, pacer: BuildPacer) -> void:
 	var d := start.duplicate()
 	var best := lap_time_for(d)
 	var t0 := Time.get_ticks_msec()
+	var waited := 0
 	for w: int in [40, 24, 14, 8]:
 		for amp: float in [1.0, 0.5, 0.25]:
 			for pass_i in 2:
 				var improved := false
 				var c := 0
 				while c < n:
-					solve_progress = 0.15 + 0.85 * minf(float(Time.get_ticks_msec() - t0) / (seconds * 1000.0), 0.99)
+					if pacer != null and pacer.due():
+						var y := Time.get_ticks_msec()
+						await pacer.frame()
+						waited += Time.get_ticks_msec() - y
+					solve_progress = 0.15 + 0.85 * minf(float(Time.get_ticks_msec() - t0 - waited) / (seconds * 1000.0), 0.99)
 					for dir: float in [1.0, -1.0]:
 						var trial := d.duplicate()
 						for k in range(-w, w + 1):
@@ -252,9 +278,9 @@ func refine(start: PackedFloat32Array, seconds: float) -> PackedFloat32Array:
 							improved = true
 							break
 					c += maxi(w / 3, 2)
-				if not improved or Time.get_ticks_msec() - t0 > seconds * 1000.0:
+				if not improved or Time.get_ticks_msec() - t0 - waited > seconds * 1000.0:
 					break
-	return d
+	_solved = d
 
 
 func _knot_cost(knots: PackedFloat32Array, knot_step: int, lam: float) -> float:

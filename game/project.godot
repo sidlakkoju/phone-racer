@@ -5,6 +5,7 @@ config_version=5
 config/name="Phone Racer"
 config/name.ios="Racer"
 run/main_scene="res://scenes/drive.tscn"
+run/main_scene.web="res://scenes/boot_web.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.png"
 boot_splash/bg_color=Color(0.067, 0.067, 0.067, 1)

@@ -61,12 +61,18 @@ func _ready() -> void:
 	SpeedUnits.apply(settings.units)
 
 
-func build_line(tuning: CarTuning) -> void:
+## `prebuilt` is a line already loaded or solved for this track (by the scene that built
+## it in the background); it is used in place of building another.
+func build_line(tuning: CarTuning, prebuilt: RacingLine = null) -> void:
 	var limits := CarLimits.new(tuning)
 	var fresh := line == null
-	if fresh:
+	if fresh and prebuilt != null and prebuilt.track == track and prebuilt.line_d.size() == prebuilt.n:
+		line = prebuilt
+		line.limits = limits
+	elif fresh:
 		line = RacingLine.new(track, limits)
-		line.build()
+		# Refreshed below, once, with the tune's margins and offsets if there is one.
+		line.build(true, false)
 	else:
 		line.limits = limits
 	tune = AiTuner.cached_tune(line, tuning)
