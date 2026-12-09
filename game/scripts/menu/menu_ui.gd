@@ -327,7 +327,10 @@ func _car_step(p: float, live: bool) -> void:
 		var lift := spring("paint:%d:%s" % [i, def.id], 1.0 if on else (0.3 if over else 0.0), 17.0, 0.5)
 		var ring := spring("ring:%d:%s" % [i, def.id], 1.0 if on else 0.0, 20.0, 0.8)
 		Graphite.swatch(self, c - Vector2(0, 5.0 * lift), 21.0 * (1.0 + 0.12 * lift), def.paints[i], lift, ring, _fade)
-	_car_card(p, live)
+	if touch_ui():
+		_car_strip(p, live)
+	else:
+		_car_card(p, live)
 
 
 func _car_card(p: float, live: bool) -> void:
@@ -350,6 +353,43 @@ func _car_card(p: float, live: bool) -> void:
 		var label := CarStats.zero_label() if k[0] == "zero_100" else String(k[1])
 		data_row(r.position.x + 30.0, r.end.x - 30.0, y, label.to_upper(), String(stats[k[0]]).to_upper())
 		y += 34.0
+
+
+func _car_strip(p: float, live: bool) -> void:
+	var stats: Dictionary = _info(menu().car_def())["stats"]
+	var base := Vector2(MARGIN, size.y - 42.0 - 10.0)
+	_enter(p, base, live)
+	_strip_shade(base)
+	var power := float(String(stats["power"]).to_int())
+	var hs := str(roundi(spring("hero_ps", power, 10.0, 0.9)))
+	Graphite.hero(self, base, hs, 84, _fade, 3)
+	var x := base.x + Graphite.hero_width(hs, 84) + 12.0
+	_shadowed(Vector2(x, base.y - 6.0), "PS", Graphite.caps(), 16, TEXT)
+	x += Graphite.width(Graphite.caps(), "PS", 16) + 30.0
+	draw_line(Vector2(x, base.y - 58.0), Vector2(x, base.y - 2.0), a(Color(1, 1, 1, 0.3)), 1.5, true)
+	x += 32.0
+	for k: Array in STAT_ROWS:
+		var key := CarStats.zero_label() if k[0] == "zero_100" else String(k[1])
+		var value := String(stats[k[0]]).to_upper()
+		_shadowed(Vector2(x, base.y - 28.0), value, Graphite.mono(700), 26, TEXT)
+		_shadowed(Vector2(x, base.y - 2.0), key.to_upper(), Graphite.caps(), 13, Color(1, 1, 1, 0.72))
+		x += maxf(Graphite.width(Graphite.mono(700), value, 26), Graphite.width(Graphite.caps(), key.to_upper(), 13)) + 40.0
+
+
+func _strip_shade(base: Vector2) -> void:
+	var h := size.y
+	var top := base.y - 190.0
+	var right := base.x + 760.0
+	var dark := a(Color(0, 0, 0, 0.42))
+	var clear := a(Color(0, 0, 0, 0))
+	draw_polygon(PackedVector2Array([Vector2(-offset_left, top), Vector2(right, top), Vector2(right, h), Vector2(-offset_left, h)]), PackedColorArray([clear, clear, clear, dark]))
+	draw_polygon(PackedVector2Array([Vector2(-offset_left, top), Vector2(-offset_left, h), Vector2(right, h)]), PackedColorArray([clear, dark, clear]))
+
+
+func _shadowed(pos: Vector2, s: String, font: Font, size_px: int, col: Color) -> void:
+	draw_string_outline(font, pos + Vector2(0, 2), s, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, 8, a(Color(0, 0, 0, 0.16)))
+	Graphite.text(self, pos + Vector2(0, 2), s, font, size_px, a(Color(0, 0, 0, 0.5)))
+	Graphite.text(self, pos, s, font, size_px, a(col))
 
 
 func _track_step(p: float, live: bool) -> void:
