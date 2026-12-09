@@ -19,6 +19,10 @@ const PILL_GAP := 8.0
 const MAX_W := 560.0
 const GAP := 34.0
 const CLICK_SLOP := 6.0
+# An open card closes once the driver has been on the throttle or brake for
+# this long, so it doesn't sit over the road.
+const DRIVE_CLOSE_S := 1.0
+const PEDAL_ON := 0.1
 const NAMES := {
 	"wing": "Rear wing",
 	"bargeboards": "Bargeboards",
@@ -67,6 +71,7 @@ var _spot: Node3D
 var _spot_local := Vector3.ZERO
 var _glowing := {}
 var _cursor := false
+var _driven := 0.0
 
 
 func _ready() -> void:
@@ -98,7 +103,7 @@ func in_menu() -> bool:
 	return drive != null and drive.menu.active
 
 
-func _update(_delta: float) -> void:
+func _update(delta: float) -> void:
 	var c := target()
 	if c != car:
 		_set_glow("")
@@ -127,6 +132,12 @@ func _update(_delta: float) -> void:
 	visible = true
 	if open_id != "" and not open_id in picker.controls():
 		open_id = ""
+	if open_id != "" and not in_menu() and maxf(car.input_throttle, car.input_brake) > PEDAL_ON:
+		_driven += delta
+		if _driven >= DRIVE_CLOSE_S:
+			open_id = ""
+	if open_id == "":
+		_driven = 0.0
 	if in_menu():
 		drive.showroom.hold_spin = hover_id != "" or open_id != ""
 	_set_cursor(hover_id != "" or (open_id != "" and over_hit(hover) and not card_rect.has_point(hover)) or _over_button(hover))
@@ -196,6 +207,7 @@ func reveal(id: String, spot: Node3D = null, local := Vector3.ZERO) -> void:
 		return
 	if open_id != id:
 		springs.snap("card", 0.0)
+		_driven = 0.0
 	open_id = id
 	_spot = spot
 	_spot_local = local

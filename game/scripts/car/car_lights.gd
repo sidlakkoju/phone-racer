@@ -120,8 +120,12 @@ func setup(car: Car, model: CarModel) -> void:
 			front = Vector3(0.0, box.get_center().y, box.position.z)
 		heads = _lamp_points(model, "light_head", car, 0.0, -1.0, 0.55)
 		tails = _lamp_points(model, "light_tail", car, 0.82, 1.0, 0.0)
-		for h in heads:
-			_add_drl(h + Vector3(0.0, 0.0, -0.012))
+		# The sprite draws a generic lamp face (four running-light dots and a
+		# projector). A car with covered lamps models its own LED row, so it
+		# would float in front of that.
+		if not _covered:
+			for h in heads:
+				_add_drl(h + Vector3(0.0, 0.0, -0.012))
 	else:
 		front = _box_lamps(car)
 		back = Vector3(0.0, 0.1, (car.tuning.body_length - 0.1) * 0.5)
