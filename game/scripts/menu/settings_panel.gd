@@ -33,7 +33,7 @@ func close() -> void:
 func _act(row: String, dir: int) -> void:
 	match row:
 		"graphics":
-			drive.menu.set_value("graphics", posmod(drive.menu.graphics_index() + dir, Graphics.TIERS.size()))
+			drive.menu.set_value("graphics", posmod(drive.menu.graphics_index() + dir, Graphics.tier_count()))
 		"lighting":
 			drive.menu.set_value("lighting", posmod(drive.menu.lighting_index() + dir, Lighting.count()))
 		"frame_rate":
@@ -102,7 +102,7 @@ func _draw() -> void:
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Graphics", DIM.lerp(TEXT, on), 16)
 				var labels := []
-				for t: String in Graphics.TIERS:
+				for t: String in Graphics.TIERS.slice(0, Graphics.tier_count()):
 					labels.append(t.to_upper())
 				segmented("graphics", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), labels, drive.menu.graphics_index(), _set_row.bind("graphics", i), [], 13)
 			"frame_rate":

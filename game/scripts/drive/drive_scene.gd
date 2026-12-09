@@ -37,6 +37,7 @@ var _queued := {}
 var _finishing := false
 var watched: Competitor
 var rig: GraphicsRig
+var view: View3D
 var menu: FrontEnd
 var showroom: Showroom
 var menu_ui: MenuUi
@@ -81,10 +82,16 @@ var _best_trace := PackedFloat32Array()
 ## The drive scene in the tree. A different track means a new scene (see
 ## rebuild_for_track), so anything that keeps a DriveScene should read this.
 static var current: DriveScene
+static var _bench_started := false
+static var _display_rate := 120
 
 
 func _enter_tree() -> void:
 	current = self
+	if not _bench_started and OS.get_environment("PHONE_RACER_BENCH") != "":
+		_bench_started = true
+		var bench: Node = load(OS.get_environment("PHONE_RACER_BENCH")).new()
+		get_tree().root.add_child.call_deferred(bench)
 	var id := track_choice
 	# The prototype pad and SKETCH_TRACK hand over a drawing directly; they win over
 	# the saved choice when nothing picked a track explicitly. The saved choice only
@@ -205,13 +212,16 @@ func _ready() -> void:
 		race.settings.graphics = float(Graphics.tier_index())
 	elif Graphics.mobile() and carried_settings == null and not ResourceLoader.exists(SavePath.of(RaceDirector.SETTINGS_PATH)):
 		race.settings.graphics = float(Graphics.TIERS.find(Graphics.mobile_default_tier()))
+	if Graphics.mobile() or Graphics.settings.output < 1.0:
+		view = View3D.new()
+		add_child(view)
 	if Graphics.mobile():
 		if race.settings.frame_rate <= 0.0:
 			race.settings.frame_rate = float(Graphics.mobile_default_frame_rate())
 		_apply_frame_rate()
 		var guard := FrameGuard.new()
 		guard.name = "FrameGuard"
-		guard.viewport = get_viewport()
+		guard.viewport = view_3d()
 		guard.drive = self
 		add_child(guard)
 	_apply_lighting()
@@ -811,6 +821,10 @@ func _apply_lighting() -> void:
 			rig.relight()
 
 
+func view_3d() -> Viewport:
+	return view.viewport if view != null else get_viewport()
+
+
 func set_graphics(i: int) -> void:
 	race.settings.graphics = float(i)
 	_apply_graphics()
@@ -822,16 +836,24 @@ func set_frame_rate(fps: int) -> void:
 
 
 func _apply_frame_rate() -> void:
-	Engine.max_fps = 60 if roundi(race.settings.frame_rate) == 60 else 0
+	var fps := 60 if roundi(race.settings.frame_rate) == 60 else 120
+	Engine.max_fps = fps if fps < 120 else 0
+	if not OS.has_feature("ios") or not ClassDB.class_exists("NativeDevice"):
+		return
+	if fps == _display_rate or NativeDevice.set_display_rate(fps):
+		_display_rate = fps
+		Engine.max_fps = 0
 
 
 func _apply_graphics() -> void:
-	var i := clampi(int(roundf(race.settings.graphics)), 0, Graphics.TIERS.size() - 1)
+	var i := clampi(int(roundf(race.settings.graphics)), 0, Graphics.tier_count() - 1)
 	if i == _graphics_index:
 		return
 	_graphics_index = i
 	Graphics.use_tier(Graphics.TIERS[i])
-	Graphics.apply(get_viewport())
+	if view != null:
+		view.set_output(Graphics.settings.output)
+	Graphics.apply(view_3d())
 	lighting().refresh_graphics()
 	if track.surfaces != null:
 		track.surfaces.apply_graphics()

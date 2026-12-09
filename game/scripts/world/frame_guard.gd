@@ -44,7 +44,7 @@ func observe(measured: float) -> void:
 	if _settle > 0.0 or _idle():
 		return
 	var top: float = Graphics.settings.scale
-	var lowest := minf(MIN_SCALE, top)
+	var lowest := top if Graphics.mobile() else minf(MIN_SCALE, top)
 	if fps < FLOOR_FPS * 0.95:
 		_good = 0.0
 		if top - cut > lowest + 0.001:
@@ -72,7 +72,7 @@ func _drop_tier() -> void:
 	if drive == null:
 		return
 	var i := Graphics.tier_index()
-	if i <= 0:
+	if i <= 0 or Graphics.mobile():
 		return
 	tier_drops += 1
 	cut = 0.0

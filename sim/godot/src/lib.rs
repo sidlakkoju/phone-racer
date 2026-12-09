@@ -7,6 +7,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 mod convert;
+mod device_bind;
 mod engine_bind;
 mod haptics_bind;
 mod line_view_bind;

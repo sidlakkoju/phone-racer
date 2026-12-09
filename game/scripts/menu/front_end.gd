@@ -211,7 +211,7 @@ func lighting_index() -> int:
 
 
 func graphics_index() -> int:
-	return clampi(roundi(settings().graphics), 0, Graphics.TIERS.size() - 1)
+	return clampi(roundi(settings().graphics), 0, Graphics.tier_count() - 1)
 
 
 func units_index() -> int:
@@ -253,7 +253,7 @@ func set_value(key: String, value: Variant) -> bool:
 		"laps":
 			s.laps = float(clampi(int(value), 1, MAX_LAPS))
 		"graphics":
-			drive.set_graphics(clampi(int(value), 0, Graphics.TIERS.size() - 1))
+			drive.set_graphics(clampi(int(value), 0, Graphics.tier_count() - 1))
 		"frame_rate":
 			drive.set_frame_rate(120 if int(value) >= 120 else 60)
 		"units":
@@ -294,7 +294,7 @@ func step(key: String, dir: int) -> void:
 		"laps":
 			set_value("laps", int(settings().laps) + dir)
 		"graphics":
-			set_value("graphics", clampi(graphics_index() + dir, 0, Graphics.TIERS.size() - 1))
+			set_value("graphics", clampi(graphics_index() + dir, 0, Graphics.tier_count() - 1))
 		"units":
 			set_value("units", posmod(units_index() + dir, SpeedUnits.IDS.size()))
 
