@@ -20,7 +20,8 @@ static var _fixed := {}
 
 
 static func shader(file: String) -> Shader:
-	return Graphics.shader(DIR + file)
+	var flag_time := file == "furniture_flag.gdshader" and not Graphics.mobile()
+	return Graphics.shader(DIR + file, false, "FLAG_TIME" if flag_time else "")
 
 
 static func apply_graphics() -> void:
