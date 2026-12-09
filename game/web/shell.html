@@ -317,7 +317,26 @@ const engine = new Engine(GODOT_CONFIG);
 		fail('This browser is missing what the game needs to run:\n' + missing.join('\n') + '\n\nTry a recent Chrome, Firefox or Safari.');
 		return;
 	}
+	// index.pck has the textures in desktop GPU formats (S3TC/BPTC/RGTC) and
+	// index.mobile.pck in phone ones (ETC2/ASTC). Load the one this GPU can sample:
+	// the engine would decode the other kind into uncompressed textures.
+	// ?pack=desktop or ?pack=mobile forces either.
+	function texturePack() {
+		const mobile = (window.phoneRacerConfig || {}).mobilePack;
+		if (!mobile) return null;
+		const forced = new URLSearchParams(location.search).get('pack');
+		if (forced) return forced === 'mobile' ? mobile : null;
+		const gl = document.createElement('canvas').getContext('webgl2');
+		if (!gl) return null;
+		const exts = gl.getSupportedExtensions() || [];
+		const lose = gl.getExtension('WEBGL_lose_context');
+		if (lose) lose.loseContext();
+		const desktop = exts.includes('WEBGL_compressed_texture_s3tc') && exts.includes('EXT_texture_compression_bptc');
+		return !desktop && exts.includes('WEBGL_compressed_texture_etc') ? mobile : null;
+	}
+	const pack = texturePack();
 	engine.startGame({
+		...(pack ? { mainPack: pack.file, fileSizes: Object.assign({}, GODOT_CONFIG.fileSizes, { [pack.file]: pack.size }) } : {}),
 		onProgress: function (current, total) {
 			if (current > 0 && total > 0) {
 				bar.classList.remove('busy');

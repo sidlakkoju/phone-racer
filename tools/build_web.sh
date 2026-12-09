@@ -104,12 +104,26 @@ trap 'cp "$root/sim/target/web-patch/Cargo.lock" "$root/sim/Cargo.lock"; rm -rf 
 rm -rf "$baked"
 PHONE_RACER_PORT=0 godot --headless --script res://tools/bake_sfx.gd 2>&1 | grep -E "bake_sfx|ERROR" || true
 [[ -f "$baked/sfx_bank.res" ]] || { echo "sound effect bake failed" >&2; exit 1; }
+# The web exports from a copy of game/ whose 3D textures import VRAM compressed
+# (tools/web/web_textures.py); game/ and the native builds keep their imports.
+# index.pck has the desktop GPU formats and index.mobile.pck the phone ones;
+# shell.html loads the one the browser's GPU samples. The copy keeps its own
+# import cache, seeded from game/'s the first time.
+web_game="$root/build/web-game"
+if [[ ! -d "$web_game/.godot" && -d "$root/game/.godot" ]]; then
+  mkdir -p "$web_game"
+  cp -a "$root/game/.godot" "$web_game/.godot"
+fi
+python3 "$root/tools/web/web_textures.py" "$root/game" "$web_game"
+cd "$web_game"
+godot --headless --import > "$out.import.log" 2>&1 || true
 godot --headless --export-release Web "$out/index.html" > "$out.log" 2>&1 || true
+godot --headless --export-pack "Web mobile" "$out/index.mobile.pck" >> "$out.log" 2>&1 || true
 grep -E "ERROR|SCRIPT ERROR" "$out.log" | head -20 || true
-[[ -f "$out/index.pck" ]] || { echo "export failed, see $out.log" >&2; exit 1; }
+[[ -f "$out/index.pck" && -f "$out/index.mobile.pck" ]] || { echo "export failed, see $out.log" >&2; exit 1; }
 # The pairing server the phone link uses (web/signal); ?signal= overrides it.
 signal=${PHONE_RACER_SIGNAL:-}
-printf 'window.phoneRacerConfig = %s;\n' "$(python3 -c 'import json,sys; print(json.dumps({"signal": sys.argv[1]}))' "$signal")" > "$out/config.js"
+printf 'window.phoneRacerConfig = %s;\n' "$(python3 -c 'import json,os,sys; print(json.dumps({"signal": sys.argv[1], "mobilePack": {"file": "index.mobile.pck", "size": os.path.getsize(sys.argv[2])}}))' "$signal" "$out/index.mobile.pck")" > "$out/config.js"
 mkdir -p "$out/fonts"
 cp "$root/game/ui/fonts/InterTight.ttf" "$root/game/ui/fonts/JetBrainsMono.ttf" "$out/fonts/"
 cp "$root/art/env/brand/roadster_side.png" "$out/roadster.png"

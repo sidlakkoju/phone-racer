@@ -47,6 +47,14 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   detail normal maps on the web, and shaders only declare the floodlight textures
   they read.
 - `graphics.gd` uses its `WEB` profile and a lower resolution on touch devices.
+- The export runs from a copy of `game/` in `build/web-game`, where
+  `web_textures.py` imports the large 3D textures VRAM compressed (many are
+  Lossless in `game/`, which the web would decode on load and keep uncompressed on
+  the GPU). Its rules list per texture group which formats and size limits apply;
+  `python3 tools/web/web_textures.py --list game` prints the result.
+- There are two packs: `index.pck` with the textures in desktop GPU formats
+  (S3TC/BPTC/RGTC) and `index.mobile.pck` with phone ones (ETC2/ASTC). `shell.html`
+  loads the one the GPU can sample; `?pack=desktop` or `?pack=mobile` forces either.
 
 ## The phone link
 
