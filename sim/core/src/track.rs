@@ -1,4 +1,4 @@
-use crate::elevation::{build_profile, ElevationParams, RectPad, Terrain};
+use crate::elevation::{ElevationParams, Profile, ProfileSearch, RectPad, Terrain, TerrainBuild};
 use crate::sketch::{find_crossings, Crossing};
 use glam::{DVec3, Vec3};
 use std::sync::Arc;
@@ -797,19 +797,33 @@ impl Track {
     }
 
     pub fn apply_elevation(&mut self, params: &ElevationParams) {
+        let mut build = self.elevation_build(params);
+        while !build.step(self) {}
+    }
+
+    /// `apply_elevation` in steps (`ElevationBuild::step`), for the web build, which has no
+    /// threads and runs a few a frame. The track comes out the same.
+    pub fn elevation_build(&self, params: &ElevationParams) -> ElevationBuild {
+        let b = self.bounds;
+        let search = ProfileSearch::new(&self.points, &self.tangents, &self.sides, &self.curvature, (b.x, b.y, b.w, b.h), params, &self.crossings);
+        ElevationBuild { params: params.clone(), stage: ElevationStage::Search(search) }
+    }
+
+    /// Takes the profile the search found and starts the terrain around it.
+    fn start_terrain(&mut self, search: ProfileSearch, params: &ElevationParams) -> TerrainBuild {
         let b = self.bounds;
         let bounds = (b.x, b.y, b.w, b.h);
         let mut crossings = self.crossings.clone();
-        let mut prof = build_profile(&self.points, &self.tangents, &self.sides, &self.curvature, bounds, params, &mut crossings);
+        let prof = search.finish(&mut crossings);
         self.crossings = crossings;
         let skip = if self.crossings.is_empty() { Vec::new() } else { self.on_deck() };
         let pads: Vec<(f64, usize, usize, f64)> = self.paddock.map(|p| p.pads().iter().map(|pad| self.pad_span(pad)).collect()).unwrap_or_default();
         let rects: Vec<RectPad> = self.paddock_rect().into_iter().collect();
-        let mut terrain = Terrain::build(&self.points, &self.sides, &mut prof, bounds, HALF_WIDTH + CURB_WIDTH + 1.5, &pads, &rects, params, &skip);
-        for (i, p) in self.points.iter_mut().enumerate() {
-            p.y = prof.heights[i];
-        }
-        self.sink_gravel(&mut terrain);
+        TerrainBuild::new(&self.points, &self.sides, prof, bounds, HALF_WIDTH + CURB_WIDTH + 1.5, &pads, &rects, params, &skip)
+    }
+
+    /// Applies the profile and terrain, once the gravel traps are sunk into it.
+    fn finish_elevation(&mut self, prof: Profile, terrain: Terrain) {
         self.heights = prof.heights;
         self.grade = prof.grade;
         self.vcurv = prof.vcurv;
@@ -821,46 +835,49 @@ impl Track {
         }
     }
 
-    fn sink_gravel(&self, t: &mut Terrain) {
+    /// Sinks the gravel traps into the terrain: `gravel_stamp` for every track point in
+    /// order, then `gravel_row` for every row.
+    fn gravel_reach(t: &Terrain) -> i64 {
+        ((GRAVEL_DEPTH + HALF_WIDTH + CURB_WIDTH + GRAVEL_GAP + 4.0) / t.cell).ceil() as i64
+    }
+
+    fn gravel_stamp(&self, t: &Terrain, best: &mut [(f64, usize)], k: usize) {
         let n = self.points.len();
-        let reach = (GRAVEL_DEPTH + HALF_WIDTH + CURB_WIDTH + GRAVEL_GAP + 4.0) / t.cell;
-        let mut best = vec![(f64::MAX, usize::MAX); t.nx * t.nz];
-        for k in 0..n {
-            if self.gravel_out[k].abs() - self.gravel_in[k].abs() < 1e-6 && self.gravel_out[(k + 1) % n].abs() - self.gravel_in[(k + 1) % n].abs() < 1e-6 && self.gravel_out[(k + n - 1) % n].abs() - self.gravel_in[(k + n - 1) % n].abs() < 1e-6 {
-                continue;
-            }
-            let p = self.points[k];
-            let ci = ((p.x - t.x0) / t.cell).round() as i64;
-            let cj = ((p.z - t.z0) / t.cell).round() as i64;
-            let r = reach.ceil() as i64;
-            for j in (cj - r).max(0)..=(cj + r).min(t.nz as i64 - 1) {
-                for i in (ci - r).max(0)..=(ci + r).min(t.nx as i64 - 1) {
-                    let x = t.x0 + i as f64 * t.cell;
-                    let z = t.z0 + j as f64 * t.cell;
-                    let d2 = (x - p.x).powi(2) + (z - p.z).powi(2);
-                    let slot = &mut best[j as usize * t.nx + i as usize];
-                    if d2 < slot.0 {
-                        *slot = (d2, k);
-                    }
+        if self.gravel_out[k].abs() - self.gravel_in[k].abs() < 1e-6 && self.gravel_out[(k + 1) % n].abs() - self.gravel_in[(k + 1) % n].abs() < 1e-6 && self.gravel_out[(k + n - 1) % n].abs() - self.gravel_in[(k + n - 1) % n].abs() < 1e-6 {
+            return;
+        }
+        let p = self.points[k];
+        let ci = ((p.x - t.x0) / t.cell).round() as i64;
+        let cj = ((p.z - t.z0) / t.cell).round() as i64;
+        let r = Self::gravel_reach(t);
+        for j in (cj - r).max(0)..=(cj + r).min(t.nz as i64 - 1) {
+            for i in (ci - r).max(0)..=(ci + r).min(t.nx as i64 - 1) {
+                let x = t.x0 + i as f64 * t.cell;
+                let z = t.z0 + j as f64 * t.cell;
+                let d2 = (x - p.x).powi(2) + (z - p.z).powi(2);
+                let slot = &mut best[j as usize * t.nx + i as usize];
+                if d2 < slot.0 {
+                    *slot = (d2, k);
                 }
             }
         }
-        for j in 0..t.nz {
-            for i in 0..t.nx {
-                let (_, k0) = best[j * t.nx + i];
-                if k0 == usize::MAX {
-                    continue;
-                }
-                let x = t.x0 + i as f64 * t.cell;
-                let z = t.z0 + j as f64 * t.cell;
-                let k = self.nearest(DVec3::new(x, 0.0, z), k0 as i64) as usize;
-                let (lat, fi) = self.locate(DVec3::new(x, self.points[k].y, z), k);
-                let d = self.gravel_depth(lat, fi);
-                if d > 0.0 && lat.abs() > HALF_WIDTH + CURB_WIDTH {
-                    let w = ease(0.0, GRAVEL_LIP, d);
-                    let wave = 0.025 * ((x * 0.37 + z * 0.21).sin() * (x * 0.13 - z * 0.29).cos()) * ease(0.0, 2.0, d);
-                    t.h[j * t.nx + i] -= (GRAVEL_SINK * w + wave) as f32;
-                }
+    }
+
+    fn gravel_row(&self, t: &mut Terrain, best: &[(f64, usize)], j: usize) {
+        for i in 0..t.nx {
+            let (_, k0) = best[j * t.nx + i];
+            if k0 == usize::MAX {
+                continue;
+            }
+            let x = t.x0 + i as f64 * t.cell;
+            let z = t.z0 + j as f64 * t.cell;
+            let k = self.nearest(DVec3::new(x, 0.0, z), k0 as i64) as usize;
+            let (lat, fi) = self.locate(DVec3::new(x, self.points[k].y, z), k);
+            let d = self.gravel_depth(lat, fi);
+            if d > 0.0 && lat.abs() > HALF_WIDTH + CURB_WIDTH {
+                let w = ease(0.0, GRAVEL_LIP, d);
+                let wave = 0.025 * ((x * 0.37 + z * 0.21).sin() * (x * 0.13 - z * 0.29).cos()) * ease(0.0, 2.0, d);
+                t.h[j * t.nx + i] -= (GRAVEL_SINK * w + wave) as f32;
             }
         }
     }
@@ -1382,24 +1399,17 @@ impl Track {
     }
 
     pub fn surface_coords(&self, cell: f64) -> SurfaceField {
+        let mut build = self.surface_coords_build(cell);
+        while !build.step(self) {}
+        build.finish()
+    }
+
+    /// `surface_coords` a row at a time (`CoordsBuild::step`), for the web build, which has
+    /// no threads. The field is the same.
+    pub fn surface_coords_build(&self, cell: f64) -> CoordsBuild {
         let b = self.bounds;
         let (nx, nz, best) = self.nearest_field(cell);
-        let mut data = vec![0f32; nx * nz * 2];
-        for j in 0..nz {
-            for i in 0..nx {
-                let o = (j * nx + i) * 2;
-                let (_, k) = best[j * nx + i];
-                if k == usize::MAX {
-                    data[o] = 1000.0;
-                    continue;
-                }
-                let p = DVec3::new(b.x + i as f64 * cell, self.points[k].y, b.y + j as f64 * cell);
-                let (lat, fi) = self.locate(p, k);
-                data[o] = lat as f32;
-                data[o + 1] = fi as f32;
-            }
-        }
-        SurfaceField { x0: b.x, z0: b.y, cell, nx, nz, data }
+        CoordsBuild { field: SurfaceField { x0: b.x, z0: b.y, cell, nx, nz, data: vec![0f32; nx * nz * 2] }, best, row: 0 }
     }
 
     pub fn frame_at(&self, s: f64) -> (DVec3, DVec3) {
@@ -1469,5 +1479,118 @@ impl TerrainView {
 
     pub fn is_sunk(&self, terrain: &Terrain, i: usize, j: usize) -> bool {
         self.heights[j * self.nx + i] < terrain.h[j * self.nx + i] - (UNDER_ROAD_SINK * 0.5) as f32
+    }
+}
+
+/// `Track::apply_elevation` in steps (`Track::elevation_build`): the search for a height
+/// profile (`ProfileSearch`), the terrain around it (`TerrainBuild`), then the gravel traps
+/// sunk into the terrain, a few points or a row a step. The web build has no threads, so
+/// it runs a few milliseconds of steps a frame (`NativeTrack.elevate_step`).
+pub struct ElevationBuild {
+    params: ElevationParams,
+    stage: ElevationStage,
+}
+
+enum ElevationStage {
+    Search(ProfileSearch),
+    Terrain(TerrainBuild),
+    Gravel { prof: Profile, terrain: Terrain, best: Vec<(f64, usize)>, at: usize, of: usize },
+    Done,
+}
+
+/// Track points stamped per gravel step.
+const GRAVEL_STAMP_STEP: usize = 64;
+
+impl ElevationBuild {
+    /// 0..1 through the work, roughly by time.
+    pub fn progress(&self) -> f64 {
+        match &self.stage {
+            ElevationStage::Search(s) => 0.45 * s.progress(),
+            ElevationStage::Terrain(t) => 0.45 + 0.45 * t.progress(),
+            ElevationStage::Gravel { at, of, .. } => 0.9 + 0.1 * *at as f64 / *of as f64,
+            ElevationStage::Done => 1.0,
+        }
+    }
+
+    /// Does the next piece of work on `track`, the one this build came from; true once the
+    /// track has its elevation. `track` must not be used for anything else meanwhile.
+    pub fn step(&mut self, track: &mut Track) -> bool {
+        match std::mem::replace(&mut self.stage, ElevationStage::Done) {
+            ElevationStage::Search(mut search) => {
+                self.stage = if search.step() { ElevationStage::Terrain(track.start_terrain(search, &self.params)) } else { ElevationStage::Search(search) };
+            }
+            ElevationStage::Terrain(mut build) => {
+                self.stage = if build.step() {
+                    let (terrain, prof) = build.finish();
+                    for (i, p) in track.points.iter_mut().enumerate() {
+                        p.y = prof.heights[i];
+                    }
+                    let best = vec![(f64::MAX, usize::MAX); terrain.nx * terrain.nz];
+                    let of = track.points.len() + terrain.nz + 1;
+                    ElevationStage::Gravel { prof, terrain, best, at: 0, of }
+                } else {
+                    ElevationStage::Terrain(build)
+                };
+            }
+            ElevationStage::Gravel { prof, mut terrain, mut best, at, of } => {
+                // `at` counts the track points stamped, then the rows sunk after them.
+                let n = track.points.len();
+                if at < n {
+                    let end = (at + GRAVEL_STAMP_STEP).min(n);
+                    for k in at..end {
+                        track.gravel_stamp(&terrain, &mut best, k);
+                    }
+                    self.stage = ElevationStage::Gravel { prof, terrain, best, at: end, of };
+                } else if at < n + terrain.nz {
+                    track.gravel_row(&mut terrain, &best, at - n);
+                    self.stage = ElevationStage::Gravel { prof, terrain, best, at: at + 1, of };
+                } else {
+                    track.finish_elevation(prof, terrain);
+                    return true;
+                }
+            }
+            ElevationStage::Done => return true,
+        }
+        false
+    }
+}
+
+/// `Track::surface_coords` in steps of one row (`Track::surface_coords_build`).
+pub struct CoordsBuild {
+    field: SurfaceField,
+    best: Vec<(f64, usize)>,
+    row: usize,
+}
+
+impl CoordsBuild {
+    pub fn progress(&self) -> f64 {
+        self.row as f64 / self.field.nz.max(1) as f64
+    }
+
+    /// Fills the next row from `track`, the one this build came from; true once all are.
+    pub fn step(&mut self, track: &Track) -> bool {
+        let f = &mut self.field;
+        if self.row >= f.nz {
+            return true;
+        }
+        let (j, nx) = (self.row, f.nx);
+        for i in 0..nx {
+            let o = (j * nx + i) * 2;
+            let (_, k) = self.best[j * nx + i];
+            if k == usize::MAX {
+                f.data[o] = 1000.0;
+                continue;
+            }
+            let p = DVec3::new(f.x0 + i as f64 * f.cell, track.points[k].y, f.z0 + j as f64 * f.cell);
+            let (lat, fi) = track.locate(p, k);
+            f.data[o] = lat as f32;
+            f.data[o + 1] = fi as f32;
+        }
+        self.row += 1;
+        self.row >= f.nz
+    }
+
+    pub fn finish(self) -> SurfaceField {
+        self.field
     }
 }

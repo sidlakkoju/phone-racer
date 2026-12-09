@@ -1,7 +1,7 @@
 use godot::classes::Resource;
 use godot::prelude::*;
 use racer_core::car::Car;
-use racer_core::track::{Surface, Track, Zone};
+use racer_core::track::{CoordsBuild, ElevationBuild, SurfaceField, Surface, Track, Zone};
 use racer_core::tuning::CarTuning;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -36,6 +36,14 @@ unsafe impl ExtensionLibrary for RacerExtension {}
 #[class(base=RefCounted, init)]
 pub struct NativeTrack {
     pub track: Option<Arc<Track>>,
+    elevating: Option<Elevating>,
+    coords: Option<CoordsBuild>,
+}
+
+/// A `build_elevated` in progress (see `elevate_begin`).
+struct Elevating {
+    track: Track,
+    build: ElevationBuild,
 }
 
 #[godot_api]
@@ -54,6 +62,54 @@ impl NativeTrack {
         let cps: Vec<(f64, f64)> = control_points.as_slice().iter().map(|p| (p.x as f64, p.y as f64)).collect();
         let params = ElevationParams { seed: seed as u64, ..Default::default() };
         let t = Track::with_elevation(&cps, (origin_offset.x as f64, origin_offset.y as f64, origin_offset.z as f64), &params);
+        let n = t.n() as i64;
+        self.track = Some(Arc::new(t));
+        n
+    }
+
+    /// `build_elevated` in steps, for the web build, which has no threads: `elevate_begin`,
+    /// then `elevate_step` (a frame's worth each) until it returns true, then
+    /// `elevate_finish`, which returns what `build_elevated` does. The track is the same
+    /// as `build_elevated`'s.
+    #[func]
+    fn elevate_begin(&mut self, control_points: PackedVector2Array, origin_offset: Vector3, seed: i64) {
+        let cps: Vec<(f64, f64)> = control_points.as_slice().iter().map(|p| (p.x as f64, p.y as f64)).collect();
+        let params = ElevationParams { seed: seed as u64, ..Default::default() };
+        let track = Track::new(&cps, (origin_offset.x as f64, origin_offset.y as f64, origin_offset.z as f64));
+        let build = track.elevation_build(&params);
+        self.elevating = Some(Elevating { track, build });
+    }
+
+    /// Works for about `budget_ms` (at least one step); true once only `elevate_finish` is left.
+    #[func]
+    fn elevate_step(&mut self, budget_ms: f64) -> bool {
+        let Some(e) = self.elevating.as_mut() else {
+            return true;
+        };
+        let start = std::time::Instant::now();
+        loop {
+            if e.build.step(&mut e.track) {
+                return true;
+            }
+            if start.elapsed().as_secs_f64() * 1e3 >= budget_ms {
+                return false;
+            }
+        }
+    }
+
+    /// 0..1 through the build.
+    #[func]
+    fn elevate_progress(&self) -> f64 {
+        self.elevating.as_ref().map_or(1.0, |e| e.build.progress())
+    }
+
+    #[func]
+    fn elevate_finish(&mut self) -> i64 {
+        let Some(e) = self.elevating.take() else {
+            return 0;
+        };
+        let (mut t, mut build) = (e.track, e.build);
+        while !build.step(&mut t) {}
         let n = t.n() as i64;
         self.track = Some(Arc::new(t));
         n
@@ -251,15 +307,45 @@ impl NativeTrack {
 
     #[func]
     fn surface_coords(&self, cell: f64) -> VarArray {
-        let mut out = VarArray::new();
         let Some(t) = self.track.as_ref() else {
-            return out;
+            return VarArray::new();
         };
-        let f = t.surface_coords(cell);
-        out.push(&Vector4::new(f.x0 as f32, f.z0 as f32, f.cell as f32, 0.0).to_variant());
-        out.push(&Vector2i::new(f.nx as i32, f.nz as i32).to_variant());
-        out.push(&PackedFloat32Array::from(f.data.as_slice()).to_variant());
-        out
+        field_array(&t.surface_coords(cell))
+    }
+
+    /// `surface_coords` in steps, for the web build, which has no threads:
+    /// `surface_coords_begin`, then `surface_coords_step` (a frame's worth each) until it
+    /// returns true, then `surface_coords_finish`, which returns what `surface_coords` does.
+    #[func]
+    fn surface_coords_begin(&mut self, cell: f64) {
+        self.coords = self.track.as_ref().map(|t| t.surface_coords_build(cell));
+    }
+
+    /// Works for about `budget_ms` (at least one row); true once only `surface_coords_finish`
+    /// is left.
+    #[func]
+    fn surface_coords_step(&mut self, budget_ms: f64) -> bool {
+        let (Some(t), Some(b)) = (self.track.as_ref(), self.coords.as_mut()) else {
+            return true;
+        };
+        let start = std::time::Instant::now();
+        loop {
+            if b.step(t) {
+                return true;
+            }
+            if start.elapsed().as_secs_f64() * 1e3 >= budget_ms {
+                return false;
+            }
+        }
+    }
+
+    #[func]
+    fn surface_coords_finish(&mut self) -> VarArray {
+        let (Some(t), Some(mut b)) = (self.track.as_ref(), self.coords.take()) else {
+            return VarArray::new();
+        };
+        while !b.step(t) {}
+        field_array(&b.finish())
     }
 
     #[func]
@@ -549,4 +635,13 @@ impl NativeCar {
     fn torque_at(&self, rpm: f64) -> f64 {
         racer_core::tuning::torque_at(&self.car.tuning, rpm)
     }
+}
+
+/// A surface field as GDScript takes it: origin and cell size, grid size, data.
+fn field_array(f: &SurfaceField) -> VarArray {
+    let mut out = VarArray::new();
+    out.push(&Vector4::new(f.x0 as f32, f.z0 as f32, f.cell as f32, 0.0).to_variant());
+    out.push(&Vector2i::new(f.nx as i32, f.nz as i32).to_variant());
+    out.push(&PackedFloat32Array::from(f.data.as_slice()).to_variant());
+    out
 }

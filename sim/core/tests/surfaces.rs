@@ -240,3 +240,25 @@ fn pit_entry_and_exit_are_separate_roads() {
         assert_eq!(at(s, HALF_WIDTH + 3.0), Surface::Grass, "s {s:.0} must not be paved");
     }
 }
+
+/// The web build fills the surface coordinates a few rows a frame
+/// (`NativeTrack.surface_coords_step`); they must be the ones `surface_field` works out.
+#[test]
+fn stepped_surface_coords_match_the_field() {
+    let t = Track::default_elevated();
+    let f = t.surface_field(2.0);
+    let mut build = t.surface_coords_build(2.0);
+    let mut last = 0.0;
+    while !build.step(&t) {
+        assert!(build.progress() > last);
+        last = build.progress();
+    }
+    let c = build.finish();
+    assert_eq!((c.nx, c.nz, c.x0.to_bits(), c.z0.to_bits()), (f.nx, f.nz, f.x0.to_bits(), f.z0.to_bits()));
+    for k in 0..c.nx * c.nz {
+        assert_eq!(c.data[2 * k].to_bits(), f.data[4 * k].to_bits(), "lateral at {k}");
+        if f.data[4 * k] != 1000.0 {
+            assert_eq!(c.data[2 * k + 1].to_bits(), f.data[4 * k + 1].to_bits(), "index at {k}");
+        }
+    }
+}

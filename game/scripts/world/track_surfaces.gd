@@ -73,7 +73,7 @@ func build(pacer: BuildPacer = null) -> void:
 	_build_data()
 	if pacer != null and pacer.due():
 		await pacer.frame()
-	_build_field()
+	await _build_field(pacer)
 	if pacer != null and pacer.due():
 		await pacer.frame()
 	for m: ShaderMaterial in [road_material, curb_material, terrain_material]:
@@ -161,8 +161,16 @@ func _build_data() -> void:
 	data_texture = ImageTexture.create_from_image(data_image)
 
 
-func _build_field() -> void:
-	var f: Array = track.native.surface_coords(FIELD_CELL)
+func _build_field(pacer: BuildPacer = null) -> void:
+	var f: Array
+	if pacer != null and track.native.has_method("surface_coords_begin"):
+		# The same field, a slice a frame.
+		track.native.surface_coords_begin(FIELD_CELL)
+		while not track.native.surface_coords_step(pacer.slice_ms()):
+			await pacer.frame()
+		f = track.native.surface_coords_finish()
+	else:
+		f = track.native.surface_coords(FIELD_CELL)
 	if f.size() < 3:
 		return
 	var origin: Vector4 = f[0]
