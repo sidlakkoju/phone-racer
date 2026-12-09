@@ -9,7 +9,6 @@ const RECOVER_AFTER := 8.0
 const STEP_DOWN_AFTER := 3
 const SETTLE_AFTER_TIER := 10.0
 const MAX_FRAME := 0.25
-const LOW_RATE := 30
 
 var viewport: Viewport
 var drive: DriveScene
@@ -46,8 +45,7 @@ func observe(measured: float) -> void:
 		return
 	var top: float = Graphics.settings.scale
 	var lowest := minf(MIN_SCALE, top)
-	var floor_fps := FLOOR_FPS if drive == null or drive.display_cap <= 0 else minf(FLOOR_FPS, drive.display_cap)
-	if fps < floor_fps * 0.95:
+	if fps < FLOOR_FPS * 0.95:
 		_good = 0.0
 		if top - cut > lowest + 0.001:
 			cut = minf(cut + STEP, top - lowest)
@@ -57,7 +55,7 @@ func observe(measured: float) -> void:
 			if _floor_windows >= STEP_DOWN_AFTER:
 				_floor_windows = 0
 				_drop_tier()
-	elif fps >= floor_fps * 0.98:
+	elif fps >= FLOOR_FPS * 0.98:
 		_floor_windows = 0
 		_good += WINDOW
 		if _good >= RECOVER_AFTER and cut > 0.0:
@@ -74,11 +72,6 @@ func _drop_tier() -> void:
 	if drive == null:
 		return
 	var i := Graphics.tier_index()
-	if drive.display_cap <= 0 or drive.display_cap > LOW_RATE:
-		cut = 0.0
-		_settle = SETTLE_AFTER_TIER
-		drive.cap_display(LOW_RATE)
-		return
 	if i <= 0 or Graphics.mobile():
 		return
 	tier_drops += 1

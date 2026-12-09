@@ -426,7 +426,7 @@ func _report() -> void:
 		if v > 50.0:
 			over[2] += 1
 	var vp := Graphics.view if Graphics.view != null else get_tree().root
-	_log("RESULT %s frames %d avg %.1f fps p50 %.2f ms 1%%-low %.1f fps worst %.1f ms | >9ms %d >18ms %d >50ms %d | cpu script %.2f physics %.2f render %.2f (setup %.2f) ms | draws %.0f prims %.0fk | scale %.2f tier %s | vram %d MB tex %d MB | cap %d | thermal %s->%d" % [step_name, frames.size(), 1000.0 / mean, p50, 1000.0 / p99, worst, over[0], over[1], over[2], _avg(m.script), _avg(m.physics), _avg(m.render_cpu), _avg(m.setup), _avg(m.draws), _avg(m.prims) / 1000.0, vp.scaling_3d_scale, Graphics.tier, int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1048576, int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED)) / 1048576, drive.display_cap if is_instance_valid(drive) else -1, _thermal[0], _thermal_now()])
+	_log("RESULT %s frames %d avg %.1f fps p50 %.2f ms 1%%-low %.1f fps worst %.1f ms | >9ms %d >18ms %d >50ms %d | cpu script %.2f physics %.2f render %.2f (setup %.2f) ms | draws %.0f prims %.0fk | scale %.2f tier %s | vram %d MB tex %d MB | cap %d | thermal %s->%d" % [step_name, frames.size(), 1000.0 / mean, p50, 1000.0 / p99, worst, over[0], over[1], over[2], _avg(m.script), _avg(m.physics), _avg(m.render_cpu), _avg(m.setup), _avg(m.draws), _avg(m.prims) / 1000.0, vp.scaling_3d_scale, Graphics.tier, int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1048576, int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED)) / 1048576, Engine.max_fps, _thermal[0], _thermal_now()])
 
 
 func _avg(a: PackedFloat32Array) -> float:

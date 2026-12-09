@@ -38,7 +38,6 @@ var _finishing := false
 var watched: Competitor
 var rig: GraphicsRig
 var view: View3D
-var display_cap := 0
 var menu: FrontEnd
 var showroom: Showroom
 var menu_ui: MenuUi
@@ -835,22 +834,15 @@ func set_frame_rate(fps: int) -> void:
 	_apply_frame_rate()
 
 
-func cap_display(fps: int) -> void:
-	display_cap = fps
-	_apply_frame_rate()
-
-
 func _apply_frame_rate() -> void:
 	var fps := 60 if roundi(race.settings.frame_rate) == 60 else 120
-	if display_cap > 0:
-		fps = mini(fps, display_cap)
 	Engine.max_fps = fps if fps < 120 else 0
 	if OS.has_feature("ios") and ClassDB.class_exists("NativeDevice") and NativeDevice.set_display_rate(fps):
 		Engine.max_fps = 0
 
 
 func _apply_graphics() -> void:
-	var i := clampi(int(roundf(race.settings.graphics)), 0, Graphics.TIERS.size() - 1)
+	var i := clampi(int(roundf(race.settings.graphics)), 0, Graphics.tier_count() - 1)
 	if i == _graphics_index:
 		return
 	_graphics_index = i

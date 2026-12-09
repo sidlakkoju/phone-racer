@@ -347,6 +347,10 @@ static func tier_index() -> int:
 	return TIERS.find(tier)
 
 
+static func tier_count() -> int:
+	return TIERS.size() - 1 if mobile() else TIERS.size()
+
+
 static func env_tier_set() -> bool:
 	return OS.get_environment("GFX_TIER") in TIERS
 
@@ -379,17 +383,12 @@ static func class_for_model(model: String) -> String:
 	return "high" if major >= 18 else ("mid" if major >= 16 else "low")
 
 
-static func mobile_default_tier(cls := "") -> String:
-	match cls if cls != "" else device_class():
-		"high":
-			return "default"
-		"mid":
-			return "medium"
+static func mobile_default_tier(_cls := "") -> String:
 	return "low"
 
 
 static func mobile_default_frame_rate(cls := "") -> int:
-	return 60
+	return 120 if (cls if cls != "" else device_class()) == "high" else 60
 
 
 static func _mobile(s: Dictionary, name: String) -> void:

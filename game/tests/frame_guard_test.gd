@@ -35,22 +35,25 @@ func _go() -> void:
 	_check(Graphics.tier == "default", "the tier holds until the scale is used up")
 	for i in FrameGuard.STEP_DOWN_AFTER:
 		g.observe(45.0)
-	_check(Graphics.tier == "default" and d.display_cap == FrameGuard.LOW_RATE, "still under 60 at the lowest scale caps the display at an even 30 fps and keeps the tier")
-	_check(g.cut == 0.0, "the cap starts from the tier's own scale")
+	_check(Graphics.tier == "medium" and g.tier_drops == 1, "still under 60 at the lowest scale steps down to medium")
+	_check(g.cut == 0.0, "a tier step starts from the new tier's own scale")
+	g.observe(45.0)
+	_check(Graphics.tier == "medium" and g.cut == 0.0, "the guard waits for the new tier to settle")
 	g._settle = 0.0
-	for i in 20:
-		g.observe(29.5)
-	_check(g.cut == 0.0 and Graphics.tier == "default", "an even 30 fps holds without cutting the scale or the tier (cut %.2f)" % g.cut)
-	d.cap_display(0)
-	g.cut = 0.2
+	for i in 4:
+		g.observe(45.0)
 	for i in 20:
 		g.observe(60.0)
 	_check(g.cut < 0.2, "steady 60 fps gives the scale back (cut %.2f)" % g.cut)
-	d.cap_display(0)
+	d.set_graphics(0)
+	g.cut = 0.0
+	for i in 20:
+		g.observe(30.0)
+	_check(Graphics.tier == "low", "the guard never goes below the low tier")
 	d.set_frame_rate(60)
 	_check(Engine.max_fps == 60, "the 60 fps setting caps the frame rate")
 	d.set_frame_rate(120)
 	_check(Engine.max_fps == 0, "the 120 fps setting lifts the cap")
-	_check(Graphics.mobile_default_frame_rate("high") == 60 and Graphics.mobile_default_frame_rate("mid") == 60, "phones default to 60")
+	_check(Graphics.mobile_default_frame_rate("high") == 120 and Graphics.mobile_default_frame_rate("mid") == 60, "high-end phones default to 120, others to 60")
 	print("frame_guard_test: %d failures" % failures)
 	quit(1 if failures > 0 else 0)
