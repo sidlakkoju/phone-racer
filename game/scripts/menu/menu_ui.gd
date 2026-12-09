@@ -6,6 +6,7 @@ const BOTTOM := 150.0
 const LEFT_W := 500.0
 const CARD_W := 440.0
 const BAR_H := 72.0
+const LIST_BOTTOM := 42.0
 const BRIDGE := Color(0.29, 0.64, 1.0)
 const TUNNEL := Color(1.0, 0.48, 0.27)
 const MODE_TAGS := {"race": "Grid + AI", "free": "Timed laps", "hotlap": "Live delta", "topspeed": "4-mile runway"}
@@ -34,6 +35,7 @@ var _name_edit: LineEdit
 var _was_visible := false
 var pair_open := false
 var pair_presence := 0.0
+var _under := 1.0
 
 
 func _ready() -> void:
@@ -58,8 +60,8 @@ func rows_for(screen: String) -> Array:
 			return ["track", "draw"]
 		"mode":
 			if menu().mode() == "race":
-				return ["mode", "ai_level", "opponents", "laps", "graphics"]
-			return ["mode", "graphics"]
+				return ["mode", "ai_level", "opponents", "laps", "lighting"]
+			return ["mode", "lighting"]
 	return []
 
 
@@ -241,9 +243,10 @@ func _draw() -> void:
 	_begin()
 	var m := menu()
 	_vignette()
-	var chrome := spring("chrome", 1.0, 10.0, 0.9)
+	_under = 1.0 - 0.88 * spring("dialog_dim", 0.0 if dialog.is_empty() else 1.0, 18.0, 0.9)
+	var chrome := spring("chrome", 1.0, 10.0, 0.9) * _under
 	layer(chrome, Vector2(0, (1.0 - chrome) * -14.0))
-	top_bar(FrontEnd.SCREENS.find(m.screen))
+	top_bar(FrontEnd.SCREENS.find(m.screen), "", Callable() if m.screen == "car" else m.back)
 	end_layer()
 	for s: String in FrontEnd.SCREENS:
 		var p := spring("screen:" + s, 1.0 if s == m.screen else 0.0, 13.0 if s == m.screen else 24.0, 0.78 if s == m.screen else 0.95)
@@ -282,7 +285,7 @@ func _vignette() -> void:
 
 
 func _enter(p: float, pivot: Vector2, live: bool) -> void:
-	layer(smoothstep(0.3, 1.0, p), Vector2(0, (1.0 - p) * 22.0), 0.97 + 0.03 * p, pivot, live and p > 0.5)
+	layer(smoothstep(0.3, 1.0, p) * _under, Vector2(0, (1.0 - p) * 22.0), 0.97 + 0.03 * p, pivot, live and p > 0.5)
 
 
 func _caption(pos: Vector2, title: String, row_key: String, screen: String, extra := "") -> void:
@@ -355,7 +358,7 @@ func _track_step(p: float, live: bool) -> void:
 	var x := MARGIN
 	var w := LEFT_W
 	var top := TOP
-	var room := size.y - BOTTOM - top - PAD * 2.0 - 40.0 - 66.0
+	var room := _list_bottom() - top - PAD * 2.0 - 40.0 - 66.0
 	var fits := maxi(int((room + ROW_PITCH - ROW_H) / ROW_PITCH), 1)
 	var sel := ids.find(m.track_id())
 	if m.track_id() != _sel_seen:
@@ -519,17 +522,25 @@ func _track_card(p: float, live: bool) -> void:
 	var drawn := TrackCatalog.is_drawn(id)
 	var built := drive.built_track_id() == id
 	var w := CARD_W
-	var map_h := 170.0
-	var base_h := 26.0 + 40.0 + 26.0 + 14.0 + map_h + 22.0
-	var target_h := base_h + (4.0 * 31.0 + 18.0 + 48.0 + 4.0 if drawn else 0.0)
+	var lines: Array = []
+	if drawn:
+		for l: Array in m.track_facts(id):
+			if String(l[0]) != "Created":
+				lines.append(l)
+	var facts_h := lines.size() * 31.0 + 18.0 if drawn else 0.0
+	var map_h := clampf(size.y - BOTTOM - TOP - 128.0 - facts_h, 96.0, 170.0)
+	var base_h := 128.0 + map_h
+	var target_h := base_h + facts_h
 	var h := spring("track_card_h", target_h, 18.0, 0.86)
 	var extra := smoothstep(0.55, 1.0, clampf((h - base_h) / maxf(target_h - base_h, 1.0), 0.0, 1.0))
-	var r := Rect2(Vector2(size.x - MARGIN - w, size.y - BOTTOM - h), Vector2(w, h))
+	var r := Rect2(Vector2(size.x - MARGIN - w, maxf(size.y - BOTTOM - h, TOP)), Vector2(w, h))
 	_enter(p, r.position + Vector2(w, h), live)
 	panel(r)
 	var x0 := r.position.x + 30.0
 	var x1 := r.end.x - 30.0
-	heading(Vector2(x0, r.position.y + 58.0), TrackCatalog.display_name(id), 34, TEXT, x1 - x0)
+	heading(Vector2(x0, r.position.y + 58.0), TrackCatalog.display_name(id), 34, TEXT, x1 - x0 - (52.0 if drawn else 0.0))
+	if drawn:
+		round_button(Vector2(x1 - 20.0, r.position.y + 46.0), 20.0, "…", open_dialog.bind("manage", id), "manage")
 	var detail := TrackCatalog.detail(id, drive.track if built else null)
 	if detail == "":
 		detail = "Built-in"
@@ -546,16 +557,12 @@ func _track_card(p: float, live: bool) -> void:
 		return
 	var y := map.end.y + 36.0
 	var ai := _ai_tag(id)
-	var lines := m.track_facts(id)
 	var saved := _fade
 	_fade = saved * extra
 	for l: Array in lines:
 		var col: Color = TEXT if l[0] != "AI" else (ai[1] if ai[1] != FAINT else TEXT)
 		data_row(x0, x1, y, String(l[0]).to_upper(), String(l[1]).to_upper(), col, 15)
 		y += 31.0
-	var bw := (x1 - x0 - 12.0) * 0.5
-	button(Rect2(Vector2(x0, r.end.y - 24.0 - 48.0), Vector2(bw, 48)), "RENAME", open_dialog.bind("rename", id), false, true, "rename")
-	button(Rect2(Vector2(x0 + bw + 12.0, r.end.y - 24.0 - 48.0), Vector2(bw, 48)), "DELETE", open_dialog.bind("delete", id), false, true, "delete")
 	_fade = saved
 
 
@@ -677,9 +684,9 @@ func _mode_step(p: float, live: bool) -> void:
 			"laps":
 				title = "Laps"
 				value = str(int(s.laps))
-			"graphics":
-				title = "Graphics"
-				value = String(Graphics.TIERS[m.graphics_index()]).capitalize()
+			"lighting":
+				title = "Lighting"
+				value = String(LIGHT_NAMES[m.lighting_index()])
 		var idx := k
 		stepper(Rect2(Vector2(x + PAD, y), Vector2(w - PAD * 2.0, ROW_H)), title, value, idx == focus and live, _change.bind(key, -1), _change.bind(key, 1), func() -> void: focus = idx)
 		y += ROW_PITCH
@@ -717,7 +724,6 @@ func _mode_card(p: float, live: bool) -> void:
 	var lines := [
 		["CAR", def.name_shown().to_upper()],
 		["TRACK", TrackCatalog.display_name(m.track_id()).to_upper()],
-		["LIGHTING", Lighting.preset_title(m.lighting_index()).to_upper()],
 	]
 	var saved := _fade
 	for l: Array in lines:
@@ -727,33 +733,23 @@ func _mode_card(p: float, live: bool) -> void:
 	_fade = saved
 
 
+func _list_bottom() -> float:
+	return size.y - (LIST_BOTTOM if touch_ui() else BOTTOM)
+
+
 func _bottom_bar() -> void:
 	var m := menu()
 	var y := size.y - 42.0 - BAR_H
-	var back_a := spring("back_a", 0.0 if m.screen == "car" else 1.0, 16.0, 0.9)
-	var x := MARGIN
-	if back_a > 0.01:
-		var saved := _fade
-		_fade *= back_a
-		var br := Rect2(Vector2(x, y + 4.0), Vector2(160, 64))
-		if back_a > 0.5:
-			button(br, "‹ BACK", m.back, false, true, "back")
-		else:
-			panel(br, Graphite.GLASS_SOFT, 32.0)
-			caps_c(Vector2(br.get_center().x, br.get_center().y + 6), "‹ Back", TEXT, 17)
-		_fade = saved
-	x += (160.0 + 28.0) * back_a
-	var hints := ["↑↓ select", "←→ change", "⏎ next", "L lighting", "⇥ settings"]
-	if m.screen == "car":
-		hints.append("drag to spin")
-	if m.screen == "track" and TrackCatalog.is_drawn(m.track_id()):
-		hints = ["↑↓ select", "←→ change", "⏎ next", "R rename", "⌦ delete"]
-	if touch_ui():
-		hints = ["drag to spin"] if m.screen == "car" else (["drag the list to scroll"] if m.screen == "track" else [])
-	var hx := x
-	for hstr: String in hints:
-		caps(Vector2(hx, y + 42.0), hstr, Color(1, 1, 1, 0.7), 14)
-		hx += Graphite.width(Graphite.caps(), hstr.to_upper(), 14) + 26.0
+	if not touch_ui():
+		var hints := ["↑↓ select", "←→ change", "⏎ next", "esc back", "⇥ settings"]
+		if m.screen == "car":
+			hints = ["↑↓ select", "←→ change", "⏎ next", "⇥ settings", "drag to spin"]
+		if m.screen == "track" and TrackCatalog.is_drawn(m.track_id()):
+			hints = ["↑↓ select", "←→ change", "⏎ next", "R rename", "⌦ delete"]
+		var hx := MARGIN
+		for hstr: String in hints:
+			caps(Vector2(hx, y + 42.0), hstr, Color(1, 1, 1, 0.7), 14)
+			hx += Graphite.width(Graphite.caps(), hstr.to_upper(), 14) + 26.0
 	var text: String = NEXT_TEXT.get(m.screen, "")
 	if m.screen == "mode":
 		text = "Start %s →" % String(FrontEnd.MODE_NAMES[m.mode()]).to_lower()
@@ -772,11 +768,13 @@ func _building_card() -> void:
 	var text := "Building %s…" % TrackCatalog.display_name(id if id != "" else m.track_id())
 	var stage := drive.track_build_stage()
 	var prog := spring("build_p", clampf(drive.track_build_progress(), 0.0, 1.0) if on else 1.0, 12.0, 0.95)
-	var w := clampf(heading_width(text, 24) + 72.0, 440.0, 520.0)
-	var r := Rect2(Vector2(size.x * 0.5 - w * 0.5, size.y - BOTTOM - 150.0), Vector2(w, 128))
-	layer(k, Vector2(0, (1.0 - k) * 18.0), 0.96 + 0.04 * k, r.get_center())
+	var gap_x0 := MARGIN + LEFT_W
+	var gap_x1 := size.x - MARGIN - CARD_W
+	var w := minf(clampf(heading_width(text, 24) + 72.0, 440.0, 520.0), gap_x1 - gap_x0 - 24.0)
+	var r := Rect2(Vector2((gap_x0 + gap_x1) * 0.5 - w * 0.5, size.y - 42.0 - 128.0), Vector2(w, 128))
+	layer(k * _under, Vector2(0, (1.0 - k) * 18.0), 0.96 + 0.04 * k, r.get_center())
 	panel(r, 0.76)
-	caps(r.position + Vector2(30, 40), stage if stage != "" else "Track", DIM, 14)
+	caps(r.position + Vector2(30, 40), Graphite.fit((stage if stage != "" else "Track").to_upper(), Graphite.caps(), 14, w - 60), DIM, 14)
 	heading(r.position + Vector2(30, 76), text, 24, TEXT, w - 60)
 	var bar := Rect2(r.position + Vector2(30, 94), Vector2(w - 60 - 64, 12))
 	Graphite.dotted_bar(self, bar, a(Color(1, 1, 1, 0.3)), 12.0, 2.0)
@@ -834,6 +832,9 @@ func confirm_dialog() -> void:
 			var was := TrackCatalog.display_name(id)
 			if menu().delete_track(id):
 				toast("Deleted %s" % was)
+		"manage":
+			open_dialog("rename", id)
+			return
 	close_dialog()
 
 
@@ -862,6 +863,10 @@ func _dialog() -> void:
 	layer(k, Vector2(0, (1.0 - k) * 20.0), 0.95 + 0.05 * k, d.get_center())
 	panel(d, 0.8)
 	var rename: bool = dialog["kind"] == "rename"
+	if dialog["kind"] == "manage":
+		_manage_dialog(d, id)
+		end_layer()
+		return
 	heading(d.position + Vector2(30, 60), "Rename track" if rename else "Delete %s?" % TrackCatalog.display_name(id), 30, TEXT, d.size.x - 60)
 	if not rename:
 		label(d.position + Vector2(30, 104), "Its drawing and best laps go with it.", 16, Graphite.MUTED, 500, d.size.x - 60)
@@ -874,6 +879,17 @@ func _dialog() -> void:
 	else:
 		warn_button(Rect2(Vector2(d.end.x - 30 - bw, by), Vector2(bw, 56)), "Delete", confirm_dialog, "confirm_delete")
 	end_layer()
+
+
+func _manage_dialog(d: Rect2, id: String) -> void:
+	heading(d.position + Vector2(30, 60), TrackCatalog.display_name(id), 30, TEXT, d.size.x - 60)
+	var detail := TrackCatalog.detail(id, drive.track if drive.built_track_id() == id else null)
+	label(d.position + Vector2(30, 98), detail, 16, Graphite.MUTED, 500, d.size.x - 60)
+	var by := d.end.y - 30.0 - 56.0
+	var bw := (d.size.x - 60.0 - 24.0) / 3.0
+	button(Rect2(Vector2(d.position.x + 30, by), Vector2(bw, 56)), "CLOSE", close_dialog, false, true, "manage_close")
+	button(Rect2(Vector2(d.position.x + 30 + bw + 12, by), Vector2(bw, 56)), "RENAME", open_dialog.bind("rename", id), false, true, "rename")
+	warn_button(Rect2(Vector2(d.position.x + 30 + (bw + 12) * 2.0, by), Vector2(bw, 56)), "Delete", open_dialog.bind("delete", id), "delete")
 
 
 static func name_field() -> LineEdit:
