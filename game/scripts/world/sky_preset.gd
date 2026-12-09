@@ -112,10 +112,6 @@ func fallback_texture() -> Texture2D:
 	return ImageTexture.create_from_image(load("%s/%s_fallback.res" % [LIGHT_DIR, key]))
 
 
-# For GPUs without BPTC (iPhones): the renderer would otherwise decode the 8224x4552 band on
-# the main thread at upload and keep it as half floats, about 400 MB per band with mipmaps.
-# Decode it here instead, at half size, packed as RGBE9995: about 50 MB, and the tile ratios
-# the sky shader uses are unchanged.
 static func decode_band(img: Image) -> void:
 	img.clear_mipmaps()
 	if img.is_compressed():

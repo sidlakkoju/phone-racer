@@ -9,6 +9,7 @@ const ALL_LAYERS := 0xFFFFF
 const DEFAULT := {
 	"aa": "metalfx",
 	"scale": 0.72,
+	"output": 1.0,
 	"scale_mode": "bilinear",
 	"fsr_sharpness": 0.2,
 	"mipmap_bias": 0.0,
@@ -80,6 +81,7 @@ const DEFAULT := {
 const MAX := {
 	"aa": "metalfx",
 	"scale": 1.0,
+	"output": 1.0,
 	"scale_mode": "bilinear",
 	"fsr_sharpness": 0.2,
 	"mipmap_bias": -0.5,
@@ -156,6 +158,7 @@ const MAX := {
 const MEDIUM := {
 	"aa": "fxaa",
 	"scale": 1.0,
+	"output": 1.0,
 	"scale_mode": "bilinear",
 	"fsr_sharpness": 0.2,
 	"mipmap_bias": 0.0,
@@ -227,6 +230,7 @@ const MEDIUM := {
 const LOW := {
 	"aa": "fxaa",
 	"scale": 0.75,
+	"output": 1.0,
 	"scale_mode": "fsr",
 	"fsr_sharpness": 0.2,
 	"mipmap_bias": 0.0,
@@ -296,6 +300,7 @@ const LOW := {
 }
 
 const MOBILE_SCALE := {"low": 0.5, "medium": 0.55, "default": 0.6, "max": 0.75}
+const MOBILE_OUTPUT := {"low": 0.667, "medium": 0.667, "default": 0.667, "max": 0.8}
 const MOBILE_CAPS := {"shadow_atlas": 4096, "positional_atlas": 2048, "sky_radiance": 512, "shadow_soft_quality": 2, "positional_soft_quality": 2, "ssao_quality": 2, "ssil_quality": 1}
 const MOBILE_OFF := ["ssil", "ssr", "sdfgi", "car_probe", "car_gi_dynamic", "glow_bicubic"]
 const SOFTWARE_GL_FAR := 90.0
@@ -319,6 +324,7 @@ static var tier := _env_tier()
 static var settings := _load(tier)
 static var _variants := {}
 static var flood := false
+static var view: Viewport
 
 
 static func _env_tier() -> String:
@@ -369,7 +375,7 @@ static func class_for_model(model: String) -> String:
 		return "mid"
 	var major := m.get_string(2).to_int()
 	if m.get_string(1) == "iPad":
-		return "high" if major >= 14 else ("mid" if major >= 13 else "low")
+		return "high" if major >= 14 else "low"
 	return "high" if major >= 18 else ("mid" if major >= 16 else "low")
 
 
@@ -383,12 +389,13 @@ static func mobile_default_tier(cls := "") -> String:
 
 
 static func mobile_default_frame_rate(cls := "") -> int:
-	return 120 if (cls if cls != "" else device_class()) == "high" else 60
+	return 60
 
 
 static func _mobile(s: Dictionary, name: String) -> void:
 	s.aa = "metalfx"
-	s.scale = MOBILE_SCALE.get(name, 0.6)
+	s.output = MOBILE_OUTPUT.get(name, 0.667)
+	s.scale = minf(MOBILE_SCALE.get(name, 0.6) / s.output, 1.0)
 	for key: String in MOBILE_CAPS:
 		s[key] = mini(int(s[key]), int(MOBILE_CAPS[key]))
 	for key: String in MOBILE_OFF:
@@ -409,6 +416,8 @@ static func _load(name: String) -> Dictionary:
 		s.aa = OS.get_environment("GFX_AA")
 	if OS.get_environment("GFX_SCALE") != "":
 		s.scale = float(OS.get_environment("GFX_SCALE"))
+	if OS.get_environment("GFX_OUTPUT") != "":
+		s.output = float(OS.get_environment("GFX_OUTPUT"))
 	if OS.get_environment("GFX_SOFT_Q").is_valid_int():
 		s.shadow_soft_quality = OS.get_environment("GFX_SOFT_Q").to_int()
 	if OS.get_environment("GFX_SSAO_Q").is_valid_int():
@@ -452,6 +461,7 @@ static func _atlas_size(want: int) -> int:
 
 
 static func apply(viewport: Viewport) -> void:
+	view = viewport
 	quality()
 	viewport.scaling_3d_scale = settings.scale
 	viewport.anisotropic_filtering_level = settings.aniso as Viewport.AnisotropicFiltering
@@ -462,7 +472,13 @@ static func apply(viewport: Viewport) -> void:
 	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	viewport.use_taa = false
 	viewport.msaa_3d = Viewport.MSAA_DISABLED
-	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if settings.scale_mode == "fsr" else Viewport.SCALING_3D_MODE_BILINEAR
+	match settings.scale_mode:
+		"fsr":
+			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+		"metalfx_spatial":
+			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_METALFX_SPATIAL if OS.get_name() in ["macOS", "iOS"] else Viewport.SCALING_3D_MODE_FSR
+		_:
+			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	var temporal := false
 	match settings.aa:
 		"none":

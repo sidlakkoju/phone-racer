@@ -10,7 +10,6 @@ var sky_material: ShaderMaterial
 var preset: SkyPreset
 var index := -1
 var _agx_default := 1.0
-# Phones load the HD sky bands on a worker thread. See _load_hd().
 var _hd_task := -1
 var _hd_key := ""
 var _hd_images: Array[Image] = []
@@ -75,8 +74,6 @@ func apply(i: int) -> void:
 func apply_preset(p: SkyPreset) -> void:
 	preset = p
 	if _async_sky() and preset.has_hd():
-		# Show the small band now and swap the HD bands in when they are ready. Loading them
-		# here froze the phone for seconds on every lighting change and at launch.
 		var small: Array[Texture2D] = [preset.fallback_texture()]
 		_set_bands(small, false)
 		_load_hd()
@@ -190,8 +187,6 @@ func _load_hd() -> void:
 	_hd_task = WorkerThreadPool.add_task(_read_bands.bind(preset.hd_paths(), _decode_sky()), false, "Sky bands")
 
 
-# Worker thread: touches nothing but its arguments and _hd_images, which the main thread reads
-# only after the task has completed.
 func _read_bands(paths: PackedStringArray, decode: bool) -> void:
 	var out: Array[Image] = []
 	for path in paths:
