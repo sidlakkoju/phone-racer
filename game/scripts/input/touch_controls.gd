@@ -11,6 +11,7 @@ const BUTTON_NEXT_VIEW := 128
 const BUTTON_LOOK_BACK := 256
 const PULSE := 0.2
 const PULSE_GAP := 0.05
+const LOST_RELEASE := 40.0
 const RADIANS_PER_POINT := 0.009
 const ZOOM_MIN := 0.125
 const ZOOM_MAX := 8.0
@@ -402,7 +403,7 @@ func _input(event: InputEvent) -> void:
 			if st.pressed:
 				handled = _down(st.index, st.position)
 			else:
-				handled = _up(st.index, st.position, st.canceled)
+				handled = _up(_released_index(st.index, st.position), st.position, st.canceled)
 			if handled:
 				get_viewport().set_input_as_handled()
 				return
@@ -412,6 +413,19 @@ func _input(event: InputEvent) -> void:
 			return
 	if not Input.emulate_mouse_from_touch:
 		_pointer(event)
+
+
+func _released_index(index: int, p: Vector2) -> int:
+	if _touches.has(index):
+		return index
+	var best := index
+	var reach := LOST_RELEASE * float(_l.get("u", 1.0))
+	for i: int in _touches:
+		var d := (_touches[i]["pos"] as Vector2).distance_to(p)
+		if d <= reach:
+			reach = d
+			best = i
+	return best
 
 
 func _pointer(event: InputEvent) -> void:

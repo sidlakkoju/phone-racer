@@ -121,6 +121,22 @@ func _go() -> void:
 	_touch(2, brk, false)
 	await _wait(6)
 	_check(d.receiver.throttle == 0.0 and d.receiver.brake == 0.0, "lifting both thumbs releases the pedals")
+	_touch(0, thr, true)
+	_touch(1, brk, true)
+	await _wait(6)
+	var cancel := InputEventScreenTouch.new()
+	cancel.index = 0
+	cancel.position = _px(thr)
+	cancel.canceled = true
+	Input.parse_input_event(cancel)
+	await _wait(5)
+	_check(d.receiver.throttle == 0.0 and d.receiver.brake > 0.1, "a cancelled throttle touch releases only the throttle")
+	_touch(0, Vector2(w * 0.95, h * 0.95), false)
+	await _wait(5)
+	_check(d.receiver.brake > 0.1, "a stray release far from the brake thumb leaves the brake held")
+	_touch(0, brk, false)
+	await _wait(6)
+	_check(d.receiver.brake == 0.0, "the brake lets go when iOS reports its release under another finger's index")
 	var mid := Vector2(w * 0.5, h * 0.45)
 	var mode := d.camera.mode
 	await _tap(mid)
