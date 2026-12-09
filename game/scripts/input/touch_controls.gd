@@ -1,0 +1,1079 @@
+class_name TouchControls
+extends MenuDraw
+
+const BUTTON_RESET := 1
+const BUTTON_PAUSE := 2
+const BUTTON_REWIND := 4
+const BUTTON_CAMERA_RESET := 16
+const BUTTON_ORBIT := 32
+const BUTTON_GLANCE := 64
+const BUTTON_NEXT_VIEW := 128
+const BUTTON_LOOK_BACK := 256
+const PULSE := 0.2
+const PULSE_GAP := 0.05
+const LOST_RELEASE := 40.0
+const RADIANS_PER_POINT := 0.009
+const ZOOM_MIN := 0.125
+const ZOOM_MAX := 8.0
+const DRAG_START := 8.0
+const PINCH_START := 0.06
+const PEDAL_SPLIT := 0.42
+const THROTTLE_TRAVEL := 110.0
+const BRAKE_TRAVEL := 90.0
+const BRAKE_START := 0.35
+const HOLD_LOOK_BACK := 0.25
+const TAP_TRAVEL := 24.0
+const DOUBLE_TAP := 0.32
+const INCIDENT_SECONDS := 5.0
+const SPIN_ANGLE := 50.0
+const SPIN_SPEED := 6.0
+const CRASH_DECEL := 30.0
+const PAUSE_SIZE := 44.0
+const COACH_RUNS := 3
+const COACH_PATH := "user://touch_coach.cfg"
+const UI_HEIGHT := 720
+const HUD_SCALE := 0.8
+const BRAKE_COL := Color(1.0, 0.231, 0.188)
+const THROTTLE_COL := Color(0.224, 0.851, 0.541)
+const TILES := [
+	["rewind", "Rewind"],
+	["restart", "Restart"],
+	["reset", "Reset car"],
+	["camera", "Camera"],
+	["line", "Racing line"],
+	["center", "Re-centre"],
+	["modes", "Modes"],
+	["tune", "Tune car"],
+	["settings", "Settings"],
+	["menu", "Main menu"],
+]
+const MODE_ITEMS := [
+	["race", "Start race"],
+	["track", "Free drive"],
+	["hotlap", "AI hot lap (Alien)"],
+	["hotlap_level", "AI hot lap (race level)"],
+	["watch_next", "Watch next car"],
+	["watch_mine", "Watch my car"],
+]
+
+var drive: DriveScene
+var steer := 0.0
+var throttle := 0.0
+var brake := 0.0
+var buttons := 0
+var submenu := ""
+
+var _raw := 0.0
+var _center := NAN
+var _touches := {}
+var _pulses := {}
+var _clock := 0.0
+var _active := false
+var _l := {}
+var _yaw := 0.0
+var _pitch := 0.0
+var _zoom := 1.0
+var _held := false
+var _view := {}
+var _view_live := false
+var _view_travel := 0.0
+var _pending_move := Vector2.ZERO
+var _pending_scale := 1.0
+var _last_look_tap := -10.0
+var _last_look_at := Vector2.ZERO
+var _mouse_index := -1
+var _pulse_fed := {}
+var _pulse_queue := {}
+var _incident_until := -1.0
+var _prev_speed := 0.0
+var _countdown_seen := false
+var _toast := ""
+var _toast_until := -1.0
+var _coach_left := COACH_RUNS
+var _coach_done := false
+var _brake_full := false
+var _toast_text := ""
+
+
+static func apply_ui_scale(root: Window) -> void:
+	var height := int(OS.get_environment("PHONE_RACER_UI_HEIGHT")) if OS.get_environment("PHONE_RACER_UI_HEIGHT").is_valid_int() else UI_HEIGHT
+	root.content_scale_size = Vector2i(roundi(height * 16.0 / 9.0), height)
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	visible = false
+	_coach_left = _load_coach()
+
+
+func active() -> bool:
+	if drive == null or drive.menu == null:
+		return false
+	return not drive.menu.active and not drive.settings_panel.visible and not drive.tuning_panel.visible
+
+
+func paused() -> bool:
+	return drive != null and drive.time != null and drive.time.paused
+
+
+func sheet_open() -> bool:
+	var t := drive.time if drive != null else null
+	return t != null and t.paused and not t.rewinding and not t.frozen
+
+
+func recenter() -> void:
+	_center = _raw
+
+
+func tilt_degrees() -> float:
+	return rad_to_deg(steer)
+
+
+func rewind_offered() -> bool:
+	if sheet_open() or drive == null or drive.time == null:
+		return false
+	return drive.time.frozen or drive.time.rewinding or _clock < _incident_until
+
+
+func coach_showing() -> bool:
+	return _active and _coach_left > 0 and not _coach_done and not paused()
+
+
+func _update(delta: float) -> void:
+	_clock += delta
+	_read_tilt()
+	var on := active()
+	if on != _active:
+		_active = on
+		_release_all()
+	visible = on
+	if not sheet_open():
+		submenu = ""
+		if _held and not _owned("look"):
+			_end_look()
+	_l = _layout()
+	_inset_hud(on)
+	_inset_menus()
+	_promote_holds()
+	_watch_incidents(delta)
+	_watch_countdown()
+	_feed()
+
+
+func _inset_menus() -> void:
+	if drive == null or size.x <= 0.0:
+		return
+	var safe := _safe()
+	var side := maxf(safe.position.x, size.x - safe.end.x)
+	side = maxf(side - MenuDraw.MARGIN * 0.5, 0.0)
+	for c: Control in [drive.menu_ui, drive.track_sketch, drive.pause_menu, drive.settings_panel, drive.tuning_panel]:
+		if c != null and not is_equal_approx(c.offset_left, side):
+			c.offset_left = side
+			c.offset_right = -side
+
+
+func _inset_hud(on: bool) -> void:
+	var hud := drive.hud if drive != null else null
+	if hud == null:
+		return
+	if not on or _l.is_empty():
+		hud.compact = false
+		if hud.scale != Vector2.ONE:
+			hud.scale = Vector2.ONE
+			hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		return
+	hud.compact = true
+	var left: float = _l["left"]
+	var right: float = _l["right"]
+	var top: float = _l["top"]
+	hud.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	hud.scale = Vector2(HUD_SCALE, HUD_SCALE)
+	hud.position = Vector2(left - DriveHud.M * HUD_SCALE, top - DriveHud.TOP * HUD_SCALE)
+	hud.size = Vector2((size.x - left - right) / HUD_SCALE + DriveHud.M * 2.0, (size.y - hud.position.y) / HUD_SCALE)
+
+
+func _read_tilt() -> void:
+	var g := Input.get_gravity()
+	if g.length_squared() < 0.01:
+		return
+	_raw = atan2(g.x, -g.y)
+	if is_nan(_center):
+		_center = roundf(_raw / (PI * 0.5)) * PI * 0.5
+	steer = wrapf(_raw - _center, -PI, PI)
+
+
+func _watch_countdown() -> void:
+	var race := drive.race if drive != null else null
+	var counting := race != null and race.in_race() and race.state == RaceDirector.State.COUNTDOWN
+	if counting and not _countdown_seen:
+		recenter()
+	_countdown_seen = counting
+
+
+func _watch_incidents(delta: float) -> void:
+	var car := drive.car if drive != null else null
+	var race := drive.race if drive != null else null
+	var fresh := drive == null or drive.time == null or drive.time.history_seconds() < 1.0
+	if fresh or (race != null and race.in_race() and race.state == RaceDirector.State.COUNTDOWN):
+		_incident_until = -1.0
+	if car == null or not _active or paused() or delta <= 0.0:
+		_prev_speed = 0.0
+		return
+	var v := car.linear_velocity
+	var speed := v.length()
+	var decel := (_prev_speed - speed) / delta
+	_prev_speed = speed
+	var hit := decel > CRASH_DECEL
+	var flat := Vector2(v.x, v.z)
+	var fwd := -car.global_basis.z
+	var nose := Vector2(fwd.x, fwd.z)
+	if flat.length() > SPIN_SPEED and nose.length_squared() > 0.01:
+		hit = hit or rad_to_deg(absf(flat.angle_to(nose))) > SPIN_ANGLE
+	hit = hit or car.wheels.any(func(w) -> bool: return w.grounded and w.surface < 0.8)
+	if hit and not fresh:
+		_incident_until = _clock + INCIDENT_SECONDS
+
+
+func _feed() -> void:
+	var held := 0
+	if _active:
+		if _owned("rewind"):
+			held |= BUTTON_REWIND
+		if _owned("look_back"):
+			held |= BUTTON_LOOK_BACK
+		if _held:
+			held |= BUTTON_ORBIT
+		for bit: int in _pulse_queue.keys():
+			if _clock >= float(_pulses.get(bit, -1.0)) + PULSE_GAP:
+				_pulse_queue.erase(bit)
+				_pulse(bit)
+		for bit: int in _pulses:
+			if _clock < float(_pulses[bit]) or not _pulse_fed.get(bit, true):
+				held |= bit
+				_pulse_fed[bit] = true
+		throttle = _pedal("throttle")
+		brake = _pedal("brake")
+		if brake > 0.99 and not _brake_full:
+			HapticsLink.tap()
+		_brake_full = brake > 0.99
+	else:
+		throttle = 0.0
+		brake = 0.0
+	buttons = held
+	if drive != null and drive.receiver != null:
+		drive.receiver.feed(steer, throttle, brake, held, _yaw if _held else 0.0, _pitch if _held else 0.0, _zoom if _held else 1.0)
+
+
+func _pulse(bit: int) -> void:
+	var until := float(_pulses.get(bit, -1.0))
+	if _clock >= until + PULSE_GAP:
+		_pulses[bit] = _clock + PULSE
+		_pulse_fed[bit] = false
+	else:
+		_pulse_queue[bit] = true
+
+
+func _owned(owner: String) -> bool:
+	for t: Dictionary in _touches.values():
+		if t["owner"] == owner:
+			return true
+	return false
+
+
+func pedal_value(t: Dictionary) -> float:
+	var u: float = _l.get("u", 1.0)
+	var y: float = (t["pos"] as Vector2).y
+	var anchor: float = t["anchor"]
+	if t["owner"] == "throttle":
+		return clampf(1.0 - (y - anchor) / (THROTTLE_TRAVEL * u), 0.0, 1.0)
+	return clampf(BRAKE_START + (anchor - y) / (BRAKE_TRAVEL * u) * (1.0 - BRAKE_START), 0.0, 1.0)
+
+
+func _pedal(owner: String) -> float:
+	var v := 0.0
+	for t: Dictionary in _touches.values():
+		if t["owner"] == owner:
+			v = maxf(v, pedal_value(t))
+	return v
+
+
+func _unit() -> float:
+	var win := Vector2(DisplayServer.window_get_size())
+	if win.y <= 0.0 or size.y <= 0.0:
+		return 1.0
+	var scale := DisplayServer.screen_get_scale()
+	if scale <= 0.0:
+		scale = 1.0
+	return size.y / (win.y / scale)
+
+
+func _safe() -> Rect2:
+	var win := Vector2(DisplayServer.window_get_size())
+	var full := Rect2(Vector2.ZERO, size)
+	var fake := OS.get_environment("PHONE_RACER_SAFE_INSET")
+	if fake.is_valid_float():
+		var inset := fake.to_float() * _unit()
+		return Rect2(Vector2(inset, 0.0), Vector2(size.x - inset * 2.0, size.y - inset * 0.34))
+	if win.x <= 0.0:
+		return full
+	var area := DisplayServer.get_display_safe_area()
+	if area.size.x <= 0 or area.size.y <= 0:
+		return full
+	var k := size / win
+	var safe := Rect2(Vector2(area.position) * k, Vector2(area.size) * k)
+	return safe.intersection(full)
+
+
+func _layout() -> Dictionary:
+	var s := size
+	var u := _unit()
+	var safe := _safe()
+	var left := maxf(safe.position.x, 12.0 * u)
+	var right := maxf(s.x - safe.end.x, 12.0 * u)
+	var top := maxf(safe.position.y, 12.0 * u)
+	var l := {"u": u, "left": left, "right": right, "top": top}
+	l["pause"] = Rect2(left, top, PAUSE_SIZE * u, PAUSE_SIZE * u)
+	l["brake_zone"] = Rect2(0, 0, s.x * PEDAL_SPLIT, s.y)
+	l["throttle_zone"] = Rect2(s.x * (1.0 - PEDAL_SPLIT), 0, s.x * PEDAL_SPLIT, s.y)
+	l["center"] = Rect2(s.x * PEDAL_SPLIT, 0, s.x * (1.0 - PEDAL_SPLIT * 2.0), s.y)
+	var speedo := _speedo_rect()
+	l["speedo"] = speedo
+	var pw := 150.0 * u
+	l["rewind_pill"] = Rect2(s.x * 0.5 - pw * 0.5, speedo.position.y - 14.0 * u - 46.0 * u, pw, 46.0 * u)
+	var sw := minf(540.0 * u, s.x - left - right - 24.0 * u)
+	var pad := 16.0 * u
+	var tile_h := 62.0 * u
+	var gap := 8.0 * u
+	var sh := pad + 34.0 * u + 12.0 * u + 48.0 * u + 12.0 * u + tile_h * 2.0 + gap + pad
+	var sheet := Rect2(s.x * 0.5 - sw * 0.5, maxf(s.y * 0.5 - sh * 0.5, top), sw, sh)
+	l["sheet"] = sheet
+	var inner := sheet.grow(-pad)
+	l["resume"] = Rect2(inner.position.x, inner.position.y + 34.0 * u + 12.0 * u, inner.size.x, 48.0 * u)
+	var ty: float = (l["resume"] as Rect2).end.y + 12.0 * u
+	var tw := (inner.size.x - gap * 4.0) / 5.0
+	for i in TILES.size():
+		l["tile:" + String(TILES[i][0])] = Rect2(inner.position.x + (i % 5) * (tw + gap), ty + int(i / 5) * (tile_h + gap), tw, tile_h)
+	l["tiles"] = Rect2(inner.position.x, ty, inner.size.x, tile_h * 2.0 + gap)
+	if submenu == "modes":
+		var area: Rect2 = l["tiles"]
+		var iw := (area.size.x - gap) * 0.5
+		var ih := (area.size.y - gap * 2.0) / 3.0
+		for i in MODE_ITEMS.size():
+			l["item:" + String(MODE_ITEMS[i][0])] = Rect2(area.position.x + (i % 2) * (iw + gap), area.position.y + int(i / 2) * (ih + gap), iw, ih)
+	return l
+
+
+func _speedo_rect() -> Rect2:
+	var hud := drive.hud if drive != null else null
+	if hud == null:
+		return Rect2(size.x * 0.5 - 80.0, size.y - 70.0, 160.0, 64.0)
+	var r := hud.speedo_rect()
+	return Rect2(hud.position + r.position * hud.scale, r.size * hud.scale)
+
+
+func _r(key: String) -> Rect2:
+	return _l.get(key, Rect2())
+
+
+func _has_point(_point: Vector2) -> bool:
+	return visible and not _l.is_empty()
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton or event is InputEventMouseMotion:
+		accept_event()
+
+
+func _notification(what: int) -> void:
+	super._notification(what)
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		_release_all()
+		_mouse_index = -1
+
+
+func _input(event: InputEvent) -> void:
+	var st := event as InputEventScreenTouch
+	var sd := event as InputEventScreenDrag
+	if st == null and sd == null:
+		return
+	if visible and not _l.is_empty():
+		if st != null:
+			var handled := false
+			if st.pressed:
+				handled = _down(st.index, st.position)
+			else:
+				handled = _up(_released_index(st.index, st.position), st.position, st.canceled)
+			if handled:
+				get_viewport().set_input_as_handled()
+				return
+		elif _touches.has(sd.index) or _adopt(sd.index, sd.position):
+			_move(sd.index, sd.position)
+			get_viewport().set_input_as_handled()
+			return
+	if not Input.emulate_mouse_from_touch:
+		_pointer(event)
+
+
+func _released_index(index: int, p: Vector2) -> int:
+	var reach := LOST_RELEASE * float(_l.get("u", 1.0))
+	if _touches.has(index) and (_touches[index]["pos"] as Vector2).distance_to(p) <= reach:
+		return index
+	var near := _nearest(p, reach, -1)
+	return near if near >= 0 else index
+
+
+func _nearest(p: Vector2, reach: float, skip: int) -> int:
+	var best := -1
+	for i: int in _touches:
+		if i == skip:
+			continue
+		var d := (_touches[i]["pos"] as Vector2).distance_to(p)
+		if d <= reach:
+			reach = d
+			best = i
+	return best
+
+
+func _adopt(index: int, p: Vector2) -> bool:
+	var near := _nearest(p, LOST_RELEASE * float(_l.get("u", 1.0)), index)
+	if near < 0:
+		return false
+	_touches[index] = _touches[near]
+	_touches.erase(near)
+	return true
+
+
+func _pointer(event: InputEvent) -> void:
+	var st := event as InputEventScreenTouch
+	if st != null:
+		if st.pressed and _mouse_index < 0:
+			_mouse_index = st.index
+			_push_button(st.position, true, false)
+		elif not st.pressed and st.index == _mouse_index:
+			_mouse_index = -1
+			_push_button(st.position, false, st.canceled)
+		return
+	var sd := event as InputEventScreenDrag
+	if sd != null and sd.index == _mouse_index:
+		var m := InputEventMouseMotion.new()
+		m.position = sd.position
+		m.global_position = sd.position
+		m.relative = sd.relative
+		m.button_mask = MOUSE_BUTTON_MASK_LEFT
+		get_viewport().push_input.call_deferred(m, true)
+
+
+func _push_button(p: Vector2, down: bool, canceled: bool) -> void:
+	var b := InputEventMouseButton.new()
+	b.position = p
+	b.global_position = p
+	b.button_index = MOUSE_BUTTON_LEFT
+	b.pressed = down
+	b.canceled = canceled
+	b.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+	get_viewport().push_input.call_deferred(b, true)
+
+
+func _claim(index: int, owner: String, p: Vector2) -> Dictionary:
+	var t := {"owner": owner, "pos": p, "start": p, "anchor": p.y, "at": _clock}
+	_touches[index] = t
+	return t
+
+
+func _down(index: int, p: Vector2) -> bool:
+	if sheet_open():
+		return _sheet_down(index, p)
+	if _r("pause").grow(8.0 * _l["u"]).has_point(p):
+		_claim(index, "btn:pause", p)
+		springs.kick("press:pause", 0.9, 0.0)
+		return true
+	if rewind_offered() and _r("rewind_pill").grow(6.0 * _l["u"]).has_point(p):
+		if not _owned("rewind"):
+			HapticsLink.tap()
+		_claim(index, "rewind", p)
+		return true
+	if _r("brake_zone").has_point(p):
+		_pedal_down(index, "brake", p)
+		return true
+	if _r("throttle_zone").has_point(p):
+		_pedal_down(index, "throttle", p)
+		return true
+	_claim(index, "center", p)
+	return true
+
+
+func _pedal_down(index: int, owner: String, p: Vector2) -> void:
+	_claim(index, owner, p)
+	springs.snap("ring:%d" % index, 0.0)
+	HapticsLink.tap()
+	if not _coach_done:
+		_coach_done = true
+		if _coach_left > 0:
+			_coach_left -= 1
+			_save_coach()
+
+
+func _sheet_down(index: int, p: Vector2) -> bool:
+	if submenu == "modes":
+		for it: Array in MODE_ITEMS:
+			if _r("item:" + String(it[0])).has_point(p):
+				_claim(index, "item:" + String(it[0]), p)
+				return true
+		if _r("sheet").has_point(p):
+			submenu = ""
+			_claim(index, "none", p)
+			return true
+	if _r("resume").has_point(p):
+		_claim(index, "btn:resume", p)
+		springs.kick("press:resume", 0.95, 0.0)
+		return true
+	for it: Array in TILES:
+		var key := String(it[0])
+		if _r("tile:" + key).has_point(p):
+			if key == "rewind":
+				HapticsLink.tap()
+				_claim(index, "rewind", p)
+			else:
+				_claim(index, "tile:" + key, p)
+			return true
+	if _r("sheet").has_point(p):
+		_claim(index, "none", p)
+		return true
+	submenu = ""
+	if _view.is_empty() and _clock - _last_look_tap < DOUBLE_TAP and p.distance_to(_last_look_at) < TAP_TRAVEL * 2.0 * float(_l["u"]):
+		_reset_look()
+		_claim(index, "none", p)
+		return true
+	_claim(index, "look", p)
+	_view[index] = p
+	_held = true
+	return true
+
+
+func _move(index: int, p: Vector2) -> void:
+	var t: Dictionary = _touches[index]
+	var owner: String = t["owner"]
+	t["pos"] = p
+	match owner:
+		"throttle":
+			t["anchor"] = minf(float(t["anchor"]), p.y)
+		"brake":
+			t["anchor"] = maxf(float(t["anchor"]), p.y)
+		"look":
+			_view_move(index, p)
+
+
+func _promote_holds() -> void:
+	for t: Dictionary in _touches.values():
+		if t["owner"] != "center":
+			continue
+		var travel := (t["pos"] as Vector2).distance_to(t["start"])
+		if _clock - float(t["at"]) >= HOLD_LOOK_BACK and travel < TAP_TRAVEL * float(_l.get("u", 1.0)):
+			t["owner"] = "look_back"
+			HapticsLink.tap()
+
+
+func _up(index: int, p: Vector2, canceled: bool) -> bool:
+	if not _touches.has(index):
+		return false
+	var t: Dictionary = _touches[index]
+	_touches.erase(index)
+	var owner: String = t["owner"]
+	var inside := not canceled
+	var u: float = _l.get("u", 1.0)
+	if owner == "look":
+		_view.erase(index)
+		if not _view_live and (t["start"] as Vector2).distance_to(p) < TAP_TRAVEL * u:
+			_last_look_tap = _clock
+			_last_look_at = p
+		if _view.is_empty():
+			_view_live = false
+			_view_travel = 0.0
+			_pending_move = Vector2.ZERO
+			_pending_scale = 1.0
+		return true
+	if not inside:
+		return true
+	var grow := 12.0 * u
+	if owner == "center":
+		if p.distance_to(t["start"]) < TAP_TRAVEL * u:
+			HapticsLink.tap()
+			_pulse(BUTTON_NEXT_VIEW)
+			_show_toast("camera")
+	elif owner.begins_with("btn:"):
+		var key := owner.substr(4)
+		if _r(key).grow(grow).has_point(p):
+			_press(key)
+	elif owner.begins_with("tile:"):
+		if _r(owner).grow(grow).has_point(p):
+			_tile(owner.substr(5))
+	elif owner.begins_with("item:"):
+		if _r(owner).grow(grow).has_point(p):
+			_item(owner.substr(5))
+	return true
+
+
+func _show_toast(kind: String) -> void:
+	_toast = kind
+	_toast_until = _clock + 1.3
+
+
+func _press(key: String) -> void:
+	HapticsLink.tap()
+	match key:
+		"pause", "resume":
+			_pulse(BUTTON_PAUSE)
+
+
+func _tile(key: String) -> void:
+	HapticsLink.tap()
+	match key:
+		"restart":
+			drive.goto(drive.place)
+		"reset":
+			_pulse(BUTTON_PAUSE)
+			_pulse(BUTTON_RESET)
+		"camera":
+			_pulse(BUTTON_NEXT_VIEW)
+		"line":
+			drive.toggle_racing_line()
+		"center":
+			recenter()
+			_show_toast("centered")
+		"modes":
+			submenu = "" if submenu == "modes" else "modes"
+		"tune":
+			drive.tuning_panel.visible = true
+		"settings":
+			drive.settings_panel.open()
+		"menu":
+			drive.menu.open("car")
+
+
+func _item(key: String) -> void:
+	HapticsLink.tap()
+	submenu = ""
+	match key:
+		"race", "hotlap", "hotlap_level", "track":
+			drive.goto(key)
+		"watch_next":
+			drive.watch(1)
+		"watch_mine":
+			drive.watch(0)
+
+
+func _view_metrics() -> Array:
+	if _view.is_empty():
+		return [Vector2.ZERO, 0.0]
+	var c := Vector2.ZERO
+	for p: Vector2 in _view.values():
+		c += p
+	c /= _view.size()
+	var spread := 0.0
+	for p: Vector2 in _view.values():
+		spread += p.distance_to(c)
+	return [c, spread / _view.size()]
+
+
+func _view_move(index: int, p: Vector2) -> void:
+	var before := _view_metrics()
+	_view[index] = p
+	var after := _view_metrics()
+	var u: float = _l["u"]
+	var move: Vector2 = ((after[0] as Vector2) - (before[0] as Vector2)) / u
+	var scale := 1.0
+	if _view.size() >= 2 and float(before[1]) > 4.0 * u and float(after[1]) > 4.0 * u:
+		scale = float(after[1]) / float(before[1])
+	if not _view_live:
+		_pending_move += move
+		_pending_scale *= scale
+		_view_travel += move.length()
+		if _view_travel > DRAG_START or absf(log(_pending_scale)) > PINCH_START:
+			_view_live = true
+			_view_drag(_pending_move, _pending_scale)
+		return
+	_view_drag(move, scale)
+
+
+func _view_drag(move: Vector2, scale: float) -> void:
+	_yaw += move.x * RADIANS_PER_POINT
+	_pitch += move.y * RADIANS_PER_POINT
+	_zoom = clampf(_zoom * scale, ZOOM_MIN, ZOOM_MAX)
+
+
+func _reset_look() -> void:
+	_end_look()
+	_pulse(BUTTON_CAMERA_RESET)
+	HapticsLink.tap()
+
+
+func _end_look() -> void:
+	_held = false
+	_yaw = 0.0
+	_pitch = 0.0
+	_zoom = 1.0
+	_view.clear()
+	_view_live = false
+	_view_travel = 0.0
+	_pending_move = Vector2.ZERO
+	_pending_scale = 1.0
+
+
+func _release_all() -> void:
+	_touches.clear()
+	_pulse_queue.clear()
+	_end_look()
+	submenu = ""
+
+
+func _load_coach() -> int:
+	if OS.get_environment("PHONE_RACER_NO_SAVE") == "1":
+		return COACH_RUNS
+	var cfg := ConfigFile.new()
+	if cfg.load(COACH_PATH) != OK:
+		return COACH_RUNS
+	return int(cfg.get_value("coach", "left", COACH_RUNS))
+
+
+func _save_coach() -> void:
+	if OS.get_environment("PHONE_RACER_NO_SAVE") == "1":
+		return
+	var cfg := ConfigFile.new()
+	cfg.set_value("coach", "left", _coach_left)
+	cfg.save(COACH_PATH)
+
+
+func _px(pt: float) -> int:
+	return maxi(int(round(pt * float(_l.get("u", 1.0)))), 1)
+
+
+func _draw() -> void:
+	_begin()
+	if _l.is_empty():
+		return
+	if sheet_open():
+		_draw_sheet()
+		return
+	_draw_coach()
+	_draw_feedback()
+	_draw_pause_button()
+	_draw_rewind_pill()
+	_draw_toast()
+
+
+func _shadow_text(pos: Vector2, s: String, font: Font, size_px: int, col: Color, centered := true) -> void:
+	var u: float = _l["u"]
+	var shade := Color(0, 0, 0, 0.45 * col.a)
+	if centered:
+		Graphite.text_c(self, pos + Vector2(0, 1.5 * u), s, font, size_px, a(shade))
+		Graphite.text_c(self, pos, s, font, size_px, a(col))
+	else:
+		Graphite.text(self, pos + Vector2(0, 1.5 * u), s, font, size_px, a(shade))
+		Graphite.text(self, pos, s, font, size_px, a(col))
+
+
+func _draw_pause_button() -> void:
+	var u: float = _l["u"]
+	var r := _r("pause")
+	var c := r.get_center()
+	var rad := 20.0 * u * press("pause")
+	var moving := drive != null and drive.car != null and drive.car.linear_velocity.length() > 8.0
+	var k := spring("pause_a", 0.7 if moving else 1.0, 6.0, 1.0)
+	var saved := _fade
+	_fade = k
+	panel(Rect2(c - Vector2(rad, rad), Vector2(rad, rad) * 2.0), 0.5, rad)
+	_icon_pause(c, 7.0 * u, Color.WHITE)
+	_fade = saved
+
+
+func _draw_feedback() -> void:
+	var u: float = _l["u"]
+	for index: int in _touches:
+		var t: Dictionary = _touches[index]
+		var owner: String = t["owner"]
+		if owner != "throttle" and owner != "brake":
+			continue
+		var col := THROTTLE_COL if owner == "throttle" else BRAKE_COL
+		var k := spring("ring:%d" % index, 1.0, 26.0, 0.55)
+		var c: Vector2 = t["pos"]
+		var v := pedal_value(t)
+		draw_circle(c, 30.0 * u * k, a(Color(0, 0, 0, 0.12)), true, -1.0, true)
+		draw_arc(c, 28.0 * u * k, 0.0, TAU, 48, a(Color(1, 1, 1, 0.5)), 2.0 * u, true)
+		if v > 0.01:
+			draw_circle(c, 22.0 * u * k * v, a(Color(col, 0.45)), true, -1.0, true)
+	var bottom := size.y - 22.0 * u
+	var travel := size.y * 0.62
+	for side in 2:
+		var v := brake if side == 0 else throttle
+		var shown := spring("rail:%d" % side, v, 30.0, 1.0)
+		if shown < 0.005:
+			continue
+		var col := BRAKE_COL if side == 0 else THROTTLE_COL
+		var x := 5.0 * u if side == 0 else size.x - 9.0 * u
+		var h := maxf(travel * shown, 4.0 * u)
+		pill(Rect2(Vector2(x, bottom - h), Vector2(4.0 * u, h)), Color(col, 0.9))
+	var sp := _r("speedo")
+	if sp.size.y <= 0.0:
+		return
+	for side in 2:
+		var v := spring("gauge:%d" % side, brake if side == 0 else throttle, 30.0, 1.0)
+		var col := BRAKE_COL if side == 0 else THROTTLE_COL
+		var x := sp.position.x - 10.0 * u if side == 0 else sp.end.x + 6.0 * u
+		var track := Rect2(Vector2(x, sp.position.y + 4.0 * u), Vector2(4.0 * u, sp.size.y - 8.0 * u))
+		pill(track, Color(1, 1, 1, 0.2))
+		if v > 0.01:
+			var fh := maxf(track.size.y * v, 4.0 * u)
+			pill(Rect2(Vector2(track.position.x, track.end.y - fh), Vector2(track.size.x, fh)), col)
+
+
+func _draw_rewind_pill() -> void:
+	var u: float = _l["u"]
+	var on := rewind_offered()
+	var k := spring("rewind_pill", 1.0 if on else 0.0, 18.0, 0.62)
+	if k < 0.01:
+		return
+	var holding := _owned("rewind") or (drive.time != null and drive.time.rewinding)
+	var r := _scaled(_r("rewind_pill"), 0.8 + 0.2 * k)
+	r.position.y += (1.0 - k) * 16.0 * u
+	var saved := _fade
+	_fade = clampf(k, 0.0, 1.0)
+	panel(r, 0.62, r.size.y * 0.5)
+	var hk := spring("rewind_hold", 1.0 if holding else 0.0, 30.0, 0.8)
+	if hk > 0.01:
+		pill(r, Color(Graphite.AMBER, hk))
+	var disc := Vector2(r.position.x + r.size.y * 0.5, r.get_center().y)
+	draw_circle(disc, r.size.y * 0.5 - 5.0 * u, a(Graphite.AMBER.lerp(Graphite.INK, hk)), true, -1.0, true)
+	_icon_rewind(disc, 6.5 * u, Graphite.INK.lerp(Graphite.AMBER, hk))
+	var fg := Color.WHITE.lerp(Graphite.INK, hk)
+	var tx := disc.x + r.size.y * 0.5 + 2.0 * u
+	Graphite.text(self, Vector2(tx, r.get_center().y - 1.0 * u), "Rewinding" if holding else "Hold to rewind", Graphite.title(), _px(13), a(fg))
+	var sub := "release to stop" if holding else ("throttle to resume" if drive.time.frozen else "or from pause")
+	caps(Vector2(tx, r.get_center().y + 12.0 * u), sub, Color(fg, 0.7), _px(8))
+	if not holding and not drive.time.frozen:
+		var life := clampf((_incident_until - _clock) / INCIDENT_SECONDS, 0.0, 1.0)
+		var lw := (r.size.x - r.size.y - 8.0 * u) * life
+		pill(Rect2(Vector2(tx, r.end.y - 6.0 * u), Vector2(lw, 2.0 * u)), Color(1, 1, 1, 0.45))
+	_fade = saved
+
+
+func _draw_toast() -> void:
+	var u: float = _l["u"]
+	var text := ""
+	if _owned("look_back"):
+		text = "Looking back"
+	elif _clock < _toast_until:
+		match _toast:
+			"camera":
+				text = "Camera · " + (drive.camera.mode_name() if drive != null and drive.camera != null else "")
+			"centered":
+				text = "Steering centred"
+	var k := spring("toast", 1.0 if text != "" else 0.0, 20.0, 0.7)
+	if k < 0.01:
+		return
+	if text != "":
+		_toast_text = text
+	var w := Graphite.width(Graphite.caps(), _toast_text.to_upper(), _px(10)) + 32.0 * u
+	var r := Rect2(Vector2(size.x * 0.5 - w * 0.5, float(_l["top"]) + 70.0 * u - (1.0 - k) * 8.0 * u), Vector2(w, 28.0 * u))
+	var saved := _fade
+	_fade = clampf(k, 0.0, 1.0)
+	panel(r, 0.6, r.size.y * 0.5)
+	caps_c(Vector2(r.get_center().x, r.get_center().y + 4.0 * u), _toast_text, Color.WHITE, _px(10))
+	_fade = saved
+
+
+func _draw_coach() -> void:
+	var k := spring("coach", 1.0 if coach_showing() else 0.0, 8.0, 1.0)
+	if k < 0.01:
+		return
+	var u: float = _l["u"]
+	var saved := _fade
+	_fade = k
+	var bz := _r("brake_zone")
+	var tz := _r("throttle_zone")
+	var band := Color(BRAKE_COL, 0.1)
+	draw_polygon(PackedVector2Array([bz.position, Vector2(bz.end.x, bz.position.y), bz.end, Vector2(bz.position.x, bz.end.y)]), PackedColorArray([a(band), a(Color(band, 0.0)), a(Color(band, 0.0)), a(band)]))
+	band = Color(THROTTLE_COL, 0.1)
+	draw_polygon(PackedVector2Array([tz.position, Vector2(tz.end.x, tz.position.y), tz.end, Vector2(tz.position.x, tz.end.y)]), PackedColorArray([a(Color(band, 0.0)), a(band), a(band), a(Color(band, 0.0))]))
+	var swing := sin(_clock * 3.4)
+	var ghost_y := size.y * 0.68
+	_ghost(Vector2(bz.position.x + bz.size.x * 0.45, ghost_y - swing * 22.0 * u))
+	_ghost(Vector2(tz.position.x + tz.size.x * 0.55, ghost_y + swing * 22.0 * u))
+	var cy := size.y * 0.4
+	_shadow_text(Vector2(bz.position.x + bz.size.x * 0.45, cy), "Brake", Graphite.title(), _px(22), Color.WHITE)
+	_shadow_text(Vector2(bz.position.x + bz.size.x * 0.45, cy + 20.0 * u), "HOLD ANYWHERE · SLIDE UP FOR MORE", Graphite.caps(), _px(9), Color(1, 1, 1, 0.9))
+	_shadow_text(Vector2(tz.position.x + tz.size.x * 0.55, cy), "Throttle", Graphite.title(), _px(22), Color.WHITE)
+	_shadow_text(Vector2(tz.position.x + tz.size.x * 0.55, cy + 20.0 * u), "HOLD ANYWHERE · SLIDE DOWN TO EASE", Graphite.caps(), _px(9), Color(1, 1, 1, 0.9))
+	var mid := _r("center").get_center().x
+	_shadow_text(Vector2(mid, size.y * 0.52), "MIDDLE", Graphite.caps(), _px(9), Color(1, 1, 1, 0.9))
+	_shadow_text(Vector2(mid, size.y * 0.52 + 15.0 * u), "TAP · VIEW", Graphite.caps(), _px(9), Color(1, 1, 1, 0.75))
+	_shadow_text(Vector2(mid, size.y * 0.52 + 30.0 * u), "HOLD · LOOK BACK", Graphite.caps(), _px(9), Color(1, 1, 1, 0.75))
+	_fade = saved
+
+
+func _ghost(c: Vector2) -> void:
+	var u: float = _l["u"]
+	var r := 30.0 * u
+	var n := 28
+	for i in n:
+		if i % 2 == 1:
+			continue
+		var a0 := TAU * i / n
+		draw_arc(c, r, a0, a0 + TAU / n, 4, a(Color(1, 1, 1, 0.85)), 2.0 * u, true)
+	draw_circle(c, r - 4.0 * u, a(Color(1, 1, 1, 0.12)), true, -1.0, true)
+
+
+func _draw_sheet() -> void:
+	var u: float = _l["u"]
+	var k := spring("sheet", 1.0, 15.0, 0.75)
+	var saved := _fade
+	_fade = clampf(k, 0.0, 1.0)
+	scrim(0.22)
+	var sheet := _r("sheet")
+	layer(k, Vector2(0, (1.0 - k) * 18.0 * u), 0.96 + 0.04 * k, sheet.get_center())
+	panel(sheet, 0.8, 26.0 * u)
+	var inner := sheet.grow(-16.0 * u)
+	heading(Vector2(inner.position.x, inner.position.y + 26.0 * u), "Paused", _px(26))
+	caps_r(Vector2(inner.end.x, inner.position.y + 24.0 * u), _sheet_detail(), DIM, _px(9))
+	var rr := _scaled(_r("resume"), press("resume"))
+	pill(rr, Color.WHITE)
+	Graphite.text_c(self, Vector2(rr.get_center().x, rr.get_center().y + 6.5 * u), "Resume", Graphite.title(), _px(18), a(Graphite.INK))
+	if submenu == "modes":
+		for it: Array in MODE_ITEMS:
+			var key := String(it[0])
+			var r := _r("item:" + key)
+			var held := _touches.values().any(func(t: Dictionary) -> bool: return t["owner"] == "item:" + key)
+			pill(r, Color(1, 1, 1, 0.2 if held else 0.09), 14.0 * u)
+			Graphite.text(self, Vector2(r.position.x + 12.0 * u, r.get_center().y + 4.5 * u), Graphite.fit(String(it[1]), Graphite.title(600), _px(13), r.size.x - 20.0 * u), Graphite.title(600), _px(13), a(Color.WHITE))
+	else:
+		for it: Array in TILES:
+			_draw_tile(String(it[0]), String(it[1]))
+	end_layer()
+	_fade = clampf(k, 0.0, 1.0)
+	var hint := "DRAG TO LOOK AROUND · PINCH TO ZOOM · DOUBLE-TAP TO RESET"
+	_shadow_text(Vector2(size.x * 0.5, size.y - 18.0 * u), hint, Graphite.caps(), _px(9), Color(1, 1, 1, 0.85))
+	_fade = saved
+
+
+func _sheet_detail() -> String:
+	if drive == null:
+		return ""
+	if drive.race != null and drive.race.in_race():
+		var me := drive.race.player
+		if drive.race.hot_lap:
+			return "AI hot lap"
+		if me != null:
+			return "Lap %d/%d · P%d of %d" % [clampi(me.crossings, 1, drive.race.laps), drive.race.laps, me.position, drive.race.competitors.size()]
+		return "Race"
+	if drive.in_playground():
+		return "Top speed"
+	if drive.solo_hot_lap:
+		return "Hot lap"
+	return "Free drive"
+
+
+func _draw_tile(key: String, title: String) -> void:
+	var u: float = _l["u"]
+	var r := _r("tile:" + key)
+	var held := _touches.values().any(func(t: Dictionary) -> bool: return t["owner"] == "tile:" + key or (key == "rewind" and t["owner"] == "rewind"))
+	var on := (key == "line" and drive.line_view != null and drive.line_view.visible) or (key == "modes" and submenu == "modes")
+	var rr := _scaled(r, 0.95 if held else 1.0)
+	pill(rr, Color.WHITE if on else Color(1, 1, 1, 0.16 if held else 0.08), 14.0 * u)
+	var fg := Graphite.INK if on else Color.WHITE
+	_tile_icon(key, Vector2(rr.position.x + 16.0 * u, rr.position.y + 17.0 * u), 6.5 * u, fg)
+	Graphite.text(self, Vector2(rr.position.x + 10.0 * u, rr.end.y - 19.0 * u), Graphite.fit(title, Graphite.title(600), _px(12), rr.size.x - 16.0 * u), Graphite.title(600), _px(12), a(fg))
+	var sub := _tile_sub(key)
+	if sub != "":
+		caps(Vector2(rr.position.x + 10.0 * u, rr.end.y - 7.0 * u), Graphite.fit(sub.to_upper(), Graphite.caps(), _px(7), rr.size.x - 16.0 * u), Color(fg, 0.65), _px(7))
+
+
+func _tile_sub(key: String) -> String:
+	match key:
+		"rewind":
+			return "hold"
+		"restart":
+			return "race" if drive.place == "race" else ("lap" if drive.place in ["solo", "hotlap", "hotlap_level"] else "to start")
+		"camera":
+			return drive.camera.mode_name() if drive.camera != null else ""
+		"line":
+			return "on" if drive.line_view != null and drive.line_view.visible else "off"
+		"center":
+			return "tilt"
+		"modes":
+			return "race · laps"
+	return ""
+
+
+func _tile_icon(key: String, c: Vector2, s: float, col: Color) -> void:
+	var w := maxf(s * 0.28, 1.5)
+	var k := a(col)
+	match key:
+		"rewind":
+			_icon_rewind(c, s, col)
+		"restart":
+			_icon_reset(c, s, col, 0.0)
+		"reset":
+			draw_rect(Rect2(c + Vector2(-s, -s * 0.2), Vector2(s * 2.0, s * 0.8)), k, false, w)
+			draw_circle(c + Vector2(-s * 0.55, s * 0.75), s * 0.28, k, true, -1.0, true)
+			draw_circle(c + Vector2(s * 0.55, s * 0.75), s * 0.28, k, true, -1.0, true)
+			draw_line(c + Vector2(-s * 0.5, -s * 0.2), c + Vector2(-s * 0.2, -s * 0.8), k, w, true)
+			draw_line(c + Vector2(-s * 0.2, -s * 0.8), c + Vector2(s * 0.5, -s * 0.8), k, w, true)
+			draw_line(c + Vector2(s * 0.5, -s * 0.8), c + Vector2(s * 0.7, -s * 0.2), k, w, true)
+		"camera":
+			_icon_camera(c, s, col)
+		"line":
+			var pts := PackedVector2Array()
+			for i in 13:
+				var t := i / 12.0
+				pts.append(c + Vector2((t - 0.5) * s * 2.2, sin(t * TAU) * s * 0.6))
+			draw_polyline(pts, k, w, true)
+		"center":
+			draw_arc(c, s, 0.0, TAU, 32, k, w, true)
+			draw_circle(c, s * 0.3, k, true, -1.0, true)
+		"modes":
+			for y in 2:
+				for x in 3:
+					if (x + y) % 2 == 0:
+						draw_rect(Rect2(c + Vector2((x - 1.5) * s * 0.66, (y - 1.0) * s * 0.66), Vector2(s * 0.66, s * 0.66)), k)
+			draw_rect(Rect2(c + Vector2(-1.5, -1.0) * s * 0.66, Vector2(s * 1.98, s * 1.32)), k, false, maxf(s * 0.12, 1.0))
+		"tune":
+			for i in 3:
+				var x := c.x + (i - 1) * s * 0.75
+				draw_line(Vector2(x, c.y - s), Vector2(x, c.y + s), k, w * 0.8, true)
+				draw_circle(Vector2(x, c.y + [0.4, -0.5, 0.1][i] * s), s * 0.28, k, true, -1.0, true)
+		"settings":
+			draw_arc(c, s * 0.5, 0, TAU, 24, k, maxf(s * 0.28, 1.5), true)
+			for i in 8:
+				var d := Vector2.RIGHT.rotated(i * TAU / 8.0)
+				draw_line(c + d * s * 0.72, c + d * s * 1.05, k, maxf(s * 0.3, 1.5), true)
+		"menu":
+			for i in 3:
+				draw_line(c + Vector2(-s, (i - 1) * s * 0.65), c + Vector2(s, (i - 1) * s * 0.65), k, w, true)
+
+
+func _icon_pause(c: Vector2, s: float, col: Color) -> void:
+	var w := s * 0.55
+	pill(Rect2(c + Vector2(-s * 0.75, -s), Vector2(w, s * 2.0)), col, w * 0.3)
+	pill(Rect2(c + Vector2(s * 0.2, -s), Vector2(w, s * 2.0)), col, w * 0.3)
+
+
+func _icon_rewind(c: Vector2, s: float, col: Color) -> void:
+	for i in 2:
+		var x := c.x + (i - 0.5) * s * 0.95
+		draw_colored_polygon(PackedVector2Array([Vector2(x + s * 0.5, c.y - s * 0.85), Vector2(x - s * 0.5, c.y), Vector2(x + s * 0.5, c.y + s * 0.85)]), a(col))
+
+
+func _icon_camera(c: Vector2, s: float, col: Color) -> void:
+	var body := Rect2(c + Vector2(-s, -s * 0.6), Vector2(s * 2.0, s * 1.4))
+	Graphite.outline(self, body, a(col), s * 0.3, maxf(s * 0.2, 1.4))
+	draw_arc(c + Vector2(0, s * 0.1), s * 0.38, 0.0, TAU, 20, a(col), maxf(s * 0.2, 1.4), true)
+	draw_rect(Rect2(c + Vector2(-s * 0.35, -s * 0.85), Vector2(s * 0.7, s * 0.25)), a(col))
+
+
+func _icon_reset(c: Vector2, s: float, col: Color, turn: float) -> void:
+	var w := maxf(s * 0.24, 1.5)
+	draw_arc(c, s * 0.85, turn + PI * 0.15, turn + PI * 1.75, 24, a(col), w, true)
+	var tip := c + Vector2.from_angle(turn + PI * 0.15) * s * 0.85
+	var dir := Vector2.from_angle(turn + PI * 0.15 + PI * 0.5)
+	var side := Vector2.from_angle(turn + PI * 0.15)
+	draw_colored_polygon(PackedVector2Array([tip - dir * s * 0.45, tip + side * s * 0.4 + dir * s * 0.1, tip - side * s * 0.4 + dir * s * 0.1]), a(col))

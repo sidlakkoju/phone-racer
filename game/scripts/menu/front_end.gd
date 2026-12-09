@@ -211,7 +211,7 @@ func lighting_index() -> int:
 
 
 func graphics_index() -> int:
-	return clampi(roundi(settings().graphics), 0, Graphics.TIERS.size() - 1)
+	return clampi(roundi(settings().graphics), 0, Graphics.tier_count() - 1)
 
 
 func units_index() -> int:
@@ -253,7 +253,9 @@ func set_value(key: String, value: Variant) -> bool:
 		"laps":
 			s.laps = float(clampi(int(value), 1, MAX_LAPS))
 		"graphics":
-			drive.set_graphics(clampi(int(value), 0, Graphics.TIERS.size() - 1))
+			drive.set_graphics(clampi(int(value), 0, Graphics.tier_count() - 1))
+		"frame_rate":
+			drive.set_frame_rate(120 if int(value) >= 120 else 60)
 		"units":
 			var u: String = SpeedUnits.IDS[clampi(int(value), 0, SpeedUnits.IDS.size() - 1)] if value is int or value is float else String(value)
 			if not u in SpeedUnits.IDS:
@@ -292,7 +294,7 @@ func step(key: String, dir: int) -> void:
 		"laps":
 			set_value("laps", int(settings().laps) + dir)
 		"graphics":
-			set_value("graphics", clampi(graphics_index() + dir, 0, Graphics.TIERS.size() - 1))
+			set_value("graphics", clampi(graphics_index() + dir, 0, Graphics.tier_count() - 1))
 		"units":
 			set_value("units", posmod(units_index() + dir, SpeedUnits.IDS.size()))
 
@@ -582,5 +584,6 @@ func _flush_save() -> void:
 	_save_in = -1.0
 	if OS.get_environment("PHONE_RACER_NO_SAVE") == "1":
 		return
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RaceDirector.SETTINGS_PATH.get_base_dir()))
-	ResourceSaver.save(settings(), RaceDirector.SETTINGS_PATH)
+	var path := SavePath.of(RaceDirector.SETTINGS_PATH)
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path.get_base_dir()))
+	ResourceSaver.save(settings(), path)

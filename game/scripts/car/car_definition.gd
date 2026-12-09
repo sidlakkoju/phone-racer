@@ -50,7 +50,7 @@ func engine_sound_path() -> String:
 
 
 func load_engine_sound() -> EngineSound:
-	var path := engine_sound_path()
+	var path := SavePath.read(engine_sound_path())
 	if ResourceLoader.exists(path):
 		var saved := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as EngineSound
 		if saved != null and saved.car_id == id:
@@ -63,7 +63,7 @@ func load_engine_sound() -> EngineSound:
 
 
 func load_tuning() -> CarTuning:
-	var path := tuning_path()
+	var path := SavePath.read(tuning_path())
 	if ResourceLoader.exists(path):
 		var saved := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as CarTuning
 		if saved != null and saved.car_id == id:

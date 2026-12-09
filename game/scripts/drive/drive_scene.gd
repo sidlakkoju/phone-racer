@@ -37,6 +37,7 @@ var _queued := {}
 var _finishing := false
 var watched: Competitor
 var rig: GraphicsRig
+var view: View3D
 var menu: FrontEnd
 var showroom: Showroom
 var menu_ui: MenuUi
@@ -44,6 +45,7 @@ var track_sketch: TrackSketch
 var pause_menu: PauseMenu
 var car_controls: CarControls
 var settings_panel: SettingsPanel
+var touch: TouchControls
 var open_menu := -1
 ## Set by rebuild_for_track on the scene that replaces this one: the track to build,
 ## the settings to keep, the menu step to open on and a mode to start straight away.
@@ -80,10 +82,16 @@ var _best_trace := PackedFloat32Array()
 ## The drive scene in the tree. A different track means a new scene (see
 ## rebuild_for_track), so anything that keeps a DriveScene should read this.
 static var current: DriveScene
+static var _bench_started := false
+static var _display_rate := 120
 
 
 func _enter_tree() -> void:
 	current = self
+	if not _bench_started and OS.get_environment("PHONE_RACER_BENCH") != "":
+		_bench_started = true
+		var bench: Node = load(OS.get_environment("PHONE_RACER_BENCH")).new()
+		get_tree().root.add_child.call_deferred(bench)
 	var id := track_choice
 	# The prototype pad and SKETCH_TRACK hand over a drawing directly; they win over
 	# the saved choice when nothing picked a track explicitly. The saved choice only
@@ -92,8 +100,9 @@ func _enter_tree() -> void:
 	var handed := not RaceTrack.sketch_stroke.is_empty() or OS.get_environment("SKETCH_TRACK") != ""
 	if id == "" and not handed and _wants_menu():
 		var s := carried_settings
-		if s == null and ResourceLoader.exists(RaceDirector.SETTINGS_PATH):
-			s = load(RaceDirector.SETTINGS_PATH) as RaceSettings
+		var saved := SavePath.read(RaceDirector.SETTINGS_PATH)
+		if s == null and ResourceLoader.exists(saved):
+			s = load(saved) as RaceSettings
 		if s != null and UserTracks.is_user_id(s.track) and UserTracks.exists(s.track):
 			id = s.track
 	elif track_choice != "":
@@ -103,7 +112,8 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
-	shaper = load(TuningSchema.SHAPER_PATH) if ResourceLoader.exists(TuningSchema.SHAPER_PATH) else SteeringShaper.new()
+	var saved := SavePath.read(TuningSchema.SHAPER_PATH)
+	shaper = load(saved) if ResourceLoader.exists(saved) else SteeringShaper.new()
 	receiver.process_physics_priority = -20
 	process_physics_priority = -10
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -200,6 +210,20 @@ func _ready() -> void:
 	add_child(rig)
 	if Graphics.env_tier_set():
 		race.settings.graphics = float(Graphics.tier_index())
+	elif Graphics.mobile() and carried_settings == null and not ResourceLoader.exists(SavePath.of(RaceDirector.SETTINGS_PATH)):
+		race.settings.graphics = float(Graphics.TIERS.find(Graphics.mobile_default_tier()))
+	if Graphics.mobile() or Graphics.settings.output < 1.0:
+		view = View3D.new()
+		add_child(view)
+	if Graphics.mobile():
+		if race.settings.frame_rate <= 0.0:
+			race.settings.frame_rate = float(Graphics.mobile_default_frame_rate())
+		_apply_frame_rate()
+		var guard := FrameGuard.new()
+		guard.name = "FrameGuard"
+		guard.viewport = view_3d()
+		guard.drive = self
+		add_child(guard)
 	_apply_lighting()
 	_apply_graphics()
 	_build_menu()
@@ -416,6 +440,17 @@ func _build_menu() -> void:
 	settings_panel.name = "Settings"
 	settings_panel.drive = self
 	ui.add_child(settings_panel)
+	if receiver.local:
+		touch = TouchControls.new()
+		touch.name = "TouchControls"
+		touch.drive = self
+		ui.add_child(touch)
+		hud.show_details = false
+		TouchControls.apply_ui_scale(get_tree().root)
+		if OS.has_feature("mobile"):
+			Input.emulate_mouse_from_touch = false
+		else:
+			Input.emulate_touch_from_mouse = true
 	ui.move_child(tuning_panel, -1)
 
 
@@ -673,7 +708,7 @@ func _physics_process(delta: float) -> void:
 		steer = shaper.shape(receiver.steer_rad)
 		throttle = receiver.throttle
 		brake = receiver.brake
-		hud.input_source = "Phone"
+		hud.input_source = "Touch" if receiver.local else "Phone"
 	else:
 		steer = _keyboard_steer
 		throttle = 1.0 if up else 0.0
@@ -786,18 +821,39 @@ func _apply_lighting() -> void:
 			rig.relight()
 
 
+func view_3d() -> Viewport:
+	return view.viewport if view != null else get_viewport()
+
+
 func set_graphics(i: int) -> void:
 	race.settings.graphics = float(i)
 	_apply_graphics()
 
 
+func set_frame_rate(fps: int) -> void:
+	race.settings.frame_rate = float(fps)
+	_apply_frame_rate()
+
+
+func _apply_frame_rate() -> void:
+	var fps := 60 if roundi(race.settings.frame_rate) == 60 else 120
+	Engine.max_fps = fps if fps < 120 else 0
+	if not OS.has_feature("ios") or not ClassDB.class_exists("NativeDevice"):
+		return
+	if fps == _display_rate or NativeDevice.set_display_rate(fps):
+		_display_rate = fps
+		Engine.max_fps = 0
+
+
 func _apply_graphics() -> void:
-	var i := clampi(int(roundf(race.settings.graphics)), 0, Graphics.TIERS.size() - 1)
+	var i := clampi(int(roundf(race.settings.graphics)), 0, Graphics.tier_count() - 1)
 	if i == _graphics_index:
 		return
 	_graphics_index = i
 	Graphics.use_tier(Graphics.TIERS[i])
-	Graphics.apply(get_viewport())
+	if view != null:
+		view.set_output(Graphics.settings.output)
+	Graphics.apply(view_3d())
 	lighting().refresh_graphics()
 	if track.surfaces != null:
 		track.surfaces.apply_graphics()
@@ -847,12 +903,24 @@ func _process(delta: float) -> void:
 	_apply_lighting()
 	_apply_graphics()
 	rig.watched = showroom.display if menu.active else watched_car()
+	if Graphics.software_gl() and get_viewport().get_camera_3d() != null:
+		get_viewport().get_camera_3d().far = Graphics.SOFTWARE_GL_FAR
 	if not menu.active:
 		_watch_grip(delta)
 	var pair_k := menu_ui.pair_presence if menu.active else 0.0
 	pairing.visible = pair_k > 0.01 and not tuning_panel.visible and not settings_panel.visible and not pause_menu.visible
 	pairing.modulate.a = smoothstep(0.4, 1.0, pair_k)
 	pairing.position = Vector2(MenuDraw.MARGIN, MenuUi.TOP - 16.0 * (1.0 - pair_k))
+
+
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_APPLICATION_FOCUS_OUT and what != NOTIFICATION_APPLICATION_PAUSED:
+		return
+	if receiver == null or not receiver.local or menu == null:
+		return
+	menu._flush_save()
+	if not menu.active and time != null and not time.paused and not time.rewinding:
+		time.pause()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:

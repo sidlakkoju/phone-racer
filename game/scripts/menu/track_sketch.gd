@@ -288,7 +288,7 @@ static func _bounds(p: PackedVector2Array) -> Rect2:
 
 
 func _seg_x() -> float:
-	return MARGIN + 160 + 16 + 140 + 24
+	return MARGIN + 140 + 24
 
 
 func _name_x() -> float:
@@ -302,7 +302,7 @@ func _name_w() -> float:
 func _draw() -> void:
 	_begin()
 	var k := spring("open", 1.0, 13.0, 0.85)
-	glass.panel(Rect2(Vector2.ZERO, size), 0.0, 0.74, clampf(k, 0.0, 1.0))
+	glass.panel(screen_rect(), 0.0, 0.74, clampf(k, 0.0, 1.0))
 	layer(k, Vector2.ZERO)
 	var c := canvas()
 	var gx := fmod(c.get_center().x, GRID)
@@ -345,7 +345,7 @@ func _draw() -> void:
 		var t := "Draw one closed loop"
 		heading(c.get_center() - Vector2(heading_width(t, 40) * 0.5, 8), t, 40, Color(1, 1, 1, 0.6))
 		label_c(c.get_center() + Vector2(0, 32), "Where it crosses itself, one road goes over the other on a bridge or through a tunnel", 16, Color(1, 1, 1, 0.5))
-	top_bar(1, "DRAW")
+	top_bar(1, "DRAW", back)
 	_status(c)
 	_footer()
 	end_layer()
@@ -374,20 +374,20 @@ func _status(c: Rect2) -> void:
 
 func _footer() -> void:
 	var y := size.y - 42.0 - 72.0
-	button(Rect2(Vector2(MARGIN, y + 4), Vector2(160, 64)), "‹ BACK", back, false, true, "back")
-	button(Rect2(Vector2(MARGIN + 176, y + 4), Vector2(140, 64)), "CLEAR", clear, false, not stroke.is_empty(), "clear")
+	button(Rect2(Vector2(MARGIN, y + 4), Vector2(140, 64)), "CLEAR", clear, false, not stroke.is_empty(), "clear")
 	var labels := []
 	for i in UserTracks.LENGTHS.size():
 		labels.append("%s %.1f" % [String(UserTracks.LENGTH_NAMES[i]).to_upper(), UserTracks.LENGTHS[i] / 1000.0])
 	segmented("length", Rect2(Vector2(_seg_x(), y + 4), Vector2(420, 64)), labels, length_index, set_length, [], 14)
 	var ok: bool = result.get("ok", false)
 	button(Rect2(Vector2(size.x - MARGIN - 250, y), Vector2(250, 72)), "Save track →", save, true, ok, "save")
+	var hints: Array = ["drag to draw"] if touch_ui() else HINTS
 	var hx := size.x * 0.5
 	var total := 0.0
-	for h: String in HINTS:
+	for h: String in hints:
 		total += Graphite.width(Graphite.caps(), h.to_upper(), 13) + 26.0
 	hx -= (total - 26.0) * 0.5
-	for h: String in HINTS:
+	for h: String in hints:
 		caps(Vector2(hx, y - 18), h, Color(1, 1, 1, 0.6), 13)
 		hx += Graphite.width(Graphite.caps(), h.to_upper(), 13) + 26.0
 

@@ -46,6 +46,13 @@ func _update(_delta: float) -> void:
 	pass
 
 
+func touch_ui() -> bool:
+	var d: DriveScene = get("drive")
+	if d == null:
+		d = DriveScene.current
+	return d != null and d.receiver != null and d.receiver.local
+
+
 func spring(key: String, target: float, omega := PILL_W, zeta := PILL_Z) -> float:
 	return springs.value(key, target, omega, zeta)
 
@@ -154,8 +161,12 @@ func pill(r: Rect2, col: Color, radius := -1.0) -> void:
 	Graphite.pill(self, r, a(col), radius)
 
 
+func screen_rect() -> Rect2:
+	return Rect2(Vector2(-offset_left, -offset_top), size + Vector2(offset_left - offset_right, offset_top - offset_bottom))
+
+
 func scrim(k := 0.45) -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), a(Color(0, 0, 0, k)))
+	draw_rect(screen_rect(), a(Color(0, 0, 0, k)))
 
 
 func _scaled(r: Rect2, s: float) -> Rect2:
@@ -289,24 +300,23 @@ func segmented(key: String, r: Rect2, labels: Array, selected: int, pick: Callab
 		Graphite.text_c(self, Vector2(cell.get_center().x, cell.get_center().y + size * 0.36), String(labels[i]), Graphite.caps(), size, a(base.lerp(Graphite.INK, on)))
 
 
-func top_bar(step: int, sub := "") -> void:
+func top_bar(step: int, sub := "", back_action := Callable()) -> void:
 	var y := 40.0
 	var h := 50.0
-	heading(Vector2(MARGIN, y + 35), "Phone Racer", 30)
+	var back_k := spring("top_back", 1.0 if back_action.is_valid() else 0.0, 16.0, 0.9)
+	var saved := _fade
+	var chip_x := MARGIN + h + 16.0
+	if back_k < 0.99:
+		_fade = saved * (1.0 - back_k)
+		heading(Vector2(MARGIN, y + 35), "Phone Racer", 30)
+		chip_x = lerpf(MARGIN + heading_width("Phone Racer", 30) + 18.0, chip_x, back_k)
+	if back_k > 0.01:
+		_fade = saved * back_k
+		_back_chevron(Rect2(Vector2(MARGIN, y), Vector2(h, h)), back_action)
+	_fade = saved
 	var drive_node: DriveScene = get("drive")
-	var linked := drive_node != null and drive_node.receiver.connected
-	var tx := MARGIN + heading_width("Phone Racer", 30) + 18
-	var chip_text := "Phone" if linked else "Pair phone"
-	var chip := Rect2(Vector2(tx, y + 9), Vector2(Graphite.width(Graphite.caps(), chip_text.to_upper(), 13) + 46, 32))
-	if not linked:
-		var over := hit(chip, _toggle_pairing, "pair")
-		var on := _pairing_open()
-		pill(_scaled(chip, press("pair")), Color(1, 1, 1, 0.92 if on else (0.16 if over else 0.1)))
-		draw_circle(Vector2(chip.position.x + 18, chip.get_center().y), 4.5, a(Graphite.INK if on else ACCENT), true, -1.0, true)
-		caps(Vector2(chip.position.x + 31, chip.get_center().y + 5), chip_text, Graphite.INK if on else TEXT, 13)
-	else:
-		draw_circle(Vector2(chip.position.x + 18, chip.get_center().y), 4.5, a(Graphite.GREEN), true, -1.0, true)
-		caps(Vector2(chip.position.x + 31, chip.get_center().y + 5), chip_text, Graphite.SOFT, 13)
+	if drive_node == null or not drive_node.receiver.local:
+		_pair_chip(y, drive_node != null and drive_node.receiver.connected, chip_x)
 	var tabs := Rect2(Vector2(size.x * 0.5 - 207, y), Vector2(414, h))
 	var labels := ["1 CAR", "2 TRACK", "3 MODE"]
 	if sub != "":
@@ -320,8 +330,32 @@ func top_bar(step: int, sub := "") -> void:
 	if over:
 		draw_circle(gear, h * 0.5 * s, a(Color(1, 1, 1, 0.08)), true, -1.0, true)
 	_gear(gear, 9.5 * s)
-	var lights := Rect2(Vector2(gr.position.x - 12 - 330, y), Vector2(330, h))
-	segmented("lights", lights, LIGHT_NAMES, _lighting(), _pick_lighting, LIGHT_PILL, 14)
+
+
+func _back_chevron(r: Rect2, action: Callable) -> void:
+	var live := action.is_valid()
+	var over := hit(r, action, "top_back") if live else false
+	var s := press("top_back")
+	var c := r.get_center()
+	panel(_scaled(r, s), Graphite.GLASS_SOFT, r.size.y * 0.5)
+	if over:
+		draw_circle(c, r.size.y * 0.5 * s, a(Color(1, 1, 1, 0.08)), true, -1.0, true)
+	var k := 7.0 * s
+	draw_polyline(PackedVector2Array([c + Vector2(k * 0.45, -k), c + Vector2(-k * 0.55, 0), c + Vector2(k * 0.45, k)]), a(TEXT), 3.0, true)
+
+
+func _pair_chip(y: float, linked: bool, tx: float) -> void:
+	var chip_text := "Phone" if linked else "Pair phone"
+	var chip := Rect2(Vector2(tx, y + 9), Vector2(Graphite.width(Graphite.caps(), chip_text.to_upper(), 13) + 46, 32))
+	if not linked:
+		var over := hit(chip, _toggle_pairing, "pair")
+		var on := _pairing_open()
+		pill(_scaled(chip, press("pair")), Color(1, 1, 1, 0.92 if on else (0.16 if over else 0.1)))
+		draw_circle(Vector2(chip.position.x + 18, chip.get_center().y), 4.5, a(Graphite.INK if on else ACCENT), true, -1.0, true)
+		caps(Vector2(chip.position.x + 31, chip.get_center().y + 5), chip_text, Graphite.INK if on else TEXT, 13)
+	else:
+		draw_circle(Vector2(chip.position.x + 18, chip.get_center().y), 4.5, a(Graphite.GREEN), true, -1.0, true)
+		caps(Vector2(chip.position.x + 31, chip.get_center().y + 5), chip_text, Graphite.SOFT, 13)
 
 
 func _pairing_open() -> bool:
@@ -338,17 +372,6 @@ func _gear(c: Vector2, r: float) -> void:
 	for i in 8:
 		var d := Vector2.RIGHT.rotated(i * TAU / 8.0)
 		draw_line(c + d * r * 0.72, c + d * r * 1.05, col, 2.8, true)
-
-
-func _lighting() -> int:
-	var d: DriveScene = get("drive")
-	return d.menu.lighting_index() if d != null else 0
-
-
-func _pick_lighting(i: int) -> void:
-	var d: DriveScene = get("drive")
-	if d != null:
-		d.menu.set_value("lighting", i)
 
 
 func _pick_step(i: int) -> void:

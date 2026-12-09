@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bqqhkue0rusds"
 path.bptc="res://.godot/imported/gravel_ar.webp-6184b0de8681afb6629e754c22e354d5.bptc.ctex"
+path.astc="res://.godot/imported/gravel_ar.webp-6184b0de8681afb6629e754c22e354d5.astc.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://env/surfaces/gravel_ar.webp"
-dest_files=["res://.godot/imported/gravel_ar.webp-6184b0de8681afb6629e754c22e354d5.bptc.ctex"]
+dest_files=["res://.godot/imported/gravel_ar.webp-6184b0de8681afb6629e754c22e354d5.bptc.ctex", "res://.godot/imported/gravel_ar.webp-6184b0de8681afb6629e754c22e354d5.astc.ctex"]
 
 [params]
 
