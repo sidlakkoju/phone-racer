@@ -322,7 +322,8 @@ func _car_card(p: float, live: bool) -> void:
 	Graphite.hero(self, Vector2(base.x - unit_w - 12.0 - Graphite.hero_width(hs, 140), base.y), hs, 140, _fade)
 	var y := base.y + 46.0
 	for k: Array in STAT_ROWS:
-		data_row(r.position.x + 30.0, r.end.x - 30.0, y, String(k[1]).to_upper(), String(stats[k[0]]).to_upper())
+		var label := CarStats.zero_label() if k[0] == "zero_100" else String(k[1])
+		data_row(r.position.x + 30.0, r.end.x - 30.0, y, label.to_upper(), String(stats[k[0]]).to_upper())
 		y += 34.0
 
 
@@ -875,6 +876,7 @@ static func name_field() -> LineEdit:
 
 
 static func _info(def: CarDefinition) -> Dictionary:
-	if not _infos.has(def.id):
-		_infos[def.id] = CarStats.describe(def)
-	return _infos[def.id]
+	var key := "%s:%s" % [def.id, SpeedUnits.id()]
+	if not _infos.has(key):
+		_infos[key] = CarStats.describe(def)
+	return _infos[key]

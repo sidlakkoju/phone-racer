@@ -135,6 +135,17 @@ func _initialize() -> void:
 		drive.settings_panel.open()
 	)
 	_queue(20, _shot.bind("settings"))
+	_queue(5, func() -> void:
+		var was := drive.menu.settings().units
+		drive.menu.settings().units = SpeedUnits.MPH
+		SpeedUnits.apply(SpeedUnits.MPH)
+		_check(SpeedUnits.label() == "mph" and is_equal_approx(SpeedUnits.from_mps(10.0), 22.3694), "speeds show in mph")
+		drive.settings_panel._act("units", 1)
+		_check(drive.menu.settings().units == SpeedUnits.KMH and SpeedUnits.label() == "km/h" and is_equal_approx(SpeedUnits.from_mps(10.0), 36.0), "Settings -> Speed switches to km/h")
+		drive.settings_panel._act("units", 1)
+		_check(drive.menu.settings().units == SpeedUnits.MPH and not SpeedUnits.metric, "Settings -> Speed switches back to mph")
+		drive.menu.set_value("units", was)
+	)
 	_queue(5, func() -> void: drive.settings_panel._act("tuning", 0))
 	_queue(20, _shot.bind("advanced_tuning"))
 	_queue(5, func() -> void:

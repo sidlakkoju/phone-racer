@@ -16,11 +16,14 @@ static func compute(t: CarTuning) -> Dictionary:
 		"power_ps": power / PS,
 		"weight_kg": t.mass,
 		"zero_100_s": _zero_to(t, 100.0 / 3.6),
+		"zero_60mph_s": _zero_to(t, 60.0 / SpeedUnits.MPS_TO_MPH),
 		"top_kmh": _top_speed(t) * 3.6,
 	}
 
 
-static func describe(def: CarDefinition) -> Dictionary:
+## The zero_100 stat is 0–100 km/h in metric and 0–60 mph otherwise;
+## zero_label() names it.
+static func describe(def: CarDefinition, metric := SpeedUnits.metric) -> Dictionary:
 	var s := compute(def.factory_tuning)
 	var power := "%s PS" % thousands(roundi(s["power_ps"]))
 	var weight := "%s kg" % thousands(roundi(s["weight_kg"]))
@@ -29,10 +32,14 @@ static func describe(def: CarDefinition) -> Dictionary:
 		"stats": {
 			"power": power,
 			"weight": weight,
-			"zero_100": "%.1f s" % s["zero_100_s"],
-			"top": "%d km/h" % roundi(s["top_kmh"]),
+			"zero_100": "%.1f s" % s["zero_100_s" if metric else "zero_60mph_s"],
+			"top": "%d %s" % [roundi(SpeedUnits.from_mps(s["top_kmh"] / 3.6, metric)), SpeedUnits.label(metric)],
 		},
 	}
+
+
+static func zero_label(metric := SpeedUnits.metric) -> String:
+	return "0–100" if metric else "0–60"
 
 
 static func thousands(n: int) -> String:

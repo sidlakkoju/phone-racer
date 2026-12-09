@@ -357,7 +357,9 @@ func _draw_lap() -> void:
 
 
 func _draw_top_speed() -> void:
-	_timer_card("Top speed", "%d mph" % roundi(drive.run_top * 2.23694), "%d" % roundi(drive.run_top * 3.6), "best %d km/h" % roundi(drive.best_top * 3.6), NAN, "", MUTED, "KM/H")
+	var other := SpeedUnits.from_mps(drive.run_top, not SpeedUnits.metric)
+	var unit := SpeedUnits.label()
+	_timer_card("Top speed", "%d %s" % [roundi(other), SpeedUnits.label(not SpeedUnits.metric)], "%d" % roundi(SpeedUnits.from_mps(drive.run_top)), "best %d %s" % [roundi(SpeedUnits.from_mps(drive.best_top)), unit], NAN, "", MUTED, unit.to_upper())
 
 
 func _draw_race(race: RaceDirector) -> void:
@@ -431,11 +433,11 @@ func _draw_watch(c: Competitor, pos: Vector2) -> void:
 		level = AiSkill.level_name(dr.skill.level_value)
 	var who := c.name + ("  ·  " + level if level != "" else "") + ("  ·  you" if c.is_player else "")
 	Graphite.text(self, Vector2(x, pos.y + 62), Graphite.fit(who, Graphite.title(), 22, w), Graphite.title(), 22, TEXT)
-	var kmh := absf(vc.speed) * 3.6
-	Graphite.text(self, Vector2(x, pos.y + 92), "%d KM/H" % roundi(kmh), Graphite.mono(700), 17, TEXT)
+	var shown := SpeedUnits.from_mps(absf(vc.speed))
+	Graphite.text(self, Vector2(x, pos.y + 92), "%d %s" % [roundi(shown), SpeedUnits.label().to_upper()], Graphite.mono(700), 17, TEXT)
 	if dr != null:
-		var plan := dr.target_speed * 3.6
-		var gap := plan - kmh
+		var plan := SpeedUnits.from_mps(dr.target_speed)
+		var gap := plan - shown
 		var col := GOOD if gap > 3.0 else (BAD if gap < -3.0 else WARN)
 		Graphite.text(self, Vector2(x + 130, pos.y + 92), _fit("PLAN %d  (%+d)" % [roundi(plan), roundi(gap)], 15, w - 130.0), Graphite.mono(500), 15, col)
 	_steer_bar(Rect2(Vector2(x, pos.y + 104), Vector2(w, 12)), clampf(vc.input_steer, -1.0, 1.0))
@@ -613,12 +615,13 @@ static func _lap_text(seconds: float) -> String:
 func _draw_speedo(r: Rect2) -> void:
 	var vc := view_car()
 	_card(r, Graphite.GLASS, 32.0)
-	var kmh := absf(vc.speed) * 3.6
+	var shown := SpeedUnits.from_mps(absf(vc.speed))
 	var x1 := r.end.x - 28.0
 	var base_y := r.position.y + 146.0
-	var unit_w := Graphite.width(Graphite.caps(), "KM/H", 16)
-	_caps_r(Vector2(x1, base_y - 12), "km/h", 16, Graphite.SOFT)
-	var s := "%d" % roundi(kmh)
+	var unit := SpeedUnits.label()
+	var unit_w := Graphite.width(Graphite.caps(), unit.to_upper(), 16)
+	_caps_r(Vector2(x1, base_y - 12), unit, 16, Graphite.SOFT)
+	var s := "%d" % roundi(shown)
 	var sw := Graphite.hero_width(s, 150)
 	Graphite.hero(self, Vector2(x1 - unit_w - 10.0 - sw, base_y), s, 150, 1.0, 4, 2)
 	var gear_text := "R" if vc.gear < 0 else ("N" if vc.gear == 0 else str(vc.gear))

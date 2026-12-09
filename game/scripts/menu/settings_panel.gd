@@ -1,7 +1,7 @@
 class_name SettingsPanel
 extends MenuDraw
 
-const ROWS := ["graphics", "lighting", "tuning", "back"]
+const ROWS := ["graphics", "lighting", "units", "tuning", "back"]
 const WIDTH := 620.0
 
 var drive: DriveScene
@@ -30,6 +30,8 @@ func _act(row: String, dir: int) -> void:
 			drive.menu.set_value("graphics", posmod(drive.menu.graphics_index() + dir, Graphics.TIERS.size()))
 		"lighting":
 			drive.menu.set_value("lighting", posmod(drive.menu.lighting_index() + dir, Lighting.count()))
+		"units":
+			drive.menu.step("units", dir)
 		"tuning":
 			if dir == 0:
 				close()
@@ -79,7 +81,7 @@ func _draw() -> void:
 	var x := r.position.x + PAD
 	var w := WIDTH - PAD * 2.0
 	var fy := spring("focus", y0 + focus * pitch)
-	var on_link := focus >= 2
+	var on_link := focus >= 3
 	var link_k := spring("focus_link", 1.0 if on_link else 0.0, 18.0, 0.9)
 	pill(Rect2(Vector2(x, fy), Vector2(w, 54)), Color(1, 1, 1, lerpf(0.09, 1.0, link_k)))
 	for i in ROWS.size():
@@ -99,6 +101,10 @@ func _draw() -> void:
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Lighting", DIM.lerp(TEXT, on), 16)
 				segmented("lighting", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), LIGHT_NAMES, drive.menu.lighting_index(), _set_row.bind("lighting", i), LIGHT_PILL, 13)
+			"units":
+				hit(rr, func() -> void: focus = i)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Speed", DIM.lerp(TEXT, on), 16)
+				segmented("units", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), SpeedUnits.NAMES, drive.menu.units_index(), _set_row.bind("units", i), [], 13)
 			"tuning":
 				_link(rr, "Advanced tuning", "Car setup, steering and race sliders", on * link_k, focused, _act.bind(row_key, 0), i)
 			"back":
