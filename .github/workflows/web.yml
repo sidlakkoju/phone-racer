@@ -27,9 +27,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces its running build. On main, a merge
+# waits for the deploy before it instead, so a busy day still publishes.
 concurrency:
   group: web-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GODOT_VERSION: 4.7.2
