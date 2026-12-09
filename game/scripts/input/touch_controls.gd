@@ -11,6 +11,7 @@ const BUTTON_NEXT_VIEW := 128
 const BUTTON_LOOK_BACK := 256
 const PULSE := 0.2
 const PULSE_GAP := 0.05
+const LOST_RELEASE := 40.0
 const RADIANS_PER_POINT := 0.009
 const ZOOM_MIN := 0.125
 const ZOOM_MAX := 8.0
@@ -402,16 +403,45 @@ func _input(event: InputEvent) -> void:
 			if st.pressed:
 				handled = _down(st.index, st.position)
 			else:
-				handled = _up(st.index, st.position, st.canceled)
+				handled = _up(_released_index(st.index, st.position), st.position, st.canceled)
 			if handled:
 				get_viewport().set_input_as_handled()
 				return
-		elif _touches.has(sd.index):
+		elif _touches.has(sd.index) or _adopt(sd.index, sd.position):
 			_move(sd.index, sd.position)
 			get_viewport().set_input_as_handled()
 			return
 	if not Input.emulate_mouse_from_touch:
 		_pointer(event)
+
+
+func _released_index(index: int, p: Vector2) -> int:
+	var reach := LOST_RELEASE * float(_l.get("u", 1.0))
+	if _touches.has(index) and (_touches[index]["pos"] as Vector2).distance_to(p) <= reach:
+		return index
+	var near := _nearest(p, reach, -1)
+	return near if near >= 0 else index
+
+
+func _nearest(p: Vector2, reach: float, skip: int) -> int:
+	var best := -1
+	for i: int in _touches:
+		if i == skip:
+			continue
+		var d := (_touches[i]["pos"] as Vector2).distance_to(p)
+		if d <= reach:
+			reach = d
+			best = i
+	return best
+
+
+func _adopt(index: int, p: Vector2) -> bool:
+	var near := _nearest(p, LOST_RELEASE * float(_l.get("u", 1.0)), index)
+	if near < 0:
+		return false
+	_touches[index] = _touches[near]
+	_touches.erase(near)
+	return true
 
 
 func _pointer(event: InputEvent) -> void:
