@@ -19,7 +19,10 @@ const OWNERS := [
 	["flap_front", "flap"],
 	["skirt_", "fans"],
 	["fan_", "fans"],
+	# The fans blow out through a duct in the tail, behind the rear panel, so the
+	# panel and the duct stand for them from the usual views.
 	["body_under_duct", "fans"],
+	["body_blade", "fans"],
 	["headlight", "headlights"],
 	["light_head", "headlights"],
 	["door_hinge_l", "door_l"],
@@ -112,7 +115,8 @@ func _build(c: Car, m: CarModel) -> void:
 					if not _anchors.has(id):
 						_anchors[id] = []
 					_anchors[id].append(mi)
-	_query.hit_back_faces = true
+	# Only faces the renderer draws: a back face is invisible, so it mustn't take a click.
+	_query.hit_back_faces = false
 
 
 static func _shape(mesh: Mesh) -> Shape3D:
