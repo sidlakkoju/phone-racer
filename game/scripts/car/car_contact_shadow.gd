@@ -16,11 +16,13 @@ extends MeshInstance3D
 ## Overall strength, as a multiple of the opacities below. The web page's
 ## ?CONTACT_SHADOW=<x> scales it, and ?CONTACT_SHADOW=0 turns the shadow off.
 const STRENGTH := 1.0
-const BODY_ALPHA := 0.45
+const BODY_ALPHA := 0.58
 const TYRE_ALPHA := 0.8
 ## How far the body's shadow reaches past the car's outline, in metres.
-const BODY_SOFT := 0.32
+const BODY_SOFT := 0.25
 const TYRE_SOFT := 0.2
+## How far each tyre's shadow sits outboard of the tyre, so it reads beside the sills.
+const TYRE_OUT := 0.05
 ## Height above the ground, so the quads don't fight the road for depth.
 const LIFT := 0.02
 ## Rise of the body above its resting height, in metres, over which its shadow fades out.
@@ -34,6 +36,11 @@ const RAY_UP := 1.0
 const RAY_DOWN := 4.0
 
 static var _strength := -1.0
+## Tests set this to build the shadow on a native build, which otherwise never has one.
+static var force := false
+# Held for the session: a car switch frees every car's shadow, and the next load would
+# compile the shader again mid-menu, outside the warm-up's loading card.
+static var _shader: Shader
 
 var car: Car
 
@@ -43,6 +50,8 @@ var _have := false
 # Set by snap() until the next physics tick: the interpolated transform still holds the
 # car's old place for the rest of that frame.
 var _snapped := false
+# Physics ticks to wait before trusting the car's wheel contacts again after a snap.
+var _stale_wheels := 0
 var _normal_prev := Vector3.UP
 var _normal := Vector3.UP
 var _offset_prev := 0.0
@@ -64,7 +73,7 @@ static func strength() -> float:
 
 ## True on the web build only; the native renderers' sun shadows already ground the car.
 static func wanted() -> bool:
-	return Graphics.web() and strength() > 0.0
+	return force or Graphics.web() and strength() > 0.0
 
 
 func _init(for_car: Car = null) -> void:
@@ -75,7 +84,9 @@ func _init(for_car: Car = null) -> void:
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	custom_aabb = AABB(Vector3(-4.0, -1.0, -5.0), Vector3(8.0, 2.0, 10.0))
-	_material.shader = load("res://scripts/car/car_contact_shadow.gdshader")
+	if _shader == null:
+		_shader = load("res://scripts/car/car_contact_shadow.gdshader")
+	_material.shader = _shader
 	# Before the car's glass and the tyre marks, which may then draw over it.
 	_material.render_priority = -10
 	material_override = _material
@@ -99,8 +110,12 @@ func snap() -> void:
 		return
 	_have = false
 	_snapped = true
+	# The wheels' contacts still describe where the car was until the car's next tick,
+	# so the tyres start level with the ground plane and the first fresh tick sets them.
+	_stale_wheels = 1
+	_ground.fill(0.0)
+	_ground_shown.fill(0.0)
 	_sample(0.0)
-	_ground_shown = _ground.duplicate()
 	_place(0.0)
 
 
@@ -133,12 +148,20 @@ func _sample(delta: float) -> void:
 	_offset_prev = _offset if _have else offset
 	_normal = n
 	_offset = offset
+	_have = true
+	# snap() samples with no delta; the wheels are only read on a physics tick.
+	if delta <= 0.0:
+		return
+	if _stale_wheels > 0:
+		_stale_wheels -= 1
+		return
+	var xf := car.global_transform
 	for i in 4:
 		var w: Car.Wheel = car.wheels[i]
-		# A tyre in the air keeps the last ground it touched and fades out by height.
-		if w.grounded:
+		# A tyre in the air keeps the last ground it touched and fades out by height. A
+		# contact far from the tyre is left over from before a teleport.
+		if w.grounded and (w.contact - xf * w.pivot.position).length_squared() < 1.0:
 			_ground[i] = n.dot(w.contact) - offset
-	_have = true
 
 
 # Every rendered frame: the quads under the car's interpolated position.
@@ -176,7 +199,8 @@ func _place(delta: float) -> void:
 		var air := hub.y + LIFT - w.radius - _ground_shown[i]
 		var soft := TYRE_SOFT * (1.0 + clampf(air / TYRE_FADE.y, 0.0, 1.0))
 		var yaw := w.steered.rotation.y
-		_shape[i + 1] = Vector4(hub.x, hub.z, w.width * 0.42 + soft, w.radius * 0.38 + soft)
+		var out := -TYRE_OUT if w.left else TYRE_OUT
+		_shape[i + 1] = Vector4(hub.x + out, hub.z, w.width * 0.42 + soft, w.radius * 0.38 + soft)
 		_look[i + 1] = Vector4(_ground_shown[i], TYRE_ALPHA * s * (1.0 - smoothstep(TYRE_FADE.x, TYRE_FADE.y, air)), yaw, soft)
 	_material.set_shader_parameter("shape", _shape)
 	_material.set_shader_parameter("look", _look)
@@ -195,7 +219,8 @@ func _measure() -> AABB:
 	var inv := car.global_transform.affine_inverse()
 	for n in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
-		if mi.mesh == null or not mi.is_visible_in_tree():
+		# Hidden meshes count too: a car built while hidden still needs its outline.
+		if mi.mesh == null:
 			continue
 		var b := (inv * mi.global_transform) * mi.mesh.get_aabb()
 		box = b if first else box.merge(b)

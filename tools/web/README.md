@@ -79,6 +79,10 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
 - `?perf=1` shows frame times, missed frames, WebGL calls and draws per frame, the
   canvas size and the guard's level in a corner, and returns them from
   `phoneRacer.perf()`.
+- Each car on the web gets a soft contact shadow under its body and tyres
+  (`CarContactShadow`, `game/scripts/car/car_contact_shadow.gd`): one draw per car,
+  laid on the ground under it. Native builds never draw it. `?CONTACT_SHADOW=<x>`
+  scales its strength and `?CONTACT_SHADOW=0` turns it off, for comparisons.
 - The big files are named after their content (`index.<hash>.pck`,
   `index.<hash>.side.wasm`, `racer_godot.<hash>.wasm`, `config.<hash>.js`, the
   fonts...; `hash_names.py`), and a service worker (`game/web/sw.js`) keeps them on
