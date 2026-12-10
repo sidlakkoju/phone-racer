@@ -56,6 +56,7 @@ func _go() -> void:
 	_check(Engine.max_fps == 0, "the 120 fps setting lifts the cap")
 	_check(Graphics.mobile_default_frame_rate("high") == 120 and Graphics.mobile_default_frame_rate("mid") == 60, "high-end phones default to 120, others to 60")
 	_web_ladder(d)
+	_web_jitter()
 	print("frame_guard_test: %d failures" % failures)
 	quit(1 if failures > 0 else 0)
 
@@ -103,4 +104,26 @@ func _web_ladder(d: DriveScene) -> void:
 	_check(not sun.shadow_enabled, "web: and the last one has no sun shadow")
 	g.set_level(0)
 	_check(sun.shadow_enabled == shadows_on and sun.directional_shadow_mode == mode and is_equal_approx(get_root().scaling_3d_scale, top), "web: level 0 restores everything")
+	g.queue_free()
+
+
+## Frames on time but a millisecond or two late (a 120 Hz screen drawing every
+## second frame) aren't slow; frames that miss a vsync are.
+func _web_jitter() -> void:
+	var g := FrameGuard.new()
+	g.web = true
+	g.viewport = get_root()
+	get_root().add_child(g)
+	g.set_level(0)
+	for second in 5:
+		g._settle = 0.0
+		for i in 60:
+			g._process(0.0185 if i % 3 == 0 else 0.0158)
+	_check(g.level == 0, "web: on-time frames with 120 Hz jitter don't lower the resolution")
+	for second in 2:
+		g._settle = 0.0
+		for i in 60:
+			g._process(0.025 if i % 2 == 0 else 0.0167)
+	_check(g.level > 0, "web: frames that miss a vsync on a 120 Hz screen do")
+	g.set_level(0)
 	g.queue_free()

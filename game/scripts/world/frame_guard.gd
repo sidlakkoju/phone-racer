@@ -32,6 +32,12 @@ const WEB_SETTLE_SHADOWS := 6.0
 # A second is slow when a quarter of its frames miss the floor's frame time,
 # so a lone hitch (a shader compiling) doesn't lower anything.
 const WEB_SLOW_SHARE := 0.25
+# A frame missed it when it took WEB_MISSED floor periods or more. A frame that
+# misses vsync takes a whole extra display period (33 ms at 60 Hz, 25 ms on a
+# 120 Hz screen drawing every second frame), while a frame on time varies by a
+# millisecond or two around 16.7 ms: at 120 Hz, a quarter of on-time frames land
+# over 17.5 ms, which kept a Mac that never missed a frame at 60% resolution.
+const WEB_MISSED := 1.35
 
 var viewport: Viewport
 var drive: DriveScene
@@ -79,7 +85,7 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	_frames += 1
-	if web and delta > 1.0 / (floor_fps() * 0.95):
+	if web and delta > WEB_MISSED / floor_fps():
 		_slow_frames += 1
 	if _t < WINDOW:
 		return
