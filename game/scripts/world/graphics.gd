@@ -345,7 +345,8 @@ const WEB := {
 	# instead. But Compatibility draws a shadowed sun as a second, additive pass
 	# that is tonemapped on its own, so sunlit surfaces clip (see sun_gain).
 	"tonemap_in_pass": false,
-	# The sun's energy on the web while it casts a shadow. Compatibility draws a
+	# The sun's energy on the web while it casts a shadow, and the menu's key
+	# light's (see shadowed_light_gain). Compatibility draws a
 	# shadowed directional light as an additive pass encoded on its own and added
 	# to the sRGB-encoded base pass: srgb(base) + srgb(sun) instead of
 	# srgb(base + sun), about 1.5-1.7x too bright on sunlit surfaces next to
@@ -548,6 +549,13 @@ static func view_output(rows: float) -> float:
 		var ratio := maxf(DisplayServer.screen_get_scale(), 1.0)
 		k = minf(minf(WEB_MAX_PIXEL_RATIO / ratio, WEB_MAX_HEIGHT / maxf(rows, 1.0)), 1.0)
 	return k * guard_scale
+
+
+## The factor on a shadow-casting light's energy: WEB.sun_gain on the web (which
+## says why), 1 elsewhere and with tonemap_in_pass. Only for lights that cast a
+## shadow; Compatibility draws the others in the base pass.
+static func shadowed_light_gain() -> float:
+	return float(settings.get("sun_gain", 1.0)) if web() and not tonemap_in_pass() else 1.0
 
 
 ## True when the web build tonemaps in the scene's shaders (see WEB).

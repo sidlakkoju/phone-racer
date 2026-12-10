@@ -238,7 +238,7 @@ func _ready() -> void:
 	elif Graphics.mobile() and carried_settings == null and not ResourceLoader.exists(SavePath.of(RaceDirector.SETTINGS_PATH)):
 		race.settings.graphics = float(Graphics.TIERS.find(Graphics.mobile_default_tier()))
 	# The web always draws the 3D through a View3D: its size is how the web scales
-	# the 3D (see Graphics.WEB, tonemap_in_pass).
+	# the 3D, in one upscale (see Graphics.view_output and FrameGuard.WEB_STEPS).
 	if Graphics.mobile() or Graphics.web() or Graphics.settings.output < 1.0:
 		view = View3D.new()
 		add_child(view)

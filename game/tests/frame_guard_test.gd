@@ -81,7 +81,7 @@ func _web_ladder(d: DriveScene) -> void:
 	for i in 2:
 		g.observe_web(0.5)
 	_check(g.level == 3 and Graphics.guard_msaa and is_equal_approx(Graphics.guard_scale, 0.8), "web: two more take the 3D resolution to 80%")
-	_check(is_equal_approx(get_root().scaling_3d_scale, top), "web: the guard never scales the 3D in the renderer (that would move tonemapping after the MSAA resolve)")
+	_check(is_equal_approx(get_root().scaling_3d_scale, top), "web: the guard never scales the 3D in the renderer (View3D's size is the one upscale)")
 	_check(sun.shadow_enabled == shadows_on and sun.directional_shadow_mode == mode, "web: the sun's shadow is kept while the resolution drops")
 	g.observe_web(0.5)
 	g.observe_web(0.5)

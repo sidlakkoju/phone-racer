@@ -173,8 +173,7 @@ func refresh_graphics() -> void:
 ## goes into AgX's own (its saturation, 1.05 at most, is left out).
 func _web_tone() -> void:
 	var in_pass := Graphics.tonemap_in_pass()
-	var gain := float(Graphics.settings.get("sun_gain", 1.0)) if sun.shadow_enabled and not in_pass else 1.0
-	sun.light_energy = preset.sun_energy * gain
+	sun.light_energy = preset.sun_energy * (Graphics.shadowed_light_gain() if sun.shadow_enabled else 1.0)
 	var agx := preset.agx_contrast if preset.agx_contrast > 0.0 else _agx_default
 	env.tonemap_agx_contrast = agx * preset.contrast if in_pass else agx
 
