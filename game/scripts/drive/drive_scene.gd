@@ -32,6 +32,11 @@ var _next: DriveScene
 var _next_track: RaceTrack
 var _next_line: RacingLine
 var _next_task := -1
+## The web build's pacer while it builds the next scene on the main thread (see
+## _paced_build), and how far it has got: 0 the track, 1 the racing line, 2 the
+## structures and furniture, 3 done.
+var _pacer: BuildPacer
+var _paced_phase := 0
 var _next_args := {}
 var _queued := {}
 var _finishing := false
@@ -55,6 +60,9 @@ var menu_screen := "car"
 var start_after := ""
 var place := "track"
 var solo_hot_lap := false
+## A racing line already built for this scene's track (by the scene that built it in
+## the background, or the web boot scene), so RaceDirector.build_line doesn't load it again.
+var prebuilt_line: RacingLine
 
 # Fastest speed (m/s) since the car last started or reset, and the best of the
 # session, shown on the playground.
@@ -92,6 +100,13 @@ func _enter_tree() -> void:
 		_bench_started = true
 		var bench: Node = load(OS.get_environment("PHONE_RACER_BENCH")).new()
 		get_tree().root.add_child.call_deferred(bench)
+	resolve_track()
+
+
+## Picks the track this scene builds and hands it to its RaceTrack. It reads only this
+## scene's settings and the saved ones, so the web boot scene calls it before the scene
+## enters the tree, to build the track first.
+func resolve_track() -> void:
 	var id := track_choice
 	# The prototype pad and SKETCH_TRACK hand over a drawing directly; they win over
 	# the saved choice when nothing picked a track explicitly. The saved choice only
@@ -148,7 +163,8 @@ func _ready() -> void:
 	add_child(playground)
 	audio.race = race
 	_apply_car_choice()
-	race.build_line(car.tuning)
+	race.build_line(car.tuning, prebuilt_line)
+	prebuilt_line = null
 	recorder = LapRecorder.new()
 	recorder.name = "LapRecorder"
 	recorder.car = car
@@ -264,9 +280,12 @@ func rebuild_for_track(id: String, screen := "track", mode := "") -> void:
 			_next_args["screen"] = screen
 			_next_args["mode"] = mode
 			_queued = {}
-		else:
+			return
+		if _pacer == null:
 			_queued = {"id": id, "screen": screen, "mode": mode}
-		return
+			return
+		# A build on the main thread can stop where it is, so the new one starts now.
+		_cancel_paced()
 	_begin_build(id, screen, mode)
 
 
@@ -288,6 +307,8 @@ func track_build_progress() -> float:
 		return 0.0
 	if _finishing:
 		return 0.95
+	if _pacer != null:
+		return paced_progress(_next_track, _next_line, _paced_phase) * 0.95
 	var line := _next_line
 	if line != null:
 		return 0.62 + 0.28 * line.solve_progress
@@ -299,9 +320,36 @@ func track_build_stage() -> String:
 		return ""
 	if _finishing:
 		return "Finishing up"
+	if _pacer != null:
+		return paced_stage(_next_track, _paced_phase)
 	if _next_line != null:
 		return "Finding the racing line"
 	return _next_track.build_stage
+
+
+## 0..1 progress of a paced build (see _paced_build): the track, then the line, then
+## the structures and furniture. Shared with the web boot scene.
+static func paced_progress(rt: RaceTrack, line: RacingLine, phase: int) -> float:
+	match phase:
+		0:
+			return rt.build_progress / 0.8 * 0.65
+		1:
+			return 0.65 + 0.2 * (line.solve_progress if line != null else 0.0)
+		2:
+			return 0.85 + 0.15 * clampf((rt.build_progress - 0.8) / 0.2, 0.0, 1.0)
+	return 1.0
+
+
+static func paced_stage(rt: RaceTrack, phase: int) -> String:
+	if phase == 1:
+		return "Finding the racing line"
+	return rt.build_stage
+
+
+## True where builds run on the main thread, spread over frames: the web build, which
+## has no threads. PHONE_RACER_PACED=1 forces it elsewhere, for tests.
+static func paced_builds() -> bool:
+	return OS.has_feature("nothreads") or OS.get_environment("PHONE_RACER_PACED") == "1"
 
 
 func _begin_build(id: String, screen: String, mode: String) -> void:
@@ -316,13 +364,47 @@ func _begin_build(id: String, screen: String, mode: String) -> void:
 	_next_track = rt
 	_next_line = null
 	_next_args = {"id": id, "screen": screen, "mode": mode}
+	if paced_builds():
+		_pacer = BuildPacer.new()
+		_paced_phase = 0
+		_paced_build(rt, limits, _pacer)
+		return
 	_next_task = WorkerThreadPool.add_task(func() -> void:
 		rt.prepare()
 		var line := RacingLine.new(rt, limits)
 		_next_line = line
 		# Loads the line saved for this layout, or solves it and saves it for next time.
-		line.build()
+		# The new scene refreshes it for its car (RaceDirector.build_line).
+		line.build(true, false)
 	, false, "Build track")
+
+
+## The web build has no threads, so the next scene is built here on the main thread, a
+## few milliseconds a frame, while this scene and its menu keep drawing. It also places
+## the structures and furniture before the scene enters the tree, which a worker thread
+## can't, so the swap only has the tree entry left. A cancelled build stops at its next
+## yield and never resumes.
+func _paced_build(rt: RaceTrack, limits: CarLimits, pacer: BuildPacer) -> void:
+	await rt.prepare(pacer)
+	var line := RacingLine.new(rt, limits)
+	_next_line = line
+	_paced_phase = 1
+	await line.build(true, false, pacer)
+	_paced_phase = 2
+	await pacer.frame()
+	await rt.finish(pacer)
+	if pacer == _pacer:
+		_paced_phase = 3
+
+
+## Drops the scene being built on the main thread, mid-build.
+func _cancel_paced() -> void:
+	_pacer.cancelled = true
+	_pacer = null
+	_next.free()
+	_next = null
+	_next_track = null
+	_next_line = null
 
 
 ## Returns true when this scene has just handed over to the new one.
@@ -339,10 +421,15 @@ func _poll_build() -> bool:
 			return false
 		_swap_to_next()
 		return true
-	if _next_task < 0 or not WorkerThreadPool.is_task_completed(_next_task):
+	if _pacer != null:
+		if _paced_phase < 3:
+			return false
+		_pacer = null
+	elif _next_task < 0 or not WorkerThreadPool.is_task_completed(_next_task):
 		return false
-	WorkerThreadPool.wait_for_task_completion(_next_task)
-	_next_task = -1
+	else:
+		WorkerThreadPool.wait_for_task_completion(_next_task)
+		_next_task = -1
 	if not _queued.is_empty():
 		var q := _queued
 		_queued = {}
@@ -351,6 +438,12 @@ func _poll_build() -> bool:
 		_begin_build(q["id"], q["screen"], q["mode"])
 		return false
 	_finishing = true
+	# Entering the new scene into the tree can't be split up: say so on the page, whose
+	# animation runs while the game can't draw (a frame shows it before the swap).
+	if menu_ui != null and menu.active:
+		WebPage.busy("Finishing up", menu_ui.build_title, menu_ui.build_card, get_viewport().get_visible_rect().size)
+	else:
+		WebPage.busy("Finishing up")
 	return false
 
 
@@ -366,6 +459,8 @@ func _swap_to_next() -> void:
 	fresh.open_menu = 1
 	fresh.menu_screen = screen
 	fresh.start_after = args["mode"]
+	fresh.prebuilt_line = _next_line
+	_next_line = null
 	fresh.name = name
 	var parent := get_parent()
 	var at := get_index()
@@ -396,6 +491,8 @@ func _swap_to_next() -> void:
 
 
 func _exit_tree() -> void:
+	if _pacer != null:
+		_cancel_paced()
 	# A build still running holds the scene it builds; let it finish before dropping both.
 	if _next_task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_next_task)
@@ -899,6 +996,8 @@ func _process(delta: float) -> void:
 	if _poll_build():
 		return
 	WebPage.ready()
+	if _next == null:
+		WebPage.idle()
 	remote.process()
 	if watched != null and (not race.in_race() or not race.competitors.has(watched) or not is_instance_valid(watched.car)):
 		watch_own()

@@ -114,17 +114,24 @@ var _visual_root: Node3D
 var _lights: TrackLights
 
 
-func build() -> void:
+## With a pacer (the web build) the work is spread over frames; callers await it.
+func build(pacer: BuildPacer = null) -> void:
 	hd = FurnitureCatalog.has_hd() and OS.get_environment("FURNITURE_HD") != "0"
 	_rng.seed = SEED
 	_prep()
-	_barrier_lines()
+	await _barrier_lines(pacer)
+	if pacer != null and pacer.due():
+		await pacer.frame()
 	_lay_barriers()
+	if pacer != null and pacer.due():
+		await pacer.frame()
 	_complex()
 	_marshal_posts()
 	_floodlights()
 	_sponsor_boards()
-	_build_collision()
+	if pacer != null and pacer.due():
+		await pacer.frame()
+	await _build_collision(pacer)
 	_build_garages()
 	_visual_root = Node3D.new()
 	_visual_root.name = "Visuals"
@@ -133,8 +140,10 @@ func build() -> void:
 	if DisplayServer.get_name() == "headless":
 		hd = false
 		return
+	if pacer != null and pacer.due():
+		await pacer.frame()
 	if hd:
-		_render(items, _visual_root)
+		await _render(items, _visual_root, pacer)
 	else:
 		_render_stand_ins()
 
@@ -332,11 +341,13 @@ func _violation(q: Vector2, own: int = -1) -> float:
 	return worst
 
 
-func _barrier_lines() -> void:
+func _barrier_lines(pacer: BuildPacer = null) -> void:
 	for sd in [-1, 1]:
 		var r := PackedFloat32Array()
 		r.resize(n)
 		for i in n:
+			if pacer != null and i & 63 == 0 and pacer.due():
+				await pacer.frame()
 			r[i] = _requirement(i, sd)
 		req[sd] = r
 	for sd in [-1, 1]:
@@ -353,6 +364,8 @@ func _barrier_lines() -> void:
 		var fit := PackedFloat32Array()
 		fit.resize(n)
 		for i in n:
+			if pacer != null and i & 63 == 0 and pacer.due():
+				await pacer.frame()
 			fit[i] = _fit(i, sd, d[i], r[i])
 		var cut := PackedFloat32Array()
 		cut.resize(n)
@@ -364,6 +377,8 @@ func _barrier_lines() -> void:
 		for i in n:
 			smooth[i] = d[i] - cut[i]
 		for i in n:
+			if pacer != null and i & 63 == 0 and pacer.due():
+				await pacer.frame()
 			if fit[i] < 0.0 or smooth[i] < r[i] - 0.05 or _violation(_at(i, sd, smooth[i]), i) > 0.4:
 				smooth[i] = -1.0
 			# A bridge's parapets and a tunnel's walls are the barrier where they stand.
@@ -373,6 +388,8 @@ func _barrier_lines() -> void:
 		var kinds := PackedByteArray()
 		kinds.resize(n)
 		for i in n:
+			if pacer != null and i & 63 == 0 and pacer.due():
+				await pacer.frame()
 			kinds[i] = _kind(i, sd, smooth[i])
 		_drop_short(kinds, 4)
 		line_kind[sd] = kinds
@@ -1180,9 +1197,11 @@ func _on_road(it: Array) -> bool:
 	return false
 
 
-func _build_collision() -> void:
+func _build_collision(pacer: BuildPacer = null) -> void:
 	var kept: Array = []
 	for it: Array in items:
+		if pacer != null and pacer.due():
+			await pacer.frame()
 		if _on_road(it):
 			push_warning("furniture: %s would stand on the road, skipped" % it[0])
 		else:
@@ -1195,9 +1214,10 @@ func _build_collision() -> void:
 	var mat := PhysicsMaterial.new()
 	mat.friction = WALL_FRICTION
 	_body.physics_material_override = mat
-	add_child(_body)
 	var count := 0
 	for it: Array in items:
+		if pacer != null and pacer.due():
+			await pacer.frame()
 		var fam: String = it[3]
 		for box: Array in FurnitureCatalog.boxes(fam):
 			var xf: Transform3D = it[2]
@@ -1217,6 +1237,9 @@ func _build_collision() -> void:
 			cs.transform = Transform3D(Basis(bx, by, bz), centre)
 			_body.add_child(cs)
 			count += 1
+	# Added once its shapes are in: adding ~900 shapes to a body already in the tree costs
+	# a physics-server update each (219 -> 46 ms for the circuit).
+	add_child(_body)
 	if OS.get_environment("FURNITURE_LOG") == "1":
 		print("furniture: %d items, %d collision boxes" % [items.size(), count])
 
@@ -1231,7 +1254,7 @@ func _build_garages() -> void:
 			return
 
 
-func _render(list: Array, root: Node3D) -> void:
+func _render(list: Array, root: Node3D, pacer: BuildPacer = null) -> void:
 	var groups := {}
 	var trims := {}
 	for it: Array in list:
@@ -1257,6 +1280,8 @@ func _render(list: Array, root: Node3D) -> void:
 			(groups[gkey] as Array).append(xf)
 			(trims[gkey] as Array).append(trim)
 	for key: String in groups:
+		if pacer != null and pacer.due():
+			await pacer.frame()
 		var parts := key.split("|")
 		var asset := parts[0]
 		var cls := parts[1]

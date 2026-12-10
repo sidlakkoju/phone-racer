@@ -61,6 +61,20 @@ body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit
 .phone { width: 44px; height: 76px; border: 3px solid var(--text); border-radius: 10px; animation: turn 2.4s ease-in-out infinite; }
 @keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
 @media (orientation: portrait) { body.touch.started #rotate { display: flex; } }
+/* Over the game's build card while the game can't draw (a new scene entering the tree):
+   the bar's transform animation runs on the compositor, so it keeps moving. --u is
+   CSS pixels per unit of the game's interface. */
+#busy {
+	position: fixed; z-index: 2; box-sizing: border-box; --u: 1px;
+	left: 50%; bottom: calc(42 * var(--u)); width: calc(440 * var(--u)); height: calc(128 * var(--u)); transform: translateX(-50%);
+	padding: calc(22 * var(--u)) calc(30 * var(--u)) 0; border-radius: calc(32 * var(--u));
+	background: rgba(30, 30, 30, 0.97); border: 1px solid var(--hairline); text-align: left;
+}
+#busy.placed { transform: none; bottom: auto; }
+#busy[hidden] { display: none; }
+#busy .label { font-size: calc(14 * var(--u)); letter-spacing: 0.12em; margin: 0; }
+#busy-title { font: 700 calc(24 * var(--u))/1.25 "Inter Tight", system-ui, sans-serif; margin: calc(6 * var(--u)) 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#busy .bar { height: calc(8 * var(--u)); margin-top: calc(10 * var(--u)); }
 .only-touch { display: none; }
 body.touch .only-touch { display: revert; }
 body.touch .only-desk { display: none; }
@@ -106,6 +120,8 @@ $GODOT_HEAD_INCLUDE
 	<p class="title">Phone Racer</p>
 	<div class="card" id="notice"></div>
 </div>
+
+<div id="busy" hidden><p class="label" id="busy-stage"></p><p id="busy-title"></p><div class="bar busy"><div></div></div></div>
 
 <div id="rotate" class="overlay">
 	<div class="phone"></div>
@@ -273,6 +289,20 @@ const engine = new Engine(GODOT_CONFIG);
 		amount.textContent = '';
 		bar.classList.add('busy');
 		bar.firstElementChild.style.width = '';
+		// The first track build reports its progress (scripts/web/boot_web.gd); below 0
+		// is a part that can't, and the bar goes back to its busy animation.
+		window.phoneRacer.buildProgress = function (text, fraction) {
+			stage.textContent = text;
+			if (fraction < 0) {
+				amount.textContent = '';
+				bar.classList.add('busy');
+				bar.firstElementChild.style.width = '';
+				return;
+			}
+			bar.classList.remove('busy');
+			bar.firstElementChild.style.width = (100 * fraction).toFixed(1) + '%';
+			amount.textContent = Math.round(100 * fraction) + '%';
+		};
 		if (window.phoneRacer.gameReady) showGame();
 		else window.phoneRacer.onGameReady = function () { window.phoneRacer.gameReady = true; showGame(); };
 	}
@@ -306,6 +336,24 @@ const engine = new Engine(GODOT_CONFIG);
 			ready.hidden = true;
 		}, { once: true });
 	}
+
+	// The busy card (web_page.gd busy()): over the game's own card when it gives its
+	// place (x, y, w, h and the interface's size vw, vh in its units), else low centre.
+	const busy = document.getElementById('busy');
+	window.phoneRacer.busy = function (card) {
+		document.getElementById('busy-stage').textContent = card.stage || '';
+		document.getElementById('busy-title').textContent = card.title || '';
+		const u = card.vh > 0 ? innerHeight / card.vh : innerHeight / 900;
+		busy.style.setProperty('--u', u + 'px');
+		const placed = card.w > 0 && card.vw > 0;
+		busy.classList.toggle('placed', placed);
+		busy.style.left = placed ? (100 * card.x / card.vw) + '%' : '';
+		busy.style.top = placed ? (100 * card.y / card.vh) + '%' : '';
+		busy.style.width = placed ? (100 * card.w / card.vw) + '%' : '';
+		busy.style.height = placed ? (100 * card.h / card.vh) + '%' : '';
+		busy.hidden = false;
+	};
+	window.phoneRacer.idle = function () { busy.hidden = true; };
 
 	document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
 		e.preventDefault();

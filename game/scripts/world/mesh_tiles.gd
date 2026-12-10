@@ -2,11 +2,14 @@ class_name MeshTiles
 extends RefCounted
 
 
-static func build(name: String, arrays: Array, material: Material, tile: float) -> Node3D:
+## With a pacer (the web build), the work is spread over frames; callers await it.
+static func build(name: String, arrays: Array, material: Material, tile: float, pacer: BuildPacer = null) -> Node3D:
 	var root := Node3D.new()
 	root.name = name
-	var parts := split(arrays, tile)
+	var parts: Array[Array] = await split(arrays, tile, pacer)
 	for i in parts.size():
+		if pacer != null and pacer.due():
+			await pacer.frame()
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, parts[i])
 		mesh.surface_set_material(0, material)
@@ -18,7 +21,7 @@ static func build(name: String, arrays: Array, material: Material, tile: float) 
 	return root
 
 
-static func split(arrays: Array, tile: float) -> Array[Array]:
+static func split(arrays: Array, tile: float, pacer: BuildPacer = null) -> Array[Array]:
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	var tris := idx.size() / 3
@@ -26,6 +29,8 @@ static func split(arrays: Array, tile: float) -> Array[Array]:
 	tri_tile.resize(tris)
 	var keys := {}
 	for t in tris:
+		if pacer != null and t & 4095 == 0 and pacer.due():
+			await pacer.frame()
 		var c := verts[idx[t * 3]] + verts[idx[t * 3 + 1]] + verts[idx[t * 3 + 2]]
 		var key := Vector2i(floori(c.x / (3.0 * tile)), floori(c.z / (3.0 * tile)))
 		var k: int = keys.get(key, -1)
@@ -50,11 +55,15 @@ static func split(arrays: Array, tile: float) -> Array[Array]:
 	remap.fill(-1)
 	var out: Array[Array] = []
 	for k in keys.size():
+		if pacer != null and pacer.due():
+			await pacer.frame()
 		var used := PackedInt32Array()
 		var ti := PackedInt32Array()
 		ti.resize((counts[k + 1] - counts[k]) * 3)
 		var w := 0
 		for o in range(counts[k], counts[k + 1]):
+			if pacer != null and o & 4095 == 0 and pacer.due():
+				await pacer.frame()
 			var t := order[o]
 			for j in 3:
 				var v := idx[t * 3 + j]
@@ -72,6 +81,8 @@ static func split(arrays: Array, tile: float) -> Array[Array]:
 			if a == Mesh.ARRAY_INDEX or arrays[a] == null:
 				continue
 			part[a] = _gather(arrays[a], used, 4 if a == Mesh.ARRAY_TANGENT else 1)
+			if pacer != null and pacer.due():
+				await pacer.frame()
 		out.append(part)
 	return out
 
