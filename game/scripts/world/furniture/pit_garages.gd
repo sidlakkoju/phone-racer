@@ -90,6 +90,8 @@ func add_visuals(root: Node3D, door: Callable, bay: Callable) -> void:
 		light.light_specular = 0.0
 		light.shadow_enabled = false
 		light.visible = false
+		# It comes on as a car nears the garage (see ShaderWarmup).
+		light.set_meta(&"warmup_may_light", true)
 		root.add_child(light)
 		lights.append(light)
 	_draw_doors()

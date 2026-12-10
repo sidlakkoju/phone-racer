@@ -496,6 +496,11 @@ func _build_maps() -> void:
 	RenderingServer.global_shader_parameter_set("flood_grid", _grid_tex)
 
 
+## True when the floodlights are on, and with them the spots that follow the cars.
+func lit() -> bool:
+	return _strength > 0.0
+
+
 func set_preset(p: SkyPreset) -> void:
 	_strength = p.flood_energy
 	if _strength > 0.0 and not _mapped:

@@ -4,6 +4,8 @@ extends Node3D
 # Where the player's car waits, hidden, while the menu or an AI hot lap runs.
 const PARK_SPAWN := Transform3D(Basis(), Vector3(0, 0.7, 0))
 const HOT_LAP_LEVEL := 5.0
+## What the loading card says while the web build warms its shaders up.
+const WARMUP_STAGE := "Preparing the graphics"
 const SOLO_RUN_UP := 60
 
 @onready var car: Car = $Car
@@ -51,6 +53,12 @@ var pause_menu: PauseMenu
 var car_controls: CarControls
 var settings_panel: SettingsPanel
 var touch: TouchControls
+## The web build's shader warm-up while it runs (see ShaderWarmup), what covers the
+## picture meanwhile (a held frame; at startup the page's loading screen does), and
+## what to do once it's done.
+var warmup: ShaderWarmup
+var cover: CanvasLayer
+var _after_warmup := Callable()
 var open_menu := -1
 ## Set by rebuild_for_track on the scene that replaces this one: the track to build,
 ## the settings to keep, the menu step to open on and a mode to start straight away.
@@ -250,6 +258,8 @@ func _ready() -> void:
 			menu.start.call_deferred()
 	else:
 		goto("track")
+	if ShaderWarmup.enabled():
+		_warm_up()
 
 
 ## Which catalogue track this scene was built with: "circuit", "user:<id>", or
@@ -466,18 +476,12 @@ func _swap_to_next() -> void:
 	var parent := get_parent()
 	var at := get_index()
 	var was_current := tree.current_scene == self
-	# Hold the last frame on screen while the old scene goes and the new one finishes.
-	var still := CanvasLayer.new()
-	still.layer = 100
-	var shot := TextureRect.new()
-	shot.texture = ImageTexture.create_from_image(get_viewport().get_texture().get_image())
-	shot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shot.stretch_mode = TextureRect.STRETCH_SCALE
-	# The image is the window's full pixel size; without this the rect grows to it and
-	# the held frame is drawn zoomed in and cropped.
-	shot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	still.add_child(shot)
-	tree.root.add_child(still)
+	# Hold the last frame on screen while the old scene goes and the new one finishes
+	# (and, on the web, warms its shaders up behind it).
+	var still := _hold_frame()
+	var warms := ShaderWarmup.enabled()
+	if warms:
+		fresh.cover = still
 	parent.remove_child(self)
 	if current == self:
 		current = null
@@ -487,11 +491,82 @@ func _swap_to_next() -> void:
 		parent.move_child(fresh, mini(at, parent.get_child_count() - 1))
 		if was_current:
 			tree.current_scene = fresh
-		still.queue_free()
+		if not warms:
+			still.queue_free()
 	, CONNECT_ONE_SHOT)
 
 
+## Puts the frame on screen now over everything until the returned layer is freed.
+func _hold_frame() -> CanvasLayer:
+	var still := CanvasLayer.new()
+	still.layer = 100
+	var shot := TextureRect.new()
+	var image := get_viewport().get_texture().get_image()
+	if image != null:
+		shot.texture = ImageTexture.create_from_image(image)
+	shot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shot.stretch_mode = TextureRect.STRETCH_SCALE
+	# The image is the window's full pixel size; without this the rect grows to it and
+	# the held frame is drawn zoomed in and cropped.
+	shot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	# Clicks and taps on the held frame go nowhere.
+	shot.mouse_filter = Control.MOUSE_FILTER_STOP
+	still.add_child(shot)
+	get_tree().root.add_child(still)
+	return still
+
+
+## Runs the shader warm-up (see ShaderWarmup), with `then` called when it's done.
+func _warm_up(then := Callable()) -> void:
+	_after_warmup = then
+	warmup = ShaderWarmup.new()
+	warmup.drive = self
+	add_child(warmup)
+
+
+## Called by the menu before it starts driving: when the lighting or graphics changed
+## since the shaders were last warmed up, warms them up first, behind the last frame
+## held on screen, and calls `then` after. Returns false when there's nothing to do.
+func warm_up_first(then: Callable) -> bool:
+	if not ShaderWarmup.enabled():
+		return false
+	if warmup != null:
+		_after_warmup = then
+		return true
+	if ShaderWarmup.warmed_key == ShaderWarmup.state_key():
+		return false
+	cover = _hold_frame()
+	WebPage.busy(WARMUP_STAGE)
+	_warm_up(then)
+	return true
+
+
+## Reports the warm-up's progress while it runs, and clears up after it.
+func _poll_warmup() -> void:
+	if not warmup.done:
+		var shown := "%s  %d%%" % [WARMUP_STAGE, roundi(warmup.progress * 100.0)]
+		if WebPage.is_ready():
+			WebPage.busy_stage(shown)
+		else:
+			WebPage.loading(WARMUP_STAGE, warmup.progress)
+		return
+	if OS.is_stdout_verbose() or OS.has_feature("web"):
+		print("Shader warm-up: %d proxies %s in %d frames, %.0f ms (cars %.0f ms, plan %.0f ms)" % [warmup.proxies, warmup.cell_jobs, warmup.frames, warmup.elapsed_usec / 1000.0, warmup.cars_usec / 1000.0, warmup.plan_usec / 1000.0])
+	warmup.queue_free()
+	warmup = null
+	if cover != null:
+		cover.queue_free()
+		cover = null
+	var then := _after_warmup
+	_after_warmup = Callable()
+	if then.is_valid():
+		then.call()
+
+
 func _exit_tree() -> void:
+	if cover != null:
+		cover.queue_free()
+		cover = null
 	if _pacer != null:
 		_cancel_paced()
 	# A build still running holds the scene it builds; let it finish before dropping both.
@@ -997,9 +1072,12 @@ func restore_state(s: Array) -> void:
 func _process(delta: float) -> void:
 	if _poll_build():
 		return
-	WebPage.ready()
-	if _next == null:
-		WebPage.idle()
+	if warmup != null:
+		_poll_warmup()
+	if warmup == null:
+		WebPage.ready()
+		if _next == null:
+			WebPage.idle()
 	remote.process()
 	if watched != null and (not race.in_race() or not race.competitors.has(watched) or not is_instance_valid(watched.car)):
 		watch_own()
