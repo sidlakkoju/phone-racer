@@ -64,7 +64,19 @@ func set_output(k: float) -> void:
 	_resize()
 
 
+## Resizes the picture after the graphics settings or the web FrameGuard change.
+## On the web the size comes from Graphics.view_output and follows the window, so
+## going fullscreen or resizing the page keeps the 3D at the intended density.
+func refresh() -> void:
+	if Graphics.web():
+		_resize()
+	else:
+		set_output(Graphics.settings.output)
+
+
 func _resize() -> void:
+	if Graphics.web():
+		output = clampf(Graphics.view_output(float(get_tree().root.size.y)), 0.25, 1.0)
 	var size := Vector2(get_tree().root.size) * output
 	viewport.size = Vector2i(maxi(roundi(size.x), 1), maxi(roundi(size.y), 1))
 

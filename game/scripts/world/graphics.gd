@@ -338,10 +338,28 @@ const WEB := {
 	"static_probes": false,
 	"glow_bicubic": false,
 	"sky_radiance": 256,
+	# Tonemap in the scene's own shaders, so MSAA averages finished colours.
+	# Glow, colour adjustments or 3D scaling move tonemapping into a pass after
+	# the MSAA resolve, which then averages HDR samples: an edge pixel half on
+	# the white car came out 70-90% of the way to the car's colour instead of
+	# half, so bright edges stayed hard steps that crawl in motion. With this on,
+	# the web build draws no glow or adjustments and never scales the 3D (any
+	# scale below 1 brings the post pass back); the FrameGuard sizes the 3D
+	# picture through View3D instead. Never toggled while driving: it picks
+	# other shader variants. ?GFX_SET=tonemap_in_pass=0 shows the old path.
+	"tonemap_in_pass": true,
+	# A factor on the presets' exposure with tonemap_in_pass, to try one without
+	# a rebuild (?GFX_SET=tone_exposure=0.85). The old path flattened the
+	# brightest colours, as if clipped near linear 1.0 before tonemapping, so
+	# sunlit white surfaces now come out brighter.
+	"tone_exposure": 1.0,
 }
 
-## Tallest 3D picture the desktop web version draws, in pixels.
-const WEB_MAX_HEIGHT := 1440.0
+## The desktop web version draws the 3D at no more than this many canvas
+## pixels per CSS pixel, and at no more than WEB_MAX_HEIGHT rows, and the
+## browser scales it to the canvas.
+const WEB_MAX_PIXEL_RATIO := 1.65
+const WEB_MAX_HEIGHT := 1800.0
 # Phones render the 3D at this fraction of the screen's real resolution and
 # draw the UI sharp. The page reports at most a 2x screen (web/shell.html), so
 # on a 3x phone the fraction of the canvas is 1.5 times this.
@@ -356,6 +374,8 @@ static var view: Viewport
 ## shadow drawn near the camera only (1) or not at all (2).
 static var guard_scale := 1.0
 static var guard_shadows := 0
+## The web FrameGuard's first cut: 4x MSAA drawn at 2x.
+static var guard_msaa := false
 
 
 static func _env_tier() -> String:
@@ -474,12 +494,7 @@ static func _load(name: String) -> Dictionary:
 			s.output = minf(WEB_TOUCH_OUTPUT.get(name, 0.6) * WebPage.pixel_ratio_cut(), 1.0)
 			# Phone GPUs pay for every sample; 2x keeps the edges clean at this size.
 			s.aa = "msaa2"
-		else:
-			# A high-density screen makes the canvas twice the page's size or more;
-			# draw the 3D at no more than WEB_MAX_HEIGHT rows and let the browser scale.
-			var rows := float(DisplayServer.window_get_size().y)
-			if rows > WEB_MAX_HEIGHT:
-				s.output = WEB_MAX_HEIGHT / rows
+		# The desktop's 3D size follows the window: see view_output().
 	elif OS.has_feature("mobile") or env("GFX_MOBILE") == "1":
 		_mobile(s, name)
 	if env("GFX_AA") != "":
@@ -520,6 +535,36 @@ static func _load(name: String) -> Dictionary:
 	return s
 
 
+## The 3D picture's size as a fraction of a window `rows` pixels tall. On the
+## desktop web a high-density screen makes the canvas twice the page's size or
+## more, so the 3D is drawn at no more than WEB_MAX_PIXEL_RATIO and WEB_MAX_HEIGHT
+## and the browser scales it up; the web FrameGuard's resolution cut comes on top,
+## in the same single upscale.
+static func view_output(rows: float) -> float:
+	var k: float = settings.output
+	if not web():
+		return k
+	if not WebPage.touch() and env("GFX_OUTPUT") == "":
+		var ratio := maxf(DisplayServer.screen_get_scale(), 1.0)
+		k = minf(minf(WEB_MAX_PIXEL_RATIO / ratio, WEB_MAX_HEIGHT / maxf(rows, 1.0)), 1.0)
+	return k * guard_scale
+
+
+## True when the web build tonemaps in the scene's shaders (see WEB).
+static func tonemap_in_pass() -> bool:
+	return web() and bool(settings.get("tonemap_in_pass", false))
+
+
+## The MSAA a viewport draws with for the current settings and web FrameGuard cut.
+static func msaa_mode() -> Viewport.MSAA:
+	match settings.aa:
+		"msaa":
+			return Viewport.MSAA_2X if guard_msaa else Viewport.MSAA_4X
+		"msaa2":
+			return Viewport.MSAA_2X
+	return Viewport.MSAA_DISABLED
+
+
 static func _atlas_size(want: int) -> int:
 	var size := want
 	var rd := RenderingServer.get_rendering_device()
@@ -533,7 +578,8 @@ static func _atlas_size(want: int) -> int:
 static func apply(viewport: Viewport) -> void:
 	view = viewport
 	quality()
-	viewport.scaling_3d_scale = settings.scale * guard_scale
+	# The web FrameGuard's resolution cut sizes View3D's picture (view_output).
+	viewport.scaling_3d_scale = settings.scale
 	viewport.anisotropic_filtering_level = settings.aniso as Viewport.AnisotropicFiltering
 	viewport.mesh_lod_threshold = settings.mesh_lod_threshold
 	viewport.use_debanding = settings.debanding
@@ -541,7 +587,7 @@ static func apply(viewport: Viewport) -> void:
 	viewport.fsr_sharpness = settings.fsr_sharpness
 	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	viewport.use_taa = false
-	viewport.msaa_3d = Viewport.MSAA_DISABLED
+	viewport.msaa_3d = msaa_mode()
 	match settings.scale_mode:
 		"fsr":
 			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
@@ -564,10 +610,8 @@ static func apply(viewport: Viewport) -> void:
 			viewport.use_taa = true
 			viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
 			temporal = true
-		"msaa":
-			viewport.msaa_3d = Viewport.MSAA_4X
-		"msaa2":
-			viewport.msaa_3d = Viewport.MSAA_2X
+		"msaa", "msaa2":
+			pass
 		"fxaa":
 			viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 		"metalfx":
@@ -604,7 +648,9 @@ static func tweak(env: Environment, sun: DirectionalLight3D, sun_angle: float) -
 	env.ssr_enabled = settings.ssr
 	env.ssr_max_steps = settings.ssr_steps
 	env.ssr_depth_tolerance = 0.2
-	env.glow_enabled = settings.glow
+	env.glow_enabled = settings.glow and not tonemap_in_pass()
+	if web():
+		env.adjustment_enabled = not tonemap_in_pass()
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN if settings.glow_blend == "screen" else Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.fog_enabled = settings.fog
 	env.sdfgi_enabled = settings.sdfgi

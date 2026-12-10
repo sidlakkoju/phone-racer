@@ -75,16 +75,20 @@ func _web_ladder(d: DriveScene) -> void:
 	var top: float = Graphics.settings.scale
 	g.observe_web(0.1)
 	_check(g.level == 0, "web: a few slow frames in a second change nothing")
-	for i in 4:
+	Graphics.settings.aa = "msaa"
+	g.observe_web(0.5)
+	_check(g.level == 1 and Graphics.guard_msaa and is_equal_approx(Graphics.guard_scale, 1.0) and get_root().msaa_3d == Viewport.MSAA_2X, "web: the first slow second draws 4x MSAA at 2x, at full resolution")
+	for i in 2:
 		g.observe_web(0.5)
-	_check(g.level == 4 and is_equal_approx(get_root().scaling_3d_scale, top * 0.6), "web: four slow seconds take the 3D resolution to 60%")
+	_check(g.level == 3 and Graphics.guard_msaa and is_equal_approx(Graphics.guard_scale, 0.8), "web: two more take the 3D resolution to 80%")
+	_check(is_equal_approx(get_root().scaling_3d_scale, top), "web: the guard never scales the 3D in the renderer (that would move tonemapping after the MSAA resolve)")
 	_check(sun.shadow_enabled == shadows_on and sun.directional_shadow_mode == mode, "web: the sun's shadow is kept while the resolution drops")
 	g.observe_web(0.5)
 	g.observe_web(0.5)
-	var last := FrameGuard.WEB_AUTO_LEVELS - 1
-	_check(g.level == last and sun.shadow_enabled == shadows_on and sun.directional_shadow_mode == mode, "web: the guard stops at 60% and never changes the shadow on its own (that would compile shaders mid-drive)")
+	var last := FrameGuard.auto_levels() - 1
+	_check(g.level == last and sun.shadow_enabled == shadows_on and sun.directional_shadow_mode == mode, "web: the guard stops at 80% and never changes the shadow on its own (that would compile shaders mid-drive)")
 	d.set_graphics(Graphics.TIERS.find("medium"))
-	_check(is_equal_approx(get_root().scaling_3d_scale, Graphics.settings.scale * 0.6), "web: changing the graphics tier keeps the guard's cuts")
+	_check(is_equal_approx(Graphics.guard_scale, 0.8) and Graphics.guard_msaa, "web: changing the graphics tier keeps the guard's cuts")
 	d.set_graphics(Graphics.TIERS.find("default"))
 	for i in 7:
 		g.observe_web(0.0)
@@ -98,12 +102,16 @@ func _web_ladder(d: DriveScene) -> void:
 	_check(g.level == last, "web: after a relapse the guard waits longer before trying again")
 	g.observe_web(0.0)
 	_check(g.level == last - 1, "web: ...sixteen good seconds")
-	g.set_level(FrameGuard.WEB_AUTO_LEVELS)
+	g.set_level(FrameGuard.auto_levels())
 	_check(sun.directional_shadow_mode == DirectionalLight3D.SHADOW_ORTHOGONAL and sun.directional_shadow_max_distance <= FrameGuard.WEB_SHADOW_NEAR, "web: the level set by hand after it draws the shadow near the camera in one map")
-	g.set_level(FrameGuard.WEB_LEVELS - 1)
+	g.set_level(FrameGuard.levels() - 1)
 	_check(not sun.shadow_enabled, "web: and the last one has no sun shadow")
+	Graphics.settings.aa = "msaa"
 	g.set_level(0)
 	_check(sun.shadow_enabled == shadows_on and sun.directional_shadow_mode == mode and is_equal_approx(get_root().scaling_3d_scale, top), "web: level 0 restores everything")
+	_check(not Graphics.guard_msaa and is_equal_approx(Graphics.guard_scale, 1.0) and get_root().msaa_3d == Viewport.MSAA_4X, "web: ...including 4x MSAA and full resolution")
+	Graphics.settings.aa = Graphics.table(Graphics.tier).aa
+	get_root().msaa_3d = Viewport.MSAA_DISABLED
 	g.queue_free()
 
 
