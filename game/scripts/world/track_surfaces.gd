@@ -22,12 +22,14 @@ const MATERIALS := ["asphalt", "patch", "lawn", "meadow", "dry", "dirt", "rock",
 ## bright, saturated patterns show every jaggy and shimmer the web has left, so
 ## these are calmer than the shaders' own, after the two web games the owner
 ## benchmarks against:
-## - The lawn and the far meadow are a muted sage instead of lime, with the mow
+## - The lawn and the far meadow are a muted olive instead of lime, with the mow
 ##   stripes at about 7.5% instead of 13%.
-## - Kerb and run-off red keeps ragingbot's hue (0.44, 0.034, 0.03), darker so it
-##   reads as brick red, not coral, under this sun; the white is its off-white.
-## - The lines are coastlinedrive's bone #EDE7DC and its yellow #E6A530, which the
-##   road shader still multiplies by the asphalt's grit.
+## - Kerb and run-off red is a dark brick red. Raising its green, as ragingbot's
+##   (0.44, 0.034, 0.03) does, turns it orange under this sun. The kerb white is
+##   ragingbot's off-white.
+## - The lines are a warm grey, which still reads as white paint: the tonemapper
+##   squeezes the top of the range, so anything brighter looks no calmer than
+##   pure white. The pit-box yellow is an ochre to match.
 ## The night keeps the shaders' values, which look right under the floodlights.
 const WEB_DAY := {
 	"terrain": {
@@ -35,15 +37,15 @@ const WEB_DAY := {
 		"meadow_tint": Color(0.72, 0.72, 0.86),
 		"mow_contrast": 0.075,
 		"runoff_a": Vector3(0.5, 0.49, 0.46),
-		"runoff_b": Vector3(0.3, 0.024, 0.021),
+		"runoff_b": Vector3(0.26, 0.012, 0.014),
 	},
 	"curb": {
-		"red_paint": Vector3(0.3, 0.024, 0.021),
+		"red_paint": Vector3(0.26, 0.012, 0.014),
 		"white_paint": Vector3(0.62, 0.61, 0.57),
 	},
 	"road": {
-		"paint_white": Color("#ede7dc"),
-		"box_yellow": Color("#e6a530"),
+		"paint_white": Color("#a6a198"),
+		"box_yellow": Color("#bf8a30"),
 	},
 }
 
