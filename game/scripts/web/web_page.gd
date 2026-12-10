@@ -11,6 +11,7 @@ static var _touch := -1
 static var _ready_sent := false
 static var _busy := false
 static var _on_hidden: JavaScriptObject
+static var _busy_data := {}
 
 
 static func active() -> bool:
@@ -111,7 +112,21 @@ static func busy(stage: String, title := "", card := Rect2(), view := Vector2.ZE
 		return
 	_busy = true
 	var data := {"stage": stage, "title": title, "x": card.position.x, "y": card.position.y, "w": card.size.x, "h": card.size.y, "vw": view.x, "vh": view.y}
+	_busy_data = data
 	JavaScriptBridge.eval("window.phoneRacer && window.phoneRacer.busy && window.phoneRacer.busy(%s)" % JSON.stringify(data), true)
+
+
+## Changes what the busy card says, keeping where it is.
+static func busy_stage(stage: String) -> void:
+	if not active() or not _busy or _busy_data.get("stage", "") == stage:
+		return
+	_busy_data["stage"] = stage
+	JavaScriptBridge.eval("window.phoneRacer && window.phoneRacer.busy && window.phoneRacer.busy(%s)" % JSON.stringify(_busy_data), true)
+
+
+## True once the page's loading screen has gone (see ready()).
+static func is_ready() -> bool:
+	return _ready_sent
 
 
 ## Takes the busy card down. Cheap to call every frame.

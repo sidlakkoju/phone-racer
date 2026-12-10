@@ -1,0 +1,163 @@
+extends SceneTree
+## The web build's shader warm-up (ShaderWarmup), forced on here with
+## PHONE_RACER_WARMUP=1: it draws every material in the scene, the other cars' too,
+## leaves nothing behind, gives the camera back, and runs again before driving when
+## the lighting changed in the menu. Without the variable (a native build) it never runs.
+##   PHONE_RACER_PORT=0 godot --headless --fixed-fps 120 --path . --script res://tests/shader_warmup_test.gd
+
+var failures := 0
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("PASS  " if ok else "FAIL  ") + what)
+	if not ok:
+		failures += 1
+
+
+func _initialize() -> void:
+	OS.set_environment("PHONE_RACER_NO_SAVE", "1")
+	_go.call_deferred()
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await process_frame
+
+
+func _scene() -> DriveScene:
+	var d: DriveScene = load("res://scenes/drive.tscn").instantiate()
+	d.open_menu = 1
+	get_root().add_child(d)
+	return d
+
+
+func _go() -> void:
+	OS.set_environment("PHONE_RACER_WARMUP", "")
+	var d := _scene()
+	await _frames(5)
+	_check(d.warmup == null and d.find_children("*", "ShaderWarmup", true, false).is_empty(), "native builds don't warm up")
+	d.free()
+	await _frames(2)
+
+	OS.set_environment("PHONE_RACER_WARMUP", "1")
+	d = _scene()
+	var menu_camera := d.showroom.camera
+	_check(d.warmup != null, "the web build warms up as the scene starts")
+	var w := d.warmup
+	var waited := 0
+	var made := 0
+	while d.warmup != null and waited < 600:
+		made = d.warmup.proxies
+		await _frames(1)
+		waited += 1
+		if d.warmup != null and d.warmup._eye != null:
+			_check_once("the warm-up draws from a camera of its own", get_root().get_camera_3d() == d.warmup._eye)
+	_check(d.warmup == null, "it finishes (%d frames, %d proxies)" % [waited, made])
+	_check(get_root().get_camera_3d() == menu_camera, "the menu camera is current again")
+	_check(d.find_children("*", "ShaderWarmup", true, false).is_empty(), "nothing of it is left in the scene")
+	_check(ShaderWarmup.warmed_key == ShaderWarmup.state_key(), "it records what it covered")
+
+	# Every material in the scene was drawn, hidden geometry too.
+	var missing := []
+	for n in d.find_children("*", "GeometryInstance3D", true, false):
+		var g := n as GeometryInstance3D
+		for m in _materials(g):
+			if not ShaderWarmup.planned.has(m.get_rid()):
+				missing.append("%s %s" % [g.get_path(), m])
+	_check(missing.is_empty(), "every material in the scene is drawn (%d missing%s)" % [missing.size(), (": " + str(missing.slice(0, 3))) if not missing.is_empty() else ""])
+	_check(_drawn(d.line_view), "the hidden racing line is drawn")
+	_check(_drawn(d.planner_view), "the hidden planner overlay is drawn")
+	_check(_drawn(d.track.surfaces.marks), "the tyre marks are drawn")
+
+	# The other cars: build one and check its materials were drawn and are kept.
+	var others := 0
+	for i in CarCatalog.count():
+		var def := CarCatalog.get_car(i)
+		if def == d.car.definition:
+			continue
+		var c := Car.new()
+		c.definition = def
+		c.tuning = def.load_tuning()
+		c.process_mode = Node.PROCESS_MODE_DISABLED
+		c.freeze = true
+		d.add_child(c)
+		# As the graphics rig does for every car it shows.
+		Graphics.apply_car(c, false)
+		var all := true
+		for n in c.find_children("*", "GeometryInstance3D", true, false):
+			for m in _materials(n as GeometryInstance3D):
+				# A car's own copy of a material shares the shader of the one drawn.
+				if not ShaderWarmup.planned_keys.has(ShaderWarmup.shader_key(m)):
+					if all:
+						print("      not drawn: %s %s %s" % [n.get_path(), m, ShaderWarmup.shader_key(m)])
+					all = false
+		_check(all, "%s's shaders were all drawn" % def.id)
+		c.free()
+		others += 1
+	_check(others == CarCatalog.count() - 1, "the other %d cars are covered" % others)
+
+	# Starting with the same lighting goes straight on; with another one it warms up
+	# first, behind a held frame, then starts.
+	d.menu.open("mode")
+	await _frames(2)
+	_check(not d.warm_up_first(func() -> void: pass), "an unchanged lighting starts straight away")
+	d.menu.set_value("lighting", 2)
+	await _frames(2)
+	d.menu.set_value("mode", "free")
+	d.menu.start()
+	_check(d.menu.active and d.warmup != null and d.cover != null, "a new lighting warms up first, behind a held frame")
+	waited = 0
+	while d.warmup != null and waited < 600:
+		await _frames(1)
+		waited += 1
+	await _frames(2)
+	_check(not d.menu.active, "then driving starts")
+	_check(d.cover == null, "and the held frame is gone")
+	_check(get_root().get_camera_3d() == d.camera, "on the chase camera")
+	_check(ShaderWarmup.warmed_key == ShaderWarmup.state_key(), "the new lighting is recorded")
+	d.free()
+	await _frames(2)
+	print("shader_warmup_test: %d failures" % failures)
+	quit(1 if failures > 0 else 0)
+
+
+var _said := {}
+
+
+func _check_once(what: String, ok: bool) -> void:
+	if _said.has(what):
+		return
+	_said[what] = true
+	_check(ok, what)
+
+
+func _drawn(root: Node) -> bool:
+	var any := false
+	var nodes: Array = root.find_children("*", "GeometryInstance3D", true, false)
+	if root is GeometryInstance3D:
+		nodes.append(root)
+	for n in nodes:
+		for m in _materials(n as GeometryInstance3D):
+			any = true
+			if not ShaderWarmup.planned.has(m.get_rid()):
+				return false
+	return any
+
+
+func _materials(g: GeometryInstance3D) -> Array:
+	var out := []
+	var mesh: Mesh = null
+	if g is MeshInstance3D:
+		mesh = (g as MeshInstance3D).mesh
+	elif g is MultiMeshInstance3D and (g as MultiMeshInstance3D).multimesh != null:
+		mesh = (g as MultiMeshInstance3D).multimesh.mesh
+	if g.material_override != null:
+		out.append(g.material_override)
+	elif mesh != null:
+		for i in mesh.get_surface_count():
+			var m: Material = (g as MeshInstance3D).get_surface_override_material(i) if g is MeshInstance3D else null
+			if m == null:
+				m = mesh.surface_get_material(i)
+			if m != null:
+				out.append(m)
+	return out

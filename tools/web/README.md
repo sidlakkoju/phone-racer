@@ -37,8 +37,15 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   page renders the clips itself at load and freezes for a few seconds.
 - Shaders do their colour maths through `compat_color.gdshaderinc`, because
   Compatibility treats colours and textures as sRGB.
-- WebGL compiles each material the first time it is drawn, so expect short hitches
-  the first time new parts of the circuit come into view (most land in the menu).
+- WebGL compiles a shader for each material and kind of light the first time it is
+  drawn, which used to hitch the first lap. `ShaderWarmup`
+  (`game/scripts/world/shader_warmup.gd`) draws them all behind the loading card
+  ("Preparing the graphics"): every material in the scene, hidden ones and the
+  other catalogue cars included, on tiny proxies in front of a camera of its own,
+  in each light context it can meet (none, omni, spot, both, shadowed spot). It
+  runs at boot, after a track rebuild, and before driving when the lighting
+  changed in the menu. Native builds skip it; `PHONE_RACER_WARMUP=1` forces it on
+  for a test (`game/tests/shader_warmup_test.gd`).
 - `shell.html` answers WebGL state queries the engine makes every frame from state
   it tracks, since each one stalls the page waiting for the GPU process.
 - `shell.html` also reports Apple's 16 texture units as 32, the combined limit, so

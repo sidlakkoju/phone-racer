@@ -110,6 +110,9 @@ func start() -> void:
 	if needs_rebuild():
 		_rebuild("mode", mode())
 		return
+	# The web build warms its shaders up for a new lighting first (see ShaderWarmup).
+	if drive.warm_up_first(start):
+		return
 	drive.start_mode(mode(), track_id())
 
 
