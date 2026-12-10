@@ -92,6 +92,7 @@ var _paint_materials: Array[BaseMaterial3D] = []
 var _model: CarModel
 var _fan_scale := 1.0
 var _lights: CarLights
+var _shadow: CarContactShadow
 
 
 func _ready() -> void:
@@ -201,6 +202,7 @@ func reset_to(xform: Transform3D) -> void:
 	hold = false
 	_core.reset()
 	reset_physics_interpolation()
+	_snap_shadow()
 
 
 func _physics_process(delta: float) -> void:
@@ -292,6 +294,7 @@ func restore_state(frame: int, s: Array) -> void:
 	if _last_out.size() > 0:
 		_mirror(_last_out)
 	reset_physics_interpolation()
+	_snap_shadow()
 	if visuals:
 		_update_wheel_visuals(0.0)
 
@@ -302,6 +305,7 @@ func show_state(xform: Transform3D, s: Array) -> void:
 	if o.size() > 0:
 		_mirror(o)
 	reset_physics_interpolation()
+	_snap_shadow()
 	if visuals:
 		_update_wheel_visuals(0.0)
 
@@ -366,6 +370,7 @@ func _build_visuals() -> void:
 	add_child(_visual_root)
 	_paint_materials.clear()
 	_model = null
+	_shadow = null
 	for w in wheels:
 		w.mount = tuning.wheel_mount(w.front, w.left)
 		w.radius = tuning.wheel_radius(w.front)
@@ -385,6 +390,7 @@ func _build_visuals() -> void:
 		_visual_root.add_child(_model)
 		_model.build(definition, tuning, wheels, body_color)
 		_add_lights()
+		_add_contact_shadow()
 		return
 	var paint := StandardMaterial3D.new()
 	paint.albedo_color = body_color
@@ -401,12 +407,25 @@ func _build_visuals() -> void:
 	for w in wheels:
 		_build_wheel_visual(w)
 	_add_lights()
+	_add_contact_shadow()
 
 
 func _add_lights() -> void:
 	_lights = CarLights.new()
 	add_child(_lights)
 	_lights.setup(self, _model)
+
+
+# Web only: see CarContactShadow. Parked display cars don't process, so they go without.
+func _add_contact_shadow() -> void:
+	if CarContactShadow.wanted() and process_mode != Node.PROCESS_MODE_DISABLED:
+		_shadow = CarContactShadow.new(self)
+		_visual_root.add_child(_shadow)
+
+
+func _snap_shadow() -> void:
+	if _shadow != null:
+		_shadow.snap()
 
 
 ## The car's 3D model, or null for a car drawn from boxes.
