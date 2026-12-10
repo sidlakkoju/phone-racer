@@ -9,10 +9,12 @@ extends RefCounted
 # adds the sky's reflection and the sun's highlight, covers the paint by its
 # Fresnel, and shades the flanks with the road they would reflect. It uses the
 # renderer's own sky radiance, so it costs one extra draw per painted part and
-# no textures. Only the car the camera follows gets it. A reflection probe that
-# follows the car would show the real scene, but Compatibility draws all six
-# faces in one frame, which costs the web version whole frames each time it
-# updates.
+# no textures. Only the car the camera follows gets it. Under the night preset
+# CarModel puts back the paint's own clearcoat and the model's glass.
+#
+# A reflection probe that follows the car would show the real scene, but
+# Compatibility draws all six faces in one frame, which costs the web version
+# whole frames each time it updates.
 #
 # The values are matched to the desktop's Forward+ paint on white, red and
 # black under the sunny and golden skies.

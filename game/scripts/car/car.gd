@@ -442,7 +442,7 @@ func model() -> CarModel:
 func animate_parked(delta: float) -> void:
 	if _model != null:
 		_model.actuators.update(self, delta)
-		_model.sync_coat()
+		_model.sync_finish()
 	if _lights != null and _lights.process_mode != Node.PROCESS_MODE_PAUSABLE:
 		_lights.process_mode = Node.PROCESS_MODE_PAUSABLE
 
