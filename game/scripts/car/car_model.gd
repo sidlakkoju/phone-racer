@@ -54,6 +54,9 @@ var _reverse_lit := -1
 var _cabin: Array[MeshInstance3D] = []
 var _cabin_reach := PackedFloat32Array()
 var _glass: Array[MeshInstance3D] = []
+# The web's paint coat (car_finish.gd): wanted on the watched car, and on now.
+var _coat_watched := true
+var _coated := true
 
 
 func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -> void:
@@ -123,6 +126,7 @@ func set_interior_view(on: bool) -> void:
 
 
 func update(car: Car, delta: float) -> void:
+	sync_coat()
 	var braking := (1 if car.input_brake > BRAKE_ON else 0) + (2 if CarLights.on else 0)
 	if braking != _brake_lit and brake_material != null:
 		_brake_lit = braking
@@ -251,7 +255,8 @@ func _setup_materials(paint: Color) -> void:
 					paint_material.clearcoat = 1.0
 					paint_material.clearcoat_roughness = 0.04
 					if Finish.active():
-						Finish.paint(paint_material)
+						_coated = not CarLights.on
+						Finish.paint(paint_material, _coated)
 				mi.set_surface_override_material(s, paint_material)
 			elif key.begins_with("glass") and Finish.active():
 				var glass := Finish.glass(m, key == "glass_ws")
@@ -378,8 +383,23 @@ func apply_graphics(watched := true) -> void:
 		if n.has_meta("gfx_reach") and not (interior_view and n is MeshInstance3D and _cabin.has(n)):
 			_reach(n as GeometryInstance3D)
 		(n as GeometryInstance3D).lod_bias = 1.0 if watched else LOD_BIAS_OTHER
+	_coat_watched = watched
 	if paint_material != null and Finish.active():
-		Finish.set_coat(paint_material, watched)
+		_update_coat()
+
+
+## Puts the web's coat on or takes it off as the lighting changes. Runs every
+## frame, from update() or, for a parked car, from Car.animate_parked().
+func sync_coat() -> void:
+	if _coated != (_coat_watched and not CarLights.on) and paint_material != null and Finish.active():
+		_update_coat()
+
+
+# Night drops the coat: under floodlights it only darkens the paint against the
+# desktop's, and the paint's own clearcoat matches it there.
+func _update_coat() -> void:
+	_coated = _coat_watched and not CarLights.on
+	Finish.set_coat(paint_material, _coated)
 
 
 func _reach(g: GeometryInstance3D) -> void:

@@ -399,8 +399,6 @@ func _build_visuals() -> void:
 	paint.albedo_color = body_color
 	paint.metallic = 0.3
 	paint.roughness = 0.35
-	if CarModel.Finish.active():
-		CarModel.Finish.paint(paint)
 	_paint_materials.append(paint)
 	var dark := StandardMaterial3D.new()
 	dark.albedo_color = Color(0.08, 0.09, 0.1)
@@ -444,6 +442,7 @@ func model() -> CarModel:
 func animate_parked(delta: float) -> void:
 	if _model != null:
 		_model.actuators.update(self, delta)
+		_model.sync_coat()
 	if _lights != null and _lights.process_mode != Node.PROCESS_MODE_PAUSABLE:
 		_lights.process_mode = Node.PROCESS_MODE_PAUSABLE
 
