@@ -297,7 +297,7 @@ func restore_state(frame: int, s: Array) -> void:
 	if _last_out.size() > 0:
 		_mirror(_last_out)
 	reset_physics_interpolation()
-	_snap_shadow()
+	_snap_shadow(true)
 	if visuals:
 		_update_wheel_visuals(0.0)
 
@@ -308,7 +308,7 @@ func show_state(xform: Transform3D, s: Array) -> void:
 	if o.size() > 0:
 		_mirror(o)
 	reset_physics_interpolation()
-	_snap_shadow()
+	_snap_shadow(true)
 	if visuals:
 		_update_wheel_visuals(0.0)
 
@@ -426,9 +426,10 @@ func _add_contact_shadow() -> void:
 		_visual_root.add_child(_shadow)
 
 
-func _snap_shadow() -> void:
+# fresh: the wheels' contacts were just restored for this place (rewind), not left over.
+func _snap_shadow(fresh := false) -> void:
 	if _shadow != null:
-		_shadow.snap()
+		_shadow.snap(fresh)
 
 
 ## The car's 3D model, or null for a car drawn from boxes.

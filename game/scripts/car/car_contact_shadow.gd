@@ -105,17 +105,21 @@ func _ready() -> void:
 
 
 ## Starts over from where the car is now, after a reset, rewind or teleport.
-func snap() -> void:
+## fresh_contacts says the wheels' contacts already describe the new place, as after
+## a rewind restores them; after reset_to they still describe the old one.
+func snap(fresh_contacts := false) -> void:
 	if car == null or not car.is_inside_tree():
 		return
 	_have = false
 	_snapped = true
-	# The wheels' contacts still describe where the car was until the car's next tick,
-	# so the tyres start level with the ground plane and the first fresh tick sets them.
-	_stale_wheels = 1
 	_ground.fill(0.0)
-	_ground_shown.fill(0.0)
+	# Stale contacts describe where the car was until its next tick, so the tyres start
+	# level with the ground plane and the first fresh tick sets them.
+	_stale_wheels = 0 if fresh_contacts else 1
 	_sample(0.0)
+	if fresh_contacts and _have:
+		_read_wheels()
+	_ground_shown = _ground.duplicate()
 	_place(0.0)
 
 
@@ -149,19 +153,23 @@ func _sample(delta: float) -> void:
 	_normal = n
 	_offset = offset
 	_have = true
-	# snap() samples with no delta; the wheels are only read on a physics tick.
+	# snap() samples with no delta and reads the wheels itself when they are fresh.
 	if delta <= 0.0:
 		return
 	if _stale_wheels > 0:
 		_stale_wheels -= 1
 		return
+	_read_wheels()
+
+
+func _read_wheels() -> void:
 	var xf := car.global_transform
 	for i in 4:
 		var w: Car.Wheel = car.wheels[i]
 		# A tyre in the air keeps the last ground it touched and fades out by height. A
 		# contact far from the tyre is left over from before a teleport.
 		if w.grounded and (w.contact - xf * w.pivot.position).length_squared() < 1.0:
-			_ground[i] = n.dot(w.contact) - offset
+			_ground[i] = _normal.dot(w.contact) - _offset
 
 
 # Every rendered frame: the quads under the car's interpolated position.
