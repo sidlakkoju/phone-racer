@@ -2,6 +2,8 @@ extends SceneTree
 
 const BAY := 4
 const APPROACH := 12.0
+## A bay whose door stays open at rest (PitGarages.REST), races included.
+const OPEN_AT_REST := 9
 
 var drive: DriveScene
 var garages: PitGarages
@@ -53,6 +55,11 @@ func _physics_process(delta: float) -> bool:
 					quit(1)
 					return true
 				garages.entered.connect(func(i: int) -> void: entered_bay = i)
+				if garages.doors.is_empty():
+					# Headless builds no furniture visuals; the probe follows the doors.
+					var root := Node3D.new()
+					garages.add_child(root)
+					garages.add_visuals(root, func() -> MeshInstance3D: return _stand_in(root), func() -> MeshInstance3D: return null)
 				var far := garages.bay(BAY, -60.0)
 				far.origin.y = drive.track.surface_height(far.origin.x, far.origin.z) + 0.7
 				drive.car.reset_to(far)
@@ -69,6 +76,7 @@ func _physics_process(delta: float) -> bool:
 				_check(garages.open[BAY] > 0.99, "door opened as the car came within %.0f m (open %.2f)" % [APPROACH, garages.open[BAY]])
 				_check(garages.open[0] < 0.01, "a door 24 m along stayed shut (open %.2f)" % garages.open[0])
 				_check(not drive.tuning_panel.visible, "tuning panel still closed outside the garage")
+				_check_probe_in(BAY)
 				_key(KEY_W, true)
 				_next()
 		3:
@@ -114,7 +122,34 @@ func _physics_process(delta: float) -> bool:
 		7:
 			if t - mark > PitGarages.OPEN_TIME + 1.0:
 				_check(garages.open[BAY + 1] < 0.01 and garages.inside == -1, "doors shut and garages idle during a race (open %.2f)" % garages.open[BAY + 1])
+				# The web build has no garage probe (Graphics.WEB).
+				Graphics.settings = Graphics.settings.merged(Graphics.WEB, true)
+				var xf := garages.bay(OPEN_AT_REST, -8.0)
+				xf.origin.y = drive.track.surface_height(xf.origin.x, xf.origin.z) + 0.7
+				drive.car.reset_to(xf)
+				_next()
+		8:
+			if t - mark > 0.5:
+				var probes := garages.find_children("*", "ReflectionProbe", true, false)
+				_check(garages._probe == null and probes.is_empty(), "no garage probe with the web's settings, beside open bay %d (open %.2f, %d probes)" % [OPEN_AT_REST, garages.open[OPEN_AT_REST], probes.size()])
+				Graphics.settings = Graphics._load(Graphics.tier)
 				print("RESULT garage test %s" % ("FAILED" if failed else "passed"))
 				quit(1 if failed else 0)
 				return true
 	return false
+
+
+func _check_probe_in(i: int) -> void:
+	var probe := garages._probe
+	if probe == null:
+		_check(false, "reflection probe placed in the open bay %d" % i)
+		return
+	var p := garages.building.affine_inverse() * probe.global_position
+	var inside := p.x > i * garages.pitch and p.x < (i + 1) * garages.pitch and p.z < 0.0
+	_check(garages._probe_bay == i and inside, "reflection probe placed in the open bay %d (bay %d, local %.1f, %.1f)" % [i, garages._probe_bay, p.x - (i + 0.5) * garages.pitch, p.z])
+
+
+func _stand_in(root: Node3D) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	root.add_child(mi)
+	return mi
