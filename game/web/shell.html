@@ -379,9 +379,23 @@ window.phoneRacer = {
 	// The objects a call that sets storage acts on: the texture bound to its target
 	// in the active unit (a cube face's target means the cube map), or the bound
 	// renderbuffer.
+	// WebGL refuses to bind a deleted object, or a texture to a target other than
+	// the one it was first bound to. The engine doesn't do either, but if it did,
+	// the binding is taken as unknown, and storage set through it forgets everything.
+	const targets = new WeakMap();
+	const deleted = new WeakSet();
 	wrap('activeTexture', function (s, a) { s.unit = a[0] - this.TEXTURE0; });
-	wrap('bindTexture', function (s, a) { (s.units[s.unit] || (s.units[s.unit] = {}))[a[0]] = a[1]; });
-	wrap('bindRenderbuffer', function (s, a) { s.renderbuffer = a[1]; });
+	wrap('bindTexture', function (s, a) {
+		const unit = s.units[s.unit] || (s.units[s.unit] = {});
+		const tex = a[1];
+		if (tex && (deleted.has(tex) || (targets.has(tex) && targets.get(tex) !== a[0]))) {
+			unit[a[0]] = undefined;
+			return;
+		}
+		if (tex && !targets.has(tex)) targets.set(tex, a[0]);
+		unit[a[0]] = tex;
+	});
+	wrap('bindRenderbuffer', function (s, a) { s.renderbuffer = a[1] && deleted.has(a[1]) ? undefined : a[1]; });
 	const boundTexture = (ctx, s, target) => {
 		if (target >= ctx.TEXTURE_CUBE_MAP_POSITIVE_X && target <= ctx.TEXTURE_CUBE_MAP_NEGATIVE_Z) target = ctx.TEXTURE_CUBE_MAP;
 		const unit = s.units[s.unit];
@@ -401,8 +415,13 @@ window.phoneRacer = {
 		wrap(name, function (s) { changed(s, s.renderbuffer); });
 	}
 	// Deleting one detaches it from the bound framebuffer.
-	wrap('deleteTexture', function (s, a) { if (a[0]) changed(s, a[0]); });
-	wrap('deleteRenderbuffer', function (s, a) { if (a[0]) changed(s, a[0]); });
+	for (const name of ['deleteTexture', 'deleteRenderbuffer']) {
+		wrap(name, function (s, a) {
+			if (!a[0]) return;
+			deleted.add(a[0]);
+			changed(s, a[0]);
+		});
+	}
 	const getParameter = gl.getParameter;
 	gl.getParameter = function (p) {
 		if (p === this.SCISSOR_TEST) return of(this).scissor;
