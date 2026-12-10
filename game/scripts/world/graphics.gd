@@ -442,13 +442,22 @@ static func web() -> bool:
 	return OS.has_feature("web")
 
 
-## Whether the ground shaders filter their procedural patterns by pixel footprint
-## (gfx_ground_aa). Only the web build does, where they shimmered most; the native
-## apps keep their look. GFX_GROUND_AA=1 or 0 (?GFX_GROUND_AA= on the web) overrides
-## it, for comparisons.
+## Whether the ground shaders filter their procedural patterns by pixel footprint:
+## they get the GROUND_AA define (see env_common.gdshaderinc). Only the web build
+## does, where they shimmered most; without the define the shaders are exactly what
+## the native apps have always drawn. GFX_GROUND_AA=1 or 0 (?GFX_GROUND_AA= on the
+## web) overrides it, for comparisons.
 static func ground_aa() -> bool:
 	var v := env("GFX_GROUND_AA")
 	return web() if v == "" else v == "1"
+
+
+## A ground shader (road, kerbs, terrain, tyre marks): shader() with the GROUND_AA
+## define added when ground_aa().
+static func ground_shader(path: String, no_flood := false, extra := "") -> Shader:
+	if not ground_aa():
+		return shader(path, no_flood, extra)
+	return shader(path, no_flood, (extra + " GROUND_AA").strip_edges())
 
 
 static func software_gl() -> bool:
@@ -572,7 +581,6 @@ static func apply(viewport: Viewport) -> void:
 			viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
 	viewport.texture_mipmap_bias = settings.mipmap_bias if temporal else 0.0
 	RenderingServer.global_shader_parameter_set("gfx_dither", 1.0 if temporal else 0.0)
-	RenderingServer.global_shader_parameter_set("gfx_ground_aa", 1.0 if ground_aa() else 0.0)
 	RenderingServer.global_shader_parameter_set("gfx_detail", Vector4(settings.road_detail_near, settings.road_detail_far, settings.terrain_detail_near, settings.terrain_detail_far))
 
 
@@ -633,8 +641,8 @@ static func shader(path: String, no_flood := false, extra := "") -> Shader:
 		defines += "#define DETAIL_FILTER filter_linear_mipmap_anisotropic\n"
 	if no_flood:
 		defines += "#define NO_FLOOD\n"
-	if extra != "":
-		defines += "#define %s\n" % extra
+	for e in extra.split(" ", false):
+		defines += "#define %s\n" % e
 	if defines == "":
 		return base
 	var key := path + "|" + defines

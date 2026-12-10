@@ -25,6 +25,21 @@ void vertex() {
 	world_nrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
+float square_cum(float x) {
+	float f = floor(x * 0.5);
+	return f + clamp(x - 2.0 * f - 1.0, 0.0, 1.0);
+}
+
+#ifdef GROUND_AA
+// How much of a dark edge strip lies on the kerb (in units of the kerb's width), when
+// it fades out with a smoothstep centred c from the edge and h either side: c while
+// the ramp stays clear of the edge, more once it is widened past it.
+float edge_share(float c, float h) {
+	float t = max(h - c, 0.0) / (2.0 * h);
+	return max(c - h, 0.0) + 2.0 * h * (0.5 - t + t * t * t - 0.5 * t * t * t * t);
+}
+
+#endif
 void fragment() {
 	float s = UV.x;
 	float a = UV.y;
@@ -44,11 +59,10 @@ void fragment() {
 	float g = dot(grain.rgb, vec3(0.333));
 	float grit = smoothstep(0.14, 0.05, g) * (1.0 - smoothstep(0.05, 0.2, uw * bl));
 	float block_tone = 0.93 + 0.14 * hash12(vec2(floor(u), side * 7.0 + floor(UV2.x * 0.01)));
-	float aw = fwidth(a);
-	if (gfx_ground_aa > 0.5) {
-		// Blocks a pixel or more across are one tone each; smaller, they'd be noise.
-		block_tone = mix(block_tone, 1.0, smoothstep(0.3, 1.0, uw));
-	}
+#ifdef GROUND_AA
+	// Blocks a pixel or more across are one tone each; smaller, they'd be noise.
+	block_tone = mix(block_tone, 1.0, smoothstep(0.3, 1.0, uw));
+#endif
 	vec3 base = paint * (0.94 + 0.12 * clamp(g * 2.5, 0.0, 1.0)) * block_tone;
 	base = mix(base, base * 0.45, grit * 0.5);
 	float joint_w = max(fwidth(u), 1e-4);
@@ -66,43 +80,53 @@ void fragment() {
 	base = mix(base, rubber_color, clamp(rub, 0.0, 0.75));
 	float dn = textureGrad(noise_map, vec2(s * 0.11 + 0.2, a * 1.3), dFdx(vec2(s * 0.11, a * 1.3)), dFdy(vec2(s * 0.11, a * 1.3))).g;
 	base = mix(base, base * vec3(0.9, 0.86, 0.78), (1.0 - red) * smoothstep(0.4, 0.75, dn) * (0.3 + 0.5 * a));
+#ifdef GROUND_AA
+	// The rubber at each block's leading edge starts with a jump: ramp it in over a
+	// pixel, and use its average once blocks get small.
+	float fu = fract(u);
+	float saw = (1.0 - smoothstep(0.0, 0.14, fu)) * clamp(fu / max(uw, 1e-4), 0.0, 1.0);
+	float lead = mix(saw, 0.07, smoothstep(0.1, 0.3, uw)) * (1.0 - smoothstep(0.25, 0.6, a)) * (0.4 + 0.6 * use);
+#else
 	float lead = (1.0 - smoothstep(0.0, 0.14, fract(u))) * (1.0 - smoothstep(0.25, 0.6, a)) * (0.4 + 0.6 * use);
-	if (gfx_ground_aa > 0.5) {
-		// The rubber at each block's leading edge starts with a jump: ramp it in over
-		// a pixel, and use its average once blocks get small.
-		float fu = fract(u);
-		float saw = (1.0 - smoothstep(0.0, 0.14, fu)) * clamp(fu / max(uw, 1e-4), 0.0, 1.0);
-		lead = mix(saw, 0.07, smoothstep(0.1, 0.3, uw)) * (1.0 - smoothstep(0.25, 0.6, a)) * (0.4 + 0.6 * use);
-	}
+#endif
 	base = mix(base, rubber_color, lead * 0.4);
 	float apex = clamp(abs(meta.a) * 1.4, 0.0, 1.0) * (0.35 + 0.65 * inside);
 	float wear_n = 0.75 + 0.5 * texture(noise_map, vec2(s * 0.08 + side, a * 0.6)).g;
 	base *= 1.0 - (1.0 - smoothstep(0.26, 0.36, a)) * (0.09 + 0.08 * apex) * mix(1.0, wear_n, 0.4);
-	float inner_dark = smoothstep(0.004, 0.03, a);
+#ifdef GROUND_AA
+	// The dark strips along both edges are 2-4 cm. Once that is under a pixel they
+	// are spread over the pixel, at a strength that keeps their total darkness,
+	// rather than broken into dashes in the distance.
+	float aw = fwidth(a);
+	float hi = max(0.013, 0.5 * aw);
+	float ki = min(0.017 / edge_share(0.017, hi), 1.0);
+	base *= 1.0 - 0.58 * ki * (1.0 - smoothstep(0.017 - hi, 0.017 + hi, a));
+	float hl = max(0.0075, 0.5 * aw);
+	float lip = smoothstep(0.9925 - hl, 0.9925 + hl, a) * min(0.0075 / edge_share(0.0075, hl), 1.0);
+#else
+	base *= mix(0.42, 1.0, smoothstep(0.004, 0.03, a));
 	float lip = smoothstep(0.985, 1.0, a);
-	if (gfx_ground_aa > 0.5) {
-		// The dark strips along both edges are 2-4 cm: at least a pixel wide, so
-		// they don't break up into dashes in the distance.
-		float hi = max(0.013, 0.5 * aw);
-		inner_dark = smoothstep(0.017 - hi, 0.017 + hi, a);
-		float hl = max(0.0075, 0.5 * aw);
-		lip = smoothstep(0.9925 - hl, 0.9925 + hl, a);
-	}
-	base *= mix(0.42, 1.0, inner_dark);
+#endif
 	base = mix(base, base * 0.5, lip);
 	float period = bl / ribs_per_block;
 	float p = fract(s / period);
 	float pw = max(fwidth(s) / period, 1e-4);
+#ifdef GROUND_AA
+	// Each rib rises at 0.28 and drops at 0.97, with bevels 3% of a rib wide. Once a
+	// pixel is wider, the bevels widen to the pixel, keeping the same rise, and their
+	// edges are filtered, so their light and shade average out instead of flashing.
+	// Each is measured from its own middle, wrapped to the nearest rib, so a wide
+	// bevel isn't cut where one rib ends and the next begins.
+	float ew = max(0.03, pw);
+	float gq = fract(p - 0.125 + 0.5) - 0.5;
+	float top = 1.0 - clamp((0.155 - abs(gq)) / ew + 0.5, 0.0, 1.0);
+	float xu = fract(p - 0.28 + 0.5) - 0.5;
+	float xd = fract(p - 0.97 + 0.5) - 0.5;
+	float slope_h = (aa_band_w(xu, -0.5 * ew, 0.5 * ew, pw) - aa_band_w(xd, -0.5 * ew, 0.5 * ew, pw)) / (ew * period);
+#else
 	float top = clamp((p - 0.28) / 0.03 + 0.5, 0.0, 1.0) * clamp((0.97 - p) / 0.03 + 0.5, 0.0, 1.0);
 	float slope_h = ((p > 0.265 && p < 0.295 ? 1.0 : 0.0) - (p > 0.955 && p < 0.985 ? 1.0 : 0.0)) / (0.03 * period);
-	if (gfx_ground_aa > 0.5) {
-		// The rib's bevels are 3% of a rib: once a pixel is wider, widen them to the
-		// pixel and filter their edges, keeping the same rise, so the bevel's light
-		// and shade average out instead of flashing on and off.
-		float ew = max(0.03, pw);
-		top = clamp((p - 0.28) / ew + 0.5, 0.0, 1.0) * clamp((0.97 - p) / ew + 0.5, 0.0, 1.0);
-		slope_h = (aa_band_w(p, 0.28 - 0.5 * ew, 0.28 + 0.5 * ew, pw) - aa_band_w(p, 0.97 - 0.5 * ew, 0.97 + 0.5 * ew, pw)) / (ew * period);
-	}
+#endif
 	vec3 dpdx = dFdx(world_pos);
 	vec3 dpdy = dFdy(world_pos);
 	float dsdx = dFdx(s);

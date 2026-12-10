@@ -24,7 +24,8 @@ func _ready() -> void:
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1.0, 1.0)
 	quad.orientation = PlaneMesh.FACE_Y
-	_material.shader = load("res://scripts/world/tyre_marks.gdshader")
+	var path := "res://scripts/world/tyre_marks.gdshader"
+	_material.shader = Graphics.ground_shader(path) if Graphics.ground_aa() else load(path)
 	_material.set_shader_parameter("fade_seconds", FADE_SECONDS)
 	quad.material = _material
 	var mm := MultiMesh.new()
