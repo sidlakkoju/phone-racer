@@ -55,5 +55,52 @@ func _go() -> void:
 	d.set_frame_rate(120)
 	_check(Engine.max_fps == 0, "the 120 fps setting lifts the cap")
 	_check(Graphics.mobile_default_frame_rate("high") == 120 and Graphics.mobile_default_frame_rate("mid") == 60, "high-end phones default to 120, others to 60")
+	_web_ladder(d)
 	print("frame_guard_test: %d failures" % failures)
 	quit(1 if failures > 0 else 0)
+
+
+func _web_ladder(d: DriveScene) -> void:
+	d.set_graphics(Graphics.TIERS.find("default"))
+	var sun := d.lighting().sun
+	var shadows_on := sun.shadow_enabled
+	var mode := sun.directional_shadow_mode
+	var g := FrameGuard.new()
+	g.web = true
+	g.viewport = get_root()
+	g.drive = d
+	get_root().add_child(g)
+	g.set_level(0)
+	var top: float = Graphics.settings.scale
+	g.observe_web(0.1)
+	_check(g.level == 0, "web: a few slow frames in a second change nothing")
+	for i in 4:
+		g.observe_web(0.5)
+	_check(g.level == 4 and is_equal_approx(get_root().scaling_3d_scale, top * 0.6), "web: four slow seconds take the 3D resolution to 60%")
+	_check(sun.shadow_enabled == shadows_on and sun.directional_shadow_mode == mode, "web: the sun's shadow is kept while the resolution drops")
+	g.observe_web(0.5)
+	g.observe_web(0.5)
+	var last := FrameGuard.WEB_AUTO_LEVELS - 1
+	_check(g.level == last and sun.shadow_enabled == shadows_on and sun.directional_shadow_mode == mode, "web: the guard stops at 60% and never changes the shadow on its own (that would compile shaders mid-drive)")
+	d.set_graphics(Graphics.TIERS.find("medium"))
+	_check(is_equal_approx(get_root().scaling_3d_scale, Graphics.settings.scale * 0.6), "web: changing the graphics tier keeps the guard's cuts")
+	d.set_graphics(Graphics.TIERS.find("default"))
+	for i in 7:
+		g.observe_web(0.0)
+	_check(g.level == last, "web: a level isn't given back before eight good seconds")
+	g.observe_web(0.0)
+	_check(g.level == last - 1, "web: eight good seconds give a level back")
+	g.observe_web(0.5)
+	_check(g.level == last, "web: slow again right after takes it away again")
+	for i in 15:
+		g.observe_web(0.0)
+	_check(g.level == last, "web: after a relapse the guard waits longer before trying again")
+	g.observe_web(0.0)
+	_check(g.level == last - 1, "web: ...sixteen good seconds")
+	g.set_level(FrameGuard.WEB_AUTO_LEVELS)
+	_check(sun.directional_shadow_mode == DirectionalLight3D.SHADOW_ORTHOGONAL and sun.directional_shadow_max_distance <= FrameGuard.WEB_SHADOW_NEAR, "web: the level set by hand after it draws the shadow near the camera in one map")
+	g.set_level(FrameGuard.WEB_LEVELS - 1)
+	_check(not sun.shadow_enabled, "web: and the last one has no sun shadow")
+	g.set_level(0)
+	_check(sun.shadow_enabled == shadows_on and sun.directional_shadow_mode == mode and is_equal_approx(get_root().scaling_3d_scale, top), "web: level 0 restores everything")
+	g.queue_free()

@@ -47,6 +47,8 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   detail normal maps on the web, and shaders only declare the floodlight textures
   they read.
 - `graphics.gd` uses its `WEB` profile and a lower resolution on touch devices.
+  Phones report at most a 2x screen to the engine (`shell.html`); the 3D picture is
+  sized from the real ratio, so only the UI is drawn on the smaller canvas.
 - The export runs from a copy of `game/` in `build/web-game`, where
   `web_textures.py` imports the large 3D textures VRAM compressed (many are
   Lossless in `game/`, which the web would decode on load and keep uncompressed on
@@ -55,6 +57,21 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
 - There are two packs: `index.pck` with the textures in desktop GPU formats
   (S3TC/BPTC/RGTC) and `index.mobile.pck` with phone ones (ETC2/ASTC). `shell.html`
   loads the one the GPU can sample; `?pack=desktop` or `?pack=mobile` forces either.
+- The depth prepass is off on the web (`project.godot`): it drew every opaque
+  object twice, and Apple's GPUs hide overdraw themselves.
+- Frame pacing: the page measures the display's refresh rate while the game
+  downloads, and on a screen faster than the Frame rate setting (60 by default) it
+  hands the engine every second display frame. `Engine.max_fps` would skip frames
+  by the clock instead and beat against the display.
+- The `FrameGuard` watches every second's frames: when a quarter of them miss
+  60 fps (or the display's rate, if lower), it lowers the 3D resolution in 10%
+  steps to 60%, and gives a level back after 8 good seconds. It never changes the
+  sun's shadow on its own: a new shadow mode compiles new shaders for every
+  material mid-drive. `?GFX_GUARD=<0-6>` holds a level; 5 draws the shadow only
+  near the camera and 6 turns it off.
+- `?perf=1` shows frame times, missed frames, WebGL calls and draws per frame, the
+  canvas size and the guard's level in a corner, and returns them from
+  `phoneRacer.perf()`.
 
 ## The phone link
 

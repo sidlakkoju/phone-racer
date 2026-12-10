@@ -52,6 +52,30 @@ static func touch() -> bool:
 	return _touch == 1
 
 
+## The display's refresh rate as the page measured it while loading, 0 until known.
+static func display_hz() -> int:
+	if not active() or not _bind():
+		return 0
+	return int(_page.displayHz)
+
+
+## Asks the page to run the game at about fps: on a display faster than that
+## it hands the engine every second (third...) display frame.
+static func set_frame_rate(fps: int) -> void:
+	if active() and _bind():
+		_page.setFrameRate(fps)
+
+
+## How much finer the screen is than the resolution the page reports (it
+## reports at most 2x on phones): 1.5 on a 3x phone, otherwise 1.
+static func pixel_ratio_cut() -> float:
+	if not active():
+		return 1.0
+	var real := float(JavaScriptBridge.eval("(window.phoneRacer && window.phoneRacer.realPixelRatio) || window.devicePixelRatio || 1", true))
+	var shown := float(JavaScriptBridge.eval("window.devicePixelRatio || 1", true))
+	return maxf(real / maxf(shown, 0.01), 1.0)
+
+
 ## Tells the page the game is drawing, so it can take its loading screen down.
 static func ready() -> void:
 	if _ready_sent or not active():

@@ -107,10 +107,23 @@ const LINEUP_PITCH := 2.7
 const LINEUP_RUN_UP := 12.0
 # The parked cars are full detail; they are hidden while the camera is far off.
 const LINEUP_VISIBLE := 900.0
+# A parked car that has been still for LINEUP_REST seconds, with no car within
+# LINEUP_AWAKE metres of the row, is frozen where it stands and its simulation
+# skipped; it wakes before anything can reach it. Five idle cars stepped at
+# 120 Hz cost a slow phone about a millisecond a frame.
+const LINEUP_AWAKE := 300.0
+const LINEUP_REST := 2.0
+# Still: under LINEUP_STILL m/s and LINEUP_TURN rad/s. A parked Roadster reports
+# about 0.14 rad/s from its contacts while its heading doesn't change.
+const LINEUP_STILL := 0.05
+const LINEUP_TURN := 0.3
 
 var pieces: Array[Node3D] = []
 var lineup: Array[Car] = []
+## Returns the cars that could drive into the parked ones.
+var cars_source: Callable
 var _lineup_root: Node3D
+var _lineup_still: PackedFloat32Array = []
 var _light_material: ShaderMaterial
 var _glow_material: ShaderMaterial
 # Real spot lights on the pieces' stage-light fixtures, one per
@@ -136,6 +149,30 @@ func _process(_delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam != null:
 		_lineup_root.visible = cam.global_position.distance_to(CENTER + LINEUP_AT) < LINEUP_VISIBLE
+
+
+func _physics_process(delta: float) -> void:
+	if lineup.is_empty() or not cars_source.is_valid():
+		return
+	var row := CENTER + LINEUP_AT + Vector3(0, 0, -LINEUP_PITCH * (lineup.size() - 1) * 0.5)
+	var near := false
+	for c: Variant in cars_source.call():
+		if c is Car and is_instance_valid(c) and not lineup.has(c) and (c as Car).global_position.distance_to(row) < LINEUP_AWAKE:
+			near = true
+			break
+	_lineup_still.resize(lineup.size())
+	for k in lineup.size():
+		var c := lineup[k]
+		var still := c.freeze or (c.linear_velocity.length() < LINEUP_STILL and c.angular_velocity.length() < LINEUP_TURN)
+		_lineup_still[k] = _lineup_still[k] + delta if still else 0.0
+		_park(c, not near and _lineup_still[k] >= LINEUP_REST)
+
+
+func _park(c: Car, frozen: bool) -> void:
+	if c.freeze == frozen:
+		return
+	c.freeze = frozen
+	c.process_mode = Node.PROCESS_MODE_DISABLED if frozen else Node.PROCESS_MODE_INHERIT
 
 
 static func spawn_transform() -> Transform3D:
@@ -392,8 +429,10 @@ func _build_lineup() -> void:
 # so they sit on their suspension and are shoved and spun when something hits
 # them. This puts them back in their row, at rest.
 func reset_lineup() -> void:
+	_lineup_still.fill(0.0)
 	for k in lineup.size():
 		var c := lineup[k]
+		_park(c, false)
 		var at := CENTER + LINEUP_AT + Vector3(0, 0, -LINEUP_PITCH * k)
 		c.reset_to(Transform3D(Basis(Vector3.UP, -PI * 0.5), at - Vector3(0, c.tuning.ground_offset(), 0)))
 		c.input_throttle = 0.0

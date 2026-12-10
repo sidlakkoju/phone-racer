@@ -10,33 +10,86 @@ const STEP_DOWN_AFTER := 3
 const SETTLE_AFTER_TIER := 10.0
 const MAX_FRAME := 0.25
 
+# The web build's ladder, one level per slow second: the 3D picture's
+# resolution in 10% steps, down to 60%. Two more levels, the sun's shadow drawn
+# to WEB_SHADOW_NEAR metres in one map and then no sun shadow, are only set by
+# hand (?GFX_GUARD=5 or 6): changing the shadow mode needs new shader variants
+# for every lit material, which on the web compile mid-drive (tens of links and
+# frames of several hundred ms), so the guard would cause the stutter it is
+# there to stop. Resolution changes compile nothing. A level is given back after
+# WEB_RECOVER_AFTER good seconds; one taken back within WEB_RELAPSE of being
+# given back doubles that wait, so a device on the edge doesn't flicker.
+const WEB_SCALES := [1.0, 0.9, 0.8, 0.7, 0.6]
+const WEB_LEVELS := 7
+## The levels the guard steps through on its own (the resolution steps).
+const WEB_AUTO_LEVELS := 5
+const WEB_SHADOW_NEAR := 60.0
+const WEB_RECOVER_AFTER := 8.0
+const WEB_RECOVER_MAX := 120.0
+const WEB_RELAPSE := 15.0
+const WEB_SETTLE := 2.0
+const WEB_SETTLE_SHADOWS := 6.0
+# A second is slow when a quarter of its frames miss the floor's frame time,
+# so a lone hitch (a shader compiling) doesn't lower anything.
+const WEB_SLOW_SHARE := 0.25
+
 var viewport: Viewport
 var drive: DriveScene
 var cut := 0.0
 var fps := 0.0
 var tier_drops := 0
+var web := Graphics.web()
+## The web ladder's level: 0 is full quality.
+var level := 0
 var _t := 0.0
 var _frames := 0
+var _slow_frames := 0
 var _good := 0.0
 var _floor_windows := 0
 var _settle := 0.0
+var _recover_after := WEB_RECOVER_AFTER
+var _since_recover := INF
+
+# The web level outlives the scene, which the game rebuilds for each track.
+static var _kept_level := 0
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	if web:
+		var forced := Graphics.env("GFX_GUARD")
+		if forced.is_valid_int():
+			set_level(forced.to_int())
+			set_process(false)
+		else:
+			set_level(_kept_level)
+			# Let the first seconds' loading and compiling pass.
+			_settle = 5.0
 
 
 func _process(delta: float) -> void:
 	if viewport == null or delta > MAX_FRAME:
 		return
 	_settle = maxf(_settle - delta, 0.0)
+	_since_recover += delta
+	if web and (_settle > 0.0 or _idle()):
+		_t = 0.0
+		_frames = 0
+		_slow_frames = 0
+		return
 	_t += delta
 	_frames += 1
+	if web and delta > 1.0 / (floor_fps() * 0.95):
+		_slow_frames += 1
 	if _t < WINDOW:
 		return
-	observe(_frames / _t)
+	if web:
+		observe_web(float(_slow_frames) / _frames)
+	else:
+		observe(_frames / _t)
 	_t = 0.0
 	_frames = 0
+	_slow_frames = 0
 
 
 func observe(measured: float) -> void:
@@ -64,8 +117,50 @@ func observe(measured: float) -> void:
 	viewport.scaling_3d_scale = maxf(Graphics.settings.scale - cut, minf(MIN_SCALE, Graphics.settings.scale))
 
 
+## The frame rate the web ladder defends: 60, or the display's own rate when
+## it is lower (iOS Low Power Mode runs the page at 30).
+func floor_fps() -> float:
+	var hz := WebPage.display_hz()
+	return minf(FLOOR_FPS, float(hz)) if hz > 0 else FLOOR_FPS
+
+
+## One second on the web: slow_share is the fraction of its frames that took
+## longer than the floor allows.
+func observe_web(slow_share: float) -> void:
+	if slow_share >= WEB_SLOW_SHARE:
+		_good = 0.0
+		if level < WEB_AUTO_LEVELS - 1:
+			if _since_recover < WEB_RELAPSE:
+				_recover_after = minf(_recover_after * 2.0, WEB_RECOVER_MAX)
+			set_level(level + 1)
+	elif slow_share < 0.05:
+		_good += WINDOW
+		if _good >= _recover_after and level > 0:
+			_good = 0.0
+			_since_recover = 0.0
+			set_level(level - 1)
+
+
+func set_level(k: int) -> void:
+	k = clampi(k, 0, WEB_LEVELS - 1)
+	var shadows := clampi(k - (WEB_SCALES.size() - 1), 0, 2)
+	var was_shadows := Graphics.guard_shadows
+	level = k
+	_kept_level = k
+	Graphics.guard_scale = WEB_SCALES[mini(k, WEB_SCALES.size() - 1)]
+	Graphics.guard_shadows = shadows
+	if viewport != null:
+		viewport.scaling_3d_scale = Graphics.settings.scale * Graphics.guard_scale
+	if shadows != was_shadows and drive != null:
+		drive.lighting().refresh_graphics()
+	_settle = WEB_SETTLE_SHADOWS if shadows != was_shadows else WEB_SETTLE
+	WebPage.publish("guard", str(level))
+
+
+## The menu, and a track building a slice a frame on the web, make slow frames
+## that say nothing about the device's drawing.
 func _idle() -> bool:
-	return drive != null and drive.menu != null and drive.menu.active
+	return drive != null and ((drive.menu != null and drive.menu.active) or drive.track_building())
 
 
 func _drop_tier() -> void:
