@@ -338,21 +338,20 @@ const WEB := {
 	"static_probes": false,
 	"glow_bicubic": false,
 	"sky_radiance": 256,
-	# Tonemap in the scene's own shaders, so MSAA averages finished colours.
-	# Glow, colour adjustments or 3D scaling move tonemapping into a pass after
-	# the MSAA resolve, which then averages HDR samples: an edge pixel half on
-	# the white car came out 70-90% of the way to the car's colour instead of
-	# half, so bright edges stayed hard steps that crawl in motion. With this on,
-	# the web build draws no glow or adjustments and never scales the 3D (any
-	# scale below 1 brings the post pass back); the FrameGuard sizes the 3D
-	# picture through View3D instead. Never toggled while driving: it picks
-	# other shader variants. ?GFX_SET=tonemap_in_pass=0 shows the old path.
-	"tonemap_in_pass": true,
-	# A factor on the presets' exposure with tonemap_in_pass, to try one without
-	# a rebuild (?GFX_SET=tone_exposure=0.85). The old path flattened the
-	# brightest colours, as if clipped near linear 1.0 before tonemapping, so
-	# sunlit white surfaces now come out brighter.
-	"tone_exposure": 1.0,
+	# Off: an experiment (?GFX_SET=tonemap_in_pass=1). With glow or colour
+	# adjustments on, Compatibility tonemaps in a pass after the MSAA resolve,
+	# which averages HDR samples, so bright edges resolve harder than they
+	# should. This draws no glow or adjustments so the scene's shaders tonemap
+	# instead. But Compatibility draws a shadowed sun as a second, additive pass
+	# that is tonemapped on its own, so sunlit surfaces clip (see sun_gain).
+	"tonemap_in_pass": false,
+	# The sun's energy on the web while it casts a shadow. Compatibility draws a
+	# shadowed directional light as an additive pass encoded on its own and added
+	# to the sRGB-encoded base pass: srgb(base) + srgb(sun) instead of
+	# srgb(base + sun), about 1.5-1.7x too bright on sunlit surfaces next to
+	# Forward+. An unshadowed sun is drawn in the base pass and needs none.
+	# ?GFX_SET=sun_gain=1 shows the plain sun.
+	"sun_gain": 0.42,
 }
 
 ## The desktop web version draws the 3D at no more than this many canvas
@@ -499,6 +498,7 @@ static func _load(name: String) -> Dictionary:
 		_mobile(s, name)
 	if env("GFX_AA") != "":
 		s.aa = env("GFX_AA")
+	# On the web a scale below 1 adds a second upscale; GFX_OUTPUT sizes View3D.
 	if env("GFX_SCALE") != "":
 		s.scale = float(env("GFX_SCALE"))
 	if env("GFX_OUTPUT") != "":

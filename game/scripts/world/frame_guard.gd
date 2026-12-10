@@ -12,7 +12,7 @@ const MAX_FRAME := 0.25
 
 # The web build's ladder, one level per slow second. Each step is [MSAA cut,
 # 3D resolution]. On the desktop the first step draws 4x MSAA at 2x, then the 3D
-# picture's resolution drops in 10% steps to 80% (the 3D is already drawn below
+# picture's resolution drops in 10% steps to 70% (the 3D is already drawn below
 # the canvas's resolution, see Graphics.view_output, and lower gets soft). Phones
 # draw 2x MSAA anyway and keep the resolution steps down to 60%. Two more levels,
 # the sun's shadow drawn to WEB_SHADOW_NEAR metres in one map and then no sun
@@ -23,7 +23,7 @@ const MAX_FRAME := 0.25
 # resize buffers and compile nothing. A level is given back after
 # WEB_RECOVER_AFTER good seconds; one taken back within WEB_RELAPSE of being given
 # back doubles that wait, so a device on the edge doesn't flicker.
-const WEB_STEPS := [[false, 1.0], [true, 1.0], [true, 0.9], [true, 0.8]]
+const WEB_STEPS := [[false, 1.0], [true, 1.0], [true, 0.9], [true, 0.8], [true, 0.7]]
 const WEB_TOUCH_STEPS := [[false, 1.0], [false, 0.9], [false, 0.8], [false, 0.7], [false, 0.6]]
 const WEB_SHADOW_NEAR := 60.0
 const WEB_RECOVER_AFTER := 8.0

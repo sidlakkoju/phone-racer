@@ -86,9 +86,9 @@ func _web_ladder(d: DriveScene) -> void:
 	g.observe_web(0.5)
 	g.observe_web(0.5)
 	var last := FrameGuard.auto_levels() - 1
-	_check(g.level == last and sun.shadow_enabled == shadows_on and sun.directional_shadow_mode == mode, "web: the guard stops at 80% and never changes the shadow on its own (that would compile shaders mid-drive)")
+	_check(g.level == last and is_equal_approx(Graphics.guard_scale, 0.7) and sun.shadow_enabled == shadows_on and sun.directional_shadow_mode == mode, "web: the guard stops at 70% and never changes the shadow on its own (that would compile shaders mid-drive)")
 	d.set_graphics(Graphics.TIERS.find("medium"))
-	_check(is_equal_approx(Graphics.guard_scale, 0.8) and Graphics.guard_msaa, "web: changing the graphics tier keeps the guard's cuts")
+	_check(is_equal_approx(Graphics.guard_scale, 0.7) and Graphics.guard_msaa, "web: changing the graphics tier keeps the guard's cuts")
 	d.set_graphics(Graphics.TIERS.find("default"))
 	for i in 7:
 		g.observe_web(0.0)

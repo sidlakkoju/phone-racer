@@ -152,8 +152,6 @@ func apply_preset(p: SkyPreset) -> void:
 
 func refresh_graphics() -> void:
 	Graphics.tweak(env, sun, preset.sun_angular_deg if preset != null else 0.0)
-	if preset != null and Graphics.web():
-		_web_tone()
 	if preset != null and not preset.sun_shadows:
 		sun.shadow_enabled = false
 	if preset != null and preset.ssao_intensity <= 0.0:
@@ -162,16 +160,23 @@ func refresh_graphics() -> void:
 		sun.shadow_normal_bias = preset.shadow_normal_bias
 	if preset != null and preset.glow_screen:
 		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	# Last, once every setting has decided whether the sun casts a shadow.
+	if preset != null and Graphics.web():
+		_web_tone()
 
 
-## The web without glow or colour adjustments (Graphics.tonemap_in_pass): the
-## preset's contrast goes into AgX's own instead. Its saturation, 1.05 at most,
-## is left out.
+## The web's corrections, keyed on the sun's final shadow state, so a preset, a
+## graphics tier or the FrameGuard turning the sun's shadow on or off all land
+## here (they all end in refresh_graphics). The sun's energy is a uniform, so
+## this compiles nothing. Graphics.WEB.sun_gain says why a shadowed sun needs it.
+## With tonemap_in_pass there are no colour adjustments, so the preset's contrast
+## goes into AgX's own (its saturation, 1.05 at most, is left out).
 func _web_tone() -> void:
-	var agx := preset.agx_contrast if preset.agx_contrast > 0.0 else _agx_default
 	var in_pass := Graphics.tonemap_in_pass()
+	var gain := float(Graphics.settings.get("sun_gain", 1.0)) if sun.shadow_enabled and not in_pass else 1.0
+	sun.light_energy = preset.sun_energy * gain
+	var agx := preset.agx_contrast if preset.agx_contrast > 0.0 else _agx_default
 	env.tonemap_agx_contrast = agx * preset.contrast if in_pass else agx
-	env.tonemap_exposure = preset.exposure * (float(Graphics.settings.tone_exposure) if in_pass else 1.0)
 
 
 func _set_bands(bands: Array[Texture2D], hd: bool) -> void:
