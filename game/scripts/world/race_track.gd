@@ -98,7 +98,16 @@ func prepare(pacer: BuildPacer = null) -> void:
 	_stage(0.05, "Building terrain and elevation")
 	if pacer != null:
 		await pacer.frame()
-	var count: int = native.build_elevated(cps, origin_offset, ELEVATION_SEED) if elevated else native.build(cps, origin_offset)
+	var count: int
+	if pacer != null and elevated and native.has_method("elevate_begin"):
+		# The same track as build_elevated, a slice a frame.
+		native.elevate_begin(cps, origin_offset, ELEVATION_SEED)
+		while not native.elevate_step(pacer.slice_ms()):
+			_stage(0.05 + 0.5 * native.elevate_progress(), "Building terrain and elevation")
+			await pacer.frame()
+		count = native.elevate_finish()
+	else:
+		count = native.build_elevated(cps, origin_offset, ELEVATION_SEED) if elevated else native.build(cps, origin_offset)
 	_stage(0.55, "Laying the road")
 	if pacer != null:
 		await pacer.frame()

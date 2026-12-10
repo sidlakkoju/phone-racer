@@ -157,3 +157,59 @@ fn road_always_hides_the_terrain() {
         assert!(excess < -0.005, "seed {seed}: grass shows {excess:.3} m above the road at sample {at}");
     }
 }
+
+/// The web build elevates a track a few steps a frame (`NativeTrack.elevate_step`), and
+/// may start another before it finishes; each must give exactly the track one call gives.
+#[test]
+fn stepped_elevation_matches_one_call() {
+    use racer_core::sketch::{clean_sketch, SketchParams};
+    use racer_core::track::{DEFAULT_CONTROL_POINTS, DEFAULT_ORIGIN_OFFSET};
+    let params = ElevationParams { candidates: 12, ..ElevationParams::default() };
+    let eight: Vec<(f64, f64)> = (0..240)
+        .map(|k| {
+            let t = std::f64::consts::TAU * k as f64 / 240.0;
+            (t.sin() * 400.0, t.sin() * t.cos() * 300.0)
+        })
+        .collect();
+    let eight = clean_sketch(&eight, &SketchParams::default()).unwrap().control_points;
+    let shapes = [("circuit", DEFAULT_CONTROL_POINTS.to_vec()), ("figure-eight", eight)];
+    // Both builds step in turn, so neither can lean on state the other leaves behind.
+    let mut tracks: Vec<Track> = shapes.iter().map(|(_, cps)| Track::new(cps, DEFAULT_ORIGIN_OFFSET)).collect();
+    let mut builds: Vec<_> = tracks.iter().map(|t| Some(t.elevation_build(&params))).collect();
+    let mut steps = [0usize; 2];
+    let mut last = [0.0f64; 2];
+    while builds.iter().any(|b| b.is_some()) {
+        for k in 0..2 {
+            let Some(build) = builds[k].as_mut() else { continue };
+            steps[k] += 1;
+            if build.step(&mut tracks[k]) {
+                builds[k] = None;
+                continue;
+            }
+            let p = build.progress();
+            assert!(p >= last[k] && p <= 1.0, "{}: progress {p} after {}", shapes[k].0, last[k]);
+            last[k] = p;
+        }
+    }
+    for (k, (name, cps)) in shapes.iter().enumerate() {
+        let whole = Track::with_elevation(cps, DEFAULT_ORIGIN_OFFSET, &params);
+        let stepped = &tracks[k];
+        assert!(steps[k] >= params.candidates + 40, "{name}: {} steps", steps[k]);
+        let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<u64>>();
+        assert_eq!(bits(&whole.heights), bits(&stepped.heights), "{name}: heights");
+        assert_eq!(bits(&whole.grade), bits(&stepped.grade), "{name}: grade");
+        assert_eq!(bits(&whole.vcurv), bits(&stepped.vcurv), "{name}: vertical curvature");
+        assert_eq!(bits(&whole.bank), bits(&stepped.bank), "{name}: bank");
+        assert_eq!(whole.elevation_seed, stepped.elevation_seed, "{name}: seed");
+        let (a, b) = (whole.terrain.as_ref().unwrap(), stepped.terrain.as_ref().unwrap());
+        assert_eq!((a.nx, a.nz, a.x0.to_bits(), a.z0.to_bits()), (b.nx, b.nz, b.x0.to_bits(), b.z0.to_bits()), "{name}: terrain grid");
+        assert!(a.h.iter().zip(&b.h).all(|(x, y)| x.to_bits() == y.to_bits()), "{name}: terrain heights");
+        assert_eq!(a.solid, b.solid, "{name}: terrain solid");
+        assert_eq!(whole.crossings.len(), stepped.crossings.len(), "{name}: crossings");
+        for (x, y) in whole.crossings.iter().zip(&stepped.crossings) {
+            assert_eq!((x.over, x.under, x.span), (y.over, y.under, y.span), "{name}: crossing");
+        }
+        assert_eq!(whole.deck.len(), stepped.deck.len(), "{name}: deck");
+        println!("{name}: {} steps, {} crossings", steps[k], stepped.crossings.len());
+    }
+}

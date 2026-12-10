@@ -362,28 +362,43 @@ fn enforce_local(h: &mut [f64], speed: &[f64], ds: f64, p: &ElevationParams, hol
 /// already made at random by `find_crossings`. Each road gets a Gaussian hump (over) or
 /// dip (under) wide enough to respect the crest, compression and gradient rules at the
 /// speed the car arrives, then the rules are re-enforced locally and the gap re-checked.
-/// Returns the separated profile and a score penalty for earthworks and any missing clearance.
-fn separate(h: &mut [f64], h0: &[f64], cross: &mut [Crossing], speed: &[f64], ds: f64, p: &ElevationParams) -> (Vec<f64>, f64) {
-    let n = h.len();
-    for c in cross.iter_mut() {
-        let a_up = h[c.a] - h[c.b] + 0.3 * (h0[c.a] - h0[c.b]);
-        (c.over, c.under) = if a_up >= 0.0 { (c.a, c.b) } else { (c.b, c.a) };
+/// `end` returns the separated profile and a score penalty for earthworks and any missing
+/// clearance. It runs a round at a time, so the profile search can stop between rounds.
+struct Separation {
+    base: Vec<f64>,
+    flat: Vec<bool>,
+    round: usize,
+    worst: f64,
+}
+
+impl Separation {
+    fn begin(h: &[f64], h0: &[f64], cross: &mut [Crossing], ds: f64, p: &ElevationParams) -> Separation {
+        let n = h.len();
+        for c in cross.iter_mut() {
+            let a_up = h[c.a] - h[c.b] + 0.3 * (h0[c.a] - h0[c.b]);
+            (c.over, c.under) = if a_up >= 0.0 { (c.a, c.b) } else { (c.b, c.a) };
+        }
+        let base = h.to_vec();
+        // The level start/finish zone gives way near a crossing: clearance matters more than a level grid.
+        let near = (140.0 / ds) as usize;
+        let flat: Vec<bool> = (0..n)
+            .map(|i| {
+                flat_weight(i, n, ds, p) > 0.999
+                    && cross.iter().all(|c| [c.a, c.b].iter().all(|&k| {
+                        let d = (i + n - k) % n;
+                        d.min(n - d) > near
+                    }))
+            })
+            .collect();
+        Separation { base, flat, round: 0, worst: 0.0 }
     }
-    let base = h.to_vec();
-    // The level start/finish zone gives way near a crossing: clearance matters more than a level grid.
-    let near = (140.0 / ds) as usize;
-    let flat: Vec<bool> = (0..n)
-        .map(|i| {
-            flat_weight(i, n, ds, p) > 0.999
-                && cross.iter().all(|c| [c.a, c.b].iter().all(|&k| {
-                    let d = (i + n - k) % n;
-                    d.min(n - d) > near
-                }))
-        })
-        .collect();
-    let mut deficit_left = 0.0;
-    let mut worst = 0.0;
-    for _round in 0..60 {
+
+    /// One round of humps and dips; true once the gaps are all clear or the rounds run out.
+    fn round(&mut self, h: &mut [f64], cross: &[Crossing], speed: &[f64], ds: f64, p: &ElevationParams) -> bool {
+        if self.round >= 60 {
+            return true;
+        }
+        self.round += 1;
         let mut any = false;
         for c in cross.iter() {
             let gap = h[c.over] - h[c.under];
@@ -407,16 +422,19 @@ fn separate(h: &mut [f64], h0: &[f64], cross: &mut [Crossing], speed: &[f64], ds
                 gaussian_bump(h, idx, amp, sigma, ds);
             }
         }
-        worst = enforce_local(h, speed, ds, p, &flat);
-        if !any {
-            break;
+        self.worst = enforce_local(h, speed, ds, p, &self.flat);
+        !any || self.round >= 60
+    }
+
+    fn end(self, h: &[f64], cross: &[Crossing], ds: f64) -> (Vec<f64>, f64) {
+        let n = h.len();
+        let mut deficit_left = 0.0;
+        for c in cross.iter() {
+            deficit_left += (CLEARANCE - (h[c.over] - h[c.under])).max(0.0);
         }
+        let earth: f64 = (0..n).map(|i| (h[i] - self.base[i]).abs()).sum::<f64>() * ds / n as f64;
+        (h.to_vec(), earth * 0.5 + deficit_left * 20.0 + self.worst * 10.0)
     }
-    for c in cross.iter() {
-        deficit_left += (CLEARANCE - (h[c.over] - h[c.under])).max(0.0);
-    }
-    let earth: f64 = (0..n).map(|i| (h[i] - base[i]).abs()).sum::<f64>() * ds / n as f64;
-    (h.to_vec(), earth * 0.5 + deficit_left * 20.0 + worst * 10.0)
 }
 
 pub fn bank_profile(points: &[DVec3], tangents: &[DVec3], sides: &[DVec3], speed: &[f64], cross: &[f64], ds: f64, p: &ElevationParams) -> Vec<f64> {
@@ -444,48 +462,141 @@ pub fn bank_profile(points: &[DVec3], tangents: &[DVec3], sides: &[DVec3], speed
 }
 
 pub fn build_profile(points: &[DVec3], tangents: &[DVec3], sides: &[DVec3], curvature: &[f64], bounds: (f64, f64, f64, f64), p: &ElevationParams, crossings: &mut [Crossing]) -> Profile {
-    let n = points.len();
-    let seg: Vec<f64> = (0..n).map(|i| points[i].distance(points[(i + 1) % n])).collect();
-    let ds = seg.iter().sum::<f64>() / n as f64;
-    let speed = speed_estimate(curvature, &seg, p.design_grip);
-    let (bx, bz, bw, bh) = bounds;
-    let (cx, cz) = (bx + bw * 0.5, bz + bh * 0.5);
-    let mut best: Option<(Profile, Vec<Crossing>)> = None;
-    for k in 0..p.candidates.max(1) as u64 {
-        let seed = p.seed.wrapping_mul(1000).wrapping_add(k);
-        let land = Landscape::new(seed, cx, cz, bw * 0.5, bh * 0.5);
-        let h0: Vec<f64> = points.iter().map(|q| land.eval(q.x, q.z)).collect();
-        let mut h = shape_profile(&h0, &speed, ds, p);
+    let mut search = ProfileSearch::new(points, tangents, sides, curvature, bounds, p, crossings);
+    while !search.step() {}
+    search.finish(crossings)
+}
+
+/// `build_profile` in steps: it tries `p.candidates` landscapes and keeps the best, and a
+/// step is one candidate, or one round of lifting the roads apart at the crossings when
+/// the track has any. The web build has no threads, so it runs a few steps a frame
+/// (`track::ElevationBuild`). The results are the same as one call, step for step.
+pub struct ProfileSearch {
+    p: ElevationParams,
+    points: Vec<DVec3>,
+    tangents: Vec<DVec3>,
+    sides: Vec<DVec3>,
+    ds: f64,
+    speed: Vec<f64>,
+    hold: Vec<bool>,
+    centre: (f64, f64),
+    half: (f64, f64),
+    crossings: Vec<Crossing>,
+    next: u64,
+    current: Option<Candidate>,
+    best: Option<(Profile, Vec<Crossing>)>,
+}
+
+/// A candidate whose roads are still being lifted apart.
+struct Candidate {
+    seed: u64,
+    h: Vec<f64>,
+    left: f64,
+    cross: Vec<Crossing>,
+    sep: Separation,
+}
+
+impl ProfileSearch {
+    pub fn new(points: &[DVec3], tangents: &[DVec3], sides: &[DVec3], curvature: &[f64], bounds: (f64, f64, f64, f64), p: &ElevationParams, crossings: &[Crossing]) -> ProfileSearch {
+        let n = points.len();
+        let seg: Vec<f64> = (0..n).map(|i| points[i].distance(points[(i + 1) % n])).collect();
+        let ds = seg.iter().sum::<f64>() / n as f64;
+        let speed = speed_estimate(curvature, &seg, p.design_grip);
+        let (bx, bz, bw, bh) = bounds;
         let hold: Vec<bool> = (0..n).map(|i| flat_weight(i, n, ds, p) > 0.999).collect();
-        let left = enforce_local(&mut h, &speed, ds, p, &hold);
-        let mut score = score_profile(&h, &speed, ds, p);
-        let mut cand = crossings.to_vec();
-        if !cand.is_empty() {
-            let (sep, cost) = separate(&mut h, &h0, &mut cand, &speed, ds, p);
-            h = sep;
-            score = score_profile(&h, &speed, ds, p) - cost;
-        }
-        score -= left * 10.0;
-        if best.as_ref().map_or(true, |b| score > b.0.score) {
-            best = Some((Profile { seed, score, heights: h, ..Default::default() }, cand));
+        ProfileSearch {
+            p: p.clone(),
+            points: points.to_vec(),
+            tangents: tangents.to_vec(),
+            sides: sides.to_vec(),
+            ds,
+            speed,
+            hold,
+            centre: (bx + bw * 0.5, bz + bh * 0.5),
+            half: (bw * 0.5, bh * 0.5),
+            crossings: crossings.to_vec(),
+            next: 0,
+            current: None,
+            best: None,
         }
     }
-    let (mut prof, chosen) = best.unwrap();
-    crossings.copy_from_slice(&chosen);
-    let land = Landscape::new(prof.seed, cx, cz, bw * 0.5, bh * 0.5);
-    let cross: Vec<f64> = (0..n)
-        .map(|i| {
-            let a = points[i] + sides[i] * 12.0;
-            let b = points[i] - sides[i] * 12.0;
-            (land.eval(a.x, a.z) - land.eval(b.x, b.z)) / 24.0
-        })
-        .collect();
-    let (grade, vcurv) = derivatives(&prof.heights, ds);
-    prof.grade = grade;
-    prof.vcurv = vcurv;
-    prof.bank = bank_profile(points, tangents, sides, &speed, &cross, ds, p);
-    prof.speed = speed;
-    prof
+
+    fn candidates(&self) -> u64 {
+        self.p.candidates.max(1) as u64
+    }
+
+    pub fn done(&self) -> bool {
+        self.current.is_none() && self.next >= self.candidates()
+    }
+
+    /// 0..1, by candidates tried.
+    pub fn progress(&self) -> f64 {
+        let started = self.next as f64 - if self.current.is_some() { 0.5 } else { 0.0 };
+        (started / self.candidates() as f64).clamp(0.0, 1.0)
+    }
+
+    /// Does the next piece of work; true once every candidate has been tried.
+    pub fn step(&mut self) -> bool {
+        if let Some(mut c) = self.current.take() {
+            if c.sep.round(&mut c.h, &c.cross, &self.speed, self.ds, &self.p) {
+                let (sep, cost) = c.sep.end(&c.h, &c.cross, self.ds);
+                let score = score_profile(&sep, &self.speed, self.ds, &self.p) - cost - c.left * 10.0;
+                self.offer(c.seed, score, sep, c.cross);
+            } else {
+                self.current = Some(c);
+            }
+            return self.done();
+        }
+        if self.next >= self.candidates() {
+            return true;
+        }
+        let (ds, p) = (self.ds, &self.p);
+        let seed = p.seed.wrapping_mul(1000).wrapping_add(self.next);
+        self.next += 1;
+        let land = Landscape::new(seed, self.centre.0, self.centre.1, self.half.0, self.half.1);
+        let h0: Vec<f64> = self.points.iter().map(|q| land.eval(q.x, q.z)).collect();
+        let mut h = shape_profile(&h0, &self.speed, ds, p);
+        let left = enforce_local(&mut h, &self.speed, ds, p, &self.hold);
+        let mut cross = self.crossings.clone();
+        if cross.is_empty() {
+            let score = score_profile(&h, &self.speed, ds, p) - left * 10.0;
+            self.offer(seed, score, h, cross);
+        } else {
+            let sep = Separation::begin(&h, &h0, &mut cross, ds, p);
+            self.current = Some(Candidate { seed, h, left, cross, sep });
+        }
+        self.done()
+    }
+
+    fn offer(&mut self, seed: u64, score: f64, heights: Vec<f64>, cross: Vec<Crossing>) {
+        if self.best.as_ref().map_or(true, |b| score > b.0.score) {
+            self.best = Some((Profile { seed, score, heights, ..Default::default() }, cross));
+        }
+    }
+
+    /// The best profile, with its grade, curvature and banking, and the crossings as it
+    /// separated them. Finishes the search first if steps are left.
+    pub fn finish(mut self, crossings: &mut [Crossing]) -> Profile {
+        while !self.step() {}
+        let (mut prof, chosen) = self.best.take().unwrap();
+        crossings.copy_from_slice(&chosen);
+        let n = self.points.len();
+        let (points, sides) = (&self.points, &self.sides);
+        let land = Landscape::new(prof.seed, self.centre.0, self.centre.1, self.half.0, self.half.1);
+        let cross: Vec<f64> = (0..n)
+            .map(|i| {
+                let a = points[i] + sides[i] * 12.0;
+                let b = points[i] - sides[i] * 12.0;
+                (land.eval(a.x, a.z) - land.eval(b.x, b.z)) / 24.0
+            })
+            .collect();
+        let (grade, vcurv) = derivatives(&prof.heights, self.ds);
+        prof.grade = grade;
+        prof.vcurv = vcurv;
+        prof.bank = bank_profile(&self.points, &self.tangents, &self.sides, &self.speed, &cross, self.ds, &self.p);
+        prof.speed = self.speed;
+        prof
+    }
 }
 
 fn blended_base(points: &[DVec3], sides: &[DVec3], heights: &[f64], bank: &[f64], offset: &[f64], skip: &[bool], near: usize, x: f64, z: f64, band: f64) -> Option<(f64, f64, f64)> {
@@ -604,11 +715,46 @@ fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-impl Terrain {
+/// The terrain around a height profile, in steps like `ProfileSearch`: a step is a few track points of the
+/// nearest-point stamp, one row of the ground, one smoothing sweep or one row of relief.
+/// The terrain is the same as one call's.
+pub struct TerrainBuild {
+    points: Vec<DVec3>,
+    sides: Vec<DVec3>,
+    prof: Profile,
+    road_half: f64,
+    pads: Vec<(f64, usize, usize, f64)>,
+    rects: Vec<RectPad>,
+    p: ElevationParams,
+    skip: Vec<bool>,
+    x0: f64,
+    z0: f64,
+    nx: usize,
+    nz: usize,
+    land: Landscape,
+    reach: f64,
+    span: i64,
+    nearest_d2: Vec<f64>,
+    nearest_k: Vec<usize>,
+    offset_at: Vec<f64>,
+    h: Vec<f64>,
+    dist: Vec<f64>,
+    flat: Vec<f64>,
+    tmp: Vec<f64>,
+    /// 0 stamping the track points, 1 the ground, 2 smoothing, 3 relief, 4 done; `at` is
+    /// the next point, row or sweep.
+    stage: u8,
+    at: usize,
+}
+
+/// Track points stamped per step.
+const STAMP_STEP: usize = 64;
+const SWEEPS: usize = 40;
+
+impl TerrainBuild {
     /// `skip` marks track points the terrain must ignore: the stretch of road carried
     /// over another by a bridge or tunnel roof. The ground there follows the road below.
-    pub fn build(points: &[DVec3], sides: &[DVec3], prof: &mut Profile, bounds: (f64, f64, f64, f64), road_half: f64, pads: &[(f64, usize, usize, f64)], rects: &[RectPad], p: &ElevationParams, skip: &[bool]) -> Terrain {
-        let n = points.len();
+    pub fn new(points: &[DVec3], sides: &[DVec3], prof: Profile, bounds: (f64, f64, f64, f64), road_half: f64, pads: &[(f64, usize, usize, f64)], rects: &[RectPad], p: &ElevationParams, skip: &[bool]) -> TerrainBuild {
         let (bx, bz, bw, bh) = bounds;
         let x0 = bx - p.margin;
         let z0 = bz - p.margin;
@@ -616,108 +762,209 @@ impl Terrain {
         let nz = ((bh + 2.0 * p.margin) / p.cell).ceil() as usize + 1;
         let land = Landscape::new(prof.seed, bx + bw * 0.5, bz + bh * 0.5, bw * 0.5, bh * 0.5);
         let reach = 115.0;
-        let mut nearest_d2 = vec![f64::INFINITY; nx * nz];
-        let mut nearest_k = vec![0usize; nx * nz];
         let span = (reach / p.cell).ceil() as i64;
-        for (k, q) in points.iter().enumerate() {
-            if !skip.is_empty() && skip[k] {
+        TerrainBuild {
+            points: points.to_vec(),
+            sides: sides.to_vec(),
+            prof,
+            road_half,
+            pads: pads.to_vec(),
+            rects: rects.to_vec(),
+            p: p.clone(),
+            skip: skip.to_vec(),
+            x0,
+            z0,
+            nx,
+            nz,
+            land,
+            reach,
+            span,
+            nearest_d2: vec![f64::INFINITY; nx * nz],
+            nearest_k: vec![0usize; nx * nz],
+            offset_at: Vec::new(),
+            h: Vec::new(),
+            dist: Vec::new(),
+            flat: Vec::new(),
+            tmp: Vec::new(),
+            stage: 0,
+            at: 0,
+        }
+    }
+
+    /// 0..1 through the work, roughly by time.
+    pub fn progress(&self) -> f64 {
+        let part = |done: usize, of: usize| done as f64 / of.max(1) as f64;
+        match self.stage {
+            0 => 0.05 * part(self.at, self.points.len()),
+            1 => 0.05 + 0.65 * part(self.at, self.nz),
+            2 => 0.7 + 0.25 * part(self.at, SWEEPS),
+            3 => 0.95 + 0.05 * part(self.at, self.nz),
+            _ => 1.0,
+        }
+    }
+
+    /// Does the next piece of work; true once only `finish` is left.
+    pub fn step(&mut self) -> bool {
+        match self.stage {
+            0 => self.stamp(),
+            1 => self.ground_row(),
+            2 => self.sweep(),
+            3 => self.relief_row(),
+            _ => return true,
+        }
+        self.stage == 4
+    }
+
+    /// The nearest track point to each grid vertex within reach.
+    fn stamp(&mut self) {
+        let (x0, z0, nx, nz, reach, span) = (self.x0, self.z0, self.nx, self.nz, self.reach, self.span);
+        let cell = self.p.cell;
+        let end = (self.at + STAMP_STEP).min(self.points.len());
+        for k in self.at..end {
+            let q = self.points[k];
+            if !self.skip.is_empty() && self.skip[k] {
                 continue;
             }
-            let ci = ((q.x - x0) / p.cell).round() as i64;
-            let cj = ((q.z - z0) / p.cell).round() as i64;
+            let ci = ((q.x - x0) / cell).round() as i64;
+            let cj = ((q.z - z0) / cell).round() as i64;
             for j in (cj - span).max(0)..=(cj + span).min(nz as i64 - 1) {
-                let z = z0 + j as f64 * p.cell;
+                let z = z0 + j as f64 * cell;
                 let dz2 = (q.z - z) * (q.z - z);
                 if dz2 > reach * reach {
                     continue;
                 }
                 let row = j as usize * nx;
                 for i in (ci - span).max(0)..=(ci + span).min(nx as i64 - 1) {
-                    let x = x0 + i as f64 * p.cell;
+                    let x = x0 + i as f64 * cell;
                     let d2 = (q.x - x) * (q.x - x) + dz2;
                     let idx = row + i as usize;
-                    if d2 < nearest_d2[idx] {
-                        nearest_d2[idx] = d2;
-                        nearest_k[idx] = k;
+                    if d2 < self.nearest_d2[idx] {
+                        self.nearest_d2[idx] = d2;
+                        self.nearest_k[idx] = k;
                     }
                 }
             }
         }
-        let offset_at: Vec<f64> = (0..n).map(|i| prof.heights[i] - land.eval(points[i].x, points[i].z)).collect();
-        let band = road_half;
-        let mut h = vec![0.0f64; nx * nz];
-        let mut dist = vec![f64::INFINITY; nx * nz];
-        let mut flat = vec![0.0f64; nx * nz];
-        for j in 0..nz {
-            for i in 0..nx {
-                let x = x0 + i as f64 * p.cell;
-                let z = z0 + j as f64 * p.cell;
-                let idx0 = j * nx + i;
-                if nearest_d2[idx0].is_infinite() {
-                    h[idx0] = land.eval(x, z);
-                    continue;
+        self.at = end;
+        if end == self.points.len() {
+            let (points, land, prof) = (&self.points, &self.land, &self.prof);
+            self.offset_at = (0..points.len()).map(|i| prof.heights[i] - land.eval(points[i].x, points[i].z)).collect();
+            self.h = vec![0.0f64; nx * nz];
+            self.dist = vec![f64::INFINITY; nx * nz];
+            self.flat = vec![0.0f64; nx * nz];
+            self.stage = 1;
+            self.at = 0;
+        }
+    }
+
+    /// The ground of one row: the road's height on it, blending out to the landscape.
+    fn ground_row(&mut self) {
+        let n = self.points.len();
+        let (points, sides, prof, skip, land, p) = (&self.points, &self.sides, &self.prof, &self.skip, &self.land, &self.p);
+        let (x0, z0, nx) = (self.x0, self.z0, self.nx);
+        let band = self.road_half;
+        let j = self.at;
+        for i in 0..nx {
+            let x = x0 + i as f64 * p.cell;
+            let z = z0 + j as f64 * p.cell;
+            let idx0 = j * nx + i;
+            if self.nearest_d2[idx0].is_infinite() {
+                self.h[idx0] = land.eval(x, z);
+                continue;
+            }
+            let k = self.nearest_k[idx0];
+            let idx = idx0;
+            let (ad, base, off) = match blended_base(points, sides, &prof.heights, &prof.bank, &self.offset_at, skip, k, x, z, band) {
+                Some(v) => v,
+                None => {
+                    let q = points[k];
+                    let ad = ((q.x - x).powi(2) + (q.z - z).powi(2)).sqrt();
+                    (ad, prof.heights[k], self.offset_at[k])
                 }
-                let k = nearest_k[idx0];
-                let idx = idx0;
-                let (ad, base, off) = match blended_base(points, sides, &prof.heights, &prof.bank, &offset_at, skip, k, x, z, band) {
-                    Some(v) => v,
-                    None => {
-                        let q = points[k];
-                        let ad = ((q.x - x).powi(2) + (q.z - z).powi(2)).sqrt();
-                        (ad, prof.heights[k], offset_at[k])
-                    }
-                };
-                dist[idx] = ad;
-                let lat = (DVec2::new(x - points[k].x, z - points[k].z)).dot(DVec2::new(sides[k].x, sides[k].z));
-                let pad = pad_weight(pads, n, k, lat);
-                flat[idx] = pad;
-                if ad <= band {
-                    h[idx] = base;
-                } else {
-                    let natural = land.eval(x, z) + off * (1.0 - smoothstep(band, 110.0, ad));
-                    h[idx] = base + (natural - base) * smoothstep(0.0, 40.0, ad - band) * (1.0 - pad);
-                    for r in rects {
-                        let own = (k + n - r.own_from) % n < r.own_len;
-                        let w = r.weight(x, z) * if own { 1.0 } else { smoothstep(band + 2.0, band + 18.0, ad) };
-                        if w > 0.0 {
-                            h[idx] += (prof.heights[r.height_index] - h[idx]) * w;
-                            flat[idx] = flat[idx].max(w);
-                        }
+            };
+            self.dist[idx] = ad;
+            let lat = (DVec2::new(x - points[k].x, z - points[k].z)).dot(DVec2::new(sides[k].x, sides[k].z));
+            let pad = pad_weight(&self.pads, n, k, lat);
+            self.flat[idx] = pad;
+            if ad <= band {
+                self.h[idx] = base;
+            } else {
+                let natural = land.eval(x, z) + off * (1.0 - smoothstep(band, 110.0, ad));
+                self.h[idx] = base + (natural - base) * smoothstep(0.0, 40.0, ad - band) * (1.0 - pad);
+                for r in &self.rects {
+                    let own = (k + n - r.own_from) % n < r.own_len;
+                    let w = r.weight(x, z) * if own { 1.0 } else { smoothstep(band + 2.0, band + 18.0, ad) };
+                    if w > 0.0 {
+                        self.h[idx] += (prof.heights[r.height_index] - self.h[idx]) * w;
+                        self.flat[idx] = self.flat[idx].max(w);
                     }
                 }
             }
         }
-        let mut tmp = h.clone();
-        for _ in 0..40 {
-            for j in 1..nz - 1 {
-                for i in 1..nx - 1 {
-                    let idx = j * nx + i;
-                    if dist[idx] <= band + 2.0 {
-                        tmp[idx] = h[idx];
-                        continue;
-                    }
-                    let w = smoothstep(band + 2.0, band + 12.0, dist[idx]) * (1.0 - flat[idx]);
-                    let avg = 0.25 * (h[idx - 1] + h[idx + 1] + h[idx - nx] + h[idx + nx]);
-                    tmp[idx] = h[idx] + (avg - h[idx]) * w;
-                }
-            }
-            std::mem::swap(&mut h, &mut tmp);
+        self.at += 1;
+        if self.at == self.nz {
+            self.tmp = self.h.clone();
+            self.stage = 2;
+            self.at = 0;
         }
-        for j in 0..nz {
-            for i in 0..nx {
+    }
+
+    /// One sweep of smoothing the ground off the road.
+    fn sweep(&mut self) {
+        let (nx, nz) = (self.nx, self.nz);
+        let band = self.road_half;
+        let (h, tmp, dist, flat) = (&self.h, &mut self.tmp, &self.dist, &self.flat);
+        for j in 1..nz - 1 {
+            for i in 1..nx - 1 {
                 let idx = j * nx + i;
-                if !dist[idx].is_finite() {
+                if dist[idx] <= band + 2.0 {
+                    tmp[idx] = h[idx];
                     continue;
                 }
-                let w = smoothstep(band + 8.0, band + 30.0, dist[idx]) * (1.0 - flat[idx]);
-                if w > 0.0 {
-                    let x = x0 + i as f64 * p.cell;
-                    let z = z0 + j as f64 * p.cell;
-                    let roll = smoothstep(band + 20.0, band + 70.0, dist[idx]);
-                    h[idx] += w * micro_relief(x, z, prof.seed) + w * roll * rolls(x, z, prof.seed);
-                }
+                let w = smoothstep(band + 2.0, band + 12.0, dist[idx]) * (1.0 - flat[idx]);
+                let avg = 0.25 * (h[idx - 1] + h[idx + 1] + h[idx - nx] + h[idx + nx]);
+                tmp[idx] = h[idx] + (avg - h[idx]) * w;
             }
         }
+        std::mem::swap(&mut self.h, &mut self.tmp);
+        self.at += 1;
+        if self.at == SWEEPS {
+            self.stage = 3;
+            self.at = 0;
+        }
+    }
+
+    /// Small bumps and rolls on one row, away from the road.
+    fn relief_row(&mut self) {
+        let (x0, z0, nx) = (self.x0, self.z0, self.nx);
+        let band = self.road_half;
+        let (cell, seed) = (self.p.cell, self.prof.seed);
+        let j = self.at;
+        for i in 0..nx {
+            let idx = j * nx + i;
+            if !self.dist[idx].is_finite() {
+                continue;
+            }
+            let w = smoothstep(band + 8.0, band + 30.0, self.dist[idx]) * (1.0 - self.flat[idx]);
+            if w > 0.0 {
+                let x = x0 + i as f64 * cell;
+                let z = z0 + j as f64 * cell;
+                let roll = smoothstep(band + 20.0, band + 70.0, self.dist[idx]);
+                self.h[idx] += w * micro_relief(x, z, seed) + w * roll * rolls(x, z, seed);
+            }
+        }
+        self.at += 1;
+        if self.at == self.nz {
+            self.stage = 4;
+            self.at = 0;
+        }
+    }
+
+    /// The terrain, and the profile with its heights lifted as the terrain was.
+    pub fn finish(mut self) -> (Terrain, Profile) {
+        while !self.step() {}
+        let TerrainBuild { points, sides, mut prof, road_half, p, skip, x0, z0, nx, nz, mut h, dist, .. } = self;
+        let n = points.len();
         let lo = h.iter().cloned().fold(f64::INFINITY, f64::min);
         let lift = 0.6 - lo;
         let span_x = (nx - 1) as f64 * p.cell;
@@ -797,8 +1044,11 @@ impl Terrain {
                 }
             }
         }
-        Terrain { x0, z0, cell: p.cell, nx, nz, h: h.iter().map(|v| *v as f32).collect(), solid }
+        (Terrain { x0, z0, cell: p.cell, nx, nz, h: h.iter().map(|v| *v as f32).collect(), solid }, prof)
     }
+}
+
+impl Terrain {
 
     pub fn block_triangles(&self, bi: usize, bj: usize) -> [[DVec3; 3]; 2] {
         let (i, j) = (bi * BLOCK, bj * BLOCK);
