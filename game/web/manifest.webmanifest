@@ -1,0 +1,15 @@
+{
+	"name": "Phone Racer",
+	"short_name": "Phone Racer",
+	"description": "A racing game you can play in the browser, by keyboard, by touch and tilt, or with the Phone Racer iPhone app as a steering wheel.",
+	"start_url": "./",
+	"scope": "./",
+	"display": "fullscreen",
+	"orientation": "landscape",
+	"background_color": "#111111",
+	"theme_color": "#111111",
+	"icons": [
+		{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+		{ "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+	]
+}

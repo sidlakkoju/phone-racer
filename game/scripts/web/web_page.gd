@@ -10,6 +10,7 @@ static var _tilt: JavaScriptObject
 static var _touch := -1
 static var _ready_sent := false
 static var _busy := false
+static var _on_hidden: JavaScriptObject
 
 
 static func active() -> bool:
@@ -81,7 +82,23 @@ static func ready() -> void:
 	if _ready_sent or not active():
 		return
 	_ready_sent = true
+	_watch_visibility()
 	JavaScriptBridge.eval("window.phoneRacer && window.phoneRacer.onGameReady && window.phoneRacer.onGameReady()", true)
+
+
+## A hidden page doesn't draw, so the game stands still where it was, and a phone's
+## browser may drop the page meanwhile. The page calls phoneRacer.onHidden when it is
+## hidden or shown again, and the game gets what an app going to the background and
+## back gets on iOS: NOTIFICATION_APPLICATION_PAUSED (DriveScene pauses a race on
+## touch and saves) and NOTIFICATION_APPLICATION_RESUMED.
+static func _watch_visibility() -> void:
+	var page := JavaScriptBridge.get_interface("phoneRacer")
+	if page == null:
+		return
+	_on_hidden = JavaScriptBridge.create_callback(func(args: Array) -> void:
+		var hidden := args.size() > 0 and bool(args[0])
+		Engine.get_main_loop().notification(MainLoop.NOTIFICATION_APPLICATION_PAUSED if hidden else MainLoop.NOTIFICATION_APPLICATION_RESUMED))
+	page.onHidden = _on_hidden
 
 
 ## Shows the page's busy card over the game: for a block the game can't split up (a new

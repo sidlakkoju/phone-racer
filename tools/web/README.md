@@ -72,6 +72,29 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
 - `?perf=1` shows frame times, missed frames, WebGL calls and draws per frame, the
   canvas size and the guard's level in a corner, and returns them from
   `phoneRacer.perf()`.
+- The big files are named after their content (`index.<hash>.pck`,
+  `index.<hash>.side.wasm`, `racer_godot.<hash>.wasm`, `config.<hash>.js`, the
+  fonts...; `hash_names.py`), and a service worker (`game/web/sw.js`) keeps them on
+  the device: hashed files come from its cache, the rest (the page, the manifest,
+  the icons) from the network first. GitHub Pages revalidates every file after 10
+  minutes with an ETag that changes on every deploy, so without it each deploy
+  downloaded the whole game again. A deploy shows on the next load, and a visit
+  after one downloads only the files that changed. `?sw=0` removes the worker and
+  its cache; use it too to test a pack exported by hand over a build's hashed one
+  (`mainPack` in `index.html`), which the worker would otherwise serve from its
+  copy. Godot's own worker (the export's Progressive Web App option) isn't used: it
+  keeps everything under one version per export, so each deploy downloads
+  everything anyway, and it serves the page from its cache until every tab is
+  closed.
+- `manifest.webmanifest` (landscape, full screen) and the icons made from
+  `game/icon_ios.png` (`web_icons.gd`) let a phone add the game to its home screen.
+  iPhone Safari has no fullscreen for a page, so there the page suggests that
+  instead (closing the hint is remembered).
+- `shell.html` resumes the engine's AudioContext from its own "Tap to drive" (iOS
+  only starts sound inside a tap, and the engine only sees taps on the canvas),
+  quiets it while the page is hidden and tells the game, which pauses a race on
+  touch as the iOS app does (`web_page.gd`), and answers a lost WebGL context with
+  a message and a Reload button instead of the engine's alert.
 
 ## The phone link
 

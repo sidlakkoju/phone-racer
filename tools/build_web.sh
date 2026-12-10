@@ -59,8 +59,11 @@ fi
 cp Cargo.lock "$root/sim/target/web-patch/Cargo.lock"
 trap 'cp "$root/sim/target/web-patch/Cargo.lock" "$root/sim/Cargo.lock"' EXIT
 log="$root/sim/target/web-patch/cargo.log"
+# No debug info on the web: the release profile's line tables make rustc link with
+# --profiling-funcs, which keeps a name section in the download that only a
+# profiler reads.
 if ! cargo +$rust_nightly build -Zbuild-std=std,panic_abort --release -p racer_godot --target wasm32-unknown-emscripten \
-    --config "patch.crates-io.godot-core.path=\"$patched\"" > "$log" 2>&1; then
+    --config "patch.crates-io.godot-core.path=\"$patched\"" --config profile.release.debug=0 > "$log" 2>&1; then
   grep -v "was not used in the crate graph" "$log" >&2
   echo "wasm build failed" >&2
   exit 1
@@ -115,18 +118,25 @@ if [[ ! -d "$web_game/.godot" && -d "$root/game/.godot" ]]; then
   cp -a "$root/game/.godot" "$web_game/.godot"
 fi
 python3 "$root/tools/web/web_textures.py" "$root/game" "$web_game"
+# The big files get content-hashed names so the page's service worker (game/web/sw.js)
+# can keep them until they change (tools/web/hash_names.py). The library's name is
+# in the pack, so it is renamed before the export, the rest after.
+python3 "$root/tools/web/hash_names.py" lib "$web_game"
 cd "$web_game"
 godot --headless --import > "$out.import.log" 2>&1 || true
 godot --headless --export-release Web "$out/index.html" > "$out.log" 2>&1 || true
 godot --headless --export-pack "Web mobile" "$out/index.mobile.pck" >> "$out.log" 2>&1 || true
 grep -E "ERROR|SCRIPT ERROR" "$out.log" | head -20 || true
 [[ -f "$out/index.pck" && -f "$out/index.mobile.pck" ]] || { echo "export failed, see $out.log" >&2; exit 1; }
-# The pairing server the phone link uses (web/signal); ?signal= overrides it.
-signal=${PHONE_RACER_SIGNAL:-}
-printf 'window.phoneRacerConfig = %s;\n' "$(python3 -c 'import json,os,sys; print(json.dumps({"signal": sys.argv[1], "mobilePack": {"file": "index.mobile.pck", "size": os.path.getsize(sys.argv[2])}}))' "$signal" "$out/index.mobile.pck")" > "$out/config.js"
 mkdir -p "$out/fonts"
 cp "$root/game/ui/fonts/InterTight.ttf" "$root/game/ui/fonts/JetBrainsMono.ttf" "$out/fonts/"
 cp "$root/art/env/brand/roadster_side.png" "$out/roadster.png"
+# This also writes config.js, which names the mobile pack and the pairing server
+# the phone link uses (web/signal; ?signal= overrides it).
+python3 "$root/tools/web/hash_names.py" finish "$out" "${PHONE_RACER_SIGNAL:-}"
+cp "$root/game/web/sw.js" "$root/game/web/manifest.webmanifest" "$out/"
+godot --headless --script "$root/tools/web/web_icons.gd" -- "$root/game/icon_ios.png" "$out" > /dev/null 2>&1 || true
+[[ -f "$out/icon-512.png" ]] || { echo "web icons failed" >&2; exit 1; }
 du -sh "$out"/*
 
 if [[ ${1:-} == --serve ]]; then
