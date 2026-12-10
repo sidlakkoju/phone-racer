@@ -5,6 +5,7 @@ extends Node3D
 # without reopening the editor has a stale class cache, and a missing name here
 # stops every car from getting a model.
 const Actuators := preload("res://scripts/car/car_actuators.gd")
+const Finish := preload("res://scripts/car/car_finish.gd")
 const WHEEL_KEYS := ["fl", "fr", "rl", "rr"]
 const STEERING_RATIO := 13.0
 const BRAKE_ON := 0.15
@@ -249,7 +250,13 @@ func _setup_materials(paint: Color) -> void:
 					paint_material.clearcoat_enabled = true
 					paint_material.clearcoat = 1.0
 					paint_material.clearcoat_roughness = 0.04
+					if Finish.active():
+						Finish.paint(paint_material)
 				mi.set_surface_override_material(s, paint_material)
+			elif key.begins_with("glass") and Finish.active():
+				var glass := Finish.glass(m, key == "glass_ws")
+				if glass != null:
+					mi.set_surface_override_material(s, glass)
 			elif key.begins_with("light") and light != "":
 				mi.set_surface_override_material(s, _light_material(light, m))
 
@@ -371,6 +378,8 @@ func apply_graphics(watched := true) -> void:
 		if n.has_meta("gfx_reach") and not (interior_view and n is MeshInstance3D and _cabin.has(n)):
 			_reach(n as GeometryInstance3D)
 		(n as GeometryInstance3D).lod_bias = 1.0 if watched else LOD_BIAS_OTHER
+	if paint_material != null and Finish.active():
+		Finish.set_coat(paint_material, watched)
 
 
 func _reach(g: GeometryInstance3D) -> void:
