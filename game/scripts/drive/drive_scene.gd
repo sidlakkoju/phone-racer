@@ -986,6 +986,8 @@ func _apply_lighting() -> void:
 	if i != _lighting_index:
 		_lighting_index = i
 		lighting().apply(i)
+		if view != null:
+			view.set_day(lighting().preset.flood_energy <= 0.0)
 		if track.surfaces != null:
 			track.surfaces.set_lighting(lighting().preset)
 		if track.furniture != null:

@@ -42,3 +42,7 @@ The interface fonts are licensed under the SIL Open Font License 1.1 (https://op
 - JetBrains Mono, copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono), from https://github.com/google/fonts/tree/main/ofl/jetbrainsmono. Data rows, labels and hints.
 
 The iPhone app bundles static Black/ExtraBold, Medium/Bold and Bold/ExtraBold weights cut from the same three fonts in `controller/PhoneRacer/Fonts/`, with the same licence texts.
+
+## Code
+
+- NVIDIA FXAA 3.11 by Timothy Lottes, copyright 2014-2015 NVIDIA Corporation, under the BSD 3-Clause licence of the NVIDIA GameWorks Graphics Samples (`es3-kepler/FXAA/FXAA3_11.h`; the same text Godot Engine carries in `servers/rendering/renderer_rd/shaders/effects/tonemap.glsl`). The web version's anti-aliasing pass, `game/scripts/world/web_post.gdshader`, is a rewrite of its quality path for a Godot canvas shader and keeps the licence text.
