@@ -4,6 +4,25 @@
 #define DETAIL_FILTER filter_linear_mipmap
 #endif
 
+// 1.0 on the web build, 0.0 elsewhere (Graphics.apply). It turns on the screen-space
+// filtering of the ground's procedural patterns: stripes, dots and lines that a pixel
+// can no longer resolve fade to their average instead of shimmering. Off, every
+// shader takes its original path, so the native apps render as before.
+global uniform float gfx_ground_aa;
+
+// The integral of a square wave that is 1 where floor(x) is odd.
+float square_cum(float x) {
+	float f = floor(x * 0.5);
+	return f + clamp(x - 2.0 * f - 1.0, 0.0, 1.0);
+}
+
+// How much of a pixel w wide around x lies where floor(x) is odd: the square wave
+// box-filtered, so stripes narrower than a pixel blend to 0.5 instead of aliasing.
+float square_box(float x, float w) {
+	w = max(w, 1e-4);
+	return clamp((square_cum(x + 0.5 * w) - square_cum(x - 0.5 * w)) / w, 0.0, 1.0);
+}
+
 float hash12(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
 	p3 += dot(p3, p3.yzx + 33.33);
@@ -58,6 +77,9 @@ vec3 world_normal(vec3 n, vec2 nxy, float strength) {
 
 float aa_band(float x, float lo, float hi) {
 	float w = max(fwidth(x), 1e-4);
+	if (gfx_ground_aa > 0.5) {
+		return clamp((min(x + 0.5 * w, hi) - max(x - 0.5 * w, lo)) / w, 0.0, 1.0);
+	}
 	return clamp((x - lo) / w + 0.5, 0.0, 1.0) * clamp((hi - x) / w + 0.5, 0.0, 1.0);
 }
 
@@ -65,8 +87,14 @@ float aa_box(vec2 p, vec2 lo, vec2 hi) {
 	return aa_band(p.x, lo.x, hi.x) * aa_band(p.y, lo.y, hi.y);
 }
 
+// With gfx_ground_aa, the band's exact coverage of the pixel: the same as the ramps
+// below for a band wider than a pixel, but a thinner line fades to its true share of
+// the pixel instead of staying near full strength and crawling.
 float aa_band_w(float x, float lo, float hi, float w) {
 	w = max(w, 1e-4);
+	if (gfx_ground_aa > 0.5) {
+		return clamp((min(x + 0.5 * w, hi) - max(x - 0.5 * w, lo)) / w, 0.0, 1.0);
+	}
 	return clamp((x - lo) / w + 0.5, 0.0, 1.0) * clamp((hi - x) / w + 0.5, 0.0, 1.0);
 }
 

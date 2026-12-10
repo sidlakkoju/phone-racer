@@ -57,6 +57,10 @@ gfx_dither={
 "type": "float",
 "value": 0.0
 }
+gfx_ground_aa={
+"type": "float",
+"value": 0.0
+}
 flag_clock={
 "type": "float",
 "value": 0.0
