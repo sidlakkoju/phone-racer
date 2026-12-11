@@ -11,10 +11,11 @@
 // picture is the same to the bit.
 //
 // Compatibility draws the shadowed sun in a pass of its own, and a fragment()
-// can't reach a light, so the shade darkens ALBEDO: the ground's sky light dims
-// with it, which the factor makes up for. The two passes are encoded to sRGB
-// separately and added, so the factor is worked out in that encoded space,
-// where a scale k on the linear light is close to a scale k^(1/2.4). Where the
+// can't reach a light, so the shade darkens ALBEDO, and SPECULAR so the sun's
+// sheen goes too: the ground's sky light dims with them, which the factor makes
+// up for. The two passes are encoded to sRGB separately and added, so the
+// factor is worked out in that encoded space, where a scale k on the linear
+// light is close to a scale k^(1/2.4). Where the
 // live shadow is fading out (fade.x to fade.y metres of view depth, as
 // Graphics.shadow_fade reports it), the factor only adds what the live shadow
 // has dropped, so near shade and far shade meet without a seam.
@@ -34,7 +35,8 @@ uniform vec4 far_shadow_texel = vec4(1.0, 1.0, 0.0, 0.0);
 uniform vec2 far_shadow_slope = vec2(0.0);
 // x, y: view depths (m) where the live shadow starts and ends fading out;
 // z: how much of the sun the shade keeps out (0 turns the far shadow off);
-// w: the ground's sky light against the sun's (per unit of N.L), in encoded space.
+// w: the ground's sky light against the sun's at N.L = 1, in linear light, as
+// measured against the live shadow (Graphics.far_shadow_sky).
 uniform vec4 far_shadow_fade = vec4(0.0);
 // Towards the sun, in world space.
 uniform vec3 far_shadow_sun = vec3(0.0, 1.0, 0.0);

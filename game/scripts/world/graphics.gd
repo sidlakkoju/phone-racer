@@ -407,6 +407,10 @@ const WEB_TOUCH_OUTPUT := {"low": 0.5, "medium": 0.6, "default": 0.667, "max": 0
 #   with speed (fit_shadows); the start gantry's lattice casts its shadow from a
 #   few solid boxes (FurnitureCatalog.SHADOW_BOXES), and cars cast theirs from a
 #   solid stand-in (scripts/car/car_shadow.gd).
+# - Past where the live shadow fades out (shadow_fade), far_shadow takes over:
+#   the static scenery's shadow baked once from the sun into a map of
+#   far_shadow_size texels a side (FarShadow), read by the ground's shaders.
+#   ?GFX_SET=far_shadow=0 turns it off, for comparisons.
 const WEB_SHADOWS := {
 	"shadow_blend_splits": false,
 	"shadow_sun_size": false,
@@ -575,7 +579,9 @@ static func far_shadow_define(day := true) -> String:
 
 
 ## The ground's sky light against the sun under the sky preset `sky`, for the far
-## shadow: far_shadow_sky_<sky>, measured against the live shadow.
+## shadow (far_shadow.gdshaderinc): far_shadow_sky_<sky>. 0.3 for both day skies
+## makes the far shade match the live shadow's, on the same ground, to 1-2%
+## (measured on the shaded pixels of 12 views round the circuit).
 static func far_shadow_sky(sky: String) -> float:
 	return float(settings.get("far_shadow_sky_" + sky, 1.0))
 
