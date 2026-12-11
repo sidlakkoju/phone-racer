@@ -1,8 +1,8 @@
 extends SceneTree
 ## Checks the web build's baked sound effects (BakedSfx): a bake saved and loaded back
-## holds exactly the bytes AudioBank renders, with pops for every catalogue car's
-## exhaust tone. Also checks res://audio/baked/sfx_bank.res when there is one, so a
-## stale bake shows up.
+## holds every clip as FLAC that decodes to exactly the bytes AudioBank renders, with
+## pops for every catalogue car's exhaust tone. Also checks
+## res://audio/baked/sfx_bank.res when there is one, so a stale bake shows up.
 ##
 ##   PHONE_RACER_PORT=0 godot --headless --path game --script res://tests/baked_sfx_test.gd
 
@@ -32,6 +32,12 @@ func _initialize() -> void:
 		_compare(ResourceLoader.load(AudioBank.BAKED, "", ResourceLoader.CACHE_MODE_IGNORE) as BakedSfx, tones, AudioBank.BAKED)
 	else:
 		print("no %s to check (tools/build_web.sh bakes it)" % AudioBank.BAKED)
+	# A clip whose FLAC won't decode reports it and stays empty, so its bank renders it.
+	var broken := AudioClip.new()
+	broken.name = "broken"
+	broken.frames = 8
+	broken.flac = PackedByteArray([1, 2, 3, 4])
+	_check(not broken.unpack() and broken.bytes.is_empty(), "a clip that won't decode is left for rendering")
 	print("baked_sfx_test: %s" % ("FAILED" if failed else "ok"))
 	quit(1 if failed else 0)
 
@@ -54,8 +60,20 @@ func _compare(baked: BakedSfx, tones: Array[float], label: String) -> void:
 			if e.is_empty():
 				_check(false, "%s has %s" % [label, key])
 				continue
+			_check(e.has("flac") and not e.has("bytes"), "%s: %s is stored as FLAC" % [label, key])
 			var got := BakedSfx.clip(e)
+			_check(got.bytes.is_empty() or got.flac.is_empty(), "%s: %s decodes when it's used, not when it loads" % [label, key])
+			var stored := got.flac.size() if not got.flac.is_empty() else got.bytes.size()
+			got.unpack()
+			_check(got.flac.is_empty(), "%s: %s unpacks once" % [label, key])
+			if not e.has("bytes"):
+				_check(stored < got.bytes.size(), "%s: %s is smaller as FLAC (%d of %d bytes)" % [label, key, stored, got.bytes.size()])
 			var same := got.rate == clip.rate and got.stereo == clip.stereo and got.loop == clip.loop and got.frames == clip.frames and got.anchor == clip.anchor and got.bytes == clip.bytes
 			_check(same, "%s: %s matches the render" % [label, key])
 	_check(count == baked.clips.size(), "%s has %d clips, the render %d" % [label, baked.clips.size(), count])
-	print("%s: %d clips compared" % [label, count])
+	var pcm := 0
+	var stored := 0
+	for e: Dictionary in baked.clips:
+		pcm += e["frames"] * (2 if e["stereo"] else 1) * 2
+		stored += (e.get("flac", e.get("bytes")) as PackedByteArray).size()
+	print("%s: %d clips compared, %d bytes of samples stored in %d" % [label, count, pcm, stored])
