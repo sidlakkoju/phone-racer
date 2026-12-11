@@ -193,6 +193,9 @@ func _ready() -> void:
 	playground = Playground.new()
 	playground.name = "Playground"
 	playground.cars_source = _marking_cars
+	# The web builds the playground's pieces and parked cars when it's first wanted
+	# (playground_first), unless the saved choice opens on it.
+	playground.defer_pieces = ShaderWarmup.enabled() and race.settings.track != "playground"
 	add_child(playground)
 	audio.race = race
 	_apply_car_choice()
@@ -549,11 +552,52 @@ func _hold_frame() -> CanvasLayer:
 
 
 ## Runs the shader warm-up (see ShaderWarmup), with `then` called when it's done.
-func _warm_up(then := Callable()) -> void:
+## `prepare`, when given, is awaited first, a frame in, to add what is to be warmed.
+func _warm_up(then := Callable(), prepare := Callable()) -> void:
 	_after_warmup = then
 	warmup = ShaderWarmup.new()
 	warmup.drive = self
+	warmup.prepare = prepare
 	add_child(warmup)
+
+
+## On the web the playground's pieces and parked cars wait until it's first wanted
+## (Playground.defer_pieces). This builds them, a piece a frame behind the busy card,
+## warms their shaders up and bakes the far shadow again with them, then calls `then`.
+## Returns false when they're built already.
+func playground_first(then := Callable()) -> bool:
+	if playground == null or playground.complete:
+		return false
+	_warm_up_behind(_build_playground, then)
+	return true
+
+
+func _build_playground() -> void:
+	await playground.build_pieces()
+	playground.set_lighting(lighting().preset)
+	if far_shadow != null:
+		far_shadow.casters_changed()
+
+
+## Shows something the warm-up hasn't drawn yet (a car the menu picks on the web, see
+## Showroom): `change` puts it in the scene behind the busy card, then the warm-up
+## draws it, so its shaders don't hold the page the first time it's seen.
+func warm_up_change(change: Callable) -> void:
+	_warm_up_behind(change, Callable())
+
+
+func _warm_up_behind(prepare: Callable, then: Callable) -> void:
+	if warmup != null:
+		# One at a time: this one follows the warm-up under way.
+		var before := _after_warmup
+		_after_warmup = func() -> void:
+			if before.is_valid():
+				before.call()
+			_warm_up_behind(prepare, then)
+		return
+	cover = _hold_frame()
+	WebPage.busy(WARMUP_STAGE)
+	_warm_up(then, prepare)
 
 
 ## Called by the menu before it starts driving: when the lighting or graphics changed
@@ -760,6 +804,8 @@ func _refresh_car() -> bool:
 
 
 func goto(to: String) -> void:
+	if (to == "playground" or to == "runway") and playground_first(goto.bind(to)):
+		return
 	if menu != null and menu.active:
 		menu.close()
 	time.clear()

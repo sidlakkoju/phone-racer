@@ -123,12 +123,21 @@ func _sync_display() -> void:
 	if ci != _car_index:
 		_car_index = ci
 		_paint_index = -1
-		display.set_definition(def)
-		_settle(display)
-		Graphics.apply_car(display, true)
+		if ShaderWarmup.car_warm(def):
+			_show_car(def)
+		else:
+			# The web warms only the cars in the scene up at the start: one shown for
+			# the first time is swapped in behind the busy card and warmed up there.
+			drive.warm_up_change(_show_car.bind(def))
 	if pi != _paint_index:
 		_paint_index = pi
 		display.set_paint(def.paint(pi))
+
+
+func _show_car(def: CarDefinition) -> void:
+	display.set_definition(def)
+	_settle(display)
+	Graphics.apply_car(display, true)
 
 
 func _place(c: Car, ground: Vector3, forward: Vector3) -> void:
@@ -273,7 +282,8 @@ func _slot(_length: float, k: int) -> Array:
 
 
 func _show_grid(count: int) -> void:
-	var def := drive.menu.car_def()
+	# The display car's: the menu's choice can be waiting on its warm-up.
+	var def := display.definition if display != null else drive.menu.car_def()
 	var paint := drive.menu.paint_index()
 	if count > 0 and (def != _grid_def or paint != _grid_paint):
 		_grid_def = def

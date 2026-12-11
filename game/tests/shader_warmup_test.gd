@@ -1,8 +1,9 @@
 extends SceneTree
 ## The web build's shader warm-up (ShaderWarmup), forced on here with
-## PHONE_RACER_WARMUP=1: it draws every material in the scene, the other cars' too,
-## leaves nothing behind, gives the camera back, and runs again before driving when
-## the lighting changed in the menu. Without the variable (a native build) it never runs.
+## PHONE_RACER_WARMUP=1: it draws every material in the scene, leaves nothing behind,
+## gives the camera back, warms a car up the first time the menu shows it and the
+## playground the first time it's chosen, and runs again before driving when the
+## lighting changed in the menu. Without the variable (a native build) it never runs.
 ##   PHONE_RACER_PORT=0 godot --headless --fixed-fps 120 --path . --script res://tests/shader_warmup_test.gd
 
 var failures := 0
@@ -77,12 +78,62 @@ func _go() -> void:
 	_check(_drawn(d.planner_view), "the hidden planner overlay is drawn")
 	_check(_drawn(d.track.surfaces.marks), "the tyre marks are drawn")
 
-	# The other cars: build one and check its materials were drawn and are kept.
+	# Only the chosen car is loaded at the start: the playground's pieces and parked
+	# cars wait until it's first wanted, and the other cars until the menu shows one.
+	var shown := d.car.definition
+	var loaded := {}
+	for n in d.find_children("*", "Car", true, false):
+		loaded[(n as Car).definition] = true
+	_check(loaded.keys() == [shown], "only the chosen car (%s) is loaded at the start (%s)" % [shown.id, loaded.keys().map(func(x: CarDefinition) -> String: return x.id)])
+	_check(not d.playground.complete and d.playground.lineup.is_empty() and d.playground.pieces.is_empty(), "the playground's pieces and parked cars wait")
+	_check(ShaderWarmup.car_warm(shown), "the chosen car is warm")
+	_check(_car_covered(d, d.showroom.display), "%s's shaders were all drawn, as the watched car" % shown.id)
+
+	# Picking another car shows it behind a held frame and the busy card while it's
+	# warmed up, once; after that it switches straight away.
+	var other := CarCatalog.get_car((CarCatalog.index_of(shown.id) + 1) % CarCatalog.count())
+	_check(not ShaderWarmup.car_warm(other), "%s isn't warm yet" % other.id)
+	d.menu.set_value("car", other.id)
+	await _frames(1)
+	_check(d.warmup != null and d.cover != null and d.showroom.display.definition == shown, "picking %s warms it up behind a held frame first" % other.id)
+	waited = 0
+	while d.warmup != null and waited < 600:
+		await _frames(1)
+		waited += 1
+	await _frames(1)
+	_check(d.cover == null and d.showroom.display.definition == other, "then the menu shows %s (%d frames)" % [other.id, waited])
+	_check(ShaderWarmup.car_warm(other) and _car_covered(d, d.showroom.display), "%s's shaders were all drawn" % other.id)
+	d.menu.set_value("car", shown.id)
+	await _frames(1)
+	_check(d.warmup == null and d.showroom.display.definition == shown, "switching back to %s needs no warm-up" % shown.id)
+
+	# Choosing the playground builds it, behind the busy card, and warms it up.
+	d.menu.open("track")
+	await _frames(1)
+	d.menu.set_value("track", "playground")
+	await _frames(1)
+	_check(d.warmup != null and d.cover != null, "choosing the playground builds it behind a held frame")
+	waited = 0
+	while d.warmup != null and waited < 900:
+		await _frames(1)
+		waited += 1
+	await _frames(1)
+	_check(d.playground.complete and d.playground.lineup.size() == Playground.LINEUP.size() and d.playground.pieces.size() == Playground.LAYOUT.size(), "then the playground has its pieces and parked cars (%d frames)" % waited)
+	var parked := true
+	for c in d.playground.lineup:
+		parked = parked and c.global_position.distance_to(Playground.CENTER + Playground.LINEUP_AT) < 20.0
+	_check(parked, "the parked cars are in their row")
+	missing = []
+	for n in d.playground.find_children("*", "GeometryInstance3D", true, false):
+		for m in _materials(n as GeometryInstance3D):
+			if not ShaderWarmup.planned_keys.has(ShaderWarmup.shader_key(m)):
+				missing.append("%s %s" % [n.get_path(), m])
+	_check(missing.is_empty(), "every material of the playground is drawn (%d missing%s)" % [missing.size(), (": " + str(missing.slice(0, 3))) if not missing.is_empty() else ""])
+
+	# Every catalogue car is covered now, as a car nobody watches too.
 	var others := 0
 	for i in CarCatalog.count():
 		var def := CarCatalog.get_car(i)
-		if def == d.car.definition:
-			continue
 		var c := Car.new()
 		c.definition = def
 		c.tuning = def.load_tuning()
@@ -91,18 +142,13 @@ func _go() -> void:
 		d.add_child(c)
 		# As the graphics rig does for every car it shows.
 		Graphics.apply_car(c, false)
-		var all := true
-		for n in c.find_children("*", "GeometryInstance3D", true, false):
-			for m in _materials(n as GeometryInstance3D):
-				# A car's own copy of a material shares the shader of the one drawn.
-				if not ShaderWarmup.planned_keys.has(ShaderWarmup.shader_key(m)):
-					if all:
-						print("      not drawn: %s %s %s" % [n.get_path(), m, ShaderWarmup.shader_key(m)])
-					all = false
-		_check(all, "%s's shaders were all drawn" % def.id)
+		if _car_covered(d, c):
+			others += 1
+		else:
+			_check(false, "%s's shaders were all drawn" % def.id)
 		c.free()
-		others += 1
-	_check(others == CarCatalog.count() - 1, "the other %d cars are covered" % others)
+	_check(others == CarCatalog.count(), "all %d cars are covered" % others)
+	d.menu.set_value("track", "circuit")
 
 	# Starting with the same lighting goes straight on; with another one it warms up
 	# first, behind a held frame, then starts.
@@ -156,6 +202,17 @@ func _check_once(what: String, ok: bool) -> void:
 		return
 	_said[what] = true
 	_check(ok, what)
+
+
+## Whether every material of a car shares the shader of one the warm-up drew.
+func _car_covered(_d: DriveScene, c: Car) -> bool:
+	for n in c.find_children("*", "GeometryInstance3D", true, false):
+		for m in _materials(n as GeometryInstance3D):
+			# A car's own copy of a material shares the shader of the one drawn.
+			if not ShaderWarmup.planned_keys.has(ShaderWarmup.shader_key(m)):
+				print("      not drawn: %s %s %s" % [n.get_path(), m, ShaderWarmup.shader_key(m)])
+				return false
+	return true
 
 
 func _drawn(root: Node) -> bool:

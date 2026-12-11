@@ -137,13 +137,39 @@ var spots: Array[SpotLight3D] = []
 var _spot_energy: Array[float] = []
 
 
+## Whether the pieces and the parked cars are built. The web leaves them out of the
+## scene's start, where they held the page for half a second (more on a phone) on every
+## visit, though most visits never drive here: DriveScene.playground_first builds them
+## the first time the playground is wanted, behind the busy card, and warms their
+## shaders up.
+var complete := false
+## Set before _ready to leave the pieces and parked cars for build_pieces().
+var defer_pieces := false
+var _building := false
+
+
 func _ready() -> void:
 	position = Vector3.ZERO
 	_build_pad()
 	_build_runway()
+	if not defer_pieces:
+		for entry in LAYOUT:
+			_place(entry[0], entry[1], entry[2])
+		_build_lineup()
+		complete = true
+
+
+## Builds the pieces and parked cars left out by defer_pieces, one a frame.
+func build_pieces() -> void:
+	if complete or _building:
+		return
+	_building = true
 	for entry in LAYOUT:
 		_place(entry[0], entry[1], entry[2])
-	_build_lineup()
+		await get_tree().process_frame
+	await _build_lineup(true)
+	_building = false
+	complete = true
 
 
 func _process(_delta: float) -> void:
@@ -155,7 +181,7 @@ func _process(_delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if lineup.is_empty() or not cars_source.is_valid():
+	if lineup.is_empty() or _building or not cars_source.is_valid():
 		return
 	var row := CENTER + LINEUP_AT + Vector3(0, 0, -LINEUP_PITCH * (lineup.size() - 1) * 0.5)
 	var near := false
@@ -418,7 +444,7 @@ func _add_lights(node_name: String, spots: Array, size: Vector3, lift: float, me
 	add_child(mmi)
 
 
-func _build_lineup() -> void:
+func _build_lineup(paced := false) -> void:
 	_lineup_root = Node3D.new()
 	_lineup_root.name = "Lineup"
 	add_child(_lineup_root)
@@ -434,6 +460,11 @@ func _build_lineup() -> void:
 		_lineup_root.add_child(c)
 		Graphics.apply_car(c, false)
 		lineup.append(c)
+		# Built late (build_pieces), a car a frame: held still until reset_lineup
+		# puts the row in place.
+		if paced:
+			_park(c, true)
+			await get_tree().process_frame
 	reset_lineup()
 
 
