@@ -76,6 +76,18 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   sun's shadow on its own: a new shadow mode compiles new shaders for every
   material mid-drive. `?GFX_GUARD=<0-6>` holds a level; 5 draws the shadow only
   near the camera and 6 turns it off.
+- Motion blur (`MotionBlur`, `game/scripts/world/motion_blur.gd`) is drawn in the
+  same post pass as FXAA (`web_post.gdshader`), on the 3D's own pixels. It blurs
+  by the camera's motion over an 8 ms shutter, from 60 km/h up to full strength at
+  200 km/h, at most 3% of the picture's height (2% and 6 taps on touch). Without
+  a depth buffer, each pixel's depth is taken from the road's plane under the car;
+  the car (its screen box, or the bottom of the screen from the hood) and the
+  interface stay sharp. There is none in the menu, while paused or rewinding, in
+  the cockpit and overhead views, or for a moment after a cut. At night it
+  is at half strength, and the FrameGuard turns it off from its last level. It is
+  a setting (Settings, Motion blur), on unless the browser asks for reduced
+  motion. `?GFX_BLUR=1` or `=0` forces it on or off, and
+  `?GFX_BLUR_NIGHT=<x>` sets the night strength, for comparisons.
 - `?perf=1` shows frame times, missed frames, WebGL calls and draws per frame, the
   canvas size and the guard's level in a corner, and returns them from
   `phoneRacer.perf()`.

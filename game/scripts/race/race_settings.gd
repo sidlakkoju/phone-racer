@@ -12,3 +12,6 @@ extends Resource
 @export var track := "circuit"
 @export var mode := "race"
 @export var units := "mph"
+## The web's motion blur (MotionBlur): 1 on, 0 off, -1 not chosen yet, which is on
+## unless the browser asks for reduced motion.
+@export var motion_blur := -1.0

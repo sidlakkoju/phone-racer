@@ -9,6 +9,13 @@ render_mode unshaded;
 // adjustments are on, so bright edges stay stepped. One shader with a uniform per
 // effect: switching an effect on or off compiles nothing.
 //
+// Motion blur (MotionBlur, scripts/world/motion_blur.gd): the camera's motion over
+// a short shutter, with each pixel's depth taken from the road's plane under the
+// car, since Compatibility gives this pass no depth buffer. It runs in the same
+// pass as FXAA: a pixel that blurs by more than a couple of pixels is averaged
+// along its motion, which smooths its edges as FXAA would, so it takes the blur;
+// one that blurs less keeps FXAA's result, and the two blend in between.
+//
 // FXAA: NVIDIA FXAA 3.11 by Timothy Lottes, the PC "quality" path at preset 12
 // (five search steps), rewritten for a Godot canvas shader. The texture holds
 // sRGB-encoded colour, which is the perceptual space FXAA wants its luma in, so
@@ -55,6 +62,25 @@ uniform float fxaa_subpix : hint_range(0.0, 1.0) = 0.0;
 // which leave more of the grain alone than its "high quality" ones.
 uniform float fxaa_edge_min : hint_range(0.0, 0.2) = 0.0833;
 uniform float fxaa_edge_rel : hint_range(0.0, 0.5) = 0.166;
+
+uniform bool blur = false;
+// The factor on a pixel's motion since the last frame (shutter x strength); 0 is
+// no blur.
+uniform float blur_scale = 0.0;
+// The current camera's inverse projection, and the matrix from its space to the
+// last frame's clip space.
+uniform mat4 blur_inv_proj;
+uniform mat4 blur_reproject;
+// The ground's plane in the current camera's space: normal, distance.
+uniform vec4 blur_plane = vec4(0.0, 1.0, 0.0, 0.0);
+uniform float blur_far = 400.0;
+// The longest blur, as a fraction of the picture's height.
+uniform float blur_max = 0.03;
+uniform int blur_taps = 8;
+// The car's mask: UV centre and half size of its screen box; zero size is none.
+uniform vec4 blur_car = vec4(0.5, 0.5, 0.0, 0.0);
+// In the views from the car, nothing below this UV y blurs (2: no such mask).
+uniform float blur_floor = 2.0;
 
 float luma(vec3 c) {
 	return dot(c, vec3(0.299, 0.587, 0.114));
@@ -168,8 +194,86 @@ vec3 fxaa_pass(sampler2D tex, vec2 pos, vec2 px, float luma_m, vec3 rgb_m) {
 	return textureLod(tex, at, 0.0).rgb;
 }
 
-void fragment() {
-	if (fxaa) {
-		COLOR.rgb = fxaa_pass(TEXTURE, UV, TEXTURE_PIXEL_SIZE, luma(COLOR.rgb), COLOR.rgb);
+// 1 on the car (and the in-car views' floor), 0 off it, soft at the edge. The
+// box is rounded into a superellipse, close to a car's outline from behind.
+float car_mask(vec2 uv) {
+	float m = smoothstep(blur_floor - 0.04, blur_floor, uv.y);
+	if (blur_car.z > 0.0) {
+		vec2 q = abs(uv - blur_car.xy) / blur_car.zw;
+		q *= q;
+		float r = sqrt(sqrt(dot(q, q)));
+		m = max(m, 1.0 - smoothstep(0.92, 1.08, r));
 	}
+	return m;
+}
+
+// How far this pixel moved on the screen since the last frame, in UV: where its
+// ray meets the ground's plane (within blur_far), or the camera's turn alone.
+vec2 motion(vec2 uv) {
+	vec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+	vec4 r = blur_inv_proj * vec4(ndc, 0.0, 1.0);
+	vec3 dir = r.xyz / r.w;
+	vec4 p = vec4(dir, 0.0);
+	float denom = dot(blur_plane.xyz, dir);
+	if (abs(denom) > 1e-5) {
+		float t = blur_plane.w / denom;
+		if (t > 0.0 && t * length(dir) < blur_far) {
+			p = vec4(dir * t, 1.0);
+		}
+	}
+	vec4 prev = blur_reproject * p;
+	if (prev.w <= 1e-5) {
+		return vec2(0.0);
+	}
+	return (ndc - prev.xy / prev.w) * vec2(0.5, -0.5);
+}
+
+// Interleaved gradient noise (Jimenez 2014): spreads the taps' gaps into a fine
+// grain instead of repeated copies.
+float ign(vec2 p) {
+	return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+vec3 blur_pass(sampler2D tex, vec2 uv, vec2 px, vec2 frag, vec3 rgb) {
+	float keep = car_mask(uv);
+	if (keep >= 1.0) {
+		return rgb;
+	}
+	vec2 v = motion(uv) * blur_scale * (1.0 - keep);
+	// Length in picture heights.
+	float len = length(v * vec2(px.y / px.x, 1.0));
+	if (len > blur_max) {
+		v *= blur_max / len;
+		len = blur_max;
+	}
+	float len_px = len / px.y;
+	if (len_px < 0.75) {
+		return rgb;
+	}
+	float j = ign(frag);
+	vec3 sum = vec3(0.0);
+	float weight = 0.0;
+	float n = float(blur_taps);
+	for (int i = 0; i < blur_taps; i++) {
+		vec2 at = uv + v * ((float(i) + j) / n - 0.5);
+		// Taps on the car are left out, so it doesn't smear into the road.
+		float w = 1.0 - car_mask(at);
+		sum += textureLod(tex, at, 0.0).rgb * w;
+		weight += w;
+	}
+	if (weight < 0.01) {
+		return rgb;
+	}
+	return mix(rgb, sum / weight, smoothstep(0.75, 2.5, len_px));
+}
+
+void fragment() {
+	vec3 rgb = COLOR.rgb;
+	if (fxaa) {
+		rgb = fxaa_pass(TEXTURE, UV, TEXTURE_PIXEL_SIZE, luma(rgb), rgb);
+	}
+	if (blur && blur_scale > 0.0) {
+		rgb = blur_pass(TEXTURE, UV, TEXTURE_PIXEL_SIZE, FRAGCOORD.xy, rgb);
+	}
+	COLOR.rgb = rgb;
 }
