@@ -218,15 +218,11 @@ impl NativeTrack {
         let Some(view) = self.track.as_ref().and_then(|t| t.terrain_view(stride.max(1) as usize)) else {
             return out;
         };
-        let mut verts = PackedVector3Array::new();
-        let mut normals = PackedVector3Array::new();
-        let mut uvs = PackedVector2Array::new();
-        for (v, n) in view.verts.iter().zip(&view.normals) {
-            verts.push(vec3(*v));
-            normals.push(vec3(*n));
-            uvs.push(Vector2::new((v.x / 8.0) as f32, (v.z / 8.0) as f32));
-        }
-        let idx = PackedInt32Array::from(view.tris.iter().map(|&i| i as i32).collect::<Vec<i32>>().as_slice());
+        // Exact-size iterators let godot-rust allocate once and write directly to each slice.
+        let verts: PackedVector3Array = view.verts.iter().copied().map(vec3).collect();
+        let normals: PackedVector3Array = view.normals.iter().copied().map(vec3).collect();
+        let uvs: PackedVector2Array = view.verts.iter().map(|v| Vector2::new((v.x / 8.0) as f32, (v.z / 8.0) as f32)).collect();
+        let idx: PackedInt32Array = view.tris.iter().map(|&i| i as i32).collect();
         out.push(&verts.to_variant());
         out.push(&normals.to_variant());
         out.push(&uvs.to_variant());
@@ -378,21 +374,21 @@ impl NativeTrack {
     #[func]
     fn collision_faces(&self, flip: bool) -> PackedVector3Array {
         let mut faces = PackedVector3Array::new();
-        let Some(terrain) = self.track.as_ref().and_then(|t| t.terrain.clone()) else {
+        let Some(track) = &self.track else {
             return faces;
         };
-        let deck = self.track.as_ref().map(|t| t.deck.clone()).unwrap_or_default();
-        for tri in terrain.collision_triangles().into_iter().chain(deck) {
-            if flip {
-                faces.push(vec3(tri[0]));
-                faces.push(vec3(tri[2]));
-                faces.push(vec3(tri[1]));
-            } else {
-                for v in tri {
-                    faces.push(vec3(v));
-                }
-            }
-        }
+        let Some(terrain) = &track.terrain else {
+            return faces;
+        };
+        faces.resize(3 * (terrain.collision_triangle_count() + track.deck.len()));
+        let mut slots = faces.as_mut_slice().chunks_exact_mut(3);
+        let mut emit = |[a, b, c]: [glam::DVec3; 3]| {
+            let tri = if flip { [a, c, b] } else { [a, b, c] };
+            slots.next().unwrap().copy_from_slice(&tri.map(vec3));
+        };
+        terrain.visit_collision_triangles(&mut emit);
+        track.deck.iter().copied().for_each(emit);
+        debug_assert!(slots.next().is_none());
         faces
     }
 }

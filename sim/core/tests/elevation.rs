@@ -205,6 +205,9 @@ fn stepped_elevation_matches_one_call() {
         assert_eq!((a.nx, a.nz, a.x0.to_bits(), a.z0.to_bits()), (b.nx, b.nz, b.x0.to_bits(), b.z0.to_bits()), "{name}: terrain grid");
         assert!(a.h.iter().zip(&b.h).all(|(x, y)| x.to_bits() == y.to_bits()), "{name}: terrain heights");
         assert_eq!(a.solid, b.solid, "{name}: terrain solid");
+        let mut triangles = 0;
+        b.visit_collision_triangles(|_| triangles += 1);
+        assert_eq!(a.collision_triangle_count(), triangles, "{name}: packed collision buffer size");
         assert_eq!(whole.crossings.len(), stepped.crossings.len(), "{name}: crossings");
         for (x, y) in whole.crossings.iter().zip(&stepped.crossings) {
             assert_eq!((x.over, x.under, x.span), (y.over, y.under, y.span), "{name}: crossing");

@@ -1059,19 +1059,34 @@ impl Terrain {
         [[v00, v01, v11], [v00, v11, v10]]
     }
 
-    pub fn collision_triangles(&self) -> Vec<[DVec3; 3]> {
-        let mut out = Vec::new();
-        let cx = self.nx - 1;
-        let cz = self.nz - 1;
-        for j in 0..cz {
-            for i in 0..cx {
-                if self.is_solid(i, j) {
-                    out.extend(self.cell_triangles(i, j));
+    /// TerrainBuild marks partial and mixed blocks entirely solid. Each solid cell
+    /// contributes two triangles, as does each whole block of non-solid cells.
+    pub fn collision_triangle_count(&self) -> usize {
+        let fine = self.solid.iter().filter(|&&s| s == 1).count();
+        2 * (fine + (self.solid.len() - fine) / (BLOCK * BLOCK))
+    }
+
+    /// Stream in grid order so the engine can fill its packed buffer directly.
+    pub fn visit_collision_triangles(&self, mut emit: impl FnMut([DVec3; 3])) {
+        for j in 0..self.nz - 1 {
+            for i in 0..self.nx - 1 {
+                let pair = if self.is_solid(i, j) {
+                    self.cell_triangles(i, j)
                 } else if i % BLOCK == 0 && j % BLOCK == 0 {
-                    out.extend(self.block_triangles(i / BLOCK, j / BLOCK));
+                    self.block_triangles(i / BLOCK, j / BLOCK)
+                } else {
+                    continue;
+                };
+                for tri in pair {
+                    emit(tri);
                 }
             }
         }
+    }
+
+    pub fn collision_triangles(&self) -> Vec<[DVec3; 3]> {
+        let mut out = Vec::with_capacity(self.collision_triangle_count());
+        self.visit_collision_triangles(|tri| out.push(tri));
         out
     }
 
