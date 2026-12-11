@@ -98,6 +98,8 @@ var _lights: CarLights
 var _shadow: CarContactShadow
 # Set while set_definition_paced builds the model: its lights come a frame later.
 var _lights_later := false
+## Counts definition changes, so a paced swap that a newer pick overtook stops.
+var _definition_gen := 0
 
 
 func _ready() -> void:
@@ -173,6 +175,7 @@ func apply_tuning() -> void:
 
 
 func set_definition(def: CarDefinition) -> void:
+	_definition_gen += 1
 	definition = def
 	tuning = def.load_tuning()
 	_build_visuals()
@@ -183,10 +186,12 @@ func set_definition(def: CarDefinition) -> void:
 ## behind its busy card (the web has no threads, so each step holds the page): the
 ## collision hull (CarHull caches it), then the model, then its lights.
 func set_definition_paced(def: CarDefinition) -> void:
+	_definition_gen += 1
+	var gen := _definition_gen
 	var t := def.load_tuning()
 	CarHull.shape_for(def, t)
 	await get_tree().process_frame
-	if not is_inside_tree():
+	if not is_inside_tree() or gen != _definition_gen:
 		return
 	definition = def
 	tuning = t
@@ -195,7 +200,7 @@ func set_definition_paced(def: CarDefinition) -> void:
 	_lights_later = false
 	apply_tuning()
 	await get_tree().process_frame
-	if not is_inside_tree() or definition != def:
+	if not is_inside_tree() or gen != _definition_gen:
 		return
 	if _lights == null:
 		_add_lights()
