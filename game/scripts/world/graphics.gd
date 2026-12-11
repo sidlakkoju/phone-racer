@@ -416,7 +416,14 @@ const WEB_SHADOWS := {
 	"shadow_fit": true,
 	"shadow_stand_ins": true,
 	"car_shadow_stand_in": true,
+	"far_shadow": true,
+	"far_shadow_size": 4096,
+	"far_shadow_sky_sunny": 0.3,
+	"far_shadow_sky_golden": 0.3,
 }
+## The far shadow's map on phones and tablets, a side in texels (4096 elsewhere):
+## one 2048 tile, 8 MB.
+const WEB_TOUCH_FAR_SHADOW := 2048
 ## The web's shadow filter quality per tier: 13 taps on the desktop's default
 ## and max, 5 on low and medium (2 cascades, so 10 taps a pixel), and 5 on
 ## phones and tablets at any tier.
@@ -559,6 +566,20 @@ static func ground_shader(path: String, no_flood := false, extra := "") -> Shade
 	return shader(path, no_flood, (extra + " GROUND_AA").strip_edges())
 
 
+## The define that gives a ground shader the baked far shadow (FarShadow,
+## far_shadow.gdshaderinc), or "" where there is none: only with the web's
+## far_shadow setting, and only for a daylight variant (`day`, the one without the
+## floodlights, whose textures leave no room for another at night).
+static func far_shadow_define(day := true) -> String:
+	return "FAR_SHADOW" if day and FarShadow.enabled() else ""
+
+
+## The ground's sky light against the sun under the sky preset `sky`, for the far
+## shadow: far_shadow_sky_<sky>, measured against the live shadow.
+static func far_shadow_sky(sky: String) -> float:
+	return float(settings.get("far_shadow_sky_" + sky, 1.0))
+
+
 static func software_gl() -> bool:
 	return OS.has_feature("ios") and RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
@@ -567,6 +588,8 @@ static func software_gl() -> bool:
 static func web_shadows(name: String, touch: bool) -> Dictionary:
 	var s := WEB_SHADOWS.duplicate()
 	s.shadow_soft_quality = WEB_TOUCH_SHADOW_FILTER if touch else WEB_SHADOW_FILTER.get(name, 2)
+	if touch:
+		s.far_shadow_size = WEB_TOUCH_FAR_SHADOW
 	return s
 
 

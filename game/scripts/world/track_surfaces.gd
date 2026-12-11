@@ -92,10 +92,12 @@ func use_palette(palette: Dictionary) -> void:
 
 
 func apply_graphics() -> void:
-	road_material.shader = Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood)
-	road_far_material.shader = Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, "NO_PIT")
-	curb_material.shader = Graphics.ground_shader("res://scripts/world/curb.gdshader", not Graphics.flood)
-	terrain_material.shader = Graphics.ground_shader("res://scripts/world/terrain.gdshader", not Graphics.flood)
+	# The baked far shadow comes with the daylight variants on the web (FarShadow).
+	var far := Graphics.far_shadow_define(not Graphics.flood)
+	road_material.shader = Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, far)
+	road_far_material.shader = Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, ("NO_PIT " + far).strip_edges())
+	curb_material.shader = Graphics.ground_shader("res://scripts/world/curb.gdshader", not Graphics.flood, far)
+	terrain_material.shader = Graphics.ground_shader("res://scripts/world/terrain.gdshader", not Graphics.flood, far)
 
 
 static func texture(key: String) -> Texture2D:

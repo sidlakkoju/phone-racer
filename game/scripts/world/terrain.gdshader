@@ -19,6 +19,7 @@ render_mode cull_disabled;
 
 #include "res://scripts/world/env_common.gdshaderinc"
 #include "res://scripts/world/flood.gdshaderinc"
+#include "res://scripts/world/far_shadow.gdshaderinc"
 
 uniform sampler2D asphalt_ar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 #if CURRENT_RENDERER != RENDERER_COMPATIBILITY
@@ -521,5 +522,6 @@ void fragment() {
 	vec3 n = detail > 0.001 ? world_normal(nu, nh.rg, detail) : nu;
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	EMISSION += flood_light(world_pos, n, ALBEDO, ROUGHNESS, CAMERA_POSITION_WORLD);
+	FAR_SHADOW_APPLY(world_pos, n)
 	COMPAT_ENCODE_OUTPUT
 }

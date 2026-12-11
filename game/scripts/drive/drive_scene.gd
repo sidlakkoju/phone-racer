@@ -57,6 +57,8 @@ var touch: TouchControls
 ## picture meanwhile (a held frame; at startup the page's loading screen does), and
 ## what to do once it's done.
 var warmup: ShaderWarmup
+## The web's baked far shadow (FarShadow), when the graphics have one.
+var far_shadow: FarShadow
 var cover: CanvasLayer
 var _after_warmup := Callable()
 var open_menu := -1
@@ -251,6 +253,12 @@ func _ready() -> void:
 		guard.viewport = view_3d()
 		guard.drive = self
 		add_child(guard)
+	if FarShadow.enabled():
+		far_shadow = FarShadow.new()
+		far_shadow.sun = lighting().sun
+		far_shadow.caster_roots = [track, playground]
+		far_shadow.receivers_source = _far_receivers
+		add_child(far_shadow)
 	_apply_lighting()
 	_apply_graphics()
 	_build_menu()
@@ -545,7 +553,8 @@ func warm_up_first(then: Callable) -> bool:
 
 ## Reports the warm-up's progress while it runs, and clears up after it.
 func _poll_warmup() -> void:
-	if not warmup.done:
+	# The far shadow bakes behind the same cover.
+	if not warmup.done or (far_shadow != null and far_shadow.busy()):
 		var shown := "%s  %d%%" % [WARMUP_STAGE, roundi(warmup.progress * 100.0)]
 		if WebPage.is_ready():
 			WebPage.busy_stage(shown)
@@ -972,6 +981,18 @@ func _marking_cars() -> Array:
 	return out
 
 
+## The materials that take the far shadow: the ground's.
+func _far_receivers() -> Array:
+	var out := []
+	if track.surfaces != null:
+		out.append_array([track.surfaces.road_material, track.surfaces.road_far_material, track.surfaces.curb_material, track.surfaces.terrain_material])
+	if track.structures != null and track.structures.turf_material() != null:
+		out.append(track.structures.turf_material())
+	if playground != null:
+		out.append_array([playground.pad_material, playground.runway_material])
+	return out
+
+
 func lighting() -> Lighting:
 	return ($ProvingGround as ProvingGround).lighting
 
@@ -998,6 +1019,9 @@ func _apply_lighting() -> void:
 			track.structures.set_lighting(lighting().preset)
 		if rig != null:
 			rig.relight()
+		if far_shadow != null:
+			far_shadow.sky = lighting().preset.key
+			far_shadow.refresh()
 
 
 func view_3d() -> Viewport:
@@ -1047,6 +1071,8 @@ func _apply_graphics() -> void:
 	if track.structures != null:
 		track.structures.apply_graphics()
 	rig.apply_graphics()
+	if far_shadow != null:
+		far_shadow.refresh()
 
 
 func _watch_grip(delta: float) -> void:

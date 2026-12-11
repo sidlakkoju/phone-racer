@@ -1,6 +1,7 @@
 shader_type spatial;
 
 #include "res://scripts/world/compat_color.gdshaderinc"
+#include "res://scripts/world/far_shadow.gdshaderinc"
 
 // The playground's paved lot: asphalt with a few painted guides (a boundary
 // line, a run-up lane to the ramp, two drift circles), fading into the meadow
@@ -96,5 +97,6 @@ void fragment() {
 	// The meadow here is drawn exactly as ground.gdshader draws it, so the
 	// pad's outer edge meets the ground plane without a seam.
 	ROUGHNESS = mix(mix(0.88, 0.8, wear), 0.95, grass);
+	FAR_SHADOW_APPLY(world_pos, vec3(0.0, 1.0, 0.0))
 	COMPAT_ENCODE_OUTPUT
 }

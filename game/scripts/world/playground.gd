@@ -124,6 +124,9 @@ var lineup: Array[Car] = []
 var cars_source: Callable
 var _lineup_root: Node3D
 var _lineup_still: PackedFloat32Array = []
+## The pavement's materials, which take the web's far shadow.
+var pad_material: ShaderMaterial
+var runway_material: ShaderMaterial
 var _light_material: ShaderMaterial
 var _glow_material: ShaderMaterial
 # Real spot lights on the pieces' stage-light fixtures, one per
@@ -216,7 +219,8 @@ func _build_pad() -> void:
 	plane.subdivide_width = 0
 	plane.subdivide_depth = 0
 	var material := ShaderMaterial.new()
-	material.shader = load("res://scripts/world/playground_pad.gdshader")
+	material.shader = Graphics.shader("res://scripts/world/playground_pad.gdshader", false, Graphics.far_shadow_define())
+	pad_material = material
 	material.set_shader_parameter("asphalt_ar", TrackSurfaces.texture("asphalt_ar"))
 	material.set_shader_parameter("meadow_ar", TrackSurfaces.texture("meadow_ar"))
 	material.set_shader_parameter("lawn_ar", TrackSurfaces.texture("lawn_ar"))
@@ -246,7 +250,8 @@ func _build_runway() -> void:
 	# A vertex every 50 m along, so the far end isn't one huge triangle.
 	plane.subdivide_width = int(RUNWAY_LENGTH / 50.0)
 	var material := ShaderMaterial.new()
-	material.shader = load("res://scripts/world/playground_runway.gdshader")
+	material.shader = Graphics.shader("res://scripts/world/playground_runway.gdshader", false, Graphics.far_shadow_define())
+	runway_material = material
 	material.set_shader_parameter("asphalt_ar", TrackSurfaces.texture("asphalt_ar"))
 	material.set_shader_parameter("meadow_ar", TrackSurfaces.texture("meadow_ar"))
 	material.set_shader_parameter("lawn_ar", TrackSurfaces.texture("lawn_ar"))

@@ -121,7 +121,7 @@ func build(pacer: BuildPacer = null) -> void:
 	_body.physics_material_override = pm
 	add_child(_body)
 	_turf_material = ShaderMaterial.new()
-	_turf_material.shader = Graphics.shader(TURF_SHADER, not Graphics.flood)
+	_turf_material.shader = Graphics.shader(TURF_SHADER, not Graphics.flood, Graphics.far_shadow_define(not Graphics.flood))
 	if track.surfaces != null:
 		for key in ["lawn_ar", "noise_map", "lawn_tint", "lawn_size"]:
 			var v = track.surfaces.terrain_material.get_shader_parameter(key)
@@ -770,10 +770,15 @@ func _lamps_for(x: Crossing, mp: int, crown: float, colour: Color) -> void:
 	_set_lamps()
 
 
+## The turf's material (null before build), which takes the web's far shadow.
+func turf_material() -> ShaderMaterial:
+	return _turf_material
+
+
 func set_lighting(preset: SkyPreset) -> void:
 	_lamp_energy = preset.lamp_energy
 	# The furniture has just switched the floodlights on or off for this preset.
-	_turf_material.shader = Graphics.shader(TURF_SHADER, not Graphics.flood)
+	_turf_material.shader = Graphics.shader(TURF_SHADER, not Graphics.flood, Graphics.far_shadow_define(not Graphics.flood))
 	if Graphics.web_palette() and track.surfaces != null:
 		# The lawn's colour for this preset (TrackSurfaces.set_lighting has just set it).
 		_turf_material.set_shader_parameter("lawn_tint", track.surfaces.terrain_material.get_shader_parameter("lawn_tint"))
@@ -1165,7 +1170,7 @@ func _apply_lod(mi: GeometryInstance3D) -> void:
 
 
 func apply_graphics() -> void:
-	_turf_material.shader = Graphics.shader(TURF_SHADER, not Graphics.flood)
+	_turf_material.shader = Graphics.shader(TURF_SHADER, not Graphics.flood, Graphics.far_shadow_define(not Graphics.flood))
 	for root in get_children():
 		for child in root.get_children():
 			if child is GeometryInstance3D and child.has_meta("gfx_lod"):

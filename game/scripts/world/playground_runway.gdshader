@@ -1,6 +1,7 @@
 shader_type spatial;
 
 #include "res://scripts/world/compat_color.gdshaderinc"
+#include "res://scripts/world/far_shadow.gdshaderinc"
 
 // The playground's 4-mile runway and its taxiway, in the runway's own frame:
 // x along the runway from -length/2 (west, where top speed runs start) to
@@ -104,5 +105,6 @@ void fragment() {
 	}
 	ALBEDO = mix(col, g, grass);
 	ROUGHNESS = mix(mix(0.88, 0.78, rubber), 0.95, grass);
+	FAR_SHADOW_APPLY(world_pos, vec3(0.0, 1.0, 0.0))
 	COMPAT_ENCODE_OUTPUT
 }
