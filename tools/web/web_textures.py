@@ -20,6 +20,11 @@ The GT3 RS's definition loads its low-detail model with it, although the game
 shows the detailed one wherever it exists. The copy's definition points at the
 detailed model instead, and the web packs leave out the low one (DETAILED_ONLY).
 
+The copy's 3D models also import without shadow meshes (SHADOW_MESHES): Godot
+otherwise stores a second, position-only copy of each mesh for the shadow pass,
+which the web would download and keep in memory. The shadow pass draws the full
+meshes instead.
+
 The sync copies every file but the import cache, and keeps the copy's .import
 files when their settings haven't changed, so Godot only reimports what did.
 """
@@ -41,16 +46,28 @@ RULES = [
     ("icon*.png", {"keep": True}),                      # app icons
     ("ui/*", {"keep": True}),                           # 2D, drawn 1:1
     # The building atlas: about 216 texels/m at 4096, finer than a 1440-row canvas
-    # shows past 5 m. Colour stays at full size; the lighting maps go to 2048.
-    ("env/hd/textures/buildings_albedo.*", {}),
+    # shows past 5 m, so 2048 for colour and lighting maps alike.
     ("env/hd/textures/buildings_*", {"limit": 2048}),
     # Bridge and tunnel brick, stone and concrete: 512-975 texels/m at 2048, so at
     # 1024 still 256-487, as fine as the screen from 3-4 m.
     ("env/hd/textures/struct_*", {"limit": 1024}),
     # Flags: 1045 texels/m at 4096x1024, high on poles.
     ("env/hd/textures/flag_*", {"limit": 2048}),
-    # Sponsor boards, turn and braking boards: lettering and logos.
+    # Sponsor boards, turn and braking boards: lettering and logos, so their colour
+    # keeps full size (at 1024 the lettering goes blocky).
     ("env/hd/textures/signage_albedo.*", {"hq": True}),
+    # The normal and ORM maps of the barriers, the structures' atlas and the
+    # boards shade fine relief and roughness that looks the same at 1024, even
+    # from the close views (grandstand seats, garage doors).
+    ("env/hd/textures/barriers_normal.*", {"limit": 1024}),
+    ("env/hd/textures/barriers_orm.*", {"limit": 1024}),
+    ("env/hd/textures/structures_normal.*", {"limit": 1024}),
+    ("env/hd/textures/structures_orm.*", {"limit": 1024}),
+    ("env/hd/textures/signage_normal.*", {"limit": 1024}),
+    ("env/hd/textures/signage_orm.*", {"limit": 1024}),
+    # The Roadster's tyre sidewall: its lettering still reads at 1024 in a
+    # car close-up.
+    ("cars/roadster/roadster_tyre_sidewall.*", {"hq": True, "limit": 1024}),
     # The cars: seen close up, so full size, and their decals, badges, gauges and
     # tyre lettering get the 8-bit formats.
     ("cars/*", {"hq": True}),
@@ -96,15 +113,24 @@ def image_size(path):
     return None
 
 
+# The params every imported 3D model gets in the copy.
+SHADOW_MESHES = {"meshes/create_shadow_meshes": "false"}
+
+
 def overrides(game, rel, text):
-    """The params to set for one texture's .import text, or None to keep it."""
+    """The params to set for one texture's or model's .import text, or None to keep it."""
+    if 'importer="scene"' in text:
+        return SHADOW_MESHES if re.search(r"^meshes/create_shadow_meshes=true$", text, re.M) else None
     if 'importer="texture"' not in text:
         return None
     rule = rule_for(rel)
     if rule.get("keep"):
         return None
     if re.search(r"^compress/mode=0$", text, re.M) is None:
-        return None  # already VRAM compressed (or Basis/lossy): leave it
+        # Already VRAM compressed (or Basis/lossy): only apply a size limit.
+        if rule.get("limit") and re.search(r"^compress/mode=2$", text, re.M) and re.search(r"^process/size_limit=0$", text, re.M):
+            return {"process/size_limit": str(rule["limit"])}
+        return None
     size = image_size(os.path.join(game, rel))
     if size is None or max(size) < MIN_SIDE:
         return None
@@ -284,6 +310,8 @@ def list_plan(game):
         mode = re.search(r"^compress/mode=(\d)", text, re.M).group(1)
         if params is None:
             what = "keep (mode %s)" % mode
+        elif "compress/mode" not in params:
+            what = "keep (mode %s) limit %s" % (mode, params["process/size_limit"])
         else:
             kind = "normal" if params["compress/normal_map"] == "1" else ("hq" if params["compress/high_quality"] == "true" else "vram")
             what = kind + (" limit %s" % params["process/size_limit"] if "process/size_limit" in params else "")

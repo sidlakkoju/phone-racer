@@ -64,6 +64,8 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   The copy's GT3 RS definition also points at its detailed model, which the game
   shows wherever it exists, and the web packs leave out the low-detail model and
   its textures (`DETAILED_ONLY`).
+  It also imports the copy's models without shadow meshes, a second
+  position-only copy of each mesh: the shadow pass draws the full meshes instead.
 - There are two packs: `index.pck` with the textures in desktop GPU formats
   (S3TC/BPTC/RGTC) and `index.mobile.pck` with phone ones (ETC2/ASTC). `shell.html`
   loads the one the GPU can sample; `?pack=desktop` or `?pack=mobile` forces either.
