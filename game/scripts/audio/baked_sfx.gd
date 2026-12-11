@@ -3,10 +3,13 @@ extends Resource
 ## The sound effects AudioBank renders, baked at export time for the web build
 ## (game/tools/bake_sfx.gd, run by tools/build_web.sh). They are the 16-bit samples
 ## the same synthesis code renders at run time, so the web plays exactly what it would
-## have rendered, without spending seconds of main-thread time on it.
+## have rendered, without spending seconds of main-thread time on it. The samples are
+## stored as FLAC, which is lossless: a third smaller to download, and decoded back to
+## the same bytes when a clip is first used (AudioClip.unpack, NativeFlac).
 
-## One entry per clip: name, rate, stereo, loop, frames, anchor and the 16-bit PCM
-## bytes, plus "tone" (the exhaust tone) for the engine pops, which depend on it.
+## One entry per clip: name, rate, stereo, loop, frames, anchor and the samples, plus
+## "tone" (the exhaust tone) for the engine pops, which depend on it. The samples are
+## in "flac", or in "bytes" as 16-bit PCM for a clip FLAC can't hold exactly.
 @export var clips: Array[Dictionary] = []
 
 
@@ -41,7 +44,7 @@ static func tones() -> Array[float]:
 
 
 static func entry(clip: AudioClip, tone: Variant) -> Dictionary:
-	return {
+	var e := {
 		"name": clip.name,
 		"tone": tone,
 		"rate": clip.rate,
@@ -49,8 +52,14 @@ static func entry(clip: AudioClip, tone: Variant) -> Dictionary:
 		"loop": clip.loop,
 		"frames": clip.frames,
 		"anchor": clip.anchor,
-		"bytes": clip.bytes,
 	}
+	# Only kept as FLAC once it decodes back to exactly these bytes.
+	var flac := NativeFlac.encode(clip.bytes, 2 if clip.stereo else 1, clip.rate)
+	if not flac.is_empty() and NativeFlac.decode(flac) == clip.bytes:
+		e["flac"] = flac
+	else:
+		e["bytes"] = clip.bytes
+	return e
 
 
 static func clip(e: Dictionary) -> AudioClip:
@@ -61,5 +70,6 @@ static func clip(e: Dictionary) -> AudioClip:
 	c.loop = e["loop"]
 	c.frames = e["frames"]
 	c.anchor = e["anchor"]
-	c.bytes = e["bytes"]
+	c.bytes = e.get("bytes", PackedByteArray())
+	c.flac = e.get("flac", PackedByteArray())
 	return c

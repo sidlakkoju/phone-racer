@@ -215,7 +215,10 @@ func _run(i: int) -> void:
 	var clip: AudioClip
 	match job["kind"]:
 		"reuse":
+			# Baked clips decode here, the first time a bank takes them, so poll()
+			# spreads the decoding over frames like the rendering it replaces.
 			clip = job["clip"]
+			clip.unpack()
 		"pop":
 			clip = EngineSynth.render_pop(job["index"], job["tone"])
 		"wind_low":
