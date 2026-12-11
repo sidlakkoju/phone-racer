@@ -13,6 +13,7 @@ mod engine_bind;
 mod flac_bind;
 mod haptics_bind;
 mod line_view_bind;
+mod mesh_tiles_bind;
 mod race_bind;
 mod spatial_bind;
 mod tuner_bind;
