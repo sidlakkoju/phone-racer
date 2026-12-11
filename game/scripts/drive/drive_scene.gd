@@ -111,6 +111,26 @@ func _enter_tree() -> void:
 		var bench: Node = load(OS.get_environment("PHONE_RACER_BENCH")).new()
 		get_tree().root.add_child.call_deferred(bench)
 	resolve_track()
+	if OS.has_feature("web"):
+		_pick_car_before_ready()
+
+
+## The car builds its model in its own _ready, before this scene's _ready picks the
+## saved car (_apply_car_choice): left alone it builds the catalogue's first car, and
+## the scene then throws that away and builds the chosen one. On the web, where both
+## builds hold the page, this hands the car the chosen definition first, so it builds
+## once. It reads the settings the same way RaceDirector does, so _apply_car_choice
+## then finds the car already right. A car given a definition or tuning before the
+## scene entered the tree is left alone.
+func _pick_car_before_ready() -> void:
+	var c := get_node("Car") as Car
+	if c == null or c.is_node_ready() or c.definition != null or c.tuning != null:
+		return
+	var s := carried_settings
+	if s == null:
+		var saved := SavePath.read(RaceDirector.SETTINGS_PATH)
+		s = load(saved) if ResourceLoader.exists(saved) else RaceSettings.new()
+	c.definition = CarCatalog.get_car(clampi(int(roundf(s.car)), 0, CarCatalog.count() - 1))
 
 
 ## Picks the track this scene builds and hands it to its RaceTrack. It reads only this
