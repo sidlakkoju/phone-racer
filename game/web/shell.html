@@ -872,10 +872,38 @@ const engine = new Engine(GODOT_CONFIG);
 			return Promise.resolve();
 		}
 	}
+	// The engine asks for the side module only once index.wasm is running, and for
+	// the game's library only once the side module is: start both downloads now,
+	// alongside index.wasm and the pack, and hand each to the engine's own request
+	// for it. (A <link rel=preload> does the same in Chromium, but WebKit downloads
+	// the side module a second time.) Started once the service worker has the page,
+	// so it still serves and keeps them.
+	function preloadLibraries() {
+		const files = [GODOT_CONFIG.executable + '.side.wasm'].concat(GODOT_CONFIG.gdextensionLibs || []);
+		const early = new Map();
+		for (const file of files) {
+			const response = fetch(file, { credentials: 'same-origin' });
+			response.catch(() => {});
+			early.set(new URL(file, location.href).href, response);
+		}
+		const plainFetch = window.fetch;
+		window.fetch = function (input, init) {
+			const key = typeof input === 'string' ? new URL(input, location.href).href : null;
+			const response = key && early.get(key);
+			if (!response) {
+				return plainFetch.apply(this, arguments);
+			}
+			early.delete(key);
+			if (early.size === 0) {
+				window.fetch = plainFetch;
+			}
+			return response;
+		};
+	}
 	const pack = texturePack();
 	const config = window.phoneRacerConfig || {};
 	window.phoneRacer.setupPacks(!pack ? 'desktop' : pack === config.etc2Pack ? 'etc2' : 'mobile');
-	serviceWorker().then(() => engine.startGame({
+	serviceWorker().then(() => preloadLibraries()).then(() => engine.startGame({
 		...(pack ? { mainPack: pack.file, fileSizes: Object.assign({}, GODOT_CONFIG.fileSizes, { [pack.file]: pack.size }) } : {}),
 		onProgress: function (current, total) {
 			if (current > 0 && total > 0) {
