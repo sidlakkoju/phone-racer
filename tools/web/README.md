@@ -64,6 +64,11 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
 - There are two packs: `index.pck` with the textures in desktop GPU formats
   (S3TC/BPTC/RGTC) and `index.mobile.pck` with phone ones (ETC2/ASTC). `shell.html`
   loads the one the GPU can sample; `?pack=desktop` or `?pack=mobile` forces either.
+- After the export, `reblock_pack.py` recompresses the packs' scenes, meshes and
+  fonts. Godot stores them as zstd in 4 KiB blocks, which compress poorly and
+  don't shrink further under the server's gzip; each becomes a single level-19
+  block, which Godot reads the same way. The packs download about 12 MB smaller.
+  It uses the `zstd` tool, or Python 3.14's `compression.zstd`.
 - The depth prepass is off on the web (`project.godot`): it drew every opaque
   object twice, and Apple's GPUs hide overdraw themselves.
 - Frame pacing: the page measures the display's refresh rate while the game
