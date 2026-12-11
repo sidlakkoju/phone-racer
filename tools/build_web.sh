@@ -9,6 +9,9 @@
 # wasm32-unknown-emscripten target, and the Godot web export templates. The
 # script installs the Rust and template parts itself.
 set -euo pipefail
+
+# SHA-256 of stdin: sha256sum on Linux, shasum on macOS.
+sha256() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi | cut -c1-64; }
 root=${0:A:h:h}
 em_version=4.0.20
 # -Zbuild-std needs nightly; a fixed one keeps the build from changing under us.
@@ -87,6 +90,39 @@ if [[ ! -f "$templates/web_dlink_nothreads_release.zip" ]]; then
     "https://github.com/godotengine/godot/releases/download/$tag/Godot_v${tag}_export_templates.tpz" "$templates" web_
 fi
 
+# The web engine: Godot's template built without the parts the game doesn't use
+# (tools/web/build_engine.sh, "The web engine" in tools/web/README.md). engine.lock
+# names the build by its SHA-256; it comes from the cache, or else from the
+# repository's release of that name. PHONE_RACER_STOCK_ENGINE=1 exports with
+# Godot's own template instead.
+engine=""
+if [[ -z ${PHONE_RACER_STOCK_ENGINE:-} ]]; then
+  lock="$root/tools/web/engine.lock"
+  field() { awk -v k=$1 '$1 == k { print $2 }' "$lock"; }
+  engine_sha=$(field sha256)
+  if [[ $(field profile) != $(sha256 < "$root/tools/web/engine.profile.json") ]]; then
+    echo "tools/web/engine.profile.json changed since the web engine was built: run tools/web/build_engine.sh --publish" >&2
+    exit 1
+  fi
+  if [[ $(field godot) != ${version%.stable}-stable ]]; then
+    echo "The web engine is Godot $(field godot), the editor $version: rebuild it (tools/web/build_engine.sh)" >&2
+    exit 1
+  fi
+  engine="${XDG_CACHE_HOME:-$HOME/.cache}/phone-racer/web-engine/$engine_sha/web_dlink_nothreads_release.zip"
+  if [[ ! -f $engine ]]; then
+    echo "Fetching the web engine ${engine_sha[1,12]}"
+    mkdir -p "${engine:h}"
+    curl -fsSL --retry 3 -o "$engine.part" \
+      "https://github.com/${GITHUB_REPOSITORY:-sidlakkoju/phone-racer}/releases/download/web-engine-${engine_sha[1,12]}/web_dlink_nothreads_release.zip"
+    mv "$engine.part" "$engine"
+  fi
+  if [[ $(sha256 < "$engine") != $engine_sha ]]; then
+    rm -f "$engine"
+    echo "The web engine doesn't match tools/web/engine.lock" >&2
+    exit 1
+  fi
+fi
+
 # The editor needs the native library to import and export.
 case "$(uname -s)" in
   Darwin) native=libracer_godot.dylib ;;
@@ -119,12 +155,30 @@ if [[ ! -d "$web_game/.godot" && -d "$root/game/.godot" ]]; then
 fi
 python3 "$root/tools/web/web_textures.py" "$root/game" "$web_game"
 python3 "$root/tools/web/web_cars.py" "$web_game"
+if [[ -n $engine ]]; then
+  # The copy exports with the web engine (only its Web presets export).
+  sed -i.bak "s|^custom_template/release=.*|custom_template/release=\"$engine\"|" "$web_game/export_presets.cfg"
+  rm -f "$web_game/export_presets.cfg.bak"
+fi
 # The big files get content-hashed names so the page's service worker (game/web/sw.js)
 # can keep them until they change (tools/web/hash_names.py). The library's name is
 # in the pack, so it is renamed before the export, the rest after.
 python3 "$root/tools/web/hash_names.py" lib "$web_game"
 cd "$web_game"
 godot --headless --import > "$out.import.log" 2>&1 || true
+if [[ -n $engine ]]; then
+  # A game that starts using a class the web engine left out fails here, not in
+  # the browser.
+  if ! PHONE_RACER_PORT=0 godot --headless --path "$web_game" --script "$root/tools/web/class_census.gd" -- \
+      "$out.classes.txt" "$root/tools/web/engine_classes.txt" > "$out.classes.log" 2>&1; then
+    grep -A1 "class_census" "$out.classes.log" >&2
+    exit 1
+  fi
+  if grep -q "SCRIPT ERROR" "$out.classes.log"; then
+    echo "class_census.gd couldn't load every script, see $out.classes.log" >&2
+    exit 1
+  fi
+fi
 godot --headless --export-release Web "$out/index.html" > "$out.log" 2>&1 || true
 godot --headless --export-pack "Web mobile" "$out/index.mobile.pck" >> "$out.log" 2>&1 || true
 grep -E "ERROR|SCRIPT ERROR" "$out.log" | head -20 || true

@@ -177,6 +177,7 @@ Things the code doesn't tell you:
 - **Use `PHONE_RACER_PORT=0` for test runs.** Otherwise a test run takes UDP port 47800 from a running game, and the phone stops controlling it.
 - **Frame-rate policy:** visual fidelity first. The target is 120 fps, 100 is acceptable, and 60 fps including 1% lows is the hard floor. Measure with `tests/race_fps.gd`, fullscreen at native resolution, with the screen unlocked and nothing else rendering. Godot reports no GPU time on Metal, so use Xcode's Metal System Trace for per-pass costs.
 - **AI tuning depends on the car.** Each car has its own tune in `game/ai/<car>/`: the GT3 RS and the Roadster at tyre grip 1.30, plus a grip table. Rerun `CAR=<car> INSTALL=1 tools/tune_track.sh` after changing that car or the track; a car without a tune drives on untuned defaults and runs wide.
+- **The web build runs on a trimmed engine** (`tools/web/engine.profile.json`). A class the game hasn't used before, such as particles or an AnimationPlayer in a new model, may be missing there: `tools/build_web.sh` stops and names it. Add it back as "The web engine" in [tools/web/README.md](tools/web/README.md) describes.
 - **Physics interpolation is on project-wide.** MultiMesh instances that are rewritten every frame need `physics_interpolation_mode = OFF`, or they ghost between positions.
 
 ## Credits
