@@ -16,6 +16,10 @@ pack with both would be half dead weight, and a web game holds its whole pack in
 memory, so the copy's "Web" preset exports the desktop formats only and a new
 "Web mobile" preset the phone ones; shell.html picks the pack the GPU can sample.
 
+The GT3 RS's definition loads its low-detail model with it, although the game
+shows the detailed one wherever it exists. The copy's definition points at the
+detailed model instead, and the web packs leave out the low one (DETAILED_ONLY).
+
 The sync copies every file but the import cache, and keeps the copy's .import
 files when their settings haven't changed, so Godot only reimports what did.
 """
@@ -191,6 +195,39 @@ def sync(game, copy):
             os.rmdir(dirpath)
 
 
+# Car definitions whose low-detail model the web never shows: definition, low
+# model, detailed model, and the low model's own files to leave out of the packs.
+DETAILED_ONLY = [
+    ("cars/gt3rs/gt3rs.tres", "res://cars/gt3rs/gt3rs.glb", "res://cars/gt3rs/hd/gt3rs_hd.glb",
+     ["cars/gt3rs/gt3rs.glb", "cars/gt3rs/gt3rs_decals_atlas.png", "cars/gt3rs/gt3rs_carbon_weave.png"]),
+]
+
+
+def detailed_only(copy):
+    """Point the copy's car definitions at their detailed models and exclude the low ones."""
+    excluded = []
+    for definition, low, detailed, files in DETAILED_ONLY:
+        path = os.path.join(copy, definition)
+        with open(path) as f:
+            text = f.read()
+        new = text.replace('path="%s"' % low, 'path="%s"' % detailed)
+        if new == text or 'detailed_model_path = "%s"' % detailed not in text:
+            sys.exit("web_textures.py: %s no longer loads %s, or shows another detailed model; update DETAILED_ONLY" % (definition, low))
+        with open(path, "w") as f:
+            f.write(new)
+        excluded += files
+    path = os.path.join(copy, "export_presets.cfg")
+    with open(path) as f:
+        text = f.read()
+    head = re.search(r'^\[preset\.(\d+)\]\n\nname="Web"\n.*?^exclude_filter="(.*?)"$', text, re.M | re.S)
+    if head is None:
+        sys.exit("web_textures.py: no exclude filter in the Web export preset")
+    start, end = head.span(2)
+    text = text[:start] + ", ".join([head.group(2)] + excluded) + text[end:]
+    with open(path, "w") as f:
+        f.write(text)
+
+
 def split_presets(copy):
     """Make the copy's Web preset desktop-only and add a phone-only "Web mobile" one."""
     path = os.path.join(copy, "export_presets.cfg")
@@ -218,6 +255,7 @@ def split_presets(copy):
 
 def apply(game, copy):
     sync(game, copy)
+    detailed_only(copy)
     split_presets(copy)
     changed = 0
     for rel, (text, new, _) in plan(game).items():

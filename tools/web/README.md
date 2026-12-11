@@ -61,6 +61,9 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   Lossless in `game/`, which the web would decode on load and keep uncompressed on
   the GPU). Its rules list per texture group which formats and size limits apply;
   `python3 tools/web/web_textures.py --list game` prints the result.
+  The copy's GT3 RS definition also points at its detailed model, which the game
+  shows wherever it exists, and the web packs leave out the low-detail model and
+  its textures (`DETAILED_ONLY`).
 - There are two packs: `index.pck` with the textures in desktop GPU formats
   (S3TC/BPTC/RGTC) and `index.mobile.pck` with phone ones (ETC2/ASTC). `shell.html`
   loads the one the GPU can sample; `?pack=desktop` or `?pack=mobile` forces either.
