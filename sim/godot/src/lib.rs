@@ -7,6 +7,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 mod convert;
+mod curbs;
 mod device_bind;
 mod engine_bind;
 mod flac_bind;
@@ -201,15 +202,26 @@ impl NativeTrack {
         let Some(t) = self.track.as_ref() else {
             return PackedFloat64Array::new();
         };
-        let v: Vec<f64> = points
-            .as_slice()
-            .iter()
-            .map(|p| {
-                let o = glam::DVec3::new(p.x as f64, p.y as f64 + 2.5, p.z as f64);
-                t.ground_ray(o, glam::DVec3::NEG_Y, 40.0).map(|h| h.0.y).unwrap_or_else(|| t.surface_height(p.x as f64, p.z as f64))
-            })
-            .collect();
-        PackedFloat64Array::from(v.as_slice())
+        points.as_slice().iter().map(|&p| layered_height(t, p)).collect()
+    }
+
+    /// The row and column arrays hold triples, documented in TrackSurfaces.
+    #[func]
+    fn curb_strip(
+        &self,
+        centres: PackedVector3Array,
+        sides: PackedVector3Array,
+        rows: PackedFloat64Array,
+        columns: PackedFloat64Array,
+        signed_length: f64,
+        lift: f64,
+        skirt: f64,
+        base: i32,
+    ) -> VarArray {
+        let Some(t) = self.track.as_ref() else {
+            return VarArray::new();
+        };
+        curbs::strip(t, centres.as_slice(), sides.as_slice(), rows.as_slice(), columns.as_slice(), signed_length, lift, skirt, base)
     }
 
     #[func]
@@ -391,6 +403,11 @@ impl NativeTrack {
         debug_assert!(slots.next().is_none());
         faces
     }
+}
+
+fn layered_height(track: &Track, p: Vector3) -> f64 {
+    let o = glam::DVec3::new(p.x as f64, p.y as f64 + 2.5, p.z as f64);
+    track.ground_ray(o, glam::DVec3::NEG_Y, 40.0).map(|h| h.0.y).unwrap_or_else(|| track.surface_height(p.x as f64, p.z as f64))
 }
 
 /// Checks a rendered block. A non-finite sample would stick in every bus effect after

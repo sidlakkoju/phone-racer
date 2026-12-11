@@ -8,7 +8,6 @@ const CURB_STEP := 0.125
 const CURB_COLUMNS := 10
 const CURB_TILE := 64.0
 const CURB_HEIGHT := 0.028
-const CURB_RIDGE := 0.0
 const CURB_BLOCK := 1.0
 const CURB_SKIRT := 0.08
 const FIELD_CELL := 0.5
@@ -611,88 +610,57 @@ func _curb_runs() -> Array:
 	return runs
 
 
-func _curb_height(a: float, s: float, taper: float) -> float:
-	var rise := smoothstep(0.0, 0.3, a)
-	var lip := 1.0 - 0.55 * smoothstep(0.86, 1.0, a)
-	var p := fposmod(s / CarFeedback.CURB_RIDGE_SPACING, 1.0)
-	var ridge := smoothstep(0.08, 0.16, p) - smoothstep(0.84, 0.92, p)
-	return (CURB_HEIGHT * rise * lip + CURB_RIDGE * ridge * smoothstep(0.15, 0.4, a) * (1.0 - smoothstep(0.85, 1.0, a))) * taper - (ROAD_LIFT - 0.002) * (1.0 - taper)
-
-
 func _build_curbs(pacer: BuildPacer = null) -> void:
+	# The curb has a fixed cross-section along its length. Each column is
+	# [across (0..1), lateral offset, height], with a second outer edge for the skirt.
+	var columns := PackedFloat64Array()
+	for c in CURB_COLUMNS + 2:
+		var a := minf(float(c) / CURB_COLUMNS, 1.0)
+		var rise := smoothstep(0.0, 0.3, a)
+		var lip := 1.0 - 0.55 * smoothstep(0.86, 1.0, a)
+		columns.append_array([a, RaceTrack.HALF_WIDTH + a * RaceTrack.CURB_WIDTH, CURB_HEIGHT * rise * lip])
 	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var uv2s := PackedVector2Array()
 	var idx := PackedInt32Array()
-	var cols := CURB_COLUMNS + 2
 	for run: Array in _curb_runs():
-		var fi0 := float(run[0]) - 0.5
-		var fi1 := float(run[1]) - 0.5
-		var s0 := s_at_fi(fi0)
-		var run_len := s_at_fi(fi1) - s0
+		var s0 := s_at_fi(float(run[0]) - 0.5)
+		var run_len := s_at_fi(float(run[1]) - 0.5) - s0
 		var steps := maxi(int(run_len / CURB_STEP), 2)
-		for side_sign in [-1.0, 1.0]:
+		var block := run_len / maxf(roundf(run_len / CURB_BLOCK), 1.0)
+		var centres := PackedVector3Array()
+		var sides := PackedVector3Array()
+		var rows := PackedFloat64Array()
+		centres.resize(steps + 1)
+		sides.resize(steps + 1)
+		rows.resize((steps + 1) * 3)
+		# Both sides use the same frames. Each row is [distance from start,
+		# fractional track index, taper]. Keep the along-track sample at f32
+		# precision as in the road texture and the original curb mesh.
+		for st in steps + 1:
+			if pacer != null and st & 255 == 0 and pacer.due():
+				await pacer.frame()
+			var target := s0 + run_len * st / steps
+			var fi := fi_at_s(target)
+			var fr := frame_at_fi(fi)
+			centres[st] = fr[0]
+			sides[st] = fr[1]
+			var sample := Vector2(target, fi)
+			rows[st * 3] = sample.x - s0
+			rows[st * 3 + 1] = sample.y
+			rows[st * 3 + 2] = smoothstep(0.0, block, minf(sample.x - s0, s0 + run_len - sample.x))
+		for side_sign: float in [-1.0, 1.0]:
 			if pacer != null and pacer.due():
 				await pacer.frame()
-			var flat := PackedVector2Array()
-			flat.resize((steps + 1) * cols)
-			var near_y := PackedFloat32Array()
-			near_y.resize((steps + 1) * cols)
-			var along := PackedFloat32Array()
-			along.resize(steps + 1)
-			var fidx := PackedFloat32Array()
-			fidx.resize(steps + 1)
-			for st in steps + 1:
-				var target := s0 + run_len * st / steps
-				var fi := fi_at_s(target)
-				var fr := frame_at_fi(fi)
-				along[st] = target
-				fidx[st] = fi
-				for c in cols:
-					var a := _curb_a(c)
-					var off: float = (RaceTrack.HALF_WIDTH + a * RaceTrack.CURB_WIDTH) * side_sign
-					var q: Vector3 = fr[0] + (fr[1] as Vector3) * off
-					flat[st * cols + c] = Vector2(q.x, q.z)
-					near_y[st * cols + c] = q.y
-			var ys := _heights(flat, near_y)
-			var base := verts.size()
-			for st in steps + 1:
-				var dist_end := minf(along[st] - s0, s0 + run_len - along[st])
-				var taper := smoothstep(0.0, run_len / maxf(roundf(run_len / CURB_BLOCK), 1.0), dist_end)
-				for c in cols:
-					var a := _curb_a(c)
-					var kk := st * cols + c
-					var h := _curb_height(clampf(a, 0.0, 1.0), along[st] - s0, taper)
-					if c == cols - 1:
-						h = -CURB_SKIRT
-					verts.append(Vector3(flat[kk].x, ys[kk] + ROAD_LIFT + h, flat[kk].y))
-					uvs.append(Vector2(along[st] - s0, clampf(a, 0.0, 1.0)))
-					uv2s.append(Vector2(fidx[st], side_sign * maxf(run_len, 0.01)))
-			for st in steps:
-				for c in cols - 1:
-					var a0 := base + st * cols + c
-					var b0 := a0 + 1
-					var d0 := a0 + cols
-					var e0 := d0 + 1
-					if side_sign > 0.0:
-						idx.append_array([a0, d0, b0, b0, d0, e0])
-					else:
-						idx.append_array([a0, b0, d0, b0, e0, d0])
+			var part := track.native.curb_strip(centres, sides, rows, columns, side_sign * maxf(run_len, 0.01), ROAD_LIFT, CURB_SKIRT, verts.size())
+			verts.append_array(part[0])
+			normals.append_array(part[1])
+			uvs.append_array(part[2])
+			uv2s.append_array(part[3])
+			idx.append_array(part[4])
 	if verts.is_empty():
 		return
-	var normals := PackedVector3Array()
-	normals.resize(verts.size())
-	if pacer != null and pacer.due():
-		await pacer.frame()
-	for t in range(0, idx.size(), 3):
-		var fa := verts[idx[t]]
-		var fn := (verts[idx[t + 1]] - fa).cross(verts[idx[t + 2]] - fa)
-		for j in 3:
-			normals[idx[t + j]] += fn
-	for i in normals.size():
-		normals[i] = normals[i].normalized() if normals[i].length_squared() > 0.0 else Vector3.UP
-		if normals[i].y < -0.2:
-			normals[i] = -normals[i]
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -703,7 +671,3 @@ func _build_curbs(pacer: BuildPacer = null) -> void:
 	if pacer != null and pacer.due():
 		await pacer.frame()
 	add_child(await MeshTiles.build("Curbs", arrays, curb_material, CURB_TILE, pacer))
-
-
-func _curb_a(c: int) -> float:
-	return clampf(float(c) / CURB_COLUMNS, 0.0, 1.0)
