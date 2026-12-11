@@ -158,6 +158,19 @@ func finish(pacer: BuildPacer = null) -> void:
 	_stage(1.0, "Done")
 
 
+## Waits for the web's packs that hold `paths` (models furniture and structures are about
+## to place), saying so in the build's stage. Returns at once when they're in.
+func fetch(paths: PackedStringArray) -> void:
+	if WebContent.has_all(paths):
+		return
+	var was := build_stage
+	build_stage = "Downloading track parts"
+	# Without them for long, the track is built without those parts.
+	if not await WebContent.need(paths, WebContent.PATIENCE):
+		push_warning("RaceTrack: building without parts that didn't download")
+	build_stage = was
+
+
 func _stage(p: float, what: String) -> void:
 	build_progress = p
 	build_stage = what

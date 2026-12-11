@@ -61,6 +61,14 @@ var warmup: ShaderWarmup
 var far_shadow: FarShadow
 var cover: CanvasLayer
 var _after_warmup := Callable()
+## Web: what waits for content packs (WebContent), oldest first: [paths, what is coming,
+## then, whether it still should (a Callable, or none for always), whether it's the
+## menu's start], and the busy card shown for them.
+var _fetches: Array = []
+var _content_card := ""
+var _build_waits := ""
+var _car_wait_most := 0.0
+var _car_wait_since := 0
 ## Called once the far shadow has baked (see warm_up_first).
 var _after_bake := Callable()
 var open_menu := -1
@@ -132,7 +140,7 @@ func _pick_car_before_ready() -> void:
 	if s == null:
 		var saved := SavePath.read(RaceDirector.SETTINGS_PATH)
 		s = load(saved) if ResourceLoader.exists(saved) else RaceSettings.new()
-	c.definition = CarCatalog.get_car(clampi(int(roundf(s.car)), 0, CarCatalog.count() - 1))
+	c.definition = CarCatalog.get_car(present_car(clampi(int(roundf(s.car)), 0, CarCatalog.count() - 1)))
 
 
 ## Picks the track this scene builds and hands it to its RaceTrack. It reads only this
@@ -195,7 +203,9 @@ func _ready() -> void:
 	playground.cars_source = _marking_cars
 	# The web builds the playground's pieces and parked cars when it's first wanted
 	# (playground_first), unless the saved choice opens on it.
-	playground.defer_pieces = ShaderWarmup.enabled() and race.settings.track != "playground"
+	# On the web its pieces can also still be on their way (WebContent).
+	playground.defer_pieces = ShaderWarmup.enabled() and (race.settings.track != "playground"
+		or not WebContent.has_all(Playground.content_paths()))
 	add_child(playground)
 	audio.race = race
 	_apply_car_choice()
@@ -364,6 +374,9 @@ func track_build_progress() -> float:
 func track_build_stage() -> String:
 	if _next == null:
 		return ""
+	if _build_waits != "":
+		var failing := WebContent.failures(menu.car_def().model_paths()) >= WebContent.FAILS_SHOWN
+		return ("Can't download %s, retrying" if failing else "Downloading %s") % _build_waits
 	if _finishing:
 		return "Finishing up"
 	if _pacer != null:
@@ -453,6 +466,46 @@ func _cancel_paced() -> void:
 	_next_line = null
 
 
+## Car `i`, or on the web while its model is still to come (WebContent), the car a first
+## visit starts with (or failing that, the first) whose model is in. The scene starts
+## with that one meanwhile (BootWeb waits for the saved car only so long); the saved
+## choice stays, and the menu shows it once its pack is in.
+static func present_car(i: int) -> int:
+	if WebContent.has_all(CarCatalog.get_car(i).model_paths()):
+		return i
+	# The project's own settings, which a first visit starts with.
+	var shipped := load(RaceDirector.SETTINGS_PATH) as RaceSettings
+	var first := int(roundf(shipped.car)) if shipped != null else 0
+	if CarCatalog.available(first) and WebContent.has_all(CarCatalog.get_car(first).model_paths()):
+		return first
+	for k in CarCatalog.count():
+		if CarCatalog.available(k) and WebContent.has_all(CarCatalog.get_car(k).model_paths()):
+			return k
+	return i
+
+
+## The new scene builds the chosen car, whose model may still be on its way on the web
+## (WebContent): true while it is, and the build card says so.
+## Without progress for a while, the new scene builds a car from the core instead
+## (present_car).
+func _car_waits() -> bool:
+	var def := menu.car_def()
+	if WebContent.has_all(def.model_paths()):
+		_build_waits = ""
+		return false
+	WebContent.want(def.model_paths())
+	var got := WebContent.progress(def.model_paths()).x
+	var now := Time.get_ticks_msec()
+	if _build_waits == "" or got > _car_wait_most:
+		_car_wait_most = got
+		_car_wait_since = now
+	elif now - _car_wait_since > WebContent.PATIENCE * 1000.0:
+		_build_waits = ""
+		return false
+	_build_waits = def.name_shown()
+	return true
+
+
 ## Returns true when this scene has just handed over to the new one.
 func _poll_build() -> bool:
 	if _finishing:
@@ -468,7 +521,7 @@ func _poll_build() -> bool:
 		_swap_to_next()
 		return true
 	if _pacer != null:
-		if _paced_phase < 3:
+		if _paced_phase < 3 or _car_waits():
 			return false
 		_pacer = null
 	elif _next_task < 0 or not WorkerThreadPool.is_task_completed(_next_task):
@@ -568,6 +621,14 @@ func _warm_up(then := Callable(), prepare := Callable()) -> void:
 func playground_first(then := Callable()) -> bool:
 	if playground == null or playground.complete:
 		return false
+	# On the web its pieces may still be on their way (WebContent): the menu stays live
+	# under the download card until they're in.
+	if not WebContent.has_all(Playground.content_paths()):
+		if not _fetches.any(func(f: Array) -> bool: return f[1] == "the playground"):
+			# The menu's pick (no `then`) is dropped if the player picks another track.
+			var keep := Callable() if then.is_valid() else func() -> bool: return menu == null or menu.track_id() == "playground"
+			_fetch(Playground.content_paths(), "the playground", func() -> void: playground_first(then), keep)
+		return true
 	_warm_up_behind(_build_playground, then)
 	return true
 
@@ -598,6 +659,71 @@ func _warm_up_behind(prepare: Callable, then: Callable) -> void:
 	cover = _hold_frame()
 	WebPage.busy(WARMUP_STAGE)
 	_warm_up(then, prepare)
+
+
+## Called by the menu before it starts driving, before warm_up_first. On the web the
+## drive may need content still on its way (WebContent): the car's model, the sounds,
+## the sky, the playground. Then this asks for it first, waits behind the page's busy
+## card and calls `then` once it's in, unless the player left the menu's screen by then.
+## Returns false when there's nothing to wait for.
+func fetch_first(then: Callable) -> bool:
+	var paths := PackedStringArray()
+	var what := ""
+	for part: Array in _drive_content():
+		paths.append_array(part[1])
+		if what == "" and not WebContent.has_all(part[1]):
+			what = part[0]
+	if WebContent.has_all(paths):
+		# Opening on the playground on the web, its pieces may still be to build.
+		return menu.track_id() == "playground" and playground_first(then)
+	# A newer start replaces one still waiting.
+	_fetches = _fetches.filter(func(f: Array) -> bool: return not f[4])
+	# Dropped if the player leaves the screen it was pressed on, or the menu.
+	var screen := menu.screen
+	_fetch(paths, what, then, func() -> bool: return menu != null and menu.active and menu.screen == screen, true)
+	return true
+
+
+## Calls `then` once `paths` are in, showing the busy card for `what` meanwhile.
+func _fetch(paths: PackedStringArray, what: String, then: Callable, keep := Callable(), start := false) -> void:
+	_fetches.append([paths, what, then, keep, start])
+	WebContent.ready_for(paths, what)
+
+
+## What driving with the menu's choices loads that may come in a later pack on the web:
+## [what to call it, paths].
+func _drive_content() -> Array:
+	var def := menu.car_def()
+	var i := menu.lighting_index()
+	var out := [[def.name_shown(), def.model_paths()], ["the sounds", PackedStringArray([AudioBank.BAKED])],
+		["the %s sky" % Lighting.preset_title(i).to_lower(), Lighting.content_paths(i)]]
+	if menu.track_id() == "playground":
+		out.append(["the playground", Playground.content_paths()])
+	return out
+
+
+## Shows the page's busy card while something waits for a content pack (WebContent), and
+## calls what waited once it's in, or drops what no longer should (see _fetches).
+func _poll_content() -> void:
+	for f: Array in _fetches.duplicate():
+		if (f[3] as Callable).is_valid() and not (f[3] as Callable).call():
+			_fetches.erase(f)
+			# Whatever still waits for the pack asks for it again.
+			WebContent.give_up(f[0])
+		elif WebContent.ready_for(f[0], f[1]):
+			_fetches.erase(f)
+			(f[2] as Callable).call()
+	var wait := WebContent.waiting()
+	if wait.is_empty():
+		if _content_card != "":
+			_content_card = ""
+			WebPage.idle()
+		return
+	if _content_card == "":
+		WebPage.busy(wait[1], wait[0])
+	else:
+		WebPage.busy_stage(wait[1])
+	_content_card = wait[1]
 
 
 ## Called by the menu before it starts driving: when the lighting or graphics changed
@@ -1054,8 +1180,11 @@ func _apply_car_choice() -> bool:
 	var pi := int(roundf(race.settings.paint))
 	var changed := false
 	if ci != _car_index:
-		_car_index = ci
 		var def := CarCatalog.get_car(ci)
+		# On the web its model may still be on its way (WebContent): keep the car until then.
+		if not WebContent.ready_for(def.model_paths(), def.name_shown()):
+			return false
+		_car_index = ci
 		if car.definition != def:
 			car.set_definition(def)
 			changed = true
@@ -1106,6 +1235,12 @@ func set_lighting(i: int) -> void:
 func _apply_lighting() -> void:
 	var i := clampi(int(roundf(race.settings.lighting)), 0, Lighting.count() - 1)
 	if i != _lighting_index:
+		# On the web the sky may still be on its way (WebContent): keep this one until then,
+		# or at the start, use the core's meanwhile (the saved choice stays).
+		if not WebContent.ready_for(Lighting.content_paths(i), "the %s sky" % Lighting.preset_title(i).to_lower()):
+			if _lighting_index >= 0:
+				return
+			i = 0
 		_lighting_index = i
 		lighting().apply(i)
 		if view != null:
@@ -1212,7 +1347,9 @@ func _process(delta: float) -> void:
 	if warmup == null and not _after_bake.is_valid():
 		WebPage.ready()
 		if _next == null:
-			WebPage.idle()
+			_poll_content()
+			if _content_card == "":
+				WebPage.idle()
 	remote.process()
 	if watched != null and (not race.in_race() or not race.competitors.has(watched) or not is_instance_valid(watched.car)):
 		watch_own()

@@ -108,6 +108,13 @@ func hd_paths() -> PackedStringArray:
 	return out
 
 
+## The files this sky loads, for WebContent.
+func content_paths() -> PackedStringArray:
+	var out := hd_paths()
+	out.append("%s/%s_fallback.res" % [LIGHT_DIR, key])
+	return out
+
+
 func fallback_texture() -> Texture2D:
 	return ImageTexture.create_from_image(load("%s/%s_fallback.res" % [LIGHT_DIR, key]))
 

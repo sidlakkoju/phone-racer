@@ -143,6 +143,11 @@ func build(pacer: BuildPacer = null) -> void:
 	if pacer != null and pacer.due():
 		await pacer.frame()
 	if hd:
+		var names := []
+		for it: Array in items:
+			if not names.has(it[0]):
+				names.append(it[0])
+		await track.fetch(FurnitureCatalog.paths_of(names))
 		await _render(items, _visual_root, pacer)
 	else:
 		_render_stand_ins()

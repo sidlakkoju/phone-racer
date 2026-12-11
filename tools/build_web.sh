@@ -118,6 +118,7 @@ if [[ ! -d "$web_game/.godot" && -d "$root/game/.godot" ]]; then
   cp -a "$root/game/.godot" "$web_game/.godot"
 fi
 python3 "$root/tools/web/web_textures.py" "$root/game" "$web_game"
+python3 "$root/tools/web/web_cars.py" "$web_game"
 # The big files get content-hashed names so the page's service worker (game/web/sw.js)
 # can keep them until they change (tools/web/hash_names.py). The library's name is
 # in the pack, so it is renamed before the export, the rest after.
@@ -131,6 +132,12 @@ grep -E "ERROR|SCRIPT ERROR" "$out.log" | head -20 || true
 # Godot compresses scenes and meshes in 4 KiB zstd blocks, which neither compress
 # well nor gzip on the way; recompress each as one block (tools/web/reblock_pack.py).
 python3 "$root/tools/web/reblock_pack.py" "$out"/index{,.mobile,.etc2}.pck(N)
+# The page starts with a core pack and fetches the rest after the menu shows
+# (tools/web/packs.json): split both packs, and check nothing left in the core refers
+# to a file that moved.
+python3 "$root/tools/web/split_pck.py" "$root/tools/web/packs.json" "$out"/index{,.mobile,.etc2}.pck(N)
+godot --headless --script "$root/tools/web/pack_check.gd" -- "$out/index.pck.split.json" 2>&1 | grep -E "^pack_check|^  " \
+  || { echo "pack check failed" >&2; exit 1; }
 mkdir -p "$out/fonts"
 cp "$root/game/ui/fonts/InterTight.ttf" "$root/game/ui/fonts/JetBrainsMono.ttf" "$out/fonts/"
 cp "$root/art/env/brand/roadster_side.png" "$out/roadster.png"

@@ -116,13 +116,22 @@ func _sync_display() -> void:
 	var pi := menu.paint_index()
 	var def := menu.car_def()
 	if display == null:
+		# On the web the saved car's model may still be on its way (WebContent): one in
+		# meanwhile, swapped for it once it's in.
+		var shown := DriveScene.present_car(ci)
+		if shown != ci:
+			ci = shown
+			def = CarCatalog.get_car(ci)
+			pi = 0
 		display = _make_car(def, def.paint(pi))
 		display.name = "DisplayCar"
 		_car_index = ci
 		_paint_index = pi
 		Graphics.apply_car(display, true)
 		return
-	if ci != _car_index:
+	# On the web its model may still be on its way (WebContent): keep the car shown until
+	# it's in, behind the busy card.
+	if ci != _car_index and WebContent.ready_for(def.model_paths(), def.name_shown()):
 		_car_index = ci
 		_paint_index = -1
 		if ShaderWarmup.car_warm(def):
@@ -132,7 +141,7 @@ func _sync_display() -> void:
 			# the first time is loaded and swapped in behind the busy card, a piece a
 			# frame, and warmed up there.
 			drive.warm_up_change(_load_car.bind(def))
-	if pi != _paint_index:
+	if pi != _paint_index and ci == _car_index:
 		_paint_index = pi
 		display.set_paint(def.paint(pi))
 

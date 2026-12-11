@@ -110,7 +110,10 @@ func start() -> void:
 	if needs_rebuild():
 		_rebuild("mode", mode())
 		return
-	# The web build warms its shaders up for a new lighting first (see ShaderWarmup).
+	# The web build may still be downloading what the drive needs (WebContent), and warms
+	# its shaders up for a new lighting or a car that just arrived (see ShaderWarmup).
+	if drive.fetch_first(start):
+		return
 	if drive.warm_up_first(start):
 		return
 	drive.start_mode(mode(), track_id())

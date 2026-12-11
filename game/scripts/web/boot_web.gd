@@ -33,6 +33,7 @@ func _process(_delta: float) -> void:
 func _boot() -> void:
 	var pacer := BuildPacer.new()
 	await pacer.frame()
+	await _fetch_saved()
 	_drive = load(DRIVE).instantiate()
 	_drive.open_menu = 1
 	_drive.resolve_track()
@@ -58,10 +59,30 @@ func _boot() -> void:
 	queue_free()
 
 
+## The game starts with the core pack and the rest follows (WebContent). Everything the
+## first visit shows is in the core, but a later one may have picked the GT3 RS or the
+## night sky: wait for those here, with the progress on the loading card. The service
+## worker keeps the packs, so this mostly reads them from the device. When their
+## download makes no progress for a while, the menu opens with a car and sky from the
+## core instead (DriveScene). A saved drawn track waits for its parts in its build
+## (RaceTrack.fetch).
+func _fetch_saved() -> void:
+	var s := _saved_settings()
+	var paths := CarCatalog.get_car(int(roundf(s.car))).model_paths()
+	paths.append_array(Lighting.content_paths(int(roundf(s.lighting))))
+	var report := func(status: String, fraction: float) -> void:
+		WebPage.loading(status.replace("Downloading", "Downloading your car and sky").replace("download,", "download your car and sky,"), fraction)
+	if not await WebContent.need(paths, WebContent.PATIENCE, report):
+		push_warning("BootWeb: the saved car or sky didn't download; starting with the core's")
+
+
+static func _saved_settings() -> RaceSettings:
+	var saved := SavePath.read(RaceDirector.SETTINGS_PATH)
+	return load(saved) if ResourceLoader.exists(saved) else RaceSettings.new()
+
+
 ## The tuning of the car the saved settings pick, for the racing line's speed limits.
 ## The line is cached for the built-in circuit and for every track built before, so
 ## this only matters for a drawn track whose line was never solved.
 static func _saved_car_tuning() -> CarTuning:
-	var saved := SavePath.read(RaceDirector.SETTINGS_PATH)
-	var s: RaceSettings = load(saved) if ResourceLoader.exists(saved) else RaceSettings.new()
-	return CarCatalog.get_car(int(roundf(s.car))).load_tuning()
+	return CarCatalog.get_car(int(roundf(_saved_settings().car))).load_tuning()

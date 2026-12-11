@@ -208,11 +208,27 @@ static func boxes(family: String) -> Array:
 	return BOXES.get(COLLISION_FAMILY.get(family, family), [])
 
 
+## The model files of the assets `names` (and of their kinds), for WebContent.
+static func paths_of(names: Array) -> PackedStringArray:
+	var out := PackedStringArray()
+	for name: String in names:
+		for n: String in [name, kind(name)]:
+			var path := "%s/%s.glb" % [HD_DIR, n]
+			if not out.has(path):
+				out.append(path)
+	return out
+
+
 static func asset(name: String) -> Dictionary:
 	if _cache.has(name):
 		return _cache[name]
 	var out := {}
 	var path := "%s/%s.glb" % [HD_DIR, name]
+	if not WebContent.has(path):
+		# Still downloading on the web: builds wait for it (RaceTrack.fetch), so this is
+		# a model one forgot. Try again next time.
+		push_warning("FurnitureCatalog: %s isn't loaded yet" % path)
+		return out
 	if ResourceLoader.exists(path):
 		var scene := load(path) as PackedScene
 		if scene != null:

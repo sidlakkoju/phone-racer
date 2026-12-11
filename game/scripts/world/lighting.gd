@@ -79,6 +79,12 @@ static func preset_title(i: int) -> String:
 	return p.title
 
 
+## The files preset `i` loads, for WebContent.
+static func content_paths(i: int) -> PackedStringArray:
+	var p: SkyPreset = load(PRESETS[clampi(i, 0, PRESETS.size() - 1)])
+	return p.content_paths()
+
+
 func apply(i: int) -> void:
 	i = clampi(i, 0, PRESETS.size() - 1)
 	if i == index:
