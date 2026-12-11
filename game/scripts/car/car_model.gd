@@ -5,6 +5,7 @@ extends Node3D
 # without reopening the editor has a stale class cache, and a missing name here
 # stops every car from getting a model.
 const Actuators := preload("res://scripts/car/car_actuators.gd")
+const Finish := preload("res://scripts/car/car_finish.gd")
 const WHEEL_KEYS := ["fl", "fr", "rl", "rr"]
 const STEERING_RATIO := 13.0
 const BRAKE_ON := 0.15
@@ -53,6 +54,13 @@ var _reverse_lit := -1
 var _cabin: Array[MeshInstance3D] = []
 var _cabin_reach := PackedFloat32Array()
 var _glass: Array[MeshInstance3D] = []
+# The web's paint coat (car_finish.gd): wanted on the watched car, and on now.
+var _coat_watched := true
+var _coated := true
+# The web's glass, as [mesh, surface, web glass, the material it replaced], and
+# whether the night has put the replaced ones back.
+var _web_glass: Array = []
+var _web_night := false
 
 
 func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -> void:
@@ -122,6 +130,7 @@ func set_interior_view(on: bool) -> void:
 
 
 func update(car: Car, delta: float) -> void:
+	sync_finish()
 	var braking := (1 if car.input_brake > BRAKE_ON else 0) + (2 if CarLights.on else 0)
 	if braking != _brake_lit and brake_material != null:
 		_brake_lit = braking
@@ -249,9 +258,18 @@ func _setup_materials(paint: Color) -> void:
 					paint_material.clearcoat_enabled = true
 					paint_material.clearcoat = 1.0
 					paint_material.clearcoat_roughness = 0.04
+					if Finish.active():
+						Finish.paint(paint_material)
 				mi.set_surface_override_material(s, paint_material)
+			elif key.begins_with("glass") and Finish.active():
+				var glass := Finish.glass(m, key == "glass_ws")
+				if glass != null:
+					_web_glass.append([mi, s, glass, mi.get_surface_override_material(s)])
+					mi.set_surface_override_material(s, glass)
 			elif key.begins_with("light") and light != "":
 				mi.set_surface_override_material(s, _light_material(light, m))
+	if Finish.active():
+		_update_finish()
 
 
 func _light_kind(mi: MeshInstance3D) -> String:
@@ -371,6 +389,41 @@ func apply_graphics(watched := true) -> void:
 		if n.has_meta("gfx_reach") and not (interior_view and n is MeshInstance3D and _cabin.has(n)):
 			_reach(n as GeometryInstance3D)
 		(n as GeometryInstance3D).lod_bias = 1.0 if watched else LOD_BIAS_OTHER
+	_coat_watched = watched
+	if Finish.active():
+		_update_finish()
+
+
+## Switches the web's coat and glass as the lighting changes. Runs every frame,
+## from update() or, for a parked car, from Car.animate_parked().
+func sync_finish() -> void:
+	if Finish.active() and (_web_night != CarLights.on or _coated != (_coat_watched and not CarLights.on)):
+		_update_finish()
+
+
+# The night keeps the paint and glass the web had without them: under
+# floodlights the coat only darkens the paint against the desktop's, and the
+# paint's own clearcoat matches it there.
+func _update_finish() -> void:
+	_web_night = CarLights.on
+	_coated = _coat_watched and not _web_night
+	if paint_material != null:
+		Finish.set_coat(paint_material, _coated)
+	for g in _web_glass:
+		_set_surface(g[0], g[1], g[3] if _web_night else g[2])
+
+
+# Sets a surface's own material, and the one its distance fade starts from.
+func _set_surface(mi: MeshInstance3D, s: int, m: Material) -> void:
+	mi.set_surface_override_material(s, m)
+	if not mi.has_meta("gfx_base"):
+		return
+	var bases: Array = mi.get_meta("gfx_base")
+	bases[s] = m
+	if mi.has_meta("gfx_reach") and not (interior_view and _cabin.has(mi)):
+		_reach(mi)
+	else:
+		_fade_materials(mi, 0.0, 0.0)
 
 
 func _reach(g: GeometryInstance3D) -> void:
