@@ -326,8 +326,10 @@ window.phoneRacer = {
 // Every frame the engine asks WebGL for the scissor test and framebuffer binding
 // (Emscripten's buffer swap) and checks a framebuffer it has just built. Each is
 // a round trip to the GPU process that stalls the page; answer them from state
-// tracked here instead. A set of attachments is remembered as complete until a
-// texture's or renderbuffer's storage changes.
+// tracked here instead. A set of attachments is remembered as complete until the
+// storage of one of its textures or renderbuffers changes. Only those sets are
+// forgotten: text and other textures that no framebuffer uses are uploaded all the
+// time, and each forgotten set costs a check that waits on the GPU.
 (function () {
 	const gl = window.WebGL2RenderingContext && WebGL2RenderingContext.prototype;
 	if (!gl) return;
@@ -337,7 +339,7 @@ window.phoneRacer = {
 	const state = new WeakMap();
 	const of = (ctx) => {
 		let s = state.get(ctx);
-		if (!s) state.set(ctx, (s = { scissor: false, draw: null, read: null, attached: new WeakMap(), complete: new Set() }));
+		if (!s) state.set(ctx, (s = { scissor: false, draw: null, read: null, attached: new WeakMap(), complete: new Map(), unit: 0, units: [], renderbuffer: null }));
 		return s;
 	};
 	const wrap = (name, after) => {
@@ -374,8 +376,51 @@ window.phoneRacer = {
 	wrap('framebufferRenderbuffer', function (s, a) {
 		attach(s, bound(this, s, a[0]), a[1], a[3] && 'r' + id(a[3]));
 	});
-	for (const name of ['renderbufferStorage', 'renderbufferStorageMultisample', 'texImage2D', 'texImage3D', 'texStorage2D', 'texStorage3D']) {
-		wrap(name, function (s) { s.complete.clear(); });
+	// The objects a call that sets storage acts on: the texture bound to its target
+	// in the active unit (a cube face's target means the cube map), or the bound
+	// renderbuffer.
+	// WebGL refuses to bind a deleted object, or a texture to a target other than
+	// the one it was first bound to. The engine doesn't do either, but if it did,
+	// the binding is taken as unknown, and storage set through it forgets everything.
+	const targets = new WeakMap();
+	const deleted = new WeakSet();
+	wrap('activeTexture', function (s, a) { s.unit = a[0] - this.TEXTURE0; });
+	wrap('bindTexture', function (s, a) {
+		const unit = s.units[s.unit] || (s.units[s.unit] = {});
+		const tex = a[1];
+		if (tex && (deleted.has(tex) || (targets.has(tex) && targets.get(tex) !== a[0]))) {
+			unit[a[0]] = undefined;
+			return;
+		}
+		if (tex && !targets.has(tex)) targets.set(tex, a[0]);
+		unit[a[0]] = tex;
+	});
+	wrap('bindRenderbuffer', function (s, a) { s.renderbuffer = a[1] && deleted.has(a[1]) ? undefined : a[1]; });
+	const boundTexture = (ctx, s, target) => {
+		if (target >= ctx.TEXTURE_CUBE_MAP_POSITIVE_X && target <= ctx.TEXTURE_CUBE_MAP_NEGATIVE_Z) target = ctx.TEXTURE_CUBE_MAP;
+		const unit = s.units[s.unit];
+		return unit && unit[target];
+	};
+	// Forgets the complete sets that use `what`; everything if it isn't known.
+	const changed = (s, what) => {
+		if (!what) { s.complete.clear(); return; }
+		if (!ids.has(what)) return;
+		const n = ids.get(what);
+		for (const [key, uses] of s.complete) if (uses.includes(n)) s.complete.delete(key);
+	};
+	for (const name of ['texImage2D', 'texImage3D', 'texStorage2D', 'texStorage3D', 'copyTexImage2D', 'compressedTexImage2D', 'compressedTexImage3D']) {
+		wrap(name, function (s, a) { changed(s, boundTexture(this, s, a[0])); });
+	}
+	for (const name of ['renderbufferStorage', 'renderbufferStorageMultisample']) {
+		wrap(name, function (s) { changed(s, s.renderbuffer); });
+	}
+	// Deleting one detaches it from the bound framebuffer.
+	for (const name of ['deleteTexture', 'deleteRenderbuffer']) {
+		wrap(name, function (s, a) {
+			if (!a[0]) return;
+			deleted.add(a[0]);
+			changed(s, a[0]);
+		});
 	}
 	const getParameter = gl.getParameter;
 	gl.getParameter = function (p) {
@@ -399,7 +444,8 @@ window.phoneRacer = {
 		const key = att && [...att].sort((x, y) => x[0] - y[0]).join(';');
 		if (key && s.complete.has(key)) return this.FRAMEBUFFER_COMPLETE;
 		const status = check.call(this, target);
-		if (key && status === this.FRAMEBUFFER_COMPLETE) s.complete.add(key);
+		// Each attachment reads 't', 'l' or 'r' and then its object's number.
+		if (key && status === this.FRAMEBUFFER_COMPLETE) s.complete.set(key, [...att.values()].map((w) => parseInt(w.slice(1), 10)));
 		return status;
 	};
 }());

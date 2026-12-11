@@ -176,6 +176,13 @@ func _process(_delta: float) -> void:
 func _place_probe() -> void:
 	if doors.is_empty() or drive == null:
 		return
+	# The web build goes without it (Graphics.WEB).
+	if not Graphics.settings.garage_probe:
+		if _probe != null:
+			_probe.queue_free()
+			_probe = null
+			_probe_bay = -1
+		return
 	var p := _inverse * drive.car.global_position
 	var i := clampi(floori(p.x / pitch), 0, count - 1)
 	if open[i] < 0.95 or i == _probe_bay:

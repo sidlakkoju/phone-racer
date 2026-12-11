@@ -67,6 +67,7 @@ const DEFAULT := {
 	"car_probe_shadows": false,
 	"car_probe_interval": 0,
 	"static_probes": false,
+	"garage_probe": true,
 	"glow": true,
 	"glow_bicubic": false,
 	"glow_blend": "softlight",
@@ -144,6 +145,7 @@ const MAX := {
 	"car_probe_shadows": false,
 	"car_probe_interval": 0,
 	"static_probes": true,
+	"garage_probe": true,
 	"glow": true,
 	"glow_bicubic": true,
 	"glow_blend": "softlight",
@@ -216,6 +218,7 @@ const MEDIUM := {
 	"car_probe_shadows": false,
 	"car_probe_interval": 0,
 	"static_probes": false,
+	"garage_probe": true,
 	"glow": true,
 	"glow_bicubic": false,
 	"glow_blend": "softlight",
@@ -288,6 +291,7 @@ const LOW := {
 	"car_probe_shadows": false,
 	"car_probe_interval": 0,
 	"static_probes": false,
+	"garage_probe": true,
 	"glow": false,
 	"glow_bicubic": false,
 	"glow_blend": "softlight",
@@ -336,6 +340,9 @@ const WEB := {
 	"car_probe": false,
 	"car_gi_dynamic": false,
 	"static_probes": false,
+	# The garage bay's reflection probe builds a cubemap atlas and compiles its own
+	# shaders the first time it comes into view, a stall of up to a second.
+	"garage_probe": false,
 	"glow_bicubic": false,
 	"sky_radiance": 256,
 	# Off: an experiment (?GFX_SET=tonemap_in_pass=1). With glow or colour
