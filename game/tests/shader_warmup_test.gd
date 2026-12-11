@@ -8,6 +8,14 @@ extends SceneTree
 var failures := 0
 
 
+## A far shadow that stays busy until told otherwise.
+class Baking extends FarShadow:
+	var baking := true
+
+	func busy() -> bool:
+		return baking
+
+
 func _check(ok: bool, what: String) -> void:
 	print(("PASS  " if ok else "FAIL  ") + what)
 	if not ok:
@@ -115,6 +123,25 @@ func _go() -> void:
 	_check(d.cover == null, "and the held frame is gone")
 	_check(get_root().get_camera_3d() == d.camera, "on the chase camera")
 	_check(ShaderWarmup.warmed_key == ShaderWarmup.state_key(), "the new lighting is recorded")
+
+	# The web's far shadow re-bakes when the lighting changes, also when it changes
+	# back to one already warmed up: starting then waits for the bake, behind a held
+	# frame. (A stand-in here: the real one needs the Compatibility renderer.)
+	d.menu.open("mode")
+	await _frames(2)
+	var bake := Baking.new()
+	d.far_shadow = bake
+	d.menu.set_value("mode", "free")
+	d.menu.start()
+	_check(d.menu.active and d.warmup == null and d.cover != null, "a far shadow still baking holds the start, behind a held frame")
+	await _frames(10)
+	_check(d.menu.active, "for as long as it bakes")
+	bake.baking = false
+	await _frames(3)
+	_check(not d.menu.active, "then driving starts")
+	_check(d.cover == null, "and the held frame is gone")
+	d.far_shadow = null
+	bake.free()
 	d.free()
 	await _frames(2)
 	print("shader_warmup_test: %d failures" % failures)

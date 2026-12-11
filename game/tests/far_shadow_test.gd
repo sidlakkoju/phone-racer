@@ -2,8 +2,9 @@ extends SceneTree
 ## The web's baked far shadow (FarShadow, far_shadow.gdshaderinc).
 ##
 ## Everywhere, headless too: natively the ground's shaders never get the
-## FAR_SHADOW define, so they are the code they always were, and the fit and the
-## map's depth packing are sound.
+## FAR_SHADOW define, so they are the code they always were, the fit and the
+## map's depth packing are sound, and the bake leaves out casters the far ground
+## wouldn't show (hidden by their visibility range, or thinner than THIN texels).
 ##
 ## With a window and the Compatibility renderer (the web's), it also draws:
 ## - parity: every receiver shader with FAR_SHADOW, its map bound and its
@@ -43,6 +44,11 @@ func _check(ok: bool, what: String) -> void:
 func _initialize() -> void:
 	_native()
 	_packing()
+	_rest.call_deferred()
+
+
+func _rest() -> void:
+	_selection()
 	if DisplayServer.get_name() == "headless" or RenderingServer.get_current_rendering_method() != "gl_compatibility":
 		print("far_shadow_test: no window with the Compatibility renderer, the drawing checks are skipped")
 		_done()
@@ -63,8 +69,13 @@ func _native() -> void:
 		_check(not m.shader.code.contains("#define FAR_SHADOW"), "native %s shader has no FAR_SHADOW" % m.shader.resource_name)
 	_check(surfaces.road_material.shader == Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood), "native road shader is the one it always was")
 	surfaces.free()
-	var pad := Graphics.shader("res://scripts/world/playground_pad.gdshader", false, Graphics.far_shadow_define())
-	_check(pad == load("res://scripts/world/playground_pad.gdshader"), "native playground pad uses its plain shader")
+	# At every tier: the top one adds DETAIL_FILTER to Graphics.shader()'s variants.
+	var aniso: bool = Graphics.settings.aniso_detail
+	for on in [false, true]:
+		Graphics.settings.aniso_detail = on
+		for path in ["res://scripts/world/playground_pad.gdshader", "res://scripts/world/playground_runway.gdshader"]:
+			_check(Playground.ground_shader(path) == load(path), "native %s uses its own file (aniso_detail %s)" % [path.get_file(), on])
+	Graphics.settings.aniso_detail = aniso
 
 
 # The map's two 8-bit channels hold a depth to about 1/65000 of the range.
@@ -88,6 +99,58 @@ func _packing() -> void:
 		var z := _dot4(f.z, p)
 		corners_in = corners_in and uv.x > 0.0 and uv.x < 1.0 and uv.y > 0.0 and uv.y < 1.0 and z >= FarShadow.DEPTH_NEAR - 1e-4 and z <= FarShadow.DEPTH_FAR + 1e-4
 	_check(corners_in, "the fit holds every caster corner")
+
+
+# Which casters the bake keeps.
+func _selection() -> void:
+	var root := Node3D.new()
+	get_root().add_child(root)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-35.0, 40.0, 0.0)
+	root.add_child(sun)
+	var ground := _box(root, Vector3(300.0, 0.1, 300.0), Vector3(0.0, -0.4, 0.0))
+	var wall := _box(root, Vector3(1.0, 10.0, 4.0), Vector3(10.0, 5.0, 0.0))
+	var pole := _box(root, Vector3(0.05, 10.0, 0.05), Vector3(-10.0, 5.0, 0.0))
+	var sign := _box(root, Vector3(3.0, 2.0, 0.2), Vector3(0.0, 1.0, 20.0))
+	sign.visibility_range_end = 60.0
+	# A row of poles in one multimesh, as the track's lights are.
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = pole.mesh
+	mm.instance_count = 3
+	for k in 3:
+		mm.set_instance_transform(k, Transform3D(Basis(), Vector3(-20.0 - 5.0 * k, 5.0, 10.0)))
+	var poles := MultiMeshInstance3D.new()
+	poles.multimesh = mm
+	root.add_child(poles)
+	var fs := FarShadow.new()
+	fs.caster_roots = [root]
+	var skipped := []
+	var list := fs.casters(146.0, skipped)
+	_check(list.size() == 4 and skipped == [1], "a caster whose visibility range ends before the far shadow starts is left out (%d kept)" % list.size())
+	var boxes := []
+	var by := {}
+	for c: Array in list:
+		boxes.append(c[2])
+		by[c[0]] = c
+	var f := FarShadow.fit(boxes, -sun.global_transform.basis.z, 4096)
+	_check(FarShadow.is_thin(by[pole.mesh.get_rid()], f, 4096), "a pole thinner than a texel is left out")
+	_check(FarShadow.is_thin(by[mm.get_rid()], f, 4096), "so is a multimesh of them")
+	_check(not FarShadow.is_thin(by[wall.mesh.get_rid()], f, 4096) and not FarShadow.is_thin(by[ground.mesh.get_rid()], f, 4096), "a wall and the ground are kept")
+	var w := FarShadow.texel_width(by[wall.mesh.get_rid()][3], wall.global_transform, f, 4096)
+	_check(not FarShadow.is_thin(by[pole.mesh.get_rid()], f, 4096 * 32), "the pole is kept in a map fine enough for it (the wall is %.1f texels wide at 4096)" % w)
+	fs.free()
+	root.free()
+
+
+func _box(parent: Node3D, size: Vector3, at: Vector3) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = size
+	mi.mesh = box
+	mi.position = at
+	parent.add_child(mi)
+	return mi
 
 
 static func DEPTH_AT(k: int) -> float:
