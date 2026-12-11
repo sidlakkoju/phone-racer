@@ -30,10 +30,14 @@ self.addEventListener('activate', (event) => {
 });
 
 // index.<hash>.side.wasm -> index.side.wasm: the file a hashed name is a version of.
+// The texture packs (index.pck, index.mobile.pck, index.etc2.pck) are one family: a
+// device uses one of them, so keeping a pack drops any other (a device that moves
+// to another pack would otherwise keep the old one's 100+ MB).
 function family(url) {
 	const path = new URL(url).pathname;
 	const slash = path.lastIndexOf('/') + 1;
-	return path.slice(0, slash) + path.slice(slash).replace(HASHED, '.');
+	const name = path.slice(slash).replace(HASHED, '.');
+	return path.slice(0, slash) + (/^index\.(mobile\.|etc2\.)?pck$/.test(name) ? 'index.pck' : name);
 }
 
 async function keep(cache, url, response) {

@@ -671,7 +671,8 @@ const engine = new Engine(GODOT_CONFIG);
 	// phone ones for GPUs without ASTC (ETC2, and ASTC 4x4 decoded on load for the few
 	// textures that have it). Load the one this GPU can sample: the engine would decode
 	// the other kinds into uncompressed textures.
-	// ?pack=desktop, ?pack=mobile or ?pack=etc2 forces one.
+	// ?pack=desktop, ?pack=mobile or ?pack=etc2 forces one (?pack=mobile on a GPU
+	// without ASTC leaves its ASTC 8x8 textures to the engine's software fallback).
 	function texturePack() {
 		const config = window.phoneRacerConfig || {};
 		const mobile = config.mobilePack;

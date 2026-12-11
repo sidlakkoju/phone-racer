@@ -5,8 +5,9 @@
 
 Run after the export (tools/build_web.sh). It moves <out>/index.mobile.pck to
 <out>/index.etc2.pck and writes a new index.mobile.pck in which the opaque ETC2
-textures (albedo, ORM, emission) are ASTC 8x8 wherever that measures at least as
-close to the source as ETC2 (web_astc.gd decides, texture by texture).
+textures (albedo, ORM) are ASTC 8x8 wherever that measures at least as close to
+the source as ETC2 at every mip level and loses no small detail's colour
+(web_astc.gd decides, texture by texture). The result is an ordinary Godot pack.
 
 Why: ETC2 is 4 bits per pixel and shows blocky colour fringes; ASTC 8x8 is 2 bits
 per pixel and, on the big atlases, 5-15 dB closer to the source. Godot's importer
@@ -14,11 +15,13 @@ only makes ASTC 4x4 (8 bits per pixel), so this step re-encodes the textures its
 and swaps them into the exported pack: index.mobile.pck's .import remaps then name
 an .astc.ctex instead of the .etc2.ctex. Normal maps stay ETC2 RG11 (EAC), which is
 as accurate as ASTC 4x4 at the same size and far more than ASTC 8x8. ETC2 textures
-that ASTC 8x8 would blur (fine brick and stone detail at 1024) stay ETC2.
+that ASTC 8x8 would blur or discolour (fine brick and stone, the start lights, the
+flags, the building atlas's lower mips) stay ETC2.
 
 index.mobile.pck needs WebGL's ASTC and ETC extensions; index.etc2.pck, the pack as
 exported, only ETC. shell.html picks one (README: "Web version").
 """
+import fnmatch
 import hashlib
 import json
 import os
@@ -30,6 +33,10 @@ import sys
 import tempfile
 
 GDSCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_astc.gd")
+# Textures that stay ETC2 whatever they measure. The emissive atlas has the start
+# lights' small red lenses, which an 8x8 block turns grey (web_astc.gd's colour
+# check catches them too; this keeps them safe if its limits change).
+KEEP_ETC2 = ["env/hd/textures/emissive_*"]
 PACK_FORMAT = 4
 PACK_REL_FILEBASE = 1 << 1
 # Import settings web_astc.gd reproduces; a texture with others keeps its ETC2.
@@ -132,7 +139,7 @@ def main(game, out):
                 continue
             p = params(source)
             src = re.search(r'^source_file="res://(.*)"$', source, re.M)
-            if src is None or not plain(p):
+            if src is None or not plain(p) or any(fnmatch.fnmatch(src.group(1), k) for k in KEEP_ETC2):
                 continue
             ctex = m.group(1)
             i = len(jobs)
@@ -165,14 +172,18 @@ def main(game, out):
             sys.stderr.write(run.stdout + run.stderr)
             sys.exit("web_astc: web_astc.gd failed")
 
-        saved = swapped = 0
+        saved = swapped = drift = 0
         print("web astc: %d ETC2 colour textures in the phone pack" % len(jobs))
         for job, r in zip(jobs, results):
             if r is None:
                 sys.exit("web_astc: no result for " + job["name"])
             db = lambda x: "exact" if x > 99 else "%.2f dB" % x
-            psnr = "ETC2 %s, ASTC 8x8 %s" % (db(r["psnr_etc2"]), db(r["psnr_astc"])) if "psnr_astc" in r else ""
+            psnr = ("ETC2 %s, ASTC 8x8 %s" % (db(r["psnr_etc2"][0]), db(r["psnr_astc"][0]))) if r.get("psnr_astc") else ""
+            if "import" in r.get("why", ""):
+                drift += 1
             print("  %-46s %-34s %s" % (job["name"], psnr, "ASTC 8x8" if r["astc"] else "ETC2 (%s)" % r["why"]))
+            if os.environ.get("WEB_ASTC_VERBOSE") and r.get("psnr_astc"):
+                print("      per level: " + " ".join("%.1f/%.1f" % x for x in zip(r["psnr_etc2"], r["psnr_astc"])))
             if not r["astc"]:
                 continue
             with open(job["astc"], "rb") as f:
@@ -190,6 +201,10 @@ def main(game, out):
             imp[2] = hashlib.md5(imp[1]).digest()
             swapped += 1
         write_pack(mobile, head, entries, tail, align)
+        if drift:
+            print("web astc: WARNING: %d textures no longer match their import and stayed ETC2" % drift)
+        if jobs and not swapped:
+            sys.exit("web astc: no texture became ASTC 8x8: are the sources missing, or did the import change?")
         print("web astc: %d textures swapped, %.1f MB less GPU memory; index.mobile.pck %.1f MB, index.etc2.pck %.1f MB"
               % (swapped, saved / 1e6, os.path.getsize(mobile) / 1e6, os.path.getsize(etc2) / 1e6))
     finally:

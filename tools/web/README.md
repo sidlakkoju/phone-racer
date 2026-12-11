@@ -67,15 +67,23 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   sample: the desktop pack with S3TC and BPTC, the mobile pack with ETC2 and ASTC
   (every iPhone and iPad, most Android phones), the ETC2 pack with ETC2 alone (older
   Android GPUs such as Adreno 3xx), and the desktop pack otherwise. `?pack=desktop`,
-  `?pack=mobile` or `?pack=etc2` forces one.
+  `?pack=mobile` or `?pack=etc2` forces one. Forcing the mobile pack on a GPU
+  without ASTC leaves its ASTC textures to the engine's software fallback (decoded
+  on load, or missing): use `?pack=etc2` there. The service worker keeps one pack:
+  keeping a new one drops the others.
 - Godot's importer only makes ASTC 4x4, so `web_astc.py` puts ASTC 8x8 in the
-  mobile pack after the export: each opaque ETC2 texture (albedo, ORM, emission) is
-  encoded again as ASTC 8x8, from the same picture the importer used (its ETC2 must
-  come out byte for byte the same), and swapped in where it measures at least as
-  close to the source. ASTC 8x8 is half ETC2's size and, on the big atlases, 5-15 dB
-  closer, without ETC2's blocky colour fringes; the fine brick and stone at 1024
-  stay ETC2, as do normal maps (ETC2 RG11 is as accurate as ASTC 4x4 at the same
-  size, and ASTC 8x8 is 3-4 times worse) and alpha cut-outs. The pack as exported
+  mobile pack after the export: each opaque ETC2 texture (albedo, ORM) is encoded
+  again as ASTC 8x8, from the same picture the importer used (its ETC2 must come
+  out byte for byte the same), and swapped in only if, at every mip level, its PSNR
+  is at least ETC2's and no 8x8 block loses a small saturated detail's colour (a
+  pixel more than 24/255 off ETC2's colour and twice ETC2's error in that block).
+  That keeps the start lights' red (the emissive atlas stays ETC2 by name too),
+  the flags, the fine brick and stone, and the building atlas, whose lower mips
+  bleed colour between islands in 8x8 blocks. ASTC 8x8 is half ETC2's size and
+  3-15 dB closer on the textures it takes, without ETC2's blocky colour fringes.
+  Normal maps stay ETC2 RG11 (as accurate as ASTC 4x4 at the same size; ASTC 8x8
+  is 3-4 times worse), as do alpha cut-outs. If no texture is swapped the build
+  fails, and textures whose import no longer matches are listed as a warning. The pack as exported
   is kept as `index.etc2.pck`. The build log lists each texture's choice.
 - The depth prepass is off on the web (`project.godot`): it drew every opaque
   object twice, and Apple's GPUs hide overdraw themselves.
