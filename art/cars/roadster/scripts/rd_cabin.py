@@ -33,7 +33,7 @@ NOTCH_FO, NOTCH_FI = 0.034, 0.080   # how far each wall flares out by the dash e
 NOTCH_D = 0.165                 # how far the slot reaches into the dash
 NOTCH_RC, NOTCH_RF = 0.035, 0.025   # radius of its inner corners, and of the fillets where it meets the dash edge
 NOTCH_BZ = 0.015                # width of the carbon lip round it
-EYE = (DX, -0.47, 1.02)
+EYE = (DX, -0.4974, 0.9932)
 HOOP_Y = -0.63
 PART_T = 0.004                  # thickness of the glass partition and of the fixed roof ahead of it
 CANOPY_SIDE = 0.035             # the fixed roof runs this far past the trunk lid's side edges, into the cant rails
@@ -100,7 +100,7 @@ def bevel(bm, off=0.006, segs=2, ang=25.0, profile=0.6):
     bm.normal_update()
     es = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0.0) > math.radians(ang)]
     if es:
-        bmesh.ops.bevel(bm, geom=es, offset=off, segments=segs, profile=profile, affect="EDGES", clamp_overlap=True)
+        bmesh.ops.bevel(bm, geom=es, offset=off, segments=segs, profile=profile, affect="EDGES", material=-1, clamp_overlap=True)
     return bm
 
 
@@ -543,35 +543,48 @@ def build_seat(name, xs):
         c = bp(0.578, 0.0, 0.0085)
         f0 = [c + ex * u * (1.0 + 0.18 * (v + 0.03) / 0.06) + ub * v for u, v in rr]
         loft(b, [[p - nb * 0.016 for p in f0], f0], mi=lambda k, i: 3, caps=(None, 3))
-        q = [bp(0.574, -0.046, 0.0092), bp(0.574, 0.046, 0.0092), bp(0.586, 0.046, 0.0092), bp(0.586, -0.046, 0.0092)]
-        quad(b, q, 4)
-    part(bm, badge, 0.002, 1)
+        q = [bp(.569, -.061, .010), bp(.569, .061, .010), bp(.587, .061, .010), bp(.587, -.061, .010)]
+        quad(b, q[::-1], 4)
+    part(bm, badge, 0.0, 1)
 
+    # The outer webbing retracts beside the unoccupied bucket. The latch
+    # and its red release stay on a short stalk against the tunnel.
     def belt(b):
-        top = Vector((xs - inb * 0.30, HOOP_Y + 0.05, 0.985))
-        sh = bp(0.60, -inb * 0.185, 0.085)
-        ch = bp(0.36, -inb * 0.03, 0.150)
-        hip = p0 + ex * inb * 0.215 + uc * 0.10 + nc * 0.150
-        lap = p0 - ex * inb * 0.265 + uc * 0.10 + nc * 0.115
-        anchor = Vector((xs - inb * 0.30, SEAT_Y - 0.05, FLOOR + 0.07))
-        path = smooth_path([top, sh, ch, hip], 2)
-        nr = [(Vector((0, 0.9, 0.3))) for _ in path]
-        fr = frames(path, nr)
-        secs = [[p + u * 0.024 + n * 0.002, p + u * 0.024 - n * 0.001, p - u * 0.024 - n * 0.001, p - u * 0.024 + n * 0.002] for p, t, n, u in fr]
-        loft(b, secs, mi=lambda k, i: 3, caps=(3, 3))
-        path = smooth_path([hip, p0 + uc * 0.12 + nc * 0.172, lap, anchor], 2)
-        fr = frames(path, [Vector((0, 0.2, 1)) for _ in path])
-        secs = [[p + u * 0.024 + n * 0.002, p + u * 0.024 - n * 0.001, p - u * 0.024 - n * 0.001, p - u * 0.024 + n * 0.002] for p, t, n, u in fr]
-        loft(b, secs, mi=lambda k, i: 3, caps=(3, 3))
-        bk = hip
-        prism(b, [(bk.y - 0.028, bk.z - 0.05), (bk.y + 0.012, bk.z - 0.05), (bk.y + 0.020, bk.z + 0.012), (bk.y - 0.020, bk.z + 0.012)], "x", bk.x - 0.008, bk.x + 0.008, mi=6)
-        stalk = [bk + Vector((0, -0.005, -0.045)), Vector((xs + inb * 0.235, SEAT_Y - 0.02, FLOOR + 0.10)), Vector((xs + inb * 0.235, SEAT_Y - 0.03, FLOOR + 0.02))]
-        tube(b, stalk, 0.009, 8, 3)
+        x = xs - inb*.302
+        top = Vector((x, HOOP_Y+.038, .985))
+        guide = Vector((x, -.505, .818))
+        hip = Vector((x, -.398, .470))
+        anchor = Vector((x, SEAT_Y-.05, FLOOR+.07))
+        path = smooth_path([top, guide, hip, anchor], 2)
+        fr = frames(path, [Vector((0, 1, 0)) for _ in path])
+        secs = [[p+u*du+n*dn for du,dn in ((.024,.0015),(.024,-.0015),(-.024,-.0015),(-.024,.0015))]
+                for p,t,n,u in fr]
+        loft(b, secs, mi=lambda k, i: 3, caps=(3,3))
+        for i in (0, 3):
+            tube(b, [row[i] for row in secs], .001, 4, 7)
+        slab(b, top, ex, (0,0,1), (0,1,0), .037,.018,.008,.026, 3, 3, n=3)
+        slab(b, top+Vector((0,.002,0)), ex, (0,0,1), (0,1,0), .026,.004,.002,.009, 6, 3, n=2)
+        bk = p0+ex*inb*.264+uc*.131+nc*.114
+        tube(b, [bk, Vector((bk.x, SEAT_Y-.02, FLOOR+.035))], .011, 8, 3)
+        slab(b, bk, ex, uc, nc, .017,.029,.007,.064, 3, 3, n=3)
+        slab(b, bk+nc*.001+ex*inb*.006, ex, uc, nc, .008,.023,.003,.008, 8, 3, n=2)
+        slab(b, bk+nc*.001-ex*inb*.009, ex, uc, nc, .003,.018,.002,.008, 6, 3, n=2)
     part(bm, belt, 0.0, 1)
+
+    # Twin seams trace the change from perforated leather to suede.
+    for sx in (-1, 1):
+        for line in ([bp(s, sx*(min(.135, .56*w)-.005), .002)
+                      for s,w,b,d in BACK[2:10]],
+                     [p0+ex*(sx*.13)+uc*c+nc*.002 for c,w,b,d in CUSHION[1:-1]]):
+            seam_path = resample(smooth_path(line, 2), 53)
+            tube(bm, seam_path, .00105, 5, 7)
+            for a,b in zip(seam_path, seam_path[1:]):
+                v = ex*(sx*.003)
+                tube(bm, [a+v,a.lerp(b,.69)+v], .00055, 4, 7, caps=False)
 
     clamp_floor(bm)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return new_obj(name, bm, ["seat_white", "leather_white", "seat_grey", "trim_black", "ambient_red", "carbon", "aluminium"], angle=40)
+    return new_obj(name, bm, ["seat_white", "leather_white", "seat_grey", "trim_black", "seat_script", "carbon", "aluminium", "thread", "release"], angle=40)
 
 
 # ---------------------------------------------------------------- dash
@@ -665,7 +678,7 @@ def notch_lip(x):
     return best
 
 
-D_SU, D_CA, D_TB, D_GB, D_AL, D_SC, D_GR = range(7)
+D_SU, D_CA, D_TB, D_GB, D_AL, D_SC, D_GR, D_THREAD, D_LED = range(9)
 
 
 def build_dash(pr):
@@ -748,6 +761,39 @@ def build_dash(pr):
                 quad(b, [(c.x - 0.11, y, c.z), (c.x + 0.11, y, c.z), (c.x + 0.11, y + 0.010, c.z), (c.x - 0.11, y + 0.010, c.z)], D_GB)
     part(bm, cowl, 0.0, 1)
 
+    # The dash rolls up into the dark glass at its nose. The readouts sit
+    # under this return in a single black ribbon, above a carbon shelf.
+    def brow(b):
+        sections = []
+        for j in range(41):
+            x = (j-20)*.042
+            a = abs(x)
+            y = 1.243 - .34 * a**4
+            z = DASH_TOP + .070 - .048*(a/.86)**6
+            sections.append([(x,y-.25,.767), (x,y-.202,.776), (x,y-.166,.783),
+                             (x,y-.151,.782), (x,y,.781), (x,y+.011,z-.012),
+                             (x,y-.008,z-.005), (x,y-.009,z), (x,y+.015,z+.003),
+                             (x,y+.147,.773), (x,y+.147,.760)])
+        mats = [D_SU, D_SU, D_TB, D_CA, D_SC, D_TB, D_TB, D_SU, D_SU, D_TB, D_TB]
+        loft(b, sections, mi=lambda k, i: mats[i], caps=(D_TB, D_TB))
+    part(bm, brow, .0018, 2)
+
+    def piping(b):
+        # Narrow stitched seam follows the column cut-out. Keep the dark welt
+        # continuous and leave visible breaks between the lighter stitches.
+        path = [Vector((x, .505 + notch_lip(x), .772)) for x in
+                [-.859, -.57] + [DX - .144 + i*.003 for i in range(110)] + [.86]]
+        tube(b, path, .0016, 6, D_TB)
+        curve = resample(path, 226)
+        for a, c in zip(curve, curve[1:]):
+            d = Vector((0, .004, .00025))
+            tube(b, [a + d, a.lerp(c, .66) + d], .00059, 4, D_THREAD, caps=False)
+        for x0, x1 in ((-.856, -.572), (-.225, .853)):
+            # Shielded light pipe inside the air slot, with a slim metal return.
+            box(b, (x0, .485, .704), (x1, .489, .7058), D_LED)
+            box(b, (x0, .471, .695), (x1, .483, .697), D_AL)
+    part(bm, piping, 0.0)
+
     def knee(b):
         for sx in (-1, 1):
             xo, xi = sx * (DASH_X - 0.012), sx * 0.16
@@ -756,99 +802,10 @@ def build_dash(pr):
     part(bm, knee, 0.008, 2)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return new_obj("dash", bm, ["cabin_suede", "carbon", "trim_black", "gloss_black", "aluminium", "screen", "cabin_grey"], angle=32)
-
-
-def screen_texture():
-    """The centre screen's picture: a dark map with a route, a car panel and a dock. Written once."""
-    import os
-    import numpy as np
-    path = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/screen_ui.png"
-    if os.path.exists(path):
-        return path
-    W, H = 1024, 640
-    A = W / H
-    X, Y = np.meshgrid((np.arange(W) + 0.5) / H, (np.arange(H) + 0.5) / H)
-    img = np.zeros((H, W, 3), dtype=np.float32)
-    img[:] = (0.010, 0.011, 0.014)
-
-    def put(mask, col):
-        m = np.clip(mask, 0.0, 1.0)[..., None]
-        img[:] = img * (1 - m) + np.array(col, dtype=np.float32) * m
-
-    def box(x0, y0, x1, y1, r=0.0):
-        cx, cy, hx, hy = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2 - r, (y1 - y0) / 2 - r
-        dx, dy = np.maximum(np.abs(X - cx) - hx, 0), np.maximum(np.abs(Y - cy) - hy, 0)
-        return (r - np.sqrt(dx * dx + dy * dy)) * H + 0.5
-
-    def seg(p, q, w):
-        px, py, qx, qy = p[0], p[1], q[0], q[1]
-        vx, vy = qx - px, qy - py
-        t = np.clip(((X - px) * vx + (Y - py) * vy) / (vx * vx + vy * vy), 0, 1)
-        return (w / 2 - np.hypot(X - px - vx * t, Y - py - vy * t)) * H + 0.5
-
-    def line(pts, w, col, clip=None):
-        for p, q in zip(pts, pts[1:]):
-            m = seg(p, q, w)
-            put(np.minimum(m, clip) if clip is not None else m, col)
-
-    mx0 = 0.60
-    mp = box(mx0, 0.105, A - 0.012, 0.925, 0.018)
-    put(mp, (0.052, 0.058, 0.068))
-    rng = np.random.default_rng(11)
-    for k in range(9):
-        x0, y0 = mx0 + 0.05 + rng.random() * 0.80, 0.14 + rng.random() * 0.66
-        put(np.minimum(box(x0, y0, x0 + 0.06 + rng.random() * 0.12, y0 + 0.05 + rng.random() * 0.09, 0.006), mp), (0.070, 0.078, 0.090))
-    put(np.minimum(box(mx0 + 0.52, 0.52, mx0 + 0.80, 0.80, 0.05), mp), (0.040, 0.085, 0.062))
-    road = (0.17, 0.18, 0.20)
-    for pts, w in (([(mx0, 0.30), (0.95, 0.34), (1.25, 0.30), (A, 0.36)], 0.014), ([(mx0, 0.70), (0.90, 0.66), (1.20, 0.74), (A, 0.70)], 0.010),
-                   ([(0.78, 0.10), (0.80, 0.50), (0.74, 0.93)], 0.010), ([(1.10, 0.10), (1.06, 0.45), (1.12, 0.93)], 0.014),
-                   ([(1.38, 0.10), (1.40, 0.60), (1.34, 0.93)], 0.008), ([(mx0, 0.50), (0.80, 0.50), (1.06, 0.45), (1.40, 0.52), (A, 0.50)], 0.007)):
-        line(pts, w, road, mp)
-    route = [(0.80, 0.30), (0.95, 0.34), (1.085, 0.322), (1.06, 0.45), (1.075, 0.60), (1.20, 0.74), (1.36, 0.722)]
-    line(route, 0.016, (0.10, 0.38, 0.90), mp)
-    put(np.minimum((0.016 - np.hypot(X - 0.80, Y - 0.30)) * H + 0.5, mp), (0.75, 0.80, 0.86))
-    put(np.minimum((0.013 - np.hypot(X - 1.36, Y - 0.722)) * H + 0.5, mp), (0.80, 0.22, 0.16))
-    put(box(mx0 + 0.03, 0.80, mx0 + 0.46, 0.895, 0.02), (0.060, 0.064, 0.072))
-    put(box(mx0 + 0.055, 0.835, mx0 + 0.30, 0.858, 0.010), (0.20, 0.21, 0.23))
-
-    # car panel: plan view of the car, a charge bar and a row of controls
-    cxp = 0.30
-    put(box(cxp - 0.105, 0.30, cxp + 0.105, 0.80, 0.085), (0.30, 0.31, 0.33))
-    put(box(cxp - 0.098, 0.307, cxp + 0.098, 0.793, 0.080), (0.022, 0.024, 0.029))
-    put(box(cxp - 0.068, 0.44, cxp + 0.068, 0.66, 0.040), (0.070, 0.050, 0.030))
-    for sx in (-1, 1):
-        put(box(cxp + sx * 0.112 - 0.014, 0.66, cxp + sx * 0.112 + 0.014, 0.74, 0.008), (0.11, 0.115, 0.125))
-        put(box(cxp + sx * 0.114 - 0.016, 0.34, cxp + sx * 0.114 + 0.016, 0.43, 0.008), (0.11, 0.115, 0.125))
-    put(box(0.07, 0.855, 0.53, 0.885, 0.014), (0.060, 0.064, 0.072))
-    put(box(0.07, 0.855, 0.41, 0.885, 0.014), (0.10, 0.52, 0.24))
-    for k in range(4):
-        put(box(0.07 + k * 0.122, 0.135, 0.07 + k * 0.122 + 0.094, 0.225, 0.020), (0.050, 0.054, 0.062))
-        put(box(0.07 + k * 0.122 + 0.030, 0.165, 0.07 + k * 0.122 + 0.064, 0.195, 0.008), (0.26, 0.27, 0.29) if k != 1 else (0.75, 0.42, 0.10))
-
-    # dock and status bar
-    put(box(0.0, 0.0, A, 0.085, 0.0), (0.018, 0.019, 0.023))
-    cols = [(0.20, 0.21, 0.23)] * 3 + [(0.08, 0.34, 0.80), (0.10, 0.50, 0.24), (0.72, 0.20, 0.14)] + [(0.20, 0.21, 0.23)] * 3
-    for k, c in enumerate(cols):
-        x0 = A / 2 + (k - 4.5) * 0.105
-        put(box(x0 + 0.026, 0.016, x0 + 0.079, 0.069, 0.013), c)
-    for k in range(3):
-        put(box(A - 0.06 - k * 0.05, 0.952, A - 0.03 - k * 0.05, 0.972, 0.008), (0.24, 0.25, 0.27))
-    put(box(0.03, 0.952, 0.17, 0.972, 0.008), (0.24, 0.25, 0.27))
-
-    px = np.ones((H, W, 4), dtype=np.float32)
-    px[..., :3] = (np.clip(img, 0, 1) ** 0.8) ** 2.2
-    im = bpy.data.images.new("_screen_tmp", W, H, alpha=False)
-    im.pixels.foreach_set(px.ravel())
-    im.filepath_raw = path
-    im.file_format = "PNG"
-    im.save()
-    bpy.data.images.remove(im)
-    return path
+    return new_obj("dash", bm, ["cabin_suede", "carbon", "trim_black", "gloss_black", "aluminium", "screen", "cabin_grey", "thread", "light_guide"], angle=32)
 
 
 def build_screen():
-    screen_texture()
     bm = bmesh.new()
     c = Vector(SCR_C)
     t = math.radians(SCR_TILT)
@@ -865,7 +822,7 @@ def build_screen():
         uv = b.loops.layers.uv.verify()
         for l in fc.loops:
             q = l.vert.co - c
-            l[uv].uv = (0.5 + q.dot(ux) / SCR_W, 0.5 + q.dot(uz) / SCR_H)
+            l[uv].uv = (0.5 + q.dot(ux) / SCR_W, 1 - (0.5 - q.dot(uz) / SCR_H) * 640/768)
         m0 = c - nrm * 0.011 - uz * 0.03
         neck = [(-0.055, -0.050), (0.055, -0.050), (0.040, 0.045), (-0.040, 0.045)]
         loft(b, [[m0 + ux * u + uz * v for u, v in neck], [m0 + ux * u * 0.8 + uz * v + Vector((0, 0.075, -0.02)) for u, v in neck]], mi=lambda k, i: 2, caps=(None, 2))
@@ -874,102 +831,162 @@ def build_screen():
     for fc in bm.faces:
         if fc.material_index == 0 and fc.normal.dot(nrm) < 0:
             fc.normal_flip()
+    # The last 128 rows of the same display texture feed the two remote
+    # instruments at the foot of the glass. They use the same draw call.
+    uv = bm.loops.layers.uv.verify()
+    for i, x in enumerate((DX, 0.0)):
+        pts = [(x + u*.099, 1.231 + v*.008, .808 + v*.025) for u,v in
+               ((-1,-1), (1,-1), (1,1), (-1,1))]
+        f = quad(bm, pts, 0)
+        for l, (u,v) in zip(f.loops, ((0,0), (1,0), (1,1), (0,1))):
+            l[uv].uv = ((i+u)*.5, v*128/768)
     return new_obj("screen", bm, ["screen_ui", "gloss_black", "trim_black"], angle=40)
 
 
 # ---------------------------------------------------------------- yoke
 
 
-def rim_path():
-    top, bot, hw = 0.104, -0.116, 0.166
-    rt, rb = 0.056, 0.078
-    out = []
-
-    def arc(cx, cz, r, a0):
-        for k in range(9):
-            a = math.radians(a0 + 90 * k / 8)
-            out.append((cx + r * math.cos(a), cz + r * math.sin(a)))
-
-    arc(hw - rt, top - rt, rt, 0)
-    out.extend([(0.055, top), (0.0, top), (-0.055, top)])
-    arc(-hw + rt, top - rt, rt, 90)
-    z0, z1 = top - rt, bot + rb
-    out.extend([(-hw - 0.004, z0 + (z1 - z0) * f) for f in (0.33, 0.67)])
-    arc(-hw + rb, bot + rb, rb, 180)
-    out.extend([(-0.045, bot), (0.0, bot), (0.045, bot)])
-    arc(hw - rb, bot + rb, rb, 270)
-    out.extend([(hw + 0.004, z1 + (z0 - z1) * f) for f in (0.33, 0.67)])
-    return out
-
-
-Y_LS, Y_DK, Y_AL, Y_GB, Y_CH = range(5)
-RIM_SEC = [(1.0, 0.15), (0.80, -0.70), (0.15, -1.0), (-0.40, -0.93), (-0.54, -0.86), (-1.0, -0.10), (-0.75, 0.75), (0.0, 1.0), (0.75, 0.80)]
-RIM_MAT = [Y_LS, Y_LS, Y_LS, Y_AL, Y_DK, Y_DK, Y_DK, Y_LS, Y_LS]
+Y_LS, Y_DK, Y_AL, Y_GB, Y_CH, Y_MET, Y_MARK, Y_LED, Y_SU, Y_TRIM = range(10)
+RIM_SEC = [(1, 0.15), (0.80, -0.70), (0.25, -1), (-0.19, -0.97), (-0.34, -1), (-0.46, -0.98),
+           (-0.56, -0.85), (-1.06, -0.52), (-1.12, 0.15), (-0.72, 0.83), (0, 1), (0.75, 0.80)]
+RIM_MAT = [Y_LS, Y_LS, Y_LS, Y_DK, Y_AL, Y_MET, Y_SU, Y_SU, Y_SU, Y_SU, Y_LS, Y_LS]
 
 
 def build_yoke():
     bm = bmesh.new()
-    path = rim_path()
-    n = len(path)
-    secs = []
-    for k in range(n):
-        x, z = path[k]
-        xa, za = path[k - 1]
-        xb, zb = path[(k + 1) % n]
-        tx, tz = xb - xa, zb - za
-        L = math.hypot(tx, tz)
-        ox, oz = tz / L, -tx / L
-        if ox * x + oz * z < 0:
-            ox, oz = -ox, -oz
-        g = min(1.0, max(0.0, (abs(x) - 0.06) / 0.075))
-        g = g * g * (3 - 2 * g)
-        base_w, base_d = (0.0095, 0.014) if z > 0 else (0.0125, 0.018)
-        rw = base_w + (0.0175 - base_w) * g
-        ry = base_d + (0.0225 - base_d) * g
-        secs.append([Vector((x + ox * rr * rw, dd * ry, z + oz * rr * rw)) for rr, dd in RIM_SEC])
-    m = len(RIM_SEC)
-    rings = loft(bm, secs, mi=lambda k, i: RIM_MAT[i], caps=(None, None))
-    for i in range(m):
-        j = (i + 1) % m
-        bm.faces.new((rings[-1][i], rings[-1][j], rings[0][j], rings[0][i])).material_index = RIM_MAT[i]
-    crease_rings(bm, rings + [rings[0]], [3, 4], 1.0)
+    # Each grip is open at the inboard ends. The two pairs of alloy bridges
+    # carry the load into the hub, leaving the sight line above the hub clear.
+    for sx in (-1, 1):
+        path = [(0.098, .088), (.102, .090), (.120, .095), (.137, .098), (.155, .095),
+                (.169, .083), (.176, .064), (.178, .036), (.178, .012), (.176, -.016),
+                (.171, -.046), (.166, -.068), (.157, -.088), (.145, -.097), (.130, -.101),
+                (.112, -.101), (.100, -.100), (.096, -.099)]
+        secs = []
+        for k, (x, z) in enumerate(path):
+            xa, za = path[max(0, k-1)]
+            xb, zb = path[min(k+1, len(path)-1)]
+            length = math.hypot(xb-xa, zb-za)
+            ox, oz = (za-zb)/length, (xb-xa)/length
+            g = min(1.0, max(0.0, (x - .12)/.045))
+            taper = 0.75 if k in (0, len(path)-1) else 1.0
+            w, d = (.010 + .009*g)*taper, (.013 + .011*g)*taper
+            # Widen the thumb rest towards the control pods.
+            thumb = .008 * math.exp(-((z-.023)/.024)**2)
+            row = []
+            for u, v in RIM_SEC:
+                r = u*w + min(0, u)*thumb
+                row.append((sx*(x+ox*r), v*d - .004*g, z+oz*r))
+            secs.append(row)
+        rings = loft(bm, secs, mi=lambda k, i: RIM_MAT[i], caps=(Y_DK, Y_DK))
+        crease_rings(bm, rings, [3, 4, 5, 6], 1.0, caps=.7)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bm = subsurf(bm, 1)
+    bm = subsurf(bm, 2)
 
     def pad(b):
-        sh = [(0.0, 0.066), (0.050, 0.064), (0.080, 0.040), (0.084, 0.000), (0.066, -0.046), (0.034, -0.076), (0.0, -0.088), (-0.034, -0.076), (-0.066, -0.046), (-0.084, 0.000), (-0.080, 0.040), (-0.050, 0.064)]
-        lv = [(0.034, 1.02, 1), (-0.012, 1.0, 1), (-0.036, 0.93, 1), (-0.048, 0.78, 1), (-0.050, 0.66, 1), (-0.044, 0.63, 1), (-0.044, 0.30, 1)]
-        rings = loft(b, [[Vector((x * k, y, (z + 0.008) * k - 0.008)) for x, z in sh] for y, k, _ in lv], mi=lambda k, i: Y_DK, caps=(Y_DK, Y_DK))
-        crease_ring(b, rings[4], 1.0)
-        crease_ring(b, rings[5], 1.0)
-        crease_ring(b, rings[0], 0.6)
-    soft(bm, pad, 2)
+        sh = [(0, .080), (.043, .080), (.052, .076), (.083, .039), (.090, .021),
+              (.089, -.001), (.069, -.058), (.055, -.080), (.035, -.087), (0, -.088)]
+        sh += [(-x, z) for x, z in sh[-2:0:-1]]
+        # Two concentric, rounded hexagons with a shadow gap around the airbag cover.
+        lv = [(.038, .78), (.026, .94), (-.018, 1), (-.036, .97), (-.050, .905),
+              (-.053, .855), (-.051, .848), (-.050, .834), (-.053, .828),
+              (-.0545, .80), (-.055, .56), (-.055, .25)]
+        rings = loft(b, [[(x*k, y, z*k) for x, z in sh] for y, k in lv],
+                     mi=lambda k, i: Y_GB if 5 <= k <= 7 else Y_DK, caps=(Y_DK, Y_DK))
+        for i in (5, 6, 7, 8):
+            crease_ring(b, rings[i], .78)
+    soft(bm, pad, 1)
 
-    def spokes(b):
+    def bridges(b):
         for sx in (-1, 1):
-            sp = [(0.019, 0.004), (0.014, -0.011), (-0.014, -0.011), (-0.019, 0.004), (-0.012, 0.014), (0.012, 0.014)]
-            rings = loft(b, [[Vector((sx * x, d - 0.004, 0.012 + zz * kz)) for zz, d in sp] for x, kz in ((0.060, 1.15), (0.105, 1.0), (0.152, 0.9))], mi=lambda k, i: Y_DK, caps=(None, None))
-            crease_rings(b, rings, range(6), 0.45)
-            a0, a1 = Vector((sx * 0.046, -0.002, -0.052)), Vector((sx * 0.128, -0.002, -0.098))
-            dd = (a1 - a0).normalized()
-            nn = Vector((dd.z, 0, -dd.x))
-            sq = [(0.011, 0.004), (0.008, -0.009), (-0.008, -0.009), (-0.011, 0.004), (-0.007, 0.011), (0.007, 0.011)]
-            rings = loft(b, [[p + nn * zz + Vector((0, d, 0)) for zz, d in sq] for p in (a0, a0.lerp(a1, 0.5), a1)], mi=lambda k, i: Y_DK, caps=(None, None))
-            crease_rings(b, rings, range(6), 0.6)
-    soft(bm, spokes, 2)
+            for high in (True, False):
+                z = 1 if high else -1
+                for sy in (-1, 1):
+                    rows = []
+                    for x, h, thick in ((.042, .058, .013), (.086, .071, .011), (.116, .080, .009), (.15, .086, .008)):
+                        cz = h if high else -.01-h
+                        mid = .001 + sy*thick
+                        rows.append([(sx*x, mid+u, cz+v*z) for u,v in
+                                     ((-.005,-.006), (.005,-.006), (.005,.006), (-.005,.006))])
+                    loft(b, rows, mi=lambda k, i: Y_MET if i != 2 else Y_CH, caps=(Y_MET, Y_MET))
+            # Thin chamfered wing, recessed gloss thumb controls, stacked switch pair.
+            rows = []
+            for x, z, h in ((.058, .016, .035), (.105, .013, .031), (.143, .007, .027), (.166, .005, .025)):
+                rows.append([(sx*x, d, z+h*v) for d, v in
+                             ((-.020, .76), (-.015, 1), (.008, .96), (.016, .68),
+                              (.016, -.78), (-.004, -1), (-.020, -.85))])
+            loft(b, rows, mi=lambda k, i: Y_MET if i in (0, 1, 5) else Y_DK, caps=(Y_DK, Y_DK))
+            for x, z, hw, hh, y, mi in ((.109, .013, .029, .019, -.022, Y_GB),
+                                       (.147, .024, .012, .011, -.023, Y_DK),
+                                       (.147, 0, .012, .011, -.023, Y_DK)):
+                slab(b, (sx*x, y, z), (1,0,0), (0,0,1), (0,-1,0), hw, hh, .003, .007, mi, Y_GB, n=2)
+            # Bronze rockers behind each control wing. The longer lower tab
+            # curves back toward the driver's fingers.
+            for sg in (-1, 1):
+                rows = []
+                for off, x, y, w in ((0, .096, .030, .016), (.026, .108, .030, .017),
+                                     (.042, .116, .026, .017), (.052, .118, .019, .015)):
+                    rows.append([(sx*(x+u), y+v, .010+sg*off)
+                                 for u,v in ((-w,-.002), (w,-.002), (w,.002), (-w,.002))])
+                loft(b, rows, mi=lambda k,i: Y_CH, caps=(Y_CH,Y_CH))
+    part(bm, bridges, .0011, 2)
 
-    def bits(b):
-        lathe(b, [(0.024, 0.052), (0.070, 0.046), (0.070, 0.0005)], segs=24, axis="y", mat_index=Y_DK)
+    for sx in (-1, 1):
+        for sg in (-1, 1):
+            pts = [(.093, .013+sg*.014), (.103, .013+sg*.013), (.105, .013+sg*.008)]
+            tube(bm, [(sx*x, -.023, z) for x, z in pts], .0009, 5, Y_LED)
+        for j in range(3):
+            z = .008 + j*.005
+            box(bm, (sx*.098-.004, -.023, z-.001), (sx*.098+.004, -.022, z+.001), Y_LED)
+
+    def crest(b):
+        # Shallow, blind-stamped capsule as on the real pad. No chrome badge.
+        outline = [(0,.018),(.013,.018),(.017,.016),(.023,.008),(.023,.005),
+                   (.009,-.018),(.006,-.019),(0,-.019)]
+        outline += [(-x,z) for x,z in outline[-2:0:-1]]
+        rows = [[(x*k, y, z*k) for x,z in outline] for k,y in
+                ((1.03,-.054), (1,-.0556), (.96,-.0559), (.92,-.0556))]
+        loft(b, rows, mi=lambda k,i: Y_TRIM if k == 1 else Y_DK, caps=(Y_DK,Y_DK))
+        outline = [(-.005,.008),(-.003,.011),(.003,.011),(.005,.008),
+                   (.003,-.008),(.001,-.011),(-.001,-.011),(-.003,-.008)]
+        prism(b, outline, "y", -.0565, -.055, Y_TRIM, side=[Y_TRIM]*len(outline))
+        for i in range(-2,3):
+            x = i*.0029
+            box(b, (x-.00042,-.0563,-.015), (x+.00042,-.055,-.012+abs(i)*.0008), Y_TRIM)
+    part(bm, crest, .0003, 1)
+
+    def controls(b):
+        lathe(b, [(.022,.052),(.062,.048),(.068,.045),(.068,.001)], 32, "y", mat_index=Y_DK)
         for sx in (-1, 1):
-            lathe(b, [(-0.0075, 0.0005), (-0.0075, 0.0105), (0.0075, 0.0105), (0.0075, 0.0005)], segs=14, axis="x", center=(sx * 0.118, -0.016, 0.012), mat_index=Y_AL)
-            for dz in (0.012, -0.012):
-                lathe(b, [(-0.0165, 0.0005), (-0.0165, 0.0058), (-0.013, 0.0064), (-0.008, 0.0064)], segs=12, axis="y", center=(sx * 0.094, 0, 0.012 + dz * 0.0), mat_index=Y_GB) if dz > 0 else None
-            for cx in (0.082, 0.098):
-                lathe(b, [(-0.0168, 0.0005), (-0.0168, 0.0052), (-0.012, 0.0058), (-0.008, 0.0058)], segs=12, axis="y", center=(sx * cx, 0, 0.012), mat_index=Y_GB)
-    part(bm, bits, 0.0012, 1)
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0001)
+            centre = (sx*.120, -.020, .013)
+            prof = [(-.009, .007),(-.008,.010),(-.0065,.010)]
+            for j in range(8):
+                x = -.0064 + .0016*j
+                prof.extend([(x,.0089), (x+.0006,.010), (x+.0013,.010)])
+            prof += [(.0065,.010),(.008,.010),(.009,.007)]
+            rings = lathe(b, prof, 16, "x", centre, Y_TRIM, cap=True)
+            for i in (1, len(rings)-2):
+                for f in rings[i][0].link_faces:
+                    f.material_index = Y_GB
+
+            def icon(points):
+                tube(b, [(sx*.147+u*.001, -.0233, v*.001) for u, v in points], .00052, 4, Y_MARK)
+
+            if sx < 0:
+                icon([(-1,20),(-1,28),(-4,28),(-6,26),(-6,22),(-4,20),(-1,20)])
+                for z in (21,24,27):
+                    icon([(1,z),(5,z+1)])
+                icon([(-6,3),(0,5),(6,3),(3,-4),(-3,-4),(-6,3)])
+                icon([(0,-4),(3,2)])
+            else:
+                icon([(-2,24),(-2,28),(0,29),(2,28),(2,24),(0,23),(-2,24)])
+                icon([(-4,25),(-4,23),(0,21),(4,23),(4,25)])
+                icon([(0,21),(0,19)])
+                icon([(-5,2),(0,2),(3,5),(2,0),(3,-5),(0,-2),(-5,-2),(-5,2)])
+                icon([(5,2),(6,0),(5,-2)])
+    controls(bm)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    o = new_obj("steering_wheel", bm, ["yoke_suede", "cabin_suede", "aluminium", "gloss_black", "titanium"], angle=38)
+    o = new_obj("steering_wheel", bm, ["yoke_suede", "yoke_hide", "aluminium", "gloss_black", "titanium",
+                                      "satin", "mark", "light_guide", "cabin_suede", "trim_black"], angle=38)
     o.location = HUB
     o.rotation_euler = (math.radians(-COL), 0, 0)
     o["lock_to_lock_deg"] = 180.0
@@ -978,8 +995,8 @@ def build_yoke():
 
 # ---------------------------------------------------------------- tub, console, structure
 
-C, TB, LW, GR, SU, AL, GB, RD, HL, PS, GD = range(11)
-TUB_MATS = ["carbon", "trim_black", "leather_white", "seat_grey", "cabin_suede", "aluminium", "gloss_black", "ambient_red", "headliner", "pillar_suede", "glass_dark"]
+C, TB, LW, GR, SU, AL, GB, RD, HL, PS, GD, GUIDE, TINT = range(13)
+TUB_MATS = ["carbon", "trim_black", "leather_white", "seat_grey", "cabin_suede", "aluminium", "gloss_black", "ambient_red", "headliner", "pillar_suede", "glass_dark", "mark", "sunshade"]
 
 
 def pedal(b, x, w, h, lean=28.0, y0=0.855):
@@ -1043,7 +1060,7 @@ def build_tub(pr):
     part(bm, tunnel, 0.006, 2)
 
     def armrest(b):
-        w = 0.128
+        w = 0.119
         st = [(-0.78, 0.48, 0.60), (-0.70, 0.455, 0.92), (-0.56, 0.452, 1.0), (-0.20, 0.452, 1.0), (0.02, 0.452, 1.0), (0.16, 0.452, 0.97), (0.26, 0.452, 0.88)]
         zt = [0.555, 0.578, 0.585, 0.585, 0.578, 0.548, 0.500]
         secs = []
@@ -1079,12 +1096,18 @@ def build_tub(pr):
         nz = ex.cross(d)
         if nz.z < 0:
             nz = -nz
-        sec = [(-0.082, -0.03), (0.082, -0.03), (0.082, 0.012), (0.066, 0.022), (-0.066, 0.022), (-0.082, 0.012)]
-        loft(b, [[a0 + ex * u + nz * v for u, v in sec], [a1 + ex * u * 0.92 + nz * v for u, v in sec]], mi=lambda k, i: GB, caps=(GB, GB))
-        q = [a0 + d * 0.022 - ex * 0.052 + nz * 0.0228, a0 + d * 0.022 + ex * 0.052 + nz * 0.0228, a1 - d * 0.03 + ex * 0.048 + nz * 0.0228, a1 - d * 0.03 - ex * 0.048 + nz * 0.0228]
-        quad(b, q, SU)
+        # Recessed charging pad inside the floating console. Each step in
+        # the rolled perimeter catches a different part of the environment.
+        c = (a0+a1)*.5
+        steps = [(.084,.091,.020,-.028), (.084,.091,.020,.016), (.081,.088,.018,.020),
+                 (.077,.084,.016,.023), (.070,.077,.013,.023), (.068,.075,.012,.022),
+                 (.066,.073,.011,.020), (.065,.072,.010,.016)]
+        rows = [[c+ex*u+d*v+nz*t for u,v in round_rect(w,h,r,5)] for w,h,r,t in steps]
+        loft(b, rows, mi=lambda k,i: [TB,GB,AL,GB,AL,TB,TB][k], caps=(TB,SU))
+        bolt = [(.002,.014),(-.007,-.001),(.001,0),(-.002,-.014),(.007,.001),(-.001,0),(.002,.014)]
+        tube(b, [c+ex*u+d*v+nz*.017 for u,v in bolt], .00075, 5, AL)
         prism(b, [(-0.075, 0.585), (0.075, 0.585), (0.055, 0.70), (-0.055, 0.70)], "y", 0.452, 0.62, mi=TB)
-    part(bm, stack, 0.005, 2)
+    part(bm, stack, 0.0, 1)
 
     def bin_(b):
         rr = round_rect(0.085, 0.060, 0.022, 4)
@@ -1290,10 +1313,18 @@ def build_tub(pr):
         header(b, rails)
         door_pillar(b, rails)
         ys = [HEAD_Y - 0.02 - k * (HEAD_Y - 0.02 - HOOP_Y) / 12 for k in range(13)]
-        pts = [Vector((0, y, pr.gz(0.0, y))) for y in ys]
-        nr = [pr.gn(0.0, y) for y in ys]
-        # the roof's centre pad: wide enough to carry the seams between the three roof panes (reference/CABIN.md)
-        beam(b, pts, nr, 0.40, 0.05, mi=HL, caps=(None, None), rnd=True)
+        # Three upholstered roof pads with a recessed reading light in each
+        # side channel. Sample the roof at every station to follow the crown.
+        for x, width, depth in ((0, .258, .047), (-.218, .163, .037), (.218, .163, .037)):
+            pts = [Vector((x, y, pr.gz(x, y))) for y in ys]
+            nr = [pr.gn(x, y) for y in ys]
+            beam(b, pts, nr, width, depth, mi=HL, caps=(HL, HL), rnd=True)
+        for sx in (-1, 1):
+            x = sx*.218
+            pts = [Vector((x, y, pr.gz(x, y))) for y in (.204, .12, .03, -.065)]
+            ns = [pr.gn(x, p.y) for p in pts]
+            beam(b, [p+n*.031 for p,n in zip(pts,ns)], ns, .039, .011, mi=GB, caps=(GB,GB), rnd=True)
+            beam(b, [p+n*.040 for p,n in zip(pts,ns)][1:3], ns[1:3], .009, .003, mi=GUIDE, caps=(GUIDE,GUIDE))
         hoop = []
         for k in range(15):
             x = -0.56 + k * 1.12 / 14
@@ -1323,6 +1354,21 @@ def build_tub(pr):
                     nr.append(n)
                 beam(b, refine(pts), [n.normalized() for n in refine(nr)], 0.16, 0.050, mi=PS, embed=0.0, caps=(PS, PS), rnd=True)
     part(bm, structure, 0.0, 1)
+
+    def skylight(b):
+        # Follow the inside of the twin glass panels with a single inward face.
+        # The cockpit camera hides the exterior glass (including its dark coating).
+        for sx in (-1, 1):
+            rows = []
+            for i in range(21):
+                y = -.635 + .985*i/20
+                row = []
+                for j in range(12):
+                    x = sx*(.19 + .42*j/11)
+                    row.append((x, y, pr.gz(x, y) - .011))
+                rows.append(row)
+            strip(b, rows, TINT)
+    part(bm, skylight, 0.0)
 
     def housing(b):
         """The driver-assist camera housing at the top of the windscreen. There is no rear-view mirror.
@@ -1517,6 +1563,9 @@ def build_tub(pr):
     # recalculation guesses at open sheets: the side panels, the trunk liner and the partition came out facing the
     # shell, which the game does not draw
     face_toward(bm, cabin_side, tol=0.15, open_only=True)
+    for f in bm.faces:
+        if f.material_index == TINT and f.normal.z > 0:
+            f.normal_flip()
     return new_obj("interior", bm, TUB_MATS, angle=35)
 
 

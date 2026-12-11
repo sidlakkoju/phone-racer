@@ -32,6 +32,10 @@ def rebuild():
             bpy.data.objects.remove(ob, do_unlink=True)
     importlib.reload(rd_mats)
     rd_mats.apply()
+    import rd_finish
+    importlib.reload(rd_finish)
+    rd_finish.finishes()
+    rd_finish.contacts()
     trim()
     rd_preview.studio(True)
     look()
@@ -117,7 +121,7 @@ def export(save=True):
     for o in bpy.data.collections["car"].objects:
         o.select_set(True)
     with contextlib.redirect_stdout(io.StringIO()):
-        bpy.ops.export_scene.gltf(filepath=GLB, export_format="GLB", use_selection=True, export_apply=True, export_yup=True, export_extras=True, export_cameras=False, export_lights=False)
+        bpy.ops.export_scene.gltf(filepath=GLB, export_format="GLB", export_vertex_color="ACTIVE", use_selection=True, export_apply=True, export_yup=True, export_extras=True, export_cameras=False, export_lights=False)
         for o in hidden:
             o.hide_viewport = True
         if save:

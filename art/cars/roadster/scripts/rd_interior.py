@@ -89,7 +89,7 @@ def build_interior():
     warp_y(new_obj("screen", bm, ["screen", "trim_black"], smooth=False))
 
 
-TANK_C = (0.53, -0.15, 0.685)
+TANK_C = (0.475, -0.145, 0.683)
 TANK_R, TANK_L, TANK_D = 0.365, 0.56, 0.292
 REAR_C = (0.0, -1.27, 0.755)
 REAR_R, REAR_L, REAR_D = 0.355, 0.30, 0.30
@@ -98,56 +98,22 @@ VMATS = ["copv", "metal_dark", "aluminium", "trim_black"]
 POLE = 0.046
 
 
-def copv_textures():
-    import os
-    import numpy as np
-    d = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures"
-    pc, pn = d + "/copv_wind.png", d + "/copv_wind_n.png"
-    if not (os.path.exists(pc) and os.path.exists(pn)):
-        N = 512
-        rng = np.random.default_rng(7)
-        v = np.arange(N) / N
-        h = np.zeros(N)
-        for f, a in ((16, 0.45), (48, 0.30), (128, 0.30), (200, 0.15)):
-            h += a * np.sin(2 * np.pi * (f * v + rng.random()))
-        h += 0.7 * (((v * 16) % 1.0) < 0.07)
-        h += 0.2 * np.repeat(rng.standard_normal(64), 8)
-        H = np.tile(h[:, None], (1, N)) + 0.06 * rng.standard_normal((N, N))
-        t = (H - H.min()) / (H.max() - H.min())
-        col = np.ones((N, N, 4), dtype=np.float32)
-        base = 0.045 + 0.075 * t
-        col[..., 0], col[..., 1], col[..., 2] = base, base, base * 1.06
-        dh = (np.roll(H, -1, 0) - np.roll(H, 1, 0)) * 0.9
-        nx = np.zeros_like(dh)
-        ln = np.sqrt(dh * dh + 1.0)
-        nrm = np.ones((N, N, 4), dtype=np.float32)
-        nrm[..., 0], nrm[..., 1], nrm[..., 2] = 0.5, 0.5 - 0.5 * dh / ln, 0.5 + 0.5 / ln
-        for path, px, cs in ((pc, col, "sRGB"), (pn, nrm, "Non-Color")):
-            img = bpy.data.images.new("_copv_tmp", N, N, alpha=False)
-            img.colorspace_settings.name = cs
-            img.pixels.foreach_set(px.ravel())
-            img.filepath_raw = path
-            img.file_format = "PNG"
-            img.save()
-            bpy.data.images.remove(img)
-    m = bpy.data.materials.get("copv")
-    if m and not any(n.type == "TEX_IMAGE" for n in m.node_tree.nodes):
-        bpy.data.materials.remove(m)
-    return pc, pn
-
-
 def axp(axis, c, a, u, w):
     return Vector(c) + (Vector((u, a, w)) if axis == "y" else Vector((a, u, w)))
 
 
-def vessel(bm, c, r, L, depth, axis, segs=56, step=0.005, mi=V_CF):
+def vessel(bm, c, r, L, depth, axis, segs=56, step=0.005, mi=V_CF, power=2.0):
     rd = r - step
-    t0 = math.asin(POLE / rd)
+    exponent = 2.0 / power
+    t0 = math.asin((POLE / rd) ** (1/exponent))
     half = []
     for k in range(15):
         t = t0 + (math.pi / 2 - t0) * k / 14
-        half.append((-L / 2 - depth * math.cos(t), rd * math.sin(t)))
-    prof = half + [(-L / 2 + 0.008, r), (-L / 6, r), (L / 6, r), (L / 2 - 0.008, r)] + [(-a, rr) for a, rr in half[::-1]]
+        half.append((-L / 2 - depth * max(0, math.cos(t))**exponent, rd * math.sin(t)**exponent))
+    barrel = [-L/2 + 0.008, -L/6, L/6, L/2 - 0.008]
+    if axis == "y":
+        barrel = [-0.272, -0.235, -0.218, -0.19, -0.162, -0.142, 0, 0.142, 0.162, 0.19, 0.218, 0.235, 0.272]
+    prof = half + [(a, r) for a in barrel] + [(-a, rr) for a, rr in half[::-1]]
     s = [0.0]
     for (a0, r0), (a1, r1) in zip(prof, prof[1:]):
         s.append(s[-1] + math.hypot(a1 - a0, r1 - r0))
@@ -160,7 +126,7 @@ def vessel(bm, c, r, L, depth, axis, segs=56, step=0.005, mi=V_CF):
             f.material_index = mi
             for l, (uu, vv) in zip(f.loops, ((i, k), (i + 1, k), (i + 1, k + 1), (i, k + 1))):
                 l[uv].uv = (uu / segs * 6.0, s[vv] * 3.2)
-    e = L / 2 + depth * math.cos(t0)
+    e = L / 2 + depth * math.cos(t0)**exponent
     for sg in (-1, 1):
         lathe(bm, [(sg * (e - 0.010), POLE + 0.020), (sg * (e + 0.008), POLE + 0.020), (sg * (e + 0.012), POLE + 0.014), (sg * (e + 0.012), POLE - 0.006), (sg * (e + 0.030), POLE - 0.006), (sg * (e + 0.030), 0.0005)], segs=28, axis=axis, center=c, mat_index=V_AL)
         for k in range(8):
@@ -283,20 +249,68 @@ def front_gap(body, under, sx, y0, y1, zt, xw, xd, zs):
     bm.free()
 
 
+def cabin_straps(bm):
+    """Two metal bands with rolled edges, isolation pads and recessed clamp fasteners."""
+    cx, cy, cz = TANK_C
+    for a in (-0.19, 0.19):
+        saddle(bm, TANK_C, TANK_R, a, 0.066, "y", CB.FLOOR + 0.028)
+        for w, lift, thick, mi in ((0.056, 0, 0.004, V_RB), (0.045, 0.003, 0.005, V_BK),
+                                  (0.033, 0.007, 0.002, V_AL)):
+            secs = []
+            for k in range(53):
+                th = math.radians(-43 + 266*k/52)
+                secs.append([axp("y", TANK_C, a+u, (TANK_R+v)*math.cos(th), (TANK_R+v)*math.sin(th))
+                             for u, v in ((-w/2, lift), (w/2, lift), (w/2, lift+thick), (-w/2, lift+thick))])
+            CB.loft(bm, secs, mi=lambda k, i: mi, caps=(mi, mi))
+
+        # A two-piece shoe on the inboard quadrant, facing the cockpit.
+        theta = math.radians(143)
+        nr = Vector((math.cos(theta), 0, math.sin(theta)))
+        uz = Vector((math.sin(theta), 0, -math.cos(theta)))
+        ux = Vector((0, -1, 0))
+        c = Vector((cx, cy+a, cz)) + nr*TANK_R
+        for s in (-1, 1):
+            pos = c + uz * (s*0.027) + nr * 0.016
+            CB.slab(bm, pos, ux, uz, nr, 0.033, 0.025, 0.005, 0.017, V_BK, V_BK, n=2)
+            for x in (-0.019, 0.019):
+                p = pos + ux*x
+                for h, rad, mi, count in ((0.001, 0.008, V_AL, 12), (0.003, 0.006, V_BK, 6),
+                                          (0.0033, 0.0031, V_RB, 6)):
+                    rim = [ux * (rad*math.cos(t*math.tau/count)) + uz * (rad*math.sin(t*math.tau/count))
+                           for t in range(count)]
+                    CB.loft(bm, [[p+v+nr*d for v in rim] for d in (-0.001, h)],
+                            mi=lambda k, i: mi, caps=(mi, mi))
+
+
+def cabin_plate(bm):
+    """Conformal ID plate. Match the same angular stations as the surface below it."""
+    uv = bm.loops.layers.uv.verify()
+    rows = []
+    for k in range(5):
+        t = math.radians(146.25 + k * 3.75)
+        r = TANK_R + 0.0012
+        rows.append([bm.verts.new(axp("y", TANK_C, u, r*math.cos(t), r*math.sin(t)))
+                     for u in (0.135, -0.135)])
+    for i, (a, b) in enumerate(zip(rows, rows[1:])):
+        f = bm.faces.new([a[0], b[0], b[1], a[1]])
+        f.material_index = len(VMATS)
+        for l, (u, v) in zip(f.loops, ((0, i), (0, i+1), (1, i+1), (1, i))):
+            l[uv].uv = (u, 1 - (1 + 89.5*v) / 512)
+
+
 def build_rocket():
     wipe(["copv_", "plumbing", "thruster_down", "thruster_yaw", "thruster_fairing"])
-    copv_textures()
     floor_z = CB.FLOOR
 
     # 400 L cabin tank (Rocket): lies fore-aft in the passenger seat position on two saddles
     bm = bmesh.new()
-    e = vessel(bm, TANK_C, TANK_R, TANK_L, TANK_D, "y")
+    # Fuller shoulders bring the scaled outside envelope to 400 L without
+    # moving the ends through the dash or the bulkhead.
+    e = vessel(bm, TANK_C, TANK_R, TANK_L, TANK_D, "y", segs=96, power=3.36)
+    cabin_straps(bm)
     cx, cy, cz = TANK_C
 
     def mounts(b):
-        for a in (-0.19, 0.19):
-            saddle(b, TANK_C, TANK_R, a, 0.062, "y", floor_z + 0.028)
-            strap(b, TANK_C, TANK_R, a, 0.044, "y")
         for sx in (-1, 1):
             box(b, (cx + sx * 0.235 - 0.030, cy - 0.30, floor_z), (cx + sx * 0.235 + 0.030, cy + 0.30, floor_z + 0.030), V_AL)
             for a in (-0.27, -0.11, 0.11, 0.27):
@@ -317,7 +331,8 @@ def build_rocket():
         pipe(b, [(cx, yv, cz + 0.0375 + 0.078), (cx - 0.05, yv - 0.01, cz + 0.16), (cx - 0.10, yv - 0.03, cz + 0.17)], 0.006, V_AL, rad=0.03, segs=8, collars=False)
     CB.part(bm, fittings, 0.0025, 1)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    new_obj("copv_cabin", bm, VMATS, angle=40)
+    cabin_plate(bm)
+    new_obj("copv_cabin", bm, VMATS + ["copv_plate"], angle=40)
 
     # trunk tank: transverse, feeds the four rear thrusters through one actuated valve
     bm = bmesh.new()

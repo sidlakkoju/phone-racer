@@ -2,6 +2,14 @@
 
 Newest first. Dimensions are metres at real scale.
 
+## 2026-12-11 — Rocket cockpit and wheels
+
+- Used [Top Gear’s walkaround](https://www.youtube.com/watch?v=JdkIOhFmbKI) for the dashboard, the displays and the seat. [MotorTrend’s driver view](https://www.youtube.com/watch?v=y7oKy09ALfM) shows the open grips, bronze paddles, switch pods and blind stamp on the yoke. The game supplies the circuit, inputs, active aero and timing data. The camera moved down 26 mm and back 27 mm to frame the yoke under the road.
+- Rebuilt the passenger vessel with fuller shoulders, wound composite, band clamps and a curved identification plate. The 400 L shape clears the screen, armrest and door. No reference showed this passenger installation. The second seat remains available on the other trim.
+- Added upholstery grain, perforations, seams, retracted webbing, a headrest badge, roof lamps, a tinted interior roof surface and baked shading. The parked screen is a capture of the live instruments.
+- Used the [evo gallery](https://www.evo.co.uk/tesla/roadster/20363/new-tesla-roadster-in-pictures) and [Petersen photos](https://supercarblondie.com/new-tesla-roadster-spotted-up-close-and-personal/) for the graphite spokes, light inserts, bronze pockets, hub and tyre markings. Refined the panel returns, side repeaters, glass and rear plate.
+- The export preserves all 95 node names, transforms and custom properties. The full GLB grew from 273,905 to 312,133 triangles. Compared the model in Godot in daylight, golden hour and night.
+
 ## 2026-12-08 (twelfth pass): the doors are solid, and the trunk is shut off from the cabin
 
 Two notes from the owner, each with a screenshot from the game with a part open.

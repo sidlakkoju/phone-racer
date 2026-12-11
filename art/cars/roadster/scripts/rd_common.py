@@ -34,6 +34,15 @@ def warp_y(o):
         v.co = o.matrix_world.inverted() @ w
 
 MATS = {
+    "sunshade": dict(color=(.010,.012,.018), alpha=.75, rough=.18, metal=.52),
+    "yoke_hide": dict(color=(0.02, 0.02, 0.022), rough=0.55, metal=0.0),
+    "copv_plate": dict(color=(0.08, 0.08, 0.08), rough=0.38, metal=0.23),
+    "seat_script": dict(color=(0.04, 0.02, 0.02), rough=0.25, metal=0.0),
+    "satin": dict(color=(0.36, 0.35, 0.33), rough=0.29, metal=0.82),
+    "release": dict(color=(.52, .009, .005), rough=.46, metal=0),
+    "thread": dict(color=(0.21, 0.21, 0.22), rough=0.9, metal=0.0),
+    "light_guide": dict(color=(0.12, 0.001, 0.002), rough=0.62, metal=0, emit=(0.90, 0.001, 0.006), estr=0.82),
+    "mark": dict(color=(0.65, 0.65, 0.66), rough=0.50, metal=0.0, emit=(0.26, 0.28, 0.3), estr=0.65),
     "paint": dict(color=(0.86, 0.86, 0.84), rough=0.36, metal=0.0, coat=0.45),
     "glass": dict(color=(0.20, 0.13, 0.075), rough=0.04, metal=1.0),
     "carbon": dict(color=(0.035, 0.035, 0.038), rough=0.48, metal=0.25, coat=0.25),
@@ -108,7 +117,7 @@ def mat(name):
     p = MATS[name]
     m = bpy.data.materials.new(name)
     m.use_nodes = True
-    b = m.node_tree.nodes.get("Principled BSDF")
+    b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     b.inputs["Base Color"].default_value = (*p["color"], 1)
     b.inputs["Roughness"].default_value = p["rough"]
     b.inputs["Metallic"].default_value = p["metal"]

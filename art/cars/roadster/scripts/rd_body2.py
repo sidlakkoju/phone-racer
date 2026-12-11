@@ -714,6 +714,10 @@ def emit(name, src, pred, mats, rim=0.012, full=False, glass=False, thick=0.022)
     s.offset = -1
     s.use_rim = True
     s.use_rim_only = not full
+    if full and not glass:
+        # Dark returns on opening panels. Keep the fixed shell's material
+        # partitions stable for Godot's convex hull sampling.
+        s.material_offset_rim = mats.index("trim_black")
     if full:
         idx = len(me.materials)
         me.materials.append(mat("suede"))

@@ -55,15 +55,26 @@ def tyre_build(bm, h, R, Rr, side, segs):
     prof = inner + tread + outer
     nseg = len(prof) - 1
     mats = [M_RUB] * nseg
-    for k in range(len(inner) + len(tread) + 2, nseg - 4):
+    shoulder = len(inner) + len(tread) + 3
+    for k in range(9, nseg - 2):
         mats[k] = M_WALL
-    rings, faces = rev(bm, prof, segs, mats)
+    _, faces = rev(bm, prof, segs, mats)
     uvl = bm.loops.layers.uv.verify()
-    kk = 0.435 / (Rr + 0.55 * H)
     for k, f in faces:
-        if f.material_index == M_WALL:
-            for l in f.loops:
-                l[uvl].uv = (0.5 + side * kk * l.vert.co.y, 0.5 + kk * l.vert.co.z)
+        if f.material_index != M_WALL:
+            continue
+        unwrap = side * f.calc_center_median().y < 0
+        for l in f.loops:
+            x, y, z = l.vert.co
+            u = math.atan2(side*y, z)/math.tau
+            # Unwrap the seam on the back instead of stretching one quad.
+            if unwrap and u > .49:
+                u -= 1
+            if k >= shoulder:
+                row = 115 - 108*(math.hypot(y,z)-Rr)/H
+            else:
+                row = 320 + side*170*x/(h-.010)
+            l[uvl].uv = (u, 1-row/512)
 
 
 def rim_build(bm, h, Rr, Rf, xF, segs):
@@ -93,8 +104,7 @@ def off(line, rho):
 # The face is nearly flat: the white panels dish in only a little. The spokes are ridges (/\ in section)
 # that rise from the rim to a proud hub, so spokes and hub together read as a six-point star.
 DISH = 0.014
-HUB_D = 0.30
-HUB_PROUD = 0.010
+HUB_PROUD = 0.009
 
 
 def dish_at(r, Rf):
@@ -189,42 +199,38 @@ def face_build(bm, Rf, xF):
         f = face(bm, backs["L"] + arc + backs["H"][::-1][:-1], M_RIM, (-1, 0, 0))
         bmesh.ops.triangulate(bm, faces=[f], quad_method="BEAUTY", ngon_method="BEAUTY")
 
-    rc = 0.112 * Rf
-    xH = xF + HUB_PROUD
+    # Each spoke has two recessed champagne flanks below a narrow graphite
+    # ridge. Its two edges open out into the polished borders of the inserts.
     for m in range(NSPOKE):
-        phi = 2 * math.pi * m / NSPOKE + math.pi / NSPOKE
-        n = 12
-        secs = []
-        for i in range(n + 1):
-            # the ridges run on under the centre cap; where neighbours cross they make the star's valleys
-            rho = lin(rc * 0.7, Rext, (i / n) ** 1.25)
-            wb = 0.84 * off(L["o2"], max(rho, rA)) * (1.0 + 0.5 * max(0.0, (rA - rho) / rA))
-            xb = xF - 0.007 - dish_at(rho, Rf)
-            t = min(max((rho - rc) / (Rext - rc), 0.0), 1.0)
-            xa = lin(xH - 0.002, xF + 0.0035, t ** 0.8)
-            secs.append([V(x, pt(phi, rho, o)) for (o, x) in ((-wb, xb), (0.0, xa), (wb, xb), (wb, xb - 0.012), (-wb, xb - 0.012))])
-        et = Vector((0.0, -math.sin(phi), math.cos(phi)))
-        for i in range(n):
-            a, b = secs[i], secs[i + 1]
-            for e, mi, want in ((0, M_BLADE, (1, 0, 0)), (1, M_BLADE, (1, 0, 0)), (2, M_GOLD, tuple(et)), (3, M_BLADE, (-1, 0, 0)), (4, M_GOLD, tuple(-et))):
-                face(bm, (a[e], a[(e + 1) % 5], b[(e + 1) % 5], b[e]), mi, want)
-        er = Vector((0.0, math.cos(phi), math.sin(phi)))
-        face(bm, secs[-1][:3], M_BLADE, tuple(er))
-
-
-def hex_ring(bm, x, d, cut):
-    rc = d / math.cos(math.pi / NSPOKE)
-    out = []
-    for k in range(NSPOKE):
-        th = 2 * math.pi * k / NSPOKE
-        c = Vector((rc * math.cos(th), rc * math.sin(th)))
-        for sg in (-1, 1):
-            nb = th + sg * math.pi / NSPOKE
-            e = Vector((d * math.cos(nb), d * math.sin(nb))) - c
-            e.normalize()
-            q = c + e * cut
-            out.append(bm.verts.new((x, q.x, q.y)))
-    return out
+        phi = (2*m+1)*math.pi/NSPOKE
+        et = Vector((0, -math.sin(phi), math.cos(phi)))
+        rows = []
+        for t in (0, .09, .15, .23, .38, .6, .76, .85, .91, .96, 1):
+            rho = lin(.115*Rf, Rext, t)
+            span = off(L["o2"], rho)
+            edge = xF - dish_at(rho, Rf)
+            crown = lin(xF + HUB_PROUD, xF + .002, t)
+            w = span * (.39 + .56*t**3)
+            lip = min(.008, (span-w)*.72)
+            floor = edge - .010
+            section = [(0, crown), (w*.70, crown-.002), (w, edge-.004),
+                       (w+.0005, floor), (w+lip, floor+.003), (span, floor+.003),
+                       (span, edge-.026)]
+            section = [(-o, x) for o, x in section[:0:-1]] + section
+            rows.append([V(x, pt(phi, rho, o)) for o,x in section])
+        for i, (a,b) in enumerate(zip(rows,rows[1:])):
+            for j in range(12):
+                band = min(j,11-j)
+                mat = [M_RIM, M_RIM, M_GOLD, M_HUB, M_BLADE, M_HUB][band]
+                if i < 2 or i > 7:
+                    mat = M_HUB
+                face(bm, [a[j],a[j+1],b[j+1],b[j]], mat, (1,0,0) if band else tuple(et*(1 if j>5 else -1)))
+        face(bm, rows[-1], M_HUB, (0,math.cos(phi),math.sin(phi)))
+        if m == 4:
+            # Short capped valve on one spoke at the rim end.
+            y, z = pt(phi, .933*Rf, 0)
+            revs = [(xF+.001,.009), (xF+.006,.009), (xF+.007,.006), (xF+.013,.006), (xF+.014,.005)]
+            lathe(bm, revs, 12, "x", (0,y,z), M_BLADE, cap=True)
 
 
 def signed_area_sign(poly):
@@ -245,7 +251,7 @@ def logo_build(bm, xl, s):
     for poly in (crest, tee):
         lo = [bm.verts.new((xl - 0.0005, s * x, s * (y - 0.05))) for (x, y) in poly]
         hi = [bm.verts.new((xl + 0.0019, s * x, s * (y - 0.05))) for (x, y) in poly]
-        f = face(bm, hi, M_HUB, (1, 0, 0))
+        f = face(bm, hi, M_FRAME, (1, 0, 0))
         bmesh.ops.triangulate(bm, faces=[f], quad_method="BEAUTY", ngon_method="BEAUTY")
         sg = signed_area_sign(poly)
         n = len(poly)
@@ -255,17 +261,37 @@ def logo_build(bm, xl, s):
             face(bm, (lo[i], lo[j], hi[j], hi[i]), M_HUB, tuple(Vector((0.0, dz, -dy)) * sg))
 
 
-def hub_build(bm, d, xF, Rf):
-    """Round centre boss and cap. The star around it is the six spoke ridges meeting (see face_build)."""
-    rc = 0.112 * Rf
+def hub_build(bm, xF, Rf):
+    """A chamfered six-lobed forging and a flush, separately turned centre cap."""
     xH = xF + HUB_PROUD
-    xC = xH + 0.0045
-    prof = [(0.045, rc + 0.016), (xH - 0.010, rc + 0.016), (xH - 0.002, rc + 0.011), (xH, rc + 0.008), (xH - 0.0015, rc + 0.0055),
-            (xC + 0.0015, rc + 0.0012), (xC + 0.0035, rc - 0.002), (xC + 0.0048, rc - 0.007), (xC + 0.0052, 0.62 * rc)]
-    crings = rev(bm, prof, 36, [M_HUB, M_HUB, M_HUB, M_HUB, M_BLADE, M_HUB, M_HUB, M_HUB])[0]
-    face(bm, crings[-1], M_HUB, (1, 0, 0))
-    face(bm, crings[0], M_HUB, (-1, 0, 0))
-    logo_build(bm, xC + 0.0052, 0.56 * rc)
+    # Angular stations on each arm, from the valley to the next valley.
+    section = [(-30,.171), (-22,.172), (-15,.244), (-11,.253), (0,.255),
+               (11,.253), (15,.244), (22,.172)]
+    rings = []
+    for k in range(4):
+        row = []
+        for i in range(NSPOKE):
+            for angle,r in section:
+                phi = math.radians(30 + 60*i + angle)
+                x = [xH-.035,xH-.008,xH-.005,xH+.001][k]
+                if k == 2 and abs(angle) <= 11:
+                    x += .005
+                rr = [r,r,r-.009,.122][k]*Rf
+                row.append(bm.verts.new((x,rr*math.cos(phi),rr*math.sin(phi))))
+        rings.append(row)
+    for k,(a,b) in enumerate(zip(rings,rings[1:])):
+        for j in range(len(a)):
+            h = (j+1)%len(a)
+            want = a[j].co.copy()
+            want.x = 0 if k == 0 else .12
+            face(bm, (a[j],a[h],b[h],b[j]), M_HUB, want)
+    rc = .121*Rf
+    x = xH + .003
+    rings, _ = rev(bm, [(x-.018,rc+.002), (x-.002,rc+.002), (x-.001,rc-.001),
+                         (x,rc-.002), (x+.001,rc-.0035), (x+.002,rc-.006)], 48,
+                   [M_RIM, M_BLADE, M_BLADE, M_FRAME, M_HUB])
+    face(bm, rings[-1], M_HUB, (1,0,0))
+    logo_build(bm, x+.002, .56*rc)
 
 
 def wheel_mesh(R, W, side, Rr):
@@ -276,7 +302,7 @@ def wheel_mesh(R, W, side, Rr):
     tyre_build(bm, h, R, Rr, side, 96)
     rim_build(bm, h, Rr, Rf, xF, 96)
     face_build(bm, Rf, xF)
-    hub_build(bm, HUB_D * Rf, xF, Rf)
+    hub_build(bm, xF, Rf)
     bm.normal_update()
     if side < 0:
         bmesh.ops.scale(bm, vec=(-1, 1, 1), verts=bm.verts)

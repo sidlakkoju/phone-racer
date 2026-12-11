@@ -52,6 +52,8 @@ var _readout_key := -1
 var interior_view := false
 var _brake_lit := -1
 var _reverse_lit := -1
+var _screen: MeshInstance3D
+var _instruments: SubViewport
 var _cabin: Array[MeshInstance3D] = []
 var _cabin_reach := PackedFloat32Array()
 var _glass: Array[MeshInstance3D] = []
@@ -101,6 +103,8 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -
 	if not def.show_branding:
 		for n in _find_all(scene, "branding"):
 			n.visible = false
+	if def.id == "roadster":
+		_screen = _find(scene, "screen") as MeshInstance3D
 	_setup_materials(paint)
 	_setup_visibility()
 	if Shadow.enabled():
@@ -119,7 +123,7 @@ func set_paint(color: Color) -> void:
 		paint_material.albedo_color = color
 
 
-func set_interior_view(on: bool) -> void:
+func set_interior_view(on: bool, car: Car) -> void:
 	if on == interior_view:
 		return
 	interior_view = on
@@ -135,6 +139,12 @@ func set_interior_view(on: bool) -> void:
 			_reach(mi)
 	for mi in _glass:
 		mi.visible = not on
+	# The cabin loop above restores the base material when leaving the car.
+	if _instruments != null:
+		_instruments.queue_free()
+		_instruments = null
+	if on and _screen != null:
+		_instruments = preload("res://scripts/car/roadster_display.gd").new().attach(car, _screen)
 
 
 func update(car: Car, delta: float) -> void:
