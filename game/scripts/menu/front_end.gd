@@ -268,6 +268,11 @@ func set_value(key: String, value: Variant) -> bool:
 			s.laps = float(clampi(int(value), 1, MAX_LAPS))
 		"graphics":
 			drive.set_graphics(clampi(int(value), 0, Graphics.tier_count() - 1))
+		"native_resolution":
+			if Graphics.web() or Graphics.mobile():
+				return false
+			s.native_resolution = bool(value)
+			drive.apply_resolution()
 		"frame_rate":
 			drive.set_frame_rate(120 if int(value) >= 120 else 60)
 		"units":

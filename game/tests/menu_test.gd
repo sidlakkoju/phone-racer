@@ -136,6 +136,14 @@ func _initialize() -> void:
 	)
 	_queue(20, _shot.bind("settings"))
 	_queue(5, func() -> void:
+		if not Graphics.web() and not Graphics.mobile() and Graphics.env("GFX_SCALE") == "":
+			var saved := drive.menu.settings().native_resolution
+			drive.menu.set_value("native_resolution", 0)
+			drive.settings_panel._act("native_resolution", 1)
+			_check(is_equal_approx(drive.view_3d().scaling_3d_scale, 1.0), "Native renders at full scale")
+			drive.settings_panel._act("native_resolution", -1)
+			_check(is_equal_approx(drive.view_3d().scaling_3d_scale, Graphics.settings.scale), "Preset restores the tier scale")
+			drive.menu.set_value("native_resolution", saved)
 		var was := drive.menu.settings().units
 		drive.menu.settings().units = SpeedUnits.MPH
 		SpeedUnits.apply(SpeedUnits.MPH)
