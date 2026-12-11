@@ -385,12 +385,15 @@ const WEB_TOUCH_OUTPUT := {"low": 0.5, "medium": 0.6, "default": 0.667, "max": 0
 #   lost the stands' long shadows near the camera. The depth bias grows with
 #   that range, so the bias is scaled back to keep the nearest cascade's (see
 #   tweak), and the sun's disc is left out: it only widens the map here.
-# - Its shade has no bounced light (the desktop's SSIL and SDFGI), so shadows
-#   came out about 40 levels darker than the desktop's at golden hour and a
-#   little darker in sunshine. shadow_opacity lets 30% of the sun through, which
-#   matches the desktop's shade in both, but only of a sun corrected by
-#   WEB.sun_gain: without it (sun_gain=1, tonemap_in_pass) the sun is 2-2.5x
-#   too bright, so the shade stays whole.
+# - Its shade has no bounced light (the desktop's SSIL and SDFGI), so at golden
+#   hour, with the sun low and the stands' long shadows over the road, shadows
+#   came out about 40 levels darker than the desktop's. shadow_opacity_<sky>
+#   lets part of the sun through the shade for that sky preset (see
+#   shadow_opacity): 30% at golden hour matches the desktop's shade. In
+#   sunshine the web's shade was already close to the desktop's (a car's shadow
+#   on the road at 0.31 of the lit road, against 0.39), so 5% brings it to 0.41.
+#   Only a sun corrected by WEB.sun_gain gets it: without that (sun_gain=1,
+#   tonemap_in_pass) the sun is 2-2.5x too bright, so the shade stays whole.
 # - shadow_fit holds the cascades' size while the chase camera widens its lens
 #   with speed (fit_shadows); the start gantry's lattice casts its shadow from a
 #   few solid boxes (FurnitureCatalog.SHADOW_BOXES), and cars cast theirs from a
@@ -399,7 +402,8 @@ const WEB_SHADOWS := {
 	"shadow_blend_splits": false,
 	"shadow_sun_size": false,
 	"shadow_pancake": 200.0,
-	"shadow_opacity": 0.7,
+	"shadow_opacity_sunny": 0.95,
+	"shadow_opacity_golden": 0.7,
 	"shadow_fit": true,
 	"shadow_stand_ins": true,
 	"car_shadow_stand_in": true,
@@ -625,6 +629,15 @@ static func view_output(rows: float) -> float:
 	return k * guard_scale
 
 
+## How much of the sun a shadow keeps out under the sky preset `sky` (its key):
+## the web's shadow_opacity_<sky>, or 1 for a sky without one, off the web, or
+## without WEB.sun_gain's correction. Lighting._web_tone sets it.
+static func shadow_opacity(sky: String) -> float:
+	if shadowed_light_gain() >= 1.0:
+		return 1.0
+	return float(settings.get("shadow_opacity_" + sky, 1.0))
+
+
 ## The factor on a shadow-casting light's energy: WEB.sun_gain on the web (which
 ## says why), 1 elsewhere and with tonemap_in_pass. Only for lights that cast a
 ## shadow; Compatibility draws the others in the base pass.
@@ -759,8 +772,6 @@ static func tweak(env: Environment, sun: DirectionalLight3D, sun_angle: float) -
 		var pancake: float = settings.shadow_pancake
 		sun.directional_shadow_pancake_size = pancake
 		sun.shadow_bias = settings.shadow_bias * (SHADOW_BIAS_DEPTH + DEFAULT_PANCAKE) / (SHADOW_BIAS_DEPTH + pancake)
-	if settings.has("shadow_opacity"):
-		sun.shadow_opacity = settings.shadow_opacity if shadowed_light_gain() < 1.0 else 1.0
 	if guard_shadows == 1:
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 		sun.directional_shadow_max_distance = minf(settings.shadow_distance, FrameGuard.WEB_SHADOW_NEAR)
