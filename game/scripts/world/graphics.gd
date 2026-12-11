@@ -372,6 +372,57 @@ const WEB_MAX_HEIGHT := 1800.0
 # on a 3x phone the fraction of the canvas is 1.5 times this.
 const WEB_TOUCH_OUTPUT := {"low": 0.5, "medium": 0.6, "default": 0.667, "max": 0.8}
 
+# The web build's sun shadow, merged after WEB. Each tier keeps its cascades
+# and reach; what changes is how Compatibility draws them:
+# - It mixes each cascade with the next, coarser one across the cascade's whole
+#   depth (the desktop renderer only near its end), which put a blocky copy of
+#   every shadow under the sharp one, so the cascades don't blend.
+# - Its filter is one bilinear tap below quality 2, 5 taps below 4 and 13 from
+#   4 up (WEB_SHADOW_FILTER), and it samples every cascade on every pixel.
+# - It doesn't pull casters beyond a cascade's box onto its near plane, as the
+#   desktop renderer does, so a cascade only sees casters within
+#   shadow_pancake metres of it towards the sun. At the default 20 m a low sun
+#   lost the stands' long shadows near the camera. The depth bias grows with
+#   that range, so the bias is scaled back to keep the nearest cascade's (see
+#   tweak), and the sun's disc is left out: it only widens the map here.
+# - Its shade has no bounced light (the desktop's SSIL and SDFGI), so shadows
+#   came out about 40 levels darker than the desktop's at golden hour and a
+#   little darker in sunshine. shadow_opacity lets 30% of the sun through, which
+#   matches the desktop's shade in both, but only of a sun corrected by
+#   WEB.sun_gain: without it (sun_gain=1, tonemap_in_pass) the sun is 2-2.5x
+#   too bright, so the shade stays whole.
+# - shadow_fit holds the cascades' size while the chase camera widens its lens
+#   with speed (fit_shadows); the start gantry's lattice casts its shadow from a
+#   few solid boxes (FurnitureCatalog.SHADOW_BOXES), and cars cast theirs from a
+#   solid stand-in (scripts/car/car_shadow.gd).
+const WEB_SHADOWS := {
+	"shadow_blend_splits": false,
+	"shadow_sun_size": false,
+	"shadow_pancake": 200.0,
+	"shadow_opacity": 0.7,
+	"shadow_fit": true,
+	"shadow_stand_ins": true,
+	"car_shadow_stand_in": true,
+}
+## The web's shadow filter quality per tier: 13 taps on the desktop's default
+## and max, 5 on low and medium (2 cascades, so 10 taps a pixel), and 5 on
+## phones and tablets at any tier.
+const WEB_SHADOW_FILTER := {"low": 2, "medium": 2, "default": 4, "max": 4}
+const WEB_TOUCH_SHADOW_FILTER := 2
+## Vertical lens, in degrees, the sun's cascades are sized for (the chase
+## camera's at rest); see fit_shadows().
+const SHADOW_FIT_FOV := 68.0
+# The nearest cascade's depth range in metres, about, before the pancake: the
+# bias is scaled so this cascade keeps the bias it has with Godot's 20 m.
+const SHADOW_BIAS_DEPTH := 45.0
+const DEFAULT_PANCAKE := 20.0
+# The sun's cascade ends, in metres, at the SHADOW_FIT_FOV lens; empty when
+# the cascades aren't fitted. _fit_lens is the lens they were last fitted to.
+static var _fit_ends := PackedFloat64Array()
+static var _fit_now := PackedFloat64Array()
+static var _fit_blend := false
+static var _fit_lens := Vector3.ZERO
+
 static var tier := _env_tier()
 static var settings := _load(tier)
 static var _variants := {}
@@ -499,12 +550,20 @@ static func software_gl() -> bool:
 	return OS.has_feature("ios") and RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
 
+## The web's shadow settings for a tier (merged over WEB's).
+static func web_shadows(name: String, touch: bool) -> Dictionary:
+	var s := WEB_SHADOWS.duplicate()
+	s.shadow_soft_quality = WEB_TOUCH_SHADOW_FILTER if touch else WEB_SHADOW_FILTER.get(name, 2)
+	return s
+
+
 static func _load(name: String) -> Dictionary:
 	var s := table(name).duplicate()
 	if software_gl():
 		s.merge(SOFTWARE_GL, true)
 	elif web():
 		s.merge(WEB, true)
+		s.merge(web_shadows(name, WebPage.touch()), true)
 		if WebPage.touch():
 			s.output = minf(WEB_TOUCH_OUTPUT.get(name, 0.6) * WebPage.pixel_ratio_cut(), 1.0)
 			# Phone GPUs pay for every sample; 2x keeps the edges clean at this size.
@@ -696,11 +755,98 @@ static func tweak(env: Environment, sun: DirectionalLight3D, sun_angle: float) -
 	sun.shadow_bias = settings.shadow_bias
 	sun.shadow_normal_bias = settings.shadow_normal_bias
 	sun.light_angular_distance = sun_angle if settings.shadow_sun_size else 0.0
+	if settings.has("shadow_pancake"):
+		var pancake: float = settings.shadow_pancake
+		sun.directional_shadow_pancake_size = pancake
+		sun.shadow_bias = settings.shadow_bias * (SHADOW_BIAS_DEPTH + DEFAULT_PANCAKE) / (SHADOW_BIAS_DEPTH + pancake)
+	if settings.has("shadow_opacity"):
+		sun.shadow_opacity = settings.shadow_opacity if shadowed_light_gain() < 1.0 else 1.0
 	if guard_shadows == 1:
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 		sun.directional_shadow_max_distance = minf(settings.shadow_distance, FrameGuard.WEB_SHADOW_NEAR)
 	elif guard_shadows >= 2:
 		sun.shadow_enabled = false
+	_fit_ends.clear()
+	_fit_lens = Vector3.ZERO
+	if settings.get("shadow_fit", false):
+		var d := sun.directional_shadow_max_distance
+		match sun.directional_shadow_mode:
+			DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS:
+				_fit_ends = PackedFloat64Array([sun.directional_shadow_split_1 * d, d])
+			DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS:
+				_fit_ends = PackedFloat64Array([sun.directional_shadow_split_1 * d, sun.directional_shadow_split_2 * d, sun.directional_shadow_split_3 * d, d])
+			_:
+				_fit_ends = PackedFloat64Array([d])
+		_fit_now.resize(_fit_ends.size() + 1)
+		_fit_blend = sun.directional_shadow_blend_splits
+
+
+## Sizes the sun's cascades for the camera's lens. The renderer bounds each
+## cascade's slice of the view with a sphere and draws its shadow map across
+## that sphere, snapped to whole texels so it doesn't crawl as the camera moves.
+## The sphere grows with the field of view, and the chase camera widens its lens
+## with speed, so every frame drew the map at a slightly different scale and
+## thin shadows crawled. This moves the cascades' ends instead, so each sphere
+## keeps the size it has at the SHADOW_FIT_FOV lens: shadows reach a little less
+## far while the lens is wide, and the texels stay put. A narrower lens leaves
+## them at the tier's reach. Called every frame after the camera has moved; it
+## does nothing until the lens changes.
+static func fit_shadows(sun: DirectionalLight3D, cam: Camera3D) -> void:
+	if _fit_ends.is_empty() or cam == null or not sun.shadow_enabled or cam.projection != Camera3D.PROJECTION_PERSPECTIVE:
+		return
+	var p := cam.get_camera_projection()
+	# Half the view's width and height over its depth, and its near plane.
+	var lens := Vector3(1.0 / p.x.x, 1.0 / p.y.y, p.get_z_near())
+	if lens.is_equal_approx(_fit_lens):
+		return
+	_fit_lens = lens
+	var near := lens.z
+	# Half a slice's diagonal over its depth, at the lens now and at the
+	# reference lens with the same aspect.
+	var spread := Vector2(lens.x, lens.y).length()
+	var ref_spread := tan(deg_to_rad(SHADOW_FIT_FOV) * 0.5) * Vector2(lens.x / lens.y, 1.0).length()
+	_fit_now[0] = near
+	for i in _fit_ends.size():
+		# Blended cascades start where the one before them starts.
+		var s := i - 1 if _fit_blend and i > 0 else i
+		var r := _slice_radius(near if s == 0 else _fit_ends[s - 1], _fit_ends[i], ref_spread)
+		# Never past the tier's own reach, which a narrow lens would push out.
+		_fit_now[i + 1] = minf(_slice_end(_fit_now[s], r, spread), _fit_ends[i])
+	var far := _fit_now[_fit_ends.size()]
+	sun.directional_shadow_max_distance = far
+	if _fit_ends.size() >= 2:
+		sun.directional_shadow_split_1 = (_fit_now[1] - near) / (far - near)
+	if _fit_ends.size() >= 4:
+		sun.directional_shadow_split_2 = (_fit_now[2] - near) / (far - near)
+		sun.directional_shadow_split_3 = (_fit_now[3] - near) / (far - near)
+
+
+## Where the sun's live shadow fades out, as depths in metres along the view:
+## whole up to x, gone from y; zero when the sun casts none. On the web it moves
+## with the lens each frame (fit_shadows), so a far shadow drawn some other way
+## can read it every frame and take over across it.
+static func shadow_fade(sun: DirectionalLight3D) -> Vector2:
+	if sun == null or not sun.shadow_enabled:
+		return Vector2.ZERO
+	var d := sun.directional_shadow_max_distance
+	return Vector2(d * sun.directional_shadow_fade_start, d)
+
+
+# The radius of the sphere around the corners of a view slice from depth a to b
+# (its far corners are the farthest from its middle).
+static func _slice_radius(a: float, b: float, spread: float) -> float:
+	return sqrt(0.25 * (b - a) * (b - a) + b * b * spread * spread)
+
+
+# The depth where a slice starting at a reaches radius r.
+static func _slice_end(a: float, r: float, spread: float) -> float:
+	var qa := 0.25 + spread * spread
+	var qb := -0.5 * a
+	var qc := 0.25 * a * a - r * r
+	var disc := qb * qb - 4.0 * qa * qc
+	if disc <= 0.0:
+		return a + 0.01
+	return maxf((-qb + sqrt(disc)) / (2.0 * qa), a + 0.01)
 
 
 static func shader(path: String, no_flood := false, extra := "") -> Shader:

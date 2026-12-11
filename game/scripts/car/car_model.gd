@@ -6,6 +6,7 @@ extends Node3D
 # stops every car from getting a model.
 const Actuators := preload("res://scripts/car/car_actuators.gd")
 const Finish := preload("res://scripts/car/car_finish.gd")
+const Shadow := preload("res://scripts/car/car_shadow.gd")
 const WHEEL_KEYS := ["fl", "fr", "rl", "rr"]
 const STEERING_RATIO := 13.0
 const BRAKE_ON := 0.15
@@ -61,6 +62,7 @@ var _coated := true
 # whether the night has put the replaced ones back.
 var _web_glass: Array = []
 var _web_night := false
+var _shadow: Shadow
 
 
 func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -> void:
@@ -101,6 +103,10 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -
 			n.visible = false
 	_setup_materials(paint)
 	_setup_visibility()
+	if Shadow.enabled():
+		_shadow = Shadow.new()
+		if not _shadow.setup(self, def, wheels):
+			_shadow = null
 
 
 func read_steering_lock() -> void:
@@ -117,6 +123,8 @@ func set_interior_view(on: bool) -> void:
 	if on == interior_view:
 		return
 	interior_view = on
+	if _shadow != null:
+		_shadow.set_interior(on)
 	for i in _cabin.size():
 		var mi := _cabin[i]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

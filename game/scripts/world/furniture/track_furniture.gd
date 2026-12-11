@@ -1294,15 +1294,19 @@ func _render(list: Array, root: Node3D, pacer: BuildPacer = null) -> void:
 		var spec: Array = LOD_CLASS[cls]
 		var begin := 0.0
 		var proxy: Mesh = FurnitureCatalog.lod(asset, 1) if cls in SHADOW_PROXY else null
+		# Only the web build casts the boxes' shadow (Graphics.WEB_SHADOWS).
+		var boxes: Mesh = FurnitureCatalog.shadow_mesh(asset) if Graphics.settings.get("shadow_stand_ins", false) else null
 		for l in FurnitureCatalog.LODS:
 			var mesh := FurnitureCatalog.lod(asset, l)
 			var end: float = spec[l]
 			if mesh != null:
-				var proxied: bool = l == 0 and proxy != null and spec[3][0]
+				var proxied: bool = (l == 0 and proxy != null and spec[3][0]) or boxes != null
 				_mmi(root, mesh, xfs, begin, end, spec[2], spec[3][l] and not proxied, not proxied, false, trims[key])
-				if proxied:
+				if proxied and boxes == null:
 					_mmi(root, proxy, xfs, begin, end, spec[2], true, true, true, trims[key])
 			begin = end
+		if boxes != null:
+			_mmi(root, boxes, xfs, 0.0, begin, spec[2], true, true, true)
 		_specials(asset, xfs, root)
 
 
