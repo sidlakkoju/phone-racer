@@ -178,6 +178,13 @@ func _park(c: Car, frozen: bool) -> void:
 	c.process_mode = Node.PROCESS_MODE_DISABLED if frozen else Node.PROCESS_MODE_INHERIT
 
 
+## The pad's or runway's shader: the file itself, as it always was, unless the web's
+## far shadow needs its variant (Graphics.far_shadow_define).
+static func ground_shader(path: String) -> Shader:
+	var far := Graphics.far_shadow_define()
+	return load(path) if far == "" else Graphics.shader(path, false, far)
+
+
 static func spawn_transform() -> Transform3D:
 	var basis := Basis(Vector3.UP, deg_to_rad(SPAWN_YAW))
 	return Transform3D(basis, CENTER + SPAWN + Vector3(0, 0.7, 0))
@@ -219,7 +226,7 @@ func _build_pad() -> void:
 	plane.subdivide_width = 0
 	plane.subdivide_depth = 0
 	var material := ShaderMaterial.new()
-	material.shader = Graphics.shader("res://scripts/world/playground_pad.gdshader", false, Graphics.far_shadow_define())
+	material.shader = ground_shader("res://scripts/world/playground_pad.gdshader")
 	pad_material = material
 	material.set_shader_parameter("asphalt_ar", TrackSurfaces.texture("asphalt_ar"))
 	material.set_shader_parameter("meadow_ar", TrackSurfaces.texture("meadow_ar"))
@@ -250,7 +257,7 @@ func _build_runway() -> void:
 	# A vertex every 50 m along, so the far end isn't one huge triangle.
 	plane.subdivide_width = int(RUNWAY_LENGTH / 50.0)
 	var material := ShaderMaterial.new()
-	material.shader = Graphics.shader("res://scripts/world/playground_runway.gdshader", false, Graphics.far_shadow_define())
+	material.shader = ground_shader("res://scripts/world/playground_runway.gdshader")
 	runway_material = material
 	material.set_shader_parameter("asphalt_ar", TrackSurfaces.texture("asphalt_ar"))
 	material.set_shader_parameter("meadow_ar", TrackSurfaces.texture("meadow_ar"))

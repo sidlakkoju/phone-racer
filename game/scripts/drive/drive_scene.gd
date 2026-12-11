@@ -61,6 +61,8 @@ var warmup: ShaderWarmup
 var far_shadow: FarShadow
 var cover: CanvasLayer
 var _after_warmup := Callable()
+## Called once the far shadow has baked (see warm_up_first).
+var _after_bake := Callable()
 var open_menu := -1
 ## Set by rebuild_for_track on the scene that replaces this one: the track to build,
 ## the settings to keep, the menu step to open on and a mode to start straight away.
@@ -556,19 +558,45 @@ func _warm_up(then := Callable()) -> void:
 
 ## Called by the menu before it starts driving: when the lighting or graphics changed
 ## since the shaders were last warmed up, warms them up first, behind the last frame
-## held on screen, and calls `then` after. Returns false when there's nothing to do.
+## held on screen, and calls `then` after. It also waits for a far shadow still
+## baking (a lighting changed and changed back needs no warm-up, but a bake). Returns
+## false when there's nothing to do.
 func warm_up_first(then: Callable) -> bool:
-	if not ShaderWarmup.enabled():
+	if ShaderWarmup.enabled():
+		if warmup != null:
+			_after_warmup = then
+			return true
+		if ShaderWarmup.warmed_key != ShaderWarmup.state_key():
+			cover = _hold_frame()
+			WebPage.busy(WARMUP_STAGE)
+			_warm_up(then)
+			return true
+	return _wait_for_bake(then)
+
+
+## Holds the last frame while the far shadow finishes baking, then calls `then`.
+## False when no bake is under way or due.
+func _wait_for_bake(then: Callable) -> bool:
+	if far_shadow == null or not far_shadow.busy():
 		return false
-	if warmup != null:
-		_after_warmup = then
-		return true
-	if ShaderWarmup.warmed_key == ShaderWarmup.state_key():
-		return false
-	cover = _hold_frame()
-	WebPage.busy(WARMUP_STAGE)
-	_warm_up(then)
+	var waiting := _after_bake.is_valid()
+	_after_bake = then
+	if not waiting:
+		if cover == null:
+			cover = _hold_frame()
+		WebPage.busy(WARMUP_STAGE)
 	return true
+
+
+func _poll_bake() -> void:
+	if far_shadow != null and far_shadow.busy():
+		return
+	if cover != null:
+		cover.queue_free()
+		cover = null
+	var then := _after_bake
+	_after_bake = Callable()
+	then.call()
 
 
 ## Reports the warm-up's progress while it runs, and clears up after it.
@@ -1126,7 +1154,9 @@ func _process(delta: float) -> void:
 		return
 	if warmup != null:
 		_poll_warmup()
-	if warmup == null:
+	elif _after_bake.is_valid():
+		_poll_bake()
+	if warmup == null and not _after_bake.is_valid():
 		WebPage.ready()
 		if _next == null:
 			WebPage.idle()

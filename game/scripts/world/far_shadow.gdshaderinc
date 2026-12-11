@@ -47,19 +47,9 @@ float far_shadow_depth(ivec2 at) {
 	return 1.0 - (e.r + e.g * (1.0 / 255.0));
 }
 
-// How much of the point is in the baked shade, 0..1: the four texels around it
-// compared and blended bilinearly.
-float far_shadow_cover(vec3 p, vec3 n, float nl) {
-	vec2 uv = vec2(dot(p, far_shadow_u.xyz) + far_shadow_u.w, dot(p, far_shadow_v.xyz) + far_shadow_v.w);
-	if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) {
-		return 0.0;
-	}
-	// The slope bias: how much depth the ground's plane spans across the texels
-	// compared, the more the more it leans from the sun.
-	vec2 lean = vec2(abs(dot(n, normalize(far_shadow_u.xyz))), abs(dot(n, normalize(far_shadow_v.xyz)))) / max(nl, 0.05);
-	float slope = min(dot(lean, far_shadow_slope), 24.0 * max(far_shadow_slope.x, far_shadow_slope.y));
-	float z = min(dot(p, far_shadow_z.xyz) + far_shadow_z.w, 0.999) - far_shadow_texel.z - 1.5 * slope;
-	vec2 t = uv * far_shadow_texel.xy - 0.5;
+// How much of the map's texel grid position t is in the baked shade at depth z,
+// 0..1: the four texels around it compared and blended bilinearly.
+float far_shadow_pcf(vec2 t, float z) {
 	vec2 f = fract(t);
 	ivec2 i = ivec2(floor(t));
 	ivec2 top = ivec2(far_shadow_texel.xy) - 1;
@@ -70,8 +60,45 @@ float far_shadow_cover(vec3 p, vec3 n, float nl) {
 	return mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
 }
 
+// How much of the point is in the baked shade, 0..1. px and py are how the
+// world point moves to the next pixel across and down. Far off a pixel covers
+// several texels, and one lookup would catch a thin shadow (a pole's) in some
+// pixels and miss it in the next, a dotted line that crawls as the camera
+// moves; there four lookups spread over the pixel (a rotated grid) average it
+// into a fainter, steady line.
+float far_shadow_cover(vec3 p, vec3 n, float nl, vec3 px, vec3 py) {
+	vec2 uv = vec2(dot(p, far_shadow_u.xyz) + far_shadow_u.w, dot(p, far_shadow_v.xyz) + far_shadow_v.w);
+	if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) {
+		return 0.0;
+	}
+	// The slope bias: how much depth the ground's plane spans across the texels
+	// compared, the more the more it leans from the sun.
+	vec2 lean = vec2(abs(dot(n, normalize(far_shadow_u.xyz))), abs(dot(n, normalize(far_shadow_v.xyz)))) / max(nl, 0.05);
+	float slope = min(dot(lean, far_shadow_slope), 24.0 * max(far_shadow_slope.x, far_shadow_slope.y));
+	float z = min(dot(p, far_shadow_z.xyz) + far_shadow_z.w, 0.999) - far_shadow_texel.z - 1.5 * slope;
+	vec2 t = uv * far_shadow_texel.xy - 0.5;
+	// The pixel's steps in texels, and in depth.
+	vec2 tx = vec2(dot(px, far_shadow_u.xyz), dot(px, far_shadow_v.xyz)) * far_shadow_texel.xy;
+	vec2 ty = vec2(dot(py, far_shadow_u.xyz), dot(py, far_shadow_v.xyz)) * far_shadow_texel.xy;
+	if (max(dot(tx, tx), dot(ty, ty)) <= 1.0) {
+		return far_shadow_pcf(t, z);
+	}
+	vec2 zs = vec2(dot(px, far_shadow_z.xyz), dot(py, far_shadow_z.xyz));
+	const vec2 o0 = vec2(-0.125, -0.375);
+	const vec2 o1 = vec2(0.375, -0.125);
+	const vec2 o2 = vec2(0.125, 0.375);
+	const vec2 o3 = vec2(-0.375, 0.125);
+	return 0.25 * (far_shadow_pcf(t + o0.x * tx + o0.y * ty, z + dot(o0, zs))
+		+ far_shadow_pcf(t + o1.x * tx + o1.y * ty, z + dot(o1, zs))
+		+ far_shadow_pcf(t + o2.x * tx + o2.y * ty, z + dot(o2, zs))
+		+ far_shadow_pcf(t + o3.x * tx + o3.y * ty, z + dot(o3, zs)));
+}
+
 // The factor on ALBEDO (linear) at world point p with world normal n, view depth d.
 float far_shadow_albedo(vec3 p, vec3 n, float d) {
+	// Taken before any branch, where every pixel of a quad still runs together.
+	vec3 px = dFdx(p);
+	vec3 py = dFdy(p);
 	float op = far_shadow_fade.z;
 	if (op <= 0.0 || d <= far_shadow_fade.x) {
 		return 1.0;
@@ -80,7 +107,7 @@ float far_shadow_albedo(vec3 p, vec3 n, float d) {
 	if (nl <= 0.0) {
 		return 1.0;
 	}
-	float cover = far_shadow_cover(p, n, nl);
+	float cover = far_shadow_cover(p, n, nl, px, py);
 	if (cover <= 0.0) {
 		return 1.0;
 	}
