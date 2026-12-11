@@ -248,6 +248,9 @@ func set_value(key: String, value: Variant) -> bool:
 			if not s.mode in modes():
 				s.mode = modes()[0]
 			_rebuild_in = REBUILD_DELAY if needs_rebuild() else -1.0
+			# The web builds the playground's pieces the first time it's shown.
+			if id == "playground" and not needs_rebuild():
+				drive.playground_first()
 		"lighting":
 			drive.set_lighting(clampi(int(value), 0, Lighting.count() - 1))
 		"mode":

@@ -17,8 +17,10 @@ extends Node3D
 ## Proxies go up in batches sized to keep frames short and come down two frames later,
 ## while something covers the picture (the page's loading screen, or the last frame
 ## held on screen). The materials are those of every GeometryInstance3D in the scene,
-## hidden ones too, plus the catalogue's other cars, which stay loaded so their
-## programs aren't freed. Materials that share a shader share its programs, so one of
+## hidden ones too, plus a hidden spare of each car, drawn as a car nobody watches (the
+## grid's and the AI's). The catalogue's other cars aren't loaded at the start: the
+## menu warms one up the first time it shows it (Showroom), and its materials stay so
+## its programs aren't freed. Materials that share a shader share its programs, so one of
 ## them stands for all. Which contexts a material gets follows the scene's lights:
 ## their kind, their cull mask, where the static ones reach (a car's lights reach
 ## anywhere, its beams only the playground), and whether the lighting can turn them on.
@@ -53,7 +55,9 @@ const HUGE := 5000.0
 ## What the last warm-up covered (see state_key); a start from the menu warms again
 ## when the lighting or graphics changed since.
 static var warmed_key := ""
-## The other catalogue cars' scenes and materials, kept so their programs stay built.
+## The cars drawn, by id, and the state_key they were drawn for.
+static var warmed_cars := {}
+## The warmed cars' scenes and materials, kept so their programs stay built.
 static var _kept: Array = []
 ## Materials the last warm-up drew, by RID, and their shaders (see shader_key), for
 ## tests and diagnostics.
@@ -61,6 +65,9 @@ static var planned := {}
 static var planned_keys := {}
 
 var drive: DriveScene
+## Awaited a frame in, before anything is planned: it adds what this warm-up is for
+## (DriveScene.playground_first, a car the menu shows).
+var prepare := Callable()
 ## 0..1 while running.
 var progress := 0.0
 var done := false
@@ -88,6 +95,11 @@ var _t0 := 0
 
 static func enabled() -> bool:
 	return OS.has_feature("web") or OS.get_environment("PHONE_RACER_WARMUP") == "1"
+
+
+## Whether `def`'s shaders are built for the scene as it is (always, without a warm-up).
+static func car_warm(def: CarDefinition) -> bool:
+	return not enabled() or def == null or warmed_cars.get(def.id, "") == state_key()
 
 
 ## The scene-wide state that decides which programs the materials need.
@@ -119,15 +131,17 @@ func _run() -> void:
 	if cam == null:
 		_finish()
 		return
+	if prepare.is_valid():
+		await prepare.call()
+		if not is_inside_tree():
+			return
 	_spares = Node3D.new()
 	_spares.name = "Cars"
 	_spares.visible = false
 	add_child(_spares)
 	var t := Time.get_ticks_usec()
-	_add_other_cars()
+	await _add_spares()
 	cars_usec = Time.get_ticks_usec() - t
-	# The loading card gets a frame between the two.
-	await get_tree().process_frame
 	if not is_inside_tree():
 		return
 	t = Time.get_ticks_usec()
@@ -193,20 +207,31 @@ func _finish() -> void:
 		_spares.queue_free()
 		_spares = null
 	warmed_key = state_key()
+	for def: CarDefinition in _cars:
+		warmed_cars[def.id] = warmed_key
 	finished.emit()
 
 
-## The catalogue's other cars, built hidden so their materials are collected too. Their
-## materials and scenes are kept for the session: a program belongs to its shader, and
-## a shader nothing uses any more is freed with its programs.
-func _add_other_cars() -> void:
-	var shown := drive.car.definition if drive != null and drive.car != null else null
-	for i in CarCatalog.count():
-		var def := CarCatalog.get_car(i)
-		# The player's car among them: switching away frees its model otherwise.
+## The cars in the scene, by definition.
+var _cars: Array[CarDefinition] = []
+
+
+## A hidden spare of each car in the scene, drawn as a car nobody watches (another layer,
+## LOD and finish), so the grid's and the AI's copies find their programs built. Each
+## car's scene is kept for the session: a program belongs to its shader, and a shader
+## nothing uses any more is freed with its programs.
+func _add_spares() -> void:
+	var root: Node = drive if drive != null else get_parent()
+	for n in root.find_children("*", "Car", true, false):
+		var def := (n as Car).definition
+		if def != null and not _cars.has(def):
+			_cars.append(def)
+	for def in _cars:
+		if not is_inside_tree():
+			return
 		if def.model_scene() != null and not _kept.has(def.model_scene()):
 			_kept.append(def.model_scene())
-		if def == shown or not CarCatalog.available(i):
+		if warmed_cars.get(def.id, "") == state_key():
 			continue
 		var c := Car.new()
 		c.definition = def
@@ -218,9 +243,16 @@ func _add_other_cars() -> void:
 		c.freeze = true
 		c.collision_layer = 0
 		c.collision_mask = 0
+		# A frame for each car's scene and one for its graphics: the loading card or
+		# the busy card gets drawn in between.
 		_spares.add_child(c)
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
 		Graphics.apply_car(c, false)
-
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
 
 
 ## One job per material and light context it can meet: [source, cell, material, mesh,

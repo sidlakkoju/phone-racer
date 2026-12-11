@@ -37,6 +37,13 @@ func model_scene() -> PackedScene:
 	return model
 
 
+## The path of the scene model_scene() loads.
+func model_path() -> String:
+	if detailed_model_path != "" and ResourceLoader.exists(detailed_model_path):
+		return detailed_model_path
+	return model.resource_path if model != null else ""
+
+
 func name_shown() -> String:
 	return display_name if show_branding or plain_name == "" else plain_name
 

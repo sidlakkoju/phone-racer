@@ -26,6 +26,8 @@ var zoom := 1.0
 var hold_spin := false
 
 var _car_index := -1
+## The models of the cars loaded a piece at a time (see _load_car), kept so they load once.
+var _models := {}
 var _paint_index := -1
 var _grid_def: CarDefinition
 var _grid_paint := -1
@@ -123,12 +125,38 @@ func _sync_display() -> void:
 	if ci != _car_index:
 		_car_index = ci
 		_paint_index = -1
-		display.set_definition(def)
-		_settle(display)
-		Graphics.apply_car(display, true)
+		if ShaderWarmup.car_warm(def):
+			_show_car(def)
+		else:
+			# The web warms only the cars in the scene up at the start: one shown for
+			# the first time is loaded and swapped in behind the busy card, a piece a
+			# frame, and warmed up there.
+			drive.warm_up_change(_load_car.bind(def))
 	if pi != _paint_index:
 		_paint_index = pi
 		display.set_paint(def.paint(pi))
+
+
+## Loads `def`'s model a file a frame (see PacedLoad), then shows it: its scene is set
+## up on one frame and its graphics on the next. The model is kept for the session.
+func _load_car(def: CarDefinition) -> void:
+	_models[def.id] = await PacedLoad.model(def.model_path())
+	# Picked away from while it loaded: what is picked now is shown already.
+	if not is_inside_tree() or display == null or drive.menu.car_def() != def:
+		return
+	await display.set_definition_paced(def)
+	if not is_inside_tree() or display == null or drive.menu.car_def() != def:
+		return
+	_settle(display)
+	await get_tree().process_frame
+	if is_inside_tree() and display != null:
+		Graphics.apply_car(display, true)
+
+
+func _show_car(def: CarDefinition) -> void:
+	display.set_definition(def)
+	_settle(display)
+	Graphics.apply_car(display, true)
 
 
 func _place(c: Car, ground: Vector3, forward: Vector3) -> void:
@@ -273,7 +301,8 @@ func _slot(_length: float, k: int) -> Array:
 
 
 func _show_grid(count: int) -> void:
-	var def := drive.menu.car_def()
+	# The display car's: the menu's choice can be waiting on its warm-up.
+	var def := display.definition if display != null else drive.menu.car_def()
 	var paint := drive.menu.paint_index()
 	if count > 0 and (def != _grid_def or paint != _grid_paint):
 		_grid_def = def

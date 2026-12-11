@@ -76,6 +76,8 @@ var depth_range := 0.0
 var stats := {}
 
 var _baked_key := ""
+## Counts casters_changed() calls, so the key changes with them.
+var _casters := 0
 var _wanted_key := ""
 var _generation := 0
 var _busy := false
@@ -121,7 +123,14 @@ func refresh() -> void:
 
 func _key() -> String:
 	var d := -sun.global_transform.basis.z
-	return "%.4f,%.4f,%.4f|%s|%d" % [d.x, d.y, d.z, Graphics.tier, map_texels()]
+	return "%.4f,%.4f,%.4f|%s|%d|%d" % [d.x, d.y, d.z, Graphics.tier, map_texels(), _casters]
+
+
+## Bakes again for casters added since (the web builds the playground's pieces late,
+## see DriveScene.playground_first).
+func casters_changed() -> void:
+	_casters += 1
+	refresh()
 
 
 func _drop() -> void:

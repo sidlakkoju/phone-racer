@@ -96,6 +96,10 @@ var _model: CarModel
 var _fan_scale := 1.0
 var _lights: CarLights
 var _shadow: CarContactShadow
+# Set while set_definition_paced builds the model: its lights come a frame later.
+var _lights_later := false
+## Counts definition changes, so a paced swap that a newer pick overtook stops.
+var _definition_gen := 0
 
 
 func _ready() -> void:
@@ -171,10 +175,36 @@ func apply_tuning() -> void:
 
 
 func set_definition(def: CarDefinition) -> void:
+	_definition_gen += 1
 	definition = def
 	tuning = def.load_tuning()
 	_build_visuals()
 	apply_tuning()
+
+
+## set_definition spread over three frames, for the web's menu, which swaps a car in
+## behind its busy card (the web has no threads, so each step holds the page): the
+## collision hull (CarHull caches it), then the model, then its lights.
+func set_definition_paced(def: CarDefinition) -> void:
+	_definition_gen += 1
+	var gen := _definition_gen
+	var t := def.load_tuning()
+	CarHull.shape_for(def, t)
+	await get_tree().process_frame
+	if not is_inside_tree() or gen != _definition_gen:
+		return
+	definition = def
+	tuning = t
+	_lights_later = true
+	_build_visuals()
+	_lights_later = false
+	apply_tuning()
+	await get_tree().process_frame
+	if not is_inside_tree() or gen != _definition_gen:
+		return
+	if _lights == null:
+		_add_lights()
+		_add_contact_shadow()
 
 
 func set_paint(color: Color) -> void:
@@ -392,6 +422,8 @@ func _build_visuals() -> void:
 		_model.name = "Model"
 		_visual_root.add_child(_model)
 		_model.build(definition, tuning, wheels, body_color)
+		if _lights_later:
+			return
 		_add_lights()
 		_add_contact_shadow()
 		return
@@ -409,6 +441,8 @@ func _build_visuals() -> void:
 	_add_box(Vector3(size.x * 0.89, 0.05, 0.3), Vector3(0, 0.22, -size.z * 0.46), dark)
 	for w in wheels:
 		_build_wheel_visual(w)
+	if _lights_later:
+		return
 	_add_lights()
 	_add_contact_shadow()
 
