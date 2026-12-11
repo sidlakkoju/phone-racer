@@ -175,7 +175,7 @@ func _warm_post() -> void:
 
 func _resize() -> void:
 	if Graphics.web():
-		output = clampf(Graphics.view_output(float(get_tree().root.size.y)), 0.25, 1.0)
+		output = clampf(Graphics.view_output(get_tree().root.size), 0.25, 1.0)
 	var size := Vector2(get_tree().root.size) * output
 	viewport.size = Vector2i(maxi(roundi(size.x), 1), maxi(roundi(size.y), 1))
 	if _post != null and _post_on:

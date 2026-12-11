@@ -57,6 +57,7 @@ func _go() -> void:
 	_check(Graphics.mobile_default_frame_rate("high") == 120 and Graphics.mobile_default_frame_rate("mid") == 60, "high-end phones default to 120, others to 60")
 	_web_ladder(d)
 	_web_jitter()
+	_web_density()
 	print("frame_guard_test: %d failures" % failures)
 	quit(1 if failures > 0 else 0)
 
@@ -135,3 +136,19 @@ func _web_jitter() -> void:
 	_check(g.level > 0, "web: frames that miss a vsync on a 120 Hz screen do")
 	g.set_level(0)
 	g.queue_free()
+
+
+func _web_density() -> void:
+	var hd := Vector2i(1920, 1080)
+	var dense := Vector2i(2500, 1405)
+	var old := Graphics.WEB_MAX_PIXEL_RATIO / 2.5
+	var full := Graphics.web_density(dense, 2.5, false, 1.0, 1.0, false)
+	_check(is_equal_approx(pow(full / old, 2.0), 2.0), "web: high density can use twice as many scene pixels")
+	_check(is_equal_approx(Graphics.web_density(hd, 1.0, false, 1.0, 1.0, false), 1.0), "web: never supersample a 1x canvas")
+	_check(is_equal_approx(Graphics.web_density(hd, 2.0, false, 1.0, 1.0, false), 1.0), "web: a 2x laptop can reach native resolution")
+	_check(is_equal_approx(Graphics.web_density(dense, 2.5, false, 1.0, 1.0, true), old), "web: first desktop cut removes extra pixels")
+	_check(is_equal_approx(Graphics.web_density(dense, 2.5, false, 1.0, 0.7, true), old * 0.7), "web: desktop minimum is unchanged")
+	_check(is_equal_approx(Graphics.web_density(hd, 2.0, true, 0.5, 1.0, false), sqrt(0.5)), "web: double the samples on a 2x phone")
+	_check(is_equal_approx(Graphics.web_density(hd, 2.0, true, 0.5, 0.6, false), 0.3), "web: phone minimum is unchanged")
+	_check(is_equal_approx(Graphics.web_density(hd * 2, 2.0, true, 0.5, 1.0, false), 0.5), "web: no extra pixels above the phone budget")
+	_check(is_equal_approx(Graphics.web_density(hd * 3, 3.0, false, 1.0, 1.0, false), 2.0 / 3.0), "web: a 6K canvas caps the extra detail at 4K")

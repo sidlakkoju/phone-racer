@@ -371,11 +371,13 @@ const WEB := {
 	"post_aa": "auto",
 }
 
-## The desktop web version draws the 3D at no more than this many canvas
-## pixels per CSS pixel, and at no more than WEB_MAX_HEIGHT rows, and the
-## browser scales it to the canvas.
+## Baseline density for desktop browsers. With no FrameGuard cuts, allow
+## twice as many 3D pixels on dense displays, up to the canvas and 4K area.
+## A slow device can still reach the same minimum resolution as before.
 const WEB_MAX_PIXEL_RATIO := 1.65
 const WEB_MAX_HEIGHT := 1800.0
+const WEB_DETAIL_PIXELS := 3840.0 * 2160.0
+const WEB_TOUCH_DETAIL_PIXELS := 1920.0 * 1080.0
 # Phones render the 3D at this fraction of the screen's real resolution and
 # draw the UI sharp. The page reports at most a 2x screen (web/shell.html), so
 # on a 3x phone the fraction of the canvas is 1.5 times this.
@@ -654,19 +656,23 @@ static func _load(name: String) -> Dictionary:
 	return s
 
 
-## The 3D picture's size as a fraction of a window `rows` pixels tall. On the
-## desktop web a high-density screen makes the canvas twice the page's size or
-## more, so the 3D is drawn at no more than WEB_MAX_PIXEL_RATIO and WEB_MAX_HEIGHT
-## and the browser scales it up; the web FrameGuard's resolution cut comes on top,
-## in the same single upscale.
-static func view_output(rows: float) -> float:
-	var k: float = settings.output
+## The 3D picture's size as a fraction of the canvas. A forced output is
+## already a fraction of that canvas. Scale in one step so the HUD stays sharp.
+static func view_output(size: Vector2i) -> float:
 	if not web():
-		return k
-	if not WebPage.touch() and env("GFX_OUTPUT") == "":
-		var ratio := maxf(DisplayServer.screen_get_scale(), 1.0)
-		k = minf(minf(WEB_MAX_PIXEL_RATIO / ratio, WEB_MAX_HEIGHT / maxf(rows, 1.0)), 1.0)
-	return k * guard_scale
+		return settings.output
+	if env("GFX_OUTPUT") != "":
+		return settings.output * guard_scale
+	return web_density(size, DisplayServer.screen_get_scale(), WebPage.touch(), settings.output, guard_scale, guard_msaa)
+
+
+static func web_density(size: Vector2i, ratio: float, touch: bool, output: float, scale: float, msaa_cut: bool) -> float:
+	var base := output if touch else minf(1.0, minf(WEB_MAX_PIXEL_RATIO / maxf(ratio, 1.0), WEB_MAX_HEIGHT / maxi(size.y, 1)))
+	if msaa_cut or scale < 1.0:
+		return base * scale
+	var budget := WEB_TOUCH_DETAIL_PIXELS if touch else WEB_DETAIL_PIXELS
+	var limit := sqrt(budget / maxf(float(size.x) * size.y, 1.0))
+	return maxf(base, minf(1.0, minf(base * sqrt(2.0), limit)))
 
 
 ## How much of the sun a shadow keeps out under the sky preset `sky` (its key):
