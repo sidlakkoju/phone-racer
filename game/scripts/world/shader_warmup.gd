@@ -40,12 +40,17 @@ const LIGHT_REACH := 0.2
 const PROXY_SIZE := 0.002
 ## Frames a batch stays up: lights pair with a new instance in the frame it appears.
 const HOLD_FRAMES := 2
-## Batches grow while frames stay under FAST_USEC and shrink when one passes SLOW_USEC
-## (a frame that compiles a program takes 20-200 ms whatever the batch size).
-const FIRST_BATCH := 8
+## A frame that compiles a program takes 20-200 ms (several times that on a slow
+## phone), and nearly every proxy compiles one, so a batch starts at one proxy: it
+## doubles while frames stay under FAST_USEC (programs built already draw in no time)
+## and drops back to one as soon as a frame passes SLOW_USEC. Each frame then holds
+## the page for at most a program or two.
+const FIRST_BATCH := 1
 const MAX_BATCH := 64
 const FAST_USEC := 30000
-const SLOW_USEC := 120000
+const SLOW_USEC := 50000
+## The plan walks the scene a slice of this long a frame.
+const PLAN_SLICE_USEC := 8000
 ## Anything larger than this (m) is treated as reaching every light, like the tyre marks
 ## and racing line, whose bounds cover the whole world.
 const HUGE := 5000.0
@@ -105,6 +110,12 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_t0 = Time.get_ticks_usec()
+	# Look away from the scene from the first frame: drawn as it is, the scene would
+	# build all its programs in one frame (2 s and more on a slow phone, behind the
+	# loading card), where the proxies build them one or two a frame.
+	var cam := get_viewport().get_camera_3d()
+	if cam != null:
+		_make_eye(cam)
 	_run()
 
 
@@ -119,6 +130,12 @@ func _run() -> void:
 	if cam == null:
 		_finish()
 		return
+	if _eye == null:
+		_make_eye(cam)
+	elif cam != _eye:
+		# Something took the picture back in that frame (a camera made current).
+		_was = cam
+		_eye.make_current()
 	_spares = Node3D.new()
 	_spares.name = "Cars"
 	_spares.visible = false
@@ -130,10 +147,10 @@ func _run() -> void:
 	await get_tree().process_frame
 	if not is_inside_tree():
 		return
-	t = Time.get_ticks_usec()
-	_plan()
-	plan_usec = Time.get_ticks_usec() - t
-	_build_rig(get_viewport().get_camera_3d())
+	await _plan()
+	if not is_inside_tree():
+		return
+	_build_rig()
 	_last_usec = Time.get_ticks_usec()
 
 
@@ -156,7 +173,7 @@ func _process(_delta: float) -> void:
 	if took < FAST_USEC:
 		_batch = mini(_batch * 2, MAX_BATCH)
 	elif took > SLOW_USEC:
-		_batch = maxi(_batch / 4, 1)
+		_batch = 1
 	var shown: Array[Node] = []
 	var end := mini(_next + _batch, _jobs.size())
 	while _next < end:
@@ -224,16 +241,24 @@ func _add_other_cars() -> void:
 
 
 ## One job per material and light context it can meet: [source, cell, material, mesh,
-## multimesh, layers, shadows].
+## multimesh, layers, shadows]. It takes a few frames, a slice of PLAN_SLICE_USEC each;
+## plan_usec counts the time spent in it.
 func _plan() -> void:
+	var t := Time.get_ticks_usec()
 	var lights := _lights()
 	var seen := {}
-	var roots: Array[Node] = [drive if drive != null else get_parent()]
-	for root in roots:
-		for n in root.find_children("*", "GeometryInstance3D", true, false):
-			if n == self or is_ancestor_of(n) and not _spares.is_ancestor_of(n):
-				continue
-			_plan_instance(n as GeometryInstance3D, lights, seen)
+	var root: Node = drive if drive != null else get_parent()
+	var all := root.find_children("*", "GeometryInstance3D", true, false)
+	for n in all:
+		if Time.get_ticks_usec() - t > PLAN_SLICE_USEC:
+			plan_usec += Time.get_ticks_usec() - t
+			await get_tree().process_frame
+			if not is_inside_tree():
+				return
+			t = Time.get_ticks_usec()
+		if not is_instance_valid(n) or n == self or is_ancestor_of(n) and not _spares.is_ancestor_of(n):
+			continue
+		_plan_instance(n as GeometryInstance3D, lights, seen)
 	cell_jobs.resize(CELLS)
 	cell_jobs.fill(0)
 	for j: Array in _jobs:
@@ -243,6 +268,7 @@ func _plan() -> void:
 		for m in _materials(n as GeometryInstance3D):
 			if not _kept.has(m[0]):
 				_kept.append(m[0])
+	plan_usec += Time.get_ticks_usec() - t
 
 
 func _plan_instance(g: GeometryInstance3D, lights: Array, seen: Dictionary) -> void:
@@ -461,9 +487,8 @@ func _cells_for(kinds: int) -> Array:
 	return out
 
 
-## A camera like the scene's, far from its lights, and a row of cells in front of it,
-## each lit by its context's lights.
-func _build_rig(cam: Camera3D) -> void:
+## A camera like the scene's, far from its lights, made current in its place.
+func _make_eye(cam: Camera3D) -> void:
 	_was = cam
 	_eye = Camera3D.new()
 	_eye.name = "Eye"
@@ -478,6 +503,15 @@ func _build_rig(cam: Camera3D) -> void:
 	add_child(_eye)
 	_eye.global_transform = Transform3D(Basis(), EYE_AT)
 	_eye.make_current()
+
+
+## A row of cells in front of the eye, each lit by its context's lights. The scene's
+## camera may have changed its environment since the eye copied it.
+func _build_rig() -> void:
+	if is_instance_valid(_was):
+		_eye.environment = _was.environment
+		_eye.attributes = _was.attributes
+		_eye.compositor = _was.compositor
 	_rig = Node3D.new()
 	_rig.name = "Rig"
 	_rig.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
