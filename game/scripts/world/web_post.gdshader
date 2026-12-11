@@ -77,9 +77,11 @@ uniform float blur_far = 400.0;
 // The longest blur, as a fraction of the picture's height.
 uniform float blur_max = 0.03;
 uniform int blur_taps = 8;
-// The car's mask: UV centre and half size of its screen box; zero size is none.
-uniform vec4 blur_car = vec4(0.5, 0.5, 0.0, 0.0);
-// In the views from the car, nothing below this UV y blurs (2: no such mask).
+// The cars' masks (MotionBlur.MAX_CARS): UV centre and half size of each one's
+// screen box, the followed car's and the nearest others'. blur_car_count are set.
+uniform vec4 blur_cars[6];
+uniform int blur_car_count = 0;
+// In the hood view, nothing below this UV y blurs (2: no such mask).
 uniform float blur_floor = 2.0;
 
 float luma(vec3 c) {
@@ -194,15 +196,18 @@ vec3 fxaa_pass(sampler2D tex, vec2 pos, vec2 px, float luma_m, vec3 rgb_m) {
 	return textureLod(tex, at, 0.0).rgb;
 }
 
-// 1 on the car (and the in-car views' floor), 0 off it, soft at the edge. The
-// box is rounded into a superellipse, close to a car's outline from behind.
+// 1 on a car (and the hood view's floor), 0 off them, soft at the edge. Each box
+// is rounded into a superellipse, close to a car's outline from behind.
 float car_mask(vec2 uv) {
 	float m = smoothstep(blur_floor - 0.04, blur_floor, uv.y);
-	if (blur_car.z > 0.0) {
-		vec2 q = abs(uv - blur_car.xy) / blur_car.zw;
-		q *= q;
-		float r = sqrt(sqrt(dot(q, q)));
-		m = max(m, 1.0 - smoothstep(0.92, 1.08, r));
+	for (int i = 0; i < blur_car_count; i++) {
+		vec4 box = blur_cars[i];
+		vec2 q = abs(uv - box.xy) / box.zw;
+		if (q.x < 1.1 && q.y < 1.1) {
+			q *= q;
+			float r = sqrt(sqrt(dot(q, q)));
+			m = max(m, 1.0 - smoothstep(0.92, 1.08, r));
+		}
 	}
 	return m;
 }

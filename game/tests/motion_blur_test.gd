@@ -18,6 +18,8 @@ func _initialize() -> void:
 	_cuts()
 	_reprojection()
 	_car_mask()
+	await process_frame
+	_car_box()
 	_guard()
 	print("motion_blur_test: %d failures" % failures)
 	quit(1 if failures > 0 else 0)
@@ -41,19 +43,26 @@ func _setting() -> void:
 
 
 func _cuts() -> void:
-	var car := Transform3D(Basis(), Vector3(0, 0, 0))
 	var rel := Transform3D(Basis(), Vector3(0, 2, 6))
 	var dt := 1.0 / 60.0
 	var speed := 50.0
+	var car := Transform3D()
 	var moved := car.translated(Vector3(0, 0, -speed * dt))
-	_check(not MotionBlur.is_cut(car * rel, moved * rel, rel, rel, speed, dt), "a camera following the car at speed isn't a cut")
-	_check(MotionBlur.is_cut(car * rel, moved.translated(Vector3(30, 0, 0)) * rel, rel, rel, speed, dt), "the camera jumping (a reset, a rewind) is a cut")
-	var hood := Transform3D(Basis(), Vector3(0, 1.1, -0.5))
-	_check(MotionBlur.is_cut(car * rel, moved * hood, rel, hood, speed, dt), "a change of view is a cut")
-	var looked := Transform3D(Basis(Vector3.UP, 0.2), rel.origin)
-	_check(MotionBlur.is_cut(car * rel, moved * looked, rel, looked, speed, dt), "the camera swinging round the car is a cut")
-	var lag := Transform3D(Basis(Vector3.UP, 0.01), Vector3(0.03, 2, 6))
-	_check(not MotionBlur.is_cut(car * rel, moved * lag, rel, lag, speed, dt), "the chase camera's lag in a bend isn't")
+	_check(not MotionBlur.is_cut(car * rel, moved * rel, speed, dt, false), "a camera following the car at speed isn't a cut")
+	_check(MotionBlur.is_cut(car * rel, moved.translated(Vector3(30, 0, 0)) * rel, speed, dt, false), "the camera jumping (a reset, a rewind) is a cut")
+	_check(MotionBlur.is_cut(car * rel, moved * rel, speed, dt, true), "the camera's own cut signal (a snap, a blend, looking back) is a cut")
+	# A main-thread block: the car went on for the long frame, and the chase
+	# camera's lag behind it changed, since it follows by 1 - exp(-18 dt) a frame
+	# (steady lag v dt e^(-18 dt) / (1 - e^(-18 dt))). The relative motion this
+	# made counted as a cut before, so the blur pulsed sharp after a hitch.
+	var lag := func(step: float) -> float: return speed * step * exp(-18.0 * step) / (1.0 - exp(-18.0 * step))
+	for long: float in [0.04, 0.12, 0.4]:
+		var far := car.translated(Vector3(0, 0, -speed * long))
+		var lagged := Transform3D(Basis(Vector3.UP, 0.05), rel.origin + Vector3(0.2, 0.0, lag.call(long) - lag.call(dt)))
+		_check(not MotionBlur.is_cut(car * rel, far * lagged, speed, long, false), "a %d ms frame isn't a cut" % roundi(long * 1000.0))
+	_check(is_equal_approx(MotionBlur.shutter(0.12) * 0.12, MotionBlur.SHUTTER), "after a long frame the blur is still 8 ms of motion")
+	_check(MotionBlur.view_blurs(ChaseCamera.CHASE) and MotionBlur.view_blurs(ChaseCamera.CHASE, true), "the chase view blurs, orbiting too")
+	_check(not MotionBlur.view_blurs(ChaseCamera.CHASE, false, true) and not MotionBlur.view_blurs(ChaseCamera.HOOD, true), "not while looking back, or looking around from the hood")
 
 
 func _camera(pos: Vector3, yaw := 0.0) -> Array:
@@ -97,12 +106,52 @@ func _car_mask() -> void:
 	_check(absf(m.x - 0.5) < 0.01 and m.y > 0.5 and m.z > 0.05 and m.w > 0.05, "the chase view's car mask sits low in the middle (%s)" % m)
 	var inside := _camera(Vector3(0, 1.1, 0))
 	_check(MotionBlur.car_mask(inside[1], inside[0], Transform3D(), box) == MotionBlur.NO_CAR, "from inside the car there is no box mask")
-	_check(MotionBlur.FLOOR.has(ChaseCamera.HOOD), "the hood view masks the bottom of the screen")
-	_check(not MotionBlur.view_blurs(ChaseCamera.COCKPIT) and not MotionBlur.view_blurs(ChaseCamera.OVERHEAD), "the cockpit and overhead views don't blur")
-	_check(MotionBlur.view_blurs(ChaseCamera.CHASE) and MotionBlur.view_blurs(ChaseCamera.FAR_CHASE) and MotionBlur.view_blurs(ChaseCamera.HOOD) and MotionBlur.view_blurs(ChaseCamera.BUMPER), "the chase, hood and bumper views do")
 	var bumper := _camera(Vector3(0, 0.4, -2.4))
-	_check(not MotionBlur.FLOOR.has(ChaseCamera.BUMPER) and MotionBlur.car_mask(bumper[1], bumper[0], Transform3D(), box) == MotionBlur.NO_CAR, "the bumper view shows none of the car and masks nothing")
-	_check(not MotionBlur.FLOOR.has(ChaseCamera.CHASE) and not MotionBlur.FLOOR.has(ChaseCamera.FAR_CHASE), "the chase views mask the car instead")
+	_check(MotionBlur.car_mask(bumper[1], bumper[0], Transform3D(), box) == MotionBlur.NO_CAR, "the bumper view shows none of the car")
+	# A rival wheel to wheel with the followed car, and one alongside the camera
+	# with its tail behind it.
+	var beside := MotionBlur.car_mask(cam[1], cam[0], Transform3D(Basis(), Vector3(2.4, 0, 0)), box)
+	_check(beside.x > 0.6 and beside.z > 0.05, "a car alongside gets its own mask (%s)" % beside)
+	var by_eye := MotionBlur.car_mask(cam[1], cam[0], Transform3D(Basis(), Vector3(2.4, 0, 5.0)), box)
+	_check(by_eye.z > 0.2 and by_eye.x + by_eye.z > 1.0, "a car reaching behind the camera is cut at the near plane, and covers the screen's side (%s)" % by_eye)
+	var behind := MotionBlur.car_mask(cam[1], cam[0], Transform3D(Basis(), Vector3(0, 0, 20)), box)
+	_check(behind == MotionBlur.NO_CAR, "a car behind the camera has no mask")
+	var off := MotionBlur.car_mask(cam[1], cam[0], Transform3D(Basis(), Vector3(60, 0, -10)), box)
+	_check(off == MotionBlur.NO_CAR, "a car off the screen has no mask")
+	var masks := MotionBlur.padded(PackedVector4Array([m]))
+	_check(masks.size() == MotionBlur.MAX_CARS and masks[1] == MotionBlur.NO_CAR, "the masks fill the shader's array")
+	# The hood: 0.736 of the height at the standing lens; the lens widens with
+	# speed and takes the edge up the screen (0.687 at 204 km/h).
+	var stand := Projection.create_perspective(68.0, 16.0 / 9.0, 0.05, 4000.0)
+	var fast := Projection.create_perspective(81.0, 16.0 / 9.0, 0.05, 4000.0)
+	var f0 := MotionBlur.hood_floor(stand, "roadster") + MotionBlur.HOOD_MARGIN
+	var f1 := MotionBlur.hood_floor(fast, "roadster") + MotionBlur.HOOD_MARGIN
+	_check(absf(f0 - 0.736) < 0.003 and absf(f1 - 0.687) < 0.003, "the Roadster's hood edge follows the lens (%.3f, %.3f)" % [f0, f1])
+	_check(absf(MotionBlur.hood_floor(stand, "classic") + MotionBlur.HOOD_MARGIN - 0.716) < 0.003 and absf(MotionBlur.hood_floor(stand, "gt3rs") + MotionBlur.HOOD_MARGIN - 0.743) < 0.003, "the Classic's and the GT3 RS's too")
+	_check(MotionBlur.hood_floor(stand, "unknown") <= MotionBlur.hood_floor(stand, "classic"), "a car without a value gets the highest edge")
+
+
+# Each car's box takes in its bodywork past the collision shape (a rear wing),
+# but no further than BODY_REACH.
+func _car_box() -> void:
+	var world := Node3D.new()
+	get_root().add_child(world)
+	var grew := []
+	for i in CarCatalog.count():
+		var car := Car.new()
+		car.definition = CarCatalog.get_car(i)
+		world.add_child(car)
+		car.global_position = Vector3(i * 10.0, 0.0, 0.0)
+		var box := MotionBlur.car_box(car)
+		var shape := AABB()
+		for n in car.get_children():
+			if n is CollisionShape3D and n.shape != null:
+				shape = n.transform * n.shape.get_debug_mesh().get_aabb()
+		_check(box.encloses(shape) and shape.grow(MotionBlur.BODY_REACH + 0.001).encloses(box), "%s's box holds its collision shape, within reach (%s)" % [car.definition.id, box])
+		if box.size.length() > shape.size.length() + 0.05:
+			grew.append(car.definition.id)
+	_check(not grew.is_empty(), "some cars' bodywork reaches past the collision shape (%s)" % [grew])
+	world.free()
 
 
 func _guard() -> void:

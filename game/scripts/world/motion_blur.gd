@@ -8,9 +8,10 @@ extends RefCounted
 ## depth comes from the road's tangent plane under the watched car: a ray that
 ## meets the plane within FAR metres blurs by where that ground point was on the
 ## last frame's screen; a ray above the horizon or beyond FAR blurs by the camera's
-## turn alone. The car itself moves with the camera, so it is masked out (its
-## screen box in the chase views, the bottom of the screen in the hood view; the
-## cockpit view doesn't blur). The HUD is drawn above View3D, so it stays sharp.
+## turn alone. The cars aren't road, so they are masked out: the followed car by
+## its screen box in the chase views and the bottom of the screen in the hood
+## view (the cockpit view doesn't blur), and the nearest other cars by their
+## screen boxes. The HUD is drawn above View3D, so it stays sharp.
 ##
 ## The logic is here as static functions (tests/motion_blur_test.gd); View3D owns
 ## one MotionBlur for the frame-to-frame state.
@@ -37,21 +38,30 @@ const FAR := 400.0
 const NIGHT := 0.5
 ## The FrameGuard level from which there is no blur (FrameGuard.WEB_STEPS).
 const GUARD_OFF := 4
-## The camera moving against the car faster than this (m/s, rad/s) is a cut, a
-## blend between views, or the player looking around: no blur until it settles.
-const CUT_SPEED := 4.0
-const CUT_TURN := 1.5
 ## The camera moving further in a frame than the car's speed explains, plus this
-## many metres, is a cut (a reset, a rewind, watching another car).
+## many metres, is a cut (a reset, a rewind) even without ChaseCamera.snap. A long
+## frame isn't: the camera only moved as far as the car did.
 const CUT_JUMP := 1.0
 ## Seconds the blur takes to come back after a cut.
 const FADE_IN := 0.25
 ## The car's screen box is grown by this factor for the mask.
 const CAR_MARGIN := 1.12
-## Where the car starts at the bottom of the screen in the views from on it
-## (ChaseCamera mode -> UV y of the hood's top edge). Nothing below it blurs. The
-## bumper view shows none of the car; the cockpit doesn't blur (view_blurs).
-const FLOOR := {2: 0.71}
+## Meters past the collision shape a car's bodywork may reach and still count
+## in its mask (rear wings, mirrors); anything further, like light cones, doesn't.
+const BODY_REACH := 0.6
+## How many cars' boxes the shader masks (web_post.gdshader's blur_cars): the
+## followed car and the nearest others on the screen.
+const MAX_CARS := 6
+## The hood's front edge as seen from the hood view, per car: the tangent of its
+## angle below the camera's axis (measured on the screen: 0.736, 0.716 and 0.743
+## of the height at the standing lens of 68 degrees). Each frame projects it
+## through the camera's lens, which widens with speed, and nothing below it,
+## less HOOD_MARGIN, blurs. A car not listed gets the highest edge.
+const HOOD_EDGE := {"roadster": -0.318, "classic": -0.291, "gt3rs": -0.328}
+const HOOD_EDGE_DEFAULT := -0.29
+## How far above the hood's edge the mask is full, in UV: taps above the edge
+## don't reach the bodywork.
+const HOOD_MARGIN := 0.012
 ## No car mask, no floor mask.
 const NO_CAR := Vector4(0.5, 0.5, 0.0, 0.0)
 const NO_FLOOR := 2.0
@@ -62,8 +72,9 @@ static var _night := -1.0
 
 var _prev_view := Transform3D()
 var _prev_proj := Projection()
-var _prev_rel := Transform3D()
 var _prev_cam := Transform3D()
+var _prev_cuts := 0
+var _prev_back := false
 var _has_prev := false
 var _fade := 0.0
 var _boxes := {}
@@ -122,8 +133,9 @@ static func strength(speed: float) -> float:
 
 
 ## The factor on one frame's screen motion that gives SHUTTER's worth of it.
+## A long frame's motion is longer, so the blur stays the same length.
 static func shutter(delta: float) -> float:
-	return SHUTTER / clampf(delta, 0.004, 0.1)
+	return SHUTTER / maxf(delta, 0.004)
 
 
 static func taps(touch: bool) -> int:
@@ -138,23 +150,22 @@ static func max_length(touch: bool) -> float:
 ## move with the camera, but the ground's plane behind them would smear them,
 ## and each car's cabin is shaped differently. The road it shows is near the
 ## horizon, where the blur would be small anyway. The overhead view looks down
-## from far above.
-static func view_blurs(mode: int) -> bool:
-	return mode != ChaseCamera.COCKPIT and mode != ChaseCamera.OVERHEAD
+## from far above. Looking around from the hood or the bumper, or looking back,
+## turns the car's own bodywork into view where no mask is.
+static func view_blurs(mode: int, looking := false, looking_back := false) -> bool:
+	if mode == ChaseCamera.COCKPIT or mode == ChaseCamera.OVERHEAD or looking_back:
+		return false
+	return not (looking and (mode == ChaseCamera.HOOD or mode == ChaseCamera.BUMPER))
 
 
-## True when the camera's move from `prev` to `cur` in `delta` seconds isn't a
-## camera following a car: `prev_rel` and `cur_rel` are the camera in the car's
-## frame, `speed` the car's speed.
-static func is_cut(prev: Transform3D, cur: Transform3D, prev_rel: Transform3D, cur_rel: Transform3D, speed: float, delta: float) -> bool:
-	delta = maxf(delta, 0.001)
-	if prev.origin.distance_to(cur.origin) > speed * delta * 1.5 + CUT_JUMP:
+## True when the camera's move from `prev` to `cur` in `delta` seconds is a cut:
+## `signalled` when the camera says so (ChaseCamera.snap, a blend between views,
+## looking back or forward again), or a jump further than the car, at `speed`,
+## went. A long frame isn't one: the camera moved as far as the car did.
+static func is_cut(prev: Transform3D, cur: Transform3D, speed: float, delta: float, signalled: bool) -> bool:
+	if signalled:
 		return true
-	if prev_rel.origin.distance_to(cur_rel.origin) > CUT_SPEED * delta:
-		return true
-	var a := prev_rel.basis.get_rotation_quaternion()
-	var b := cur_rel.basis.get_rotation_quaternion()
-	return a.angle_to(b) > CUT_TURN * delta
+	return prev.origin.distance_to(cur.origin) > speed * maxf(delta, 0.001) * 1.5 + CUT_JUMP
 
 
 ## The ground's plane under a car: through its grounded wheels' contacts, at
@@ -193,29 +204,77 @@ static func project(proj: Projection, view: Transform3D, p: Vector3) -> Vector3:
 
 
 ## The car's mask on the screen: its box's screen rectangle grown by CAR_MARGIN,
-## as UV centre and half size (the shader rounds it into a superellipse);
-## NO_CAR when part of the box is behind the camera.
+## as UV centre and half size (the shader rounds it into a superellipse). A box
+## reaching behind the camera (a car alongside it) is cut at the near plane
+## first. NO_CAR from inside the box, or when the box is off the screen.
 static func car_mask(proj: Projection, view: Transform3D, car_xf: Transform3D, box: AABB) -> Vector4:
+	var eye := car_xf.affine_inverse() * view.affine_inverse().origin
+	if box.grow(0.05).has_point(eye):
+		return NO_CAR
+	var near := 0.05
+	var corners: Array[Vector3] = []
+	for i in 8:
+		corners.append(view * (car_xf * box.get_endpoint(i)))
+	var points: Array[Vector3] = []
+	for i in 8:
+		var a := corners[i]
+		if a.z < -near:
+			points.append(a)
+		# The box's edges run between corners one bit apart; one end in front of
+		# the near plane and one behind gives a point on it.
+		for bit: int in [1, 2, 4]:
+			if i & bit:
+				continue
+			var b := corners[i | bit]
+			if (a.z < -near) != (b.z < -near):
+				points.append(a.lerp(b, (-near - a.z) / (b.z - a.z)))
+	if points.is_empty():
+		return NO_CAR
 	var lo := Vector2(INF, INF)
 	var hi := Vector2(-INF, -INF)
-	for i in 8:
-		var s := project(proj, view, car_xf * box.get_endpoint(i))
-		if s.z <= 0.0001:
-			return NO_CAR
-		lo = lo.min(Vector2(s.x, s.y))
-		hi = hi.max(Vector2(s.x, s.y))
+	for v in points:
+		var clip := _mul(proj, v, 1.0)
+		var s := Vector2(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5)
+		lo = lo.min(s)
+		hi = hi.max(s)
+	if hi.x < 0.0 or hi.y < 0.0 or lo.x > 1.0 or lo.y > 1.0:
+		return NO_CAR
+	lo = lo.clamp(Vector2(-1.0, -1.0), Vector2(2.0, 2.0))
+	hi = hi.clamp(Vector2(-1.0, -1.0), Vector2(2.0, 2.0))
 	return Vector4((lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5, (hi.x - lo.x) * 0.5 * CAR_MARGIN, (hi.y - lo.y) * 0.5 * CAR_MARGIN)
+
+
+## The top of the hood view's mask, in UV: the hood's edge for car `id` through
+## the camera's projection, less HOOD_MARGIN.
+static func hood_floor(proj: Projection, id: String) -> float:
+	var clip := _mul(proj, Vector3(0.0, float(HOOD_EDGE.get(id, HOOD_EDGE_DEFAULT)), -1.0), 1.0)
+	return 0.5 - clip.y / clip.w * 0.5 - HOOD_MARGIN
 
 
 ## The car's box in its own frame, from its collision shape.
 static func car_box(car: Car) -> AABB:
+	var box := AABB(Vector3(-1.0, 0.0, -2.3), Vector3(2.0, 1.3, 4.6))
 	for n in car.get_children():
 		var cs := n as CollisionShape3D
 		if cs != null and cs.shape != null:
 			var mesh := cs.shape.get_debug_mesh()
 			if mesh != null:
-				return cs.transform * mesh.get_aabb()
-	return AABB(Vector3(-1.0, 0.0, -2.3), Vector3(2.0, 1.3, 4.6))
+				box = cs.transform * mesh.get_aabb()
+				break
+	# Bodywork past the collision shape (wings, mirrors), within BODY_REACH of it.
+	var reach := box.grow(BODY_REACH)
+	for m in car.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		if mi.visible and mi.mesh != null:
+			var xf := Transform3D()
+			var n: Node = mi
+			while n != car and n is Node3D:
+				xf = (n as Node3D).transform * xf
+				n = n.get_parent()
+			var b := xf * mi.get_aabb()
+			if reach.encloses(b):
+				box = box.merge(b)
+	return box
 
 
 ## The matrix taking a point in the current camera's space to the last frame's
@@ -247,36 +306,33 @@ static func _mul(m: Projection, v: Vector3, w: float) -> Vector4:
 
 
 ## Sets the post pass's blur uniforms for this frame. `on` is false where there
-## is no blur (paused, rewinding, the menu, the overhead view, a guard level or
-## the setting): the blur is then zero and the history starts over. `target` is
-## the car the camera follows, `mode` the ChaseCamera mode.
-func update(material: ShaderMaterial, camera: Camera3D, delta: float, on: bool, target: Car, mode: int, day: bool, touch: bool) -> void:
+## is no blur (paused, rewinding, the menu, a guard level or the setting): the
+## blur is then zero and the history starts over. `chase` is the driving camera,
+## `cars` every car on the track.
+func update(material: ShaderMaterial, camera: Camera3D, delta: float, on: bool, chase: ChaseCamera, cars: Array, day: bool, touch: bool) -> void:
 	var view := camera.global_transform.affine_inverse()
 	var proj := camera.get_camera_projection()
 	var scale := 0.0
-	if on and target != null and is_instance_valid(target):
-		var car_xf := target.get_global_transform_interpolated()
-		var rel := car_xf.affine_inverse() * camera.global_transform
+	var target: Car = chase.target if chase != null else null
+	if on and target != null and is_instance_valid(target) and view_blurs(chase.mode, chase.looking, chase.looking_back):
 		var speed := target.linear_velocity.length()
-		if not _has_prev or is_cut(_prev_cam, camera.global_transform, _prev_rel, rel, speed, delta):
+		var signalled := chase.cuts != _prev_cuts or chase.blending() or chase.looking_back != _prev_back
+		if not _has_prev or is_cut(_prev_cam, camera.global_transform, speed, delta, signalled):
 			_fade = 0.0
 		else:
 			_fade = minf(_fade + delta / FADE_IN, 1.0)
-		_prev_rel = rel
 		scale = shutter(delta) * strength(speed) * smoothstep(0.0, 1.0, _fade) * (1.0 if day else night())
 		if scale > 0.0:
 			var plane := view * ground_plane(target)
 			material.set_shader_parameter("blur_inv_proj", proj.inverse())
 			material.set_shader_parameter("blur_reproject", reprojection(_prev_proj, _prev_view, view))
 			material.set_shader_parameter("blur_plane", Vector4(plane.normal.x, plane.normal.y, plane.normal.z, plane.d))
-			var mask := NO_CAR
-			var floor_y: float = FLOOR.get(mode, NO_FLOOR)
-			if floor_y >= NO_FLOOR:
-				var id := target.get_instance_id()
-				if not _boxes.has(id):
-					_boxes[id] = car_box(target)
-				mask = car_mask(proj, view, car_xf, _boxes[id])
-			material.set_shader_parameter("blur_car", mask)
+			var floor_y := NO_FLOOR
+			if chase.mode == ChaseCamera.HOOD:
+				floor_y = hood_floor(proj, target.definition.id if target.definition != null else "")
+			var masks := _masks(proj, view, camera.global_position, cars, target, chase.mode)
+			material.set_shader_parameter("blur_cars", padded(masks))
+			material.set_shader_parameter("blur_car_count", masks.size())
 			material.set_shader_parameter("blur_floor", floor_y)
 			material.set_shader_parameter("blur_taps", taps(touch))
 			material.set_shader_parameter("blur_max", max_length(touch))
@@ -284,7 +340,51 @@ func update(material: ShaderMaterial, camera: Camera3D, delta: float, on: bool, 
 	else:
 		_has_prev = false
 		_fade = 0.0
+	if chase != null:
+		_prev_cuts = chase.cuts
+		_prev_back = chase.looking_back
 	material.set_shader_parameter("blur_scale", scale)
 	_prev_view = view
 	_prev_proj = proj
 	_prev_cam = camera.global_transform
+
+
+# The followed car's box in the chase views, then the nearest other cars' on
+# the screen, up to MAX_CARS.
+func _masks(proj: Projection, view: Transform3D, eye: Vector3, cars: Array, target: Car, mode: int) -> PackedVector4Array:
+	var out := PackedVector4Array()
+	if mode == ChaseCamera.CHASE or mode == ChaseCamera.FAR_CHASE:
+		var m := _mask_of(proj, view, target)
+		if m.z > 0.0:
+			out.append(m)
+	var near: Array = []
+	for c: Car in cars:
+		if c != target and is_instance_valid(c) and c.visible:
+			near.append([eye.distance_squared_to(c.global_position), c])
+	near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for entry: Array in near:
+		if out.size() >= MAX_CARS:
+			break
+		var m := _mask_of(proj, view, entry[1])
+		if m.z > 0.0:
+			out.append(m)
+	return out
+
+
+# The masks padded to the shader's array, which then reads `count` of them.
+static func padded(masks: PackedVector4Array) -> PackedVector4Array:
+	var out := masks.duplicate()
+	while out.size() < MAX_CARS:
+		out.append(NO_CAR)
+	return out
+
+
+# A car's mask, from its box cached per car and model (the menu swaps a car's
+# model in place).
+func _mask_of(proj: Projection, view: Transform3D, car: Car) -> Vector4:
+	var key := "%d|%s" % [car.get_instance_id(), car.definition.id if car.definition != null else ""]
+	if not _boxes.has(key):
+		if _boxes.size() > 64:
+			_boxes.clear()
+		_boxes[key] = car_box(car)
+	return car_mask(proj, view, car.get_global_transform_interpolated(), _boxes[key])

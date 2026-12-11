@@ -81,9 +81,12 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   by the camera's motion over an 8 ms shutter, from 60 km/h up to full strength at
   200 km/h, at most 3% of the picture's height (2% and 6 taps on touch). Without
   a depth buffer, each pixel's depth is taken from the road's plane under the car;
-  the car (its screen box, or the bottom of the screen from the hood) and the
-  interface stay sharp. There is none in the menu, while paused or rewinding, in
-  the cockpit and overhead views, or for a moment after a cut. At night it
+  the interface, the followed car and the nearest others on the screen (six
+  screen boxes in all, wings included) stay sharp, and so does the hood, from its
+  front edge down (per car, through the live lens). There is none in the menu,
+  while paused or rewinding, in the cockpit and overhead views, while looking back
+  or around from the hood or bumper, or for a moment after a cut (the chase
+  camera's snap or blend, or a teleport); a long frame is not a cut. At night it
   is at half strength, and the FrameGuard turns it off from its last level. It is
   a setting (Settings, Motion blur), on unless the browser asks for reduced
   motion. `?GFX_BLUR=1` or `=0` forces it on or off, and

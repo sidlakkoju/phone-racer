@@ -197,18 +197,20 @@ func _update_blur(delta: float) -> void:
 	if on != _blur_on:
 		_blur_on = on
 		_apply_post()
-	var target: Car = null
-	var mode := 0
+	var chase: ChaseCamera = null
+	var cars: Array = []
 	var moving := false
 	if on:
-		var chase := get_tree().root.get_camera_3d() as ChaseCamera
+		chase = get_tree().root.get_camera_3d() as ChaseCamera
 		var time := drive.time
 		moving = chase != null and not get_tree().paused and not drive.track_building() \
-			and (time == null or not (time.paused or time.rewinding or time.frozen)) and MotionBlur.view_blurs(chase.mode)
+			and (time == null or not (time.paused or time.rewinding or time.frozen))
 		if moving:
-			target = chase.target
-			mode = chase.mode
-	_blur.update(_post_rect.material as ShaderMaterial, camera, delta, moving, target, mode, _day, WebPage.touch())
+			cars.append(drive.car)
+			for c: Competitor in drive.race.competitors:
+				if c.car != null and c.car != drive.car:
+					cars.append(c.car)
+	_blur.update(_post_rect.material as ShaderMaterial, camera, delta, moving, chase, cars, _day, WebPage.touch())
 
 
 func _sync() -> void:
