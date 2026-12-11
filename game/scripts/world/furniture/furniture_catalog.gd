@@ -143,7 +143,34 @@ const STAND_IN := {
 	"flag_pole": Color(0.85, 0.85, 0.85),
 }
 
+# Solid boxes, [corner, size] in the model's frame, that cast a model's sun
+# shadow in place of its own mesh on the web (Graphics.WEB_SHADOWS). The start
+# gantry's truss diagonals, walkway grating and handrail are a few centimetres
+# wide, about a texel of the web's sun shadow 30 m away, so their shadow was a
+# blocky grid that crawled as the camera moved. These keep its outline: the
+# legs, the four chords, the floor plate and side cladding of the beam, the
+# light panel and the screen (art/env/scripts/build_buildings.py start_gantry).
+const SHADOW_BOXES := {
+	"start_gantry": [
+		[Vector3(-0.75, 0.0, 10.15), Vector3(1.5, 0.3, 1.5)],
+		[Vector3(-0.75, 0.0, -11.65), Vector3(1.5, 0.3, 1.5)],
+		[Vector3(-0.3, 0.3, 10.65), Vector3(0.6, 7.1, 0.5)],
+		[Vector3(-0.3, 0.3, -11.15), Vector3(0.6, 7.1, 0.5)],
+		[Vector3(-0.555, 5.945, -10.65), Vector3(0.11, 0.11, 21.3)],
+		[Vector3(0.445, 5.945, -10.65), Vector3(0.11, 0.11, 21.3)],
+		[Vector3(-0.555, 7.295, -10.65), Vector3(0.11, 0.11, 21.3)],
+		[Vector3(0.445, 7.295, -10.65), Vector3(0.11, 0.11, 21.3)],
+		[Vector3(-0.42, 6.01, -10.65), Vector3(0.84, 0.04, 21.3)],
+		[Vector3(-0.56, 6.7, -10.05), Vector3(0.04, 0.68, 20.1)],
+		[Vector3(0.52, 6.7, -10.05), Vector3(0.04, 0.68, 20.1)],
+		[Vector3(0.3, 7.42, -10.65), Vector3(0.2, 0.08, 21.3)],
+		[Vector3(-0.68, 5.15, -2.75), Vector3(0.12, 1.6, 5.5)],
+		[Vector3(-0.42, 7.45, -2.3), Vector3(0.22, 1.79, 4.6)],
+	],
+}
+
 static var _cache := {}
+static var _shadow_meshes := {}
 
 
 static func has_hd() -> bool:
@@ -201,6 +228,43 @@ static func asset(name: String) -> Dictionary:
 			root.free()
 	_cache[name] = out
 	return out
+
+
+## The mesh of a model's SHADOW_BOXES, or null if it has none. It wears the
+## model's own first material, whose shadow shader is already compiled.
+static func shadow_mesh(name: String) -> Mesh:
+	var k := kind(name)
+	if not SHADOW_BOXES.has(k):
+		return null
+	if _shadow_meshes.has(k):
+		return _shadow_meshes[k]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for box: Array in SHADOW_BOXES[k]:
+		var o: Vector3 = box[0]
+		var d: Vector3 = box[1]
+		for axis in 3:
+			for side in 2:
+				var n := Vector3.ZERO
+				n[axis] = 1.0 if side == 1 else -1.0
+				var u := Vector3.ZERO
+				u[(axis + 1) % 3] = d[(axis + 1) % 3]
+				var v := Vector3.ZERO
+				v[(axis + 2) % 3] = d[(axis + 2) % 3]
+				var c := o
+				c[axis] += d[axis] * side
+				var quad := [c, c + u, c + u + v, c + v]
+				if side == 1:
+					quad = [c, c + v, c + u + v, c + u]
+				st.set_normal(n)
+				for t in [0, 1, 2, 0, 2, 3]:
+					st.add_vertex(quad[t])
+	var mesh := st.commit()
+	var src := lod(name, 0)
+	if src != null and src.get_surface_count() > 0:
+		mesh.surface_set_material(0, src.surface_get_material(0))
+	_shadow_meshes[k] = mesh
+	return mesh
 
 
 static func lod(name: String, level: int) -> Mesh:

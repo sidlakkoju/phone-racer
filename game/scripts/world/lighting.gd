@@ -15,6 +15,20 @@ var _hd_key := ""
 var _hd_images: Array[Image] = []
 
 
+# Sizes the web's sun shadow for this frame's lens once the camera has set it
+# (Graphics.fit_shadows).
+class ShadowFit extends Node:
+	var sun: DirectionalLight3D
+
+	func _init(light: DirectionalLight3D) -> void:
+		sun = light
+		process_priority = 100
+		process_mode = Node.PROCESS_MODE_ALWAYS
+
+	func _process(_delta: float) -> void:
+		Graphics.fit_shadows(sun, get_viewport().get_camera_3d())
+
+
 func _init() -> void:
 	sky_material = ShaderMaterial.new()
 	sky_material.shader = load("res://scripts/world/sky.gdshader")
@@ -42,6 +56,8 @@ func _init() -> void:
 	sun = DirectionalLight3D.new()
 	sun.shadow_blur = 1.0
 	add_child(sun)
+	if Graphics.web():
+		add_child(ShadowFit.new(sun))
 	refresh_graphics()
 
 
@@ -174,6 +190,7 @@ func refresh_graphics() -> void:
 func _web_tone() -> void:
 	var in_pass := Graphics.tonemap_in_pass()
 	sun.light_energy = preset.sun_energy * (Graphics.shadowed_light_gain() if sun.shadow_enabled else 1.0)
+	sun.shadow_opacity = Graphics.shadow_opacity(preset.key)
 	var agx := preset.agx_contrast if preset.agx_contrast > 0.0 else _agx_default
 	env.tonemap_agx_contrast = agx * preset.contrast if in_pass else agx
 
