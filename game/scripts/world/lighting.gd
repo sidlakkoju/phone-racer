@@ -160,6 +160,22 @@ func refresh_graphics() -> void:
 		sun.shadow_normal_bias = preset.shadow_normal_bias
 	if preset != null and preset.glow_screen:
 		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	# Last, once every setting has decided whether the sun casts a shadow.
+	if preset != null and Graphics.web():
+		_web_tone()
+
+
+## The web's corrections, keyed on the sun's final shadow state, so a preset, a
+## graphics tier or the FrameGuard turning the sun's shadow on or off all land
+## here (they all end in refresh_graphics). The sun's energy is a uniform, so
+## this compiles nothing. Graphics.WEB.sun_gain says why a shadowed sun needs it.
+## With tonemap_in_pass there are no colour adjustments, so the preset's contrast
+## goes into AgX's own (its saturation, 1.05 at most, is left out).
+func _web_tone() -> void:
+	var in_pass := Graphics.tonemap_in_pass()
+	sun.light_energy = preset.sun_energy * (Graphics.shadowed_light_gain() if sun.shadow_enabled else 1.0)
+	var agx := preset.agx_contrast if preset.agx_contrast > 0.0 else _agx_default
+	env.tonemap_agx_contrast = agx * preset.contrast if in_pass else agx
 
 
 func _set_bands(bands: Array[Texture2D], hd: bool) -> void:

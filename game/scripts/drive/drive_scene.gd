@@ -237,7 +237,9 @@ func _ready() -> void:
 		race.settings.graphics = float(Graphics.tier_index())
 	elif Graphics.mobile() and carried_settings == null and not ResourceLoader.exists(SavePath.of(RaceDirector.SETTINGS_PATH)):
 		race.settings.graphics = float(Graphics.TIERS.find(Graphics.mobile_default_tier()))
-	if Graphics.mobile() or Graphics.settings.output < 1.0:
+	# The web always draws the 3D through a View3D: its size is how the web scales
+	# the 3D, in one upscale (see Graphics.view_output and FrameGuard.WEB_STEPS).
+	if Graphics.mobile() or Graphics.web() or Graphics.settings.output < 1.0:
 		view = View3D.new()
 		add_child(view)
 	if Graphics.mobile() or Graphics.web():
@@ -1031,7 +1033,7 @@ func _apply_graphics() -> void:
 	_graphics_index = i
 	Graphics.use_tier(Graphics.TIERS[i])
 	if view != null:
-		view.set_output(Graphics.settings.output)
+		view.refresh()
 	Graphics.apply(view_3d())
 	lighting().refresh_graphics()
 	if track.surfaces != null:

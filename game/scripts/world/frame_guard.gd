@@ -10,19 +10,21 @@ const STEP_DOWN_AFTER := 3
 const SETTLE_AFTER_TIER := 10.0
 const MAX_FRAME := 0.25
 
-# The web build's ladder, one level per slow second: the 3D picture's
-# resolution in 10% steps, down to 60%. Two more levels, the sun's shadow drawn
-# to WEB_SHADOW_NEAR metres in one map and then no sun shadow, are only set by
-# hand (?GFX_GUARD=5 or 6): changing the shadow mode needs new shader variants
-# for every lit material, which on the web compile mid-drive (tens of links and
-# frames of several hundred ms), so the guard would cause the stutter it is
-# there to stop. Resolution changes compile nothing. A level is given back after
-# WEB_RECOVER_AFTER good seconds; one taken back within WEB_RELAPSE of being
-# given back doubles that wait, so a device on the edge doesn't flicker.
-const WEB_SCALES := [1.0, 0.9, 0.8, 0.7, 0.6]
-const WEB_LEVELS := 7
-## The levels the guard steps through on its own (the resolution steps).
-const WEB_AUTO_LEVELS := 5
+# The web build's ladder, one level per slow second. Each step is [MSAA cut,
+# 3D resolution]. On the desktop the first step draws 4x MSAA at 2x, then the 3D
+# picture's resolution drops in 10% steps to 70% (the 3D is already drawn below
+# the canvas's resolution, see Graphics.view_output, and lower gets soft). Phones
+# draw 2x MSAA anyway and keep the resolution steps down to 60%. Two more levels,
+# the sun's shadow drawn to WEB_SHADOW_NEAR metres in one map and then no sun
+# shadow, are only set by hand (?GFX_GUARD=<steps> and <steps + 1>): changing the
+# shadow mode needs new shader variants for every lit material, which on the web
+# compile mid-drive (tens of links and frames of several hundred ms), so the guard
+# would cause the stutter it is there to stop. MSAA and resolution changes only
+# resize buffers and compile nothing. A level is given back after
+# WEB_RECOVER_AFTER good seconds; one taken back within WEB_RELAPSE of being given
+# back doubles that wait, so a device on the edge doesn't flicker.
+const WEB_STEPS := [[false, 1.0], [true, 1.0], [true, 0.9], [true, 0.8], [true, 0.7]]
+const WEB_TOUCH_STEPS := [[false, 1.0], [false, 0.9], [false, 0.8], [false, 0.7], [false, 0.6]]
 const WEB_SHADOW_NEAR := 60.0
 const WEB_RECOVER_AFTER := 8.0
 const WEB_RECOVER_MAX := 120.0
@@ -135,7 +137,7 @@ func floor_fps() -> float:
 func observe_web(slow_share: float) -> void:
 	if slow_share >= WEB_SLOW_SHARE:
 		_good = 0.0
-		if level < WEB_AUTO_LEVELS - 1:
+		if level < auto_levels() - 1:
 			if _since_recover < WEB_RELAPSE:
 				_recover_after = minf(_recover_after * 2.0, WEB_RECOVER_MAX)
 			set_level(level + 1)
@@ -147,16 +149,35 @@ func observe_web(slow_share: float) -> void:
 			set_level(level - 1)
 
 
+## The web ladder's automatic steps for this device.
+static func web_steps() -> Array:
+	return WEB_TOUCH_STEPS if WebPage.touch() else WEB_STEPS
+
+
+## The levels the guard steps through on its own; two shadow levels follow.
+static func auto_levels() -> int:
+	return web_steps().size()
+
+
+static func levels() -> int:
+	return auto_levels() + 2
+
+
 func set_level(k: int) -> void:
-	k = clampi(k, 0, WEB_LEVELS - 1)
-	var shadows := clampi(k - (WEB_SCALES.size() - 1), 0, 2)
+	var steps := web_steps()
+	k = clampi(k, 0, levels() - 1)
+	var step: Array = steps[mini(k, steps.size() - 1)]
+	var shadows := clampi(k - (steps.size() - 1), 0, 2)
 	var was_shadows := Graphics.guard_shadows
 	level = k
 	_kept_level = k
-	Graphics.guard_scale = WEB_SCALES[mini(k, WEB_SCALES.size() - 1)]
+	Graphics.guard_msaa = step[0]
+	Graphics.guard_scale = step[1]
 	Graphics.guard_shadows = shadows
 	if viewport != null:
-		viewport.scaling_3d_scale = Graphics.settings.scale * Graphics.guard_scale
+		viewport.msaa_3d = Graphics.msaa_mode()
+	if drive != null and drive.view != null:
+		drive.view.refresh()
 	if shadows != was_shadows and drive != null:
 		drive.lighting().refresh_graphics()
 	_settle = WEB_SETTLE_SHADOWS if shadows != was_shadows else WEB_SETTLE

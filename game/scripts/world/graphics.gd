@@ -338,10 +338,28 @@ const WEB := {
 	"static_probes": false,
 	"glow_bicubic": false,
 	"sky_radiance": 256,
+	# Off: an experiment (?GFX_SET=tonemap_in_pass=1). With glow or colour
+	# adjustments on, Compatibility tonemaps in a pass after the MSAA resolve,
+	# which averages HDR samples, so bright edges resolve harder than they
+	# should. This draws no glow or adjustments so the scene's shaders tonemap
+	# instead. But Compatibility draws a shadowed sun as a second, additive pass
+	# that is tonemapped on its own, so sunlit surfaces clip (see sun_gain).
+	"tonemap_in_pass": false,
+	# The sun's energy on the web while it casts a shadow, and the menu's key
+	# light's (see shadowed_light_gain). Compatibility draws a
+	# shadowed directional light as an additive pass encoded on its own and added
+	# to the sRGB-encoded base pass: srgb(base) + srgb(sun) instead of
+	# srgb(base + sun), about 1.5-1.7x too bright on sunlit surfaces next to
+	# Forward+. An unshadowed sun is drawn in the base pass and needs none.
+	# ?GFX_SET=sun_gain=1 shows the plain sun.
+	"sun_gain": 0.42,
 }
 
-## Tallest 3D picture the desktop web version draws, in pixels.
-const WEB_MAX_HEIGHT := 1440.0
+## The desktop web version draws the 3D at no more than this many canvas
+## pixels per CSS pixel, and at no more than WEB_MAX_HEIGHT rows, and the
+## browser scales it to the canvas.
+const WEB_MAX_PIXEL_RATIO := 1.65
+const WEB_MAX_HEIGHT := 1800.0
 # Phones render the 3D at this fraction of the screen's real resolution and
 # draw the UI sharp. The page reports at most a 2x screen (web/shell.html), so
 # on a 3x phone the fraction of the canvas is 1.5 times this.
@@ -356,6 +374,8 @@ static var view: Viewport
 ## shadow drawn near the camera only (1) or not at all (2).
 static var guard_scale := 1.0
 static var guard_shadows := 0
+## The web FrameGuard's first cut: 4x MSAA drawn at 2x.
+static var guard_msaa := false
 
 
 static func _env_tier() -> String:
@@ -474,16 +494,12 @@ static func _load(name: String) -> Dictionary:
 			s.output = minf(WEB_TOUCH_OUTPUT.get(name, 0.6) * WebPage.pixel_ratio_cut(), 1.0)
 			# Phone GPUs pay for every sample; 2x keeps the edges clean at this size.
 			s.aa = "msaa2"
-		else:
-			# A high-density screen makes the canvas twice the page's size or more;
-			# draw the 3D at no more than WEB_MAX_HEIGHT rows and let the browser scale.
-			var rows := float(DisplayServer.window_get_size().y)
-			if rows > WEB_MAX_HEIGHT:
-				s.output = WEB_MAX_HEIGHT / rows
+		# The desktop's 3D size follows the window: see view_output().
 	elif OS.has_feature("mobile") or env("GFX_MOBILE") == "1":
 		_mobile(s, name)
 	if env("GFX_AA") != "":
 		s.aa = env("GFX_AA")
+	# On the web a scale below 1 adds a second upscale; GFX_OUTPUT sizes View3D.
 	if env("GFX_SCALE") != "":
 		s.scale = float(env("GFX_SCALE"))
 	if env("GFX_OUTPUT") != "":
@@ -520,6 +536,43 @@ static func _load(name: String) -> Dictionary:
 	return s
 
 
+## The 3D picture's size as a fraction of a window `rows` pixels tall. On the
+## desktop web a high-density screen makes the canvas twice the page's size or
+## more, so the 3D is drawn at no more than WEB_MAX_PIXEL_RATIO and WEB_MAX_HEIGHT
+## and the browser scales it up; the web FrameGuard's resolution cut comes on top,
+## in the same single upscale.
+static func view_output(rows: float) -> float:
+	var k: float = settings.output
+	if not web():
+		return k
+	if not WebPage.touch() and env("GFX_OUTPUT") == "":
+		var ratio := maxf(DisplayServer.screen_get_scale(), 1.0)
+		k = minf(minf(WEB_MAX_PIXEL_RATIO / ratio, WEB_MAX_HEIGHT / maxf(rows, 1.0)), 1.0)
+	return k * guard_scale
+
+
+## The factor on a shadow-casting light's energy: WEB.sun_gain on the web (which
+## says why), 1 elsewhere and with tonemap_in_pass. Only for lights that cast a
+## shadow; Compatibility draws the others in the base pass.
+static func shadowed_light_gain() -> float:
+	return float(settings.get("sun_gain", 1.0)) if web() and not tonemap_in_pass() else 1.0
+
+
+## True when the web build tonemaps in the scene's shaders (see WEB).
+static func tonemap_in_pass() -> bool:
+	return web() and bool(settings.get("tonemap_in_pass", false))
+
+
+## The MSAA a viewport draws with for the current settings and web FrameGuard cut.
+static func msaa_mode() -> Viewport.MSAA:
+	match settings.aa:
+		"msaa":
+			return Viewport.MSAA_2X if guard_msaa else Viewport.MSAA_4X
+		"msaa2":
+			return Viewport.MSAA_2X
+	return Viewport.MSAA_DISABLED
+
+
 static func _atlas_size(want: int) -> int:
 	var size := want
 	var rd := RenderingServer.get_rendering_device()
@@ -533,7 +586,8 @@ static func _atlas_size(want: int) -> int:
 static func apply(viewport: Viewport) -> void:
 	view = viewport
 	quality()
-	viewport.scaling_3d_scale = settings.scale * guard_scale
+	# The web FrameGuard's resolution cut sizes View3D's picture (view_output).
+	viewport.scaling_3d_scale = settings.scale
 	viewport.anisotropic_filtering_level = settings.aniso as Viewport.AnisotropicFiltering
 	viewport.mesh_lod_threshold = settings.mesh_lod_threshold
 	viewport.use_debanding = settings.debanding
@@ -541,7 +595,7 @@ static func apply(viewport: Viewport) -> void:
 	viewport.fsr_sharpness = settings.fsr_sharpness
 	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	viewport.use_taa = false
-	viewport.msaa_3d = Viewport.MSAA_DISABLED
+	viewport.msaa_3d = msaa_mode()
 	match settings.scale_mode:
 		"fsr":
 			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
@@ -564,10 +618,8 @@ static func apply(viewport: Viewport) -> void:
 			viewport.use_taa = true
 			viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
 			temporal = true
-		"msaa":
-			viewport.msaa_3d = Viewport.MSAA_4X
-		"msaa2":
-			viewport.msaa_3d = Viewport.MSAA_2X
+		"msaa", "msaa2":
+			pass
 		"fxaa":
 			viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 		"metalfx":
@@ -604,7 +656,9 @@ static func tweak(env: Environment, sun: DirectionalLight3D, sun_angle: float) -
 	env.ssr_enabled = settings.ssr
 	env.ssr_max_steps = settings.ssr_steps
 	env.ssr_depth_tolerance = 0.2
-	env.glow_enabled = settings.glow
+	env.glow_enabled = settings.glow and not tonemap_in_pass()
+	if web():
+		env.adjustment_enabled = not tonemap_in_pass()
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN if settings.glow_blend == "screen" else Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.fog_enabled = settings.fog
 	env.sdfgi_enabled = settings.sdfgi

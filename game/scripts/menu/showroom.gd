@@ -45,8 +45,9 @@ func _ready() -> void:
 	key_light.name = "KeyLight"
 	key_light.spot_range = 14.0
 	key_light.spot_angle = 38.0
-	key_light.light_energy = 1.6
 	key_light.shadow_enabled = true
+	# A shadowed light: the web draws it too bright without the gain (Graphics.WEB.sun_gain).
+	key_light.light_energy = 1.6 * Graphics.shadowed_light_gain()
 	key_light.visible = false
 	add_child(key_light)
 	visible = false
