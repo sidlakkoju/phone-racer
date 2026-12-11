@@ -15,12 +15,15 @@ var rolling := 0.0
 var brake_full := 15.0
 var top_speed := 80.0
 var mass := 1450.0
+## The tuning these limits come from (for the native line solver).
+var tuning: CarTuning
 
 var _accel_table := PackedFloat32Array()
 const TABLE_STEP := 1.0
 
 
 func _init(t: CarTuning) -> void:
+	tuning = t
 	mass = t.mass
 	mu_lat = t.tire_grip * LAT_FACTOR
 	mu_brake = t.tire_grip * BRAKE_FACTOR
