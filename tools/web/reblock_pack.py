@@ -13,7 +13,7 @@ rewrites the pack's directory for the new offsets, sizes and MD5s. The resources
 bytes are unchanged once decompressed; only the web packs are touched.
 
 Needs the zstd command-line tool or Python 3.14's compression.zstd; without
-either it leaves the packs as they are.
+either it leaves the packs as they are, except on CI (CI set), where it fails.
 """
 import concurrent.futures
 import hashlib
@@ -134,6 +134,9 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     zstd = codec()
     if zstd is None:
+        # CI must publish the small packs; a local build may go without.
+        if os.environ.get("CI"):
+            sys.exit("reblock_pack.py: no zstd tool (or Python 3.14) on CI; install zstd")
         print("reblock_pack.py: no zstd tool (or Python 3.14), so the web packs stay as exported", file=sys.stderr)
         sys.exit(0)
     for p in sys.argv[1:]:

@@ -130,7 +130,7 @@ grep -E "ERROR|SCRIPT ERROR" "$out.log" | head -20 || true
 [[ -f "$out/index.pck" && -f "$out/index.mobile.pck" ]] || { echo "export failed, see $out.log" >&2; exit 1; }
 # Godot compresses scenes and meshes in 4 KiB zstd blocks, which neither compress
 # well nor gzip on the way; recompress each as one block (tools/web/reblock_pack.py).
-python3 "$root/tools/web/reblock_pack.py" "$out/index.pck" "$out/index.mobile.pck"
+python3 "$root/tools/web/reblock_pack.py" "$out"/index{,.mobile,.etc2}.pck(N)
 mkdir -p "$out/fonts"
 cp "$root/game/ui/fonts/InterTight.ttf" "$root/game/ui/fonts/JetBrainsMono.ttf" "$out/fonts/"
 cp "$root/art/env/brand/roadster_side.png" "$out/roadster.png"

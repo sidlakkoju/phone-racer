@@ -68,7 +68,8 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   fonts. Godot stores them as zstd in 4 KiB blocks, which compress poorly and
   don't shrink further under the server's gzip; each becomes a single level-19
   block, which Godot reads the same way. The packs download about 12 MB smaller.
-  It uses the `zstd` tool, or Python 3.14's `compression.zstd`.
+  It uses the `zstd` tool, or Python 3.14's `compression.zstd`; on CI it fails
+  without either.
 - The depth prepass is off on the web (`project.godot`): it drew every opaque
   object twice, and Apple's GPUs hide overdraw themselves.
 - Frame pacing: the page measures the display's refresh rate while the game
