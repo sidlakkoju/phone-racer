@@ -58,6 +58,7 @@ func _go() -> void:
 	_web_ladder(d)
 	_web_jitter()
 	_web_density()
+	_web_post()
 	print("frame_guard_test: %d failures" % failures)
 	quit(1 if failures > 0 else 0)
 
@@ -152,3 +153,30 @@ func _web_density() -> void:
 	_check(is_equal_approx(Graphics.web_density(hd, 2.0, true, 0.5, 0.6, false), 0.3), "web: phone minimum is unchanged")
 	_check(is_equal_approx(Graphics.web_density(hd * 2, 2.0, true, 0.5, 1.0, false), 0.5), "web: no extra pixels above the phone budget")
 	_check(is_equal_approx(Graphics.web_density(hd * 3, 3.0, false, 1.0, 1.0, false), 2.0 / 3.0), "web: a 6K canvas caps the extra detail at 4K")
+
+
+# Exercise the web viewport arrangement on a headless desktop build.
+func _web_post() -> void:
+	var view := View3D.new()
+	if view._post == null:
+		view.remove_child(view.viewport)
+		# The dummy renderer cannot compile the web shader's texture samplers.
+		var saved := View3D._post_shader
+		View3D._post_shader = Shader.new()
+		View3D._post_shader.code = "shader_type canvas_item; uniform bool blur; uniform bool fxaa;"
+		view._build_post()
+		View3D._post_shader = saved
+	get_root().add_child(view)
+	view._blur_on = true
+	view._apply_post()
+	_check(view._rect.material == view._post_rect.material and view._rect.texture == view.viewport.get_texture(), "web: native resolution runs the shader on the final picture")
+	_check(view._post.size == View3D.POST_IDLE, "web: no full-size intermediate at native resolution")
+	view.set_output(0.75)
+	_check(view._rect.material == null and view._rect.texture == view._post.get_texture(), "web: lower resolution applies the shader before upscaling")
+	_check(view._post.size == view.viewport.size and view._post.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "web: intermediate matches the rendered pixels")
+	view.set_output(1.0)
+	_check(view._rect.material != null and view._post.size == View3D.POST_IDLE, "web: recovery releases the intermediate again")
+	view._blur_on = false
+	view._apply_post()
+	_check(view._rect.material == null and view._rect.texture == view.viewport.get_texture(), "web: disabling effects removes the shader")
+	view.free()

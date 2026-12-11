@@ -118,7 +118,9 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   `?GFX_GUARD=<0-6>` holds a level. 5 draws the sun shadow only near the camera
   and 6 turns it off.
 - Motion blur (`MotionBlur`, `game/scripts/world/motion_blur.gd`) is drawn in the
-  same post pass as FXAA (`web_post.gdshader`), on the 3D's own pixels. It blurs
+  same pass as FXAA (`web_post.gdshader`), on the 3D's own pixels. At canvas
+  resolution the final picture runs the shader directly. Only a smaller 3D
+  image needs an intermediate render target before upscaling. Motion blur acts
   by the camera's motion over an 8 ms shutter, from 60 km/h up to full strength at
   200 km/h, at most 3% of the picture's height (2% and 6 taps on touch). Without
   a depth buffer, each pixel's depth is taken from the road's plane under the car;
