@@ -212,6 +212,7 @@ func _add_other_cars() -> void:
 		c.definition = def
 		c.tuning = def.load_tuning()
 		c.body_color = def.paint(0)
+		c.contact_shadow = false
 		c.process_mode = Node.PROCESS_MODE_DISABLED
 		c.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		c.freeze = true

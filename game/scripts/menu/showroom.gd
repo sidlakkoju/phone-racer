@@ -91,6 +91,7 @@ func _make_car(def: CarDefinition, paint: Color) -> Car:
 	c.definition = def
 	c.tuning = def.load_tuning()
 	c.body_color = paint
+	c.contact_shadow = false
 	c.process_mode = Node.PROCESS_MODE_DISABLED
 	c.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	c.freeze = true
