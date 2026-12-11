@@ -4,6 +4,7 @@ render_mode cull_disabled;
 // Ground laid over a tunnel roof and behind retaining walls. It samples the terrain's
 // lawn texture in world space, so it reads as the same grass.
 #include "res://scripts/world/flood.gdshaderinc"
+#include "res://scripts/world/far_shadow.gdshaderinc"
 
 uniform sampler2D lawn_ar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
@@ -29,5 +30,6 @@ void fragment() {
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.3;
 	EMISSION = flood_light(world_pos, normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz), a, 0.9, CAMERA_POSITION_WORLD);
+	FAR_SHADOW_APPLY(world_pos, normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz))
 	COMPAT_ENCODE_OUTPUT
 }
