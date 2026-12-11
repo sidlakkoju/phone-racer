@@ -666,22 +666,27 @@ const engine = new Engine(GODOT_CONFIG);
 		fail('This browser is missing what the game needs to run:\n' + missing.join('\n') + '\n\nTry a recent Chrome, Firefox or Safari.', '', false);
 		return;
 	}
-	// index.pck has the textures in desktop GPU formats (S3TC/BPTC/RGTC) and
-	// index.mobile.pck in phone ones (ETC2/ASTC). Load the one this GPU can sample:
-	// the engine would decode the other kind into uncompressed textures.
-	// ?pack=desktop or ?pack=mobile forces either.
+	// index.pck has the textures in desktop GPU formats (S3TC/BPTC/RGTC),
+	// index.mobile.pck in phone ones (ETC2, ASTC 4x4 and 8x8) and index.etc2.pck in
+	// phone ones for GPUs without ASTC (ETC2, and ASTC 4x4 decoded on load for the few
+	// textures that have it). Load the one this GPU can sample: the engine would decode
+	// the other kinds into uncompressed textures.
+	// ?pack=desktop, ?pack=mobile or ?pack=etc2 forces one.
 	function texturePack() {
-		const mobile = (window.phoneRacerConfig || {}).mobilePack;
+		const config = window.phoneRacerConfig || {};
+		const mobile = config.mobilePack;
 		if (!mobile) return null;
+		const etc2 = config.etc2Pack || mobile;
 		const forced = new URLSearchParams(location.search).get('pack');
-		if (forced) return forced === 'mobile' ? mobile : null;
+		if (forced) return forced === 'mobile' ? mobile : forced === 'etc2' ? etc2 : null;
 		const gl = document.createElement('canvas').getContext('webgl2');
 		if (!gl) return null;
 		const exts = gl.getSupportedExtensions() || [];
 		const lose = gl.getExtension('WEBGL_lose_context');
 		if (lose) lose.loseContext();
 		const desktop = exts.includes('WEBGL_compressed_texture_s3tc') && exts.includes('EXT_texture_compression_bptc');
-		return !desktop && exts.includes('WEBGL_compressed_texture_etc') ? mobile : null;
+		if (desktop || !exts.includes('WEBGL_compressed_texture_etc')) return null;
+		return exts.includes('WEBGL_compressed_texture_astc') ? mobile : etc2;
 	}
 	// sw.js keeps the game's files on this device (tools/build_web.sh names them by
 	// content). On a first visit, wait briefly for it to take over the page, so this

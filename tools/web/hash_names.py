@@ -16,7 +16,7 @@ build changes it, and a page always gets files from one build.
   found from one base name, so its files share a hash of all of them:
   index.<hash>.wasm and so on, with the config's "executable" set to index.<hash>.
 - The packs: index.<hash>.pck is the config's mainPack; index.mobile.<hash>.pck
-  goes in config.js, which shell.html reads.
+  and index.etc2.<hash>.pck go in config.js, which shell.html reads.
 - config.js becomes config.<hash>.js, and the page's fonts and car picture get
   their hash too, so the loading screen draws without asking the network.
 index.html, sw.js, the manifest and the icons keep their names.
@@ -73,10 +73,12 @@ def finish(out, signal):
         rename("index." + part, exe + "." + part)
     main_pack = rename("index.pck", hashed("index.pck", digest(os.path.join(out, "index.pck"))))
     mobile = rename("index.mobile.pck", hashed("index.mobile.pck", digest(os.path.join(out, "index.mobile.pck"))))
+    etc2 = rename("index.etc2.pck", hashed("index.etc2.pck", digest(os.path.join(out, "index.etc2.pck"))))
 
     config = "window.phoneRacerConfig = %s;\n" % json.dumps({
         "signal": signal,
         "mobilePack": {"file": mobile, "size": os.path.getsize(os.path.join(out, mobile))},
+        "etc2Pack": {"file": etc2, "size": os.path.getsize(os.path.join(out, etc2))},
     })
     config_name = "config.%s.js" % hashlib.sha256(config.encode()).hexdigest()[:16]
     with open(os.path.join(out, config_name), "w") as f:
@@ -112,7 +114,7 @@ def finish(out, signal):
         page_files.append(new)
     with open(page, "w") as f:
         f.write(html)
-    for name in [exe + ".*", main_pack, mobile, config_name] + libs + page_files:
+    for name in [exe + ".*", main_pack, mobile, etc2, config_name] + libs + page_files:
         print("  " + name)
 
 

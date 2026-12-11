@@ -128,10 +128,13 @@ godot --headless --export-release Web "$out/index.html" > "$out.log" 2>&1 || tru
 godot --headless --export-pack "Web mobile" "$out/index.mobile.pck" >> "$out.log" 2>&1 || true
 grep -E "ERROR|SCRIPT ERROR" "$out.log" | head -20 || true
 [[ -f "$out/index.pck" && -f "$out/index.mobile.pck" ]] || { echo "export failed, see $out.log" >&2; exit 1; }
+# Phones with ASTC get their colour textures as ASTC 8x8 (tools/web/web_astc.py): the
+# export is kept as index.etc2.pck for those without, and index.mobile.pck rewritten.
+python3 "$root/tools/web/web_astc.py" "$web_game" "$out"
 mkdir -p "$out/fonts"
 cp "$root/game/ui/fonts/InterTight.ttf" "$root/game/ui/fonts/JetBrainsMono.ttf" "$out/fonts/"
 cp "$root/art/env/brand/roadster_side.png" "$out/roadster.png"
-# This also writes config.js, which names the mobile pack and the pairing server
+# This also writes config.js, which names the phone packs and the pairing server
 # the phone link uses (web/signal; ?signal= overrides it).
 python3 "$root/tools/web/hash_names.py" finish "$out" "${PHONE_RACER_SIGNAL:-}"
 cp "$root/game/web/sw.js" "$root/game/web/manifest.webmanifest" "$out/"
