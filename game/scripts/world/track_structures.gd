@@ -1081,6 +1081,11 @@ func _collide(size: Vector3, xf: Transform3D) -> void:
 
 ## Turns the crossing's pieces into one MultiMesh per asset and detail level.
 func _flush(pacer: BuildPacer = null) -> void:
+	var names := _items.keys()
+	for key: Array in _bent:
+		if not names.has(key[0]):
+			names.append(key[0])
+	await track.fetch(FurnitureCatalog.paths_of(names))
 	for asset: String in _items:
 		var xfs: Array = _items[asset]
 		var begin := 0.0

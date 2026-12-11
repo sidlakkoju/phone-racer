@@ -14,6 +14,9 @@ var _next := 0
 var _done := 0
 var _started := 0
 var _inline := false
+# Web: the baked clips come in a later pack (WebContent), so this waits for it instead
+# of rendering them.
+var _waiting := false
 
 # Main-thread time spent rendering clips per poll() where there are no threads.
 const INLINE_BUDGET_USEC := 6000
@@ -80,7 +83,9 @@ func start(params: Dictionary, include_sfx: bool) -> void:
 	if OS.has_feature("nothreads"):
 		_inline = true
 		if not keep_float:
-			_reuse()
+			_waiting = not WebContent.has(BAKED)
+			if not _waiting:
+				_reuse()
 		return
 	var workers := clampi(OS.get_processor_count() - 3, 2, 7)
 	if OS.get_environment("AUDIO_THREADS") != "":
@@ -116,7 +121,7 @@ func _keep(clip: AudioClip, job: Dictionary) -> void:
 
 
 static func _load_baked() -> void:
-	if _baked_loaded:
+	if _baked_loaded or not WebContent.has(BAKED):
 		return
 	_baked_loaded = true
 	if not ResourceLoader.exists(BAKED):
@@ -153,6 +158,11 @@ func _work() -> void:
 
 
 func poll() -> bool:
+	if _waiting:
+		if not WebContent.has(BAKED):
+			return false
+		_waiting = false
+		_reuse()
 	if _inline:
 		# At least one clip per poll, then more while the last one's time still fits.
 		var until := Time.get_ticks_usec() + INLINE_BUDGET_USEC
@@ -178,6 +188,9 @@ func poll() -> bool:
 
 
 func finish() -> void:
+	if _waiting:
+		_waiting = false
+		_reuse()
 	var reusing := _inline and not keep_float
 	if _inline:
 		while _next < _jobs.size():

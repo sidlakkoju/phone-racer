@@ -1,0 +1,45 @@
+{
+  "_about": [
+    "The web build's content packs (tools/web/split_pck.py). The page starts the game with the core pack,",
+    "everything not listed here, and fetches these after the menu shows, in this order. The game waits for",
+    "one when it needs a file in it (scripts/web/web_content.gd). Patterns are matched against whole paths",
+    "under res://; * crosses folders. A file left out stays in the core, which is always safe.",
+    "tools/web/pack_check.gd fails the build when a file in the core refers to one moved here.",
+    "phones_on_demand: phones download the pack at once but only into the service worker's cache, and",
+    "load it when the game asks for it (shell.html), to keep the tab's memory down."
+  ],
+  "packs": [
+    {
+      "name": "drive",
+      "files": ["audio/baked/*"]
+    },
+    {
+      "name": "skies",
+      "files": ["env/sky/golden_fallback.res", "env/sky/night_fallback.res"]
+    },
+    {
+      "name": "car-gt3rs",
+      "files": ["cars/gt3rs/*.glb", "cars/gt3rs/*.png"],
+      "phones_on_demand": true
+    },
+    {
+      "name": "playground",
+      "files": ["env/hd/playground_*.glb", "env/hd/textures/playground_*"]
+    },
+    {
+      "name": "extras",
+      "files": [
+        "env/hd/pit_building_s.glb", "env/hd/pit_building_m.glb",
+        "env/hd/pit_wall_s.glb", "env/hd/pit_wall_m.glb",
+        "env/hd/paddock_s.glb", "env/hd/paddock_m.glb",
+        "env/hd/grandstand_small.glb", "env/hd/grandstand_large.glb",
+        "env/hd/arch_*.glb", "env/hd/coping.glb", "env/hd/deck_slab.glb", "env/hd/girder.glb",
+        "env/hd/lining_*.glb", "env/hd/parapet_*.glb", "env/hd/pilaster_*.glb", "env/hd/plate_girder.glb",
+        "env/hd/plinth.glb", "env/hd/portal_*.glb", "env/hd/steel_deck.glb", "env/hd/wall_*.glb",
+        "env/hd/textures/struct_*", "env/hd/textures/structures_*",
+        "env/hd/textures/world_grime_mask.png"
+      ],
+      "phones_on_demand": true
+    }
+  ]
+}

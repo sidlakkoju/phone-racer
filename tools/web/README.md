@@ -75,6 +75,29 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   block, which Godot reads the same way. The packs download about 12 MB smaller.
   It uses the `zstd` tool, or Python 3.14's `compression.zstd`; on CI it fails
   without either.
+- Each reblocked pack is then split (`split_pck.py`, by the rules in `packs.json`) into
+  a core that the page boots with (about half the bytes) and later packs: `drive`
+  (the baked sounds), `skies` (the golden and night skies), `car-gt3rs`,
+  `playground` and `extras` (the small and medium venues' buildings and the drawn
+  tracks' structures). Only resources move; scripts, shaders and settings stay in
+  the core. `pack_check.gd` fails the build if a resource in one pack refers to
+  one in a later pack (car definitions on the web name their model by path,
+  `web_cars.py`, so a car's model can wait in its own pack).
+- Once the menu is up, the page downloads the later packs one at a time at low
+  priority, writes each into the engine's file system between frames and the game
+  mounts it (`WebContent`, `game/scripts/web/web_content.gd`, about 1 ms each). On a
+  touch device `car-gt3rs` and `extras` only go into the service worker's cache
+  and are mounted when something asks for them, which keeps their 40 MB out of
+  the phone's memory until then. Anything that needs a later pack asks for it
+  first: picking the GT3 RS, a sky, the playground or starting a drive waits
+  behind a "Downloading" card with the bytes so far, and the car or sky changes
+  when it is in. A saved car or sky is fetched before the menu appears (for up to 20 s; then
+  the menu opens with a car and sky from the core). A download that makes no
+  progress for 20 s is dropped and retried; after two failures the card says it
+  can't download it and is retrying.
+  `?packs=hold` downloads nothing until asked (to test the waits), `?packs=lazy`
+  or `?packs=eager` picks either behaviour, and `phoneRacer.packState()` reports
+  each pack's bytes and state.
 - The depth prepass is off on the web (`project.godot`): it drew every opaque
   object twice, and Apple's GPUs hide overdraw themselves.
 - Frame pacing: the page measures the display's refresh rate while the game

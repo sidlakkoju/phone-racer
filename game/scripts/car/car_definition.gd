@@ -8,6 +8,9 @@ extends Resource
 @export var engine_sound: EngineSound
 @export var model: PackedScene
 @export var detailed_model_path := ""
+## The model by path instead, loaded when the car is built (the web copy's cars, whose
+## models can come in a later pack: tools/web/web_cars.py).
+@export var model_file := ""
 @export var show_branding := true
 @export var driver_eye := Vector3.ZERO
 @export var model_offset := Vector3.ZERO
@@ -34,6 +37,8 @@ func model_scene() -> PackedScene:
 		var detailed := load(detailed_model_path) as PackedScene
 		if detailed != null:
 			return detailed
+	if model_file != "" and ResourceLoader.exists(model_file):
+		return load(model_file) as PackedScene
 	return model
 
 
@@ -41,7 +46,18 @@ func model_scene() -> PackedScene:
 func model_path() -> String:
 	if detailed_model_path != "" and ResourceLoader.exists(detailed_model_path):
 		return detailed_model_path
+	if model_file != "":
+		return model_file
 	return model.resource_path if model != null else ""
+
+
+## Every model the car may load, for asking the web for their packs (WebContent).
+func model_paths() -> PackedStringArray:
+	var out := PackedStringArray()
+	for path in [detailed_model_path, model_file]:
+		if path != "":
+			out.append(path)
+	return out
 
 
 func name_shown() -> String:

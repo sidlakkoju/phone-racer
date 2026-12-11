@@ -515,6 +515,169 @@ const GODOT_CONFIG = $GODOT_CONFIG;
 const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 const engine = new Engine(GODOT_CONFIG);
 
+// Content packs. The game starts with the core pack (everything the menu shows) and
+// the rest comes in packs of its own (tools/web/packs.json, listed in config.js):
+// the sounds, the other skies, the GT3 RS, the playground, the parts of drawn tracks.
+// Once the game is up (startPacks), each is fetched in turn at low priority, through
+// the service worker, which keeps it like the rest; then it is put in the file system
+// between frames and the game mounts it (onPack, scripts/web/web_content.gd). When the
+// game needs one first it asks for it (wantPack), and waits behind its busy card.
+//
+// Phones fetch the big ones that are seldom used (phones_on_demand) at once too, but
+// only into the worker's cache: a pack in the file system takes its size in memory for
+// as long as the page is open, and iPhone Safari closes a tab past a few hundred MB.
+// When the game asks for one, it is read back from the device.
+// ?packs=eager or lazy forces either way; ?packs=hold fetches nothing until asked.
+(function () {
+	const pr = window.phoneRacer;
+	const mode = new URLSearchParams(location.search).get('packs') || (pr.touch ? 'lazy' : 'eager');
+	const packs = new Map();
+	const arrived = [];
+	let started = false;
+	let prefetching = false;
+	// A download with no bytes for this long is dropped and tried again (the game waits
+	// as long, WebContent.PATIENCE, where it has something else to show).
+	const STALL_MS = 20000;
+	pr.onPack = null;
+
+	// `variant`: the main pack's kind, desktop, mobile or etc2; each has its own packs.
+	pr.setupPacks = function (variant) {
+		for (const p of ((window.phoneRacerConfig || {}).packs || [])) {
+			const file = p[variant] || p.desktop;
+			packs.set(p.name, {
+				name: p.name, file: file.file, size: file.size, state: 'waiting', got: 0, wanted: false, fails: 0, job: null,
+				onDemand: mode === 'hold' || (mode === 'lazy' && !!p.phones_on_demand),
+			});
+		}
+	};
+	// For the game: {name: [bytes so far, size, state, failed downloads]}.
+	pr.packState = function () {
+		const out = {};
+		for (const p of packs.values()) out[p.name] = [p.got, p.size, p.state, p.fails];
+		return JSON.stringify(out);
+	};
+	// Packs put in the file system before the game listened: [[name, path]...].
+	pr.takePacks = function () { return JSON.stringify(arrived.splice(0)); };
+	pr.wantPack = function (name) {
+		const p = packs.get(name);
+		if (!p || p.state === 'mounted') return;
+		p.wanted = true;
+		if (!p.job) load(p);
+	};
+	// Nothing in the game waits for it any more.
+	pr.unwantPack = function (name) {
+		const p = packs.get(name);
+		if (p) p.wanted = false;
+	};
+	pr.startPacks = function () {
+		if (started) return;
+		started = true;
+		prefetch();
+	};
+
+	function prefetch() {
+		if (prefetching || mode === 'hold') return;
+		const p = [...packs.values()].find((q) => q.state === 'waiting' && !q.job);
+		if (!p) return;
+		prefetching = true;
+		load(p).then(() => { prefetching = false; prefetch(); });
+	}
+
+	function load(p) {
+		if (!p.job) p.job = run(p).finally(() => { p.job = null; });
+		return p.job;
+	}
+
+	async function run(p) {
+		for (;;) {
+			const keep = p.wanted || !p.onDemand;
+			p.state = 'loading';
+			p.got = 0;
+			let bytes;
+			try {
+				bytes = await download(p, keep);
+			} catch (e) {
+				console.warn('Pack ' + p.name + ': ' + (e && e.message || e));
+				p.fails += 1;
+				p.state = 'failed';
+				// Give up on prefetching it after a few tries; keep trying while the game
+				// waits (the game says so after two, and moves on where it can).
+				if (!p.wanted && p.fails >= 3) return;
+				await new Promise((r) => setTimeout(r, Math.min(p.wanted ? 4000 : 15000, 1000 * 2 ** p.fails)));
+				continue;
+			}
+			if (bytes) {
+				await betweenFrames();
+				deliver(p, bytes);
+				return;
+			}
+			p.state = 'cached';
+			// Asked for while it downloaded only for the cache: read it back now.
+			if (!p.wanted) return;
+		}
+	}
+
+	// The bytes, or with keep false, just the download (the worker keeps a copy). A
+	// download with no bytes for STALL_MS is dropped, to be tried again.
+	async function download(p, keep) {
+		const abort = new AbortController();
+		let timer = 0;
+		const kick = () => {
+			clearTimeout(timer);
+			timer = setTimeout(() => abort.abort(), STALL_MS);
+		};
+		kick();
+		try {
+			const response = await fetch(p.file, { priority: p.wanted ? 'high' : 'low', signal: abort.signal });
+			if (!response.ok) throw new Error(p.file + ': HTTP ' + response.status);
+			const out = keep ? new Uint8Array(p.size) : null;
+			let at = 0;
+			const reader = response.body.getReader();
+			for (;;) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				kick();
+				if (at + value.length > p.size) throw new Error(p.file + ' is larger than config.js says');
+				if (out) out.set(value, at);
+				at += value.length;
+				p.got = at;
+			}
+			if (at !== p.size) throw new Error(p.file + ' ended at ' + at + ' of ' + p.size + ' bytes');
+			return out;
+		} catch (e) {
+			const stalled = abort.signal.aborted;
+			// Stop the rest of the body coming.
+			abort.abort();
+			throw stalled ? new Error(p.file + ': no bytes for ' + STALL_MS / 1000 + ' s') : e;
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	// Right after a frame, so copying doesn't lengthen one.
+	function betweenFrames() {
+		return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+	}
+
+	function deliver(p, bytes) {
+		const path = '/packs/' + p.name + '.pck';
+		const t = performance.now();
+		const fs = engine.rtenv && engine.rtenv.FS;
+		if (fs) {
+			// The file takes the downloaded bytes as they are, without a copy.
+			try { fs.mkdirTree('/packs'); } catch (e) { /* there already */ }
+			fs.writeFile(path, bytes, { canOwn: true });
+		} else {
+			engine.copyToFS(path, bytes);
+		}
+		p.state = 'mounted';
+		p.got = p.size;
+		console.log('Pack ' + p.name + ': ' + (p.size / 1048576).toFixed(1) + ' MB in the file system in ' + (performance.now() - t).toFixed(1) + ' ms');
+		if (pr.onPack) pr.onPack(p.name, path);
+		else arrived.push([p.name, path]);
+	}
+}());
+
 (function () {
 	const loading = document.getElementById('loading');
 	const ready = document.getElementById('ready');
@@ -570,6 +733,7 @@ const engine = new Engine(GODOT_CONFIG);
 
 	function showGame() {
 		loading.hidden = true;
+		window.phoneRacer.startPacks();
 		document.body.classList.add('started');
 		if (!window.phoneRacer.touch) {
 			document.getElementById('canvas').focus();
@@ -709,6 +873,8 @@ const engine = new Engine(GODOT_CONFIG);
 		}
 	}
 	const pack = texturePack();
+	const config = window.phoneRacerConfig || {};
+	window.phoneRacer.setupPacks(!pack ? 'desktop' : pack === config.etc2Pack ? 'etc2' : 'mobile');
 	serviceWorker().then(() => engine.startGame({
 		...(pack ? { mainPack: pack.file, fileSizes: Object.assign({}, GODOT_CONFIG.fileSizes, { [pack.file]: pack.size }) } : {}),
 		onProgress: function (current, total) {

@@ -159,6 +159,19 @@ func _ready() -> void:
 		complete = true
 
 
+## The models the pieces and the parked cars are made of. On the web they come in a later
+## pack (WebContent), which DriveScene.playground_first waits for.
+static func content_paths() -> PackedStringArray:
+	var out := PackedStringArray()
+	for entry in LAYOUT:
+		out.append("%s/%s.glb" % [MODEL_DIR, entry[0]])
+	for entry in LINEUP:
+		var def := CarCatalog.find(String(entry[0]))
+		if def != null:
+			out.append_array(def.model_paths())
+	return out
+
+
 ## Builds the pieces and parked cars left out by defer_pieces, one a frame.
 func build_pieces() -> void:
 	if complete or _building:

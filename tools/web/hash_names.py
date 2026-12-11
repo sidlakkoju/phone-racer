@@ -16,7 +16,8 @@ build changes it, and a page always gets files from one build.
   found from one base name, so its files share a hash of all of them:
   index.<hash>.wasm and so on, with the config's "executable" set to index.<hash>.
 - The packs: index.<hash>.pck is the config's mainPack; index.mobile.<hash>.pck
-  goes in config.js, which shell.html reads.
+  goes in config.js, which shell.html reads, and so do the packs split off them
+  (split_pck.py): index.<name>.<hash>.pck, index.mobile.<name>.<hash>.pck and so on.
 - config.js becomes config.<hash>.js, and the page's fonts and car picture get
   their hash too, so the loading screen draws without asking the network.
 index.html, sw.js, the manifest and the icons keep their names.
@@ -29,6 +30,8 @@ import shutil
 import sys
 
 LIB = "racer_godot.wasm"
+# The main packs a build can have, by the key shell.html picks their split-off packs with.
+SPLIT_VARIANTS = [("desktop", "index"), ("mobile", "index.mobile"), ("etc2", "index.etc2")]
 ENGINE = ["wasm", "side.wasm", "js", "audio.worklet.js", "audio.position.worklet.js"]
 # Files shell.html refers to by name.
 PAGE_FILES = ["fonts/InterTight.ttf", "fonts/JetBrainsMono.ttf", "roadster.png"]
@@ -71,12 +74,34 @@ def finish(out, signal):
     exe = "index." + engine
     for part in ENGINE:
         rename("index." + part, exe + "." + part)
-    main_pack = rename("index.pck", hashed("index.pck", digest(os.path.join(out, "index.pck"))))
-    mobile = rename("index.mobile.pck", hashed("index.mobile.pck", digest(os.path.join(out, "index.mobile.pck"))))
+    def pack(name):
+        return rename(name, hashed(name, digest(os.path.join(out, name))))
+
+    main_pack = pack("index.pck")
+    mobile = pack("index.mobile.pck")
+    # The packs split off the main ones (split_pck.py), in the order the page fetches
+    # them, each in a version for every main pack (index.<name>.pck, index.mobile.<name>.pck...).
+    packs = []
+    later = []
+    split = os.path.join(out, "index.pck.split.json")
+    if os.path.exists(split):
+        with open(split) as f:
+            plan = json.load(f)
+        variants = [(key, stem) for key, stem in SPLIT_VARIANTS if os.path.exists(os.path.join(out, stem + ".pck.split.json"))]
+        for name in plan["order"]:
+            entry = {"name": name, "phones_on_demand": name in plan.get("phones_on_demand", [])}
+            for key, stem in variants:
+                file = pack("%s.%s.pck" % (stem, name))
+                later.append(file)
+                entry[key] = {"file": file, "size": os.path.getsize(os.path.join(out, file))}
+            packs.append(entry)
+        for _, stem in variants:
+            os.remove(os.path.join(out, stem + ".pck.split.json"))
 
     config = "window.phoneRacerConfig = %s;\n" % json.dumps({
         "signal": signal,
         "mobilePack": {"file": mobile, "size": os.path.getsize(os.path.join(out, mobile))},
+        "packs": packs,
     })
     config_name = "config.%s.js" % hashlib.sha256(config.encode()).hexdigest()[:16]
     with open(os.path.join(out, config_name), "w") as f:
@@ -112,7 +137,7 @@ def finish(out, signal):
         page_files.append(new)
     with open(page, "w") as f:
         f.write(html)
-    for name in [exe + ".*", main_pack, mobile, config_name] + libs + page_files:
+    for name in [exe + ".*", main_pack, mobile] + later + [config_name] + libs + page_files:
         print("  " + name)
 
 
