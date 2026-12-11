@@ -118,6 +118,18 @@ func _car_mask() -> void:
 	_check(behind == MotionBlur.NO_CAR, "a car behind the camera has no mask")
 	var off := MotionBlur.car_mask(cam[1], cam[0], Transform3D(Basis(), Vector3(60, 0, -10)), box)
 	_check(off == MotionBlur.NO_CAR, "a car off the screen has no mask")
+	# A rival passing the chase camera (1.8 m up, tilted 12 degrees down), and one
+	# alongside the bumper view's eye (0.4 m up), each with its tail behind the eye.
+	var chase_eye := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-12.0)), Vector3(0, 1.8, 0))
+	var bumper_eye := Transform3D(Basis(), Vector3(0, 0.4, 0))
+	var lens := Projection.create_perspective(75.0, 16.0 / 9.0, 0.05, 4000.0)
+	_straddle([chase_eye.affine_inverse(), lens], box, Transform3D(Basis(Vector3.UP, 0.25), Vector3(2.3, 0, 0.6)), "chase")
+	_straddle([bumper_eye.affine_inverse(), lens], box, Transform3D(Basis(Vector3.UP, -0.25), Vector3(-2.3, 0, 0.6)), "bumper")
+	# The exact test agrees with the box: a ray through its middle is masked, one
+	# just past its side isn't.
+	var rows := MotionBlur.box_space(cam[0], Transform3D(), box)
+	_check(MotionBlur.chord(rows, 0, (Vector3(0, 0.6, 0) - Vector3(0, 2, 6)).normalized()) > 4.0, "a ray through the box's middle runs through its length")
+	_check(MotionBlur.chord(rows, 0, (Vector3(1.1, 0.6, 2.3) - Vector3(0, 2, 6)).normalized()) <= 0.0, "a ray past its side misses it")
 	var masks := MotionBlur.padded(PackedVector4Array([m]))
 	_check(masks.size() == MotionBlur.MAX_CARS and masks[1] == MotionBlur.NO_CAR, "the masks fill the shader's array")
 	# The hood: 0.736 of the height at the standing lens; the lens widens with
@@ -129,6 +141,42 @@ func _car_mask() -> void:
 	_check(absf(f0 - 0.736) < 0.003 and absf(f1 - 0.687) < 0.003, "the Roadster's hood edge follows the lens (%.3f, %.3f)" % [f0, f1])
 	_check(absf(MotionBlur.hood_floor(stand, "classic") + MotionBlur.HOOD_MARGIN - 0.716) < 0.003 and absf(MotionBlur.hood_floor(stand, "gt3rs") + MotionBlur.HOOD_MARGIN - 0.743) < 0.003, "the Classic's and the GT3 RS's too")
 	_check(MotionBlur.hood_floor(stand, "unknown") <= MotionBlur.hood_floor(stand, "classic"), "a car without a value gets the highest edge")
+
+
+# A car straddling the camera's plane: its screen bounds run to the screen's
+# edge, but its mask covers only the pixels whose rays pass through the box.
+func _straddle(cam: Array, box: AABB, xf: Transform3D, name: String) -> void:
+	var rect := MotionBlur.car_mask(cam[1], cam[0], xf, box)
+	var rows := MotionBlur.box_space(cam[0], xf, box)
+	var inv: Projection = cam[1].inverse()
+	var in_rect := 0
+	var on := 0
+	var stray := 0
+	var n := 64
+	for y in n:
+		for x in n:
+			var uv := Vector2((x + 0.5) / n, (y + 0.5) / n)
+			var q := (uv - Vector2(rect.x, rect.y)).abs()
+			if q.x < rect.z and q.y < rect.w:
+				in_rect += 1
+			var m := MotionBlur.masked(uv, inv, PackedVector4Array([rect]), rows)
+			if m > 0.0:
+				on += 1
+				# Every masked pixel's ray passes within reach of the box.
+				var r := MotionBlur._mul(inv, Vector3(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0), 1.0)
+				var dir := (Vector3(r.x, r.y, r.z) / r.w).normalized()
+				var p := (cam[0] as Transform3D).affine_inverse()
+				var hit := false
+				for k in 400:
+					var at: Vector3 = xf.affine_inverse() * (p * (dir * (0.05 + k * 0.05)))
+					if box.grow(0.01).has_point(at):
+						hit = true
+						break
+				if not hit:
+					stray += 1
+	var share := float(on) / (n * n)
+	var bound := float(in_rect) / (n * n)
+	_check(share < bound * 0.9 and share > 0.05 and stray == 0, "%s view, a car straddling the camera's plane: its mask covers %.0f%% of the screen, its bounds %.0f%%, and no pixel off the box (%d)" % [name, share * 100.0, bound * 100.0, stray])
 
 
 # Each car's box takes in its bodywork past the collision shape (a rear wing),

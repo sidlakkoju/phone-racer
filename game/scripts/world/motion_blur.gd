@@ -44,8 +44,11 @@ const GUARD_OFF := 4
 const CUT_JUMP := 1.0
 ## Seconds the blur takes to come back after a cut.
 const FADE_IN := 0.25
-## The car's screen box is grown by this factor for the mask.
-const CAR_MARGIN := 1.12
+## Meters the car's box is grown by for its mask.
+const BOX_MARGIN := 0.08
+## How far a pixel's ray runs inside a car's box before the mask is full, in
+## meters: the mask's soft edge (web_post.gdshader's car_mask).
+const MASK_SOFT := 0.3
 ## Meters past the collision shape a car's bodywork may reach and still count
 ## in its mask (rear wings, mirrors); anything further, like light cones, doesn't.
 const BODY_REACH := 0.6
@@ -203,10 +206,10 @@ static func project(proj: Projection, view: Transform3D, p: Vector3) -> Vector3:
 	return Vector3(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5, clip.w)
 
 
-## The car's mask on the screen: its box's screen rectangle grown by CAR_MARGIN,
-## as UV centre and half size (the shader rounds it into a superellipse). A box
-## reaching behind the camera (a car alongside it) is cut at the near plane
-## first. NO_CAR from inside the box, or when the box is off the screen.
+## The bounds of the car's box on the screen, as UV centre and half size: the
+## shader's quick test before it tests each pixel's ray against the box itself.
+## A box reaching behind the camera (a car alongside it) is cut at the near
+## plane first. NO_CAR from inside the box, or when the box is off the screen.
 static func car_mask(proj: Projection, view: Transform3D, car_xf: Transform3D, box: AABB) -> Vector4:
 	var eye := car_xf.affine_inverse() * view.affine_inverse().origin
 	if box.grow(0.05).has_point(eye):
@@ -241,7 +244,50 @@ static func car_mask(proj: Projection, view: Transform3D, car_xf: Transform3D, b
 		return NO_CAR
 	lo = lo.clamp(Vector2(-1.0, -1.0), Vector2(2.0, 2.0))
 	hi = hi.clamp(Vector2(-1.0, -1.0), Vector2(2.0, 2.0))
-	return Vector4((lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5, (hi.x - lo.x) * 0.5 * CAR_MARGIN, (hi.y - lo.y) * 0.5 * CAR_MARGIN)
+	return Vector4((lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5, (hi.x - lo.x) * 0.51, (hi.y - lo.y) * 0.51)
+
+
+## The map from the camera's space to the car's box, where the box is [-1, 1] on
+## each axis, as the three rows the shader reads (blur_boxes).
+static func box_space(view: Transform3D, car_xf: Transform3D, box: AABB) -> PackedVector4Array:
+	var h := box.size * 0.5
+	var to_box := Transform3D(Basis.from_scale(Vector3.ONE / h), -(box.position + h) / h)
+	var m := to_box * car_xf.affine_inverse() * view.affine_inverse()
+	var rows := PackedVector4Array()
+	for r in 3:
+		rows.append(Vector4(m.basis[0][r], m.basis[1][r], m.basis[2][r], m.origin[r]))
+	return rows
+
+
+## How far the unit ray `dir` from the eye runs inside a box, in meters; 0 or
+## less misses it. `rows` from box_space(), from index `at`: the shader's chord().
+static func chord(rows: PackedVector4Array, at: int, dir: Vector3) -> float:
+	var lo := 0.0
+	var hi := INF
+	for r in 3:
+		var row := rows[at + r]
+		var o := row.w
+		var d := row.x * dir.x + row.y * dir.y + row.z * dir.z
+		if absf(d) < 0.000001:
+			d = 0.000001 if d >= 0.0 else -0.000001
+		var t0 := (-1.0 - o) / d
+		var t1 := (1.0 - o) / d
+		lo = maxf(lo, minf(t0, t1))
+		hi = minf(hi, maxf(t0, t1))
+	return hi - lo
+
+
+## How much the pixel at `uv` is kept sharp by the cars' masks: the shader's
+## car_mask() without the hood's floor.
+static func masked(uv: Vector2, inv_proj: Projection, rects: PackedVector4Array, rows: PackedVector4Array) -> float:
+	var m := 0.0
+	for i in rects.size():
+		var q := (uv - Vector2(rects[i].x, rects[i].y)).abs() - Vector2(rects[i].z, rects[i].w)
+		if q.x < 0.0 and q.y < 0.0:
+			var r := _mul(inv_proj, Vector3(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0), 1.0)
+			var dir := (Vector3(r.x, r.y, r.z) / r.w).normalized()
+			m = maxf(m, smoothstep(0.0, MASK_SOFT, chord(rows, i * 3, dir)))
+	return m
 
 
 ## The top of the hood view's mask, in UV: the hood's edge for car `id` through
@@ -331,8 +377,9 @@ func update(material: ShaderMaterial, camera: Camera3D, delta: float, on: bool, 
 			if chase.mode == ChaseCamera.HOOD:
 				floor_y = hood_floor(proj, target.definition.id if target.definition != null else "")
 			var masks := _masks(proj, view, camera.global_position, cars, target, chase.mode)
-			material.set_shader_parameter("blur_cars", padded(masks))
-			material.set_shader_parameter("blur_car_count", masks.size())
+			material.set_shader_parameter("blur_cars", padded(masks[0], MAX_CARS, NO_CAR))
+			material.set_shader_parameter("blur_boxes", padded(masks[1], MAX_CARS * 3, Vector4()))
+			material.set_shader_parameter("blur_car_count", masks[0].size())
 			material.set_shader_parameter("blur_floor", floor_y)
 			material.set_shader_parameter("blur_taps", taps(touch))
 			material.set_shader_parameter("blur_max", max_length(touch))
@@ -350,41 +397,46 @@ func update(material: ShaderMaterial, camera: Camera3D, delta: float, on: bool, 
 
 
 # The followed car's box in the chase views, then the nearest other cars' on
-# the screen, up to MAX_CARS.
-func _masks(proj: Projection, view: Transform3D, eye: Vector3, cars: Array, target: Car, mode: int) -> PackedVector4Array:
-	var out := PackedVector4Array()
+# the screen, up to MAX_CARS: [their screen bounds, their box_space() rows].
+func _masks(proj: Projection, view: Transform3D, eye: Vector3, cars: Array, target: Car, mode: int) -> Array:
+	var rects := PackedVector4Array()
+	var rows := PackedVector4Array()
+	var order: Array = []
 	if mode == ChaseCamera.CHASE or mode == ChaseCamera.FAR_CHASE:
-		var m := _mask_of(proj, view, target)
-		if m.z > 0.0:
-			out.append(m)
+		order.append(target)
 	var near: Array = []
 	for c: Car in cars:
 		if c != target and is_instance_valid(c) and c.visible:
 			near.append([eye.distance_squared_to(c.global_position), c])
 	near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	for entry: Array in near:
-		if out.size() >= MAX_CARS:
+		order.append(entry[1])
+	for car: Car in order:
+		if rects.size() >= MAX_CARS:
 			break
-		var m := _mask_of(proj, view, entry[1])
-		if m.z > 0.0:
-			out.append(m)
-	return out
+		var box := _box_of(car)
+		var xf := car.get_global_transform_interpolated()
+		var rect := car_mask(proj, view, xf, box)
+		if rect.z > 0.0:
+			rects.append(rect)
+			rows.append_array(box_space(view, xf, box))
+	return [rects, rows]
 
 
-# The masks padded to the shader's array, which then reads `count` of them.
-static func padded(masks: PackedVector4Array) -> PackedVector4Array:
+## `masks` padded to `size` with `fill`, for the shader's fixed arrays.
+static func padded(masks: PackedVector4Array, size := MAX_CARS, fill := NO_CAR) -> PackedVector4Array:
 	var out := masks.duplicate()
-	while out.size() < MAX_CARS:
-		out.append(NO_CAR)
+	while out.size() < size:
+		out.append(fill)
 	return out
 
 
-# A car's mask, from its box cached per car and model (the menu swaps a car's
-# model in place).
-func _mask_of(proj: Projection, view: Transform3D, car: Car) -> Vector4:
+# A car's box grown by BOX_MARGIN, cached per car and model (the menu swaps a
+# car's model in place).
+func _box_of(car: Car) -> AABB:
 	var key := "%d|%s" % [car.get_instance_id(), car.definition.id if car.definition != null else ""]
 	if not _boxes.has(key):
 		if _boxes.size() > 64:
 			_boxes.clear()
-		_boxes[key] = car_box(car)
-	return car_mask(proj, view, car.get_global_transform_interpolated(), _boxes[key])
+		_boxes[key] = car_box(car).grow(BOX_MARGIN)
+	return _boxes[key]

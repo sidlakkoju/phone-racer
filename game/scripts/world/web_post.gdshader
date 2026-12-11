@@ -77,9 +77,13 @@ uniform float blur_far = 400.0;
 // The longest blur, as a fraction of the picture's height.
 uniform float blur_max = 0.03;
 uniform int blur_taps = 8;
-// The cars' masks (MotionBlur.MAX_CARS): UV centre and half size of each one's
-// screen box, the followed car's and the nearest others'. blur_car_count are set.
+// The cars kept sharp (MotionBlur.MAX_CARS), the followed car's and the nearest
+// others'; blur_car_count are set. blur_cars: UV centre and half size of each
+// box's bounds on the screen, a quick test before the exact one. blur_boxes: three
+// rows per car of the map from the camera's space to the box's, where the box
+// is [-1, 1] on each axis.
 uniform vec4 blur_cars[6];
+uniform vec4 blur_boxes[18];
 uniform int blur_car_count = 0;
 // In the hood view, nothing below this UV y blurs (2: no such mask).
 uniform float blur_floor = 2.0;
@@ -196,17 +200,42 @@ vec3 fxaa_pass(sampler2D tex, vec2 pos, vec2 px, float luma_m, vec3 rgb_m) {
 	return textureLod(tex, at, 0.0).rgb;
 }
 
-// 1 on a car (and the hood view's floor), 0 off them, soft at the edge. Each box
-// is rounded into a superellipse, close to a car's outline from behind.
+// The ray through the pixel at uv, from the eye, in the camera's space.
+vec3 view_ray(vec2 uv) {
+	vec4 r = blur_inv_proj * vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+	return r.xyz / r.w;
+}
+
+// How far the unit ray `dir` from the eye runs inside car i's box, in meters;
+// 0 or less misses it (a slab test). MotionBlur.chord() is the same.
+float chord(int i, vec3 dir) {
+	vec4 r0 = blur_boxes[i * 3];
+	vec4 r1 = blur_boxes[i * 3 + 1];
+	vec4 r2 = blur_boxes[i * 3 + 2];
+	vec3 o = vec3(r0.w, r1.w, r2.w);
+	vec3 d = vec3(dot(r0.xyz, dir), dot(r1.xyz, dir), dot(r2.xyz, dir));
+	d = (step(0.0, d) * 2.0 - 1.0) * max(abs(d), vec3(1e-6));
+	vec3 t0 = (-1.0 - o) / d;
+	vec3 t1 = (1.0 - o) / d;
+	vec3 lo = min(t0, t1);
+	vec3 hi = max(t0, t1);
+	return min(min(hi.x, hi.y), hi.z) - max(max(lo.x, lo.y), max(lo.z, 0.0));
+}
+
+// 1 on a car (and the hood view's floor), 0 off them. A pixel is on a car when
+// its ray passes through the car's box, fading in over the first 0.3 m of the
+// ray inside it, so the mask follows the box's outline on the screen.
 float car_mask(vec2 uv) {
 	float m = smoothstep(blur_floor - 0.04, blur_floor, uv.y);
+	vec3 dir = vec3(0.0);
 	for (int i = 0; i < blur_car_count; i++) {
 		vec4 box = blur_cars[i];
-		vec2 q = abs(uv - box.xy) / box.zw;
-		if (q.x < 1.1 && q.y < 1.1) {
-			q *= q;
-			float r = sqrt(sqrt(dot(q, q)));
-			m = max(m, 1.0 - smoothstep(0.92, 1.08, r));
+		vec2 q = abs(uv - box.xy) - box.zw;
+		if (q.x < 0.0 && q.y < 0.0) {
+			if (dir.z == 0.0) {
+				dir = normalize(view_ray(uv));
+			}
+			m = max(m, smoothstep(0.0, 0.3, chord(i, dir)));
 		}
 	}
 	return m;
@@ -216,8 +245,7 @@ float car_mask(vec2 uv) {
 // ray meets the ground's plane (within blur_far), or the camera's turn alone.
 vec2 motion(vec2 uv) {
 	vec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-	vec4 r = blur_inv_proj * vec4(ndc, 0.0, 1.0);
-	vec3 dir = r.xyz / r.w;
+	vec3 dir = view_ray(uv);
 	vec4 p = vec4(dir, 0.0);
 	float denom = dot(blur_plane.xyz, dir);
 	if (abs(denom) > 1e-5) {
