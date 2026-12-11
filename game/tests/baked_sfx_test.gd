@@ -32,6 +32,12 @@ func _initialize() -> void:
 		_compare(ResourceLoader.load(AudioBank.BAKED, "", ResourceLoader.CACHE_MODE_IGNORE) as BakedSfx, tones, AudioBank.BAKED)
 	else:
 		print("no %s to check (tools/build_web.sh bakes it)" % AudioBank.BAKED)
+	# A clip whose FLAC won't decode reports it and stays empty, so its bank renders it.
+	var broken := AudioClip.new()
+	broken.name = "broken"
+	broken.frames = 8
+	broken.flac = PackedByteArray([1, 2, 3, 4])
+	_check(not broken.unpack() and broken.bytes.is_empty(), "a clip that won't decode is left for rendering")
 	print("baked_sfx_test: %s" % ("FAILED" if failed else "ok"))
 	quit(1 if failed else 0)
 

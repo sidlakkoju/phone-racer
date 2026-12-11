@@ -98,6 +98,7 @@ func _reuse() -> void:
 	for job: Dictionary in _jobs:
 		var have: Variant = (_pops.get(job["tone"], {}) as Dictionary).get(job["name"]) if job["kind"] == "pop" else _shared.get(job["name"])
 		if have != null:
+			job["was"] = job["kind"]
 			job["kind"] = "reuse"
 			job["clip"] = have
 
@@ -218,7 +219,12 @@ func _run(i: int) -> void:
 			# Baked clips decode here, the first time a bank takes them, so poll()
 			# spreads the decoding over frames like the rendering it replaces.
 			clip = job["clip"]
-			clip.unpack()
+			if not clip.unpack():
+				# Render a clip that won't decode rather than play it silent; _keep
+				# then replaces the broken one for later banks.
+				job["kind"] = job["was"]
+				_run(i)
+				return
 		"pop":
 			clip = EngineSynth.render_pop(job["index"], job["tone"])
 		"wind_low":

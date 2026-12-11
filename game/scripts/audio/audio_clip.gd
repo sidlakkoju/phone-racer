@@ -22,13 +22,17 @@ func encode() -> void:
 
 
 ## Decodes a baked clip's FLAC into the 16-bit samples it was made from, once.
-func unpack() -> void:
+## False if it didn't decode, and the clip is left empty for its bank to render.
+func unpack() -> bool:
 	if flac.is_empty():
-		return
+		return true
 	bytes = NativeFlac.decode(flac)
 	flac = PackedByteArray()
 	if bytes.size() != frames * (2 if stereo else 1) * 2:
 		push_error("%s: baked FLAC decoded to %d bytes" % [name, bytes.size()])
+		bytes = PackedByteArray()
+		return false
+	return true
 
 
 func to_stream() -> AudioStreamWAV:
