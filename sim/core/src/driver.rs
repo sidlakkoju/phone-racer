@@ -87,10 +87,12 @@ pub struct AiDriver {
 
     pub plan_i0: i64,
     pub plan_len: usize,
-    pub plan_d: Vec<f64>,
-    pub plan_v: Vec<f64>,
-    pub plan_k: Vec<f64>,
-    pub plan_p: Vec<DVec2>,
+    // Rewind saves at 30 Hz, several times per plan. Share plan and lattice
+    // arrays until the next replan, including after restoring an older frame.
+    pub plan_d: Arc<Vec<f64>>,
+    pub plan_v: Arc<Vec<f64>>,
+    pub plan_k: Arc<Vec<f64>>,
+    pub plan_p: Arc<Vec<DVec2>>,
     pub plan_lane: usize,
     pub target_speed: f64,
     pub lateral_error: f64,
@@ -120,9 +122,9 @@ pub struct AiDriver {
     pub blend: f64,
     pub old_i0: i64,
     pub old_len: usize,
-    pub old_d: Vec<f64>,
-    pub old_v: Vec<f64>,
-    pub old_k: Vec<f64>,
+    pub old_d: Arc<Vec<f64>>,
+    pub old_v: Arc<Vec<f64>>,
+    pub old_k: Arc<Vec<f64>>,
     pub wref: f64,
     pub kr: f64,
     pub vcap: f64,
@@ -145,20 +147,32 @@ pub struct AiDriver {
     track_e: f64,
     track_psi: f64,
     track_k: i64,
-    cost: Vec<f64>,
-    from: Vec<i64>,
-    node_d: Vec<f64>,
-    node_ok: Vec<u8>,
-    node_cost: Vec<f64>,
-    st_idx: Vec<usize>,
-    st_s: Vec<f64>,
-    arrival: Vec<f64>,
-    chosen: Vec<f64>,
+    cost: Arc<Vec<f64>>,
+    from: Arc<Vec<i64>>,
+    node_d: Arc<Vec<f64>>,
+    node_ok: Arc<Vec<u8>>,
+    node_cost: Arc<Vec<f64>>,
+    st_idx: Arc<Vec<usize>>,
+    st_s: Arc<Vec<f64>>,
+    arrival: Arc<Vec<f64>>,
+    chosen: Arc<Vec<f64>>,
+    scratch: Scratch,
+}
+
+// Temporary path construction arrays have no state between replans.
+#[derive(Debug, Default)]
+struct Scratch {
     knots_k: Vec<i64>,
     knots_x: Vec<f64>,
     xbuf: Vec<f64>,
     xs: Vec<f64>,
     raw_k: Vec<f64>,
+}
+
+impl Clone for Scratch {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
 }
 
 fn clampf(v: f64, lo: f64, hi: f64) -> f64 {
@@ -197,10 +211,10 @@ impl AiDriver {
             active: true,
             plan_i0: -1,
             plan_len: 0,
-            plan_d: Vec::new(),
-            plan_v: Vec::new(),
-            plan_k: Vec::new(),
-            plan_p: Vec::new(),
+            plan_d: Arc::new(Vec::new()),
+            plan_v: Arc::new(Vec::new()),
+            plan_k: Arc::new(Vec::new()),
+            plan_p: Arc::new(Vec::new()),
             plan_lane: 5,
             target_speed: 0.0,
             lateral_error: 0.0,
@@ -229,9 +243,9 @@ impl AiDriver {
             blend: 1.0,
             old_i0: -1,
             old_len: 0,
-            old_d: Vec::new(),
-            old_v: Vec::new(),
-            old_k: Vec::new(),
+            old_d: Arc::new(Vec::new()),
+            old_v: Arc::new(Vec::new()),
+            old_k: Arc::new(Vec::new()),
             wref: 14.0,
             kr: 0.12,
             vcap: 0.0,
@@ -253,20 +267,20 @@ impl AiDriver {
             track_e: 0.0,
             track_psi: 0.0,
             track_k: -1,
-            cost: Vec::with_capacity(cap),
-            from: Vec::with_capacity(cap),
-            node_d: Vec::with_capacity(cap),
-            node_ok: Vec::with_capacity(cap),
-            node_cost: Vec::with_capacity(cap),
-            st_idx: Vec::with_capacity(MAX_STATIONS),
-            st_s: Vec::with_capacity(MAX_STATIONS),
-            arrival: Vec::with_capacity(MAX_STATIONS),
-            chosen: Vec::with_capacity(MAX_STATIONS),
-            knots_k: Vec::with_capacity(MAX_STATIONS + 1),
-            knots_x: Vec::with_capacity(MAX_STATIONS + 1),
-            xbuf: Vec::new(),
-            xs: Vec::new(),
-            raw_k: Vec::new(),
+            cost: Arc::new(Vec::with_capacity(cap)),
+            from: Arc::new(Vec::with_capacity(cap)),
+            node_d: Arc::new(Vec::with_capacity(cap)),
+            node_ok: Arc::new(Vec::with_capacity(cap)),
+            node_cost: Arc::new(Vec::with_capacity(cap)),
+            st_idx: Arc::new(Vec::with_capacity(MAX_STATIONS)),
+            st_s: Arc::new(Vec::with_capacity(MAX_STATIONS)),
+            arrival: Arc::new(Vec::with_capacity(MAX_STATIONS)),
+            chosen: Arc::new(Vec::with_capacity(MAX_STATIONS)),
+            scratch: Scratch {
+                knots_k: Vec::with_capacity(MAX_STATIONS + 1),
+                knots_x: Vec::with_capacity(MAX_STATIONS + 1),
+                ..Scratch::default()
+            },
         };
         d.reroll_corners();
         d.plan_i0 = -1;
@@ -445,8 +459,12 @@ impl AiDriver {
         let first_station = ((i_car as i64 + lead) as f64 / STATION as f64).ceil() as i64;
         let horizon = clampf(v * HORIZON_TIME, MIN_HORIZON, MAX_HORIZON);
         let mut count = 0usize;
-        self.st_idx.clear();
-        self.st_s.clear();
+        let st_idx = Arc::make_mut(&mut self.st_idx);
+        let st_s = Arc::make_mut(&mut self.st_s);
+        let node_d = Arc::make_mut(&mut self.node_d);
+        let node_ok = Arc::make_mut(&mut self.node_ok);
+        st_idx.clear();
+        st_s.clear();
         let mut st = first_station;
         loop {
             let idx = wrap_idx(st * STATION as i64, n);
@@ -457,8 +475,8 @@ impl AiDriver {
             if count > 0 && dist > horizon {
                 break;
             }
-            self.st_idx.push(idx);
-            self.st_s.push(line.s_at[idx]);
+            st_idx.push(idx);
+            st_s.push(line.s_at[idx]);
             count += 1;
             st += 1;
             if count >= MAX_STATIONS {
@@ -466,18 +484,23 @@ impl AiDriver {
             }
         }
         let lanes = DELTAS.len();
-        self.node_d.resize(count * lanes, 0.0);
-        self.node_ok.resize(count * lanes, 0);
-        self.cost.resize(count * lanes, 0.0);
-        self.from.resize(count * lanes, 0);
+        node_d.resize(count * lanes, 0.0);
+        node_ok.resize(count * lanes, 0);
+        let mut cost_buf = std::mem::take(&mut self.cost);
+        let cost = Arc::make_mut(&mut cost_buf);
+        cost.resize(count * lanes, 0.0);
+        let mut from_buf = std::mem::take(&mut self.from);
+        let from = Arc::make_mut(&mut from_buf);
+        from.resize(count * lanes, 0);
         for k in 0..count {
-            let idx = self.st_idx[k];
+            let idx = st_idx[k];
             for j in 0..lanes {
-                self.node_d[k * lanes + j] = line.lane_d[j][idx];
-                self.node_ok[k * lanes + j] = line.lane_ok[j][idx];
+                node_d[k * lanes + j] = line.lane_d[j][idx];
+                node_ok[k * lanes + j] = line.lane_ok[j][idx];
             }
         }
-        let mut nc = std::mem::take(&mut self.node_cost);
+        let mut nc_buf = std::mem::take(&mut self.node_cost);
+        let nc = Arc::make_mut(&mut nc_buf);
         nc.clear();
         nc.resize(count * lanes, 0.0);
         for k in 0..count {
@@ -493,7 +516,8 @@ impl AiDriver {
             rho_self = clampf(rho_now.max(self.free_pace), 0.25, 1.2);
         }
         let t_car = line.time_at(s_car);
-        let mut arrival = std::mem::take(&mut self.arrival);
+        let mut arrival_buf = std::mem::take(&mut self.arrival);
+        let arrival = Arc::make_mut(&mut arrival_buf);
         arrival.clear();
         for k in 0..count {
             let mut dt = line.time_at(self.st_s[k]) - t_car;
@@ -519,12 +543,12 @@ impl AiDriver {
             }
         }
         if self.skill.racecraft {
-            self.opponent_costs(&mut nc, count, lanes, &arrival, v, view);
-            self.attack_costs(&mut nc, count, lanes, car, view);
-            self.yield_costs(&mut nc, count, lanes, view);
+            self.opponent_costs(nc, count, lanes, arrival, v, view);
+            self.attack_costs(nc, count, lanes, car, view);
+            self.yield_costs(nc, count, lanes, view);
         }
-        self.defend_costs(&mut nc, count, lanes, v, car, view);
-        self.arrival = arrival;
+        self.defend_costs(nc, count, lanes, v, car, view);
+        self.arrival = arrival_buf;
         let first_corner = self.first_corner(view);
         let slope = clampf(3.2 / v.max(1.0), 0.06, 0.35) * if first_corner { 0.5 } else { 1.0 };
         let prev_ok = self.plan_i0 >= 0;
@@ -542,8 +566,8 @@ impl AiDriver {
             let ld_prev = if k > 0 { line.line_d[self.st_idx[k - 1]] } else { 0.0 };
             for j in 0..lanes {
                 let id = k * lanes + j;
-                self.cost[id] = f64::INFINITY;
-                self.from[id] = -1;
+                cost[id] = f64::INFINITY;
+                from[id] = -1;
                 if self.node_ok[id] == 0 {
                     continue;
                 }
@@ -558,7 +582,7 @@ impl AiDriver {
                 if k == 0 {
                     let step = (xj - x_car).abs();
                     if step <= max_step || j as i64 == closest0 {
-                        self.cost[id] = base + LAT_COST * step + (step - max_step).max(0.0) * 2.0;
+                        cost[id] = base + LAT_COST * step + (step - max_step).max(0.0) * 2.0;
                     }
                     continue;
                 }
@@ -566,7 +590,7 @@ impl AiDriver {
                 let mut best_from: i64 = -1;
                 for i in 0..lanes {
                     let pid = (k - 1) * lanes + i;
-                    let pc = self.cost[pid];
+                    let pc = cost[pid];
                     if pc == f64::INFINITY {
                         continue;
                     }
@@ -581,12 +605,14 @@ impl AiDriver {
                     }
                 }
                 if best_from >= 0 {
-                    self.cost[id] = best + base;
-                    self.from[id] = best_from;
+                    cost[id] = best + base;
+                    from[id] = best_from;
                 }
             }
         }
-        self.node_cost = nc;
+        self.cost = cost_buf;
+        self.from = from_buf;
+        self.node_cost = nc_buf;
         let mut end_j: i64 = -1;
         let mut end_cost = f64::INFINITY;
         for back in 0..count {
@@ -606,7 +632,8 @@ impl AiDriver {
             self.fallback_plan(i_car, d_car, car, view);
             return;
         }
-        let mut chosen = std::mem::take(&mut self.chosen);
+        let mut chosen_buf = std::mem::take(&mut self.chosen);
+        let chosen = Arc::make_mut(&mut chosen_buf);
         chosen.clear();
         chosen.resize(count, 0.0);
         let mut j = end_j;
@@ -618,8 +645,8 @@ impl AiDriver {
             }
         }
         self.plan_lane = end_j as usize;
-        self.build_path(i_car, s_car, d_car, &chosen, count, end_j as usize, v, car, view);
-        self.chosen = chosen;
+        self.build_path(i_car, s_car, d_car, chosen, count, end_j as usize, v, car, view);
+        self.chosen = chosen_buf;
     }
 
     pub fn first_corner(&self, view: &RaceView) -> bool {
@@ -950,13 +977,14 @@ impl AiDriver {
     }
 
     fn fallback_plan(&mut self, i_car: usize, d_car: f64, car: &Car, view: &RaceView) {
-        let mut chosen = std::mem::take(&mut self.chosen);
+        let mut chosen_buf = std::mem::take(&mut self.chosen);
+        let chosen = Arc::make_mut(&mut chosen_buf);
         chosen.clear();
         chosen.push(clampf(d_car, -self.line.wmax, self.line.wmax));
         let s = view.competitors[self.me].s;
         let v = car.linear_velocity.length();
-        self.build_path(i_car, s, d_car, &chosen, 1, ZERO_LANE, v, car, view);
-        self.chosen = chosen;
+        self.build_path(i_car, s, d_car, chosen, 1, ZERO_LANE, v, car, view);
+        self.chosen = chosen_buf;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -970,13 +998,14 @@ impl AiDriver {
         if self.plan_i0 >= 0 {
             if self.blend < 1.0 && self.old_i0 >= 0 {
                 let b = self.blend;
-                let len = self.plan_len.min(self.plan_v.len());
+                let plan_v = Arc::make_mut(&mut self.plan_v);
+                let len = self.plan_len.min(plan_v.len());
                 let old_len = self.old_len.min(self.old_v.len());
                 for k in 0..len {
                     let i = (self.plan_i0 as usize + k) % n;
                     let ko = ((i as i64 - self.old_i0 + n as i64) % n as i64) as usize;
                     if ko < old_len {
-                        self.plan_v[k] = lerp(self.old_v[ko], self.plan_v[k], b);
+                        plan_v[k] = lerp(self.old_v[ko], plan_v[k], b);
                     }
                 }
             }
@@ -987,42 +1016,46 @@ impl AiDriver {
             std::mem::swap(&mut self.old_k, &mut self.plan_k);
             self.blend = 0.0;
         }
-        self.plan_d.resize(total, 0.0);
-        self.plan_v.resize(total, 0.0);
-        self.knots_k.clear();
-        self.knots_x.clear();
-        self.knots_k.push(0);
-        self.knots_x.push(d_car - line.sample(&line.line_d, s_car));
+        let plan_d = Arc::make_mut(&mut self.plan_d);
+        let plan_v = Arc::make_mut(&mut self.plan_v);
+        let plan_k = Arc::make_mut(&mut self.plan_k);
+        let plan_p = Arc::make_mut(&mut self.plan_p);
+        plan_d.resize(total, 0.0);
+        plan_v.resize(total, 0.0);
+        self.scratch.knots_k.clear();
+        self.scratch.knots_x.clear();
+        self.scratch.knots_k.push(0);
+        self.scratch.knots_x.push(d_car - line.sample(&line.line_d, s_car));
         for k in 0..count {
             let off = if self.st_idx.len() > k { ((self.st_idx[k] + n - i_car) % n) as i64 } else { span as i64 };
-            if off <= *self.knots_k.last().unwrap() {
+            if off <= *self.scratch.knots_k.last().unwrap() {
                 continue;
             }
-            self.knots_k.push(off);
-            self.knots_x.push(chosen[k] - line.line_d[self.st_idx[k]]);
+            self.scratch.knots_k.push(off);
+            self.scratch.knots_x.push(chosen[k] - line.line_d[self.st_idx[k]]);
         }
-        let last_k = *self.knots_k.last().unwrap();
-        let shift = *self.knots_x.last().unwrap();
+        let last_k = *self.scratch.knots_k.last().unwrap();
+        let shift = *self.scratch.knots_x.last().unwrap();
         let line_slope = (line.line_d[(i_car + 1) % n] - line.line_d[i_car]) / line.seg[i_car].max(0.5);
         let start_slope = if self.start_slope.is_nan() { clampf(me.heading_error, -0.7, 0.7).tan() } else { self.start_slope };
         let m0 = clampf(start_slope - line_slope, -0.6, 0.6);
-        let x = &mut self.xbuf;
+        let x = &mut self.scratch.xbuf;
         x.clear();
         x.resize(total, 0.0);
-        let nk = self.knots_k.len();
+        let nk = self.scratch.knots_k.len();
         let mut seg = 0usize;
         for k in 0..total {
             if k as i64 >= last_k {
                 x[k] = shift;
                 continue;
             }
-            while seg + 2 < nk && k as i64 >= self.knots_k[seg + 1] {
+            while seg + 2 < nk && k as i64 >= self.scratch.knots_k[seg + 1] {
                 seg += 1;
             }
-            let k0 = self.knots_k[seg];
-            let k1 = self.knots_k[seg + 1];
-            let y0 = self.knots_x[seg];
-            let y1 = self.knots_x[seg + 1];
+            let k0 = self.scratch.knots_k[seg];
+            let k1 = self.scratch.knots_k[seg + 1];
+            let y0 = self.scratch.knots_x[seg];
+            let y1 = self.scratch.knots_x[seg + 1];
             let u = (k as i64 - k0) as f64 / (k1 - k0) as f64;
             let h = u * u * (3.0 - 2.0 * u);
             x[k] = lerp(y0, y1, h);
@@ -1043,10 +1076,10 @@ impl AiDriver {
         }
         for k in 0..total {
             let idx = (i_car + k) % n;
-            self.plan_d[k] = clampf(line.line_d[idx] + x[k], -HALF_WIDTH - 30.0, HALF_WIDTH + 30.0);
+            plan_d[k] = clampf(line.line_d[idx] + x[k], -HALF_WIDTH - 30.0, HALF_WIDTH + 30.0);
             if k >= 2 {
                 let wk = line.wmax_at[idx];
-                self.plan_d[k] = clampf(self.plan_d[k], (-wk).min(self.plan_d[0]), wk.max(self.plan_d[0]));
+                plan_d[k] = clampf(plan_d[k], (-wk).min(plan_d[0]), wk.max(plan_d[0]));
             }
         }
         if self.mistake_zone >= 0 && self.mistake_kind == 0 && (self.mistake_zone as usize) < line.apexes.len() {
@@ -1056,22 +1089,22 @@ impl AiDriver {
                 let off = line.ds(line.s_at[apex], line.s_at[(i_car + k) % n]);
                 if off > -25.0 && off < 60.0 {
                     let w = (clampf((off + 25.0) / 85.0, 0.0, 1.0) * PI).sin();
-                    self.plan_d[k] = clampf(self.plan_d[k] + outward * 1.8 * w, -HALF_WIDTH - 0.6, HALF_WIDTH + 0.6);
+                    plan_d[k] = clampf(plan_d[k] + outward * 1.8 * w, -HALF_WIDTH - 0.6, HALF_WIDTH + 0.6);
                 }
             }
         }
-        self.plan_p.resize(total, DVec2::ZERO);
+        plan_p.resize(total, DVec2::ZERO);
         for k in 0..total {
-            self.plan_p[k] = line.point((i_car + k) % n, self.plan_d[k]);
+            plan_p[k] = line.point((i_car + k) % n, plan_d[k]);
         }
-        self.plan_k.resize(total, 0.0);
-        let xs = &mut self.xs;
+        plan_k.resize(total, 0.0);
+        let xs = &mut self.scratch.xs;
         xs.clear();
         xs.resize(total, 0.0);
         for k in 0..total {
-            xs[k] = self.plan_d[k] - line.line_d[(i_car + k) % n];
+            xs[k] = plan_d[k] - line.line_d[(i_car + k) % n];
         }
-        let raw_k = &mut self.raw_k;
+        let raw_k = &mut self.scratch.raw_k;
         raw_k.clear();
         raw_k.resize(total, 0.0);
         for k in 0..total {
@@ -1090,7 +1123,7 @@ impl AiDriver {
                 acc += raw_k[j];
                 cnt += 1;
             }
-            self.plan_k[k] = acc / cnt as f64;
+            plan_k[k] = acc / cnt as f64;
         }
         let skill = &self.skill;
         let limits = &line.limits;
@@ -1122,24 +1155,24 @@ impl AiDriver {
             } else if zone as i64 == self.mistake_zone && self.mistake_kind == 2 {
                 m *= 0.86;
             }
-            let mut edge = if self.plan_d[k].abs() > HALF_WIDTH - 0.3 { skill.edge_grip } else { 1.0 };
+            let mut edge = if plan_d[k].abs() > HALF_WIDTH - 0.3 { skill.edge_grip } else { 1.0 };
             edge *= lerp(1.0, TRAFFIC_MARGIN, clampf((xs[k].abs() - 0.2) / 0.8, 0.0, 1.0));
             let grip = skill.mu * m * caution * edge * if k < 15 { off_grip } else { 1.0 } * cool;
-            self.plan_v[k] = limits.corner_speed_with(self.plan_k[k], grip, wake_df);
+            plan_v[k] = limits.corner_speed_with(plan_k[k], grip, wake_df);
         }
-        self.plan_v[total - 1] = self.plan_v[total - 1].min(v_end);
+        plan_v[total - 1] = plan_v[total - 1].min(v_end);
         let first_brake = if race_clock < 20.0 { FIRST_LAP_BRAKE.min(0.90 / skill.brake) } else { 1.0 };
         for back in 1..total {
             let k = total - 1 - back;
             let idx = (i_car + k) % n;
             let bz = line.zone_of[idx];
-            let pv = self.plan_v[k];
+            let pv = plan_v[k];
             let mut b = limits.braking(pv) * skill.brake * if bz < skill.corner_brake.len() { skill.corner_brake[bz] } else { 1.0 } * first_brake;
             let lat = limits.lateral(pv) * skill.mu;
-            let u = clampf(pv * pv * self.plan_k[k].abs() / lat, 0.0, 1.0);
+            let u = clampf(pv * pv * plan_k[k].abs() / lat, 0.0, 1.0);
             b *= (1.0 - u * u).sqrt() * 0.9 + 0.1;
-            let nv = self.plan_v[k + 1];
-            self.plan_v[k] = pv.min((nv * nv + 2.0 * b * line.seg[idx]).sqrt());
+            let nv = plan_v[k + 1];
+            plan_v[k] = pv.min((nv * nv + 2.0 * b * line.seg[idx]).sqrt());
         }
         self.plan_i0 = i_car as i64;
         self.plan_len = total;
