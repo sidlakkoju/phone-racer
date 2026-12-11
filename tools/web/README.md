@@ -20,7 +20,7 @@ tools/build_web.sh --serve      # then open http://localhost:8060
 The first run installs Emscripten 4.0.20 (in `~/.local/emsdk`, or `$EMSDK`), a
 pinned nightly Rust toolchain (`rust_nightly` in the script) with the `wasm32-unknown-emscripten` target, and Godot's web
 export templates. It builds the Rust library as a wasm side module and exports
-`game/` with the `Web` preset to `build/web`. Set `PHONE_RACER_SIGNAL` to the pairing
+`game/` with the `Web` preset to `build/web`, using the web engine below. Set `PHONE_RACER_SIGNAL` to the pairing
 server's `wss://` URL to bake it into `config.js`; `?signal=` overrides it.
 
 The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
@@ -157,6 +157,60 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   touch as the iOS app does (`web_page.gd`), and answers a lost WebGL context with
   a message and a Reload button instead of the engine's alert.
 
+## The web engine
+
+The engine the page downloads (`index.<hash>.side.wasm`) is not Godot's official
+template but one built without the parts of the engine the game doesn't use
+(`tools/web/build_engine.sh`), because the browser downloads it and compiles all of
+it on every visit: Godot loads it with `WebAssembly.instantiate`, which no browser
+caches compiled, and on iPhone Safari compiling a large module also spikes memory.
+It is the same Godot (4.7.2, dlink, no threads, release, `production=yes`,
+`optimize=size`), with:
+
+- `tools/web/engine.profile.json`, a Godot build profile. Its
+  `disabled_build_options` turn off whole modules and engine parts: 2D physics,
+  Godot's 3D physics (the game uses Jolt), navigation, XR, visual shaders, CSG,
+  GridMap, glTF/FBX loading, multiplayer and ENet, Ogg/Vorbis/MP3/Theora,
+  interactive music, noise, msdfgen, Basis Universal, the BMP/TGA/HDR/DDS/KTX
+  loaders, ZIP, WOFF2 (Brotli) and Graphite fonts. Its `disabled_classes` leave
+  unused node and resource classes out of ClassDB, so the linker drops their code:
+  2D nodes, particles, skeletons and IK, AnimationPlayer/AnimationTree, decals,
+  fog volumes, GI, sky materials, unused audio effects and streams, and the
+  heavy GUI controls (Tree, TextEdit, RichTextLabel, GraphEdit...).
+- Kept on purpose: the advanced text server (the fallback one has no OpenType
+  features or GPOS kerning, so `tnum` on the lap timer and all kerning would go),
+  SVG (the default theme's icons), RegEx (`graphics.gd`), mbedtls (`Crypto` makes
+  the pairing room code), WebRTC and WebSocket (the phone link), Jolt, and
+  every class the engine makes itself (World2D/3D, Theme, ViewportTexture,
+  AudioBusLayout, the controls LineEdit's menu and tooltips use).
+
+A disabled class is only left out of ClassDB: engine code that uses it inside still
+works, but a script or scene that names it fails to load. `build_web.sh` checks
+for that before exporting: `class_census.gd` lists every
+engine class the game's scripts, scenes and resources use and fails the build if
+one is missing from `engine_classes.txt`, the class list of the built engine.
+
+The Rust library uses gdext's `lazy-function-tables` on the web: gdext otherwise
+looks up every engine method at load and stops on the first one the engine lacks.
+It also makes `racer_godot.wasm` a third of the size.
+
+`engine.lock` names the build by its SHA-256. `build_web.sh` takes it from
+`~/.cache/phone-racer/web-engine/`, or downloads it from the release
+`web-engine-<first 12 hex digits>` of this repository and checks the hash, so CI
+never builds Godot. `PHONE_RACER_STOCK_ENGINE=1 tools/build_web.sh` exports with
+the official template instead, for comparisons. To change the engine (a new class,
+a module back on, a new Godot):
+
+```bash
+# edit tools/web/engine.profile.json, then:
+tools/web/build_engine.sh --publish   # ~15 min: builds, uploads the release, writes engine.lock and engine_classes.txt
+tools/build_web.sh && node tools/web/test_smoke.mjs http://localhost:8060 chrome   # and webkit
+```
+
+and commit `engine.profile.json`, `engine.lock` and `engine_classes.txt`
+together. `measure_load.mjs` times the compile of each module, the time to the
+menu, and the page process's peak memory, for before-and-after numbers.
+
 ## The phone link
 
 Browsers can't take UDP, so the controller app talks to the game over a WebRTC data
@@ -186,6 +240,16 @@ shows up there. Run it after changing a shader:
 
 ```bash
 node tools/web/test_texture_units.mjs http://localhost:8060
+```
+
+`test_smoke.mjs` plays once through, in Chrome, WebKit or Firefox: boots to the menu,
+steps to a race, drives, and fails if no sound reaches the speakers or anything
+logs an error. Run it after changing the web engine. Playwright's WebKit needs
+Ubuntu's libraries; elsewhere, point `WEBKIT_EXECUTABLE` at a script that sets
+`LD_LIBRARY_PATH` and runs its `MiniBrowser`.
+
+```bash
+node tools/web/test_smoke.mjs http://localhost:8060 webkit
 ```
 
 `test_phone_link.mjs` pairs the game in Chrome or Firefox with a fake phone
