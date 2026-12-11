@@ -89,6 +89,8 @@ var head_yaw := 0.0
 var head_pitch := 0.0
 var zoom := 1.0
 var looking_back := false
+## Counts the camera's cuts (snap): the web's motion blur starts over on each.
+var cuts := 0
 var _key_back := false
 var _phone_back := false
 
@@ -128,6 +130,11 @@ func _ready() -> void:
 	orbit_pitch = _default_pitch()
 	_lens_fov = fov
 	snap()
+
+
+## True while the camera eases from one view to another.
+func blending() -> bool:
+	return _blend < 1.0
 
 
 func is_inside() -> bool:
@@ -250,6 +257,7 @@ func _zoom_limits() -> Vector2:
 
 
 func snap() -> void:
+	cuts += 1
 	_blend = 1.0
 	_yaw_s = orbit_yaw
 	_pitch_s = orbit_pitch

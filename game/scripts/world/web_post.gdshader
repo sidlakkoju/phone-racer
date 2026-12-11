@@ -9,6 +9,13 @@ render_mode unshaded;
 // adjustments are on, so bright edges stay stepped. One shader with a uniform per
 // effect: switching an effect on or off compiles nothing.
 //
+// Motion blur (MotionBlur, scripts/world/motion_blur.gd): the camera's motion over
+// a short shutter, with each pixel's depth taken from the road's plane under the
+// car, since Compatibility gives this pass no depth buffer. It runs in the same
+// pass as FXAA: a pixel that blurs by more than a couple of pixels is averaged
+// along its motion, which smooths its edges as FXAA would, so it takes the blur;
+// one that blurs less keeps FXAA's result, and the two blend in between.
+//
 // FXAA: NVIDIA FXAA 3.11 by Timothy Lottes, the PC "quality" path at preset 12
 // (five search steps), rewritten for a Godot canvas shader. The texture holds
 // sRGB-encoded colour, which is the perceptual space FXAA wants its luma in, so
@@ -55,6 +62,31 @@ uniform float fxaa_subpix : hint_range(0.0, 1.0) = 0.0;
 // which leave more of the grain alone than its "high quality" ones.
 uniform float fxaa_edge_min : hint_range(0.0, 0.2) = 0.0833;
 uniform float fxaa_edge_rel : hint_range(0.0, 0.5) = 0.166;
+
+uniform bool blur = false;
+// The factor on a pixel's motion since the last frame (shutter x strength); 0 is
+// no blur.
+uniform float blur_scale = 0.0;
+// The current camera's inverse projection, and the matrix from its space to the
+// last frame's clip space.
+uniform mat4 blur_inv_proj;
+uniform mat4 blur_reproject;
+// The ground's plane in the current camera's space: normal, distance.
+uniform vec4 blur_plane = vec4(0.0, 1.0, 0.0, 0.0);
+uniform float blur_far = 400.0;
+// The longest blur, as a fraction of the picture's height.
+uniform float blur_max = 0.03;
+uniform int blur_taps = 8;
+// The cars kept sharp (MotionBlur.MAX_CARS), the followed car's and the nearest
+// others'; blur_car_count are set. blur_cars: UV centre and half size of each
+// box's bounds on the screen, a quick test before the exact one. blur_boxes: three
+// rows per car of the map from the camera's space to the box's, where the box
+// is [-1, 1] on each axis.
+uniform vec4 blur_cars[6];
+uniform vec4 blur_boxes[18];
+uniform int blur_car_count = 0;
+// In the hood view, nothing below this UV y blurs (2: no such mask).
+uniform float blur_floor = 2.0;
 
 float luma(vec3 c) {
 	return dot(c, vec3(0.299, 0.587, 0.114));
@@ -168,8 +200,113 @@ vec3 fxaa_pass(sampler2D tex, vec2 pos, vec2 px, float luma_m, vec3 rgb_m) {
 	return textureLod(tex, at, 0.0).rgb;
 }
 
-void fragment() {
-	if (fxaa) {
-		COLOR.rgb = fxaa_pass(TEXTURE, UV, TEXTURE_PIXEL_SIZE, luma(COLOR.rgb), COLOR.rgb);
+// The ray through the pixel at uv, from the eye, in the camera's space.
+vec3 view_ray(vec2 uv) {
+	vec4 r = blur_inv_proj * vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+	return r.xyz / r.w;
+}
+
+// How far the unit ray `dir` from the eye runs inside car i's box, in meters;
+// 0 or less misses it (a slab test). MotionBlur.chord() is the same.
+float chord(int i, vec3 dir) {
+	vec4 r0 = blur_boxes[i * 3];
+	vec4 r1 = blur_boxes[i * 3 + 1];
+	vec4 r2 = blur_boxes[i * 3 + 2];
+	vec3 o = vec3(r0.w, r1.w, r2.w);
+	vec3 d = vec3(dot(r0.xyz, dir), dot(r1.xyz, dir), dot(r2.xyz, dir));
+	d = (step(0.0, d) * 2.0 - 1.0) * max(abs(d), vec3(1e-6));
+	vec3 t0 = (-1.0 - o) / d;
+	vec3 t1 = (1.0 - o) / d;
+	vec3 lo = min(t0, t1);
+	vec3 hi = max(t0, t1);
+	return min(min(hi.x, hi.y), hi.z) - max(max(lo.x, lo.y), max(lo.z, 0.0));
+}
+
+// 1 on a car (and the hood view's floor), 0 off them. A pixel is on a car when
+// its ray passes through the car's box, fading in over the first 0.3 m of the
+// ray inside it, so the mask follows the box's outline on the screen.
+float car_mask(vec2 uv) {
+	float m = smoothstep(blur_floor - 0.04, blur_floor, uv.y);
+	vec3 dir = vec3(0.0);
+	for (int i = 0; i < blur_car_count; i++) {
+		vec4 box = blur_cars[i];
+		vec2 q = abs(uv - box.xy) - box.zw;
+		if (q.x < 0.0 && q.y < 0.0) {
+			if (dir.z == 0.0) {
+				dir = normalize(view_ray(uv));
+			}
+			m = max(m, smoothstep(0.0, 0.3, chord(i, dir)));
+		}
 	}
+	return m;
+}
+
+// How far this pixel moved on the screen since the last frame, in UV: where its
+// ray meets the ground's plane (within blur_far), or the camera's turn alone.
+vec2 motion(vec2 uv) {
+	vec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+	vec3 dir = view_ray(uv);
+	vec4 p = vec4(dir, 0.0);
+	float denom = dot(blur_plane.xyz, dir);
+	if (abs(denom) > 1e-5) {
+		float t = blur_plane.w / denom;
+		if (t > 0.0 && t * length(dir) < blur_far) {
+			p = vec4(dir * t, 1.0);
+		}
+	}
+	vec4 prev = blur_reproject * p;
+	if (prev.w <= 1e-5) {
+		return vec2(0.0);
+	}
+	return (ndc - prev.xy / prev.w) * vec2(0.5, -0.5);
+}
+
+// Interleaved gradient noise (Jimenez 2014): spreads the taps' gaps into a fine
+// grain instead of repeated copies.
+float ign(vec2 p) {
+	return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+vec3 blur_pass(sampler2D tex, vec2 uv, vec2 px, vec2 frag, vec3 rgb) {
+	float keep = car_mask(uv);
+	if (keep >= 1.0) {
+		return rgb;
+	}
+	vec2 v = motion(uv) * blur_scale * (1.0 - keep);
+	// Length in picture heights.
+	float len = length(v * vec2(px.y / px.x, 1.0));
+	if (len > blur_max) {
+		v *= blur_max / len;
+		len = blur_max;
+	}
+	float len_px = len / px.y;
+	if (len_px < 0.75) {
+		return rgb;
+	}
+	float j = ign(frag);
+	vec3 sum = vec3(0.0);
+	float weight = 0.0;
+	float n = float(blur_taps);
+	for (int i = 0; i < blur_taps; i++) {
+		vec2 at = uv + v * ((float(i) + j) / n - 0.5);
+		// Taps on the car are left out, so it doesn't smear into the road.
+		float w = 1.0 - car_mask(at);
+		sum += textureLod(tex, at, 0.0).rgb * w;
+		weight += w;
+	}
+	if (weight < 0.01) {
+		return rgb;
+	}
+	return mix(rgb, sum / weight, smoothstep(0.75, 2.5, len_px));
+}
+
+void fragment() {
+	vec3 rgb = COLOR.rgb;
+	if (fxaa) {
+		rgb = fxaa_pass(TEXTURE, UV, TEXTURE_PIXEL_SIZE, luma(rgb), rgb);
+	}
+	if (blur && blur_scale > 0.0) {
+		rgb = blur_pass(TEXTURE, UV, TEXTURE_PIXEL_SIZE, FRAGCOORD.xy, rgb);
+	}
+	COLOR.rgb = rgb;
 }

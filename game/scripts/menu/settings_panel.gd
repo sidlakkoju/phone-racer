@@ -19,7 +19,10 @@ func _ready() -> void:
 func rows() -> Array:
 	if Graphics.web():
 		# The page runs the game at 60 unless the screen is faster and 120 is asked for.
-		return MOBILE_ROWS if WebPage.display_hz() > 90 else ROWS
+		var list: Array = (MOBILE_ROWS if WebPage.display_hz() > 90 else ROWS).duplicate()
+		if MotionBlur.built():
+			list.insert(list.find("lighting") + 1, "motion_blur")
+		return list
 	return MOBILE_ROWS if Graphics.mobile() else ROWS
 
 
@@ -43,6 +46,8 @@ func _act(row: String, dir: int) -> void:
 			drive.menu.set_value("frame_rate", RATES[posmod(_rate_index() + dir, RATES.size())])
 		"units":
 			drive.menu.step("units", dir)
+		"motion_blur":
+			drive.menu.set_value("motion_blur", 1 - drive.menu.motion_blur_index())
 		"tuning":
 			if dir == 0:
 				close()
@@ -120,6 +125,10 @@ func _draw() -> void:
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Speed", DIM.lerp(TEXT, on), 16)
 				segmented("units", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), SpeedUnits.NAMES, drive.menu.units_index(), _set_row.bind("units", i), [], 13)
+			"motion_blur":
+				hit(rr, func() -> void: focus = i)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Motion blur", DIM.lerp(TEXT, on), 16)
+				segmented("motion_blur", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), ["OFF", "ON"], drive.menu.motion_blur_index(), _set_row.bind("motion_blur", i), [], 13)
 			"tuning":
 				_link(rr, "Advanced tuning", "Car setup, steering and race sliders", on * link_k, focused, _act.bind(row_key, 0), i)
 			"back":

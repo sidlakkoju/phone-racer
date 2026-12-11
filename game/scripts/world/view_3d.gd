@@ -24,6 +24,12 @@ var _post_rect: TextureRect
 var _post_warm := false
 ## False while the lighting has its floodlights on (see Graphics.post_aa).
 var _day := true
+## The web's motion blur, drawn in the post pass (null without one).
+var _blur: MotionBlur
+## Whether the post pass draws now, for FXAA or the blur.
+var _post_on := false
+## Whether the motion blur setting is on (MotionBlur.active).
+var _blur_on := false
 
 
 func _init() -> void:
@@ -37,7 +43,7 @@ func _init() -> void:
 	viewport.handle_input_locally = false
 	viewport.gui_disable_input = true
 	viewport.physics_object_picking = false
-	if Graphics.post_aa_built():
+	if Graphics.post_aa_built() or MotionBlur.built():
 		_build_post()
 	else:
 		add_child(viewport)
@@ -82,6 +88,8 @@ func _build_post() -> void:
 	material.shader = _post_shader
 	_post_rect.material = material
 	_post.add_child(_post_rect)
+	if MotionBlur.built():
+		_blur = MotionBlur.new()
 
 
 func _ready() -> void:
@@ -137,13 +145,18 @@ func set_day(day: bool) -> void:
 		_apply_post()
 
 
-## Shows the post-processed picture while Graphics.post_aa holds, else the 3D's
-## own, with the post pass stopped and shrunk to POST_IDLE. Until it has drawn
-## once it draws at that size, to build its program. Swapping textures and
-## resizing compile nothing.
+## Shows the post-processed picture while Graphics.post_aa holds or the motion
+## blur is on, else the 3D's own, with the post pass stopped and shrunk to
+## POST_IDLE. Until it has drawn once it draws at that size, to build its
+## program. Swapping textures, resizing and the effects' uniforms compile nothing.
 func _apply_post() -> void:
-	var on := _post != null and Graphics.post_aa(_day)
+	var fxaa := _post != null and Graphics.post_aa(_day)
+	var on := fxaa or (_post != null and _blur_on)
+	_post_on = on
 	if _post != null:
+		var material := _post_rect.material as ShaderMaterial
+		material.set_shader_parameter("fxaa", fxaa)
+		material.set_shader_parameter("blur", _blur_on)
 		if on:
 			_post.size = viewport.size
 			_post.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -165,12 +178,39 @@ func _resize() -> void:
 		output = clampf(Graphics.view_output(float(get_tree().root.size.y)), 0.25, 1.0)
 	var size := Vector2(get_tree().root.size) * output
 	viewport.size = Vector2i(maxi(roundi(size.x), 1), maxi(roundi(size.y), 1))
-	if _post != null and Graphics.post_aa(_day):
+	if _post != null and _post_on:
 		_post.size = viewport.size
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_sync()
+	if _blur != null:
+		_update_blur(delta)
+
+
+# The blur's uniforms for this frame, from the drive scene around this view.
+func _update_blur(delta: float) -> void:
+	var drive := get_parent() as DriveScene
+	var setting := drive.race.settings.motion_blur if drive != null and drive.race != null else -1.0
+	# The menu never blurs, so the pass isn't kept drawing for it.
+	var on := MotionBlur.active(setting) and drive != null and drive.menu != null and not drive.menu.active
+	if on != _blur_on:
+		_blur_on = on
+		_apply_post()
+	var chase: ChaseCamera = null
+	var cars: Array = []
+	var moving := false
+	if on:
+		chase = get_tree().root.get_camera_3d() as ChaseCamera
+		var time := drive.time
+		moving = chase != null and not get_tree().paused and not drive.track_building() \
+			and (time == null or not (time.paused or time.rewinding or time.frozen))
+		if moving:
+			cars.append(drive.car)
+			for c: Competitor in drive.race.competitors:
+				if c.car != null and c.car != drive.car:
+					cars.append(c.car)
+	_blur.update(_post_rect.material as ShaderMaterial, camera, delta, moving, chase, cars, _day, WebPage.touch())
 
 
 func _sync() -> void:

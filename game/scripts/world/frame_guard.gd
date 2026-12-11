@@ -15,7 +15,8 @@ const MAX_FRAME := 0.25
 # on View3D's FXAA by day (Graphics.post_aa), then the 3D picture's resolution
 # drops in 10% steps to 70% (the 3D is already drawn below the canvas's
 # resolution, see Graphics.view_output, and lower gets soft). Phones draw 2x MSAA
-# anyway and keep the resolution steps down to 60%. Two more levels,
+# anyway and keep the resolution steps down to 60%. The last automatic level also
+# turns the motion blur off (MotionBlur.GUARD_OFF). Two more levels,
 # the sun's shadow drawn to WEB_SHADOW_NEAR metres in one map and then no sun
 # shadow, are only set by hand (?GFX_GUARD=<steps> and <steps + 1>): changing the
 # shadow mode needs new shader variants for every lit material, which on the web
@@ -175,6 +176,7 @@ func set_level(k: int) -> void:
 	Graphics.guard_msaa = step[0]
 	Graphics.guard_scale = step[1]
 	Graphics.guard_shadows = shadows
+	Graphics.guard_blur = k < MotionBlur.GUARD_OFF
 	if viewport != null:
 		viewport.msaa_3d = Graphics.msaa_mode()
 	if drive != null and drive.view != null:

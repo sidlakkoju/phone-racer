@@ -458,6 +458,8 @@ static var guard_scale := 1.0
 static var guard_shadows := 0
 ## The web FrameGuard's first cut: 4x MSAA drawn at 2x.
 static var guard_msaa := false
+## False from the web FrameGuard's last automatic level: no motion blur (MotionBlur).
+static var guard_blur := true
 
 
 static func _env_tier() -> String:

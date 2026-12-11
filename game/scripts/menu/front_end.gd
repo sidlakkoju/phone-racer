@@ -221,6 +221,11 @@ func units_index() -> int:
 	return maxi(SpeedUnits.IDS.find(settings().units), 0)
 
 
+## 1 while the web's motion blur is on, else 0.
+func motion_blur_index() -> int:
+	return 1 if MotionBlur.wanted(settings().motion_blur, MotionBlur.reduced_motion()) else 0
+
+
 func set_value(key: String, value: Variant) -> bool:
 	var s := settings()
 	match key:
@@ -265,6 +270,8 @@ func set_value(key: String, value: Variant) -> bool:
 				return false
 			s.units = u
 			SpeedUnits.apply(u)
+		"motion_blur":
+			s.motion_blur = 1.0 if (bool(value) if value is bool else int(value) > 0) else 0.0
 		_:
 			return false
 	_save_in = SAVE_DELAY
