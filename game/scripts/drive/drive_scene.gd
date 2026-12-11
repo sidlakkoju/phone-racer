@@ -608,7 +608,14 @@ func _warm_up_behind(prepare: Callable, then: Callable) -> void:
 func warm_up_first(then: Callable) -> bool:
 	if ShaderWarmup.enabled():
 		if warmup != null:
-			_after_warmup = then
+			# After the one under way and whatever waits on it (a car the menu swaps
+			# in starts its own), check again.
+			var before := _after_warmup
+			_after_warmup = func() -> void:
+				if before.is_valid():
+					before.call()
+				if not warm_up_first(then):
+					then.call()
 			return true
 		if ShaderWarmup.warmed_key != ShaderWarmup.state_key():
 			cover = _hold_frame()

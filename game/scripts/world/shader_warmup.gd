@@ -140,10 +140,8 @@ func _run() -> void:
 	_spares.visible = false
 	add_child(_spares)
 	var t := Time.get_ticks_usec()
-	_add_spares()
+	await _add_spares()
 	cars_usec = Time.get_ticks_usec() - t
-	# The loading card gets a frame between the two.
-	await get_tree().process_frame
 	if not is_inside_tree():
 		return
 	t = Time.get_ticks_usec()
@@ -229,6 +227,8 @@ func _add_spares() -> void:
 		if def != null and not _cars.has(def):
 			_cars.append(def)
 	for def in _cars:
+		if not is_inside_tree():
+			return
 		if def.model_scene() != null and not _kept.has(def.model_scene()):
 			_kept.append(def.model_scene())
 		if warmed_cars.get(def.id, "") == state_key():
@@ -243,8 +243,16 @@ func _add_spares() -> void:
 		c.freeze = true
 		c.collision_layer = 0
 		c.collision_mask = 0
+		# A frame for each car's scene and one for its graphics: the loading card or
+		# the busy card gets drawn in between.
 		_spares.add_child(c)
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
 		Graphics.apply_car(c, false)
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
 
 
 ## One job per material and light context it can meet: [source, cell, material, mesh,

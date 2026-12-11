@@ -107,6 +107,25 @@ func _go() -> void:
 	await _frames(1)
 	_check(d.warmup == null and d.showroom.display.definition == shown, "switching back to %s needs no warm-up" % shown.id)
 
+	# A car picked while a warm-up runs waits its turn, and starting meanwhile waits
+	# for both: the swap isn't dropped.
+	var third := CarCatalog.get_car((CarCatalog.index_of(shown.id) + 2) % CarCatalog.count())
+	d.warm_up_change(func() -> void: pass)
+	await _frames(1)
+	d.menu.set_value("car", third.id)
+	await _frames(1)
+	var started := []
+	_check(d.warm_up_first(func() -> void: started.append(d.warmup == null)), "starting during a warm-up waits for it")
+	waited = 0
+	while (d.warmup != null or started.is_empty()) and waited < 900:
+		await _frames(1)
+		waited += 1
+	await _frames(1)
+	_check(d.showroom.display.definition == third, "the menu still swaps %s in (%d frames)" % [third.id, waited])
+	_check(started == [true], "then starts once, after every warm-up")
+	d.menu.set_value("car", shown.id)
+	await _frames(1)
+
 	# Choosing the playground builds it, behind the busy card, and warms it up.
 	d.menu.open("track")
 	await _frames(1)
