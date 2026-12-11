@@ -986,6 +986,8 @@ func _apply_lighting() -> void:
 	if i != _lighting_index:
 		_lighting_index = i
 		lighting().apply(i)
+		if track.surfaces != null:
+			track.surfaces.set_lighting(lighting().preset)
 		if track.furniture != null:
 			track.furniture.set_lighting(lighting().preset)
 		if playground != null:

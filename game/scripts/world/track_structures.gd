@@ -774,6 +774,9 @@ func set_lighting(preset: SkyPreset) -> void:
 	_lamp_energy = preset.lamp_energy
 	# The furniture has just switched the floodlights on or off for this preset.
 	_turf_material.shader = Graphics.shader(TURF_SHADER, not Graphics.flood)
+	if Graphics.web_palette() and track.surfaces != null:
+		# The lawn's colour for this preset (TrackSurfaces.set_lighting has just set it).
+		_turf_material.set_shader_parameter("lawn_tint", track.surfaces.terrain_material.get_shader_parameter("lawn_tint"))
 	_set_lamps()
 
 

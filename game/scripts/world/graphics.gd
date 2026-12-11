@@ -479,6 +479,14 @@ static func ground_aa() -> bool:
 	return web() if v == "" else v == "1"
 
 
+## Whether the ground takes the web's calmer daylight colours (TrackSurfaces.WEB_DAY).
+## Only the web build does; natively the materials keep their shaders' own values.
+## GFX_WEB_PALETTE=1 or 0 (?GFX_WEB_PALETTE= on the web) overrides it, for comparisons.
+static func web_palette() -> bool:
+	var v := env("GFX_WEB_PALETTE")
+	return web() if v == "" else v == "1"
+
+
 ## A ground shader (road, kerbs, terrain, tyre marks): shader() with the GROUND_AA
 ## define added when ground_aa().
 static func ground_shader(path: String, no_flood := false, extra := "") -> Shader:

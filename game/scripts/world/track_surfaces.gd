@@ -17,6 +17,37 @@ const PIT_COLUMNS := 26
 const PIT_PROFILE_STEP := 0.5
 const DATA_ROWS := 4
 const MATERIALS := ["asphalt", "patch", "lawn", "meadow", "dry", "dirt", "rock", "gravel", "turf"]
+## The web build's daylight colours for the ground (Graphics.web_palette), set as
+## material parameters, so the shaders and the native apps are untouched. Thin,
+## bright, saturated patterns show every jaggy and shimmer the web has left, so
+## these are calmer than the shaders' own, after the two web games the owner
+## benchmarks against:
+## - The lawn and the far meadow are a muted olive instead of lime, with the mow
+##   stripes at about 7.5% instead of 13%.
+## - Kerb and run-off red is a dark brick red. Raising its green, as ragingbot's
+##   (0.44, 0.034, 0.03) does, turns it orange under this sun. The kerb white is
+##   ragingbot's off-white.
+## - The lines are a warm grey, which still reads as white paint: the tonemapper
+##   squeezes the top of the range, so anything brighter looks no calmer than
+##   pure white. The pit-box yellow is an ochre to match.
+## The night keeps the shaders' values, which look right under the floodlights.
+const WEB_DAY := {
+	"terrain": {
+		"lawn_tint": Color(0.64, 0.68, 0.82),
+		"meadow_tint": Color(0.72, 0.72, 0.86),
+		"mow_contrast": 0.075,
+		"runoff_a": Vector3(0.5, 0.49, 0.46),
+		"runoff_b": Vector3(0.26, 0.012, 0.014),
+	},
+	"curb": {
+		"red_paint": Vector3(0.26, 0.012, 0.014),
+		"white_paint": Vector3(0.62, 0.61, 0.57),
+	},
+	"road": {
+		"paint_white": Color("#a6a198"),
+		"box_yellow": Color("#bf8a30"),
+	},
+}
 
 var track: RaceTrack
 var road_material := ShaderMaterial.new()
@@ -40,6 +71,24 @@ func _init() -> void:
 		for key: String in MATERIALS:
 			m.set_shader_parameter(key + "_ar", texture(key + "_ar"))
 			m.set_shader_parameter(key + "_nh", texture(key + "_nh"))
+
+
+## The ground's colours for a sky preset: on the web, its calmer daylight ones by
+## day (WEB_DAY), and the shaders' own at night, when the floodlights are on.
+func set_lighting(preset: SkyPreset) -> void:
+	if Graphics.web_palette():
+		use_palette(WEB_DAY if preset.flood_energy <= 0.0 else {})
+
+
+## Sets the parameters WEB_DAY names to the values in `palette`, and any it leaves
+## out back to the shader's own value.
+func use_palette(palette: Dictionary) -> void:
+	var materials := {"terrain": terrain_material, "curb": curb_material, "road": road_material}
+	for part: String in WEB_DAY:
+		var values: Dictionary = palette.get(part, {})
+		for key: String in WEB_DAY[part]:
+			(materials[part] as ShaderMaterial).set_shader_parameter(key, values.get(key))
+	_sync_road()
 
 
 func apply_graphics() -> void:
