@@ -68,6 +68,10 @@ void fragment() {
 	vec2 wp = world_pos.xz;
 	vec2 wx = dFdx(wp);
 	vec2 wy = dFdy(wp);
+#ifdef GROUND_AA
+	// The pixel's footprint on the road (m), for fading sub-pixel dots.
+	float foot = length(wx) + length(wy);
+#endif
 
 	float dist = length(world_pos - CAMERA_POSITION_WORLD);
 	float detail = 1.0 - smoothstep(gfx_detail.x, gfx_detail.y, dist);
@@ -97,6 +101,11 @@ void fragment() {
 	float rough = mix(clamp(0.8 + 0.12 * nh.b, 0.0, 1.0), 0.87, 1.0 - detail);
 	vec4 gh = hash42(floor(wp * 70.0));
 	float sparkle = step(0.985, gh.x) * detail * smoothstep(0.35, 0.1, length(fract(wp * 70.0) - gh.yz));
+#ifdef GROUND_AA
+	// Glints are half a centimetre across: past that a pixel only hits or misses one
+	// and they twinkle, so use their average cover (1.5% of cells, a sixth of each).
+	sparkle = mix(sparkle, 0.0025 * detail, smoothstep(0.008, 0.025, foot));
+#endif
 	float nstr = detail;
 	float ao = mix(1.0, ar.a, 0.6 * detail);
 
@@ -120,6 +129,10 @@ void fragment() {
 	if (marble_zone > 0.01) {
 		vec2 g = wp * 34.0;
 		float dots = step(0.93 - 0.08 * marble_zone, hash12(floor(g))) * marble_zone;
+#ifdef GROUND_AA
+		// 3 cm pellets: blend to how many there are on average.
+		dots = mix(dots, (0.07 + 0.08 * marble_zone) * marble_zone, smoothstep(0.015, 0.05, foot));
+#endif
 		float cluster = smoothstep(0.45, 0.75, textureGrad(noise_map, wp * 0.18, wx * 0.18, wy * 0.18).a);
 		dots *= 0.3 + 0.7 * cluster;
 		albedo = mix(albedo, vec3(0.02), dots * 0.6);
@@ -132,11 +145,23 @@ void fragment() {
 	if (pit_side != 0.0 && d * pit_side > 0.0) {
 		float sr0 = s < track_length * 0.5 ? s : s - track_length;
 		float mouth = step(pit_ends.x, sr0) * step(sr0, pit_marks.z);
+#ifdef GROUND_AA
+		float dash = square_box(sr0 / 1.5, sdw.x / 1.5);
+#else
 		float dash = step(0.5, fract(sr0 / 3.0));
+#endif
 		edge *= 1.0 - mouth * dash;
 	}
 	float finish = aa_band(s < track_length * 0.5 ? s : s - track_length, -0.5, 0.5);
+#ifdef GROUND_AA
+	// The chequer is two square waves; filtering each over the pixel keeps the line
+	// from crawling as the squares shrink.
+	float cs = square_box((s < track_length * 0.5 ? s : s - track_length) / 0.5 + 10.0, sdw.x / 0.5);
+	float cd = square_box(d / 0.5 + 40.0, sdw.y / 0.5);
+	float checker = cs + cd - 2.0 * cs * cd;
+#else
 	float checker = mod(floor((s < track_length * 0.5 ? s : s - track_length) / 0.5 + 10.0) + floor(d / 0.5 + 40.0), 2.0);
+#endif
 	float finish_white = finish * checker * aa_band(ad, 0.0, half_width - 0.05);
 	float finish_black = finish * (1.0 - checker) * aa_band(ad, 0.0, half_width - 0.05);
 	float grid = 0.0;
@@ -214,6 +239,11 @@ void fragment() {
 		float mid = 0.5 * (half_width + pb.z);
 		float dir = sr < 0.0 ? 1.0 : -1.0;
 		float hatch = 0.0;
+#ifdef GROUND_AA
+		// The hatching's phase and its rate, taken where every pixel of the quad runs.
+		float hatch_q = (sr * dir - abs(pd - mid)) / 2.0;
+		float hatch_w = fwidth(hatch_q);
+#endif
 		if (gore_area > 0.5) {
 			float hp = 2.0;
 			float hatch_u = (sr * dir - abs(pd - mid)) / hp;
@@ -221,7 +251,14 @@ void fragment() {
 			float sa = dir * hk * hp;
 			vec4 pa = texture(pit_profile, vec2(((sa - pit_span.x) / pit_span.y + 0.5) / pit_span.z, 0.5));
 			float full = step(1.0, pa.z - half_width) * step(pa.x, half_width + 0.01);
+#ifdef GROUND_AA
+			// Measured from the bar's middle, so both edges get filtered, and blended
+			// to the bars' share once they are under a pixel apart.
+			float bar = mix(aa_band_w(fract(hatch_u + 0.447) - 0.5, -0.053, 0.053, hatch_w), 0.106, smoothstep(0.5, 1.0, hatch_w));
+			hatch = bar * full * aa_band_w(pd, half_width - 0.2, pb.z + 0.15, sdw.y);
+#else
 			hatch = aa_band_w(fract(hatch_u), 0.0, 0.106, fwidth(hatch_u)) * full * aa_band_w(pd, half_width - 0.2, pb.z + 0.15, sdw.y);
+#endif
 		}
 		float letters = 0.0;
 		float ls = pit_marks2.y - 22.0;

@@ -151,6 +151,10 @@ void fragment() {
 	vec2 wp = world_pos.xz;
 	vec2 wx = dFdx(wp);
 	vec2 wy = dFdy(wp);
+#ifdef GROUND_AA
+	// The pixel's footprint on the ground (m), for fading sub-pixel dots.
+	float foot = length(wx) + length(wy);
+#endif
 	vec3 nrm = normalize(world_nrm);
 	float dist = length(world_pos - CAMERA_POSITION_WORLD);
 	float detail = 1.0 - smoothstep(gfx_detail.z, gfx_detail.w, dist);
@@ -180,6 +184,12 @@ void fragment() {
 	vec4 nh = vec4(0.5, 0.5, 0.9, 0.5);
 	float ao = 1.0;
 
+#ifdef GROUND_AA
+	// Mow stripes across the lawn, and how many of them a pixel spans (taken out
+	// here, where every pixel of the quad runs it).
+	float mow_k = ad / (2.0 * mow_width * (0.8 + 0.45 * n_lo));
+	float mow_w = fwidth(mow_k);
+#endif
 	if (near > 0.001) {
 		vec4 ln;
 		vec4 la = layer(lawn_ar, NHT(lawn_nh, lawn_ar), wp / lawn_size, wx / lawn_size, wy / lawn_size, detail, ln);
@@ -190,6 +200,13 @@ void fragment() {
 		float band = fract(ad / (2.0 * mow_width * (0.8 + 0.45 * n_lo)));
 		float stripe_sign = band < 0.5 ? 1.0 : -1.0;
 		float soft = smoothstep(0.0, 0.05, band) * (1.0 - smoothstep(0.45, 0.5, band)) + smoothstep(0.5, 0.55, band) * (1.0 - smoothstep(0.95, 1.0, band));
+#ifdef GROUND_AA
+		// A stripe averaged over the pixel, its soft edge averaged out, and once a
+		// stripe is down to about two pixels, faded rather than left to beat against
+		// the pixel grid.
+		stripe_sign = (1.0 - 2.0 * square_box(2.0 * mow_k, 2.0 * mow_w)) * (1.0 - smoothstep(0.25, 0.5, mow_w));
+		soft = mix(soft, 0.9, clamp(mow_w * 10.0, 0.0, 1.0));
+#endif
 		vec3 view_w = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
 		float facing = dot(-view_w.xz, mow_dir);
 		float mow = 1.0 + mow_contrast * (0.5 + 0.9 * n_mid) * stripe_sign * facing * mix(0.4, 1.0, soft) * step(ad, 900.0) * (1.0 - smoothstep(0.025, 0.07, 1.0 - nrm.y));
@@ -367,6 +384,11 @@ void fragment() {
 		}
 		density = min(density + spray * 0.9, 0.95);
 		stones = (1.0 - smoothstep(r - 0.08, r + 0.08, dd)) * step(h.w, density) * step(gd, 0.05) * detail;
+#ifdef GROUND_AA
+		// A stone is about 2 cm across: once a pixel is wider, use how much of the
+		// ground they cover on average (a fifth of a cell, in density of the cells).
+		stones = mix(stones, 0.2 * density * step(gd, 0.05) * detail, smoothstep(0.015, 0.04, foot));
+#endif
 		vec2 grad_rz = vec2(dFdx(rz2), dFdy(rz2));
 		mat2 jac = mat2(wx, wy);
 		vec2 world_grad = abs(determinant(jac)) > 1e-12 ? inverse(transpose(jac)) * grad_rz : vec2(0.0);
@@ -436,6 +458,9 @@ void fragment() {
 		vec2 sg = wp * 16.0;
 		vec4 sh2 = hash42(floor(sg));
 		float sdot = (1.0 - smoothstep(0.18, 0.3, length(fract(sg) - (0.3 + 0.4 * sh2.xy)))) * step(sh2.w, 0.25 * rdirt) * detail;
+#ifdef GROUND_AA
+		sdot = mix(sdot, 0.045 * rdirt * detail, smoothstep(0.02, 0.06, foot));
+#endif
 		albedo = mix(albedo, vec3(0.38, 0.35, 0.3) * (0.7 + 0.5 * sh2.z), sdot);
 	}
 	if (runoff > 0.001) {

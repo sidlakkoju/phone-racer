@@ -43,10 +43,10 @@ func _init() -> void:
 
 
 func apply_graphics() -> void:
-	road_material.shader = Graphics.shader("res://scripts/world/road.gdshader", not Graphics.flood)
-	road_far_material.shader = Graphics.shader("res://scripts/world/road.gdshader", not Graphics.flood, "NO_PIT")
-	curb_material.shader = Graphics.shader("res://scripts/world/curb.gdshader", not Graphics.flood)
-	terrain_material.shader = Graphics.shader("res://scripts/world/terrain.gdshader", not Graphics.flood)
+	road_material.shader = Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood)
+	road_far_material.shader = Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, "NO_PIT")
+	curb_material.shader = Graphics.ground_shader("res://scripts/world/curb.gdshader", not Graphics.flood)
+	terrain_material.shader = Graphics.ground_shader("res://scripts/world/terrain.gdshader", not Graphics.flood)
 
 
 static func texture(key: String) -> Texture2D:
