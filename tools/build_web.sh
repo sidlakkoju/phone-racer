@@ -9,6 +9,9 @@
 # wasm32-unknown-emscripten target, and the Godot web export templates. The
 # script installs the Rust and template parts itself.
 set -euo pipefail
+
+# SHA-256 of stdin: sha256sum on Linux, shasum on macOS.
+sha256() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi | cut -c1-64; }
 root=${0:A:h:h}
 em_version=4.0.20
 # -Zbuild-std needs nightly; a fixed one keeps the build from changing under us.
@@ -97,7 +100,7 @@ if [[ -z ${PHONE_RACER_STOCK_ENGINE:-} ]]; then
   lock="$root/tools/web/engine.lock"
   field() { awk -v k=$1 '$1 == k { print $2 }' "$lock"; }
   engine_sha=$(field sha256)
-  if [[ $(field profile) != $(sha256sum < "$root/tools/web/engine.profile.json" | cut -c1-64) ]]; then
+  if [[ $(field profile) != $(sha256 < "$root/tools/web/engine.profile.json") ]]; then
     echo "tools/web/engine.profile.json changed since the web engine was built: run tools/web/build_engine.sh --publish" >&2
     exit 1
   fi
@@ -109,11 +112,11 @@ if [[ -z ${PHONE_RACER_STOCK_ENGINE:-} ]]; then
   if [[ ! -f $engine ]]; then
     echo "Fetching the web engine ${engine_sha[1,12]}"
     mkdir -p "${engine:h}"
-    curl -fsSL -o "$engine.part" \
+    curl -fsSL --retry 3 -o "$engine.part" \
       "https://github.com/${GITHUB_REPOSITORY:-sidlakkoju/phone-racer}/releases/download/web-engine-${engine_sha[1,12]}/web_dlink_nothreads_release.zip"
     mv "$engine.part" "$engine"
   fi
-  if [[ $(sha256sum < "$engine" | cut -c1-64) != $engine_sha ]]; then
+  if [[ $(sha256 < "$engine") != $engine_sha ]]; then
     rm -f "$engine"
     echo "The web engine doesn't match tools/web/engine.lock" >&2
     exit 1
@@ -154,7 +157,8 @@ python3 "$root/tools/web/web_textures.py" "$root/game" "$web_game"
 python3 "$root/tools/web/web_cars.py" "$web_game"
 if [[ -n $engine ]]; then
   # The copy exports with the web engine (only its Web presets export).
-  sed -i "s|^custom_template/release=.*|custom_template/release=\"$engine\"|" "$web_game/export_presets.cfg"
+  sed -i.bak "s|^custom_template/release=.*|custom_template/release=\"$engine\"|" "$web_game/export_presets.cfg"
+  rm -f "$web_game/export_presets.cfg.bak"
 fi
 # The big files get content-hashed names so the page's service worker (game/web/sw.js)
 # can keep them until they change (tools/web/hash_names.py). The library's name is

@@ -10,6 +10,9 @@
 # and Node with tools/web's packages (npm ci) for the class list. Set GODOT_SRC
 # to use a Godot checkout of the tag that is already there.
 set -euo pipefail
+
+# SHA-256 of stdin: sha256sum on Linux, shasum on macOS.
+sha256() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi | cut -c1-64; }
 root=${0:A:h:h:h}
 godot_tag=4.7.2-stable
 em_version=4.0.20
@@ -33,6 +36,7 @@ if [[ ! -f "$src/SConstruct" ]]; then
   git clone -q --depth 1 --branch $godot_tag https://github.com/godotengine/godot.git "$src"
 fi
 [[ $(git -C "$src" describe --tags --exact-match 2>/dev/null) == $godot_tag ]] || { echo "$src is not Godot $godot_tag" >&2; exit 1; }
+[[ -z $(git -C "$src" status --porcelain --untracked-files=no) ]] || { echo "$src has local changes" >&2; exit 1; }
 if [[ ! -x "$cache/scons/bin/scons" ]]; then
   python3 -m venv "$cache/scons"
   "$cache/scons/bin/pip" install -q scons==4.9.1
@@ -45,14 +49,14 @@ fi
   dlink_enabled=yes threads=no production=yes optimize=size build_profile="$profile")
 
 built="$src/bin/godot.web.template_release.wasm32.nothreads.dlink.zip"
-sha=$(sha256sum < "$built" | cut -c1-64)
+sha=$(sha256 < "$built")
 engine="$cache/web-engine/$sha/web_dlink_nothreads_release.zip"
 mkdir -p "${engine:h}"
 cp "$built" "$engine"
 cat > "$root/tools/web/engine.lock" <<EOF
 # The web engine tools/build_web.sh exports with. Written by tools/web/build_engine.sh.
 sha256 $sha
-profile $(sha256sum < "$profile" | cut -c1-64)
+profile $(sha256 < "$profile")
 godot $godot_tag
 emscripten $em_version
 EOF
@@ -66,6 +70,6 @@ if [[ ${1:-} == --publish ]]; then
     echo "release $tag is already up"
   else
     gh release create $tag "$engine" --prerelease --title "Web engine ${sha[1,12]}" --notes \
-      "Godot $godot_tag web export template (dlink, no threads, release) built by tools/web/build_engine.sh with Emscripten $em_version from tools/web/engine.profile.json $(sha256sum < "$profile" | cut -c1-12). SHA-256 $sha. tools/build_web.sh downloads it."
+      "Godot $godot_tag web export template (dlink, no threads, release) built by tools/web/build_engine.sh with Emscripten $em_version from tools/web/engine.profile.json $(sha256 < "$profile" | cut -c1-12). SHA-256 $sha. tools/build_web.sh downloads it."
   fi
 fi
