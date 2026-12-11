@@ -2,11 +2,28 @@ class_name View3D
 extends CanvasLayer
 
 static var _live := 0
+## The post shader, kept for the whole run once the web loads it, so the scene's
+## rebuild on each track change never frees its compiled program. Web only, so
+## native builds never load it.
+static var _post_shader: Shader
+## The post pass's size while it isn't drawing: its buffers (colour and
+## depth-stencil, 8 bytes a pixel) would otherwise stay at the 3D's size.
+const POST_IDLE := Vector2i(8, 8)
 
 var viewport: SubViewport
 var camera: Camera3D
 var output := 1.0
 var _rect: TextureRect
+## The web's post-processing (Graphics.post_aa): a picture the 3D's size that
+## draws the 3D through web_post.gdshader, so FXAA works on the 3D's own pixels
+## before the one upscale to the window. The 3D viewport is its child, so it is
+## drawn first. Null off the web, and with ?GFX_SET=post_aa=0.
+var _post: SubViewport
+var _post_rect: TextureRect
+## Whether the post pass has drawn once, which builds its shader program.
+var _post_warm := false
+## False while the lighting has its floodlights on (see Graphics.post_aa).
+var _day := true
 
 
 func _init() -> void:
@@ -20,7 +37,10 @@ func _init() -> void:
 	viewport.handle_input_locally = false
 	viewport.gui_disable_input = true
 	viewport.physics_object_picking = false
-	add_child(viewport)
+	if Graphics.post_aa_built():
+		_build_post()
+	else:
+		add_child(viewport)
 	camera = Camera3D.new()
 	camera.name = "Eye"
 	camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -35,10 +55,43 @@ func _init() -> void:
 	add_child(_rect)
 
 
+# Built before the first frame and drawn in it even while FXAA is off (see
+# _apply_post), so its shader compiles behind the loading card and switching it
+# on later (the FrameGuard cutting MSAA) compiles nothing.
+func _build_post() -> void:
+	_post = SubViewport.new()
+	_post.name = "Post"
+	_post.disable_3d = true
+	_post.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_post.handle_input_locally = false
+	_post.gui_disable_input = true
+	_post.physics_object_picking = false
+	add_child(_post)
+	_post.add_child(viewport)
+	_post_rect = TextureRect.new()
+	_post_rect.name = "Antialias"
+	_post_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_post_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_post_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	_post_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# FXAA samples between pixels.
+	_post_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if _post_shader == null:
+		_post_shader = load("res://scripts/world/web_post.gdshader")
+	var material := ShaderMaterial.new()
+	material.shader = _post_shader
+	_post_rect.material = material
+	_post.add_child(_post_rect)
+
+
 func _ready() -> void:
 	var root := get_tree().root
 	viewport.world_3d = root.find_world_3d()
-	_rect.texture = viewport.get_texture()
+	if _post != null:
+		_post_rect.texture = viewport.get_texture()
+	_apply_post()
+	if _post != null:
+		_warm_post.call_deferred()
 	_live += 1
 	root.disable_3d = true
 	root.size_changed.connect(_resize)
@@ -70,8 +123,41 @@ func set_output(k: float) -> void:
 func refresh() -> void:
 	if Graphics.web():
 		_resize()
+		_apply_post()
 	else:
 		set_output(Graphics.settings.output)
+
+
+## Tells the web's post pass whether the lighting is day (see Graphics.post_aa).
+func set_day(day: bool) -> void:
+	if day == _day:
+		return
+	_day = day
+	if Graphics.web():
+		_apply_post()
+
+
+## Shows the post-processed picture while Graphics.post_aa holds, else the 3D's
+## own, with the post pass stopped and shrunk to POST_IDLE. Until it has drawn
+## once it draws at that size, to build its program. Swapping textures and
+## resizing compile nothing.
+func _apply_post() -> void:
+	var on := _post != null and Graphics.post_aa(_day)
+	if _post != null:
+		if on:
+			_post.size = viewport.size
+			_post.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		else:
+			_post.size = POST_IDLE
+			_post.render_target_update_mode = SubViewport.UPDATE_DISABLED if _post_warm else SubViewport.UPDATE_ONCE
+	_rect.texture = _post.get_texture() if on else viewport.get_texture()
+
+
+func _warm_post() -> void:
+	await RenderingServer.frame_post_draw
+	_post_warm = true
+	if is_instance_valid(_post) and _post.render_target_update_mode == SubViewport.UPDATE_ONCE:
+		_post.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 
 func _resize() -> void:
@@ -79,6 +165,8 @@ func _resize() -> void:
 		output = clampf(Graphics.view_output(float(get_tree().root.size.y)), 0.25, 1.0)
 	var size := Vector2(get_tree().root.size) * output
 	viewport.size = Vector2i(maxi(roundi(size.x), 1), maxi(roundi(size.y), 1))
+	if _post != null and Graphics.post_aa(_day):
+		_post.size = viewport.size
 
 
 func _process(_delta: float) -> void:

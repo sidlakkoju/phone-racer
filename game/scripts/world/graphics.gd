@@ -360,6 +360,15 @@ const WEB := {
 	# Forward+. An unshadowed sun is drawn in the base pass and needs none.
 	# ?GFX_SET=sun_gain=1 shows the plain sun.
 	"sun_gain": 0.42,
+	# FXAA on View3D's picture (scripts/world/web_post.gdshader): Compatibility
+	# ignores the FXAA and SMAA settings, and its MSAA resolves before the tonemap,
+	# so bright edges stay stepped. "auto" draws it by day while MSAA is below 4x
+	# (phones, and the desktop once the FrameGuard cuts MSAA to 2x); at 4x it
+	# barely shows and would only soften the track's grain. Never at night: it
+	# dims the distant floodlights and greys the gaps in their lamp grids, for
+	# little calmer edges. ?GFX_SET=post_aa=1 or =0 forces it on or off; with 0
+	# the pass isn't built at all.
+	"post_aa": "auto",
 }
 
 ## The desktop web version draws the 3D at no more than this many canvas
@@ -643,6 +652,22 @@ static func shadow_opacity(sky: String) -> float:
 ## shadow; Compatibility draws the others in the base pass.
 static func shadowed_light_gain() -> float:
 	return float(settings.get("sun_gain", 1.0)) if web() and not tonemap_in_pass() else 1.0
+
+
+## True when the web build keeps FXAA's pass ready on View3D (see WEB.post_aa),
+## whether or not it is drawing now.
+static func post_aa_built() -> bool:
+	return web() and not str(settings.get("post_aa", "0")) in ["0", "false", "off"]
+
+
+## True when the web build draws FXAA on View3D's picture now (see WEB.post_aa);
+## day is false while the lighting has its floodlights on.
+static func post_aa(day: bool) -> bool:
+	if not post_aa_built():
+		return false
+	if str(settings.post_aa) in ["1", "true", "on"]:
+		return true
+	return day and msaa_mode() != Viewport.MSAA_4X
 
 
 ## True when the web build tonemaps in the scene's shaders (see WEB).

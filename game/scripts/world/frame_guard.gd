@@ -11,10 +11,11 @@ const SETTLE_AFTER_TIER := 10.0
 const MAX_FRAME := 0.25
 
 # The web build's ladder, one level per slow second. Each step is [MSAA cut,
-# 3D resolution]. On the desktop the first step draws 4x MSAA at 2x, then the 3D
-# picture's resolution drops in 10% steps to 70% (the 3D is already drawn below
-# the canvas's resolution, see Graphics.view_output, and lower gets soft). Phones
-# draw 2x MSAA anyway and keep the resolution steps down to 60%. Two more levels,
+# 3D resolution]. On the desktop the first step draws 4x MSAA at 2x, which turns
+# on View3D's FXAA by day (Graphics.post_aa), then the 3D picture's resolution
+# drops in 10% steps to 70% (the 3D is already drawn below the canvas's
+# resolution, see Graphics.view_output, and lower gets soft). Phones draw 2x MSAA
+# anyway and keep the resolution steps down to 60%. Two more levels,
 # the sun's shadow drawn to WEB_SHADOW_NEAR metres in one map and then no sun
 # shadow, are only set by hand (?GFX_GUARD=<steps> and <steps + 1>): changing the
 # shadow mode needs new shader variants for every lit material, which on the web
