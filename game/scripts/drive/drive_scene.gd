@@ -1290,6 +1290,14 @@ func _apply_frame_rate() -> void:
 		Engine.max_fps = 0
 
 
+## Use the desktop window's full pixel grid without enabling Max's extra effects.
+## Keep explicit benchmark overrides and the phone and browser frame guards in control.
+func apply_resolution() -> void:
+	if Graphics.web() or Graphics.mobile() or Graphics.env("GFX_SCALE") != "":
+		return
+	view_3d().scaling_3d_scale = 1.0 if race.settings.native_resolution else Graphics.settings.scale
+
+
 func _apply_graphics() -> void:
 	var i := clampi(int(roundf(race.settings.graphics)), 0, Graphics.tier_count() - 1)
 	if i == _graphics_index:
@@ -1299,6 +1307,7 @@ func _apply_graphics() -> void:
 	if view != null:
 		view.refresh()
 	Graphics.apply(view_3d())
+	apply_resolution()
 	lighting().refresh_graphics()
 	if track.surfaces != null:
 		track.surfaces.apply_graphics()

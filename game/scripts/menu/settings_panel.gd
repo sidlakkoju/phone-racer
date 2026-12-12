@@ -2,6 +2,7 @@ class_name SettingsPanel
 extends MenuDraw
 
 const ROWS := ["graphics", "lighting", "units", "tuning", "back"]
+const DESKTOP_ROWS := ["graphics", "native_resolution", "lighting", "units", "tuning", "back"]
 const MOBILE_ROWS := ["graphics", "frame_rate", "lighting", "units", "tuning", "back"]
 const RATES := [60, 120]
 const WIDTH := 620.0
@@ -23,7 +24,7 @@ func rows() -> Array:
 		if MotionBlur.built():
 			list.insert(list.find("lighting") + 1, "motion_blur")
 		return list
-	return MOBILE_ROWS if Graphics.mobile() else ROWS
+	return MOBILE_ROWS if Graphics.mobile() else DESKTOP_ROWS
 
 
 func open() -> void:
@@ -42,6 +43,8 @@ func _act(row: String, dir: int) -> void:
 			drive.menu.set_value("graphics", posmod(drive.menu.graphics_index() + dir, Graphics.tier_count()))
 		"lighting":
 			drive.menu.set_value("lighting", posmod(drive.menu.lighting_index() + dir, Lighting.count()))
+		"native_resolution":
+			drive.menu.set_value("native_resolution", not drive.menu.settings().native_resolution)
 		"frame_rate":
 			drive.menu.set_value("frame_rate", RATES[posmod(_rate_index() + dir, RATES.size())])
 		"units":
@@ -113,6 +116,10 @@ func _draw() -> void:
 				for t: String in Graphics.TIERS.slice(0, Graphics.tier_count()):
 					labels.append(t.to_upper())
 				segmented("graphics", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), labels, drive.menu.graphics_index(), _set_row.bind("graphics", i), [], 13)
+			"native_resolution":
+				hit(rr, func() -> void: focus = i)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "3D resolution", DIM.lerp(TEXT, on), 16)
+				segmented("native_resolution", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), ["PRESET", "NATIVE"], int(drive.menu.settings().native_resolution), _set_row.bind("native_resolution", i), [], 13)
 			"frame_rate":
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Frame rate", DIM.lerp(TEXT, on), 16)

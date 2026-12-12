@@ -145,6 +145,8 @@ The simulator has no Metal support for Godot, so it renders with the OpenGL Comp
 
 The tuning panel covers the car, handling, AI level and field size, lighting (sunny afternoon or golden hour) and graphics tier (low, medium, default, max).
 
+On desktop, **Settings → 3D resolution → Native** renders the 3D scene at full window resolution while keeping the selected graphics tier. Try it on Default for sharper detail without the extra effects of Max. Choose **Preset** to restore the tier’s original scale if the frame rate drops. The choice is saved locally.
+
 ## Layout
 
 - `game/`: Godot project (the Mac game). The main scene is `scenes/drive.tscn`; scripts are under `scripts/`, headless and capture tests under `tests/`.
