@@ -24,63 +24,26 @@ static func build(name: String, arrays: Array, material: Material, tile: float, 
 static func split(arrays: Array, tile: float, pacer: BuildPacer = null) -> Array[Array]:
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-	var tris := idx.size() / 3
-	var tri_tile := PackedInt32Array()
-	tri_tile.resize(tris)
-	var keys := {}
-	for t in tris:
-		if pacer != null and t & 4095 == 0 and pacer.due():
-			await pacer.frame()
-		var c := verts[idx[t * 3]] + verts[idx[t * 3 + 1]] + verts[idx[t * 3 + 2]]
-		var key := Vector2i(floori(c.x / (3.0 * tile)), floori(c.z / (3.0 * tile)))
-		var k: int = keys.get(key, -1)
-		if k < 0:
-			k = keys.size()
-			keys[key] = k
-		tri_tile[t] = k
-	var counts := PackedInt32Array()
-	counts.resize(keys.size() + 1)
-	for t in tris:
-		counts[tri_tile[t] + 1] += 1
-	for i in keys.size():
-		counts[i + 1] += counts[i]
-	var fill := counts.duplicate()
-	var order := PackedInt32Array()
-	order.resize(tris)
-	for t in tris:
-		order[fill[tri_tile[t]]] = t
-		fill[tri_tile[t]] += 1
-	var remap := PackedInt32Array()
-	remap.resize(verts.size())
-	remap.fill(-1)
-	var out: Array[Array] = []
-	for k in keys.size():
+	var tiles := NativeMeshTiles.new()
+	while not tiles.partition(verts, idx, tile):
 		if pacer != null and pacer.due():
 			await pacer.frame()
-		var used := PackedInt32Array()
-		var ti := PackedInt32Array()
-		ti.resize((counts[k + 1] - counts[k]) * 3)
-		var w := 0
-		for o in range(counts[k], counts[k + 1]):
-			if pacer != null and o & 4095 == 0 and pacer.due():
-				await pacer.frame()
-			var t := order[o]
-			for j in 3:
-				var v := idx[t * 3 + j]
-				if remap[v] < 0:
-					remap[v] = used.size()
-					used.append(v)
-				ti[w] = remap[v]
-				w += 1
-		for v in used:
-			remap[v] = -1
+	var out: Array[Array] = []
+	for k in tiles.tile_count():
+		if pacer != null and pacer.due():
+			await pacer.frame()
 		var part := []
 		part.resize(Mesh.ARRAY_MAX)
-		part[Mesh.ARRAY_INDEX] = ti
+		part[Mesh.ARRAY_INDEX] = tiles.next_indices(idx)
 		for a in Mesh.ARRAY_MAX:
 			if a == Mesh.ARRAY_INDEX or arrays[a] == null:
 				continue
-			part[a] = _gather(arrays[a], used, 4 if a == Mesh.ARRAY_TANGENT else 1)
+			if arrays[a] is PackedVector3Array:
+				part[a] = tiles.gather3(arrays[a])
+			elif arrays[a] is PackedVector2Array:
+				part[a] = tiles.gather2(arrays[a])
+			else:
+				part[a] = _gather(arrays[a], tiles.source_vertices(), 4 if a == Mesh.ARRAY_TANGENT else 1)
 			if pacer != null and pacer.due():
 				await pacer.frame()
 		out.append(part)
