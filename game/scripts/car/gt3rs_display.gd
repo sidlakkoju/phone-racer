@@ -1,32 +1,48 @@
 extends "res://scripts/car/cockpit_display.gd"
 
-# The upper half wraps the two instrument banks around the physical tach.
-# The lower half fills the centre touchscreen, on the same mesh and draw.
-const SIZE := Vector2i(1152, 640)
-const WHITE := Color("f3f5fa")
-const GREY := Color("abb4c2")
-const RIM := Color("424955")
-const RED := Color("ff3432")
-const GREEN := Color("70efac")
-const AMBER := Color("ffb326")
-const MAP := Rect2(466, 410, 331, 169)
-
+# The upper row of screen_gt3rs holds the two flanking displays, the face under
+# the mechanical needle and the Sport Chrono clock. The lower row is the PCM.
+const SIZE := Vector2i(1280, 640)
+const TACH := Vector2(504, 148)
+const CHRONO := Vector2(1144, 148)
+const MAP := Rect2(734, 390, 350, 180)
+const WHITE := Color("f5f6fa")
+const GREY := Color("a1abb5")
+const RULE := Color("414956")
+const RED := Color("ff433d")
+const GREEN := Color("62ebac")
+const AMBER := Color("ffbb42")
+const BLUE := Color("5cbfff")
+const CAR_OUTLINE := [
+	Vector2(-16, -51), Vector2(16, -51), Vector2(24, -44), Vector2(25, -25),
+	Vector2(22, -18), Vector2(22, 13), Vector2(27, 24), Vector2(27, 43),
+	Vector2(20, 51), Vector2(-20, 51), Vector2(-27, 43), Vector2(-27, 24),
+	Vector2(-22, 13), Vector2(-22, -18), Vector2(-25, -25), Vector2(-24, -44),
+	Vector2(-16, -51),
+]
 
 var _ticks := PackedVector2Array()
+var _redline := PackedVector2Array()
 var _seconds := PackedVector2Array()
+var _numbers := PackedVector2Array()
+var _outline := PackedVector2Array(CAR_OUTLINE)
 
 
 func _ready() -> void:
 	super()
-	# Batch the fixed tick marks and only recompute the moving hands and arcs.
-	for i in 31:
-		var v := Vector2.from_angle(lerpf(PI * 0.76, PI * 2.24, i / 30.0))
-		_ticks.append(v * 90)
-		_ticks.append(v * (80 if i % 5 == 0 else 85))
+	# The needle mesh points up at its authored rest RPM.
+	for i in 51:
+		var angle := deg_to_rad((200 * i - CarModel.TACH_MODEL_RPM) * CarModel.TACH_DEG_PER_RPM)
+		var v := Vector2.UP.rotated(angle)
+		var ticks := _redline if i >= 45 else _ticks
+		ticks.append(TACH + v * 124)
+		ticks.append(TACH + v * (108 if i % 5 == 0 else 117))
+		if i % 5 == 0:
+			_numbers.append(TACH + v * 92)
 	for i in 60:
 		var v := Vector2.UP.rotated(i * TAU / 60.0)
-		_seconds.append(v * 114)
-		_seconds.append(v * (93 if i % 5 == 0 else 106))
+		_seconds.append(CHRONO + v * 118)
+		_seconds.append(CHRONO + v * (97 if i % 5 == 0 else 111))
 
 
 func attach(target: Car, screen: MeshInstance3D) -> SubViewport:
@@ -43,90 +59,135 @@ func _label(x: float, y: float, text: String, size: int, ink := WHITE) -> void:
 	Graphite.text_c(self, Vector2(x, y), text, Graphite.title(600), size, ink)
 
 
-func _dial(x: float, reading: String, caption: String, level: float, ink: Color) -> void:
-	var center := Vector2(x, 157)
-	var start := PI * 0.76
-	var end := PI * 2.24
-	draw_circle(center, 102, Color("11151c"))
-	draw_arc(center, 99, start, end, 64, RIM, 6, true)
-	draw_arc(center, 99, start, lerpf(start, end, clampf(level, 0, 1)), 64, ink, 6, true)
-	draw_set_transform(center)
-	draw_multiline(_ticks, GREY, 2, true)
-	draw_set_transform(Vector2.ZERO)
-	_label(x, 182, reading, 79)
-	_label(x, 234, caption, 29, ink)
-
-
-func _cluster() -> void:
-	var gear := "R" if car.gear < 0 else ("N" if car.gear == 0 else str(car.gear))
-	var kph := absf(car.speed) * 3.6
+func _tachometer() -> void:
+	draw_circle(TACH, 135, Color("141519"))
+	draw_arc(TACH, 128, 0, TAU, 96, RULE, 3, true)
+	draw_arc(TACH, 122, 0.035, 0.46, 16, Color("a71922"), 12, true)
+	draw_multiline(_ticks, GREY, 3, true)
+	draw_multiline(_redline, RED, 4, true)
+	for i in _numbers.size():
+		var p := _numbers[i]
+		_label(p.x, p.y + 10, str(i), 27, WHITE if i < 9 else RED)
+	var speed := roundi(SpeedUnits.from_mps(absf(car.speed)))
+	_label(504, 167, str(speed), 56 if speed >= 100 else 65)
+	_label(504, 197, SpeedUnits.label(), 23, GREY)
+	_label(504, 106, "GT3 RS" if car.definition.show_branding else "RS", 18, GREY)
+	_label(504, 238, "× 1000", 19, GREY)
+	# Shift lights follow the bezel, clear of the tire and gear displays.
 	var rpm := car.engine_rpm / maxf(car.tuning.shift_up_rpm, 1.0)
-	_dial(280, str(roundi(SpeedUnits.from_mps(absf(car.speed)))), SpeedUnits.label(), kph / 320.0, WHITE)
-	var mode := car.model().actuators.mode
-	var drs := mode == "low" and car.speed > CarActuators.DRS_SPEED
-	var caption := "DRS" if drs else ("BRAKE" if mode == "brake" else "PDK")
-	_dial(872, gear, caption, rpm, GREEN if drs else RED)
-	# Progressive shift lights, both sides of the mechanical tachometer.
 	for i in 6:
-		var lit := rpm >= 0.78 + i * 0.04
-		var color := GREEN if i < 2 else (AMBER if i < 4 else RED)
-		for x in [388, 741]:
-			draw_rect(Rect2(x, 222 - i * 31, 23, 21), color if lit else RIM)
-	_label(110, 146, "ABS", 26, AMBER if car.abs_active else GREY)
-	_label(110, 193, "TC", 26, AMBER if car.tc_active else GREY)
-	_label(1042, 146, "TRACK", 24)
-	_label(1042, 193, "AUTO" if car.model().actuators.get_control("aero") == "auto" else "MAN", 25, GREY)
+		if rpm >= 0.78 + i * 0.04:
+			var color := GREEN if i < 2 else (AMBER if i < 4 else RED)
+			var angle := 0.22 - i * 0.155
+			draw_arc(TACH, 128, angle - 0.12, angle, 6, color, 6, true)
+			draw_arc(TACH, 128, PI - angle, PI - angle + 0.12, 6, color, 6, true)
 
 
-# Sport Chrono sits between the banks in UV space, behind the physical tach.
-func _stopwatch() -> void:
-	var center := Vector2(576, 160)
-	draw_set_transform(center)
-	draw_multiline(_seconds, WHITE, 3, true)
+func _tires() -> void:
+	# Four contact patches, ordered FL, FR, RL, RR as in Car.wheels.
+	var centre := Vector2(231, 142)
+	draw_set_transform(centre, 0, Vector2(0.76, 0.86))
+	draw_colored_polygon(_outline, Color("414751"))
+	draw_polyline(_outline, GREY, 2.0, true)
+	draw_rect(Rect2(-17, -25, 34, 54), Color("101216"))
+	draw_rect(Rect2(-13, -10, 26, 28), GREY)
+	draw_rect(Rect2(-23, 36, 46, 4), RED if car.input_brake > 0.15 else RULE)
+	draw_rect(Rect2(-32, 45, 64, 4), GREY)
 	draw_set_transform(Vector2.ZERO)
+	for i in 4:
+		var usage := car.wheels[i].grip_usage
+		var color := RED if usage > 1.0 else (AMBER if usage > 0.86 else WHITE)
+		var offset := Vector2(-31 if i % 2 == 0 else 31, -30 if i < 2 else 30)
+		draw_rect(Rect2(centre + offset - Vector2(5, 12), Vector2(10, 24)), color)
+		var reading := str(mini(999, roundi(usage * 100))) if car.wheels[i].grounded else "–"
+		_label(centre.x + offset.x * 1.84, centre.y + offset.y + 9, reading, 19, color)
+	_label(231, 86, "Grip %", 20, GREY)
+	if car.abs_active:
+		_label(212, 207, "ABS", 21, AMBER)
+	if car.tc_active:
+		_label(266, 207, "TC", 21, AMBER)
+
+
+func _gear_and_aero() -> void:
+	var act := car.model().actuators
+	var drs := act.mode == "low" and car.speed > CarActuators.DRS_SPEED
+	var brake := act.mode == "brake"
+	var status := act.mode.to_upper()
+	if drs:
+		status = "DRS"
+	elif brake:
+		status = "AIR BRAKE"
+	var gear := "R" if car.gear < 0 else ("N" if car.gear == 0 else str(car.gear))
+	_label(755, 112, gear, 49)
+	_label(817, 109, "PDK", 23, GREY)
+	draw_line(Vector2(733, 122), Vector2(854, 122), RULE, 2)
+	var manual := act.get_control("aero") != "auto"
+	_label(793, 154, status, 24 if brake else 30, GREEN if drs else (RED if brake else WHITE))
+	if manual:
+		_label(746, 212, "MAN", 17, AMBER)
+	var load := car.downforce_kg()
+	_label(793, 187, "%d kgf" % roundi(load.x + load.y), 25, GREY)
+
+
+func _stopwatch() -> void:
+	draw_multiline(_seconds, WHITE, 3, true)
 	for i in range(0, 60, 10):
-		var pos := center + Vector2.UP.rotated(i * TAU / 60.0) * 73
+		var pos := CHRONO + Vector2.UP.rotated(i * TAU / 60.0) * 76
 		_label(pos.x, pos.y + 9, str(60 if i == 0 else i), 26)
 	var hand := Vector2.UP.rotated(maxf(lap, 0.0) * TAU / 60.0)
-	draw_line(center - hand * 21, center + hand * 109, RED, 7, true)
-	draw_circle(center, 9, WHITE)
+	draw_line(CHRONO - hand * 21, CHRONO + hand * 109, RED, 6, true)
+	draw_circle(CHRONO, 8, WHITE)
 
 
 func _circuit() -> void:
 	if path.is_empty() or (drive != null and drive.in_playground()):
-		_label(610, 505, "Proving ground", 37)
+		_label(909, 485, "Proving ground", 37)
 		return
-	draw_polyline(path, RIM, 16.0, true)
-	draw_polyline(path, WHITE, 6.0, true)
-	draw_circle(path[0], 9, GREY)
+	draw_polyline(path, Color("263b4c"), 19.0, true)
+	draw_polyline(path, Color("99d4ff"), 6.0, true)
+	draw_circle(path[0], 7, WHITE)
 	var here := _project(car.global_position).clamp(MAP.position, MAP.end)
 	var forward := -car.global_basis.z
-	var heading := Vector2(forward.x, forward.z).angle()
-	draw_set_transform(here, heading)
-	draw_colored_polygon(PackedVector2Array([Vector2(22, 0), Vector2(-14, 14), Vector2(-7, 0), Vector2(-14, -14)]), RED)
+	draw_set_transform(here, Vector2(forward.x, forward.z).angle())
+	draw_colored_polygon(PackedVector2Array([Vector2(23, 0), Vector2(-14, 14), Vector2(-7, 0), Vector2(-14, -14)]), RED)
 	draw_set_transform(Vector2.ZERO)
 
 
 func _pedal(y: float, label: String, value: float, color: Color) -> void:
-	Graphite.text(self, Vector2(841, y), label, Graphite.title(600), 27, WHITE)
-	Graphite.text_r(self, Vector2(1082, y), "%d%%" % roundi(100 * value), Graphite.mono(600), 25, color)
-	draw_rect(Rect2(841, y + 15, 241, 11), RIM)
-	draw_rect(Rect2(841, y + 15, 241 * clampf(value, 0, 1), 11), color)
+	Graphite.text(self, Vector2(198, y), label, Graphite.title(600), 25, GREY)
+	Graphite.text_r(self, Vector2(605, y), "%d%%" % roundi(100 * value), Graphite.mono(600), 25, WHITE)
+	draw_rect(Rect2(343, y - 13, 178, 8), RULE)
+	draw_rect(Rect2(343, y - 13, 178 * clampf(value, 0, 1), 8), color)
+
+
+func _pcm() -> void:
+	draw_rect(Rect2(67, 316, 1130, 300), Color("0c1118"))
+	draw_rect(Rect2(649, 376, 514, 218), Color("111d29"))
+	draw_line(Vector2(160, 370), Vector2(1142, 370), RULE, 2)
+	draw_line(Vector2(198, 369), Vector2(388, 369), BLUE, 4)
+	Graphite.text(self, Vector2(198, 353), "Track Precision", Graphite.title(600), 27, WHITE)
+	Graphite.text_r(self, Vector2(1100, 353), "911 GT3 RS" if car.definition.show_branding else car.definition.plain_name, Graphite.title(600), 25, WHITE)
+	# Time, pedal and route icons align with their respective sections.
+	draw_arc(Vector2(118, 412), 14, 0, TAU, 20, BLUE, 4, true)
+	draw_line(Vector2(118, 413), Vector2(118, 402), BLUE, 3)
+	draw_line(Vector2(118, 413), Vector2(126, 418), BLUE, 3)
+	for i in 3:
+		draw_rect(Rect2(106 + 10 * i, 507 - 8 * i, 6, 9 + 8 * i), GREEN)
+	draw_colored_polygon(PackedVector2Array([Vector2(119, 552), Vector2(104, 583), Vector2(119, 576), Vector2(134, 583)]), RED)
+	Graphite.text(self, Vector2(198, 422), "Lap", Graphite.title(600), 29, GREY)
+	Graphite.text_r(self, Vector2(605, 427), _time(lap) if lap >= 0 else "Ready", Graphite.mono(600), 41, WHITE)
+	Graphite.text(self, Vector2(198, 475), "Best", Graphite.title(600), 27, GREY)
+	Graphite.text_r(self, Vector2(605, 475), _time(best) if best > 0 else "—", Graphite.mono(600), 31, GREY)
+	_pedal(533, "Throttle", car.input_throttle, GREEN)
+	_pedal(582, "Brake", car.input_brake, RED)
+	_circuit()
 
 
 func _draw() -> void:
 	_timing()
-	draw_rect(Rect2(Vector2.ZERO, SIZE), Color("07090c"))
-	_cluster()
+	draw_rect(Rect2(Vector2.ZERO, SIZE), Color("080a0e"))
+	_tachometer()
+	_tires()
+	_gear_and_aero()
 	_stopwatch()
-	draw_rect(Rect2(122, 392, 848, 2), RIM)
-	draw_rect(Rect2(122, 392, 270, 4), RED)
-	Graphite.text(self, Vector2(122, 374), "Track Precision", Graphite.title(600), 33, WHITE)
-	Graphite.text_r(self, Vector2(970, 374), "911 GT3 RS" if car.definition.show_branding else car.definition.plain_name, Graphite.title(800), 31, WHITE)
-	Graphite.text(self, Vector2(122, 443), "Lap time", Graphite.title(600), 28, GREY)
-	Graphite.text(self, Vector2(118, 509), _time(lap), Graphite.mono(600), 55, WHITE)
-	Graphite.text(self, Vector2(122, 570), "Best", Graphite.title(600), 27, GREY)
-	Graphite.text_r(self, Vector2(417, 570), _time(best), Graphite.mono(600), 34, WHITE)
-	_circuit()
-	_pedal(456, "Throttle", car.input_throttle, GREEN)
-	_pedal(545, "Brake", car.input_brake, RED)
+	_pcm()

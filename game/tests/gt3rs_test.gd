@@ -138,6 +138,20 @@ func _run() -> void:
 	var display := vp.get_child(0) as Display
 	_check(vp.size == Display.SIZE and panel.get_active_material(0).albedo_texture == vp.get_texture(), "one texture drives all displays")
 	_check(display.path.size() == 4 and display.path[0] == display.path[-1], "circuit mapped and closed")
+	_check(model.readout == null and model.tach_needle != null, "one speed display and a mechanical needle")
+	for mark in [0, 5, 9]:
+		model._update_needle(mark * 1000.0, 0.0)
+		var pointer := model._tach_rest.basis.inverse() * -model.tach_needle.transform.basis.z
+		var tick := (display._numbers[mark] - Display.TACH).normalized()
+		_check(Vector2(pointer.x, pointer.z).normalized().is_equal_approx(tick), "needle aligns at %d rpm" % (mark * 1000))
+	var camera := ChaseCamera.new()
+	root.add_child(camera)
+	camera.set_target(car)
+	camera.set_mode(ChaseCamera.COCKPIT)
+	var eye := car.definition.driver_eye + Vector3.UP * car.tuning.ground_offset()
+	_check(camera.global_position.is_equal_approx(car.to_global(eye)), "driver eye mounts in the cockpit")
+	_check(is_equal_approx(camera.fov, car.definition.cockpit_fov) and is_equal_approx(camera.rotation.x, car.definition.cockpit_pitch), "cockpit uses the car's lens and pitch")
+	camera.free()
 	car.set_interior_view(false)
 	_check(panel.get_active_material(0) == dark, "returns to parked material")
 	car.set_interior_view(true)
