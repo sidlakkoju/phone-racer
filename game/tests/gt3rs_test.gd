@@ -1,0 +1,148 @@
+extends SceneTree
+
+# Exercise the exported rig, including clicks on actual triangles and cockpit
+# entry/exit. No simulated driving required to reproduce the DRS thresholds.
+const Display := preload("res://scripts/car/gt3rs_display.gd")
+
+var car: Car
+var model: CarModel
+var act: CarActuators
+var picker: CarPicker
+var failed := false
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("ok    " if ok else "FAIL  ") + what)
+	failed = failed or not ok
+
+
+func _part(id: String) -> Node3D:
+	return model.scene.find_child(id, true, false) as Node3D
+
+
+func _hit(eye: Vector3, target: Vector3) -> String:
+	var hit := picker._ray(model.to_global(eye), (target - eye) * 2.0)
+	if hit.is_empty():
+		return ""
+	return hit["collider"].get_meta("control", "")
+
+
+func _at(mode: String) -> bool:
+	var key: String = {"high": "open_deg", "low": "low_drag_deg", "brake": "air_brake_deg"}[mode]
+	for id in ["aero_floor", "aero_upper", "aero_rear"]:
+		var hinge := _part(id)
+		var extras: Dictionary = hinge.get_meta("extras")
+		if not is_equal_approx(hinge.rotation.x, deg_to_rad(float(extras[key]))):
+			return false
+	return act.mode == mode
+
+
+func _rod_attached() -> bool:
+	var rod := _part("wing_pushrod")
+	var length := float(rod.get_meta("extras")["stroke_m"])
+	return rod.to_global(Vector3.DOWN * length).distance_to(_part("wing_pin").global_position) < 0.0001
+
+
+func _run() -> void:
+	var track := RaceTrack.new()
+	track.points = PackedVector3Array([Vector3.ZERO, Vector3(60, 0, 50), Vector3(150, 0, 0)])
+	track.bounds = Rect2(0, 0, 150, 50)
+	car = Car.new()
+	car.freeze = true
+	car.definition = CarCatalog.find("gt3rs")
+	car.track = track
+	root.add_child(car)
+	car.set_physics_process(false)
+	model = car.model()
+	act = model.actuators
+	picker = CarPicker.for_car(car)
+	await physics_frame
+	if picker.controls() != ["aero", "headlights", "door_l", "door_r"]:
+		push_error("Missing GT3 RS controls: %s" % [picker.controls()])
+		quit(1)
+		return
+	_check(_hit(Vector3(0, 2, 3), Vector3(0, 1.25, 2.15)) == "aero", "rear wing operates the aero")
+	_check(_hit(Vector3(-0.59, 0.24, -3), Vector3(-0.59, 0.24, -2)) == "aero", "front duct operates the aero")
+	_check(_hit(Vector3(-0.69, 0.68, -3), Vector3(-0.69, 0.68, -1.6)) == "headlights", "lens picks the headlights")
+	CarLights.on = false
+	act.set_control("headlights", "on")
+	_check(car._lights.is_lit() and not act.has_group("headlight"), "fixed lamps can be lit without covers")
+	act.set_control("headlights", "auto")
+	_check(not car._lights.is_lit(), "lamps return to automatic")
+	for side in ["l", "r"]:
+		var id: String = "door_" + side
+		var sign_x := -1.0 if side == "l" else 1.0
+		var eye := Vector3(3 * sign_x, 0.6, 0.2)
+		_check(_hit(eye, Vector3(0, 0.6, 0.2)) == id, id + " picked closed")
+		var hinge := _part("door_hinge_" + side)
+		var rest := hinge.transform
+		var point := Vector3(sign_x * 0.87, 0.6, 0.2)
+		var local := hinge.to_local(model.to_global(point))
+		act.set_control(id, "open")
+		act.update(car, 0.6)
+		_check(is_equal_approx(act.state(id), 0.5) and hinge.position == rest.origin, id + " swings on a fixed hinge")
+		act.update(car, 0.7)
+		await physics_frame
+		var open := model.to_local(hinge.to_global(local))
+		_check(open.x * sign_x > 1.5 and act.state("door_r" if side == "l" else "door_l") == 0.0, id + " alone swings out")
+		_check(_hit(eye, open) == id, id + " remains pickable when open")
+		for prefix in ["door_", "door_card_", "glass_door_"]:
+			_check(_part(prefix + side).get_parent() == hinge, prefix + side + " travels with the door")
+		act.set_control(id, "closed")
+		act.update(car, 1.3)
+		_check(hinge.transform.is_equal_approx(rest), id + " returns flush")
+	var fixed := _part("wing_main").transform
+	_check(_at("low"), "flat at rest")
+	car.speed = 40.0
+	car.engine_rpm = 7200
+	car.input_throttle = 0.94
+	act.update(car, 0.4)
+	_check(_at("high"), "partial throttle holds downforce")
+	car.input_throttle = 1.0
+	car.engine_rpm = 4500
+	act.update(car, 0.4)
+	_check(_at("high"), "low RPM prevents DRS")
+	car.engine_rpm = 7200
+	car.speed = 26.0
+	act.update(car, 0.4)
+	_check(_at("high"), "below DRS speed")
+	car.speed = 40.0
+	act.update(car, 0.15)
+	_check(not _at("low") and not _at("high"), "smooth transition into DRS")
+	_check(_rod_attached(), "pushrod tracks the flap in motion")
+	act.update(car, 0.2)
+	_check(_at("low"), "DRS flattens both ends on a full-throttle straight")
+	car.angular_velocity.y = 0.3
+	act.update(car, 0.4)
+	_check(_at("high"), "lateral load cancels DRS")
+	car.angular_velocity = Vector3.ZERO
+	car.input_brake = 0.95
+	act.update(car, 0.4)
+	_check(_at("brake") and _part("wing_main").transform == fixed, "air brake leaves the main plane fixed")
+	_check(_rod_attached(), "pushrod reaches the pin under braking")
+	act.set_control("aero", "low")
+	act.update(car, 0.4)
+	_check(_at("low"), "manual override")
+	act.set_control("aero", "auto")
+	act.update(car, 0.4)
+	_check(_at("brake"), "back to auto")
+	var panel := _part("screen_gt3rs") as MeshInstance3D
+	var dark := panel.get_active_material(0)
+	_check(model._instruments == null, "external view has no live display")
+	car.set_interior_view(true)
+	var vp := model._instruments
+	var display := vp.get_child(0) as Display
+	_check(vp.size == Display.SIZE and panel.get_active_material(0).albedo_texture == vp.get_texture(), "one texture drives all displays")
+	_check(display.path.size() == 4 and display.path[0] == display.path[-1], "circuit mapped and closed")
+	car.set_interior_view(false)
+	_check(panel.get_active_material(0) == dark, "returns to parked material")
+	car.set_interior_view(true)
+	await process_frame
+	_check(not is_instance_valid(vp) and model._instruments != null, "camera changes discard old viewports")
+	car.free()
+	track.free()
+	quit(int(failed))

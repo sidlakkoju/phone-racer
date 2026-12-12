@@ -143,6 +143,8 @@ The simulator has no Metal support for Godot, so it renders with the OpenGL Comp
 | Tab | Tune | tuning panel |
 | stop inside a pit garage | | tuning panel, and the settings sheet on the phone; the doors open as you approach |
 
+On the GT3 RS, select either door to open or close it independently. Select the rear wing or a front duct for **Active aero**. In **Auto**, the front flaps and upper rear wing move together for low drag on straights, downforce in corners and air braking. You can also pick a position manually. These animations leave the handling unchanged. Switch to the cockpit for live shift lights, lap times, a circuit map and pedal inputs.
+
 The tuning panel covers the car, handling, AI level and field size, lighting (sunny afternoon or golden hour) and graphics tier (low, medium, default, max).
 
 On desktop, **Settings → 3D resolution → Native** renders the 3D scene at full window resolution while keeping the selected graphics tier. Try it on Default for sharper detail without the extra effects of Max. Choose **Preset** to restore the tier’s original scale if the frame rate drops. The choice is saved locally.
