@@ -1,3 +1,4 @@
+pub mod aero;
 pub mod car;
 pub mod driver;
 pub mod elevation;

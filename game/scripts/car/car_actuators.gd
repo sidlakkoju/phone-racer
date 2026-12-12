@@ -8,8 +8,8 @@ extends RefCounted
 #   deploy_m + deploy_axis(_blender)   slide along a local axis
 #   spin_axis_blender                  spin about a local axis
 # Parts are grouped by node name, and each group follows one 0..1 state that
-# eases towards its target at a fixed travel time. Purely visual: nothing here
-# feeds back into the physics.
+# eases towards its target at a fixed travel time. The GT3 RS receives the
+# wing and flap positions directly from the physics tick, including on rewind.
 #
 # The wing has three deployed positions, as on the real car: high downforce
 # (the default when up, and always in corners), low drag (flat and back, on
@@ -46,10 +46,7 @@ const BRAKE_TRAVEL := 0.45
 # The GT3 RS has a fixed main plane. Both front flap pairs and the upper
 # rear plane follow one setting, with no stowed position.
 const DRS_SPEED := 100.0 / 3.6
-const DRS_THROTTLE := 0.95
-const DRS_RPM := 5500.0
-const DRS_LAT_G := 0.9
-const AERO_TRAVEL := 0.3
+const AERO_MODES := ["auto", "high", "low", "brake"]  # Same order as AeroMode in the core.
 const MODES := ["high", "low", "brake"]
 const FAN_SPIN_UP := 0.6
 const FAN_SPIN_DOWN := 1.4
@@ -68,7 +65,7 @@ const TRAVEL := {
 # offered when the model has one of them, or fans for "fans") and its settings,
 # the first being the default.
 const CONTROLS := {
-	"aero": {"groups": ["aero"], "options": ["auto", "high", "low", "brake"]},
+	"aero": {"groups": ["aero"], "options": AERO_MODES},
 	"wing": {"groups": ["wing"], "options": ["auto", "stowed", "high", "low", "brake"]},
 	"bargeboards": {"groups": ["bargeboard"], "options": ["auto", "in", "out"]},
 	"flap": {"groups": ["flap"], "options": ["auto", "closed", "open"]},
@@ -90,6 +87,7 @@ var _seal_frame: Node3D
 var _ground := Vector4.ZERO
 var _aero_up := false
 var _linked_aero := false
+var aero_setting := 0
 var _pushrod: Node3D
 var _pin: Node3D
 var _stroke := 0.0
@@ -231,6 +229,21 @@ func get_control(id: String) -> String:
 func set_control(id: String, value: String) -> void:
 	if CONTROLS.has(id) and value in CONTROLS[id]["options"]:
 		control[id] = value
+		if id == "aero":
+			aero_setting = AERO_MODES.find(value)
+
+
+# The native step returns the target and the actual blend used for the loads.
+func sync_aero(target: int, low: float, brake: float) -> void:
+	if not _linked_aero:
+		return
+	mode = AERO_MODES[target]
+	if _weight["low"] == low and _weight["brake"] == brake:
+		return
+	_weight["low"] = low
+	_weight["brake"] = brake
+	_weight["high"] = 1.0 - low - brake
+	_apply_all()
 
 
 ## The headlights' own setting: -1 follows the lighting, 0 off, 1 on.
@@ -256,18 +269,8 @@ func state(group: String) -> float:
 func update(car: Car, delta: float) -> void:
 	if delta <= 0.0:
 		return
-	var v := absf(car.speed)
-	var braking := car.input_brake
-	var steer := absf(car.input_steer)
-	var lat_g := absf(car.angular_velocity.y * v) / G
-	if v > AERO_ON or (braking > AIRBRAKE and v > AERO_OFF):
-		_aero_up = true
-	elif v < AERO_OFF:
-		_aero_up = false
-	if _linked_aero:
-		_update_linked_aero(car, braking, steer, lat_g)
-	else:
-		_update_deployables(v, braking, steer, lat_g, delta)
+	if not _linked_aero:
+		_update_deployables(car, delta)
 	var lit := lights_forced()
 	_target["headlight"] = 1.0 if (CarLights.on if lit < 0 else lit == 1) else 0.0
 	_target["door_l"] = 1.0 if control["door_l"] == "open" else 0.0
@@ -280,19 +283,18 @@ func update(car: Car, delta: float) -> void:
 		if s != t:
 			_state[g] = move_toward(s, t, delta / TRAVEL[g])
 			moved = true
-	# The level wing drops quickly, but takes longer to rise from low
-	# drag. A brake request always takes priority, even mid-transition.
-	var travel := TO_LOW_DRAG if mode == "low" else FROM_LOW_DRAG
-	if mode == "brake" or _weight["brake"] > 0.0:
-		travel = BRAKE_TRAVEL
-	if _linked_aero:
-		travel = AERO_TRAVEL
-	for m in MODES:
-		var w: float = _weight[m]
-		var want := 1.0 if m == mode else 0.0
-		if w != want:
-			_weight[m] = move_toward(w, want, delta / travel)
-			moved = true
+	if not _linked_aero:
+		# The level wing drops quickly, but takes longer to rise from low
+		# drag. A brake request always takes priority, even mid-transition.
+		var travel := TO_LOW_DRAG if mode == "low" else FROM_LOW_DRAG
+		if mode == "brake" or _weight["brake"] > 0.0:
+			travel = BRAKE_TRAVEL
+		for m in MODES:
+			var w: float = _weight[m]
+			var want := 1.0 if m == mode else 0.0
+			if w != want:
+				_weight[m] = move_toward(w, want, delta / travel)
+				moved = true
 	if _seal_frame != null and (_state["skirt"] > 0.0 or _state["skirt_end"] > 0.0):
 		# Read existing tyre contacts only. No extra ray casts or changes to
 		# suspension, fan power or the collision shape.
@@ -310,29 +312,21 @@ func update(car: Car, delta: float) -> void:
 	if not _fans.is_empty():
 		var run := 0.0 if control["fans"] == "off" else 1.0
 		_fan_run = move_toward(_fan_run, run, delta / (FAN_SPIN_UP if run > _fan_run else FAN_SPIN_DOWN))
-		_fan_angle = wrapf(_fan_angle + (FAN_IDLE + FAN_PER_MS * v) * _fan_run * _fan_run * delta, -PI, PI)
+		_fan_angle = wrapf(_fan_angle + (FAN_IDLE + FAN_PER_MS * absf(car.speed)) * _fan_run * _fan_run * delta, -PI, PI)
 		for f in _fans:
 			var rest: Transform3D = f["rest"]
 			(f["node"] as Node3D).transform = Transform3D(rest.basis * Basis(f["axis"], _fan_angle), rest.origin)
 
 
-func _update_linked_aero(car: Car, braking: float, steer: float, lat_g: float) -> void:
-	var setting: String = control["aero"]
-	if setting != "auto":
-		mode = setting
-	elif car.speed > AIRBRAKE_SPEED and braking > AIRBRAKE:
-		mode = "brake"
-	elif not _aero_up or car.speed <= 0.0:
-		mode = "low"
-	elif (car.speed > DRS_SPEED and car.input_throttle > DRS_THROTTLE
-			and car.engine_rpm > DRS_RPM and braking < 0.01
-			and lat_g < DRS_LAT_G and steer < STRAIGHT_STEER):
-		mode = "low"
-	else:
-		mode = "high"
-
-
-func _update_deployables(v: float, braking: float, steer: float, lat_g: float, delta: float) -> void:
+func _update_deployables(car: Car, delta: float) -> void:
+	var v := absf(car.speed)
+	var braking := car.input_brake
+	var steer := absf(car.input_steer)
+	var lat_g := absf(car.angular_velocity.y * v) / G
+	if v > AERO_ON or (braking > AIRBRAKE and v > AERO_OFF):
+		_aero_up = true
+	elif v < AERO_OFF:
+		_aero_up = false
 	_update_mode(v, braking, steer, lat_g, delta)
 	var wing: String = control["wing"]
 	if wing in MODES:
