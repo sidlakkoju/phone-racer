@@ -1,7 +1,7 @@
 extends SceneTree
 
 # Exercise the exported rig, including clicks on actual triangles and cockpit
-# entry/exit. No simulated driving required to reproduce the DRS thresholds.
+# entry/exit. Feed repeatable wheel speeds to the actual physics step.
 const Display := preload("res://scripts/car/gt3rs_display.gd")
 
 var car: Car
@@ -45,6 +45,15 @@ func _rod_attached() -> bool:
 	var rod := _part("wing_pushrod")
 	var length := float(rod.get_meta("extras")["stroke_m"])
 	return rod.to_global(Vector3.DOWN * length).distance_to(_part("wing_pin").global_position) < 0.0001
+
+
+func _drive(ticks: int, speed := 200.0 / 3.6, gear := 5) -> void:
+	car.linear_velocity = Vector3.FORWARD * speed
+	for tick in ticks:
+		car.gear = gear
+		for w in car.wheels:
+			w.spin = speed / w.radius
+		car._physics_process(1.0 / 120.0)
 
 
 func _run() -> void:
@@ -97,39 +106,54 @@ func _run() -> void:
 		_check(hinge.transform.is_equal_approx(rest), id + " returns flush")
 	var fixed := _part("wing_main").transform
 	_check(_at("low"), "flat at rest")
-	car.speed = 40.0
-	car.engine_rpm = 7200
+	act.set_control("aero", "high")
+	car.animate_parked(0.4)
+	_check(_at("high") and car.downforce_kg() == Vector2.ZERO, "showroom preview moves the wing without applying force")
+	act.set_control("aero", "auto")
+	car.tuning.aero_ride_sensitivity = 0.0
+	car.apply_tuning()
 	car.input_throttle = 0.94
-	act.update(car, 0.4)
+	_drive(45)
 	_check(_at("high"), "partial throttle holds downforce")
+	var high := car.downforce_kg()
+	_check(high.is_equal_approx(Vector2(123, 286)), "reference axle loads at 200 km/h")
 	car.input_throttle = 1.0
-	car.engine_rpm = 4500
-	act.update(car, 0.4)
+	_drive(45, 40.0, 7)
 	_check(_at("high"), "low RPM prevents DRS")
-	car.engine_rpm = 7200
-	car.speed = 26.0
-	act.update(car, 0.4)
+	_drive(45, 26.0, 2)
 	_check(_at("high"), "below DRS speed")
-	car.speed = 40.0
-	act.update(car, 0.15)
+	_drive(10)
 	_check(not _at("low") and not _at("high"), "smooth transition into DRS")
 	_check(_rod_attached(), "pushrod tracks the flap in motion")
-	act.update(car, 0.2)
+	var mid_angle := _part("aero_rear").rotation.x
+	var mid_load := car.downforce_kg()
+	car.save_state(1, 5)
+	var frame := car.capture_state()
+	_drive(35)
 	_check(_at("low"), "DRS flattens both ends on a full-throttle straight")
+	var low := car.downforce_kg()
+	_check(low.x < mid_load.x and mid_load.x < high.x and low.y < mid_load.y and mid_load.y < high.y, "both axle loads follow the moving flaps")
+	car.show_state(car.global_transform, frame)
+	_check(is_equal_approx(_part("aero_rear").rotation.x, mid_angle), "rewind shows the recorded wing position")
+	car.restore_state(1, frame)
+	_check(car.downforce_kg() == mid_load, "restoring the native snapshot restores axle loads")
+	_drive(35)
+	_check(_at("low") and car.downforce_kg() == low, "resuming completes the same transition")
 	car.angular_velocity.y = 0.3
-	act.update(car, 0.4)
+	_drive(45)
 	_check(_at("high"), "lateral load cancels DRS")
 	car.angular_velocity = Vector3.ZERO
 	car.input_brake = 0.95
-	act.update(car, 0.4)
+	car.input_throttle = 0.0
+	_drive(45)
 	_check(_at("brake") and _part("wing_main").transform == fixed, "air brake leaves the main plane fixed")
 	_check(_rod_attached(), "pushrod reaches the pin under braking")
 	act.set_control("aero", "low")
-	act.update(car, 0.4)
-	_check(_at("low"), "manual override")
+	_drive(45)
+	_check(_at("low") and car.downforce_kg() == low, "manual override changes the forces and flaps")
 	act.set_control("aero", "auto")
-	act.update(car, 0.4)
-	_check(_at("brake"), "back to auto")
+	_drive(45)
+	_check(_at("brake") and car.downforce_kg() == high, "back to auto")
 	var panel := _part("screen_gt3rs") as MeshInstance3D
 	var dark := panel.get_active_material(0)
 	_check(model._instruments == null, "external view has no live display")

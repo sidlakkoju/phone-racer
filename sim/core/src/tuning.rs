@@ -5,8 +5,12 @@ pub const AERO_REF_SPEED: f64 = 200.0 / 3.6;
 pub const AERO_KGF: f64 = 9.81;
 pub const WING_LD_FRONT: f64 = 12.0;
 pub const WING_LD_REAR: f64 = 5.0;
-pub const GT3RS_TORQUE: [f64; 22] = [
-    1000.0, 300.0, 2000.0, 345.0, 3000.0, 385.0, 4000.0, 415.0, 5000.0, 440.0, 6300.0, 465.0, 7000.0, 462.0, 7500.0, 455.0, 8000.0, 446.0, 8500.0, 434.0, 9000.0, 410.0,
+// Stock dyno shape, normalised to the factory peaks. Keep car_tuning.gd in sync.
+pub const GT3RS_TORQUE: [f64; 42] = [
+    1000.0, 180.0, 1600.0, 225.0, 2000.0, 282.0, 2500.0, 305.0, 3000.0, 331.0, 3300.0, 344.0,
+    3700.0, 335.0, 4000.0, 347.0, 4500.0, 395.0, 5000.0, 440.0, 5350.0, 460.0, 6000.0, 463.0,
+    6300.0, 465.0, 6550.0, 454.0, 6800.0, 460.0, 7000.0, 459.0, 7500.0, 453.0, 7800.0, 452.0,
+    8000.0, 448.0, 8500.0, 434.0, 9000.0, 403.0,
 ];
 pub const REAR_STEER_LOW_KMH: f64 = 50.0;
 pub const REAR_STEER_HIGH_KMH: f64 = 80.0;
@@ -31,6 +35,7 @@ pub struct CarTuning {
     pub mass: f64,
     pub com_height: f64,
     pub com_forward: f64,
+    pub gt3rs_aero: bool,
     pub drag_area: f64,
     pub downforce_front: f64,
     pub downforce_rear: f64,
@@ -111,8 +116,9 @@ impl Default for CarTuning {
             com_height: -0.02,
             com_forward: -0.2703,
             drag_area: 0.52,
-            downforce_front: 135.0,
-            downforce_rear: 275.0,
+            gt3rs_aero: true,
+            downforce_front: 123.0,
+            downforce_rear: 286.0,
             fan_downforce: 0.0,
             aero_ride_sensitivity: 1.0,
             rolling_resistance: 0.012,
@@ -232,6 +238,7 @@ impl CarTuning {
 
     pub fn classic() -> CarTuning {
         CarTuning {
+            gt3rs_aero: false,
             wheelbase: 2.7,
             track_front: 1.6,
             track_rear: 1.6,
@@ -314,6 +321,10 @@ impl CarTuning {
                 continue;
             };
             let key = key.trim();
+            if key == "car_id" {
+                t.gt3rs_aero = value.trim().trim_matches('"') == "gt3rs";
+                continue;
+            }
             if key == "gear_ratios" || key == "torque_curve" {
                 if let Some(inner) = value.strip_prefix("PackedFloat32Array(").and_then(|v| v.strip_suffix(')')) {
                     let values: Vec<f64> = inner.split(',').filter_map(|v| v.trim().parse().ok()).collect();

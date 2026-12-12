@@ -30,8 +30,8 @@ const WING_LD_REAR := 5.0
 @export var com_height := -0.02
 @export var com_forward := -0.2703
 @export var drag_area := 0.52
-@export var downforce_front := 135.0
-@export var downforce_rear := 275.0
+@export var downforce_front := 123.0
+@export var downforce_rear := 286.0
 @export var fan_downforce := 0.0
 @export var aero_ride_sensitivity := 1.0
 @export var rolling_resistance := 0.012
@@ -80,7 +80,13 @@ const WING_LD_REAR := 5.0
 @export var launch_rpm := 5500.0
 @export var final_drive := 4.27
 @export var gear_ratios := PackedFloat32Array([3.75, 2.38, 1.72, 1.34, 1.11, 0.96, 0.84])
-@export var torque_curve := PackedFloat32Array([1000, 300, 2000, 345, 3000, 385, 4000, 415, 5000, 440, 6300, 465, 7000, 462, 7500, 455, 8000, 446, 8500, 434, 9000, 410])
+# Stock dyno shape, normalised to the factory peaks. See sim/core/src/tuning.rs.
+@export var torque_curve := PackedFloat32Array([
+	1000, 180, 1600, 225, 2000, 282, 2500, 305, 3000, 331, 3300, 344,
+	3700, 335, 4000, 347, 4500, 395, 5000, 440, 5350, 460, 6000, 463,
+	6300, 465, 6550, 454, 6800, 460, 7000, 459, 7500, 453, 7800, 452,
+	8000, 448, 8500, 434, 9000, 403,
+])
 @export var reverse_ratio := 3.42
 @export var drivetrain_efficiency := 0.88
 @export var shift_time := 0.06

@@ -1,3 +1,4 @@
+use crate::aero::{AeroInputs, AeroMode, Gt3Aero};
 use crate::race::DRAFT;
 use crate::track::{rolling_of, sinkage_of, Surface, Track};
 use crate::tuning::{lerp, move_toward, torque_at, CarTuning};
@@ -151,6 +152,8 @@ pub struct Car {
     pub reverse_timer: f64,
     pub since_shift: f64,
     pub ground_hits: Option<[Option<(DVec3, DVec3)>; 4]>,
+    pub aero_setting: AeroMode,
+    pub aero: Gt3Aero,
     pub aero_front: f64,
     pub aero_rear: f64,
     /// How hard the ground-effect fans run, 0 (switched off) to 1, scaling
@@ -193,6 +196,8 @@ impl Car {
             reverse_timer: 0.0,
             since_shift: 0.0,
             ground_hits: None,
+            aero_setting: AeroMode::Auto,
+            aero: Gt3Aero::default(),
             aero_front: 0.0,
             aero_rear: 0.0,
             fan_scale: 1.0,
@@ -209,6 +214,10 @@ impl Car {
             let fresh = Wheel::new(i, &tuning);
             w.mount = fresh.mount;
             w.radius = fresh.radius;
+        }
+        if tuning.gt3rs_aero != self.tuning.gt3rs_aero {
+            self.aero = Gt3Aero::default();
+            self.aero_setting = AeroMode::Auto;
         }
         self.tuning = tuning;
     }
@@ -238,6 +247,10 @@ impl Car {
     }
 
     pub fn reset_to(&mut self, position: DVec3, rotation: DQuat) {
+        self.aero = Gt3Aero::default();
+        self.speed = 0.0;
+        self.aero_front = 0.0;
+        self.aero_rear = 0.0;
         self.position = position;
         self.rotation = rotation;
         self.linear_velocity = DVec3::ZERO;
@@ -276,6 +289,23 @@ impl Car {
         self.integrate(delta);
     }
 
+    pub fn advance_aero(&mut self, delta: f64) {
+        // Use the actual lateral tyre force as well as yaw, so a slide or a
+        // turn-in can close DRS before the body follows the wheels.
+        let lateral = self.force.dot(self.right()).abs() / self.tuning.mass;
+        let yaw = self.angular_velocity.dot(self.up()) * self.speed;
+        let lateral_g = lateral.max(yaw.abs()) / -GRAVITY.y;
+        let inputs = AeroInputs {
+            speed: self.speed,
+            rpm: self.engine_rpm,
+            throttle: self.input_throttle,
+            brake: self.input_brake,
+            steer: self.input_steer,
+            lateral_g,
+        };
+        self.aero.advance(delta, self.aero_setting, inputs);
+    }
+
     pub fn physics_process(&mut self, delta: f64, track: Option<&Track>) {
         let up = self.up();
         let fwd = self.forward();
@@ -287,13 +317,25 @@ impl Car {
         self.update_suspension(delta, up, track);
         self.update_drivetrain();
         self.update_tires(delta, up, fwd, vel, track);
+        if self.tuning.gt3rs_aero {
+            self.advance_aero(delta);
+        }
         let (front_mult, rear_mult) = self.ride_multipliers();
         let wake = (self.draft / DRAFT).clamp(0.0, 1.0);
         let t = &self.tuning;
         let q = 0.5 * AIR_DENSITY * self.speed * self.speed;
         self.aero_front = q * t.front_area() * front_mult * (1.0 - WAKE_FRONT_LOSS * wake);
         self.aero_rear = q * t.rear_area() * rear_mult * (1.0 - WAKE_REAR_LOSS * wake);
-        let drag = -vel * vel.length() * 0.5 * AIR_DENSITY * t.total_drag_area() * (1.0 - self.draft);
+        let drag_area = if t.gt3rs_aero {
+            let scale = self.aero.load_scale();
+            self.aero_front *= scale;
+            self.aero_rear *= scale;
+            Gt3Aero::limit_load(t, &mut self.aero_front, &mut self.aero_rear);
+            self.aero.drag_area(t)
+        } else {
+            t.total_drag_area()
+        };
+        let drag = -vel * vel.length() * 0.5 * AIR_DENSITY * drag_area * (1.0 - self.draft);
         let tow = TOW_ACCEL * self.draft * (self.speed * self.speed / (TOW_FULL_SPEED * TOW_FULL_SPEED)).clamp(0.0, 1.0);
         let mass = t.mass;
         let sealed = self.wheels.iter().filter(|w| w.grounded).count() as f64 / 4.0;

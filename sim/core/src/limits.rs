@@ -1,3 +1,4 @@
+use crate::aero::{Gt3Aero, LOW_LOAD, RETRACT_SPEED};
 use crate::car::AIR_DENSITY;
 use crate::tuning::{torque_at, CarTuning};
 use std::f64::consts::TAU;
@@ -18,6 +19,8 @@ pub struct CarLimits {
     pub aero_front_share: f64,
     pub front_weight: f64,
     pub drag_k: f64,
+    brake_drag_k: f64,
+    low_speed_load: f64,
     pub rolling: f64,
     pub brake_full: f64,
     pub top_speed: f64,
@@ -34,6 +37,10 @@ impl CarLimits {
         let lateral_df_k = downforce_k * minf(aero_front_share / front_weight, (1.0 - aero_front_share) / (1.0 - front_weight));
         let traction_df_k = downforce_k * (1.0 - aero_front_share) / (1.0 - front_weight);
         let drag_k = 0.5 * AIR_DENSITY * t.total_drag_area() / t.mass;
+        // Plan the braking zone conservatively at the corner setting.
+        // The air brake still has to traverse the stroke after a DRS straight.
+        let brake_drag_k = if t.gt3rs_aero { 0.5 * AIR_DENSITY * Gt3Aero::high().drag_area(t) / t.mass } else { drag_k };
+        let low_speed_load = if t.gt3rs_aero { LOW_LOAD } else { 1.0 };
         let rolling = t.rolling_resistance * G;
         let normal_g = G * (1.0 + t.fan_downforce / t.mass).powf(t.load_sensitivity);
         let mut table = vec![0.0f64; 121];
@@ -41,6 +48,7 @@ impl CarLimits {
         for (i, slot) in table.iter_mut().enumerate() {
             let v = i as f64 * TABLE_STEP;
             let mut best = 0.0f64;
+            let mut best_rpm = 0.0;
             for &r in &t.gear_ratios {
                 let ratio = r as f32 as f64;
                 let rpm = v / t.wheel_radius_rear * ratio * t.final_drive * 60.0 / TAU;
@@ -48,10 +56,19 @@ impl CarLimits {
                     continue;
                 }
                 let force = torque_at(t, maxf(rpm, t.launch_rpm)) * ratio * t.final_drive * t.drivetrain_efficiency / t.wheel_radius_rear;
-                best = maxf(best, force);
+                if force > best {
+                    best = force;
+                    best_rpm = rpm;
+                }
             }
-            let traction = t.tire_grip * TRACTION_FACTOR * (normal_g + traction_df_k * v * v);
-            let a = minf(best / t.mass, traction) - drag_k * v * v - rolling;
+            let (load, drag) = if t.gt3rs_aero {
+                let aero = Gt3Aero::straight(v, best_rpm);
+                (aero.load_scale(), 0.5 * AIR_DENSITY * aero.drag_area(t) / t.mass)
+            } else {
+                (1.0, drag_k)
+            };
+            let traction = t.tire_grip * TRACTION_FACTOR * (normal_g + traction_df_k * load * v * v);
+            let a = minf(best / t.mass, traction) - drag * v * v - rolling;
             *slot = a as f32 as f64;
             if a > 0.05 {
                 top_speed = v;
@@ -66,6 +83,8 @@ impl CarLimits {
             aero_front_share,
             front_weight,
             drag_k,
+            brake_drag_k,
+            low_speed_load,
             rolling,
             brake_full: t.brake_torque / (0.5 * (t.wheel_radius_front + t.wheel_radius_rear)) / t.mass,
             top_speed,
@@ -81,7 +100,8 @@ impl CarLimits {
 
     #[inline]
     pub fn braking(&self, v: f64) -> f64 {
-        self.mu_brake * (self.normal_g + self.downforce_k * v * v) + self.drag_k * v * v + self.rolling
+        let (load, drag) = if v > RETRACT_SPEED { (1.0, self.brake_drag_k) } else { (self.low_speed_load, self.drag_k) };
+        self.mu_brake * (self.normal_g + self.downforce_k * load * v * v) + drag * v * v + self.rolling
     }
 
     #[inline]

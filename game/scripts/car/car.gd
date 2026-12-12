@@ -9,7 +9,7 @@ const CAR_LAYER := 2
 const WALL_LAYER := 4
 const TOW_ACCEL := 2.2
 const TOW_FULL_SPEED := 50.0
-const OUT_HEADER := 20
+const OUT_HEADER := 23
 const OUT_WHEEL := 24
 
 class Wheel:
@@ -121,7 +121,7 @@ func _ready() -> void:
 	contact_monitor = true
 	max_contacts_reported = 4
 	body_entered.connect(_on_body_entered)
-	_inputs.resize(10)
+	_inputs.resize(11)
 	_hits.resize(28)
 	_ray.collision_mask = GROUND_LAYER
 	_shape = CollisionShape3D.new()
@@ -234,6 +234,8 @@ func reset_to(xform: Transform3D) -> void:
 	shifting = 0.0
 	hold = false
 	_core.reset()
+	if _model != null and tuning.car_id == "gt3rs":
+		_model.actuators.sync_aero(CarActuators.AERO_MODES.find("low"), 1.0, 0.0)
 	reset_physics_interpolation()
 	_snap_shadow()
 
@@ -251,6 +253,7 @@ func _physics_process(delta: float) -> void:
 	_inputs[5] = gear
 	for i in 4:
 		_inputs[6 + i] = wheels[i].spin
+	_inputs[10] = _model.actuators.aero_setting if _model != null else 0
 	# Fans switched off from the car controls spin down, and their suction with them.
 	var fans := _model.actuators.fan_level() if _model != null else 1.0
 	if fans != _fan_scale:
@@ -280,6 +283,8 @@ func _mirror(o: PackedFloat64Array) -> void:
 	last_shift_up = o[17] > 0.5
 	_since_shift = o[18]
 	_reverse_timer = o[19]
+	if _model != null and tuning.car_id == "gt3rs":
+		_model.actuators.sync_aero(int(o[20]), o[21], o[22])
 	for i in 4:
 		var w := wheels[i]
 		var b := OUT_HEADER + i * OUT_WHEEL
@@ -475,6 +480,9 @@ func model() -> CarModel:
 ## off, like the one on the menu's turntable.
 func animate_parked(delta: float) -> void:
 	if _model != null:
+		if tuning.car_id == "gt3rs":
+			var pose := _core.preview_aero(delta, _model.actuators.aero_setting)
+			_model.actuators.sync_aero(int(pose.x), pose.y, pose.z)
 		_model.actuators.update(self, delta)
 		_model.sync_finish()
 	if _lights != null and _lights.process_mode != Node.PROCESS_MODE_PAUSABLE:

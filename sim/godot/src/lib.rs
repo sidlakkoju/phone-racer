@@ -1,5 +1,6 @@
 use godot::classes::Resource;
 use godot::prelude::*;
+use racer_core::aero::AeroMode;
 use racer_core::car::Car;
 use racer_core::track::{CoordsBuild, ElevationBuild, SurfaceField, Surface, Track, Zone};
 use racer_core::tuning::CarTuning;
@@ -424,6 +425,7 @@ pub fn finite_or_silence(block: &mut [[f32; 2]]) -> bool {
 
 pub fn read_tuning(res: &Gd<Resource>) -> CarTuning {
     let mut t = CarTuning::default();
+    t.gt3rs_aero = res.get("car_id").try_to::<GString>().is_ok_and(|id| id == "gt3rs");
     let f = |name: &str| -> f64 { res.get(name).try_to::<f64>().unwrap_or(f64::NAN) };
     macro_rules! load {
         ($($field:ident),*) => {
@@ -457,7 +459,16 @@ pub fn read_tuning(res: &Gd<Resource>) -> CarTuning {
     t
 }
 
-pub const OUT_HEADER: usize = 20;
+fn aero_mode(index: i64) -> AeroMode {
+    match index {
+        1 => AeroMode::High,
+        2 => AeroMode::Low,
+        3 => AeroMode::Brake,
+        _ => AeroMode::Auto,
+    }
+}
+
+pub const OUT_HEADER: usize = 23;
 pub const OUT_WHEEL: usize = 24;
 
 #[derive(GodotClass)]
@@ -536,6 +547,16 @@ impl NativeCar {
         self.history.clear();
     }
 
+    /// The showroom and paused inspection advance only the mechanism.
+    #[func]
+    fn preview_aero(&mut self, delta: f64, setting: i64) -> Vector3 {
+        self.car.aero_setting = aero_mode(setting);
+        self.car.advance_aero(delta);
+        let aero = self.car.aero;
+        let (low, brake) = aero.weights();
+        Vector3::new(aero.mode as u8 as f32, low as f32, brake as f32)
+    }
+
     #[func]
     fn aero_load(&self) -> Vector2 {
         Vector2::new(self.car.aero_front as f32, self.car.aero_rear as f32)
@@ -572,6 +593,7 @@ impl NativeCar {
         c.hold = i[3] > 0.5;
         c.draft = i[4];
         c.gear = i[5] as i32;
+        c.aero_setting = aero_mode(i[10] as i64);
         for k in 0..4 {
             c.wheels[k].spin = i[6 + k];
         }
@@ -610,6 +632,10 @@ impl NativeCar {
         o[17] = c.last_shift_up as i32 as f64;
         o[18] = c.since_shift;
         o[19] = c.reverse_timer;
+        let (low, brake) = c.aero.weights();
+        o[20] = c.aero.mode as u8 as f64;
+        o[21] = low;
+        o[22] = brake;
         for k in 0..4 {
             let w = &c.wheels[k];
             let b = OUT_HEADER + k * OUT_WHEEL;
