@@ -31,7 +31,7 @@ def finishes():
         if (TEXTURES / im.name).is_file():
             im.filepath = "//textures/" + im.name
             im.reload()
-    for name in (*FABRIC, "copv_plate", "seat_script", "tyre_wall"):
+    for name in (*FABRIC, "copv_plate", "seat_script", "tyre_wall", "carbon"):
         m = bpy.data.materials[name]
         nt = m.node_tree
         bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
@@ -67,6 +67,9 @@ def finishes():
             nt.links.new(mix.outputs[2], bsdf.inputs["Base Color"])
             bsdf.inputs["Roughness"].default_value = rough
             bump(key, 0.78 if key == "nappa" else 0.48)
+        elif name == "carbon":
+            nt.links.new(texture("carbon_weave"), bsdf.inputs["Base Color"])
+            bump("carbon_weave", .36)
         elif name == "tyre_wall":
             nt.links.new(texture("tyre_sidewall"), bsdf.inputs["Base Color"])
             bump("tyre_sidewall", 0.85)
@@ -114,10 +117,14 @@ def contacts():
     # Bake the shadow inside each spoke pocket in wheel space so that
     # it follows the spokes as they rotate past the stationary caliper.
     wheels = ["wheel_" + key for key in ("fl", "fr", "rl", "rr")]
-    for name in CABIN + ["copv_cabin", "copv_trunk"] + wheels:
+    # Do not bake an arm or a seal into the part that slides past it.
+    exterior = ["body_front", "body_front_duct", "body_rear", "body_blade",
+                "wing_well", "wing_main", "headlight_bucket", "body_marker"]
+    exterior += ["fan_%d" % i for i in range(1, 5)]
+    for name in CABIN + ["copv_cabin", "copv_trunk"] + wheels + exterior:
         obj = bpy.data.objects[name]
         me = obj.data
-        if name not in wheels:
+        if name in CABIN or name.startswith("copv_"):
             upholstery_uv(obj)
         if name == "screen":
             continue
@@ -135,6 +142,11 @@ def contacts():
                 if dist is not None:
                     occ += (1.0 - dist/0.19)**2
             shade = max(0.14, 1.0 - 1.15 * occ/len(dirs))
+            if name == "body_rear":
+                # The plenum behind each opening sees very little of the sky.
+                shade *= 1.0 - .78 * min(1, max(0, (v.co.y + 2.255)/.175))
+            elif name.startswith("fan_"):
+                shade *= .36
             if name in ("dash", "interior", "door_card_l", "door_card_r"):
                 shade *= 0.31 + 0.69 * min(1, max(0, (v.co.z - 0.29)/0.46))
             layer.data[v.index].color = (shade, shade, shade, 1)

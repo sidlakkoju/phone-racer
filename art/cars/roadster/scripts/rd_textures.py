@@ -30,6 +30,21 @@ def normal(name, h):
     Image.fromarray(np.rint(127.5 + a * 127.5).astype('uint8')).save(OUT / (name + '_n.png'))
 
 
+def carbon():
+    # A seamless two-over, two-under twill. Offset the crossover by one
+    # tow per row. Vary the highlight along the individual filaments.
+    y, x = (np.indices((512, 512)) + .5) / 32
+    warp = (np.floor(x) - np.floor(y)) % 4 < 2
+    across = np.where(warp, x, y)
+    along = np.where(warp, (np.floor(x)+1-y) % 4, (np.floor(y)+3-x) % 4)
+    crown = np.sin(np.pi*(across % 1)) ** .38
+    roll = np.sin(np.pi*along/2)
+    fibre = np.cos(math.tau*(across*9 + .06*roll))
+    value = 24 + crown*(13 + 8*roll + 3*fibre + np.where(warp, 7, 0))
+    grey("carbon_weave", value)
+    normal("carbon_weave", crown*(.48+.53*roll+.025*fibre))
+
+
 def textiles():
     rng = np.random.default_rng(408)
     # Periodic value noise across several scales for the nap and the underlying grain.
@@ -132,6 +147,7 @@ def prints():
 
 
 if __name__ == '__main__':
+    carbon()
     textiles()
     prints()
     rubber()

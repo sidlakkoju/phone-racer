@@ -103,20 +103,17 @@ def build_front():
     bm = bmesh.new()
     y0, y1, yw = 1.93, 1.612, 1.60
     for q in (
-        [(-0.53, y0, 0.585), (0.53, y0, 0.585), (0.50, y1, 0.635), (-0.50, y1, 0.635)],
-        [(-0.50, y1, 0.635), (0.50, y1, 0.635), (0.50, yw, 0.705), (-0.50, yw, 0.705)],
+        [(-0.56, y0, 0.585), (0.56, y0, 0.585), (0.53, y1, 0.635), (-0.53, y1, 0.635)],
+        [(-0.53, y1, 0.635), (0.53, y1, 0.635), (0.53, yw, 0.705), (-0.53, yw, 0.705)],
     ):
         bm.faces.new([bm.verts.new(v) for v in q]).material_index = 0
     for sx in (1, -1):
-        q = [(sx * 0.53, y0, 0.585), (sx * 0.50, y1, 0.635), (sx * 0.50, yw, 0.705), (sx * 0.505, 1.66, 0.70), (sx * 0.52, 1.812, 0.685), (sx * 0.53, y0, 0.625)]
+        q = [(sx * 0.56, y0, 0.585), (sx * 0.53, y1, 0.635), (sx * 0.53, yw, 0.705), (sx * 0.535, 1.66, 0.70), (sx * 0.555, 1.812, 0.685), (sx * 0.56, y0, 0.625)]
         bm.faces.new([bm.verts.new(v) for v in q]).material_index = 0
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     new_obj("body_front_duct", bm, ["trim_black"], smooth=False)
 
     build_repeater()
-
-
-WING_PIVOT, WING_DEG, WING_RAISE = (0.0, -2.06, 0.95), -9.0, 0.165
 
 
 def build_headlights():
@@ -141,7 +138,6 @@ def build_headlights():
         bmesh.ops.delete(bm, geom=kill, context="FACES")
         bm.normal_update()
         up = sum((f.normal for f in bm.faces), Vector()).normalized()
-        n0 = len(kb.verts)
         vm = {}
         for v in bm.verts:
             vm[v] = kb.verts.new(v.co - up * 0.10)
@@ -152,9 +148,19 @@ def build_headlights():
         down = (C - (A + B) / 2)
         down = (down - ab * down.dot(ab)).normalized()
         L = (B - A).length
+        # Black optical bench behind the LED cells, with a satin reveal
+        # along its lower edge. Keep the sockets on the fixed body.
+        bench = []
+        for t in (.025, .975):
+            c = A + ab * (L*t)
+            bench.append([kb.verts.new(c + down*(u-.010) - up*v) for u,v in
+                          ((-.015,.009),(-.012,.012),(-.012,.031),(-.008,.035),(-.010,.041),(-.017,.086))])
+        for j in range(5):
+            a, b = bench
+            kb.faces.new((a[j],a[j+1],b[j+1],b[j])).material_index = 1 if j == 2 else 0
         for k in range(12):
-            c = A + ab * (L * (0.10 + 0.0727 * k)) + down * 0.014 - up * 0.016
-            hx, hy, hz = ab * (L * 0.030), down * 0.006, up * 0.004
+            c = A + ab * (L * (0.10 + 0.0727 * k)) - down * .0105 - up * .023
+            hx, hy, hz = ab * (L * 0.030), down * .004, up * .005
             vs = [lb.verts.new(c + sa * hx + sb * hy + sc * hz) for sc in (-1, 1) for sa, sb in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
             for idx in ((0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)):
                 lb.faces.new([vs[i] for i in idx])
@@ -172,11 +178,11 @@ def build_headlights():
     bmesh.ops.recalc_face_normals(lb, faces=lb.faces)
     bmesh.ops.recalc_face_normals(kb, faces=kb.faces)
     new_obj("light_head", lb, ["light_head"], smooth=False)
-    new_obj("headlight_bucket", kb, ["trim_black"], smooth=True)
+    new_obj("headlight_bucket", kb, ["trim_black", "gunmetal"], angle=32)
 
 
 def build_wing_parts():
-    wipe(["wing_well", "wing_strut", "wing_rod", "wing_arm", "wing_knuckle"])
+    wipe(["wing_well", "wing_strut", "wing_rod", "wing_arm", "wing_knuckle", "wing_slat", "wing_link", "wing_carrier", "wing_mount", "wing_pivot"])
     w = bpy.data.objects.get("wing_main")
     if w is None:
         return
@@ -189,6 +195,16 @@ def build_wing_parts():
     bm.normal_update()
     for v in bm.verts:
         v.co -= v.normal * 0.046
+        # Roll the well inboard behind the wing's deep end plates.
+        shoulder = min(1, max(0, (abs(v.co.x)-.78)/.105))
+        # Leave the outside corners of the rear lip at their original
+        # plan position. The game also samples those for the collision hull.
+        edge = min(1, max(0, (-v.co.y - 2.246) / .012))
+        v.co.x -= math.copysign(.052 * shoulder * (1-edge), v.co.x)
+        v.co.z -= (.029 + .045*edge) * shoulder
+        if v.normal.z > .35:
+            # Pocket for the secondary element under the leading edge.
+            v.co.z -= .040 * min(1, max(0, (v.co.y + 2.10) / .09))
     for f in bm.faces:
         f.material_index = 0
     from mathutils.bvhtree import BVHTree
@@ -220,7 +236,7 @@ def build_wing_parts():
                             f.normal_flip()
                         f.material_index = mi
     for sx in (1, -1):
-        vs = [bm.verts.new(q) for q in ((sx * 0.76, -2.206, 0.750), (sx * 0.872, -2.206, 0.750), (sx * 0.872, -2.206, 0.900), (sx * 0.76, -2.206, 0.900))]
+        vs = [bm.verts.new(q) for q in ((sx * 0.76, -2.206, 0.750), (sx * 0.843, -2.206, 0.750), (sx * 0.843, -2.206, 0.900), (sx * 0.76, -2.206, 0.900))]
         f = bm.faces.new(vs)
         f.normal_update()
         if f.normal.y > 0:
@@ -231,19 +247,7 @@ def build_wing_parts():
         h = wt.ray_cast(Vector((x, y, 2.0)), Vector((0, 0, -1)))
         return h[0].z if h[0] is not None else 0.90
 
-    def raised(q):
-        th = math.radians(WING_DEG)
-        r = Vector(q) - Vector(WING_PIVOT)
-        return Vector(WING_PIVOT) + Vector((r.x, r.y * math.cos(th) - r.z * math.sin(th), r.y * math.sin(th) + r.z * math.cos(th) + WING_RAISE))
-
-    # ---- the arms, after the press detail of the real one (ae_New_Tesla_Roadster-2): a gloss black
-    # swan-neck. A raked lower link of two plates with the actuator between them comes out of the deck at the
-    # tail edge; at its top the neck kinks to a vertical post, and the post's head is bolted to the wing's
-    # underside. That bolt is the wing's pitch pivot.
-    #
-    # The wing does not swing. The lower link telescopes: stage 1 (plates and barrel) slides out of the tail,
-    # stage 2 (rod, neck, post and head) slides out of stage 1, both along one line. Stowed, everything lies
-    # under the well floor between the tail edge and the trunk liner.
+    # Take the underside of the closed wing as the datum for the bearings.
     wbm = bmesh.new()
     wbm.from_mesh(w.data)
     wing_t = BVHTree.FromBMesh(wbm)
@@ -252,36 +256,40 @@ def build_wing_parts():
         h = wing_t.ray_cast(Vector((x, y, 0.60)), Vector((0, 0, 1)))
         return h[0].z if h[0] is not None else 0.94
 
-    xc0, yb = 0.44, -2.215
-    zb = well_z(xc0, yb) + 0.006
-    X0 = Vector((0, yb, zb))
-    # where the raised wing has to end up: the position the photos gave the old swing arm (58 degrees of rake)
-    yp = -1.950
-    P_old = Vector((0, yp, well_z(xc0, yp) + 0.012 - 0.022))
-    L_old = (P_old - X0).length
-    rk = math.radians(WING_RAKE)
-    D_old = X0 + Vector((0, -math.cos(rk), math.sin(rk))) * L_old
-    th = math.radians(WING_PITCH["open"])
+    # The show car uses one four-bar on each side. Model the two sides
+    # on common transverse axes. The hidden pivot spacing is estimated.
+    xc0, yb = .44, -2.225
+    base = Vector((0, -2.176, .876))
+    head = Vector((0, -1.980, under(xc0, -1.980) - .017))
+    joint = head - Vector((0, 0, .041))
+    d = (joint - base).normalized()
+    nrm = Vector((0, -d.z, d.y))
+    rest = math.degrees(math.atan2(d.z, d.y))
+    angles = {k: v - rest for k, v in WING_RAKE.items()}
+    WING_GEO.update(base=base, joint=joint, head=head, angles=angles)
 
-    def rot(v, a):
-        return Vector((0, v.y * math.cos(a) - v.z * math.sin(a), v.y * math.sin(a) + v.z * math.cos(a)))
-
-    d = (D_old - P_old).normalized()
-    for _ in range(6):
-        K0 = X0 - d * S_KINK
-        H0 = Vector((0, K0.y, under(xc0, K0.y) - 0.013))
-        slide = D_old + rot(H0 - P_old, th) - H0
-        d = slide.normalized()
-    travel = slide.length
-    nrm = Vector((0, d.z, -d.y))
-    if nrm.z < 0:
-        nrm = -nrm
-    S1, T1 = 0.012, STRUT_LEN
-    T2 = STRUT_LEN + S1 - S_KINK
-    L1 = T1 + S1 - 0.032
-    L2 = travel - L1
-    assert L2 > 0 and (travel - S_KINK) - T2 < L1 - S1 - 0.03, "the second stage would pull out of the first"
-    WING_GEO.update(B=X0, P=H0, K=K0, d=d, travel=travel, L1=L1, L2=L2)
+    # Slotted lower element, following the spanwise crown. The nose
+    # catches a fine bright line in the underside shots of the raised car.
+    blade = bmesh.new()
+    prev = None
+    section = ((.019,-.034), (.024,-.026), (.045,-.019), (.062,-.018),
+               (.064,-.021), (.054,-.027), (.034,-.031), (.022,-.035))
+    for i in range(65):
+        x = .775 * (i / 32 - 1)
+        z = under(x, head.y + .032)
+        row = [blade.verts.new((x, head.y+y, z+dz)) for y,dz in section]
+        if prev is None:
+            blade.faces.new(row)
+        else:
+            for j in range(len(row)):
+                blade.faces.new((prev[j-1], prev[j], row[j], row[j-1])).material_index = int(j in (4,5))
+        prev = row
+    blade.faces.new(row[::-1])
+    for x in (-.715, -.44, .44, .715):
+        z = under(x, head.y + .032)
+        box(blade, (x-.004,head.y+.03,z-.029), (x+.004,head.y+.045,z+.001), 0)
+    bmesh.ops.recalc_face_normals(blade, faces=blade.faces)
+    new_obj("wing_slat", blade, ["carbon", "aluminium"], smooth=True, angle=35)
     wbm.free()
 
     def ring(b, c, t, n, hx, hn, r=0.004, seg=3):
@@ -321,95 +329,87 @@ def build_wing_parts():
         b.faces.new(ra[::-1]).material_index = mi
         b.faces.new(rb2).material_index = mi
 
+    # Cut the two swept passages through the deck. The previous closed
+    # floor and solid boots went straight through the moving struts.
+    half_slot = .047
+    slot_end = head.y + .061
     for sx in (-1, 1):
-        # a boot on the well floor where each link comes out
-        c = Vector((sx * xc0, yb, zb))
-        sweep(bm, [(c - d * 0.030, d, 0.040, 0.030), (c + d * 0.004, d, 0.040, 0.030), (c + d * 0.010, d, 0.036, 0.026)], 1, r=0.008)
+        x = sx * xc0
+        for dx in (-half_slot, half_slot):
+            bmesh.ops.bisect_plane(bm, geom=list(bm.verts)+list(bm.edges)+list(bm.faces),
+                                   plane_co=(x+dx,0,0), plane_no=(1,0,0), dist=.00001)
+    bmesh.ops.bisect_plane(bm, geom=list(bm.verts)+list(bm.edges)+list(bm.faces),
+                           plane_co=(0,slot_end,0), plane_no=(0,1,0), dist=.00001)
+    holes = [f for f in bm.faces if abs(abs(f.calc_center_median().x)-xc0) < half_slot
+             and f.calc_center_median().y < slot_end]
+    bmesh.ops.delete(bm, geom=holes, context="FACES")
+    for sx in (-1, 1):
+        x = sx * xc0
+        for side in (-1, 1):
+            edge = x + side*half_slot
+            rows = []
+            for i in range(11):
+                y = slot_end + (yb-slot_end)*i/10
+                z = well_z(edge, y)
+                rows.append([bm.verts.new((edge+side*w,y,z+dz)) for w,dz in
+                             ((.005,-.002),(.004,.002),(.001,.003),(-.001,0),(-.001,-.095))])
+            for a,b in zip(rows, rows[1:]):
+                for j in range(4):
+                    bm.faces.new((a[j],a[j+1],b[j+1],b[j])).material_index = 1
+        box(bm, (x-.049,yb-.006,.828), (x+.049,slot_end,.832), 1)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     new_obj("wing_well", bm, ["carbon", "gloss_black"], smooth=True)
 
-    AM = ["gloss_black", "aluminium", "silver_dark"]
+    hardware = ["gloss_black", "aluminium", "silver_dark"]
+    ex = Vector((1, 0, 0))
     for sx, tag in ((-1, "l"), (1, "r")):
-        ex = Vector((1, 0, 0))
-        X = Vector((sx * xc0, yb, zb))
-        K = X - d * S_KINK
-        H = Vector((sx * xc0, H0.y, H0.z))
+        offset = ex * (sx * xc0)
+        H = head + offset
+        J = joint + offset
+        # The rear link is a fork. The centre link nests between its two
+        # cheeks when the mechanism folds flat under the deck.
+        for key, delta in LINK_OFFSETS.items():
+            arm = bmesh.new()
+            foot, eye = base + offset + delta, J + delta
+            for x in ((0,) if key == "front" else (-.021, .021)):
+                hx = .010 if key == "front" else .0045
+                path = [(foot.lerp(eye, t) + ex*x, d, hx, r)
+                        for t,r in ((0,.010),(.09,.014),(.42,.012),(.9,.008),(1,.009))]
+                sweep(arm, path, 0, r=.003)
+                for p in (foot, eye):
+                    cyl(arm, p+ex*(x-hx-.001), p+ex*(x+hx+.001), .011, 2)
+            for p in (foot, eye):
+                w = .028 if key == "rear" else .016
+                cyl(arm, p-ex*w, p+ex*w, .0055, 1)
+                cyl(arm, p-ex*(w+.0006), p+ex*(w+.0006), .0027, 2, n=6)
+            bmesh.ops.recalc_face_normals(arm, faces=arm.faces)
+            new_obj("wing_arm_" + key + "_" + tag, arm, hardware, smooth=True, angle=38)
 
-        # stage 1: two plates, deepest in the middle, and the actuator barrel between them
-        sb = bmesh.new()
-        def spl(f):
-            # the plates stand closest at the top and splay towards the deck, which shows the actuator
-            return 0.0165 + 0.0125 * f
-
-        for sg in (-1, 1):
-            path = []
-            for f, hn in ((0.0, 0.010), (0.10, 0.018), (0.30, 0.022), (0.70, 0.022), (0.92, 0.018), (1.0, 0.012)):
-                path.append((X - d * (S1 + T1 * f) + ex * sg * spl(f) + nrm * 0.002, d, 0.0032, hn))
-            sweep(sb, path, 0, r=0.0025)
-        cyl(sb, X - d * (S1 + T1), X - d * (S1 + 0.056), 0.0150, 2)
-        cyl(sb, X - d * (S1 + 0.064), X - d * (S1 + 0.050), 0.0170, 0)
-        cyl(sb, X - d * (S1 + T1 * 0.72), X - d * (S1 + T1 * 0.66), 0.0170, 0)
-        for f in (0.50, 0.88):
-            c = X - d * (S1 + T1 * f) + nrm * 0.002
-            cyl(sb, c - ex * (spl(f) + 0.006), c + ex * (spl(f) + 0.006), 0.0048, 1, n=10)
-        bmesh.ops.recalc_face_normals(sb, faces=sb.faces)
-        new_obj("wing_strut_" + tag, sb, AM, smooth=True, angle=40)
-
-        # stage 2: the actuator rod up to its eye at the kink
-        rb_ = bmesh.new()
-        cyl(rb_, K - d * T2, K - d * 0.012, 0.0068, 1)
-        cyl(rb_, K - ex * 0.0095, K + ex * 0.0095, 0.0125, 0, n=14)
-        bmesh.ops.recalc_face_normals(rb_, faces=rb_.faces)
-        new_obj("wing_rod_" + tag, rb_, AM, smooth=True, angle=40)
-
-        # stage 2: the neck. A stub between the plates, the kink, the post and the head
-        ab = bmesh.new()
-        up = Vector((0, 0, 1))
-        path = [(K - d * 0.062 + nrm * 0.002, d, 0.0105, 0.012), (K - d * 0.030 + nrm * 0.003, d, 0.0115, 0.017)]
-        # the kink: a short curve from the slide line onto the post
-        a_in = K - d * 0.020
-        a_out = K + up * 0.030
-        for k in range(1, 6):
-            f = k / 6
-            q = a_in.lerp(K, f).lerp(K.lerp(a_out, f), f)
-            t = (K - a_in).lerp(a_out - K, f)
-            path.append((q + nrm * 0.003 * (1 - f), t, 0.0118 + 0.002 * f, 0.018 + 0.004 * f))
-        zl = H.z - K.z
-        for f, hx, hn in ((0.30, 0.0138, 0.0220), (0.52, 0.0138, 0.0205), (0.70, 0.0142, 0.0205), (0.80, 0.0170, 0.0245), (0.87, 0.0190, 0.0290), (1.12, 0.0190, 0.0290), (1.18, 0.0160, 0.0250)):
-            path.append((Vector((K.x, K.y, K.z + max(zl * f, 0.034))), up, hx, hn))
-        sweep(ab, path, 0, r=0.0055)
-        cyl(ab, H - ex * 0.0275, H + ex * 0.0275, 0.0075, 1, n=14)
-        for sg in (-1, 1):
-            cyl(ab, H + ex * sg * 0.0275, H + ex * sg * 0.0300, 0.0125, 1, n=16)
-            cyl(ab, H + ex * sg * 0.0300, H + ex * sg * 0.0315, 0.0065, 2, n=6)
-        bmesh.ops.recalc_face_normals(ab, faces=ab.faces)
-        new_obj("wing_arm_" + tag, ab, AM, smooth=True, angle=40)
-
-        # on the wing: the pad and the two lugs the head bolts between
-        kb = bmesh.new()
-        zu = H.z + 0.013
-        box(kb, (H.x - 0.040, H.y - 0.050, zu - 0.004), (H.x + 0.040, H.y + 0.050, zu + 0.002), 0)
-        for sg in (-1, 1):
-            x0, x1 = sorted((H.x + sg * 0.0205, H.x + sg * 0.0260))
-            lug = [(H.y - 0.030, zu), (H.y + 0.030, zu), (H.y + 0.016, H.z - 0.014), (H.y - 0.016, H.z - 0.014)]
-            va = [kb.verts.new((x0, y, z)) for y, z in lug]
-            vb = [kb.verts.new((x1, y, z)) for y, z in lug]
-            kb.faces.new(va[::-1])
-            kb.faces.new(vb)
-            for k in range(4):
-                kb.faces.new((va[k], va[(k + 1) % 4], vb[(k + 1) % 4], vb[k]))
-        bmesh.ops.recalc_face_normals(kb, faces=kb.faces)
-        new_obj("wing_knuckle_" + tag, kb, ["gloss_black", "aluminium"], smooth=True, angle=40)
+        # Crosshead carries a separate pitch bearing above the two eyes.
+        carrier = bmesh.new()
+        for sign in (-1, 1):
+            x = H.x + sign*.0135
+            box(carrier, (x-.002, J.y-.030, J.z-.007), (x+.002, J.y+.030, J.z+.006), 0)
+        box(carrier, (H.x-.012,J.y-.011,J.z), (H.x+.012,J.y+.011,H.z), 0)
+        cyl(carrier, H-ex*.013, H+ex*.013, .011, 2)
+        cyl(carrier, H-ex*.023, H+ex*.023, .006, 1)
+        bmesh.ops.recalc_face_normals(carrier, faces=carrier.faces)
+        new_obj("wing_knuckle_" + tag, carrier, hardware, smooth=True, angle=38)
+        pad = bmesh.new()
+        box(pad, (H.x-.026,H.y-.021,H.z+.012), (H.x+.026,H.y+.019,H.z+.018), 0)
+        for sign in (-1, 1):
+            x = H.x + sign*.0175
+            box(pad, (x-.003,H.y-.009,H.z-.002), (x+.003,H.y+.009,H.z+.014), 0)
+            cyl(pad, H+ex*(x-H.x-.003), H+ex*(x-H.x+.003), .009, 0)
+        bmesh.ops.recalc_face_normals(pad, faces=pad.faces)
+        new_obj("wing_mount_" + tag, pad, hardware, smooth=True, angle=38)
 
 
 WING_GEO = {}
-WING_RAKE = 58.0
-# Length of the first telescoping stage. Stowed, it lies under the well floor behind the trunk liner, which
-# leaves 0.29 along the slide line. S_KINK is how far down that line the neck's kink sits when stowed; the
-# further down, the taller the post, and the shorter the second stage has to be to fit.
-STRUT_LEN = 0.262
-S_KINK = 0.195
-WING_PITCH = {"open": -12.0, "low_drag": 0.0, "air_brake": -72.0}
+LINK_OFFSETS = {"front": Vector((0,.026,0)), "rear": Vector((0,-.026,0))}
+# Absolute link angles from forward, and wing angles relative to the deck.
+WING_RAKE = {"open": 119.0, "low_drag": 140.0, "air_brake": 108.0}
+WING_PITCH = {"open": -26.0, "low_drag": -5.0, "air_brake": -72.0}
 
 
 def build_repeater():
@@ -601,17 +601,21 @@ def hinges():
         for n in ("door_" + side, "glass_door_" + side, "door_card_" + side):
             if n in ob:
                 parent(ob[n], h)
-    h = empty("trunk_hinge", (0, RL.Y_DECK, RL.warp_z(0, 0.955)))
+    # Put the effective hinge just above the crown. A pivot down in the
+    # shut line drives the hatch lip through the stowed wing as it opens.
+    h = empty("trunk_hinge", (0, RL.Y_DECK, RL.warp_z(0, 0.955) + .017))
     h["open_axis"] = "X"
     h["open_deg"] = 48.0
     for n in ("trunk", "glass_trunk"):
         if n in ob:
             parent(ob[n], h)
-    fh = empty("flap_front_hinge", (0, RL.Y_FLAP_TE, RL.warp_z(0, 0.728)))
+    # Both edges move in the reveal footage. The front tucks below
+    # the hood while the trailing edge rises in front of the glass.
+    fh = empty("flap_front_hinge", (0, RL.Y_HOOD_SEAM - .058, .725))
     fh["open_axis"] = "X"
-    fh["open_deg"] = -12.0
-    fh["pivot_edge"] = "trailing"
-    fh["moving_edge"] = "leading, drops when open so air passes above and below the flap and over the windshield"
+    fh["open_deg"] = -26.0
+    fh["pivot_edge"] = "near the leading edge"
+    fh["moving_edge"] = "rear rises and front drops, opening the duct at both ends"
     if "flap_front" in ob:
         parent(ob["flap_front"], fh)
     for side, sx in (("l", -1), ("r", 1)):
@@ -623,42 +627,39 @@ def hinges():
         zs = [v.co.z for v in bo.data.vertices]
         bh = empty("bargeboard_hinge_" + side, (sx * max(xs), max(ys), (min(zs) + max(zs)) / 2))
         bh["open_axis"] = "Z"
-        bh["open_deg"] = sx * 9.0
+        bh["open_deg"] = sx * 12.0
         bh["pivot_edge"] = "leading"
         bh["moving_edge"] = "trailing, swings outboard"
         bh["deploys_with"] = "wing_pivot"
         parent(bo, bh)
+        # The blister is trim on the fender, separate from the fixed unit below.
+        parent(ob["thruster_fairing_f" + side], bh)
     build_headlights()
     build_wing_parts()
     g = WING_GEO
-    wipe(["wing_arm_hinge"])
-    # both slide empties have local -Y along the slide line, so the game's deploy_m + deploy_axis moves them
-    s1 = empty("wing_strut_slide", g["B"], -g["d"])
-    s1["deploy_m"], s1["deploy_axis"] = g["L1"], "-Y"
-    s1["motion"] = "first telescoping stage: slides out of the tail along its local -Y, up and rearward"
-    s2 = empty("wing_rod_slide", g["B"], -g["d"])
-    s2["deploy_m"], s2["deploy_axis"] = g["L2"], "-Y"
-    s2["travel_m"] = g["travel"]
-    s2["rise_deg"] = math.degrees(math.asin(g["d"].z))
-    s2["motion"] = "second stage, child of wing_strut_slide: slides the same way again and carries the arms and the wing. travel_m is both stages together, rise_deg the slope of the slide line above horizontal"
-    w = empty("wing_pivot", g["P"])
-    w["open_axis"] = "X"
-    w["open_deg"] = WING_PITCH["open"]
-    w["low_drag_deg"] = WING_PITCH["low_drag"]
-    w["air_brake_deg"] = WING_PITCH["air_brake"]
-    w["raise_m"] = 0.0
-    w["pitch_open_deg"] = WING_PITCH["open"]
-    w["pitch_low_drag_deg"] = WING_PITCH["low_drag"]
-    w["pitch_air_brake_deg"] = WING_PITCH["air_brake"]
-    w["motion"] = "child of wing_rod_slide, at the front of the arms; the wing's own pitch (negative = leading edge down). It does not move the wing up or back"
-    for n in ("wing_main", "wing_knuckle_l", "wing_knuckle_r"):
-        if n in ob:
-            parent(ob[n], w)
-    for n in ("wing_strut_l", "wing_strut_r"):
-        if n in ob:
-            parent(ob[n], s1)
-    parent(s2, s1)
-    for n in ("wing_arm_l", "wing_arm_r", "wing_rod_l", "wing_rod_r"):
-        if n in ob:
-            parent(ob[n], s2)
-    parent(w, s2)
+
+    def bearing(name, pos, angles, sign=1):
+        h = empty(name, pos)
+        h["open_axis"] = "X"
+        for mode, deg in angles.items():
+            h[mode + "_deg"] = sign * deg
+        return h
+
+    links = {}
+    for key, delta in LINK_OFFSETS.items():
+        link = bearing("wing_link_" + key, g["base"] + delta, g["angles"])
+        for side in ("l", "r"):
+            parent(ob["wing_arm_" + key + "_" + side], link)
+        links[key] = link
+
+    # Equal opposite rotation keeps the carrier level. The rear eye
+    # follows the rear link exactly without an IK solver or a cyclic rig.
+    carrier = bearing("wing_carrier", g["joint"] + LINK_OFFSETS["front"], g["angles"], -1)
+    parent(carrier, links["front"])
+    for side in ("l", "r"):
+        parent(ob["wing_knuckle_" + side], carrier)
+    w = bearing("wing_pivot", g["head"], WING_PITCH)
+    w["pitch_start"] = .46
+    parent(w, carrier)
+    for name in ("wing_main", "wing_slat", "wing_mount_l", "wing_mount_r"):
+        parent(ob[name], w)

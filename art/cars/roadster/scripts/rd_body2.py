@@ -17,7 +17,7 @@ P_DOOR, P_TRUNK, P_HOOD, P_COWL, P_FENDER, P_QUARTER, P_RAIL, P_WING, P_ROCKER =
 P_WINDSHIELD, P_ROOF, P_REARGLASS, P_QGLASS_F, P_QGLASS_R, P_SPINE, P_LENS, P_SLOT = 11, 12, 13, 14, 15, 16, 17, 18
 P_RAIL_F, P_RAIL_R = 19, 20
 P_BARGE = 21
-BARGE_Z = 0.64
+BARGE_Z = .634
 FIXED_PAINT = (P_HOOD, P_COWL, P_FENDER, P_QUARTER, P_RAIL, P_RAIL_F, P_RAIL_R, P_ROCKER)
 FIXED_GLASS = (P_WINDSHIELD, P_ROOF, P_REARGLASS, P_QGLASS_F, P_QGLASS_R, P_SPINE)
 
@@ -679,7 +679,7 @@ def inset_boundary(bm, d):
             v.co += a * (d / max(0.5, a.dot(l[0])))
 
 
-def emit(name, src, pred, mats, rim=0.012, full=False, glass=False, thick=0.022):
+def emit(name, src, pred, mats, rim=0.012, full=False, glass=False, thick=0.022, lining="suede"):
     bm = src.copy()
     pan = bm.faces.layers.int.get("panel")
     kill = [f for f in bm.faces if not pred(f, f[pan])]
@@ -719,9 +719,10 @@ def emit(name, src, pred, mats, rim=0.012, full=False, glass=False, thick=0.022)
         # partitions stable for Godot's convex hull sampling.
         s.material_offset_rim = mats.index("trim_black")
     if full:
-        idx = len(me.materials)
-        me.materials.append(mat("suede"))
-        s.material_offset = idx
+        # Solidify adds the index to the face material (and clamps it).
+        # Keeping the lining last also handles the lens material on the lids.
+        me.materials.append(mat(lining))
+        s.material_offset = len(me.materials) - 1
     apply_mods(o)
     for v in o.data.vertices:
         if abs(v.co.x) < 0.5:
@@ -791,13 +792,21 @@ def build():
         out["glass_door_" + side] = emit("glass_door_" + side, bm, lambda f, p: p == P_DOOR and f.material_index == gi and X(f) * sx > 0, M, glass=True)
     out["trunk"] = emit("trunk", bm, lambda f, p: p == P_TRUNK and f.material_index != gi, M, full=True)
     out["glass_trunk"] = emit("glass_trunk", bm, lambda f, p: p == P_TRUNK and f.material_index == gi, M, glass=True)
-    out["wing_main"] = emit("wing_main", bm, lambda f, p: p == P_WING, M, full=True, thick=0.034)
-    out["flap_front"] = emit("flap_front", bm, lambda f, p: p == P_COWL, M, full=True)
+    out["wing_main"] = emit("wing_main", bm, lambda f, p: p == P_WING, M, full=True, thick=0.034, lining="carbon")
+    out["flap_front"] = emit("flap_front", bm, lambda f, p: p == P_COWL, M, full=True, thick=.014, lining="carbon")
+    # Leave room for the trailing seal and the front edge that dives
+    # below the hood. Preserve the existing crown of the paint surface.
+    for v in out["flap_front"].data.vertices:
+        v.co.y += (1.73 - v.co.y) * .042
     for side, sx in (("l", -1), ("r", 1)):
-        out["bargeboard_" + side] = emit("bargeboard_" + side, bm, lambda f, p: p == P_BARGE and X(f) * sx > 0, M, full=True)
+        out["bargeboard_" + side] = emit("bargeboard_" + side, bm, lambda f, p: p == P_BARGE and X(f) * sx > 0, M, full=True, thick=.010, lining="carbon")
     for side, sx in (("l", -1), ("r", 1)):
-        o = emit("headlight_cover_" + side, bm, lambda f, p: p == P_LENS and X(f) * sx > 0, M, full=True)
+        o = emit("headlight_cover_" + side, bm, lambda f, p: p == P_LENS and X(f) * sx > 0, M, full=True, thick=.006, lining="trim_black")
         if o:
+            # Clearance for the black return around the triangular lid.
+            centre = sum((v.co for v in o.data.vertices), Vector()) / len(o.data.vertices)
+            for v in o.data.vertices:
+                v.co = v.co.lerp(centre, .024)
             for pl in o.data.polygons:
                 if pl.material_index == 3:
                     pl.material_index = 0

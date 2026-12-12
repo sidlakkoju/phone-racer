@@ -123,26 +123,50 @@ def side_table():
 
 
 def jet_fan(bm, r):
-    nb = 11
-    for k in range(nb):
-        a0 = 2 * math.pi * k / nb
-        grid = []
-        for i in range(5):
-            u = i / 4
-            ang = a0 + 0.62 * u
-            yy = 0.055 * u - 0.012 * math.sin(math.pi * u)
-            grid.append([bm.verts.new((rr * math.sin(ang + 0.10 * (rr / r - 0.5)), yy, rr * math.cos(ang + 0.10 * (rr / r - 0.5)))) for rr in (r * 0.44, r * 0.70, r * 0.97)])
-        for a, b in zip(grid, grid[1:]):
-            for j in range(2):
-                bm.faces.new((a[j], a[j + 1], b[j + 1], b[j])).material_index = 2
-    shell = [(0.03, r * 0.50), (0.0, r * 0.50), (-0.055, r * 0.41), (-0.055, r * 0.385)]
-    lathe(bm, shell, segs=32, axis="y", center=(0, 0, 0), mat_index=2)
-    well = [(-0.055, r * 0.385), (-0.02, r * 0.40), (-0.02, r * 0.37)]
-    lathe(bm, well, segs=32, axis="y", center=(0, 0, 0), mat_index=1)
-    plug = [(-0.02, r * 0.37), (-0.125, r * 0.175)]
-    lathe(bm, plug, segs=32, axis="y", center=(0, 0, 0), mat_index=2)
-    hole = [(-0.125, r * 0.175), (-0.125, r * 0.145), (-0.085, r * 0.135), (-0.085, 0.0005)]
-    lathe(bm, hole, segs=32, axis="y", center=(0, 0, 0), mat_index=1)
+    """A swept, twisted rotor. Local Y is the spindle, facing aft at -Y."""
+    # Closed airfoils catch a highlight on both edges, even from below.
+    # Keep the leading edge behind the rolled intake and clear the back wall.
+    for k in range(11):
+        rows = []
+        for span in (0, .18, .52, .84, 1):
+            radius = r * (.425 + .548 * span)
+            stagger = .16 * span**2
+            chord = .515 - .17 * span
+            row = []
+            for u, thickness in ((0, 0), (.12, .0023), (.5, .0026), (.90, .0012),
+                                 (1, 0), (.90, -.0007), (.5, -.0011), (.12, -.0012)):
+                angle = math.tau * k / 11 + stagger + chord * u
+                y = (.041 - .015 * span) * (u - .38) - .006 * math.sin(math.pi*u)
+                row.append(bm.verts.new((radius*math.sin(angle), y+thickness, radius*math.cos(angle))))
+            rows.append(row)
+        for a, b in zip(rows, rows[1:]):
+            for i in range(len(a)):
+                bm.faces.new((a[i-1], a[i], b[i], b[i-1])).material_index = 2
+        for row in (rows[0], rows[-1]):
+            bm.faces.new(row).material_index = 2
+
+    # The long, hollow centre cone is visible even in the dark recess.
+    shell = [(.032,.49), (.025,.505), (-.010,.50), (-.040,.46),
+             (-.053,.42), (-.055,.40), (-.055,.377), (-.029,.37)]
+    lathe(bm, [(y, r*f) for y,f in shell], 40, "y", mat_index=2)
+    cone = [(-.029,.37), (-.029,.335), (-.036,.31), (-.060,.29),
+            (-.103,.218), (-.123,.182), (-.125,.17), (-.125,.147),
+            (-.122,.14), (-.067,.12), (-.067,.001)]
+    lathe(bm, [(y, r*f) for y,f in cone], 40, "y", mat_index=1)
+
+
+def fan_throat(bm, x):
+    # Stationary lip and sleeve share the rotor's inclined coordinate system.
+    # The throat continues past the blade tips to the plenum, with a dark
+    # return behind it so daylight cannot shine through the assembly.
+    centre = Vector((x, Y0 + .205, FAN_ZC))
+    tilt = Matrix.Rotation(-FAN_TILT, 3, "X")
+    section = [(-.008,1.092), (-.012,1.067), (-.012,1.039), (-.008,1.014),
+               (0,1.004), (.04,1.004), (.069,1.045)]
+    rings = lathe(bm, [(y, FAN_R*f) for y,f in section], 48, "y", mat_index=1)
+    for row in rings:
+        for v in row:
+            v.co = centre + tilt @ v.co
 
 
 def wing_tail(wl, thick=0.012):
@@ -251,7 +275,7 @@ def build_rear():
         strip(wl, [wl.verts.new(q) for q in colp[:4]], [wl.verts.new(q) for q in sidep[:4]], 0)
         strip(bm, [bm.verts.new(q) for q in colp[3:]], [bm.verts.new(q) for q in sidep[3:]], 0)
         # black return behind the wing's corner, seen when the wing is up
-        strip(bm, [bm.verts.new((q[0] - sg * 0.006, q[1] + 0.016, q[2] - 0.004)) for q in colp[:4]], [bm.verts.new((q[0] - sg * 0.006, q[1] + 0.016, q[2] - 0.004)) for q in sidep[:4]], 1)
+        strip(bm, [bm.verts.new((q[0] - sg * .050, q[1] + .038, min(.856, q[2] - .022))) for q in colp[:4]], [bm.verts.new((q[0] - sg * .050, q[1] + .038, min(.856, q[2] - .022))) for q in sidep[:4]], 1)
     wing_tail(wl)
     hst = side_table()
     skin_x = lambda y: float(np.interp(y, hst[:, 1], hst[:, 0])) - 0.004
@@ -266,21 +290,45 @@ def build_rear():
             strip(bm, a, b, 0)
         else:
             strip(bm, a[:4], b[:4], 0)
-    box(bm, (-0.13, Y0 + 0.004, 0.776), (0.13, Y0 + 0.03, 0.790), 1)
-    box(bm, (-0.022, Y0 - 0.002, 0.768), (0.022, Y0 + 0.03, 0.782), 1)
+    # Close the rear-quarter returns ahead of the wheel liner. Leave
+    # the diffuser mouth open but hide the road behind the fascia.
+    for side in (-1, 1):
+        rows = []
+        for x, y in ((.48,-2.015), (.61,-2.025), (.735,-2.065), (.85,-2.085), (.859,-2.052)):
+            rows.append([bm.verts.new((side*x,y+dy,z)) for dy,z in
+                         ((.085,.435),(.018,.574),(0,.621),(-.01,.740),(.02,.79))])
+        for a,b in zip(rows, rows[1:]):
+            strip(bm, a, b, 1)
+        # A folded black cheek under the lifting corner and behind the lamp.
+        strip(bm, [bm.verts.new((side*x, y, .59)) for x,y in ((.826,-2.131),(.854,-2.099),(.862,-1.93))],
+              [bm.verts.new((side*x, y, .831)) for x,y in ((.826,-2.131),(.854,-2.099),(.862,-1.93))], 1)
+    # Reversing camera in the dark strip above the registration plate,
+    # with two inset satin reflectors tucked under the body-colour lip.
+    box(bm, (-.13, Y0+.004, .773), (.13, Y0+.03, .790), 1)
+    box(bm, (-.024, Y0+.005, .762), (.024, Y0+.032, .781), 1)
+    for sign in (-1, 1):
+        x = sign*.097
+        box(bm, (x-.018, Y0+.002, .769), (x+.018, Y0+.023, .774), 1)
+        box(bm, (x-.015, Y0+.003, .767), (x+.015, Y0+.022, .770), 3)
+    lathe(bm, [(.003,.010),(-.002,.010),(-.004,.008),(-.004,.006)], 20,
+          "y", (0,Y0+.006,.772), mat_index=1)
+    lathe(bm, [(-.004,.006),(-.005,.004),(-.0055,.001)], 20,
+          "y", (0,Y0+.006,.772), mat_index=2, cap=True)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    new_obj("bumper_rear", bm, ["paint", "trim_black"], angle=35)
+    new_obj("bumper_rear", bm, ["paint", "trim_black", "glass_dark", "aluminium"], angle=35)
 
     bm = bmesh.new()
-    xl = [-0.882, -0.8, -0.6, -0.3, 0.0, 0.3, 0.6, 0.8, 0.882]
-    xb = [-0.872, -0.8, -0.6, -0.3, 0.0, 0.3, 0.6, 0.8, 0.872]
-    ht = [bm.verts.new((x, yc(x) + 0.012, zt(x) - 0.026)) for x in xl]
+    xl = [-0.859, -0.8, -0.6, -0.3, 0.0, 0.3, 0.6, 0.8, 0.859]
+    xb = [-0.856, -0.8, -0.6, -0.3, 0.0, 0.3, 0.6, 0.8, 0.856]
+    # The fixed light housing ends below the swept path of the two
+    # four-bar linkages. Its top edge rolls back into the deck recess.
+    ht = [bm.verts.new((x, yc(x) + .019, .899)) for x in xl]
     h0 = [bm.verts.new((x, yc(x) + 0.026, 0.890)) for x in xl]
     h1 = [bm.verts.new((x, yc(x) + 0.026, 0.864)) for x in xl]
     h2 = [bm.verts.new((x, yc(x) + 0.022, 0.851)) for x in xl]
     h3 = [bm.verts.new((x, yc(x) + 0.022, 0.827)) for x in xl]
     h4 = [bm.verts.new((x, yc(x) + 0.018, 0.817)) for x in xl]
-    hr = [bm.verts.new((x, yc(x) + 0.006, zt(x) - 0.062)) for x in xl]
+    hr = [bm.verts.new((x, yc(x) + .030, .895)) for x in xl]
     strip(bm, hr, ht, 1)
     strip(bm, ht, h0, 1)
     strip(bm, h0, h1, 1)
@@ -290,6 +338,11 @@ def build_rear():
     b0 = [bm.verts.new((x, yc(x) + 0.0245, 0.888)) for x in xb]
     b1 = [bm.verts.new((x, yc(x) + 0.0245, 0.866)) for x in xb]
     strip(bm, b0, b1, 0)
+    # Polished upper and lower lens edges over a smoked channel.
+    for z in (.865, .889):
+        a = [bm.verts.new((x, yc(x)+.024, z-.001)) for x in xb]
+        b = [bm.verts.new((x, yc(x)+.021, z+.001)) for x in xb]
+        strip(bm, a, b, 2)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     new_obj("light_tail", bm, ["light_tail", "trim_black", "glass_dark"], smooth=False)
 
@@ -341,7 +394,7 @@ def build_rear():
     zbay = lambda y: zfloor(0.0, y - YTF)
     box(bm, (-0.62, Y0 + 0.02, 0.447), (0.62, Y0 + 0.14, 0.459), 0)
     box(bm, (-0.62, Y0 + 0.13, 0.459), (0.62, Y0 + 0.14, 0.570), 1)
-    box(bm, (-0.62, Y0 + 0.28, zbay(Y0 + 0.28) - 0.03), (0.62, Y0 + 0.29, 0.447), 1)
+    box(bm, (-0.62, Y0 + 0.315, zbay(Y0 + 0.315) - 0.03), (0.62, Y0 + 0.325, 0.455), 1)
     for x in (-0.307, 0.0, 0.307):
         xprism(bm, [(YTF + 0.02, zbay(YTF + 0.02)), (YTF + BLEN, zbay(YTF + BLEN)), (Y0 + 0.28, zbay(Y0 + 0.28)), (Y0 + 0.28, 0.447), (YTF + 0.02, 0.447)], x - 0.003, x + 0.003, 0)
     fx = [-0.63, -0.42, -0.33, 0.33, 0.42, 0.63]
@@ -357,6 +410,7 @@ def build_rear():
     YM, MA = YTF + 0.02, 0.1505
     fan_up = np.array((0.0, math.sin(FAN_TILT), math.cos(FAN_TILT)))
     for xcn in FAN_X:
+        fan_throat(bm, xcn)
         zlo = zfloor(xcn, 0.02) + 0.002
         zm, mb = (0.447 + zlo) / 2, (0.447 - zlo) / 2
         rings_ = []
@@ -399,9 +453,10 @@ def build_rear():
         fb = bmesh.new()
         jet_fan(fb, FAN_R)
         bmesh.ops.recalc_face_normals(fb, faces=fb.faces)
-        fo = new_obj("fan_%d" % (k + 1), fb, ["carbon", "trim_black", "metal_dark"], angle=40)
+        fo = new_obj("fan_%d" % (k + 1), fb, ["carbon", "trim_black", "fan_graphite"], angle=38)
         fo.location = (x, Y0 + 0.205 + sw(x), FAN_ZC)
-        fo.rotation_euler = (-FAN_TILT, 0, 0)
+        # Stagger the identical rotors about their own axes.
+        fo.rotation_euler = (Matrix.Rotation(-FAN_TILT, 3, "X") @ Matrix.Rotation(k * math.tau / 44, 3, "Y")).to_euler()
         fo["spin_axis_blender"] = "Y"
     for k, x in enumerate(NOZ_X):
         thruster_bell("thruster_rear_%d" % (k + 1), (x, Y0 - 0.02, NOZ_Z), (0, -1, 0), 0.0455, 0.104, 0.018, 0.0125, 0.034, 0.023, ring=0.012)

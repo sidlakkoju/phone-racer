@@ -14,11 +14,10 @@ extends RefCounted
 # The wing has three deployed positions, as on the real car: high downforce
 # (the default when up, and always in corners), low drag (flat and back, on
 # fast straights) and air brake (tipped up steeply under hard braking). The
-# front flap and skirts follow downforce demand: out with high downforce and
-# the air brake, in for low drag. The bargeboards (the active panels in the
-# front fenders) deploy with the wing and stay out at any speed while it is up. The thrusters are fixed to the
-# body, as on the real car, so nothing here moves them. The ground-effect fans
-# run from a standstill, as on the real car, and speed up as the car does.
+# hood flap follows downforce demand. The bargeboards open with the wing.
+# The floor seals work at low speed independently of the wing. The end
+# seals retract at speed and the side seals stay down in low drag. The
+# transition speeds are visual estimates. Fan power remains independent.
 #
 # The player can take any part off automatic from the car controls (click a
 # part of the car, see CarControls): each control in CONTROLS is "auto" or a
@@ -36,9 +35,14 @@ const STRAIGHT_LAT_G := 0.3
 const STRAIGHT_STEER := 0.1
 const CORNER_LAT_G := 0.5
 const CORNER_STEER := 0.2
+const SEAL_RETRACT := 90.0 / 3.6
+const SEAL_LOWER := 72.0 / 3.6
+const SEAL_CLEARANCE := 0.004
 const FAN_IDLE := 60.0
 const FAN_PER_MS := 3.0
-const MODE_TRAVEL := 0.45
+const TO_LOW_DRAG := 0.8
+const FROM_LOW_DRAG := 1.5
+const BRAKE_TRAVEL := 0.45
 const MODES := ["high", "low", "brake"]
 const FAN_SPIN_UP := 0.6
 const FAN_SPIN_DOWN := 1.4
@@ -46,7 +50,8 @@ const TRAVEL := {
 	"wing": 1.0,
 	"flap": 0.6,
 	"skirt": 0.6,
-	"bargeboard": 0.6,
+	"skirt_end": 0.6,
+	"bargeboard": 0.75,
 	"headlight": 0.45,
 	"door_l": 1.2,
 	"door_r": 1.2,
@@ -59,7 +64,7 @@ const CONTROLS := {
 	"wing": {"groups": ["wing"], "options": ["auto", "stowed", "high", "low", "brake"]},
 	"bargeboards": {"groups": ["bargeboard"], "options": ["auto", "in", "out"]},
 	"flap": {"groups": ["flap"], "options": ["auto", "closed", "open"]},
-	"fans": {"groups": ["skirt"], "options": ["auto", "off", "on"]},
+	"fans": {"groups": ["skirt", "skirt_end"], "options": ["auto", "off", "on"]},
 	"headlights": {"groups": ["headlight"], "options": ["auto", "off", "on"]},
 	"door_l": {"groups": ["door_l"], "options": ["closed", "open"]},
 	"door_r": {"groups": ["door_r"], "options": ["closed", "open"]},
@@ -72,6 +77,9 @@ var _target := {}
 var _weight := {"high": 1.0, "low": 0.0, "brake": 0.0}
 var _fans: Array[Dictionary] = []
 var _fan_angle := 0.0
+var _end_seals_down := true
+var _seal_frame: Node3D
+var _ground := Vector4.ZERO
 var _aero_up := false
 var _low_time := 0.0
 var mode := "high"
@@ -94,12 +102,33 @@ static func blender_axis(name: String) -> Vector3:
 
 
 static func _group(name: String) -> String:
+	if name in ["skirt_front", "skirt_rear"]:
+		return "skirt_end"
 	if name.begins_with("door"):
 		return "door_r" if name.ends_with("_r") else "door_l"
 	for g in [["wing", "wing"], ["bargeboard", "bargeboard"], ["flap_front", "flap"], ["skirt", "skirt"], ["headlight", "headlight"], ["trunk", "trunk"]]:
 		if name.begins_with(g[0]):
 			return g[1]
 	return ""
+
+
+# Cache the weights of FL, FR, RL and RR for the four corners of each
+# skirt before the wheels are reparented to the suspension. A rigid blade
+# must clear the highest point under its own span, even during pitch/roll.
+static func _seal_weights(scene: Node, panel: MeshInstance3D) -> Array[Vector4]:
+	var weights: Array[Vector4] = []
+	var front := scene.find_child("wheel_fl", true, false) as Node3D
+	var rear := scene.find_child("wheel_rl", true, false) as Node3D
+	if front == null or rear == null:
+		return weights
+	var bounds := panel.transform * panel.get_aabb()
+	for z: float in [bounds.position.z, bounds.end.z]:
+		var t := inverse_lerp(front.position.z, rear.position.z, z)
+		for x: float in [bounds.position.x, bounds.end.x]:
+			var u := inverse_lerp(front.position.x, -front.position.x, x)
+			var v := inverse_lerp(rear.position.x, -rear.position.x, x)
+			weights.append(Vector4((1-u)*(1-t), u*(1-t), (1-v)*t, v*t))
+	return weights
 
 
 func build(scene: Node) -> void:
@@ -116,6 +145,7 @@ func build(scene: Node) -> void:
 				"rest": node.transform,
 				"group": group,
 				"axis": blender_axis(String(extras["open_axis"])),
+				"pitch_start": float(extras.get("pitch_start", 0.0)),
 				"angles": {
 					"high": open,
 					"low": deg_to_rad(float(extras["low_drag_deg"])) if extras.has("low_drag_deg") else open,
@@ -125,12 +155,16 @@ func build(scene: Node) -> void:
 			})
 		elif extras.has("deploy_m") and group != "":
 			var axis_name := String(extras.get("deploy_axis", extras.get("deploy_axis_blender", "-Z")))
-			_parts.append({
+			var part := {
 				"node": node,
 				"rest": node.transform,
 				"group": group,
 				"slide": blender_axis(axis_name) * float(extras["deploy_m"]),
-			})
+			}
+			if group in ["skirt", "skirt_end"] and node is MeshInstance3D:
+				_seal_frame = scene as Node3D
+				part["contacts"] = _seal_weights(scene, node)
+			_parts.append(part)
 		elif extras.has("spin_axis_blender"):
 			_fans.append({"node": node, "rest": node.transform, "axis": blender_axis(String(extras["spin_axis_blender"]))})
 	for g in TRAVEL:
@@ -215,7 +249,12 @@ func update(car: Car, delta: float) -> void:
 	_target["wing"] = 1.0 if wing_up else 0.0
 	_target["flap"] = _forced("flap", "open", "closed", downforce)
 	_target["bargeboard"] = _forced("bargeboards", "out", "in", wing_up)
-	_target["skirt"] = _forced("fans", "on", "off", downforce)
+	if v > SEAL_RETRACT:
+		_end_seals_down = false
+	elif v < SEAL_LOWER:
+		_end_seals_down = true
+	_target["skirt_end"] = _forced("fans", "on", "off", _end_seals_down)
+	_target["skirt"] = 0.0 if control["fans"] == "off" else 1.0
 	var lit := lights_forced()
 	_target["headlight"] = 1.0 if (CarLights.on if lit < 0 else lit == 1) else 0.0
 	_target["door_l"] = 1.0 if control["door_l"] == "open" else 0.0
@@ -228,12 +267,29 @@ func update(car: Car, delta: float) -> void:
 		if s != t:
 			_state[g] = move_toward(s, t, delta / TRAVEL[g])
 			moved = true
+	# The level wing drops quickly, but takes longer to rise from low
+	# drag. A brake request always takes priority, even mid-transition.
+	var travel := TO_LOW_DRAG if mode == "low" else FROM_LOW_DRAG
+	if mode == "brake" or _weight["brake"] > 0.0:
+		travel = BRAKE_TRAVEL
 	for m in MODES:
 		var w: float = _weight[m]
 		var want := 1.0 if m == mode else 0.0
 		if w != want:
-			_weight[m] = move_toward(w, want, delta / MODE_TRAVEL)
+			_weight[m] = move_toward(w, want, delta / travel)
 			moved = true
+	if _seal_frame != null and (_state["skirt"] > 0.0 or _state["skirt_end"] > 0.0):
+		# Read existing tyre contacts only. No extra ray casts or changes to
+		# suspension, fan power or the collision shape.
+		var frame := _seal_frame.global_transform
+		for i in 4:
+			var wheel = car.wheels[i]
+			var y := 0.0
+			if wheel.grounded:
+				y = frame.basis.y.dot(wheel.contact - frame.origin)
+			if absf(_ground[i] - y) > 0.0005:
+				_ground[i] = y
+				moved = true
 	if moved:
 		_apply_all()
 	if not _fans.is_empty():
@@ -286,11 +342,20 @@ func _apply_all() -> void:
 		var group: String = p["group"]
 		var amount := _ease(_state[group])
 		if p.has("slide"):
-			node.transform = Transform3D(rest.basis, rest.origin + rest.basis * (p["slide"] as Vector3) * amount)
+			var travel := rest.basis * (p["slide"] as Vector3) * amount
+			if p.has("contacts"):
+				# The exported skirt origins sit on the rubber wear edges.
+				for weights: Vector4 in p["contacts"]:
+					var limit := weights.dot(_ground) + SEAL_CLEARANCE - rest.origin.y
+					travel.y = maxf(travel.y, minf(0.0, limit))
+			node.transform = Transform3D(rest.basis, rest.origin + travel)
 			continue
 		var angles: Dictionary = p["angles"]
 		var angle: float = angles["high"]
 		if group == "wing" and total > 0.0:
+			var start: float = p["pitch_start"]
+			if start > 0.0:
+				amount = smoothstep(start, 1.0, amount)
 			angle = 0.0
 			for m in MODES:
 				angle += angles[m] * _weight[m] / total
