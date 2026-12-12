@@ -27,6 +27,8 @@ const FLIP_COLLISION := true
 const SHADOW_CELL := 4.0
 const SHADOW_SINK := 0.35
 const TERRAIN_TILE := 128.0
+## Triangles in a tile of the web's terrain collision (see _add_collision_tiles).
+const COLLISION_TILE_FACES := 8192
 
 @export var origin_offset := Vector3(0, 0, 520)
 
@@ -431,12 +433,72 @@ func _build_terrain(pacer: BuildPacer = null) -> void:
 	body.name = "TerrainBody"
 	body.collision_layer = Car.GROUND_LAYER
 	body.collision_mask = 0
-	var shape := ConcavePolygonShape3D.new()
-	shape.set_faces(native.collision_faces(FLIP_COLLISION))
-	var col := CollisionShape3D.new()
-	col.shape = shape
-	body.add_child(col)
+	var faces := native.collision_faces(FLIP_COLLISION)
+	if pacer != null or OS.get_environment("PHONE_RACER_TERRAIN_TILES") == "1":
+		await _add_collision_tiles(body, faces, pacer)
+	else:
+		var shape := ConcavePolygonShape3D.new()
+		shape.set_faces(faces)
+		var col := CollisionShape3D.new()
+		col.shape = shape
+		body.add_child(col)
 	add_child(body)
+
+
+## The terrain's collision as tiles of the same triangles, in the same order, built a
+## few a frame. Jolt builds a mesh shape when a body holding it first enters a space,
+## and keeps what it built while some body holds the shape, so one shape of every
+## triangle held the web's page for its whole build (0.6 s, 3 s on a slow phone) as the
+## scene entered the tree. Here each tile is built straight away, by a stand-in body in
+## a space of its own, and the stand-ins are kept until the terrain's body has entered
+## the scene's space, so that entry only joins the tiles. The triangles go in runs of
+## COLLISION_TILE_FACES in their order, which is row by row across the terrain, so each
+## tile is a strip of it; the bridges' and tunnels' decks come last. All the tiles are
+## shapes of one body, so a car meets them as one ground.
+## PHONE_RACER_TERRAIN_TILES=1 builds them natively too, for tests.
+func _add_collision_tiles(body: StaticBody3D, faces: PackedVector3Array, pacer: BuildPacer) -> void:
+	var ps := PhysicsServer3D
+	var keep := _Standins.new()
+	keep.space = ps.space_create()
+	var count := faces.size() / 3
+	var at := 0
+	var k := 0
+	while at < count:
+		var end := mini(at + COLLISION_TILE_FACES, count)
+		var shape := ConcavePolygonShape3D.new()
+		shape.set_faces(faces.slice(at * 3, end * 3))
+		var standin := ps.body_create()
+		ps.body_set_mode(standin, PhysicsServer3D.BODY_MODE_STATIC)
+		ps.body_set_collision_layer(standin, 0)
+		ps.body_set_collision_mask(standin, 0)
+		ps.body_add_shape(standin, shape.get_rid())
+		ps.body_set_space(standin, keep.space)
+		keep.bodies.append(standin)
+		var col := CollisionShape3D.new()
+		col.name = "Tile%d" % k
+		col.shape = shape
+		body.add_child(col)
+		at = end
+		k += 1
+		if pacer != null and pacer.due():
+			await pacer.frame()
+	# Dropped a frame after the body enters the tree, or with the body if it never does.
+	body.set_meta(&"standins", keep)
+	body.tree_entered.connect(body.remove_meta.bind(&"standins").call_deferred, CONNECT_ONE_SHOT)
+
+
+## The stand-in bodies that keep the terrain's built tiles (see _add_collision_tiles),
+## freed with this.
+class _Standins:
+	extends RefCounted
+	var space: RID
+	var bodies: Array[RID] = []
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			for b in bodies:
+				PhysicsServer3D.free_rid(b)
+			PhysicsServer3D.free_rid(space)
 
 
 func _build_shadow_caster() -> void:
