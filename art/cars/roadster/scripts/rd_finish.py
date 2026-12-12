@@ -111,10 +111,14 @@ def contacts():
         a = 2.39996323 * i
         r = math.sqrt((i+0.5)/32)
         dirs.append((r*math.cos(a), r*math.sin(a), math.sqrt(1-r*r)))
-    for name in CABIN + ["copv_cabin", "copv_trunk"]:
+    # Bake the shadow inside each spoke pocket in wheel space so that
+    # it follows the spokes as they rotate past the stationary caliper.
+    wheels = ["wheel_" + key for key in ("fl", "fr", "rl", "rr")]
+    for name in CABIN + ["copv_cabin", "copv_trunk"] + wheels:
         obj = bpy.data.objects[name]
         me = obj.data
-        upholstery_uv(obj)
+        if name not in wheels:
+            upholstery_uv(obj)
         if name == "screen":
             continue
         verts = [v.co.copy() for v in me.vertices]

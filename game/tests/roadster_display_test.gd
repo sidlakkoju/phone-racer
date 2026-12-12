@@ -39,7 +39,16 @@ func _run() -> void:
 		push_error("The Roadster screen has no screen_ui surface")
 		quit(1)
 		return
-	var parked := screen.get_active_material(panel)
+	# The centre glass is a single planar surface. Additional display
+	# polygons at the base of the windscreen would extend beyond this plane.
+	var vertices: PackedVector3Array = screen.mesh.surface_get_arrays(panel)[Mesh.ARRAY_VERTEX]
+	var pane := Plane(vertices[0], vertices[1], vertices[2])
+	var planar := pane.normal.is_normalized()
+	for vertex in vertices:
+		planar = planar and absf(pane.distance_to(vertex)) < 0.001
+	_check(planar, "Only the flat centre panel carries display pixels")
+	var parked := screen.get_active_material(panel) as StandardMaterial3D
+	_check(parked.emission_texture.get_size() == Vector2(Display.SIZE), "Parked image fits the centre screen")
 	_check(model._instruments == null, "Parked car uses the embedded display")
 	car.set_interior_view(true)
 	var vp := model._instruments
@@ -56,7 +65,7 @@ func _run() -> void:
 	display._process(Display.REFRESH)
 	_check(not glow.visible, "Daylight disables screen spill")
 	var material := screen.get_active_material(panel) as StandardMaterial3D
-	_check(material.emission_texture == vp.get_texture(), "Live atlas drives the screen and cowl")
+	_check(material.emission_texture == vp.get_texture(), "Live telemetry drives the centre screen")
 	_check(display.path.size() == 4 and display.path[0] == display.path[-1], "Circuit is closed")
 	_check(display._project(Vector3(75, 0, 25)) == Display.MAP_CENTER, "Map uses the track bounds")
 	_check(display._time(61.125) == "01:01.125" and display._time(-1) == "--:--.---", "Lap display")

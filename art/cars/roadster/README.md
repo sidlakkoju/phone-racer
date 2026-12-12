@@ -18,7 +18,7 @@ print(len(bpy.data.collections['car'].objects), 'objects')
 "
 ```
 
-That rebuilds in memory and saves nothing. The current build exports 95 nodes and 312,133 triangles, including both passenger options.
+That rebuilds in memory and saves nothing. The current build exports 95 nodes and 314,513 triangles, including both passenger options.
 
 The build runs in this order, and the order matters: body, wheels, nose, tail, floor and drive unit, **then** the cabin (it ray-casts the finished shell to fit its trim), then tanks and thrusters, then hinges, then the scale step.
 
@@ -73,8 +73,12 @@ The game finds parts by node name and reads their custom properties, so keep the
 - `fan_1..4` with `spin_axis_blender`, `thruster_*` with `exhaust_axis_godot`.
 - **Every thruster is fixed.** None of `thruster_down_*`, `thruster_yaw_*` or `thruster_rear_*` carries `deploy_m`, `deploy_axis` or a hinge, and nothing should move them. See "Thrusters" below.
 - The driver eye is (-0.4093, -0.4847, 0.968) in the model. After axis conversion and the model offset, the game uses (-0.4093, 0.968, 0.414).
-- The `screen` mesh uses `screen_ui` for all three instrument faces. Keep the name and UV layout when re-exporting.
+- The `screen` mesh uses `screen_ui` only on the centre panel. Keep the name and UV layout when re-exporting.
 - **Every face is drawn from one side.** The game culls back faces, so interior trim must face the cabin. See "What the driver's camera sees" below.
+
+### Wheel profile
+
+Each wheel has six pairs of machined spoke edges framing the white aero panels. In radial section the outer ridge stays on one plane about 7 mm inside the rim lip. The inner face descends with the panel, from a gap of about 2 mm near the lip to 53 mm near the hub. These depths are visual estimates from the oblique photographs. Keep the centre cap and logo inside the lip. Each wheel has its own contact shading so the shadows inside the wedges rotate with it.
 
 ### Cabin materials and instruments
 
@@ -82,7 +86,7 @@ The maps in `textures/` are checked in. To change the fabric, pressure vessel, i
 
 `rd_finish.contacts()` bakes short-range shading as vertex colours. Each moving panel, the steering yoke and each trim option get their own occlusion pass so removing a part leaves no shadow on its neighbours. The inward-facing tinted layer in `interior` keeps the glass roof visible from the cockpit when the exterior glass is hidden.
 
-`game/scripts/car/roadster_display.gd` draws the instrument texture at 30 Hz while the cockpit is active. The centre panel occupies the first 640 rows of the 1024 × 768 image. The last 128 rows split into two equal regions for speed and lap time. The small red light near the console runs only in the night cockpit. Leaving the seat restores the parked image and releases the viewport and light. To update the parked image, save `car._model._instruments.get_texture().get_image()` as `textures/screen_ui.png` after a rendered cockpit frame at rest and rebuild.
+`game/scripts/car/roadster_display.gd` draws the instrument texture at 30 Hz while the cockpit is active. The centre panel uses the full 1024 × 640 image, including speed and lap time. The small red light near the console runs only in the night cockpit. Leaving the seat restores the parked image and releases the viewport and light. To update the parked image, save `car._model._instruments.get_texture().get_image()` as `textures/screen_ui.png` after a rendered cockpit frame at rest and rebuild.
 
 The Rocket pressure vessel fills the space beside the centre tunnel. Its 96-sided shell encloses about 400 L at game scale, measured between the two end rings. That is an exterior volume estimate for the artwork. The installation and identification plate are interpretations based on the photographed rear tank.
 
@@ -184,7 +188,7 @@ It is part of `interior`. Tesla's renders do not settle whether the plate is a m
 
 ### Steering column and its slot in the dash
 
-The column meets the dash through a narrow slot cut into the dash's rear edge, as on the show car (`reference/COLUMN.md` has the photo measurements). The column has no instrument hood. The two small red displays sit farther forward at the base of the windscreen.
+The column meets the dash through a narrow slot cut into the dash's rear edge, as on the show car (`reference/COLUMN.md` has the photo measurements). The column has no instrument hood. A low suede roll and recessed defroster slot run across the base of the windscreen. The centre screen is the only instrument display.
 
 - The slot is a trapezoid that narrows as it goes in. Its inner end barely clears the column (13.5 cm against a 12 cm column) and it is about 28 cm wide at the dash edge and 16.5 cm deep. It is lopsided: the door-side wall runs nearly straight fore and aft, the centre-side wall flares. The inner corners are round and both walls sweep out into the dash edge. `notch_depth(x)` in `rd_cabin.py` is the outline and the `NOTCH_*` constants are its sizes.
 - A carbon lip 1.5 cm wide lines it (`notch_lip()`). Inside it is plain black, with a floor just under the column that cannot be seen from any seat.

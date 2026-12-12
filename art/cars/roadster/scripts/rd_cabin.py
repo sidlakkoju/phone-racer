@@ -678,7 +678,7 @@ def notch_lip(x):
     return best
 
 
-D_SU, D_CA, D_TB, D_GB, D_AL, D_SC, D_GR, D_THREAD, D_LED = range(9)
+D_SU, D_CA, D_TB, D_GB, D_AL, D_THREAD, D_LED = range(7)
 
 
 def build_dash(pr):
@@ -754,29 +754,24 @@ def build_dash(pr):
             z = min(pr.gz(x, yf - 0.012) - 0.004, DASH_TOP + 0.05)
             secs.append([(x, yf - 0.085, DASH_TOP - 0.003), (x, yf - 0.03, DASH_TOP + 0.004), (x, yf + 0.004, max(z, DASH_TOP - 0.002)), (x, yf + 0.012, DASH_TOP - 0.03)])
         strip(b, secs, D_TB)
-        for sx in (-1, 1):
-            c = Vector((sx * 0.60, 1.30, DASH_TOP + 0.0015))
-            for j in range(7):
-                y = 1.22 + j * 0.022
-                quad(b, [(c.x - 0.11, y, c.z), (c.x + 0.11, y, c.z), (c.x + 0.11, y + 0.010, c.z), (c.x - 0.11, y + 0.010, c.z)], D_GB)
     part(bm, cowl, 0.0, 1)
 
-    # The dash rolls up into the dark glass at its nose. The readouts sit
-    # under this return in a single black ribbon, above a carbon shelf.
-    def brow(b):
+    def defroster(b):
+        # A low suede roll sweeps under the windshield with one recessed
+        # air outlet, leaving an uninterrupted sightline above the column.
         sections = []
-        for j in range(41):
-            x = (j-20)*.042
-            a = abs(x)
-            y = 1.243 - .34 * a**4
-            z = DASH_TOP + .070 - .048*(a/.86)**6
-            sections.append([(x,y-.25,.767), (x,y-.202,.776), (x,y-.166,.783),
-                             (x,y-.151,.782), (x,y,.781), (x,y+.011,z-.012),
-                             (x,y-.008,z-.005), (x,y-.009,z), (x,y+.015,z+.003),
-                             (x,y+.147,.773), (x,y+.147,.760)])
-        mats = [D_SU, D_SU, D_TB, D_CA, D_SC, D_TB, D_TB, D_SU, D_SU, D_TB, D_TB]
-        loft(b, sections, mi=lambda k, i: mats[i], caps=(D_TB, D_TB))
-    part(bm, brow, .0018, 2)
+        for k in range(41):
+            u = k / 20 - 1
+            x = .86 * u
+            y = 1.29 - .185 * u**4
+            z = DASH_TOP + .029 - .018 * u**6
+            profile = [(-.305, DASH_TOP-.012), (-.185, DASH_TOP+.002),
+                       (-.075, z-.006), (-.021, z), (-.013, z-.001),
+                       (-.010, z-.009), (.017, z-.009), (.020, z-.001),
+                       (.033, z), (.078, z-.008), (.109, DASH_TOP-.014)]
+            sections.append([(x, y+dy, height) for dy, height in profile])
+        loft(b, sections, mi=lambda k, i: D_TB if 4 <= i <= 6 else D_SU)
+    part(bm, defroster, .001, 2)
 
     def piping(b):
         # Narrow stitched seam follows the column cut-out. Keep the dark welt
@@ -802,7 +797,7 @@ def build_dash(pr):
     part(bm, knee, 0.008, 2)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return new_obj("dash", bm, ["cabin_suede", "carbon", "trim_black", "gloss_black", "aluminium", "screen", "cabin_grey", "thread", "light_guide"], angle=32)
+    return new_obj("dash", bm, ["cabin_suede", "carbon", "trim_black", "gloss_black", "aluminium", "thread", "light_guide"], angle=32)
 
 
 def build_screen():
@@ -822,7 +817,7 @@ def build_screen():
         uv = b.loops.layers.uv.verify()
         for l in fc.loops:
             q = l.vert.co - c
-            l[uv].uv = (0.5 + q.dot(ux) / SCR_W, 1 - (0.5 - q.dot(uz) / SCR_H) * 640/768)
+            l[uv].uv = (0.5 + q.dot(ux) / SCR_W, 0.5 + q.dot(uz) / SCR_H)
         m0 = c - nrm * 0.011 - uz * 0.03
         neck = [(-0.055, -0.050), (0.055, -0.050), (0.040, 0.045), (-0.040, 0.045)]
         loft(b, [[m0 + ux * u + uz * v for u, v in neck], [m0 + ux * u * 0.8 + uz * v + Vector((0, 0.075, -0.02)) for u, v in neck]], mi=lambda k, i: 2, caps=(None, 2))
@@ -831,22 +826,13 @@ def build_screen():
     for fc in bm.faces:
         if fc.material_index == 0 and fc.normal.dot(nrm) < 0:
             fc.normal_flip()
-    # The last 128 rows of the same display texture feed the two remote
-    # instruments at the foot of the glass. They use the same draw call.
-    uv = bm.loops.layers.uv.verify()
-    for i, x in enumerate((DX, 0.0)):
-        pts = [(x + u*.099, 1.231 + v*.008, .808 + v*.025) for u,v in
-               ((-1,-1), (1,-1), (1,1), (-1,1))]
-        f = quad(bm, pts, 0)
-        for l, (u,v) in zip(f.loops, ((0,0), (1,0), (1,1), (0,1))):
-            l[uv].uv = ((i+u)*.5, v*128/768)
     return new_obj("screen", bm, ["screen_ui", "gloss_black", "trim_black"], angle=40)
 
 
 # ---------------------------------------------------------------- yoke
 
 
-Y_LS, Y_DK, Y_AL, Y_GB, Y_CH, Y_MET, Y_MARK, Y_LED, Y_SU, Y_TRIM = range(10)
+Y_LS, Y_DK, Y_AL, Y_GB, Y_CH, Y_MET, Y_MARK, Y_SU, Y_TRIM = range(9)
 RIM_SEC = [(1, 0.15), (0.80, -0.70), (0.25, -1), (-0.19, -0.97), (-0.34, -1), (-0.46, -0.98),
            (-0.56, -0.85), (-1.06, -0.52), (-1.12, 0.15), (-0.72, 0.83), (0, 1), (0.75, 0.80)]
 RIM_MAT = [Y_LS, Y_LS, Y_LS, Y_DK, Y_AL, Y_MET, Y_SU, Y_SU, Y_SU, Y_SU, Y_LS, Y_LS]
@@ -930,14 +916,6 @@ def build_yoke():
                 loft(b, rows, mi=lambda k,i: Y_CH, caps=(Y_CH,Y_CH))
     part(bm, bridges, .0011, 2)
 
-    for sx in (-1, 1):
-        for sg in (-1, 1):
-            pts = [(.093, .013+sg*.014), (.103, .013+sg*.013), (.105, .013+sg*.008)]
-            tube(bm, [(sx*x, -.023, z) for x, z in pts], .0009, 5, Y_LED)
-        for j in range(3):
-            z = .008 + j*.005
-            box(bm, (sx*.098-.004, -.023, z-.001), (sx*.098+.004, -.022, z+.001), Y_LED)
-
     def crest(b):
         # Shallow, blind-stamped capsule as on the real pad. No chrome badge.
         outline = [(0,.018),(.013,.018),(.017,.016),(.023,.008),(.023,.005),
@@ -986,7 +964,7 @@ def build_yoke():
     controls(bm)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     o = new_obj("steering_wheel", bm, ["yoke_suede", "yoke_hide", "aluminium", "gloss_black", "titanium",
-                                      "satin", "mark", "light_guide", "cabin_suede", "trim_black"], angle=38)
+                                      "satin", "mark", "cabin_suede", "trim_black"], angle=38)
     o.location = HUB
     o.rotation_euler = (math.radians(-COL), 0, 0)
     o["lock_to_lock_deg"] = 180.0

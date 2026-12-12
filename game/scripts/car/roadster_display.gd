@@ -1,8 +1,8 @@
 extends Node2D
 
-## The panel and both binnacles share one texture. The GLB supplies the still
-## for parked and distant cars. Only the current cockpit renders telemetry.
-const SIZE := Vector2i(1024, 768)
+## Only the active cockpit renders telemetry on the centre screen.
+## Parked and distant cars use the still embedded in the GLB.
+const SIZE := Vector2i(1024, 640)
 const RED := Color("ff2e29")
 const MID := Color("dc3637")
 const LOW := Color("8f2529")
@@ -183,7 +183,3 @@ func _draw() -> void:
 	_text(32, 610, "AERO", 20)
 	_text(462, 610, "TELEMETRY", 20, RED)
 	_text(987, 610, "LAST   " + _time(last), 20, MID, true)
-	# Remote readouts occupy the bottom strip of the UV atlas.
-	_text(297, 741, speed, 108, RED, true)
-	_text(317, 737, units, 43, RED)
-	_text(551, 725, _time(lap).substr(0, 8), 87, RED)
