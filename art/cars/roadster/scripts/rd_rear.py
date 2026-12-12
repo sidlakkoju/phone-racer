@@ -489,15 +489,12 @@ def build_rear():
     bm = bmesh.new()
     c = Vector((0, Y0 + 0.006, 0.6785))
     w, h = 0.158, 0.0735
-    vs = [bm.verts.new(c + Vector((sx * w, -0.01, sz * h))) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    bm.faces.new(vs).material_index = 0
-    vb = [bm.verts.new(c + Vector((sx * (w + 0.006), 0.012, sz * (h + 0.006)))) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    for k in range(4):
-        bm.faces.new((vb[k], vb[(k + 1) % 4], vs[(k + 1) % 4], vs[k])).material_index = 0
-    inner = [bm.verts.new(c + Vector((sx * (w - 0.012), -0.007, sz * (h - 0.012)))) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    bm.faces.new(inner).material_index = 0
+    from rd_cabin import round_rect, loft
+    steps = ((.006,.012), (0,-.01), (-.004,-.013), (-.007,-.013), (-.010,-.01))
+    rows = [[c+Vector((x,y,z)) for x,z in round_rect(w+d,h+d,.012+d,4)] for d,y in steps]
+    loft(bm, rows, mi=lambda k,i: 1 if k in (2,3) else 0, caps=(0,0))
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    po = new_obj("branding_plate", bm, ["plate"], smooth=False)
+    po = new_obj("branding_plate", bm, ["plate", "metal_dark"], smooth=False)
     piv = Vector((0, Y0 + 0.006, 0.605))
     tilt = Matrix.Translation(Vector((0, 0.010, 0.003))) @ Matrix.Translation(piv) @ Matrix.Rotation(-math.radians(13.0), 4, "X") @ Matrix.Translation(-piv)
     po.data.transform(tilt)
@@ -516,7 +513,7 @@ def build_rear():
     for v in me.vertices:
         x_, y_, z_ = v.co
         v.co = (x_ * 0.62, -z_, y_)
-    me.materials.append(mat("plate"))
+    me.materials.append(mat("metal_dark"))
     tx = bpy.data.objects.new("branding_text", me)
     coll("car").objects.link(tx)
     tx.matrix_world = tilt @ Matrix.Translation(Vector((0, c.y - 0.0125, c.z)))

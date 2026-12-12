@@ -55,15 +55,26 @@ def tyre_build(bm, h, R, Rr, side, segs):
     prof = inner + tread + outer
     nseg = len(prof) - 1
     mats = [M_RUB] * nseg
-    for k in range(len(inner) + len(tread) + 2, nseg - 4):
+    shoulder = len(inner) + len(tread) + 3
+    for k in range(9, nseg - 2):
         mats[k] = M_WALL
-    rings, faces = rev(bm, prof, segs, mats)
+    _, faces = rev(bm, prof, segs, mats)
     uvl = bm.loops.layers.uv.verify()
-    kk = 0.435 / (Rr + 0.55 * H)
     for k, f in faces:
-        if f.material_index == M_WALL:
-            for l in f.loops:
-                l[uvl].uv = (0.5 + side * kk * l.vert.co.y, 0.5 + kk * l.vert.co.z)
+        if f.material_index != M_WALL:
+            continue
+        unwrap = side * f.calc_center_median().y < 0
+        for l in f.loops:
+            x, y, z = l.vert.co
+            u = math.atan2(side*y, z)/math.tau
+            # Unwrap the seam on the back instead of stretching one quad.
+            if unwrap and u > .49:
+                u -= 1
+            if k >= shoulder:
+                row = 115 - 108*(math.hypot(y,z)-Rr)/H
+            else:
+                row = 320 + side*170*x/(h-.010)
+            l[uvl].uv = (u, 1-row/512)
 
 
 def rim_build(bm, h, Rr, Rf, xF, segs):
@@ -78,153 +89,116 @@ def pt(phi, rho, o):
     return (rho * c - o * s, rho * s + o * c)
 
 
-def rho_at_radius(line, r):
-    p, q = line
-    a = 1 + q * q
-    b = 2 * p * q
-    c = p * p - r * r
-    return (-b + math.sqrt(max(b * b - 4 * a * c, 0.0))) / (2 * a)
-
-
-def off(line, rho):
-    return line[0] + line[1] * rho
-
-
-# The face is nearly flat: the white panels dish in only a little. The spokes are ridges (/\ in section)
-# that rise from the rim to a proud hub, so spokes and hub together read as a six-point star.
-DISH = 0.014
-HUB_D = 0.30
-HUB_PROUD = 0.010
-
-
-def dish_at(r, Rf):
-    rA = 0.235 * Rf
-    s = min(max((r - rA) / (Rf - rA), 0.0), 1.0)
-    return DISH * (1 - s) ** 1.25
+# The outer crest stays on the xF plane inside the rim lip. In radial
+# section the inner face of each spoke slopes down with the white vane,
+# forming a right triangle with its deepest end at the hub.
+VANE_DROP = .053
 
 
 def face_build(bm, Rf, xF):
-    Rext = Rf + 0.0025
-    rA = 0.235 * Rf
-    dB = 0.040
-    bev = 0.0022
+    pitch = math.tau / NSPOKE
+    half = pitch / 2
+    outer = Rf + .001
+    forward = (1, 0, 0)
+    divisions = 12
 
-    def lf(a, b):
-        q = (b - a) / (Rf - rA)
-        return (a - q * rA, q)
+    def polar(x, r, angle):
+        return bm.verts.new((x, r * math.cos(angle), r * math.sin(angle)))
 
-    def sub(u, v):
-        return (u[0] - v[0], u[1] - v[1])
+    def vane_x(r):
+        # The outer shoulder rolls into the narrow ring at the bead.
+        u = (outer - r) / (.70 * Rf)
+        shoulder = min(1, u / .16)
+        slope = max(0, (u - .16) / .84)
+        return xF - .002 + .001 * shoulder - VANE_DROP * slope
 
-    o0 = lf(0.142 * Rf, 0.158 * Rf)
-    o1 = sub(o0, lf(0.0080, 0.0055))
-    oc = sub(o1, lf(0.0065, 0.0062))
-    L = {"o0": o0, "o1": o1, "c": oc, "o2": (oc[0] - bev, oc[1])}
-    t30 = math.tan(math.pi / NSPOKE)
-    J, M = 8, 10
+    def arc(theta, x, r, a, n):
+        return [polar(x, r, theta + a*(2*j/n-1)) for j in range(n+1)]
 
-    def xW(r):
-        return xF - 0.0042 - dish_at(r, Rf)
+    def band(a, b, mat, want):
+        for j in range(len(a)-1):
+            face(bm, (a[j], a[j+1], b[j+1], b[j]), mat, want)
 
-    def xT(yz, dz=0.0):
-        return xF - dz - dish_at(math.hypot(*yz), Rf)
+    def vane(theta):
+        # The straight sides of the triangular flap sit just under the
+        # machined borders. Split the outer bevel to keep a crisp crescent.
+        edge = .148 * Rf
+        ri = edge / math.sin(half)
+        tip = polar(vane_x(ri), ri, theta)
+        last = None
+        for t in (.042, .13, .28, .50, .70, .82, .84, .86, .97, 1):
+            r = lin(ri, outer, t)
+            width = half - math.asin(lin(edge, .124*Rf, t) / r)
+            row = arc(theta, vane_x(r), r, width, divisions)
+            if last is None:
+                for a, b in zip(row, row[1:]):
+                    face(bm, (tip, a, b), M_WHITE, forward)
+            else:
+                band(last, row, M_WHITE, forward)
+            last = row
 
-    def V(x, yz):
-        return bm.verts.new((x, yz[0], yz[1]))
+    def fork(theta):
+        # Each side of the V has a narrow, peaked silver arris, black
+        # flanks and a tapered bronze inset. Matching mitres join at the hub.
+        steps = (0, .04, .095, .14, .28, .50, .64, .78, .89, .96, 1)
+        for sign in (-1, 1):
+            phi = theta + sign * half
+            toward = (0, sign*math.sin(phi), -sign*math.cos(phi))
+            rows = []
+            for t in steps:
+                # Width is measured transversely from the adjacent slot axis.
+                root = lin(.112, .103, t)
+                lip = lin(.153, .126, t)
+                w = lip - root
+                # Cross-section from the slot wall over the crest to the flap.
+                # The depth scales with the separation of the two planes.
+                inset = max(0, min(1, (.78-t)/.68))
+                stripe = .006 + .11 * inset
+                section = [(root, 1.10), (root, .10), (root+.13*w, .025),
+                           (root+.48*w, 0), (lip-.10*w, .025), (lip, .095),
+                           (lip, .39-stripe), (lip-.010*inset, .43-stripe),
+                           (lip-.010*inset, .43+stripe), (lip, .47+stripe), (lip, 1.10)]
+                row = []
+                for offset, depth in section:
+                    d = offset * Rf
+                    r = lin(d / math.sin(half), outer, t)
+                    a = phi - sign * math.asin(d/r)
+                    x = xF - depth * (xF - vane_x(r) + .006)
+                    row.append(polar(x, r, a))
+                rows.append(row)
+            mats = [M_RIM, M_HUB, M_FRAME, M_FRAME, M_HUB, M_BLADE,
+                    M_HUB, M_GOLD, M_RIM, M_BLADE]
+            for i, (a, b) in enumerate(zip(rows, rows[1:])):
+                for j, mi in enumerate(mats):
+                    if j == 7 and (i == 0 or steps[i] >= .78):
+                        mi = M_RIM
+                    want = forward
+                    if j == 0:
+                        want = tuple(-c for c in toward)
+                    elif j >= 5:
+                        want = toward
+                    face(bm, (a[j], a[j+1], b[j+1], b[j]), mi, want)
 
-    def miter(phi, line):
-        rho = line[0] / (t30 - line[1])
-        return pt(phi, rho, off(line, rho))
+    def slot(phi, valve):
+        # The split spokes leave the brake visible down a deep channel.
+        # Short transverse bridges land the fork on the barrel at the rim.
+        last = None
+        for r, depth in ((.875,.056), (.89,.034), (.901,.022),
+                         (.915,.018), (.991,.003), (1.005,.002)):
+            row = arc(phi, xF-depth, Rf*r, math.asin(.107/r), 4)
+            if last:
+                band(last, row, M_HUB if r > .90 else M_RIM, forward)
+            last = row
+        if valve:
+            y, z = pt(phi, .935*Rf, 0)
+            stem = [(xF-.021,.009), (xF-.009,.009), (xF-.008,.006),
+                    (xF+.001,.006), (xF+.002,.005)]
+            lathe(bm, stem, 12, "x", (0,y,z), M_BLADE, cap=True)
 
-    for k in range(NSPOKE):
-        th = 2 * math.pi * k / NSPOKE
-        phL = th - math.pi / NSPOKE
-        phH = th + math.pi / NSPOKE
-        apex = miter(phL, L["o0"])
-        r_ap = math.hypot(*apex)
-        rows = [r_ap + (Rext - r_ap) * (j / J) ** 0.9 for j in range(J + 1)]
-        grid = [[V(xW(r_ap), apex)]]
-        rhos = [None]
-        for j in range(1, J + 1):
-            r = rows[j]
-            rl = rho_at_radius(L["o0"], r)
-            pL = pt(phL, rl, off(L["o0"], rl))
-            pH = pt(phH, rl, -off(L["o0"], rl))
-            a0 = math.atan2(pL[1], pL[0])
-            a1 = math.atan2(pH[1], pH[0])
-            if a1 < a0:
-                a1 += 2 * math.pi
-            grid.append([V(xW(r), (r * math.cos(lin(a0, a1, i / M)), r * math.sin(lin(a0, a1, i / M)))) for i in range(M + 1)])
-            rhos.append(rl)
-        for i in range(M):
-            face(bm, (grid[0][0], grid[1][i], grid[1][i + 1]), M_WHITE, (1, 0, 0))
-        for j in range(1, J):
-            for i in range(M):
-                face(bm, (grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]), M_WHITE, (1, 0, 0))
-        tipB = miter(phL, L["o1"])
-        tipC = miter(phL, L["c"])
-        tipD = miter(phL, L["o2"])
-        t0 = [grid[0][0], V(xT(tipB), tipB), V(xT(tipC), tipC), V(xT(tipD, bev * 1.4), tipD), V(xT(tipD, dB), tipD)]
-        backs = {}
-        for sd, phi, sg, col in (("L", phL, 1.0, 0), ("H", phH, -1.0, M)):
-            strips = [t0]
-            for j in range(1, J + 1):
-                pts = []
-                for key in ("o1", "c", "o2"):
-                    rr = rho_at_radius(L[key], Rext) if j == J else rhos[j]
-                    pts.append(pt(phi, rr, sg * off(L[key], rr)))
-                strips.append([grid[j][col], V(xT(pts[0]), pts[0]), V(xT(pts[1]), pts[1]), V(xT(pts[2], bev * 1.4), pts[2]), V(xT(pts[2], dB), pts[2])])
-            tch = tuple(Vector((0.0, math.sin(phi), -math.cos(phi))) * sg)
-            for j in range(J):
-                a, b = strips[j], strips[j + 1]
-                for m, mi, want in ((0, M_FRAME, (1, 0, 0)), (1, M_FRAME, (1, 0, 0)), (2, M_FRAME, (1, 0, 0)), (3, M_GOLD, tch)):
-                    face(bm, (a[m], b[m], b[m + 1], a[m + 1]), M_FRAME if (j == 0 and m == 3) else mi, want)
-            backs[sd] = [s[4] for s in strips]
-        eL, eH = backs["L"][-1].co, backs["H"][-1].co
-        aL = math.atan2(eL.z, eL.y)
-        aH = math.atan2(eH.z, eH.y)
-        if aH < aL:
-            aH += 2 * math.pi
-        arc = [V(xF - dB, (Rext * math.cos(lin(aL, aH, i / M)), Rext * math.sin(lin(aL, aH, i / M)))) for i in range(1, M)]
-        f = face(bm, backs["L"] + arc + backs["H"][::-1][:-1], M_RIM, (-1, 0, 0))
-        bmesh.ops.triangulate(bm, faces=[f], quad_method="BEAUTY", ngon_method="BEAUTY")
-
-    rc = 0.112 * Rf
-    xH = xF + HUB_PROUD
-    for m in range(NSPOKE):
-        phi = 2 * math.pi * m / NSPOKE + math.pi / NSPOKE
-        n = 12
-        secs = []
-        for i in range(n + 1):
-            # the ridges run on under the centre cap; where neighbours cross they make the star's valleys
-            rho = lin(rc * 0.7, Rext, (i / n) ** 1.25)
-            wb = 0.84 * off(L["o2"], max(rho, rA)) * (1.0 + 0.5 * max(0.0, (rA - rho) / rA))
-            xb = xF - 0.007 - dish_at(rho, Rf)
-            t = min(max((rho - rc) / (Rext - rc), 0.0), 1.0)
-            xa = lin(xH - 0.002, xF + 0.0035, t ** 0.8)
-            secs.append([V(x, pt(phi, rho, o)) for (o, x) in ((-wb, xb), (0.0, xa), (wb, xb), (wb, xb - 0.012), (-wb, xb - 0.012))])
-        et = Vector((0.0, -math.sin(phi), math.cos(phi)))
-        for i in range(n):
-            a, b = secs[i], secs[i + 1]
-            for e, mi, want in ((0, M_BLADE, (1, 0, 0)), (1, M_BLADE, (1, 0, 0)), (2, M_GOLD, tuple(et)), (3, M_BLADE, (-1, 0, 0)), (4, M_GOLD, tuple(-et))):
-                face(bm, (a[e], a[(e + 1) % 5], b[(e + 1) % 5], b[e]), mi, want)
-        er = Vector((0.0, math.cos(phi), math.sin(phi)))
-        face(bm, secs[-1][:3], M_BLADE, tuple(er))
-
-
-def hex_ring(bm, x, d, cut):
-    rc = d / math.cos(math.pi / NSPOKE)
-    out = []
-    for k in range(NSPOKE):
-        th = 2 * math.pi * k / NSPOKE
-        c = Vector((rc * math.cos(th), rc * math.sin(th)))
-        for sg in (-1, 1):
-            nb = th + sg * math.pi / NSPOKE
-            e = Vector((d * math.cos(nb), d * math.sin(nb))) - c
-            e.normalize()
-            q = c + e * cut
-            out.append(bm.verts.new((x, q.x, q.y)))
-    return out
+    for i in range(NSPOKE):
+        vane(pitch*i)
+        fork(pitch*i)
+        slot(pitch*i + half, i == 4)
 
 
 def signed_area_sign(poly):
@@ -245,7 +219,7 @@ def logo_build(bm, xl, s):
     for poly in (crest, tee):
         lo = [bm.verts.new((xl - 0.0005, s * x, s * (y - 0.05))) for (x, y) in poly]
         hi = [bm.verts.new((xl + 0.0019, s * x, s * (y - 0.05))) for (x, y) in poly]
-        f = face(bm, hi, M_HUB, (1, 0, 0))
+        f = face(bm, hi, M_RIM, (1, 0, 0))
         bmesh.ops.triangulate(bm, faces=[f], quad_method="BEAUTY", ngon_method="BEAUTY")
         sg = signed_area_sign(poly)
         n = len(poly)
@@ -255,17 +229,37 @@ def logo_build(bm, xl, s):
             face(bm, (lo[i], lo[j], hi[j], hi[i]), M_HUB, tuple(Vector((0.0, dz, -dy)) * sg))
 
 
-def hub_build(bm, d, xF, Rf):
-    """Round centre boss and cap. The star around it is the six spoke ridges meeting (see face_build)."""
-    rc = 0.112 * Rf
-    xH = xF + HUB_PROUD
-    xC = xH + 0.0045
-    prof = [(0.045, rc + 0.016), (xH - 0.010, rc + 0.016), (xH - 0.002, rc + 0.011), (xH, rc + 0.008), (xH - 0.0015, rc + 0.0055),
-            (xC + 0.0015, rc + 0.0012), (xC + 0.0035, rc - 0.002), (xC + 0.0048, rc - 0.007), (xC + 0.0052, 0.62 * rc)]
-    crings = rev(bm, prof, 36, [M_HUB, M_HUB, M_HUB, M_HUB, M_BLADE, M_HUB, M_HUB, M_HUB])[0]
-    face(bm, crings[-1], M_HUB, (1, 0, 0))
-    face(bm, crings[0], M_HUB, (-1, 0, 0))
-    logo_build(bm, xC + 0.0052, 0.56 * rc)
+def hub_build(bm, xF, Rf):
+    """A chamfered six-lobed forging with the cap and badge inside the rim."""
+    xH = xF - .004
+    # Angular stations on each arm, from the valley to the next valley.
+    section = [(-30,.171), (-22,.172), (-15,.259), (-11,.28), (0,.288),
+               (11,.28), (15,.259), (22,.172)]
+    rings = []
+    for k in range(4):
+        row = []
+        for i in range(NSPOKE):
+            for angle,r in section:
+                phi = math.radians(60*i + angle)
+                x = [xH-.082,xH-.012,xH-.006,xH+.001][k]
+                if k == 2 and abs(angle) <= 11:
+                    x += .005
+                rr = [r,r,r-.009,.122][k]*Rf
+                row.append(bm.verts.new((x,rr*math.cos(phi),rr*math.sin(phi))))
+        rings.append(row)
+    for k,(a,b) in enumerate(zip(rings,rings[1:])):
+        for j in range(len(a)):
+            h = (j+1)%len(a)
+            want = a[j].co.copy()
+            want.x = 0 if k == 0 else .12
+            face(bm, (a[j],a[h],b[h],b[j]), M_HUB, want)
+    rc = .121*Rf
+    x = xH + .003
+    rings, _ = rev(bm, [(x-.018,rc+.002), (x-.002,rc+.002), (x-.001,rc-.001),
+                         (x,rc-.002), (x+.001,rc-.0035), (x+.002,rc-.006)], 48,
+                   [M_RIM, M_BLADE, M_BLADE, M_FRAME, M_HUB])
+    face(bm, rings[-1], M_HUB, (1,0,0))
+    logo_build(bm, x+.002, .56*rc)
 
 
 def wheel_mesh(R, W, side, Rr):
@@ -276,7 +270,7 @@ def wheel_mesh(R, W, side, Rr):
     tyre_build(bm, h, R, Rr, side, 96)
     rim_build(bm, h, Rr, Rf, xF, 96)
     face_build(bm, Rf, xF)
-    hub_build(bm, HUB_D * Rf, xF, Rf)
+    hub_build(bm, xF, Rf)
     bm.normal_update()
     if side < 0:
         bmesh.ops.scale(bm, vec=(-1, 1, 1), verts=bm.verts)

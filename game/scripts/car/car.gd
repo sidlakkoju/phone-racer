@@ -483,7 +483,7 @@ func animate_parked(delta: float) -> void:
 
 func set_interior_view(on: bool) -> void:
 	if _model != null:
-		_model.set_interior_view(on)
+		_model.set_interior_view(on, self)
 
 
 func _add_box(box_size: Vector3, pos: Vector3, material: Material) -> void:
