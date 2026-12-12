@@ -11,7 +11,8 @@ const SETTLE_AFTER_TIER := 10.0
 const MAX_FRAME := 0.25
 
 # The web build's ladder, one level per slow second. Each step is [MSAA cut,
-# 3D resolution]. On the desktop the first step draws 4x MSAA at 2x, which turns
+# fraction of baseline resolution]. The first cut also removes the extra pixels
+# on dense displays (Graphics.web_density). On desktop it draws MSAA at 2x, which turns
 # on View3D's FXAA by day (Graphics.post_aa), then the 3D picture's resolution
 # drops in 10% steps to 70% (the 3D is already drawn below the canvas's
 # resolution, see Graphics.view_output, and lower gets soft). Phones draw 2x MSAA

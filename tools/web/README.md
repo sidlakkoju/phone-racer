@@ -100,18 +100,27 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   each pack's bytes and state.
 - The depth prepass is off on the web (`project.godot`): it drew every opaque
   object twice, and Apple's GPUs hide overdraw themselves.
-- Frame pacing: the page measures the display's refresh rate while the game
-  downloads, and on a screen faster than the Frame rate setting (60 by default) it
-  hands the engine every second display frame. `Engine.max_fps` would skip frames
-  by the clock instead and beat against the display.
-- The `FrameGuard` watches every second's frames: when a quarter of them miss
-  60 fps (or the display's rate, if lower), it lowers the 3D resolution in 10%
-  steps to 60%, and gives a level back after 8 good seconds. It never changes the
-  sun's shadow on its own: a new shadow mode compiles new shaders for every
-  material mid-drive. `?GFX_GUARD=<0-6>` holds a level; 5 draws the shadow only
-  near the camera and 6 turns it off.
+- The page measures refresh rate during download. Desktop browsers default to
+  the 120 FPS setting, touch devices to 60 FPS. Saved settings win. The page
+  skips whole display frames when needed, so a 120 Hz screen can show every frame
+  at 120 or every other frame at 60. A 60 Hz screen still draws once per refresh.
+- At full quality, a high-density canvas can use up to twice the 3D pixels of
+  the baseline (1.65 pixels per CSS pixel and 1800 rows on desktop, the tier's
+  own scale on touch). Extra detail stops at the canvas size, 4K worth of pixels
+  on desktop or 1080p worth on touch. The HUD stays at canvas resolution.
+  `?GFX_OUTPUT=<fraction>` sets the baseline directly and skips the extra detail.
+- FrameGuard removes the extra pixels if a quarter of a second's frames miss
+  the 60 fps floor (or the display rate, if lower). The first step also cuts
+  desktop MSAA to 2x or phone resolution to 90% of baseline. Later steps reduce
+  scale to 70% on desktop or 60% on touch. Recovery takes at least eight good
+  seconds per step. The last automatic step disables blur. Changing shadow mode
+  would compile shaders mid-drive, so that only happens by hand.
+  `?GFX_GUARD=<0-6>` holds a level. 5 draws the sun shadow only near the camera
+  and 6 turns it off.
 - Motion blur (`MotionBlur`, `game/scripts/world/motion_blur.gd`) is drawn in the
-  same post pass as FXAA (`web_post.gdshader`), on the 3D's own pixels. It blurs
+  same pass as FXAA (`web_post.gdshader`), on the 3D's own pixels. At canvas
+  resolution the final picture runs the shader directly. Only a smaller 3D
+  image needs an intermediate render target before upscaling. Motion blur acts
   by the camera's motion over an 8 ms shutter, from 60 km/h up to full strength at
   200 km/h, at most 3% of the picture's height (2% and 6 taps on touch). Without
   a depth buffer, each pixel's depth is taken from the road's plane under the car;

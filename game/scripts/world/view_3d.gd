@@ -14,10 +14,9 @@ var viewport: SubViewport
 var camera: Camera3D
 var output := 1.0
 var _rect: TextureRect
-## The web's post-processing (Graphics.post_aa): a picture the 3D's size that
-## draws the 3D through web_post.gdshader, so FXAA works on the 3D's own pixels
-## before the one upscale to the window. The 3D viewport is its child, so it is
-## drawn first. Null off the web, and with ?GFX_SET=post_aa=0.
+## Intermediate target for web_post.gdshader when the 3D needs an upscale.
+## The 3D viewport is its child so it draws first. Null off the web or when
+## both post effects are excluded.
 var _post: SubViewport
 var _post_rect: TextureRect
 ## Whether the post pass has drawn once, which builds its shader program.
@@ -26,8 +25,6 @@ var _post_warm := false
 var _day := true
 ## The web's motion blur, drawn in the post pass (null without one).
 var _blur: MotionBlur
-## Whether the post pass draws now, for FXAA or the blur.
-var _post_on := false
 ## Whether the motion blur setting is on (MotionBlur.active).
 var _blur_on := false
 
@@ -97,9 +94,9 @@ func _ready() -> void:
 	viewport.world_3d = root.find_world_3d()
 	if _post != null:
 		_post_rect.texture = viewport.get_texture()
-	_apply_post()
-	if _post != null:
 		_warm_post.call_deferred()
+	else:
+		_rect.texture = viewport.get_texture()
 	_live += 1
 	root.disable_3d = true
 	root.size_changed.connect(_resize)
@@ -131,7 +128,6 @@ func set_output(k: float) -> void:
 func refresh() -> void:
 	if Graphics.web():
 		_resize()
-		_apply_post()
 	else:
 		set_output(Graphics.settings.output)
 
@@ -141,29 +137,28 @@ func set_day(day: bool) -> void:
 	if day == _day:
 		return
 	_day = day
-	if Graphics.web():
+	if _post != null:
 		_apply_post()
 
 
-## Shows the post-processed picture while Graphics.post_aa holds or the motion
-## blur is on, else the 3D's own, with the post pass stopped and shrunk to
-## POST_IDLE. Until it has drawn once it draws at that size, to build its
-## program. Swapping textures, resizing and the effects' uniforms compile nothing.
+## At canvas resolution the picture can run the shader itself. The intermediate
+## target is only needed to run FXAA and motion blur before an upscale. Prime the
+## shader once at idle size even when neither effect is enabled at startup.
 func _apply_post() -> void:
-	var fxaa := _post != null and Graphics.post_aa(_day)
-	var on := fxaa or (_post != null and _blur_on)
-	_post_on = on
-	if _post != null:
-		var material := _post_rect.material as ShaderMaterial
-		material.set_shader_parameter("fxaa", fxaa)
-		material.set_shader_parameter("blur", _blur_on)
-		if on:
-			_post.size = viewport.size
-			_post.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-		else:
-			_post.size = POST_IDLE
-			_post.render_target_update_mode = SubViewport.UPDATE_DISABLED if _post_warm else SubViewport.UPDATE_ONCE
-	_rect.texture = _post.get_texture() if on else viewport.get_texture()
+	var fxaa := Graphics.post_aa(_day)
+	var on := fxaa or _blur_on
+	var material := _post_rect.material as ShaderMaterial
+	material.set_shader_parameter("fxaa", fxaa)
+	material.set_shader_parameter("blur", _blur_on)
+	var upscale := on and viewport.size != get_tree().root.size
+	_rect.material = material if on and not upscale else null
+	_rect.texture = _post.get_texture() if upscale else viewport.get_texture()
+	if upscale:
+		_post.size = viewport.size
+		_post.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	else:
+		_post.size = POST_IDLE
+		_post.render_target_update_mode = SubViewport.UPDATE_DISABLED if _post_warm else SubViewport.UPDATE_ONCE
 
 
 func _warm_post() -> void:
@@ -175,11 +170,11 @@ func _warm_post() -> void:
 
 func _resize() -> void:
 	if Graphics.web():
-		output = clampf(Graphics.view_output(float(get_tree().root.size.y)), 0.25, 1.0)
+		output = clampf(Graphics.view_output(get_tree().root.size), 0.25, 1.0)
 	var size := Vector2(get_tree().root.size) * output
 	viewport.size = Vector2i(maxi(roundi(size.x), 1), maxi(roundi(size.y), 1))
-	if _post != null and _post_on:
-		_post.size = viewport.size
+	if _post != null:
+		_apply_post()
 
 
 func _process(delta: float) -> void:

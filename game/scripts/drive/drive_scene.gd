@@ -281,7 +281,12 @@ func _ready() -> void:
 		add_child(view)
 	if Graphics.mobile() or Graphics.web():
 		if race.settings.frame_rate <= 0.0:
-			race.settings.frame_rate = 60.0 if Graphics.web() else float(Graphics.mobile_default_frame_rate())
+			if Graphics.web():
+				# Aim for one frame per refresh on fast desktop displays. The page
+				# matches the actual display rate and respects a saved 60 fps choice.
+				race.settings.frame_rate = 60.0 if WebPage.touch() else 120.0
+			else:
+				race.settings.frame_rate = float(Graphics.mobile_default_frame_rate())
 		_apply_frame_rate()
 		var guard := FrameGuard.new()
 		guard.name = "FrameGuard"

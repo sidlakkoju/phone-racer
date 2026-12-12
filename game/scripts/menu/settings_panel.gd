@@ -19,7 +19,7 @@ func _ready() -> void:
 
 func rows() -> Array:
 	if Graphics.web():
-		# The page runs the game at 60 unless the screen is faster and 120 is asked for.
+		# The page can pace to 60 or 120 only on a fast display.
 		var list: Array = (MOBILE_ROWS if WebPage.display_hz() > 90 else ROWS).duplicate()
 		if MotionBlur.built():
 			list.insert(list.find("lighting") + 1, "motion_blur")
