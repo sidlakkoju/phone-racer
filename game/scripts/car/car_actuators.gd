@@ -43,6 +43,13 @@ const FAN_PER_MS := 3.0
 const TO_LOW_DRAG := 0.8
 const FROM_LOW_DRAG := 1.5
 const BRAKE_TRAVEL := 0.45
+# The GT3 RS has a fixed main plane. Both front flap pairs and the upper
+# rear plane follow one setting, with no stowed position.
+const DRS_SPEED := 100.0 / 3.6
+const DRS_THROTTLE := 0.95
+const DRS_RPM := 5500.0
+const DRS_LAT_G := 0.9
+const AERO_TRAVEL := 0.3
 const MODES := ["high", "low", "brake"]
 const FAN_SPIN_UP := 0.6
 const FAN_SPIN_DOWN := 1.4
@@ -61,6 +68,7 @@ const TRAVEL := {
 # offered when the model has one of them, or fans for "fans") and its settings,
 # the first being the default.
 const CONTROLS := {
+	"aero": {"groups": ["aero"], "options": ["auto", "high", "low", "brake"]},
 	"wing": {"groups": ["wing"], "options": ["auto", "stowed", "high", "low", "brake"]},
 	"bargeboards": {"groups": ["bargeboard"], "options": ["auto", "in", "out"]},
 	"flap": {"groups": ["flap"], "options": ["auto", "closed", "open"]},
@@ -81,6 +89,11 @@ var _end_seals_down := true
 var _seal_frame: Node3D
 var _ground := Vector4.ZERO
 var _aero_up := false
+var _linked_aero := false
+var _pushrod: Node3D
+var _pin: Node3D
+var _stroke := 0.0
+var _fixed_lamps := false
 var _low_time := 0.0
 var mode := "high"
 # The player's setting for each control in CONTROLS.
@@ -104,6 +117,8 @@ static func blender_axis(name: String) -> Vector3:
 static func _group(name: String) -> String:
 	if name in ["skirt_front", "skirt_rear"]:
 		return "skirt_end"
+	if name.begins_with("aero_"):
+		return "aero"
 	if name.begins_with("door"):
 		return "door_r" if name.ends_with("_r") else "door_l"
 	for g in [["wing", "wing"], ["bargeboard", "bargeboard"], ["flap_front", "flap"], ["skirt", "skirt"], ["headlight", "headlight"], ["trunk", "trunk"]]:
@@ -138,7 +153,11 @@ func build(scene: Node) -> void:
 			continue
 		var node := n as Node3D
 		var group := _group(String(node.name))
-		if extras.has("open_axis") and group != "":
+		if extras.has("stroke_m"):
+			_pushrod = node
+			_stroke = float(extras["stroke_m"])
+			_pin = scene.find_child("wing_pin", true, false) as Node3D
+		elif extras.has("open_axis") and group != "":
 			var open := deg_to_rad(float(extras.get("open_deg", 0.0)))
 			_parts.append({
 				"node": node,
@@ -170,6 +189,11 @@ func build(scene: Node) -> void:
 	for g in TRAVEL:
 		_state[g] = 0.0
 		_target[g] = 0.0
+	_fixed_lamps = scene.find_child("glass_headlights", true, false) != null
+	_linked_aero = has_group("aero")
+	if _linked_aero:
+		mode = "low"
+		_weight = {"high": 0.0, "low": 1.0, "brake": 0.0}
 	for c in CONTROLS:
 		control[c] = CONTROLS[c]["options"][0]
 	_apply_all()
@@ -190,7 +214,7 @@ func is_empty() -> bool:
 func controls() -> Array:
 	var out := []
 	for c: String in CONTROLS:
-		if c == "fans" and not _fans.is_empty():
+		if (c == "fans" and not _fans.is_empty()) or (c == "headlights" and _fixed_lamps):
 			out.append(c)
 			continue
 		for g: String in CONTROLS[c]["groups"]:
@@ -240,21 +264,10 @@ func update(car: Car, delta: float) -> void:
 		_aero_up = true
 	elif v < AERO_OFF:
 		_aero_up = false
-	_update_mode(v, braking, steer, lat_g, delta)
-	var wing: String = control["wing"]
-	if wing in MODES:
-		mode = wing
-	var wing_up := _aero_up if wing == "auto" else wing != "stowed"
-	var downforce := wing_up and mode != "low"
-	_target["wing"] = 1.0 if wing_up else 0.0
-	_target["flap"] = _forced("flap", "open", "closed", downforce)
-	_target["bargeboard"] = _forced("bargeboards", "out", "in", wing_up)
-	if v > SEAL_RETRACT:
-		_end_seals_down = false
-	elif v < SEAL_LOWER:
-		_end_seals_down = true
-	_target["skirt_end"] = _forced("fans", "on", "off", _end_seals_down)
-	_target["skirt"] = 0.0 if control["fans"] == "off" else 1.0
+	if _linked_aero:
+		_update_linked_aero(car, braking, steer, lat_g)
+	else:
+		_update_deployables(v, braking, steer, lat_g, delta)
 	var lit := lights_forced()
 	_target["headlight"] = 1.0 if (CarLights.on if lit < 0 else lit == 1) else 0.0
 	_target["door_l"] = 1.0 if control["door_l"] == "open" else 0.0
@@ -272,6 +285,8 @@ func update(car: Car, delta: float) -> void:
 	var travel := TO_LOW_DRAG if mode == "low" else FROM_LOW_DRAG
 	if mode == "brake" or _weight["brake"] > 0.0:
 		travel = BRAKE_TRAVEL
+	if _linked_aero:
+		travel = AERO_TRAVEL
 	for m in MODES:
 		var w: float = _weight[m]
 		var want := 1.0 if m == mode else 0.0
@@ -299,6 +314,40 @@ func update(car: Car, delta: float) -> void:
 		for f in _fans:
 			var rest: Transform3D = f["rest"]
 			(f["node"] as Node3D).transform = Transform3D(rest.basis * Basis(f["axis"], _fan_angle), rest.origin)
+
+
+func _update_linked_aero(car: Car, braking: float, steer: float, lat_g: float) -> void:
+	var setting: String = control["aero"]
+	if setting != "auto":
+		mode = setting
+	elif car.speed > AIRBRAKE_SPEED and braking > AIRBRAKE:
+		mode = "brake"
+	elif not _aero_up or car.speed <= 0.0:
+		mode = "low"
+	elif (car.speed > DRS_SPEED and car.input_throttle > DRS_THROTTLE
+			and car.engine_rpm > DRS_RPM and braking < 0.01
+			and lat_g < DRS_LAT_G and steer < STRAIGHT_STEER):
+		mode = "low"
+	else:
+		mode = "high"
+
+
+func _update_deployables(v: float, braking: float, steer: float, lat_g: float, delta: float) -> void:
+	_update_mode(v, braking, steer, lat_g, delta)
+	var wing: String = control["wing"]
+	if wing in MODES:
+		mode = wing
+	var wing_up := _aero_up if wing == "auto" else wing != "stowed"
+	var downforce := wing_up and mode != "low"
+	_target["wing"] = 1.0 if wing_up else 0.0
+	_target["flap"] = _forced("flap", "open", "closed", downforce)
+	_target["bargeboard"] = _forced("bargeboards", "out", "in", wing_up)
+	if v > SEAL_RETRACT:
+		_end_seals_down = false
+	elif v < SEAL_LOWER:
+		_end_seals_down = true
+	_target["skirt_end"] = _forced("fans", "on", "off", _end_seals_down)
+	_target["skirt"] = 0.0 if control["fans"] == "off" else 1.0
 
 
 func _forced(id: String, on: String, off: String, auto: bool) -> float:
@@ -340,7 +389,7 @@ func _apply_all() -> void:
 		var node: Node3D = p["node"]
 		var rest: Transform3D = p["rest"]
 		var group: String = p["group"]
-		var amount := _ease(_state[group])
+		var amount := 1.0 if group == "aero" else _ease(_state[group])
 		if p.has("slide"):
 			var travel := rest.basis * (p["slide"] as Vector3) * amount
 			if p.has("contacts"):
@@ -352,7 +401,7 @@ func _apply_all() -> void:
 			continue
 		var angles: Dictionary = p["angles"]
 		var angle: float = angles["high"]
-		if group == "wing" and total > 0.0:
+		if (group == "wing" or group == "aero") and total > 0.0:
 			var start: float = p["pitch_start"]
 			if start > 0.0:
 				amount = smoothstep(start, 1.0, amount)
@@ -363,6 +412,12 @@ func _apply_all() -> void:
 		if p["axis"] != Vector3.ZERO:
 			basis = rest.basis * Basis(p["axis"], angle * amount)
 		node.transform = Transform3D(basis, rest.origin + (p["raise"] as Vector3) * amount)
+	# Both hydraulic rods share a mesh pointing down local Y. Their upper
+	# bearings stay on the uprights while the lower pins ride the flap.
+	if _pin != null and _stroke > 0.0:
+		var end := _pin.get_parent_node_3d().transform * _pin.position
+		var up := (_pushrod.position - end) / _stroke
+		_pushrod.basis = Basis(Vector3.RIGHT, up, Vector3.RIGHT.cross(up).normalized())
 
 
 static func _ease(x: float) -> float:

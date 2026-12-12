@@ -14,6 +14,7 @@ const GLASS_LAYER := 1 << 20
 const REACH := 400.0
 # Which control a mesh belongs to, by the name of the mesh or of a node above it.
 const OWNERS := [
+	["aero_", "aero"],
 	# The recess the wing stows into.
 	["wing_well", "wing"],
 	["wing_", "wing"],
@@ -29,6 +30,7 @@ const OWNERS := [
 	# underfloor ramp that feeds them.
 	["body_rear", "fans"],
 	["body_under_duct", "fans"],
+	["glass_headlights", "headlights"],
 	["headlight", "headlights"],
 	["light_head", "headlights"],
 	["door_hinge_l", "door_l"],
@@ -41,6 +43,7 @@ const OWNERS := [
 const NO_GLOW := ["wing_well", "thruster_fairing_f", "body_front_duct", "body_rear", "body_under_duct", "door_card_", "copv_trunk", "headlight_bucket"]
 # The mesh a control's label points at: the one of these nearest the camera.
 const ANCHORS := {
+	"aero": ["wing_flap"],
 	"wing": ["wing_main"],
 	"bargeboards": ["bargeboard_l", "bargeboard_r"],
 	"flap": ["flap_front"],
@@ -96,6 +99,8 @@ func _build(c: Car, m: CarModel) -> void:
 		if mi.mesh == null or not mi.is_visible_in_tree():
 			continue
 		var id := owner_of(mi, root)
+		if id == "wing" and "aero" in offered:
+			id = "aero"
 		if id != "" and not id in offered:
 			id = ""
 		var glass := id == "" and String(mi.name).begins_with("glass")

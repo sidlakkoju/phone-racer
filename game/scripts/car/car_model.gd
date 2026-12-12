@@ -20,7 +20,7 @@ const READOUT_SIZE := Vector2(0.0245, 0.0092)
 const REACH_FADE := 0.15
 const LOD_BIAS_OTHER := 0.5
 const CABIN_PARTS := ["interior", "steering", "tach", "seat_", "dash", "screen", "door_card", "copv_cabin"]
-const SMALL_PARTS := ["branding", "caliper_", "disc_", "thruster_", "fan_", "copv_trunk", "plumbing", "wing_arm", "wing_knuckle"]
+const SMALL_PARTS := ["branding", "caliper_", "disc_", "thruster_", "fan_", "copv_trunk", "plumbing", "wing_arm", "wing_knuckle", "wing_clevis", "wing_pushrod", "aero_vane", "aero_blade"]
 const UNDER_PARTS := ["body_under", "drive_unit", "battery_pack", "skirt"]
 
 static var _faded := {}
@@ -105,6 +105,8 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -
 			n.visible = false
 	if def.id == "roadster":
 		_screen = _find(scene, "screen") as MeshInstance3D
+	elif def.id == "gt3rs":
+		_screen = _find(scene, "screen_gt3rs") as MeshInstance3D
 	_setup_materials(paint, def.id == "roadster")
 	_setup_visibility()
 	if Shadow.enabled():
@@ -144,7 +146,10 @@ func set_interior_view(on: bool, car: Car) -> void:
 		_instruments.queue_free()
 		_instruments = null
 	if on and _screen != null:
-		_instruments = preload("res://scripts/car/roadster_display.gd").new().attach(car, _screen)
+		if car.definition.id == "gt3rs":
+			_instruments = preload("res://scripts/car/gt3rs_display.gd").new().attach(car, _screen)
+		else:
+			_instruments = preload("res://scripts/car/roadster_display.gd").new().attach(car, _screen)
 
 
 func update(car: Car, delta: float) -> void:

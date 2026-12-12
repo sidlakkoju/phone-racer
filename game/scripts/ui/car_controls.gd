@@ -26,6 +26,7 @@ const TOUCH_ZOOM := 1.3
 const DRIVE_CLOSE_S := 1.0
 const PEDAL_ON := 0.1
 const NAMES := {
+	"aero": "Active aero",
 	"wing": "Rear wing",
 	"bargeboards": "Bargeboards",
 	"flap": "Front flap",
@@ -512,6 +513,8 @@ func _verb(id: String) -> String:
 # What a part on automatic is doing right now.
 func _auto_state(id: String) -> String:
 	match id:
+		"aero":
+			return OPTION_NAMES[_act.mode]
 		"wing":
 			if _act.state("wing") < 0.5:
 				return "Stowed"
