@@ -397,24 +397,23 @@ def build_rocket():
     rd_body2.apply_normals(body)
 
 
-    fb = bmesh.new()
     fr_ = 0.05
     ft_top = ftz + 0.245
     fprof = [(ftz + 0.002, 0.0005), (ftz + 0.002, fr_ * 0.93), (ftz, fr_ * 0.97), (ftz + 0.003, fr_)]
     for k in range(1, 15):
         f = k / 14
         fprof.append((ftz + 0.003 + (ft_top - ftz - 0.003) * f, max(0.0005, fr_ * (1 - f ** 2.6) ** 0.62)))
-    for sx in (-1, 1):
-        n0 = len(fb.verts)
+    for sx, tag in ((-1, "l"), (1, "r")):
+        fb = bmesh.new()
         lathe(fb, fprof, segs=32, axis="z", center=(sx * ftx, fty, 0), mat_index=0)
         fb.verts.ensure_lookup_table()
         # stands 39 mm proud of the body at its base; the half inside the body is kept thin so that it
         # stays inside the body's skin and out of the footwell
-        for v in fb.verts[n0:]:
+        for v in fb.verts:
             d = v.co.x - sx * ftx
             v.co.x = sx * (ftx - 0.004) + d * (0.86 if d * sx > 0 else 0.50)
-    bmesh.ops.recalc_face_normals(fb, faces=fb.faces)
-    new_obj("thruster_fairing_f", fb, ["paint"], angle=40)
+        bmesh.ops.recalc_face_normals(fb, faces=fb.faces)
+        new_obj("thruster_fairing_f" + tag, fb, ["paint"], angle=40)
 
     bm = bmesh.new()
     fy = FA - FR - 0.10

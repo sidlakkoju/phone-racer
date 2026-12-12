@@ -18,7 +18,7 @@ print(len(bpy.data.collections['car'].objects), 'objects')
 "
 ```
 
-That rebuilds in memory and saves nothing. The current build exports 95 nodes and 314,513 triangles, including both passenger options.
+That rebuilds in memory and saves nothing. The current build exports 98 nodes and 324,763 triangles, including both passenger options.
 
 The build runs in this order, and the order matters: body, wheels, nose, tail, floor and drive unit, **then** the cabin (it ray-casts the finished shell to fit its trim), then tanks and thrusters, then hinges, then the scale step.
 
@@ -33,7 +33,7 @@ In a live Blender session with `roadster.blend` open, run the same three setup l
 | `rebuild()` | Reloads every script and rebuilds the `car` collection |
 | `shots(names, tag)` | Renders the named views to `renders/wip/<tag>_<name>.jpg` |
 | `wb(names, tag)` | Same views in the Workbench solid look |
-| `pose(door=1, wing=1, ...)` | Opens moving parts, 0 to 1. Keys: `door`, `trunk`, `wing`, `flap_front`, `headlight`, `bargeboard`, `skirt`, `all` (`all` leaves the skirts alone). `wing_state="open"`, `"low_drag"` or `"air_brake"` picks which wing position `wing=1` means |
+| `pose(door=1, wing=1, ...)` | Opens moving parts, 0 to 1. Keys: `door`, `trunk`, `wing`, `flap_front`, `headlight`, `bargeboard`, `skirt`, `skirt_end` (overrides the two ends), `all` (`all` leaves the skirts alone). `wing_state="open"`, `"low_drag"` or `"air_brake"` picks which wing position `wing=1` means |
 | `trim(rocket=True)` | Shows the cabin tank (Rocket) or the second seat |
 | `view(name, loc, tgt, lens, res)` | Saves a camera view to `scripts/views.json` |
 | `export()` | Writes the GLB into `game/cars/roadster/` and saves the blend |
@@ -71,7 +71,7 @@ The game finds parts by node name and reads their custom properties, so keep the
 - Trims: `copv_cabin` has `trim = "rocket"`, `seat_r` has `trim = "thrust"`. Only one shows at a time.
 - **The glass objects hold only glass.** `glass`, `glass_door_l/r` and `glass_trunk` have no opaque surface, because the game hides a glass mesh in the cockpit view only when every one of its surfaces is transparent. `split_windshield()` in `rd_mats.py` turns any stray face in `glass` back into glass.
 - `fan_1..4` with `spin_axis_blender`, `thruster_*` with `exhaust_axis_godot`.
-- **Every thruster is fixed.** None of `thruster_down_*`, `thruster_yaw_*` or `thruster_rear_*` carries `deploy_m`, `deploy_axis` or a hinge, and nothing should move them. See "Thrusters" below.
+- **Every nozzle is fixed.** None of `thruster_down_*`, `thruster_yaw_*` or `thruster_rear_*` carries `deploy_m`, `deploy_axis` or a hinge, and nothing should move them. See "Thrusters" below.
 - The driver eye is (-0.4093, -0.4847, 0.968) in the model. After axis conversion and the model offset, the game uses (-0.4093, 0.968, 0.414).
 - The `screen` mesh uses `screen_ui` only on the centre panel. Keep the name and UV layout when re-exporting.
 - **Every face is drawn from one side.** The game culls back faces, so interior trim must face the cabin. See "What the driver's camera sees" below.
@@ -82,7 +82,7 @@ Each wheel has six pairs of machined spoke edges framing the white aero panels. 
 
 ### Cabin materials and instruments
 
-The maps in `textures/` are checked in. To change the fabric, pressure vessel, insignia or tyre artwork, run `uv run scripts/rd_textures.py` from this folder before the Blender rebuild. The generator uses the game fonts. Blender resolves the images relative to the saved blend. Run a Godot import after export and include the extracted textures and import files with the GLB.
+The maps in `textures/` are checked in. To change the carbon weave, fabric, pressure vessel, insignia or tyre artwork, run `uv run scripts/rd_textures.py` from this folder before the Blender rebuild. The generator uses the game fonts. Blender resolves the images relative to the saved blend. Run a Godot import after export and include the extracted textures and import files with the GLB.
 
 `rd_finish.contacts()` bakes short-range shading as vertex colours. Each moving panel, the steering yoke and each trim option get their own occlusion pass so removing a part leaves no shadow on its neighbours. The inward-facing tinted layer in `interior` keeps the glass roof visible from the cockpit when the exterior glass is hidden.
 
@@ -94,43 +94,40 @@ The Rocket pressure vessel fills the space beside the centre tunnel. Its 96-side
 
 Positions are metres at real scale, in Blender axes (+Y forward, Z up). An axis is the node's own local axis. Angles are full travel from the closed pose.
 
-| Node | Pivot | Axis | Travel | What moves it on the real car |
+| Node | Pivot | Axis | Travel | In-game behaviour |
 | --- | --- | --- | --- | --- |
 | `door_hinge_l/r` | (∓0.838, 0.860, 0.840) | Y | -66° | Door release; the doors swing up and out |
-| `trunk_hinge` | (0, -1.871, 0.956) | X | 48° | Hatch release |
-| `headlight_hinge_l/r` | (∓0.618, 2.239, 0.471) | Y | ∓14° | Headlights on: each cover drops at its rear edge to show the LED row. `light_bar_front` is the running light and stays visible |
-| `flap_front_hinge` | (0, 1.593, 0.735) | X | -12° | Active aero: opens with downforce demand, with the wing in high downforce and air brake |
-| `bargeboard_hinge_l/r` | (∓0.980, 0.994, 0.447) | Z | ∓9° | Active aero; `deploys_with = "wing_pivot"` |
-| `wing_strut_slide` | (0, -2.159, 0.881) | slides along local -Y (`deploy_axis`), which points up and rearward at 27.8° | `deploy_m` 0.2359 | Active aero: first stage of the two telescoping arms that push the wing out of the tail |
-| `wing_rod_slide` | same point, child of `wing_strut_slide` | slides along local -Y, the same line | `deploy_m` 0.2114 | Second stage. Carries the necks and the wing. `travel_m` 0.4473 is both stages together |
-| `wing_pivot` | (0, -1.991, 0.905) at rest | X | see below | Active aero: the wing's own pitch, about the bolt in the head of each arm |
-| `skirt_front/rear/side_l/side_r` | slides | Blender -Z (`deploy_axis_blender`) | `deploy_m` 0.0975 | Fan-car mode: skirts drop to seal the floor |
+| `trunk_hinge` | (0, -1.871, 0.973) | X | 48° | Hatch release |
+| `headlight_hinge_l/r` | (∓0.619, 2.235, 0.473) | Y | ∓14° | Headlights on: each cover drops at its rear edge to show the LED row. `light_bar_front` is the running light and stays visible |
+| `flap_front_hinge` | (0, 1.744, 0.707) | X | -26° | Rear edge rises about 63 mm for high downforce and braking |
+| `bargeboard_hinge_l/r` | (∓0.980, 0.994, 0.444) | Z | ∓12° | Rear edges swing out under fixed side repeaters |
+| `wing_link_front` | (0, -2.095, 0.854) | X | see below | Centre link on each side |
+| `wing_link_rear` | (0, -2.146, 0.854) | X | see below | Fork on each side |
+| `wing_carrier` | (0, -1.904, 0.871) | X | opposite the links | Keeps both upper bearings level |
+| `wing_pivot` | (0, -1.930, 0.911) | X | see below | Pitches both wing elements and their mounting pads |
+| `skirt_front/rear/side_l/side_r` | slides | Blender -Z | up to 0.1072 m | Each rubber edge stops just above the road |
 | `fan_1..4` | spins | `spin_axis_blender` | continuous | Fan-car mode |
 | `steering_wheel` | (-0.409, 0.185, 0.692) | the column: its thinnest bounding-box axis | `lock_to_lock_deg` 180 | Steer by wire: 90° each way. The origin is the column centre. It rests tilted 8° back, square to the column |
 | `wheel_*` | wheel centre | axle | continuous | |
 
-### The wing
+### Aero reference and calibration
 
-The wing is the whole top of the tail: it runs to the very back and carries the tail's rear edge and upper corners down to the light bar, so nothing body-coloured is left behind it when it lifts.
+[Top Gear’s rear wing demonstration](https://www.youtube.com/watch?v=JdkIOhFmbKI&t=1848s) shows the low and high positions, slotted underside and end plates. The [explanation of the linkage](https://www.youtube.com/watch?v=JdkIOhFmbKI&t=1892s) identifies a four-bar on each side. The model approximates the hidden geometry with equal parallel links and a level carrier. The fork folds around the centre link in a recessed guide. `wing_carrier` is parented to the forward link and counter-rotates by the same angle. The rear pins stay on the fork throughout travel. The pitch eases in after 46% of the lift command so the wing clears the deck.
 
-It does not swing open. Two telescoping arms, one each side, push it straight up and back along one line that rises 27.8° from horizontal, 0.447 m in all (0.396 back, 0.209 up). Stowed, the arms lie under the well floor, behind the trunk liner, and the wing sits flush in the tail.
+The following values describe the game model. Travel is the change in position of the pitch bearing from rest. Pitch is relative to the stowed skin, which slopes down towards the tail.
 
-Each arm is a gloss black swan-neck, after the press detail of the real one: a raked lower link of two plates with the actuator between them comes out of the deck at the tail edge, kinks to a vertical post, and the post's head is bolted to the underside of the wing. That bolt is the pitch pivot.
+| Setting | Link rotation | Pitch | Rise | Rearward |
+| --- | ---: | ---: | ---: | ---: |
+| Stowed | 0° | 0° | 0 mm | 0 mm |
+| Low drag | 134.72° | -5° | 106 mm | 338 mm |
+| High downforce | 113.72° | -26° | 150 mm | 284 mm |
+| Air brake | 102.72° | -72° | 165 mm | 250 mm |
 
-- `wing_strut_slide` is the first stage: the parent of `wing_strut_l/r` (the plates and the actuator barrel) and of `wing_rod_slide`.
-- `wing_rod_slide` is the second stage: the parent of `wing_rod_l/r` (the actuator rod), of `wing_arm_l/r` (the neck: kink, post and head) and of `wing_pivot`.
-- `wing_pivot` is the parent of `wing_main` and `wing_knuckle_l/r` (the pad and lugs on the wing that the head bolts between). It only pitches the wing.
+[The floor and fan discussion](https://www.youtube.com/watch?v=JdkIOhFmbKI&t=1081s) describes all four seals down at low speed. The front and rear lift at speed while the sides stay down. Automatic mode raises the ends above 90 km/h and lowers them below 72 km/h. Each shoe uses the four tyre contact heights to estimate the highest point under its footprint. Manual fan on lowers all four, and off retracts them. `pose(skirt=1, skirt_end=0)` previews the high-speed floor in Blender. The thresholds, travel, blade count and fan speeds are estimates. The animation reads existing suspension contacts and leaves fan force and handling tuning alone.
 
-Both slides carry `deploy_m` and `deploy_axis`, and both run 0 to 1 together. The wing is fully out in every deployed position; the positions differ only in pitch.
+[The front walkaround](https://www.youtube.com/watch?v=JdkIOhFmbKI&t=1768s) and [Track Mode sequence](https://www.youtube.com/watch?v=6UTxB7GaQyI&t=12s) show the fender panels and hood outlet. The Rocket fairings move with their painted panels, an inference from the mount location. The nozzles stay on the chassis. The footage does not establish independent motion of the fender crests, lower intake or splitter. These stay fixed. The triangular headlamp covers follow the lights.
 
-| Position | Both slides | `wing_pivot` | Wing pitch |
-| --- | --- | --- | --- |
-| Stowed | 0 | 0° | flush |
-| High downforce | full | `open_deg` -12° | -12° (leading edge down) |
-| Low drag | full | `low_drag_deg` 0° | 0°, a long flat tail |
-| Air brake | full | `air_brake_deg` -72° | -72°, standing up above the arms |
-
-`wing_pivot` also carries `pitch_open_deg`, `pitch_low_drag_deg` and `pitch_air_brake_deg`, which now equal the three angles above, and `raise_m` 0. The real car's modes are Stowed, Low Drag and High Downforce, plus an air brake under hard braking. Tesla has published no speed thresholds; "deploys for traction, stows for speed" is all there is. The patent (US 2026/0285418) shows inclined linear actuators that extend the wing "upward and rearward" and a separate actuator that pitches it at the top; that is the layout modelled here.
+Run `blender --factory-startup -b roadster.blend --python-exit-code 1 --python scripts/check_motion.py` after saving a rebuild. This samples selected hard-part clearances at 21 steps, including each wing mode and one blade pitch. It excludes overlapping trim and seals. The Godot actuator test checks the exported linkage in motion, fan axes, seal heights and automatic state changes.
 
 ### Pillars around the front quarter glass
 
@@ -200,7 +197,7 @@ All ten are fixed to the car and never move, parked or firing. Positions are the
 
 | Node | Position | Points | What it is |
 | --- | --- | --- | --- |
-| `thruster_down_fl/fr` | (∓0.966, 0.902, 0.164) | down | Rocket trim cold-gas thrusters. On the body side behind the front wheel. A collar, a beaded neck and a short bell hang below the body-colour bullet fairing (`thruster_fairing_f`), in the gap where the black sill panel stops (see below) |
+| `thruster_down_fl/fr` | (∓0.966, 0.902, 0.164) | down | Rocket trim cold-gas thrusters. On the body side behind the front wheel. A collar, a beaded neck and a short bell hang below the body-colour bullet fairing (`thruster_fairing_fl/fr`), in the gap where the black sill panel stops (see below) |
 | `thruster_down_rl/rr` | (∓0.746, -1.947, 0.199) | down | Same. The bell hangs below the rear blade on a pipe that passes through a port in it and ends inside a black riser (part of `plumbing`), which runs straight up through the carbon shelf into the body |
 | `thruster_yaw_l/r` | (∓0.896, 1.813, 0.209) | outward | Yaw thrusters, flush in the body side ahead of the front wheel |
 | `thruster_rear_1..4` | (∓0.361 and ∓0.120, -2.264, 0.504) | rearward | The four nozzles across the tail |

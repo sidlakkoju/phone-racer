@@ -9,8 +9,7 @@ import rd_rear as RR_
 HALF = [(0.0, 1.19), (0.12, 1.155), (0.28, 1.095), (0.44, 1.015), (0.58, 0.92), (0.70, 0.80), (0.78, 0.66), (0.81, 0.50), (0.82, -0.80), (0.36, -1.52)]
 NF = 7
 Z_PACK = 0.104
-SKIRT_H = 0.10
-SKIRT_T = 0.012
+SKIRT_H = 0.110
 
 
 def outline():
@@ -19,34 +18,28 @@ def outline():
     return right + left
 
 
-def wall(bm, pts, z0, z1, t, mi=0):
-    n = len(pts)
-    inner, outer = [], []
-    for k, (x, y) in enumerate(pts):
-        a = Vector(pts[max(k - 1, 0)])
-        b = Vector(pts[min(k + 1, n - 1)])
-        d = (b - a).normalized()
-        nrm = Vector((d.y, -d.x))
-        inner.append((x - nrm.x * t / 2, y - nrm.y * t / 2))
-        outer.append((x + nrm.x * t / 2, y + nrm.y * t / 2))
-    for k in range(n - 1):
-        q = [bm.verts.new((outer[k][0], outer[k][1], z0)), bm.verts.new((outer[k + 1][0], outer[k + 1][1], z0)), bm.verts.new((outer[k + 1][0], outer[k + 1][1], z1)), bm.verts.new((outer[k][0], outer[k][1], z1))]
-        r = [bm.verts.new((inner[k][0], inner[k][1], z0)), bm.verts.new((inner[k + 1][0], inner[k + 1][1], z0)), bm.verts.new((inner[k + 1][0], inner[k + 1][1], z1)), bm.verts.new((inner[k][0], inner[k][1], z1))]
-        bm.faces.new(q).material_index = mi
-        bm.faces.new(r[::-1]).material_index = mi
-        bm.faces.new((q[0], r[0], r[1], q[1])).material_index = mi
-        bm.faces.new((q[3], q[2], r[2], r[3])).material_index = mi
-        if k == 0:
-            bm.faces.new((q[0], q[3], r[3], r[0])).material_index = mi
-        if k == n - 2:
-            bm.faces.new((q[1], r[1], r[2], q[2])).material_index = mi
-
-
 def skirt_obj(name, pts):
+    """Sliding composite web with a replaceable stepped rubber wear strip."""
     bm = bmesh.new()
-    wall(bm, pts, 0.0, SKIRT_H, SKIRT_T)
+    # Each station shares the whole cross-section with the next segment.
+    # Keep the shoe continuous through the curved corners of the pack.
+    profile = [(-.006, SKIRT_H), (.006, SKIRT_H), (.006,.024), (.009,.022),
+               (.009,.017), (.007,.016), (.007,.006), (.004,0),
+               (-.004,0), (-.007,.006), (-.007,.019), (-.006,.022)]
+    rows = []
+    for i, xy in enumerate(pts):
+        a = Vector(pts[max(i-1, 0)])
+        b = Vector(pts[min(i+1, len(pts)-1)])
+        tangent = (b-a).normalized()
+        normal = Vector((-tangent.y, tangent.x))
+        rows.append([bm.verts.new((*(Vector(xy) + normal*w), z)) for w,z in profile])
+    for a,b in zip(rows, rows[1:]):
+        for j in range(len(profile)):
+            bm.faces.new((a[j-1],a[j],b[j],b[j-1])).material_index = 1 if j <= 2 else 0
+    for row in (rows[0], rows[-1]):
+        bm.faces.new(row).material_index = 0
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    o = new_obj(name, bm, ["rubber"], smooth=False)
+    o = new_obj(name, bm, ["rubber", "carbon"], angle=35)
     o.location = (0, 0, Z_PACK + 0.006)
     o["deploy_m"] = SKIRT_H
     o["deploy_axis_blender"] = "-Z"
@@ -85,7 +78,8 @@ def build_under():
     new_obj("body_under_pack", bm, ["carbon", "trim_black", "aluminium"], angle=40)
 
     bm = bmesh.new()
-    y_a, y_b = -1.52, RR_.Y0 + 0.19
+    # Terminate the feed at the plenum wall, ahead of the blade sweep.
+    y_a, y_b = -1.52, RR_.Y0 + .318
     secs = []
     for t in (0.0, 0.3, 0.6, 1.0):
         y = y_a + (y_b - y_a) * t
@@ -111,14 +105,8 @@ def build_under():
     skirt_obj("skirt_front", L[NF:0:-1] + R[0:NF + 1])
     skirt_obj("skirt_side_r", R[NF:NF + 2])
     skirt_obj("skirt_side_l", L[NF:NF + 2])
-    sr = bmesh.new()
-    wall(sr, R[NF + 1:NF + 3], 0.0, SKIRT_H, SKIRT_T)
-    wall(sr, L[NF + 1:NF + 3], 0.0, SKIRT_H, SKIRT_T)
-    bmesh.ops.recalc_face_normals(sr, faces=sr.faces)
-    o = new_obj("skirt_rear", sr, ["rubber"], smooth=False)
-    o.location = (0, 0, Z_PACK + 0.006)
-    o["deploy_m"] = SKIRT_H
-    o["deploy_axis_blender"] = "-Z"
+    # One rear seal across the full width of the throat, with swept sides.
+    skirt_obj("skirt_rear", R[NF+1:] + L[:NF:-1])
 
 
 def pack_outline(k):

@@ -105,7 +105,7 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -
 			n.visible = false
 	if def.id == "roadster":
 		_screen = _find(scene, "screen") as MeshInstance3D
-	_setup_materials(paint)
+	_setup_materials(paint, def.id == "roadster")
 	_setup_visibility()
 	if Shadow.enabled():
 		_shadow = Shadow.new()
@@ -251,7 +251,7 @@ func _attach(n: Node3D, parent: Node3D, centre: Vector3) -> void:
 	n.transform = Transform3D(inv * basis, offset)
 
 
-func _setup_materials(paint: Color) -> void:
+func _setup_materials(paint: Color, use_asset_finish: bool) -> void:
 	for mi in _meshes(scene):
 		var light := _light_kind(mi)
 		if String(mi.name).begins_with("light_bar"):
@@ -271,11 +271,14 @@ func _setup_materials(paint: Color) -> void:
 				if paint_material == null:
 					paint_material = m.duplicate() as StandardMaterial3D
 					paint_material.albedo_color = paint
-					paint_material.metallic = 0.6
-					paint_material.roughness = 0.32
-					paint_material.clearcoat_enabled = true
-					paint_material.clearcoat = 1.0
-					paint_material.clearcoat_roughness = 0.04
+					# Preserve the Roadster's pearl base and lacquer from Blender.
+					# Legacy models rely on the original shared paint defaults.
+					if not use_asset_finish:
+						paint_material.metallic = 0.6
+						paint_material.roughness = 0.32
+						paint_material.clearcoat_enabled = true
+						paint_material.clearcoat = 1.0
+						paint_material.clearcoat_roughness = 0.04
 					if Finish.active():
 						Finish.paint(paint_material)
 				mi.set_surface_override_material(s, paint_material)

@@ -53,6 +53,7 @@ MATS = {
     "rim": dict(color=(0.05, 0.05, 0.055), rough=0.35, metal=0.9),
     "rim_disc": dict(color=(0.86, 0.86, 0.84), rough=0.40, metal=0.0),
     "titanium": dict(color=(0.72, 0.60, 0.40), rough=0.3, metal=1.0),
+    "fan_graphite": dict(color=(.034, .038, .046), rough=.33, metal=.73),
     "metal_dark": dict(color=(0.10, 0.10, 0.11), rough=0.4, metal=1.0),
     "silver_dark": dict(color=(0.30, 0.31, 0.33), rough=0.38, metal=1.0),
     "aluminium": dict(color=(0.75, 0.76, 0.78), rough=0.3, metal=1.0),

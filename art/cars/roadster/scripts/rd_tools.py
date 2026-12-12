@@ -141,7 +141,7 @@ def pose(**amt):
     for h in bpy.data.objects:
         if h.type != "EMPTY" or "open_axis" not in h:
             continue
-        key = h.name.replace("_hinge", "").replace("_pivot", "")
+        key = "wing" if h.name.startswith("wing_") else h.name.replace("_hinge", "").replace("_pivot", "")
         a = amt.get(key, amt.get(key.rsplit("_", 1)[0]))
         if a is None and "deploys_with" in h:
             a = amt.get(h["deploys_with"].replace("_hinge", "").replace("_pivot", ""))
@@ -151,6 +151,9 @@ def pose(**amt):
             _REST[h.name] = (h.rotation_euler.to_quaternion(), h.location.copy())
         q0, l0 = _REST[h.name]
         deg = h.get(str(amt.get("wing_state", "open")) + "_deg", h["open_deg"]) if h.name.startswith("wing") else h["open_deg"]
+        if "pitch_start" in h:
+            a = max(0, (a - h["pitch_start"]) / (1 - h["pitch_start"]))
+            a = a * a * (3 - 2 * a)
         h.rotation_euler = (q0 @ Quaternion(axes[h["open_axis"]], math.radians(deg) * a)).to_euler()
         h.location = l0 + Vector((0, 0, h.get("raise_m", 0.0) * a))
     signed = {"X": Vector((1, 0, 0)), "Y": Vector((0, 1, 0)), "Z": Vector((0, 0, 1)), "+X": Vector((1, 0, 0)), "+Y": Vector((0, 1, 0)), "+Z": Vector((0, 0, 1)),
@@ -159,6 +162,8 @@ def pose(**amt):
         if "deploy_m" not in h or "open_axis" in h:
             continue
         key = next((k for k in ("wing", "skirt") if h.name.startswith(k)), None)
+        if h.name in ("skirt_front", "skirt_rear") and "skirt_end" in amt:
+            key = "skirt_end"
         a = amt.get(key) if key else None
         if a is None:
             a = amt.get("all", 0.0) if key == "wing" else 0.0

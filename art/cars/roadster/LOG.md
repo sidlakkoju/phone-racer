@@ -2,6 +2,13 @@
 
 Newest first. Dimensions are metres at real scale.
 
+## 2026-12-11 — Active aero and exterior
+
+- Compared the [Top Gear demonstration](https://www.youtube.com/watch?v=JdkIOhFmbKI&t=1721s), [Track Mode sequence](https://www.youtube.com/watch?v=6UTxB7GaQyI) and [studio views](https://www.evo.co.uk/tesla/roadster/20363/new-tesla-roadster-in-pictures) against the game. The model README records the observed motion and the estimates used for hidden pivots, timing and travel.
+- Replaced both telescoping stages with folding links and a counter-rotating carrier, added the slotted blade and cut guides into the deck. The low-drag position sits lower and farther aft. Moved the hatch pivot up 17 mm to clear the stowed wing.
+- Moved the hood pivot forward, separated the painted fender fairings and recessed the lamp cells. Rebuilt the four rotors and housings, closed the rear floor seal and split the front and rear control from the sides.
+- Added woven carbon albedo and normals, lacquered paint, shaded ducts, polished lens edges and reversing camera trim. The export contains 98 nodes and 324,763 triangles including both passenger options.
+
 ## 2026-12-11 — Rocket cockpit and wheels
 
 - Used [Top Gear’s walkaround](https://www.youtube.com/watch?v=JdkIOhFmbKI) for the dashboard and seat. [MotorTrend’s driver view](https://www.youtube.com/watch?v=y7oKy09ALfM) shows the open grips, bronze paddles, switch pods and blind stamp on the yoke. The centre screen alone shows the circuit, speed, inputs, active aero and timing. The base of the windscreen has a low defroster slot and the yoke carries physical controls. The camera moved down 26 mm and back 27 mm to frame the yoke under the road.

@@ -5,6 +5,10 @@ const HEAD_DAY := 2.5
 const HEAD_NIGHT := 30.0
 const TAIL_DAY := 1.6
 const TAIL_NIGHT := 9.0
+# The Roadster has a continuous red ribbon. The discrete lamp setting
+# clips to white across its entire width under the track exposure.
+const RIBBON_DAY := 0.85
+const RIBBON_NIGHT := 2.15
 const TAIL_COLOR := Color(1.0, 0.03, 0.015)
 const DRL_DAY := 6.0
 const DRL_NIGHT := 22.0
@@ -62,6 +66,7 @@ var _drl_bar: StandardMaterial3D
 # Cars whose headlights sit under covers light them only as the covers open;
 # their daytime light is the light bar.
 var _covered := false
+var _ribbon := false
 var _cover := -1.0
 var _rear_goal := 0.0
 var _rear_level := 0.0
@@ -112,6 +117,7 @@ func setup(car: Car, model: CarModel) -> void:
 			head.append(model.head_material)
 		_drl_bar = model.drl_material
 		_covered = model.actuators != null and model.actuators.has_group("headlight")
+		_ribbon = car.definition != null and car.definition.id == "roadster"
 		if model.tail_material != null:
 			model.tail_material.emission = TAIL_COLOR
 			tail.append(model.tail_material)
@@ -138,11 +144,11 @@ func setup(car: Car, model: CarModel) -> void:
 		for sx in [-1.0, 1.0]:
 			tails.append(Vector3(sx * tail_x, back.y, back.z))
 	for h in heads:
-		var g := _glare(h + Vector3(0.0, 0.0, -0.06), Vector3(0.0, 0.0, -1.0), Color(0.95, 0.97, 1.0), 0.5)
+		var g := _glare(h + Vector3(0.0, 0.0, -0.018 if _covered else -0.06), Vector3(0.0, 0.0, -1.0), Color(0.95, 0.97, 1.0), 0.22 if _covered else 0.5)
 		var gm := (g.mesh as QuadMesh).material as ShaderMaterial
 		gm.set_shader_parameter("streak", 0.5)
 		gm.set_shader_parameter("sharpness", 1.5)
-		gm.set_shader_parameter("core", 0.2)
+		gm.set_shader_parameter("core", 0.07 if _covered else 0.2)
 		_head_glare.append(g)
 	for t in tails:
 		_tail_glare.append(_glare(t + Vector3(0.0, 0.0, 0.015), Vector3(0.0, 0.0, 1.0), TAIL_COLOR, 0.32))
@@ -243,7 +249,10 @@ func _apply() -> void:
 	if _drl_bar != null:
 		_drl_bar.emission_energy_multiplier = BAR_NIGHT if on else BAR_DAY
 	for m in tail:
-		m.emission_energy_multiplier = TAIL_NIGHT if on else TAIL_DAY
+		if _ribbon:
+			m.emission_energy_multiplier = RIBBON_NIGHT if on else RIBBON_DAY
+		else:
+			m.emission_energy_multiplier = TAIL_NIGHT if on else TAIL_DAY
 	if rear != null:
 		rear.visible = false
 		_rear_snap = true
@@ -254,7 +263,7 @@ func _apply() -> void:
 		InstanceParam.put(mi, "beam_energy", (PROJECTOR_NIGHT if on else 0.0) * c)
 		mi.visible = c > 0.0
 	for mi in _head_glare:
-		InstanceParam.put(mi, "glare_energy", HEAD_GLARE * c if on else 0.0)
+		InstanceParam.put(mi, "glare_energy", (1.6 if _covered else HEAD_GLARE) * c if on else 0.0)
 		mi.visible = on and c > 0.0
 	for mi in _tail_glare:
 		InstanceParam.put(mi, "glare_energy", TAIL_GLARE if on else 0.0)

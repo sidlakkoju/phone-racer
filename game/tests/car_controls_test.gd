@@ -84,7 +84,7 @@ func _physics_process(delta: float) -> bool:
 				_check(act.state("door_l") == 1.0 and act.state("door_r") == 0.0, "left door open, right door shut")
 				_check(act.state("trunk") == 1.0, "trunk open")
 				_check(act.state("flap") == 1.0 and act.state("bargeboard") == 1.0, "front flap and bargeboards out")
-				_check(act.state("skirt") == 0.0, "skirts up with the fans off")
+				_check(act.state("skirt") == 0.0 and act.state("skirt_end") == 0.0, "skirts up with the fans off")
 				_check(act.fan_level() == 0.0, "fans stopped")
 				_check(_sag() < _sag_on - 0.005, "car rides higher without fan suction (%.4f m -> %.4f m)" % [_sag_on, _sag()])
 				_check(act.state("headlight") == 1.0 and car._lights.is_lit(), "headlight covers open and lamps lit by day")

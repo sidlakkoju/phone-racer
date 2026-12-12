@@ -5,7 +5,7 @@ SPEC = {
     "wheel_hub": dict(color=(.080,.082,.094), metal=.81, rough=.31),
     "rim_disc": dict(color=(.74,.735,.72), metal=.28, rough=.33, coat=.48, coat_rough=.16),
     "tyre_wall": dict(metal=0, rough=.71),
-    "paint": dict(color=(0.90, 0.90, 0.885), rough=0.40, metal=0.0, coat=0.30, coat_rough=0.28),
+    "paint": dict(color=(0.90, 0.90, 0.885), rough=.245, metal=.28, coat=.92, coat_rough=.095),
     # Gold Glazed glass: heavily tinted, with the copper coating that gives a gold sheen. From outside the
     # cabin is only just visible; the windscreen is lighter so the driver can see out
     # The tint is carried by the reflection, not the surface colour: a mostly metallic copper base has almost
@@ -16,7 +16,7 @@ SPEC = {
     "pillar_suede": dict(color=(0.036, 0.036, 0.039), rough=0.97, metal=0.0),
     "headliner": dict(color=(0.046, 0.046, 0.050), rough=1.0, metal=0.0),
     "glass_dark": dict(color=(0.012, 0.010, 0.010), rough=0.06, metal=0.0, coat=0.5, coat_rough=0.05),
-    "carbon": dict(rough=0.46, metal=0.2, coat=0.3, coat_rough=0.15),
+    "carbon": dict(rough=.36, metal=.18, coat=.52, coat_rough=.19),
     "gloss_black": dict(color=(0.010, 0.010, 0.012), rough=0.10, metal=0.0, coat=0.6, coat_rough=0.05),
     "trim_black": dict(color=(0.018, 0.018, 0.020), rough=0.6, metal=0.0),
     "light_marker": dict(color=(0.22, 0.006, 0.003), rough=0.21, metal=0.42, emit=(0.60, 0.014, 0.002), estr=0.14, coat=0.5, coat_rough=0.05),
