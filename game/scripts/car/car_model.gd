@@ -99,7 +99,6 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -
 	if tach_needle != null:
 		_tach_rest = tach_needle.transform
 		_tach_axis = _tach_rest.basis.y.normalized()
-		_build_readout()
 	if not def.show_branding:
 		for n in _find_all(scene, "branding"):
 			n.visible = false
@@ -107,6 +106,8 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -
 		_screen = _find(scene, "screen") as MeshInstance3D
 	elif def.id == "gt3rs":
 		_screen = _find(scene, "screen_gt3rs") as MeshInstance3D
+	if tach_needle != null and _screen == null:
+		_build_readout()
 	_setup_materials(paint, def.id == "roadster")
 	_setup_visibility()
 	if Shadow.enabled():

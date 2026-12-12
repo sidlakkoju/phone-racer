@@ -46,8 +46,6 @@ const LENS_DEADBAND := 0.01
 
 const DEFAULT_NEAR := 0.05
 const COCKPIT_NEAR := 0.03
-const COCKPIT_FOV := 56.0
-const COCKPIT_PITCH := -0.05
 const BUMPER_FOV := 62.0
 const BUMPER_HEIGHT := 0.4
 
@@ -502,7 +500,7 @@ func _desired(xf: Transform3D, follow: float) -> Transform3D:
 			return Transform3D(xf.basis * _head_turn(), xf * Vector3(0, 0.78, -0.2))
 		COCKPIT:
 			var eye := target.definition.driver_eye + Vector3(0, target.tuning.ground_offset(), 0) + _head + _neck_offset(_head_turn())
-			var look := Basis(Vector3.UP, _look_yaw - _head_yaw_s) * Basis(Vector3.RIGHT, COCKPIT_PITCH - _head_pitch_s)
+			var look := Basis(Vector3.UP, _look_yaw - _head_yaw_s) * Basis(Vector3.RIGHT, target.definition.cockpit_pitch - _head_pitch_s)
 			return Transform3D(_mounted_basis(xf) * look, xf * eye)
 		BUMPER:
 			var nose := Vector3(0, target.tuning.ground_offset() + BUMPER_HEIGHT, -target.tuning.body_length * 0.5 - 0.03)
@@ -623,7 +621,7 @@ func _update_lens(spd: float, k: float) -> void:
 	near = COCKPIT_NEAR if mode == COCKPIT else DEFAULT_NEAR
 	var want := lerpf(base_fov, max_fov, clampf(spd / 70.0, 0.0, 1.0))
 	if mode == COCKPIT:
-		want = COCKPIT_FOV
+		want = target.definition.cockpit_fov
 	elif mode == BUMPER:
 		want = lerpf(BUMPER_FOV, BUMPER_FOV + 10.0, clampf(spd / 70.0, 0.0, 1.0))
 	_lens_fov = lerpf(_lens_fov, want, k)

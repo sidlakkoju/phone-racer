@@ -13,6 +13,9 @@ extends Resource
 @export var model_file := ""
 @export var show_branding := true
 @export var driver_eye := Vector3.ZERO
+## Vertical field of view in degrees and resting pitch in radians.
+@export var cockpit_fov := 56.0
+@export var cockpit_pitch := -0.05
 @export var model_offset := Vector3.ZERO
 @export var trim := ""
 # How steeply the underside of the collision hull sweeps up past the front and
