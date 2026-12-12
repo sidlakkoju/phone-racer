@@ -108,3 +108,34 @@ fn planner_view_matches_planner_and_does_not_disturb_it() {
         assert_eq!(a.cars[i].position, b.cars[i].position, "exporting changed the race");
     }
 }
+
+#[test]
+fn rewind_shares_plans_until_replanning_and_replays_exactly() {
+    let mut live = race();
+    for _ in 0..1200 {
+        live.step(DT);
+    }
+    let snapshot = live.clone();
+    let id = live.drivers.iter().position(Option::is_some).unwrap();
+    let saved = snapshot.drivers[id].as_ref().unwrap();
+    assert!(Arc::ptr_eq(&saved.plan_d, &live.drivers[id].as_ref().unwrap().plan_d));
+    let mut before = Vec::new();
+    assert!(export(&snapshot, id, &mut before));
+
+    for _ in 0..600 {
+        live.step(DT);
+    }
+    assert!(!Arc::ptr_eq(&saved.plan_d, &live.drivers[id].as_ref().unwrap().plan_d));
+    let mut after = Vec::new();
+    assert!(export(&snapshot, id, &mut after));
+    assert_eq!(before, after);
+
+    let mut replay = snapshot;
+    for _ in 0..600 {
+        replay.step(DT);
+    }
+    for i in 0..live.cars.len() {
+        assert_eq!(live.cars[i].position, replay.cars[i].position);
+        assert_eq!(live.cars[i].linear_velocity, replay.cars[i].linear_velocity);
+    }
+}
