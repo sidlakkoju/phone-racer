@@ -6,7 +6,7 @@ use glam::{DVec2, DVec3, Vec2};
 use std::f64::consts::{PI, TAU};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub const DEFAULT_CACHE: &str = "res://ai/racing_line.tres";
 pub const LINE_MARGIN: f64 = 0.9;
@@ -388,22 +388,9 @@ impl RacingLine {
     }
 
     pub fn solve(&self, _lam: f64) -> Vec<f64> {
-        let n = self.n;
-        let mut d = vec![0.0f64; n];
-        let jitter = self.line_seed;
-        if jitter > 0 {
-            let mut r = Rng::new(jitter as u64);
-            for i in 0..n {
-                let u = (r.next_u32() as f32) * (1.0f32 / 4294967296.0);
-                let rr = u * (2.5f32 - 0.5f32) + 0.5f32;
-                let x = (i as f64 / n as f64 * TAU * (2 + jitter % 5) as f64).sin() * rr as f64;
-                d[i] = r32(clampf(x, -self.wmax_at[i], self.wmax_at[i]));
-            }
-        }
-        for h in [48usize, 32, 20, 12, 7, 4, 2] {
-            self.smooth(&mut d, h, if h > 4 { 400 } else { 200 });
-        }
-        self.refine(&d, 40.0)
+        let mut job = LineSolve::new(self);
+        while !job.step(self) {}
+        job.d
     }
 
     pub fn smooth(&self, d: &mut [f64], h: usize, sweeps: usize) {
@@ -431,41 +418,9 @@ impl RacingLine {
     }
 
     pub fn refine(&self, start: &[f64], seconds: f64) -> Vec<f64> {
-        let n = self.n as i64;
-        let mut d = start.to_vec();
-        let mut best = self.lap_time_for(&d);
-        let t0 = Instant::now();
-        let mut trial = d.clone();
-        for w in [40i64, 24, 14, 8] {
-            for amp in [1.0f64, 0.5, 0.25] {
-                for _ in 0..2 {
-                    let mut improved = false;
-                    let mut c = 0i64;
-                    while c < n {
-                        for dir in [1.0f64, -1.0] {
-                            trial.copy_from_slice(&d);
-                            for k in -w..=w {
-                                let i = (c + k + n).rem_euclid(n) as usize;
-                                let b = 0.5 * (1.0 + (PI * k as f64 / w as f64).cos());
-                                trial[i] = r32(clampf(trial[i] + dir * amp * b, -self.wmax_at[i], self.wmax_at[i]));
-                            }
-                            let cost = self.lap_time_for(&trial);
-                            if cost < best - 1e-4 {
-                                best = cost;
-                                std::mem::swap(&mut d, &mut trial);
-                                improved = true;
-                                break;
-                            }
-                        }
-                        c += (w / 3).max(2);
-                    }
-                    if !improved || t0.elapsed().as_millis() as f64 > seconds * 1000.0 {
-                        break;
-                    }
-                }
-            }
-        }
-        d
+        let mut job = LineSolve::refining(self, start.to_vec(), seconds);
+        while !job.step(self) {}
+        job.d
     }
 
     pub fn knot_cost(&self, knots: &[f64], knot_step: usize, lam: f64) -> f64 {
@@ -712,5 +667,142 @@ impl RacingLine {
             x += self.length;
         }
         x
+    }
+}
+
+const SMOOTH_STEPS: [usize; 7] = [48, 32, 20, 12, 7, 4, 2];
+const REFINE_WIDTHS: [i64; 4] = [40, 24, 14, 8];
+const REFINE_AMPS: [f64; 3] = [1.0, 0.5, 0.25];
+
+/// `RacingLine::solve` in steps: a step is one smoothing sweep, or one refine position (a
+/// bump tried both ways). The web build has no threads, so it runs a few milliseconds of
+/// steps a frame (`NativeLineSolver`). The refine's time cap counts only the time spent in
+/// steps. Run to the end, it gives what one `solve` call gives.
+pub struct LineSolve {
+    /// The line so far; the solution once `step` has returned true.
+    pub d: Vec<f64>,
+    smooth: usize,
+    sweep: usize,
+    best: f64,
+    trial: Vec<f64>,
+    width: usize,
+    amp: usize,
+    pass: usize,
+    c: i64,
+    improved: bool,
+    seconds: f64,
+    busy: Duration,
+}
+
+impl LineSolve {
+    pub fn new(line: &RacingLine) -> LineSolve {
+        let n = line.n;
+        let mut d = vec![0.0f64; n];
+        let jitter = line.line_seed;
+        if jitter > 0 {
+            let mut r = Rng::new(jitter as u64);
+            for i in 0..n {
+                let u = (r.next_u32() as f32) * (1.0f32 / 4294967296.0);
+                let rr = u * (2.5f32 - 0.5f32) + 0.5f32;
+                let x = (i as f64 / n as f64 * TAU * (2 + jitter % 5) as f64).sin() * rr as f64;
+                d[i] = r32(clampf(x, -line.wmax_at[i], line.wmax_at[i]));
+            }
+        }
+        LineSolve { d, smooth: 0, sweep: 0, best: 0.0, trial: Vec::new(), width: 0, amp: 0, pass: 0, c: 0, improved: false, seconds: 40.0, busy: Duration::ZERO }
+    }
+
+    /// Starts at the refine, from `start`.
+    pub fn refining(line: &RacingLine, start: Vec<f64>, seconds: f64) -> LineSolve {
+        let mut job = LineSolve::new(line);
+        job.d = start;
+        job.smooth = SMOOTH_STEPS.len();
+        job.seconds = seconds;
+        job.start_refine(line);
+        job
+    }
+
+    fn start_refine(&mut self, line: &RacingLine) {
+        self.best = line.lap_time_for(&self.d);
+        self.trial = self.d.clone();
+    }
+
+    pub fn done(&self) -> bool {
+        self.width >= REFINE_WIDTHS.len()
+    }
+
+    /// 0..1: the smoothing is the first 15%, the refine passes the rest.
+    pub fn progress(&self) -> f64 {
+        if self.smooth < SMOOTH_STEPS.len() {
+            return 0.15 * self.smooth as f64 / SMOOTH_STEPS.len() as f64;
+        }
+        let passes = (REFINE_WIDTHS.len() * REFINE_AMPS.len() * 2) as f64;
+        let at = ((self.width * REFINE_AMPS.len() + self.amp) * 2 + self.pass) as f64;
+        (0.15 + 0.85 * at / passes).min(1.0)
+    }
+
+    /// Does the next piece of work; true once the line is solved.
+    pub fn step(&mut self, line: &RacingLine) -> bool {
+        if self.done() {
+            return true;
+        }
+        let started = Instant::now();
+        if self.smooth < SMOOTH_STEPS.len() {
+            let h = SMOOTH_STEPS[self.smooth];
+            line.smooth(&mut self.d, h, 1);
+            self.sweep += 1;
+            if self.sweep >= if h > 4 { 400 } else { 200 } {
+                self.sweep = 0;
+                self.smooth += 1;
+                if self.smooth == SMOOTH_STEPS.len() {
+                    // The refine's clock starts here, as in `refine`.
+                    self.start_refine(line);
+                    return false;
+                }
+            }
+        } else {
+            self.refine_position(line, started);
+        }
+        self.busy += started.elapsed();
+        self.done()
+    }
+
+    fn refine_position(&mut self, line: &RacingLine, started: Instant) {
+        let n = line.n as i64;
+        let w = REFINE_WIDTHS[self.width];
+        let amp = REFINE_AMPS[self.amp];
+        let c = self.c;
+        for dir in [1.0f64, -1.0] {
+            self.trial.copy_from_slice(&self.d);
+            for k in -w..=w {
+                let i = (c + k + n).rem_euclid(n) as usize;
+                let b = 0.5 * (1.0 + (PI * k as f64 / w as f64).cos());
+                self.trial[i] = r32(clampf(self.trial[i] + dir * amp * b, -line.wmax_at[i], line.wmax_at[i]));
+            }
+            let cost = line.lap_time_for(&self.trial);
+            if cost < self.best - 1e-4 {
+                self.best = cost;
+                std::mem::swap(&mut self.d, &mut self.trial);
+                self.improved = true;
+                break;
+            }
+        }
+        self.c += (w / 3).max(2);
+        if self.c < n {
+            return;
+        }
+        // A pass is done: another at this width and amount while it helps and time allows.
+        let spent = (self.busy + started.elapsed()).as_millis() as f64;
+        let stop = !self.improved || spent > self.seconds * 1000.0;
+        self.c = 0;
+        self.improved = false;
+        self.pass += 1;
+        if stop || self.pass >= 2 {
+            self.pass = 0;
+            self.amp += 1;
+            if self.amp >= REFINE_AMPS.len() {
+                self.amp = 0;
+                self.width += 1;
+            }
+        }
     }
 }

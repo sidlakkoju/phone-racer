@@ -204,6 +204,9 @@ func solve(lam: float) -> PackedFloat32Array:
 
 ## Leaves the line in _solved. Without a pacer it never suspends.
 func _solve(lam: float, pacer: BuildPacer) -> void:
+	if pacer != null and native_solve():
+		if await _solve_native(pacer):
+			return
 	var d := PackedFloat32Array()
 	d.resize(n)
 	var jitter := int(OS.get_environment("LINE_SEED")) if OS.get_environment("LINE_SEED") != "" else 0
@@ -218,6 +221,31 @@ func _solve(lam: float, pacer: BuildPacer) -> void:
 		solve_progress = 0.15 * float(k + 1) / steps.size()
 	await _refine(d, 40.0, pacer)
 	solve_progress = 1.0
+
+
+## True where a paced solve uses the native solver (NativeLineSolver, sim/core/src/line.rs)
+## in place of the one here: on the web, where it is several times faster than GDScript.
+## PHONE_RACER_NATIVE_LINE=1 forces it elsewhere, for tests.
+static func native_solve() -> bool:
+	if not ClassDB.class_exists("NativeLineSolver"):
+		return false
+	return OS.has_feature("nothreads") or OS.get_environment("PHONE_RACER_NATIVE_LINE") == "1"
+
+
+## Solves the line natively, a pacer slice at a time; false if it couldn't start. The line
+## is the native solver's: the same method as _solve, though not the same to the bit.
+func _solve_native(pacer: BuildPacer) -> bool:
+	if track.native == null or limits.tuning == null:
+		return false
+	var solver: Object = ClassDB.instantiate("NativeLineSolver")
+	if not solver.start(track.native, limits.tuning, edge_margin, curb_reach):
+		return false
+	while not solver.step(pacer.slice_ms()):
+		solve_progress = solver.progress()
+		await pacer.frame()
+	_solved = solver.offsets()
+	solve_progress = 1.0
+	return _solved.size() == n
 
 
 func _smooth(d: PackedFloat32Array, h: int, sweeps: int, pacer: BuildPacer = null) -> void:
