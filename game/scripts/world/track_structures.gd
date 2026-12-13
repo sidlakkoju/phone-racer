@@ -109,6 +109,20 @@ var _rng := RandomNumberGenerator.new()
 var _lamp_energy := 0.0
 
 
+## Also used to request the kit models while the track is still being built.
+static func variant_for(layout: int, k: int, tunnel: bool) -> String:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([layout, k, 9173])
+	var pool := TUNNELS if tunnel else BRIDGES
+	var variant: String = pool[rng.randi() % pool.size()]
+	# One name forces every crossing to it. Of several, each crossing takes its own kind.
+	var names := OS.get_environment("STRUCTURE_VARIANT").split(",", false)
+	for name in names:
+		if VARIANTS.has(name) and (names.size() == 1 or bool(VARIANTS[name]["tunnel"]) == tunnel):
+			variant = name
+	return variant
+
+
 ## With a pacer (the web build) the work is spread over frames; callers await it.
 func build(pacer: BuildPacer = null) -> void:
 	_n = track.points.size()
@@ -131,7 +145,6 @@ func build(pacer: BuildPacer = null) -> void:
 		var clear := PackedByteArray()
 		clear.resize(_n)
 		keep_clear[sd] = clear
-	var forced := OS.get_environment("STRUCTURE_VARIANT")
 	var c := track.crossings
 	for k in range(0, c.size(), 5):
 		if pacer != null and pacer.due():
@@ -141,14 +154,7 @@ func build(pacer: BuildPacer = null) -> void:
 		var tunnel := int(c[k + 2]) == 1
 		var span := int(c[k + 3])
 		var angle := float(c[k + 4])
-		_rng.seed = hash([track.layout_hash(), k, 9173])
-		var pool := TUNNELS if tunnel else BRIDGES
-		var variant: String = pool[_rng.randi() % pool.size()]
-		# One name forces every crossing to it; of several, each crossing takes its own kind.
-		var names := forced.split(",", false)
-		for name in names:
-			if VARIANTS.has(name) and (names.size() == 1 or bool(VARIANTS[name]["tunnel"]) == tunnel):
-				variant = name
+		var variant := variant_for(track.layout_hash(), k, tunnel)
 		variants.append(variant)
 		_items = {}
 		_bent = {}

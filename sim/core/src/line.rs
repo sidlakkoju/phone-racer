@@ -407,25 +407,31 @@ impl RacingLine {
     }
 
     pub fn smooth(&self, d: &mut [f64], h: usize, sweeps: usize) {
-        let n = self.n;
+        Self::smooth_offsets(&self.pts, &self.side2, &self.wmax_at, d, h, sweeps);
+    }
+
+    /// The game solves from its own sampled points and bounds, including any custom margins.
+    pub fn smooth_offsets(pts: &[DVec2], side2: &[DVec2], wmax_at: &[f64], d: &mut [f64], h: usize, sweeps: usize) {
+        let n = d.len();
+        let point = |i: usize, x: f64| pts[i].as_vec2() + side2[i].as_vec2() * (x as f32);
         for _ in 0..sweeps {
             for i in 0..n {
                 let im2 = (i + n * 4 - 2 * h) % n;
                 let im1 = (i + n * 4 - h) % n;
                 let ip1 = (i + h) % n;
                 let ip2 = (i + 2 * h) % n;
-                let pm2 = self.point32(im2, d[im2]);
-                let pm1 = self.point32(im1, d[im1]);
-                let pp1 = self.point32(ip1, d[ip1]);
-                let pp2 = self.point32(ip2, d[ip2]);
-                let ci = self.pts[i].as_vec2();
-                let nk = self.side2[i].as_vec2();
+                let pm2 = point(im2, d[im2]);
+                let pm1 = point(im1, d[im1]);
+                let pp1 = point(ip1, d[ip1]);
+                let pp2 = point(ip2, d[ip2]);
+                let ci = pts[i].as_vec2();
+                let nk = side2[i].as_vec2();
                 let a1 = pm2 - 2.0 * pm1 + ci;
                 let a0 = pm1 - 2.0 * ci + pp1;
                 let a2 = ci - 2.0 * pp1 + pp2;
                 let target = -(2.0 * nk.dot(a1) as f64 + 2.0 * nk.dot(a2) as f64 - 4.0 * nk.dot(a0) as f64) / 12.0;
                 let x = d[i] + (target - d[i]) * 0.9;
-                d[i] = r32(clampf(x, -self.wmax_at[i], self.wmax_at[i]));
+                d[i] = r32(clampf(x, -wmax_at[i], wmax_at[i]));
             }
         }
     }
