@@ -173,6 +173,17 @@ fn pit_lane_is_paved_and_the_paddock_is_flat() {
         let k = t.nearest(q, -1) as usize;
         assert_eq!(t.surface_kind(DVec3::new(q.x, t.points[k].y, q.z), k), want, "paddock at {along} lat {lat}");
     }
+    for end in [-1.0, 1.0] {
+        let s = p.centre() + end * (p.building_length * 0.5 + 8.0);
+        for depth in [-0.5, 1.0, 10.0, 20.5] {
+            let (origin, side) = t.frame_at(s);
+            let lat = p.lane_outer + depth;
+            let point = origin + side * (p.side * lat);
+            assert!(p.is_paved(s, lat));
+            assert_eq!(t.surface_kind(point, t.index_at(s)), Surface::Road, "service turn {end} at {depth} m");
+        }
+        assert!(!p.is_paved(s + 8.0 * end, p.lane_outer + 10.0));
+    }
     let before = t.index_at(p.entry - 20.0);
     assert_eq!(t.surface_at(p.side * lane, before, true), Surface::Grass);
     for s in [p.lane_from, (p.lane_from + p.lane_to) * 0.5, p.lane_to] {
@@ -210,7 +221,14 @@ fn pit_entry_and_exit_are_separate_roads() {
             assert_eq!(at(s, p.wall + 0.3), Surface::Grass, "s {s:.1}: barrier line must be on grass");
             assert_eq!(at(s, b.road_inner + 0.5), Surface::Road, "s {s:.1}");
             assert_eq!(at(s, b.road_outer - 0.5), Surface::Road, "s {s:.1}");
-            assert_eq!(at(s, b.road_outer + 1.0), Surface::Grass, "s {s:.1}");
+            // The two paved turns join the lane just beyond either end of the garages.
+            // Station sampling and the straight apron use slightly different frames.
+            let end = (s - p.centre()).abs() - p.building_length * 0.5;
+            if end < 12.5 {
+                assert_eq!(at(s, b.road_outer + 1.0), Surface::Road, "service road at {s:.1}");
+            } else if end > 13.5 {
+                assert_eq!(at(s, b.road_outer + 1.0), Surface::Grass, "s {s:.1}");
+            }
             s += 1.0;
         }
     }

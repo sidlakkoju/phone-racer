@@ -4,10 +4,10 @@ import math
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_buildings as bb
-from build_buildings import (X, NX, Y, NY, G, TW, D, H0, GD, FW, DH, FZ, DX0, PAD_D, HY0, HD, ZV,
+from build_buildings import (X, NX, Y, NY, G, TW, D, H0, GD, FW, DH, FZ, DX0, ZV,
                              wall_f, wall_b, wall_r, wall_l, band_f, band_b, band_r, band_l, glass_f, glass_b, glass_r, glass_l,
                              down, up, taper_beam, rail, skirt_line, skirt_rect, door_frame, hvac, seat, seat_strip,
-                             tree, truck, street_light, gatehouse, pit_deck, gd_boxes)
+                             pit_deck, gd_boxes)
 from envlib import MB, Family, material, trans
 from atlas_layout import R
 from mathutils import Matrix, Vector
@@ -21,10 +21,9 @@ M_CR0, M_CR1 = 12.2, 15.4
 S_PT, S_CZ = 5.75, 4.1
 S_F1, S_C1, S_CY = 7.8, 10.75, 7.2
 PW = {"pit_wall_m": (90.0, 6, 1.0), "pit_wall_s": (54.0, 3, 3.0)}
-PAD_M = dict(length=XTM, garages=NM, units=[(3.5, 27.0, 2, "wall", 2.6), (33.5, 27.0, 3, "cladding", 3.2), (63.5, 27.0, 2, "garage_wall", 2.0)],
-             trucks=[(6.0, 39.5), (28.0, 39.5), (66.0, 39.5), (46.0, 43.2)], gates=[(0.6, 4.6), (XTM - 4.6, XTM - 0.6)])
-PAD_S = dict(length=XTS, garages=NS, units=[(4.5, 24.0, 2, "wall", 2.4), (33.0, 21.0, 1, "steel_dark", 1.8)],
-             trucks=[(5.0, 39.5), (33.0, 43.2)], gates=[(0.6, 4.6)])
+PAD_M = dict(length=XTM, garages=NM, lounges=[(10.0, 40.0), (54.0, 84.0)],
+             trucks=[(6.0, 39.5), (28.0, 39.5), (66.0, 39.5), (46.0, 43.2)])
+PAD_S = dict(length=XTS, garages=NS, lounges=[(11.0, 47.0)], trucks=[(5.0, 39.5), (33.0, 43.2)])
 ROWS, RISE, TREAD, Z0, Y0, GDP = 16, 0.42, 0.8, 2.0, 0.6, 18.0
 TOP = Z0 + ROWS * RISE
 YB = Y0 + ROWS * TREAD
@@ -386,78 +385,6 @@ def pit_wall_sized(lod, lw, decks, inset):
     return mb
 
 
-def paddock_sized(lod, cfg):
-    mb = MB(6 if lod == 0 else 0)
-    mb.gm = 2
-    lp, n = cfg["length"], cfg["garages"]
-    bb.boulevard(mb, 0.0, lp, lod)
-    for k, (x0, w, floors, reg, ter) in enumerate(cfg["units"]):
-        bb.hospitality(mb, x0, w, floors, reg, ter, lod, k + 1)
-    for tx, ty in cfg["trucks"]:
-        truck(mb, tx, ty, lod)
-    gated = [False, False]
-    for gx0, gx1 in cfg["gates"]:
-        gatehouse(mb, gx0, gx1, lod)
-        gated[0 if gx0 < lp * 0.5 else 1] = True
-    fy = PAD_D - 0.2
-    runs = [((0.0, fy, 0), (lp, fy, 0)), ((0.0, 8.2 if gated[0] else 0.3, 0), (0.0, fy, 0)), ((lp, fy, 0), (lp, 8.2 if gated[1] else 0.3, 0))]
-    for a, b in runs:
-        a = Vector(a)
-        b = Vector(b)
-        ln = (b - a).length
-        mb.loft([[tuple(b + ZV * FZ), tuple(b + ZV * 2.5)], [tuple(a + ZV * FZ), tuple(a + ZV * 2.5)]], [0, ln], "fence", [0, 2.5], mat=3, tile_v=True, both=True)
-        cnt = int(ln / (3.0 if lod < 2 else 9.0))
-        for k in range(cnt + 1):
-            q = a.lerp(b, k / cnt)
-            mb.box(q.x - 0.035, q.y - 0.035, FZ, q.x + 0.035, q.y + 0.035, 2.55, "galv", skip="z-", fit=True)
-        if lod < 2:
-            mb.tube(tuple(a + ZV * 2.5), tuple(b + ZV * 2.5), 0.03, 0.03, 4, "galv", 0.3, 0.7, us=0.05)
-    if lod < 2:
-        k = 0
-        while 8.0 + k * 15.75 < lp - 6.0:
-            street_light(mb, 8.0 + k * 15.75, 12.1 if k % 2 else 3.0, lod, arm=-1.4 if k % 2 else 1.4)
-            k += 1
-        k = 0
-        while 6.0 + k * 29.5 < lp - 3.0:
-            street_light(mb, 6.0 + k * 29.5, 36.2, lod, arm=1.4)
-            k += 1
-        k = 0
-        while 11.0 + k * 16.0 < lp - 6.0:
-            tree(mb, 11.0 + k * 16.0, 17.6, lod, 60 + k + n)
-            k += 1
-        for g in range(1 if gated[0] else 0, n, 2):
-            bx = g * G + 0.3
-            for j in range(2):
-                mb.box(bx + j * 0.75, 0.25, FZ, bx + j * 0.75 + 0.65, 1.0, 1.05, "green" if j == 0 else "steel_dark", skip="z-", fit=True)
-                mb.box(bx + j * 0.75 - 0.02, 0.22, 1.05, bx + j * 0.75 + 0.67, 1.03, 1.12, "steel_dark")
-        for g in range(2, n, 4):
-            bx = g * G + 0.4
-            mb.box(bx, 0.2, FZ, bx + 1.0, 0.6, 0.9, "galv", skip="z-y-", fit=True)
-            mb.tube((bx + 0.5, 0.4, 0.9), (bx + 0.5, 0.4, 0.94), 0.3, 0.3, 8, "steel_dark", 0.4, 0.6, cap1=True)
-        for g in range(3, n if lod == 0 else 0, 5):
-            bx = g * G + 1.6
-            mb.box(bx, 1.3, FZ + 0.9, bx + 2.6, 1.36, FZ + 0.96, "satin", fit=True)
-            for j in range(4):
-                sx = bx + 0.3 + j * 0.65
-                mb.box(sx - 0.12, 1.0, FZ + 0.3, sx + 0.12, 2.3, FZ + 0.75, "red" if j % 2 else "steel_dark", fit=j % 2 == 1)
-                for wy in (1.05, 2.25):
-                    mb.tube((sx - 0.04, wy, FZ + 0.17), (sx + 0.04, wy, FZ + 0.17), 0.17, 0.17, 8, "tyre", 0.3, 0.7, cap0=True, cap1=True, us=0.1)
-                mb.tube((sx, 1.1, FZ + 0.6), (sx, 1.0, FZ + 1.0), 0.02, 0.02, 4, "satin", 0.3, 0.7, us=0.1)
-        us = cfg["units"]
-        for i in range(len(us) - 1):
-            cx = (us[i][0] + us[i][1] + us[i + 1][0]) * 0.5
-            mb.box(cx - 1.2, 18.6, FZ, cx + 1.2, 19.2, 0.42, "steel_dark", skip="z-", vr=(0, 1))
-            mb.box(cx - 1.3, 18.52, 0.42, cx + 1.3, 19.28, 0.48, "steel_white")
-    return mb
-
-
-def paddock_boxes(cfg):
-    out = [(x0, HY0 - 2.4, 0.0, x0 + w, HY0 + HD, FZ + f * 3.5 + 0.2) for x0, w, f, _r, _t in cfg["units"]]
-    out += [(tx, ty, 0.0, tx + 16.2, ty + 2.55, 4.0) for tx, ty in cfg["trucks"]]
-    out += [(gx0, 1.0, 0.0, gx1, 5.5, 3.3) for gx0, gx1 in cfg["gates"]]
-    return out
-
-
 def bowl(mb, lod, cfg):
     gl, voms = cfg["GL"], cfg["voms"]
     wall_f(mb, 0, gl, 0.0, 0.0, Z0, "wall")
@@ -751,14 +678,14 @@ def main():
     big = dict(dist=2.5, samples=16, strength=0.7)
     stand_ao = dict(dist=1.2, samples=12, strength=0.45)
     wall_info = lambda lw, note: dict(pivot="start end on the ground; -Y face of the wall (with the fence) faces the track, team stands on +Y (pit lane) side; " + note, tile="single %d m piece" % lw)
-    pad_info = lambda lp: dict(pivot="its pit building's pivot moved 12.5 m back (local Y=0 is the building's rear face); spans X 0 to %.0f m and extends to +Y 47.4 m" % lp, tile="single piece behind its pit building")
+    pad_info = lambda lp: dict(pivot="its pit building's pivot moved 12.5 m back (local Y=0 is the building's rear face); spans X -13 to %.0f m and extends to +Y 47.4 m" % (lp + bb.RETURN), tile="single piece behind its pit building")
     cols = {
         "pit_building_m": pit_boxes(NM, M_CR0),
         "pit_building_s": pit_boxes(NS, S_F1),
         "pit_wall_m": [(0, 0, 0, PW["pit_wall_m"][0], 0.3, 1.0)],
         "pit_wall_s": [(0, 0, 0, PW["pit_wall_s"][0], 0.3, 1.0)],
-        "paddock_m": paddock_boxes(PAD_M),
-        "paddock_s": paddock_boxes(PAD_S),
+        "paddock_m": bb.paddock_boxes(**PAD_M),
+        "paddock_s": bb.paddock_boxes(**PAD_S),
         "grandstand_small": stand_boxes(SMALL["GL"], SM_ROOF[2]),
         "grandstand_large": stand_boxes(LARGE["GL"], LG_B2),
     }
@@ -775,7 +702,7 @@ def main():
                     info=wall_info(lw, "%d decks of %.0f m centred between multiples of 14 m, so the gaps stay centred on multiples of 14 m" % (decks, bb.PW_PITCH - 2 * inset)))
     for name, cfg in (("paddock_m", PAD_M), ("paddock_s", PAD_S)):
         if want(name):
-            fam.add(name, lambda lod, c=cfg: paddock_sized(lod, c), [mB, mL, mG, mF, mFr], col=cols[name], ao=big, bevel=0.02, info=pad_info(cfg["length"]))
+            fam.add(name, lambda lod, c=cfg: bb.paddock(lod, **c), [mB, mL, mG, mF, mFr], col=cols[name], ao=big, bevel=0.02, info=pad_info(cfg["length"]))
     stand_mats = [mB, mL, mG, mE, mC]
     if want("grandstand_small"):
         fam.add("grandstand_small", grandstand_small, stand_mats, col=cols["grandstand_small"], info=hero, ao=stand_ao, bevel=0.02)

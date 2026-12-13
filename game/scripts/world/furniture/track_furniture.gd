@@ -40,6 +40,8 @@ const PIT_BAND_STEP := 2.5
 const LIGHT_RED := Color(1.0, 0.06, 0.03)
 const PANEL_GREEN := Color(0.05, 1.0, 0.18)
 const PANEL_YELLOW := Color(1.0, 0.66, 0.0)
+## Extra width of the two service turns on the full paddock apron.
+const PADDOCK_RETURN := 13.0
 const PIT_DEPTH := 12.5
 const PADDOCK_DEPTH := 47.4
 const PIT_WALL_LENGTH := 126.0
@@ -422,7 +424,8 @@ func _kind(i: int, sd: int, d: float) -> int:
 	var s := s_rel(i)
 	if pit_side != 0.0 and sd == int(pit_side) and paved_outer(s) > 0.0:
 		var c := _pit_centre()
-		if absf(s - c) < pit_half + 0.5:
+		var end_clearance := PADDOCK_RETURN if _has_paddock() else 0.0
+		if absf(s - c) < pit_half + end_clearance + 0.5:
 			return Kind.NONE
 		return Kind.CONCRETE
 	if (pit_side == 0.0 or sd != int(pit_side)) and s >= straight_from and s <= straight_to and d < FENCE_NEAR:
@@ -430,6 +433,10 @@ func _kind(i: int, sd: int, d: float) -> int:
 	if zone_side[i] == sd and zone_kind[i] != 0:
 		return Kind.TYRE
 	return Kind.ARMCO
+
+
+func _has_paddock() -> bool:
+	return pad.size() >= 10 and pad[8] - pad[7] >= PIT_DEPTH + PADDOCK_DEPTH and _known(venue["paddock"])
 
 
 func _pit_centre() -> float:
@@ -516,6 +523,16 @@ func _lay_run(sd: int, idx: PackedInt32Array, kind: int, gap_before: bool, gap_a
 	for i in idx:
 		poly.append(pts[i] + sides[i] * float(sd) * d[i])
 		toward.append(-sides[i] * float(sd))
+	# Track samples rarely fall exactly at a gate. End the concrete run at
+	# the return wall, otherwise there can be a car-wide slot to the grass.
+	if kind == Kind.CONCRETE and _has_paddock() and (gap_before or gap_after):
+		var c := _pit_centre()
+		var pb := _prop_span(c - pit_half, c + pit_half, sd, pad[7])
+		for k in [0, idx.size() - 1]:
+			var x := (pb.affine_inverse() * poly[k]).x
+			var join := -PADDOCK_RETURN + 0.32 if x < 0 else pit_half * 2.0 + PADDOCK_RETURN - 0.32
+			if absf(x - join) < 4.0:
+				poly[k] = pb * Vector3(join, 0.0, -0.65)
 	var head_gap := gap_before
 	var tail_gap := gap_after
 	if sd > 0:
@@ -896,20 +913,20 @@ func _complex() -> void:
 	var open_to: float = pad[16] - PIT_NOSE_GAP if pad.size() >= 20 else pad[4] - PIT_WALL_OPEN
 	_wall_segment(open_from, wc - wh, ps, wall)
 	_wall_segment(wc + wh, open_to, ps, wall)
-	var has_paddock := pad[8] - pad[7] >= PIT_DEPTH + PADDOCK_DEPTH
 	var pb := _prop_span(c - pit_half, c + pit_half, ps, pad[7])
 	pb = _seat(pb, Vector3(pit_half * 2.0, 0.0, PIT_DEPTH), 0.05)
 	if _known(venue["pit_building"]):
 		_add(venue["pit_building"], "building", pb, venue["pit_building"], false)
-	if has_paddock and _known(venue["paddock"]):
-		for k in 5:
-			_flag(pb * Vector3(-3.5, 0.0, -(PIT_DEPTH + 9.5 + k * 2.6)))
+	if _has_paddock():
+		# Keep the flags on the hospitality side of the service road.
+		for k in 3:
+			_flag(pb * Vector3(1.5 + k * 3.0, 0.0, -(PIT_DEPTH + 14.5)))
 		_add(venue["paddock"], "stand", pb * Transform3D(Basis(), Vector3(0.0, 0.0, -PIT_DEPTH)), venue["paddock"], false)
 	var far := -ps
 	if pad[9] > 0.0:
 		_grandstands(far, venue["stands"], venue["stand_length"])
 	for k in 3:
-		var s: float = c + pit_half + 5.0 + k * 5.5
+		var s: float = c + pit_half + (PADDOCK_RETURN if _has_paddock() else 0.0) + 5.0 + k * 5.5
 		var f := frame_at(s)
 		var lat: float = pad[7] + 2.5
 		_flag(f[0] + (f[2] as Vector3) * float(ps) * lat)

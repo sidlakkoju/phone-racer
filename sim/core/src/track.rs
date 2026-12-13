@@ -73,6 +73,8 @@ pub const PIT_ONLY_DEPTH: f64 = 20.0;
 /// How close another stretch of track may come to the venue: road, kerb and room for a barrier.
 pub const VENUE_CLEAR: f64 = HALF_WIDTH + CURB_WIDTH + 8.0;
 pub const PADDOCK_PAD_EXTRA: f64 = 15.0;
+/// Paved returns either side of the garages, inside the flat pad (build_buildings.py).
+const PADDOCK_RETURN: f64 = 13.0;
 pub const GRAVEL_SINK: f64 = 0.13;
 pub const GRAVEL_LIP: f64 = 0.6;
 pub const GRAVEL_WANDER_IN: f64 = 0.9;
@@ -187,8 +189,19 @@ impl Paddock {
         self.band(s).map(|b| b.paved_outer).unwrap_or(0.0)
     }
 
+    fn on_apron(&self, along: f64, across: f64) -> bool {
+        let past_end = along.abs() - 0.5 * self.building_length;
+        if past_end <= 0.0 {
+            return (self.lane_outer..=self.pad_outer).contains(&across);
+        }
+        // Each side apron overlaps the tapered edge of the pit road by 95 cm.
+        self.pad_outer - self.lane_outer >= PADDOCK_DEPTH
+            && past_end <= PADDOCK_RETURN
+            && (self.lane_outer - 0.95..=self.pad_outer).contains(&across)
+    }
+
     pub fn is_paved(&self, s: f64, lat_p: f64) -> bool {
-        if (s - self.centre()).abs() <= 0.5 * self.building_length && lat_p >= self.lane_outer && lat_p <= self.pad_outer {
+        if self.on_apron(s - self.centre(), lat_p) {
             return true;
         }
         self.band(s).is_some_and(|b| lat_p >= b.paved_inner && lat_p <= b.paved_outer)
@@ -1288,7 +1301,7 @@ impl Track {
         };
         let q = glam::DVec2::new(p.x, p.z) - r.origin;
         let (a, c) = (q.dot(r.along), q.dot(r.across));
-        a.abs() <= 0.5 * pd.building_length && c >= pd.lane_outer && c <= pd.pad_outer
+        pd.on_apron(a, c)
     }
 
     pub fn surface_kind(&self, p: DVec3, index: usize) -> Surface {
