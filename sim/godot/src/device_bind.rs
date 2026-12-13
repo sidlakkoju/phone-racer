@@ -42,6 +42,56 @@ impl NativeDevice {
             false
         }
     }
+
+    #[func]
+    fn declare_user_activity() -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            macos::declare_user_activity()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::ffi::{c_char, c_void};
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    type CFStringRef = *const c_void;
+
+    const UTF8: u32 = 0x0800_0100;
+    const USER_ACTIVE_LOCAL: u32 = 0;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFStringCreateWithCString(alloc: *const c_void, c_str: *const c_char, encoding: u32) -> CFStringRef;
+        fn CFRelease(cf: *const c_void);
+    }
+
+    #[link(name = "IOKit", kind = "framework")]
+    extern "C" {
+        fn IOPMAssertionDeclareUserActivity(name: CFStringRef, user_type: u32, assertion: *mut u32) -> i32;
+    }
+
+    static ASSERTION: AtomicU32 = AtomicU32::new(0);
+
+    pub fn declare_user_activity() -> bool {
+        unsafe {
+            let name = CFStringCreateWithCString(std::ptr::null(), c"Phone Racer controller".as_ptr(), UTF8);
+            if name.is_null() {
+                return false;
+            }
+            let mut assertion = ASSERTION.load(Ordering::Relaxed);
+            let result = IOPMAssertionDeclareUserActivity(name, USER_ACTIVE_LOCAL, &mut assertion);
+            CFRelease(name);
+            ASSERTION.store(assertion, Ordering::Relaxed);
+            result == 0
+        }
+    }
 }
 
 #[cfg(target_os = "ios")]

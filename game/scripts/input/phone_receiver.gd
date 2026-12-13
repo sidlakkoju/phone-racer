@@ -19,6 +19,7 @@ const MAX_PENDING_SAMPLES := 4096
 # whatever address they name, so it is given this one for the code that checks.
 const WEB_PEER_IP := "webrtc"
 const WEB_PEER_PORT := 1
+const ACTIVITY_INTERVAL_USEC := 5000000
 
 @export var port := 47800
 @export var timeout_usec := 500000
@@ -67,6 +68,8 @@ var _pending_samples := PackedInt64Array()
 var _log: FileAccess
 var _outbox := []
 var _commands := []
+var _declares_activity := OS.has_feature("macos") and ClassDB.class_exists("NativeDevice")
+var _last_activity := -ACTIVITY_INTERVAL_USEC
 
 
 func _ready() -> void:
@@ -130,6 +133,9 @@ func _physics_process(delta: float) -> void:
 	last_packet_age_usec = now - _last_arrival if _last_arrival > 0 else -1
 	_mutex.unlock()
 	connected = last_packet_age_usec >= 0 and last_packet_age_usec < timeout_usec
+	if connected and _declares_activity and now - _last_activity >= ACTIVITY_INTERVAL_USEC:
+		_last_activity = now
+		NativeDevice.declare_user_activity()
 	if not connected:
 		throttle = 0.0
 		brake = 0.0
