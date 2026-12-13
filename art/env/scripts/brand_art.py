@@ -1,4 +1,5 @@
 import os
+from bichon import BICHON
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -20,24 +21,6 @@ UVA_NAVY = (30, 43, 83)
 UVA_ORANGE = (238, 108, 77)
 UVA_CREAM = (255, 244, 230)
 
-BICHON = [
-    "................",
-    "....WWWWWWWW....",
-    "..WWWWWCWWWWWW..",
-    ".WWWWWWWWWWCWWW.",
-    ".CWWWWWWWWWWWWC.",
-    "CCWWWWWWWWWWWWCC",
-    "CCWWWWWWWWWWWWCC",
-    "CCWWKKWWWWKKWWCC",
-    "CCWWKKWWWWKKWWCC",
-    "CCCWWWWWWWWWWCCC",
-    ".CCWWWWKKWWWWCC.",
-    ".CCWWWWWWWWWWCC.",
-    "..CCWWWWWWWWCC..",
-    "..VVVVVVVVVVVV..",
-    ".VDVVVVVVVVVVDV.",
-    "..VVVVVVVVVVVV..",
-]
 SEQUINS = [(5, 14), (10, 14), (7, 13)]
 
 

@@ -138,11 +138,11 @@ func _swap() -> void:
 		pb = f._seat(pb, Vector3(half * 2.0, 0.0, FurnitureCatalog.PIT_DEPTH), 0.05)
 		f._add(v["pit_building"], "building", pb, v["pit_building"], false)
 		if had_paddock:
-			for k in 5:
-				f._flag(pb * Vector3(-3.5, 0.0, -(FurnitureCatalog.PIT_DEPTH + 9.5 + k * 2.6)))
+			for k in 3:
+				f._flag(pb * Vector3(1.5 + k * 3.0, 0.0, -(FurnitureCatalog.PIT_DEPTH + 14.5)))
 			f._add(v["paddock"], "stand", pb * Transform3D(Basis(), Vector3(0.0, 0.0, -FurnitureCatalog.PIT_DEPTH)), v["paddock"], false)
 		for k in 3:
-			var fr := f.frame_at(c + half + 5.0 + k * 5.5)
+			var fr := f.frame_at(c + half + (TrackFurniture.PADDOCK_RETURN if had_paddock else 0.0) + 5.0 + k * 5.5)
 			f._flag(fr[0] + (fr[2] as Vector3) * float(ps) * (float(f.pad[7]) + 2.5))
 		for s: float in [c - half - 2.0, c + half + 2.0]:
 			var fr := f.frame_at(s)
