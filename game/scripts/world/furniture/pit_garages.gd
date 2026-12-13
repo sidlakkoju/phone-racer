@@ -133,14 +133,18 @@ func _half_length(car: Car) -> float:
 
 
 func _active() -> bool:
-	return drive != null and drive.car != null and drive.car.visible and not drive.menu.active and not drive.race.in_race()
+	return drive != null and drive.car != null and drive.car.visible and not drive.menu.active \
+			and (not drive.race.in_race() or drive.race.player_car == drive.car)
 
 
 func _physics_process(delta: float) -> void:
 	var active := _active()
 	var p := _inverse * drive.car.global_position if active else Vector3.ZERO
+	# The service road runs close behind the garages. A car there must
+	# not open the shutters through the back wall.
+	var near_front := active and p.z >= -float(FurnitureCatalog.GARAGE["depth"])
 	for i in count:
-		if active:
+		if near_front:
 			var d := Vector2(p.x - (i + 0.5) * pitch, p.z).length()
 			wanted[i] = 1 if d < OPEN_DIST or (wanted[i] == 1 and d < CLOSE_DIST) else 0
 		else:
