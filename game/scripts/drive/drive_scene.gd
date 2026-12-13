@@ -124,25 +124,19 @@ func _enter_tree() -> void:
 		var bench: Node = load(OS.get_environment("PHONE_RACER_BENCH")).new()
 		get_tree().root.add_child.call_deferred(bench)
 	resolve_track()
-	if OS.has_feature("web"):
+	if _wants_menu() or OS.has_feature("web"):
 		_pick_car_before_ready()
 
 
-## The car builds its model in its own _ready, before this scene's _ready picks the
-## saved car (_apply_car_choice): left alone it builds the catalogue's first car, and
-## the scene then throws that away and builds the chosen one. On the web, where both
-## builds hold the page, this hands the car the chosen definition first, so it builds
-## once. It reads the settings the same way RaceDirector does, so _apply_car_choice
-## then finds the car already right. A car given a definition or tuning before the
-## scene entered the tree is left alone.
+## Car builds its model before the scene is ready. Give it the launch choice
+## up front so it never builds a placeholder Porsche on the way to the menu.
 func _pick_car_before_ready() -> void:
 	var c := get_node("Car") as Car
 	if c == null or c.is_node_ready() or c.definition != null or c.tuning != null:
 		return
 	var s := carried_settings
 	if s == null:
-		var saved := SavePath.read(RaceDirector.SETTINGS_PATH)
-		s = load(saved) if ResourceLoader.exists(saved) else RaceSettings.new()
+		s = RaceDirector.load_settings(_wants_menu())
 	c.definition = CarCatalog.get_car(present_car(clampi(int(roundf(s.car)), 0, CarCatalog.count() - 1)))
 
 
@@ -200,6 +194,8 @@ func _ready() -> void:
 	race.process_mode = Node.PROCESS_MODE_PAUSABLE
 	if carried_settings != null:
 		race.settings = carried_settings
+	elif _wants_menu():
+		race.settings = RaceDirector.load_settings(true)
 	add_child(race)
 	playground = Playground.new()
 	playground.name = "Playground"
@@ -474,19 +470,12 @@ func _cancel_paced() -> void:
 	_next_line = null
 
 
-## Car `i`, or on the web while its model is still to come (WebContent), the car a first
-## visit starts with (or failing that, the first) whose model is in. The scene starts
-## with that one meanwhile (BootWeb waits for the saved car only so long); the saved
-## choice stays, and the menu shows it once its pack is in.
+## During a web track change, show the first available model until the
+## selected car downloads. The menu keeps the player's selection.
 static func present_car(i: int) -> int:
 	if WebContent.has_all(CarCatalog.get_car(i).model_paths()):
 		return i
-	# The project's own settings, which a first visit starts with.
-	var shipped := load(RaceDirector.SETTINGS_PATH) as RaceSettings
-	var first := int(roundf(shipped.car)) if shipped != null else 0
-	if CarCatalog.available(first) and WebContent.has_all(CarCatalog.get_car(first).model_paths()):
-		return first
-	for k in CarCatalog.count():
+	for k in CarCatalog.LINEUP:
 		if CarCatalog.available(k) and WebContent.has_all(CarCatalog.get_car(k).model_paths()):
 			return k
 	return i

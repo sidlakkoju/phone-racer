@@ -182,7 +182,7 @@ func _run() -> void:
 
 func _cars() -> Array:
 	var cars := []
-	for i in CarCatalog.count():
+	for i in CarCatalog.LINEUP:
 		var def := CarCatalog.get_car(i)
 		var info := CarStats.describe(def, true)
 		var paints := []

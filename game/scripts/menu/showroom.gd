@@ -293,11 +293,6 @@ func _process(delta: float) -> void:
 	_at_cars = at_cars
 
 
-## The catalogue wraps from the lead car to the back of the queue.
-static func slot_index(slot: int) -> int:
-	return posmod(slot + 1, CarCatalog.count())
-
-
 func car_at(index: int) -> Car:
 	return display if index == _car_index else _parked.get(index)
 
@@ -313,7 +308,7 @@ func _add_parked(index: int) -> void:
 ## The web ships the other cars separately. Defer cold models to the explicit
 ## lineup view and use the existing warm-up cover while their shaders load.
 func _prepare_row() -> void:
-	for i in CarCatalog.count():
+	for i in CarCatalog.LINEUP:
 		if car_at(i) != null or not CarCatalog.available(i):
 			continue
 		var def := CarCatalog.get_car(i)
@@ -329,8 +324,8 @@ func _prepare_row() -> void:
 
 
 func _park_row() -> void:
-	for slot in CarCatalog.count():
-		var index := slot_index(slot)
+	for slot in CarCatalog.LINEUP.size():
+		var index := CarCatalog.LINEUP[slot]
 		if drive.tuning_panel.visible and index != _car_index:
 			if _parked.has(index):
 				_parked[index].visible = false
@@ -348,7 +343,7 @@ func _park_row() -> void:
 					_loading_row = true
 					drive.warm_up_change(_prepare_row)
 				continue
-		var fr := grid_slot(drive.track, CarCatalog.count() - 1 - slot)
+		var fr := grid_slot(drive.track, slot)
 		c.visible = true
 		var angle := yaw if c == display else 0.0
 		_place(c, fr[0], fr[1].rotated(Vector3.UP, angle))
@@ -364,7 +359,7 @@ func _garage(delta: float) -> Transform3D:
 		spin *= exp(-delta * SPIN_DECAY * (3.0 if hold_spin else 1.0))
 		yaw = wrapf(yaw + spin * delta, -PI, PI)
 	_park_row()
-	var slot := float(CarCatalog.count() - 1 - posmod(_car_index - 1, CarCatalog.count()))
+	var slot := float(CarCatalog.LINEUP.find(_car_index))
 	var wide := 1.0 if lineup and not tuning else 0.0
 	var rear := 1.0 if tuning else 0.0
 	if _snap or not _at_cars:
@@ -378,7 +373,7 @@ func _garage(delta: float) -> Transform3D:
 	var pull := minf(absf(_pan - slot), 1.0) * (1.0 - _wide)
 	# Follow the same alternating grid boxes as the starting field. Pull back
 	# over the centre line for the overview, without crossing the catch fence.
-	var middle := (CarCatalog.count() - 1) * 0.5
+	var middle := (CarCatalog.LINEUP.size() - 1) * 0.5
 	var station := GRID_NOSE - GRID_FIRST - lerpf(_pan, middle, _wide) * GRID_STEP
 	var fr := _track_frame(station)
 	var lateral := -cos(_pan * PI) * GRID_SIDE * (1.0 - _wide)
@@ -390,16 +385,17 @@ func _garage(delta: float) -> Transform3D:
 		inspection.step(drive.tuning_panel, display, delta)
 	# Blend in polar coordinates so even a change between opposite ends of
 	# the car travels around the body instead of cutting through it.
-	var angle := lerp_angle(0.715 + 0.8 * _wide + 0.37 * pull, inspection.orbit.x, _rear)
-	var dist := lerpf((7.45 + 2.55 * _wide + 1.6 * pull) * zoom, inspection.orbit.y, _rear)
-	var elev := lerpf(1.52 + 6.84 * _wide + 1.55 * pull, inspection.orbit.z, _rear)
+	# Look across from the other side in Lineup so pole is on the left.
+	var angle := lerp_angle(lerpf(0.715 + 0.37 * pull, -PI * 0.5, _wide), inspection.orbit.x, _rear)
+	var dist := lerpf((7.45 + 5.0 * _wide + 1.6 * pull) * zoom, inspection.orbit.y, _rear)
+	var elev := lerpf(1.52 + 10.0 * _wide + 1.55 * pull, inspection.orbit.z, _rear)
 	var eye := ground + (fwd * cos(angle) + side * sin(angle)) * dist + Vector3.UP * elev
 	var detail := side * inspection.aim.x + Vector3.UP * inspection.aim.y - fwd * inspection.aim.z
 	var aim := ground + (Vector3.UP * (1.15 - 0.57 * _wide)).lerp(detail, _rear)
 	var view := get_viewport().get_visible_rect().size
 	var aspect := view.x / maxf(view.y, 1.0)
 	var fit := minf(aspect, 16.0 / 9.0)
-	var fov := lerpf(36.5 + 11.5 * _wide + 4.3 * pull, inspection.fov, _rear)
+	var fov := lerpf(36.5 + 15.0 * _wide + 4.3 * pull, inspection.fov, _rear)
 	# Keep the same horizontal space for the car and the menu on squarer screens.
 	var half := tan(deg_to_rad(fov * 0.5)) * (16.0 / 9.0) / fit
 	camera.fov = rad_to_deg(atan(half)) * 2.0

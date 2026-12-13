@@ -23,13 +23,17 @@ func _initialize() -> void:
 	var port_file := OS.get_environment("PORT_FILE")
 	_queue(30, func() -> void:
 		_check(drive.menu.active and drive.menu.screen == "car", "launch opens the menu on the car step")
+		_check(drive.menu.car_def().id == "roadster", "the Roadster is first on launch")
 		if port_file != "":
 			var f := FileAccess.open(port_file, FileAccess.WRITE)
 			f.store_string(str(drive.receiver._udp.get_local_port()))
 			f.close()
 	)
 	_queue(5, func() -> void:
-		drive.menu.set_value("car", "gt3rs")
+		_key(KEY_RIGHT)
+	)
+	_queue(3, func() -> void:
+		_check(drive.menu.car_def().id == "gt3rs", "Right arrow moves from the Roadster to the Porsche")
 		_key(KEY_RIGHT)
 	)
 	_queue(3, func() -> void:

@@ -3,6 +3,10 @@ extends RefCounted
 
 const PATHS := ["res://cars/gt3rs/gt3rs.tres", "res://cars/classic/classic.tres", "res://cars/roadster/roadster.tres"]
 
+## Saved choices use PATHS indices. The grid, picker and phone catalog use
+## this order, from pole to the back of the grid.
+const LINEUP: Array[int] = [2, 0, 1]  # Roadster, GT3 RS, Classic
+
 const HELD_BACK := []
 
 static var _cache := {}
