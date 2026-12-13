@@ -20,6 +20,51 @@ class GrassProbe extends VergeGrass:
 			count += 1
 
 
+class MaskProbe extends VergeGrass:
+	var masks := PackedFloat32Array()
+
+	func _batch(_mesh: Mesh, _tiles: Array[Transform3D], warps: Array[Color]) -> void:
+		for w in warps:
+			masks.append(w.a)
+
+
+func _check_edges() -> bool:
+	# Two strips around a loop, with one hole in the outer strip. The
+	# hole exposes its three neighbours but the batch cut exposes none.
+	var grass := MaskProbe.new()
+	var rows := PackedInt32Array()
+	rows.resize(VergeGrass.BATCH + 1)
+	rows.fill(3)
+	rows[2] = 1
+	var tiles: Array[Transform3D] = []
+	var warps: Array[Color] = []
+	tiles.resize(rows.size() * 2 - 1)
+	warps.resize(tiles.size())
+	warps.fill(Color(0, 0, 0, 0.5))
+	grass._place_batches(null, tiles, warps, rows)
+	var expected := PackedFloat32Array([4.5, 8.5, 4.5, 10.5, 12.5, 4.5, 9.5])
+	for i in range(4, rows.size()):
+		expected.append(4.5)
+		expected.append(8.5)
+	var ok := grass.masks == expected
+	grass.free()
+	return ok
+
+
+func _check_taper(s: TrackSurfaces) -> bool:
+	var blended := false
+	for i in s.kerbs.size():
+		var a := s.data_image.get_pixel(i, 1)
+		var b := s.data_image.get_pixel((i + 1) % s.kerbs.size(), 1)
+		# Paint stays pinned to the physical kerb. The turf and grass
+		# weights must change gradually, including across the lap seam.
+		if a.r != float(s.kerbs[i]) or absf(a.g - b.g) > 0.34 or absf(a.b - b.b) > 0.2:
+			return false
+		if a.b > 0.5 and a.b < 1.0:
+			blended = true
+	return blended
+
+
 func _initialize() -> void:
 	var track := RaceTrack.new()
 	track.track_id = "circuit"
@@ -31,7 +76,10 @@ func _initialize() -> void:
 	var grass := GrassProbe.new()
 	grass.track = track
 	grass.build(track.surfaces, field, f[0])
-	var ok := grass.count > 0 and grass.misplaced == 0 and grass.floating == 0
+	var edges := _check_edges()
+	var taper := _check_taper(track.surfaces)
+	print("Exposed edges: %s, turf taper: %s" % [edges, taper])
+	var ok := edges and taper and grass.count > 0 and grass.misplaced == 0 and grass.floating == 0
 	print("Verge grass: %d patches, %d misplaced, %d floating" % [grass.count, grass.misplaced, grass.floating])
 	grass.free()
 	track.free()

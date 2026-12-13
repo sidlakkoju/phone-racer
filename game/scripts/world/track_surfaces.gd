@@ -21,8 +21,7 @@ const MATERIALS := ["asphalt", "patch", "lawn", "meadow", "dry", "dirt", "rock",
 ## bright, saturated patterns show every jaggy and shimmer the web has left, so
 ## these are calmer than the shaders' own, after the two web games the owner
 ## benchmarks against:
-## - The lawn and meadow use a muted olive tint. Mowing stripes have
-##   about 7.5% contrast on the web.
+## - The lawn and meadow use a muted olive tint and subdued mowing marks.
 ## - Kerb and run-off red is a dark brick red. Raising its green, as ragingbot's
 ##   (0.44, 0.034, 0.03) does, turns it orange under this sun. The kerb white is
 ##   ragingbot's off-white.
@@ -34,7 +33,7 @@ const WEB_DAY := {
 	"terrain": {
 		"lawn_tint": Color(0.585, 0.625, 0.84),
 		"meadow_tint": Color(0.68, 0.66, 0.86),
-		"mow_contrast": 0.075,
+		"mow_contrast": 0.03,
 		"runoff_a": Vector3(0.5, 0.49, 0.46),
 		"runoff_b": Vector3(0.26, 0.012, 0.014),
 	},
@@ -178,7 +177,7 @@ func set_line(line: RacingLine) -> void:
 	data_texture.update(data_image)
 
 
-func _smooth_row(row: int, channel: int, radius: int) -> void:
+func _smooth_row(row: int, channel: int, radius: int, peak_weight := 0.6) -> void:
 	var n := data_image.get_width()
 	var src := PackedFloat32Array()
 	src.resize(n)
@@ -192,25 +191,30 @@ func _smooth_row(row: int, channel: int, radius: int) -> void:
 			acc += v
 			peak = maxf(peak, v)
 		var c := data_image.get_pixel(i, row)
-		c[channel] = maxf(acc / (2 * radius + 1), peak * 0.6)
+		c[channel] = maxf(acc / (2 * radius + 1), peak * peak_weight)
 		data_image.set_pixel(i, row, c)
 
 
 func _build_data() -> void:
 	var n := track.points.size()
 	data_image = Image.create(n, DATA_ROWS, false, Image.FORMAT_RGBAF)
-	var zones := track.native.zones()
 	var edges: PackedFloat32Array = track.native.zone_edges() if track.native.has_method("zone_edges") else PackedFloat32Array()
 	for i in n:
 		var k := absf(track.curvature[i])
 		var corner := clampf((k - 1.0 / 300.0) * 60.0, 0.0, 1.0)
 		data_image.set_pixel(i, 0, Color(0.0, 0.0, 0.0, 0.0))
-		data_image.set_pixel(i, 1, Color(float(kerbs[i]), float(zones[i * 2]), float(zones[i * 2 + 1]) - 1.0, signf(track.curvature[i]) * corner))
+		var zone := Color(1.0, 1.0, 1.0, s_at[i])
 		if edges.size() >= n * 3:
-			data_image.set_pixel(i, 2, Color(edges[i * 3], edges[i * 3 + 1], edges[i * 3 + 2], s_at[i]))
-		else:
-			data_image.set_pixel(i, 2, Color(1.0, 1.0, 1.0, s_at[i]))
+			zone = Color(edges[i * 3], edges[i * 3 + 1], edges[i * 3 + 2], s_at[i])
+		data_image.set_pixel(i, 2, zone)
+		var kerb := float(kerbs[i])
+		var turf := 0.0 if absf(zone.b) > RaceTrack.HALF_WIDTH + 0.3 else kerb
+		# Keep red exact for the runoff paint. Green blends the worn edge over
+		# kerb ends, blue tapers the turf before both kerb ends and paved runoff.
+		data_image.set_pixel(i, 1, Color(kerb, kerb, turf, signf(track.curvature[i]) * corner))
 		data_image.set_pixel(i, 3, Color(0.0, 0.0, 0.0, 0.0))
+	_smooth_row(1, 1, 1, 0.0)
+	_smooth_row(1, 2, 3, 0.0)
 	data_texture = ImageTexture.create_from_image(data_image)
 
 

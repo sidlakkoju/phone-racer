@@ -1,13 +1,15 @@
-"""Bake eight original tree cutouts for the distant circuit landscape.
+"""Bake twelve original tree cutouts for the distant circuit landscape.
 
 Run with Python 3, NumPy and Pillow. Work in 3D, growing individual limbs
 and sprays of leaves. Integrate the density of the crown towards the sky to
 bake soft self-shadowing, then rasterise the view in depth order. The engine
 only needs one quad per tree. Units are fractions of total tree height.
 
-Cells are square with a centred root at (256, 504). Woodland.ASPECT restores
-their natural widths. Preserve row order for the groves in Woodland.build.
-The first row has four broadleaf trees, the second two poplars and two conifers.
+The lower row packs slender trees two to a square. Giving them a similar
+number of texels per metre on both axes keeps mip selection from blurring away
+the tops. Preserve the species order for Woodland.ASPECT and Woodland.build.
+The first row has four broadleaf trees. The second has two poplars, two birches,
+then two pines and two cedars.
 """
 
 from math import cos, pi, sin
@@ -22,8 +24,9 @@ SS = 3
 GOLDEN_ANGLE = 2.399963
 LEAVES_PER_SHOOT = 17
 SUNLIT = (
-    (129, 149, 65), (108, 140, 65), (139, 153, 73), (121, 145, 75),
-    (125, 145, 77), (145, 156, 82), (103, 129, 80), (88, 117, 72),
+    (126, 145, 68), (103, 133, 68), (132, 148, 70), (116, 140, 73),
+    (123, 142, 79), (137, 152, 81), (129, 146, 64), (150, 158, 88),
+    (91, 114, 69), (98, 122, 78), (92, 114, 85), (84, 111, 68),
 )
 ATLAS = Path(__file__).resolve().parents[3] / "game/env/surfaces/woodland.png"
 
@@ -42,6 +45,8 @@ class Tree:
             self.broadleaf()
         elif species < 6:
             self.poplar()
+        elif species < 8:
+            self.birch()
         else:
             self.conifer()
 
@@ -117,38 +122,64 @@ class Tree:
 
     def poplar(self):
         rand = self.rng.uniform
-        for p, i in self.trunk(0.96, 68, 0.019, 0.0008):
-            if i < (8 if self.species == 4 else 15):
+        bottom = 7 if self.species == 4 else 12
+        for p, i in self.trunk(0.98, 56, 0.020, 0.0015):
+            if i < bottom:
                 continue
-            f = i / 68
-            angle = i * GOLDEN_ANGLE + rand(-0.6, 0.6)
-            length = rand(0.12, 0.24) * min(1, (1 - f) * 5)
-            d = radial(angle, rand(0.037, 0.075) * (1 - f ** 3), length)
+            f = (i - bottom) / (56 - bottom)
+            # The boughs reach their full span low on the crown. Let the upper
+            # branches shorten *and* narrow around the leader, including the
+            # side twigs. Long twigs at the very top make a flat-topped hedge.
+            taper = (1 - f ** 2) ** 0.85
+            angle = i * GOLDEN_ANGLE + rand(-0.48, 0.48)
+            length = rand(0.105, 0.22) * taper
+            d = radial(angle, rand(0.069, 0.129) * taper, length)
             path = self.stem(p, d, 0.005, 8)
             for k in range(2, 9):
-                twig = radial(angle + rand(-1.5, 1.5), rand(0.01, 0.03), rand(0.02, 0.062))
-                self.bough(path[k], twig, 0.0025, 1)
+                twig = radial(angle + rand(-1.5, 1.5), rand(0.02, 0.06), rand(0.03, 0.075))
+                self.bough(path[k], twig * taper, 0.0025, 1)
+
+    def birch(self):
+        rand = self.rng.uniform
+        # Light through the gaps between hanging sprays and slender stems.
+        for p, i in self.trunk(0.95, 34, 0.021, 0.006):
+            if i < (4 if self.species == 6 else 10):
+                continue
+            f = i / 34
+            angle = i * GOLDEN_ANGLE + rand(-0.55, 0.55)
+            taper = (1 - f ** 2) ** 0.59
+            d = radial(angle, rand(0.106, 0.185) * taper, rand(0.04, 0.21) * taper)
+            path = self.stem(p, d, 0.009 * taper, 7)
+            for k in range(3, 8):
+                a = angle + rand(-1.5, 1.5)
+                b = radial(a, rand(0.022, 0.065), rand(-0.11, -0.005))
+                self.bough(path[k], b * taper, 0.0028, 2)
 
     def conifer(self):
         rand = self.rng.uniform
-        pine = self.species == 6
-        for p, i in self.trunk(1, 32, 0.026, 0.003 if pine else 0.001):
-            if i < (16 if pine else 5):
+        pine = self.species < 10
+        bottom = (14, 10, 8, 5)[self.species - 8]
+        for p, i in self.trunk(1, 36, 0.023, 0.004 if pine else 0.002):
+            if i < bottom:
                 continue
-            f = i / 32
-            extent = 0.26 * sin((f - 0.37) * 4.9) ** 0.7 if pine else 0.28 * (1 - f) ** 1.15
-            for j in range(3 if pine else 6):
+            f = (i - bottom) / (36 - bottom)
+            # An open underside and distinct whorls of branches. Vary the
+            # silhouette of each tier and let it break up in places.
+            extent = (1 - f ** (2.4 if pine else 1.2)) ** (0.69 if pine else 0.88)
+            tier = rand(0.68, 1.24) * (0.64 if i % 3 == 0 else 1.0)
+            if pine:
+                tier *= 0.58 + 0.42 * min(f * 5, 1.0)
+            for j in range(3 if pine else 5):
                 angle = i * GOLDEN_ANGLE + j * 1.57 + rand(-0.4, 0.4)
-                r = extent * rand(0.54, 1.04)
-                slope = rand(-0.12, 0.22) if pine else rand(-0.56, 0.06)
+                r = 0.205 * extent * tier * rand(0.55, 1.04)
+                slope = rand(-0.14, 0.34) if pine else rand(-0.24, 0.22)
                 d = radial(angle, r, r * slope)
-                path = self.stem(p, d, 0.006, 10)
+                path = self.stem(p, d, 0.005, 10)
                 for k in range(2, 11):
                     a = angle + (-1) ** k * rand(0.5, 1.2)
-                    reach = r * rand(0.12, 0.32)
-                    up = rand(0.015, 0.064) if pine else rand(-0.038, 0.012) * min(1, (1 - f) * 6)
-                    b = radial(a, reach, up)
-                    self.bough(path[k], b, 0.0018, 1 if pine else 0)
+                    reach = r * rand(0.16, 0.34)
+                    up = rand(0.012, 0.06) if pine else rand(-0.035, 0.035) * extent
+                    self.bough(path[k], radial(a, reach, up), 0.0018, 1 if pine else 0)
 
     def leaves(self):
         """Cluster leaves into little shoots around the terminal twigs."""
@@ -157,7 +188,9 @@ class Tree:
         a, b = tips[:, 0], tips[:, 1]
         shoots = a[:, None] + (b - a)[:, None] * rand.uniform(0.1, 1.2, (len(a), 6, 1))
         radius = 0.013 if self.species < 4 else 0.007
-        if self.species == 7:
+        if self.species in (6, 7):
+            radius = 0.0085
+        if self.species >= 10:
             radius *= np.clip((1 - a[:, 1]) * 6, 0.68, 1)[:, None, None]
         shoots += rand.normal(0, radius, shoots.shape)
         shape = (*shoots.shape[:2], LEAVES_PER_SHOOT, 3)
@@ -170,6 +203,8 @@ class Tree:
         each column follows the light direction, then sum down the column."""
         x, y, z = leaves.T
         light = np.zeros(len(leaves))
+        # Smaller leaves let more light through the birches.
+        extinction = 0.022 if self.species in (6, 7) else 0.034
         for dx, dz, weight in ((-0.28, 0.6, 0.46), (0.85, -0.25, 0.22), (0.1, 1.65, 0.32)):
             xyz = np.stack((x - y * dx, z - y * dz, -y))
             cell = 0.015
@@ -178,7 +213,7 @@ class Tree:
             index = np.ravel_multi_index(ix, size)
             vol = np.bincount(index, minlength=size.prod()).reshape(size)
             above = np.cumsum(vol, axis=2) - 0.5 * vol
-            light += weight * np.exp(-0.034 * above.ravel()[index])
+            light += weight * np.exp(-extinction * above.ravel()[index])
         if self.species >= 4:
             light *= 1.14
         light *= self.rng.uniform(0.58, 1.36, len(leaves))
@@ -210,9 +245,12 @@ class Tree:
         leaves = self.leaves()
         color = self.shade(leaves)
         x, y, z = leaves.T
-        scale = SS * np.array([240 / (abs(x).max() + 0.004), -488 / y.max()])
-        offset = SS * np.array([256, 504])
-        image = Image.new("RGBA", (SS * SIZE, SS * SIZE))
+        width = SIZE if self.species < 4 else SIZE // 2
+        # Transparent gutters isolate the cutouts at the coarsest mip the
+        # shader samples. Keep the tree's foot close to the bottom edge.
+        scale = SS * np.array([(width / 2 - 22) / (abs(x).max() + 0.004), -476 / y.max()])
+        offset = SS * np.array([width / 2, 504])
+        image = Image.new("RGBA", (SS * width, SS * SIZE))
         draw = ImageDraw.Draw(image)
         # Flatten the projected leaf sprays into small, individually angled blades.
         pos = leaves[:, :2] * scale + offset
@@ -237,9 +275,11 @@ class Tree:
         for w, h, amount in ((430, 38, 14), (1010, 350, 12), (164, 88, 9)):
             rough = self.rng.normal(0, amount, (h, w)).astype(np.float32)
             grain += np.asarray(Image.fromarray(rough).resize(image.size, Image.Resampling.BICUBIC))
+        if self.species in (6, 7):
+            grain += 48
         pixels[mask, :3] = np.clip(pixels[mask, :3] + grain[mask, None], 0, 255)
         image = Image.fromarray(pixels)
-        image = image.resize((SIZE, SIZE), Image.Resampling.LANCZOS)
+        image = image.resize((width, SIZE), Image.Resampling.LANCZOS)
         # Leave a green bleed in empty texels so distant mip levels don't have a black outline.
         pixels = np.array(image)
         pixels[pixels[:, :, 3] == 0, :3] = (58, 75, 41)
@@ -249,5 +289,6 @@ class Tree:
 if __name__ == "__main__":
     atlas = Image.new("RGBA", (4 * SIZE, 2 * SIZE))
     for i in range(len(SUNLIT)):
-        atlas.paste(Tree(i).render(), (i % 4 * SIZE, i // 4 * SIZE))
+        pos = (i * SIZE, 0) if i < 4 else ((i - 4) * SIZE // 2, SIZE)
+        atlas.paste(Tree(i).render(), pos)
     atlas.save(ATLAS)
