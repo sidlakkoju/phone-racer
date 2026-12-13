@@ -160,7 +160,7 @@ def headliner(mb, H):
     import shell
     Nn = shell.grid_normals(G)
     sh = H["sh"]
-    i0 = sh.idx("ws1") * BG.MU; i1 = sh.idx("rg1") * BG.MU
+    i0 = sh.idx("hdr") * BG.MU; i1 = sh.idx("rg0") * BG.MU
     sub = (G - Nn * 0.02)[i0:i1 + 1:2, 0:3 * BG.MV + 1:2]
     V, F = geo.grid(sub, flip=True)
     mb.add_mirror(V, F, "alcantara")

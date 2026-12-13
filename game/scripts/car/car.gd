@@ -529,11 +529,60 @@ func _build_wheel_visual(w: Wheel) -> void:
 	w.spinner.add_child(spoke)
 
 
+func visual_ground_offset() -> float:
+	return _model.rest_y if _model != null else tuning.ground_offset()
+
+
+## The turntable and tuning preview have a level floor. Align each axle by
+## its own radius, then show the change in spring sag on the sprung body.
+func set_parked_suspension(t: CarTuning, weight := 1.0) -> void:
+	if _model == null:
+		return
+	var base := definition.factory_tuning
+	var front := t.static_compression(true) - base.static_compression(true)
+	var rear := t.static_compression(false) - base.static_compression(false)
+	for w in wheels:
+		w.compression = _model.rest_y + w.radius - w.mount.y + tuning.rest_length
+	_pose_body(-clampf(front, -CarModel.DROOP, _model.bump.x), -clampf(rear, -CarModel.DROOP, _model.bump.y), weight)
+
+
+func _axle_lift(first: int, bump: float) -> float:
+	var w := wheels[first]
+	var compression := maxf(w.compression, wheels[first + 1].compression)
+	var hub_y := w.mount.y - tuning.rest_length + compression
+	return maxf(0.0, hub_y - w.radius - _model.rest_y - bump)
+
+
+# Keep the tyre contact heights supplied by the simulation. When a wheel
+# reaches the arch, lift that end of the visible shell to absorb excess
+# travel. Pitch around hub height to keep the wheels centred in the arches.
+func _pose_body(front: float, rear: float, weight := 1.0) -> void:
+	var pitch := atan2(front - rear, tuning.wheelbase)
+	var centre := Vector3.UP * (wheels[0].radius + wheels[2].radius) * 0.5
+	var turn := Basis(Vector3.RIGHT, pitch)
+	var origin := Vector3.UP * (_model.rest_y + (front + rear) * 0.5) + centre - turn * centre
+	var pose := Transform3D(turn, origin)
+	if weight < 1.0:
+		pose = _model.transform.interpolate_with(pose, weight)
+	if pose != _model.transform:
+		_model.transform = pose
+		if _lights != null:
+			_lights.transform = pose.translated_local(Vector3.DOWN * _model.rest_y)
+	for w in wheels:
+		var hub := Vector3(w.mount.x, w.radius, w.mount.z)
+		var hub_y := w.mount.y - tuning.rest_length + w.compression
+		var travel := (hub_y - (pose * hub).y) / pose.basis.y.y
+		hub.y += clampf(travel, -CarModel.DROOP, _model.bump.x if w.front else _model.bump.y)
+		w.pivot.transform = pose.translated_local(hub)
+
+
 func _update_wheel_visuals(delta: float) -> void:
 	for w in wheels:
 		w.spin_angle = wrapf(w.spin_angle + w.spin * delta, -PI, PI)
-		w.pivot.position = w.mount - Vector3(0, tuning.rest_length - w.compression, 0)
+		if _model == null:
+			w.pivot.position = w.mount - Vector3(0, tuning.rest_length - w.compression, 0)
 		w.steered.rotation.y = -steer_angle if w.front else -tuning.rear_steer(steer_angle, speed)
 		w.spinner.rotation.x = -w.spin_angle
 	if _model != null:
+		_pose_body(_axle_lift(0, _model.bump.x), _axle_lift(2, _model.bump.y))
 		_model.update(self, delta)

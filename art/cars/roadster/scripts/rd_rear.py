@@ -435,9 +435,11 @@ def build_rear():
                 bm.faces.new((a[k], a[k2], b[k2], b[k])).material_index = 0
     sxs = [-0.925 + 1.85 * i / 22 for i in range(23)]
     sh = []
+    # Stop the outer ends of the shelf behind the rear wheel tubs.
+    shelf_front = lambda x: min(yc(x) + 0.42, RA - 0.35)
     for z in (0.606, 0.594):
         a = [bm.verts.new((x, shelf_y(x), z)) for x in sxs]
-        b = [bm.verts.new((x, yc(x) + 0.42, z)) for x in sxs]
+        b = [bm.verts.new((x, shelf_front(x), z)) for x in sxs]
         strip(bm, a, b, 0)
         sh.append(a)
     strip(bm, sh[0], sh[1], 0)

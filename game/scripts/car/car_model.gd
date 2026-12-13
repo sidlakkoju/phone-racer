@@ -8,6 +8,9 @@ const Actuators := preload("res://scripts/car/car_actuators.gd")
 const Finish := preload("res://scripts/car/car_finish.gd")
 const Shadow := preload("res://scripts/car/car_shadow.gd")
 const WHEEL_KEYS := ["fl", "fr", "rl", "rr"]
+# Hub travel relative to the wheel openings in art/cars/wheel_wells.py.
+# These are visual limits only, independent of the simulated bump stops.
+const DROOP := 0.075
 const STEERING_RATIO := 13.0
 const BRAKE_ON := 0.15
 const TACH_MODEL_RPM := 5046.0
@@ -26,6 +29,8 @@ const UNDER_PARTS := ["body_under", "drive_unit", "battery_pack", "skirt"]
 static var _faded := {}
 
 var scene: Node3D
+var rest_y: float
+var bump: Vector2
 var paint_material: StandardMaterial3D
 var brake_material: StandardMaterial3D
 var reverse_material: StandardMaterial3D
@@ -74,7 +79,11 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -
 	apply_trim(scene, def.trim)
 	actuators = Actuators.new()
 	actuators.build(scene)
-	position = Vector3(0, tuning.ground_offset(), 0)
+	# The shell is authored at factory ride height. A soft spring's theoretical
+	# sag can be greater than the entire car's ground clearance.
+	rest_y = def.factory_tuning.ground_offset()
+	bump = Vector2(0.020 if def.id == "roadster" else 0.014, 0.016)
+	position.y = rest_y
 	for i in 4:
 		var w = wheels[i]
 		var key: String = WHEEL_KEYS[i]

@@ -105,6 +105,9 @@ func _make_car(def: CarDefinition, paint: Color) -> Car:
 
 
 func _settle(c: Car) -> void:
+	if c.model() != null:
+		c.set_parked_suspension(c.tuning)
+		return
 	for w in c.wheels:
 		w.compression = c.tuning.static_compression(w.front)
 		w.pivot.position = w.mount - Vector3(0, c.tuning.rest_length - w.compression, 0)
@@ -170,7 +173,7 @@ func _show_car(def: CarDefinition) -> void:
 
 func _place(c: Car, ground: Vector3, forward: Vector3) -> void:
 	var basis := Basis.looking_at(forward, Vector3.UP)
-	c.global_transform = Transform3D(basis, ground - Vector3(0, c.tuning.ground_offset(), 0))
+	c.global_transform = Transform3D(basis, ground - Vector3(0, c.visual_ground_offset(), 0))
 
 
 func _track_frame(s: float) -> Array:

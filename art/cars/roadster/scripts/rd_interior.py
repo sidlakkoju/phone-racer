@@ -325,7 +325,7 @@ def build_rocket():
         pipe(b, [(cx, yv, cz - 0.0375), (cx, yv, CB.STEP_Z + 0.004)], 0.024, V_AL, collars=True)
         lathe(b, [(CB.STEP_Z, 0.0005), (CB.STEP_Z, 0.050), (CB.STEP_Z + 0.008, 0.050), (CB.STEP_Z + 0.008, 0.0005)], segs=20, axis="z", center=(cx, yv, 0), mat_index=V_BK)
         px = 0.822
-        pipe(b, [(cx + 0.0375, yv, cz), (px, yv, cz), (px, yv, CB.STEP_Z + 0.040), (px, CB.STEP_Y + 0.03, CB.STEP_Z + 0.040), (px, CB.STEP_Y + 0.11, floor_z + 0.034), (px, 0.955, floor_z + 0.034), (px, 1.03, floor_z + 0.10)], 0.021, V_AL, rad=0.05)
+        pipe(b, [(cx + 0.0375, yv, cz), (px, yv, cz), (px, yv, CB.STEP_Z + 0.040), (px, CB.STEP_Y + 0.03, CB.STEP_Z + 0.040), (px, CB.STEP_Y + 0.11, floor_z + 0.034), (px, 0.86, floor_z + 0.034), (px, 0.93, floor_z + 0.10)], 0.021, V_AL, rad=0.05)
         for y in (-0.42, -0.05, 0.32, 0.69):
             box(b, (px - 0.030, y - 0.014, floor_z), (px + 0.030, y + 0.014, floor_z + 0.060), V_BK)
         pipe(b, [(cx, yv, cz + 0.0375 + 0.078), (cx - 0.05, yv - 0.01, cz + 0.16), (cx - 0.10, yv - 0.03, cz + 0.17)], 0.006, V_AL, rad=0.03, segs=8, collars=False)
@@ -416,25 +416,28 @@ def build_rocket():
         new_obj("thruster_fairing_f" + tag, fb, ["paint"], angle=40)
 
     bm = bmesh.new()
-    fy = FA - FR - 0.10
     ftop = F_STOW + 0.205
     # the rear risers run straight up from each nozzle, through the carbon shelf and into the white body,
     # as on the real car. The nozzle's own pipe ends inside this sleeve
     SLV0, RISE = R_STOW + 0.088, 0.815
     px = 0.822
+    # Keep the manifold behind the wheel wells. Run both forward feeds
+    # inboard of the liners until they are past the front tyres at full lock.
+    mx, my = 0.395, 0.93
     lines = [
-        ([(px, 1.03, floor_z + 0.10), (px, 1.10, 0.34), (0.62, 1.17, 0.34)], 0.021),
-        ([(0.62, 1.17, 0.34), (-0.62, 1.17, 0.34)], 0.021),
-        ([(0.62, 1.17, 0.34), (0.86, fy + 0.05, 0.36), (ftx - 0.03, fty + 0.06, ftop - 0.065), (ftx - 0.014, fty + 0.010, ftop - 0.065)], 0.013),
-        ([(-0.62, 1.17, 0.34), (-0.86, fy + 0.05, 0.36), (-(ftx - 0.03), fty + 0.06, ftop - 0.065), (-(ftx - 0.014), fty + 0.010, ftop - 0.065)], 0.013),
-        ([(0.62, 1.17, 0.34), (0.66, 1.75, 0.36), (0.78, 1.95, 0.38)], 0.015),
-        ([(-0.62, 1.17, 0.34), (-0.66, 1.75, 0.36), (-0.78, 1.95, 0.38)], 0.015),
+        ([(px, my, floor_z + 0.10), (px, my, 0.34), (mx, my, 0.34)], 0.021),
+        ([(mx, my, 0.34), (-mx, my, 0.34)], 0.021),
         ([(cx, yv, CB.STEP_Z + 0.004), (cx, yv, 0.275), (0.56, -0.95, 0.275), (0.60, -1.72, 0.50), (0.66, -1.86, RISE - 0.03), (RX - 0.03, RY + 0.03, RISE - 0.02)], 0.019),
         ([(0.56, -0.95, 0.275), (-0.56, -0.95, 0.275), (-0.60, -1.72, 0.50), (-0.66, -1.86, RISE - 0.03), (-(RX - 0.03), RY + 0.03, RISE - 0.02)], 0.019),
     ]
+    for sx in (-1, 1):
+        lines.append(([(sx * mx, my, 0.34), (sx * 0.86, my, 0.36),
+                       (sx * (ftx - 0.014), fty + 0.010, ftop - 0.065)], 0.013))
+        lines.append(([(sx * mx, my, 0.34), (sx * mx, 1.82, 0.36),
+                       (sx * 0.78, 1.95, 0.38)], 0.015))
     for ln, rr in lines:
         pipe(bm, ln, rr, 0, rad=0.05, segs=10, collars=False)
-    for c in ((0.62, 1.17, 0.34), (-0.62, 1.17, 0.34), (0.56, -0.95, 0.275)):
+    for c in ((mx, my, 0.34), (-mx, my, 0.34), (0.56, -0.95, 0.275)):
         box(bm, (c[0] - 0.035, c[1] - 0.035, c[2] - 0.035), (c[0] + 0.035, c[1] + 0.035, c[2] + 0.035), 1)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     for sx in (-1, 1):
