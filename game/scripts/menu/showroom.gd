@@ -385,9 +385,13 @@ func _garage(delta: float) -> Transform3D:
 		inspection.step(drive.tuning_panel, display, delta)
 	# Blend in polar coordinates so even a change between opposite ends of
 	# the car travels around the body instead of cutting through it.
-	# Look across from the other side in Lineup so pole is on the left.
-	var angle := lerp_angle(lerpf(0.715 + 0.37 * pull, -PI * 0.5, _wide), inspection.orbit.x, _rear)
-	var dist := lerpf((7.45 + 5.0 * _wide + 1.6 * pull) * zoom, inspection.orbit.y, _rear)
+	# At pole look down the straight to keep both following cars in view.
+	# Cross to the other side in Lineup so pole is on the left.
+	var pole := 1.0 - smoothstep(0.0, 1.0, _pan)
+	var close_angle := lerpf(0.715, 0.21, pole) + 0.37 * pull
+	var angle := lerp_angle(lerpf(close_angle, -PI * 0.5, _wide), inspection.orbit.x, _rear)
+	var close_dist := 7.45 + 0.55 * pole + 1.6 * pull
+	var dist := lerpf(lerpf(close_dist, 12.45, _wide) * zoom, inspection.orbit.y, _rear)
 	var elev := lerpf(1.52 + 10.0 * _wide + 1.55 * pull, inspection.orbit.z, _rear)
 	var eye := ground + (fwd * cos(angle) + side * sin(angle)) * dist + Vector3.UP * elev
 	var detail := side * inspection.aim.x + Vector3.UP * inspection.aim.y - fwd * inspection.aim.z

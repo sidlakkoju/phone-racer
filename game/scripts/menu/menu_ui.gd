@@ -366,7 +366,9 @@ func _poster(def: CarDefinition) -> void:
 	_xf = base
 	draw_set_transform_matrix(base)
 	var specs := "%s   /   %s  %s" % [stats.weight, CarStats.zero_label(), stats.zero_100]
-	italic(Vector2(MARGIN, size.y - 276), specs.to_upper(), 23, TEXT, 800, 2)
+	# On wide phones keep the stats close to the swatches, below the next grid box.
+	var gap := lerpf(12.0, 38.0, smoothstep(760.0, 900.0, size.y))
+	italic(Vector2(MARGIN, size.y - 238.0 - gap), specs.to_upper(), 23, TEXT, 800, 2)
 
 
 func _paints(def: CarDefinition) -> void:
