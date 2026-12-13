@@ -60,7 +60,7 @@ func overview(manual := true) -> void:
 
 func drag(motion: Vector2) -> void:
 	_manual = true
-	_turn.x -= motion.x * 0.006
+	_turn.x += motion.x * 0.006
 	_turn.y = clampf(_turn.y + motion.y * 0.005, -1.1, 1.15)
 
 

@@ -53,6 +53,15 @@ func _drag(p: Vector2) -> void:
 	root.push_input(e, true)
 
 
+func _orbit(at: Vector2, motion: Vector2) -> void:
+	if rendered:
+		_press(at, true)
+		_drag(at + motion)
+		_press(at + motion, false)
+	else:
+		d.showroom.inspection.drag(motion)
+
+
 func _set_slider(fraction: float) -> void:
 	var row := panel.selected_row()
 	var value := lerpf(d.schema.min_value(row), d.schema.max_value(row), fraction)
@@ -83,14 +92,10 @@ func _run() -> void:
 	var original := fixed.transform
 	var old_control := gt.model().actuators.control.duplicate()
 	var start := room.camera.global_position
-	if rendered:
-		var at := _point("part:rear_steer_low")
-		_press(at, true)
-		_drag(at + Vector2(265, 22))
-		_press(at + Vector2(265, 22), false)
-	else:
-		room.inspection.drag(Vector2(265, 22))
+	var at := _point("part:rear_steer_low") if rendered else Vector2.ZERO
+	_orbit(at, Vector2(-265, 22))
 	await _wait(110)
+	_check(gt.to_local(room.camera.global_position).z < 0 and room.camera.global_position.y > start.y, "dragging left and down reveals the nose and raises the view")
 	_check(room.camera.global_position.distance_to(start) > 4.0 and d.schema.field(panel.selected_row()) == "downforce_rear", "drag orbits without selecting the starting pin")
 	if rendered:
 		var p := _point("part:downforce_front")
@@ -135,6 +140,10 @@ func _run() -> void:
 	_set_slider(1.0)
 	await _wait(80)
 	_check(flap.rotation.x < -0.4 and live.transform == rest and room.inspection.group == "flap", "the Roadster hood moves only on the display model")
+	var before := room.inspection.orbit
+	_orbit(panel.size * Vector2(0.68, 0.45), Vector2(30, -22))
+	await _wait(45)
+	_check(room.inspection.orbit.x > before.x and room.inspection.orbit.z < before.z, "dragging right and up in advanced tuning turns toward the rear and lowers the view")
 	panel.visible = false
 	_check(not d.time.paused and d.camera.current and d.car.visible and d.hud.visible, "Done returns to the running drive")
 	d.time.pause()
