@@ -11,6 +11,7 @@ var _prev_s := -1.0
 var _rows := PackedStringArray()
 var _clock := 0.0
 var _lap_start := -1.0
+var _write_task := -1
 var best := INF
 
 
@@ -65,16 +66,35 @@ func restore_state(s: Array) -> void:
 func _finish_lap() -> void:
 	if _lap_start >= 0.0 and _rows.size() > 100:
 		var lap := _clock - _lap_start
-		var cut := 0
-		for r in _rows:
-			if float(r.split(",")[4]) < 0.8:
-				cut += 1
 		var name := "lap_%s_%.3f.csv" % [Time.get_datetime_string_from_system().replace(":", "-"), lap]
-		var f := FileAccess.open(OUT_DIR + "/" + name, FileAccess.WRITE)
-		if f != null:
-			f.store_line("t,s,d,kmh,surface,steer,throttle,brake,slip")
-			f.store_string("\n".join(_rows))
-			f.close()
-		print("LAP %.3f  off-surface samples %d  saved %s" % [lap, cut, name])
+		# Hand off the completed array. The next lap and rewind only touch the
+		# fresh array, so saving never reads data the physics thread mutates.
+		_wait_for_save()
+		_write_task = WorkerThreadPool.add_task(_save_lap.bind(_rows, lap, name), false, "Save lap telemetry")
 	_lap_start = _clock
-	_rows.clear()
+	_rows = PackedStringArray()
+
+
+static func _save_lap(rows: PackedStringArray, lap: float, filename: String) -> void:
+	var cut := 0
+	for r in rows:
+		if float(r.get_slice(",", 4)) < 0.8:
+			cut += 1
+	var f := FileAccess.open(OUT_DIR + "/" + filename, FileAccess.WRITE)
+	if f == null:
+		push_warning("Could not write %s (%s)" % [filename, error_string(FileAccess.get_open_error())])
+		return
+	f.store_line("t,s,d,kmh,surface,steer,throttle,brake,slip")
+	f.store_string("\n".join(rows))
+	f.close()
+	print("LAP %.3f  off-surface samples %d  saved %s" % [lap, cut, filename])
+
+
+func _wait_for_save() -> void:
+	if _write_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_write_task)
+		_write_task = -1
+
+
+func _exit_tree() -> void:
+	_wait_for_save()
