@@ -822,6 +822,7 @@ func _build_menu() -> void:
 	menu.drive = self
 	add_child(menu)
 	remote.on_menu = menu.handle_command
+	remote.prepare_car = _prepare_phone_tuning
 	showroom = Showroom.new()
 	showroom.drive = self
 	add_child(showroom)
@@ -923,6 +924,15 @@ func exit_menu() -> void:
 	tuning_panel.visible = false
 	AudioServer.set_bus_mute(0, false)
 	_refresh_car()
+
+
+func _prepare_phone_tuning(id: String, requesting_schema: bool) -> bool:
+	if menu.active:
+		if menu.car_def().id != id:
+			return false
+		if requesting_schema and car.definition != menu.car_def():
+			_refresh_car()
+	return car.definition.id == id
 
 
 ## Tuning edits the actual car, which otherwise keeps its previous definition

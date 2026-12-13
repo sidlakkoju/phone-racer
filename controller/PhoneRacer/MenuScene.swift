@@ -5,7 +5,7 @@ import UIKit
 enum MenuBackdrop: Equatable {
     case car(file: String, paint: [Double]?)
     case track(file: String, lighting: Int, start: [Double]?, dimmed: Bool)
-    case grid(track: String, lighting: Int, car: String, paints: [[Double]], layout: GridLayout)
+    case grid(Venue)
     case drawn(id: String, outline: [SIMD2<Double>], crossings: [TrackCrossing], lighting: Int, dimmed: Bool)
 }
 
@@ -13,6 +13,10 @@ struct MenuSceneView: UIViewRepresentable {
     let backdrop: MenuBackdrop
     let focusShift: CGFloat
     let fallbackCar: String?
+    var detail = ""
+    var preview: TuningPreview?
+    var hinges: [Hinge] = []
+    var onPick: ((String) -> Void)?
 
     func makeUIView(context: Context) -> SCNView {
         context.coordinator.view
@@ -20,6 +24,10 @@ struct MenuSceneView: UIViewRepresentable {
 
     func updateUIView(_ view: SCNView, context: Context) {
         context.coordinator.focusShift = Float(focusShift)
+        context.coordinator.onPick = onPick
+        context.coordinator.focus(detail)
+        context.coordinator.hinges = hinges
+        context.coordinator.preview = preview
         context.coordinator.show(backdrop, fallbackCar: fallbackCar)
     }
 
@@ -108,7 +116,15 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
     private let shadowCatcher = SCNNode()
     private let beacon = SCNNode()
     private let gridNode = SCNNode()
-    private var grid: GridLayout?
+    private var grid: Venue?
+    var onPick: ((String) -> Void)?
+    private var detail = ""
+    var hinges: [Hinge] = []
+    var preview: TuningPreview? {
+        didSet { if let preview { rig?.apply(preview) } }
+    }
+    private var rig: PreviewRig?
+    private var turn: Float = 0
     private var gridRequest = 0
     private var studioEnvironment: UIImage?
     private var studioBackground: UIImage?
@@ -213,6 +229,7 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
         blobMaterial.writesToDepthBuffer = false
         blob.materials = [blobMaterial]
         shadowCatcher.geometry = blob
+        shadowCatcher.categoryBitMask = 2
         shadowCatcher.eulerAngles.x = -.pi / 2
         shadowCatcher.position.y = 0.004
         shadowCatcher.renderingOrder = -5
@@ -233,6 +250,7 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
         beacon.runAction(.repeatForever(.sequence([.fadeOpacity(to: 0.35, duration: 0.9), .fadeOpacity(to: 1, duration: 0.9)])))
         scene.rootNode.addChildNode(beacon)
 
+        view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(pick(_:))))
         let pan = UIPanGestureRecognizer(target: self, action: #selector(onPan(_:)))
         pan.maximumNumberOfTouches = 1
         pan.delegate = self
@@ -244,6 +262,8 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
     }
 
     func teardown() {
+        request += 1
+        clearGrid()
         view.isPlaying = false
         slot.childNodes.forEach { $0.removeFromParentNode() }
     }
@@ -254,21 +274,26 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
         current = backdrop
         if case .grid = backdrop {} else { clearGrid() }
         switch backdrop {
-        case let .grid(file, lighting, carFile, paints, layout):
+        case let .grid(venue):
             dimmed = false
-            let place = { [weak self] in
+            let track = venue.track
+            let file = track.hasModel ? track.model : "drawn:\(track.id)"
+            let place: (SCNNode) -> Void = { [weak self] model in
                 guard let self else { return }
-                self.grid = layout
-                self.applySky(lighting)
+                self.applySky(venue.lighting)
                 self.beacon.isHidden = true
                 self.applyDim()
-                self.placeGrid(car: carFile, paints: paints, layout: layout)
+                self.placeGrid(venue, on: model)
             }
-            if case let .grid(oldFile, _, _, _, _) = previous, oldFile == file, currentFile == file {
-                place()
-                return
+            if currentFile != file { clearGrid() }
+            if !track.hasModel && currentFile != file {
+                request += 1
+                let node = Self.drawnTrack(outline: track.outline, crossings: track.crossings)
+                attach(node, file: file, track: true)
+                place(node)
+            } else {
+                load(file: file, track: true, ready: place)
             }
-            load(file: file, track: true) { _ in place() }
         case let .car(file, paint):
             if case let .car(oldFile, _) = previous, oldFile == file, currentFile == file {
                 applyPaint(paint)
@@ -342,8 +367,9 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
             self.view.prepare([node]) { _ in
                 DispatchQueue.main.async {
                     guard ticket == self.request else { return }
-                    self.attach(node, file: file, track: track)
-                    ready(node)
+                    let instance = track ? node.clone() : Self.paintableClone(node)
+                    self.attach(instance, file: file, track: track)
+                    ready(instance)
                 }
             }
         }
@@ -497,7 +523,7 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
             keyLight.light?.color = UIColor(red: 0.62, green: 0.72, blue: 1, alpha: 1)
             keyLight.light?.intensity = 520
             keyLight.position = SCNVector3(-220, 380, 160)
-            fillLight.light?.intensity = 90
+            fillLight.light?.intensity = 240
             scene.fogColor = UIColor(red: 0.03, green: 0.045, blue: 0.09, alpha: 1)
         default:
             scene.lightingEnvironment.intensity = 1.4
@@ -523,6 +549,7 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
     }
 
     private func clearGrid() {
+        rig = nil
         gridRequest += 1
         let had = grid != nil
         grid = nil
@@ -531,27 +558,70 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
         if had { settleUntil = CACurrentMediaTime() + 1.6 }
     }
 
-    private func placeGrid(car: String, paints: [[Double]], layout: GridLayout) {
+    func focus(_ field: String) {
+        guard field != detail else { return }
+        detail = field
+        turn = 0
+        zoom = 1
+        pitch = 0.22
+    }
+
+    @objc private func pick(_ gesture: UITapGestureRecognizer) {
+        guard let grid, let onPick else { return }
+        for hit in view.hitTest(gesture.location(in: view), options: [.searchMode: SCNHitTestSearchMode.all.rawValue, .categoryBitMask: 1]) {
+            var root = hit.node
+            while let parent = root.parent, parent !== gridNode { root = parent }
+            guard root.parent === gridNode, let id = root.name else { continue }
+            if grid.view == .lineup { onPick(id); return }
+            let p = root.convertPosition(hit.worldCoordinates, from: nil)
+            if abs(p.x) > 0.65 && p.y < 0.75 {
+                onPick(p.z > 0 ? "rear_steer_low" : "max_steer_deg")
+            } else if p.z > 0.7 {
+                onPick(p.y < 0.55 && id == "roadster" ? "fan_downforce" : "downforce_rear")
+            } else {
+                onPick(p.z < -0.55 ? "downforce_front" : "spring_front")
+            }
+            return
+        }
+    }
+
+    private func placeGrid(_ venue: Venue, on model: SCNNode) {
+        let old = grid
+        if old?.track.id != venue.track.id || old?.view != venue.view || old?.focus != venue.focus {
+            turn = 0
+            zoom = 1
+            pitch = 0.22
+            if old?.track.id != venue.track.id || old?.view != venue.view { cameraPrimed = false }
+        }
+        grid = venue
+        cameraNode.camera?.zNear = 0.08
+        if old?.cars == venue.cars && old?.layout == venue.layout && gridNode.parent != nil { return }
+        rig = nil
         gridRequest += 1
         let ticket = gridRequest
-        ModelCache.shared.node(car) { [weak self] source in
-            DispatchQueue.main.async {
-                guard let self, let source, ticket == self.gridRequest, let model = self.slot.childNodes.first(where: { $0 !== self.gridNode }) else { return }
-                self.gridNode.childNodes.forEach { $0.removeFromParentNode() }
-                self.gridNode.position = model.position
-                if self.gridNode.parent == nil { self.slot.addChildNode(self.gridNode) }
-                for (k, paint) in paints.enumerated() where k < layout.slots.count {
-                    let s = layout.slots[k]
-                    guard s.count >= 5 else { continue }
-                    let c = Self.paintableClone(source)
-                    c.position = SCNVector3(Float(s[0]), Float(s[1]), Float(s[2]))
-                    c.eulerAngles = SCNVector3(0, atan2(-Float(s[3]), -Float(s[4])), 0)
-                    self.tuneCarMaterials(c)
-                    self.applyPaint(paint, to: c)
-                    self.gridNode.addChildNode(c)
+        gridNode.childNodes.forEach { $0.removeFromParentNode() }
+        gridNode.position = model.position
+        if gridNode.parent == nil { slot.addChildNode(gridNode) }
+        for (k, car) in venue.cars.enumerated() {
+            guard let s = venue.slot(k) else { continue }
+            ModelCache.shared.node(car.file) { [weak self] source in
+                guard let self, let source, ticket == self.gridRequest else { return }
+                let c = Self.paintableClone(source)
+                c.name = car.id
+                c.position = SCNVector3(Float(s[0]), Float(s[1]), Float(s[2]))
+                c.eulerAngles.y = atan2(-Float(s[3]), -Float(s[4]))
+                self.tuneCarMaterials(c)
+                self.applyPaint(car.paint, to: c)
+                let shadow = self.shadowCatcher.clone()
+                shadow.isHidden = false
+                shadow.scale = SCNVector3(2.9, 5.9, 1)
+                shadow.position.y = 0.035
+                c.addChildNode(shadow)
+                self.gridNode.addChildNode(c)
+                if let preview = self.preview, k == 0 {
+                    self.rig = PreviewRig(car: c, hinges: self.hinges)
+                    self.rig?.apply(preview)
                 }
-                self.cameraNode.camera?.zNear = 0.1
-                self.settleUntil = CACurrentMediaTime() + 2
             }
         }
     }
@@ -584,7 +654,7 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
     func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
         let dt = Float(lastTime == 0 ? 0 : min(time - lastTime, 0.1))
         lastTime = time
-        if !touching {
+        if !touching && grid == nil {
             let idle = Float(CACurrentMediaTime() - idleSince)
             let auto = autoSpeed * min(max((idle - 1.5) / 1.5, 0), 1)
             yawVelocity += (auto - yawVelocity) * min(dt * 1.8, 1)
@@ -595,16 +665,14 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
         let wantEye: SIMD3<Float>
         let wantLook: SIMD3<Float>
         let wantFov: Float
-        if let g = grid, isTrack, let model = slot.childNodes.first(where: { $0 !== gridNode }) {
-            let world = spinner.simdWorldTransform
-            let off = SIMD3<Float>(model.simdPosition.x, 0, model.simdPosition.z)
-            let look = SIMD3<Float>(Float(g.look[0]), Float(g.look[1]), Float(g.look[2])) + off
-            var eye = SIMD3<Float>(Float(g.eye[0]), Float(g.eye[1]), Float(g.eye[2])) + off
-            let side = simd_normalize(simd_cross(simd_normalize(look - eye), SIMD3<Float>(0, 1, 0)))
-            eye -= side * sin(Float(time) * 0.15) * 0.8
-            wantEye = Self.apply(world, eye)
-            wantLook = Self.apply(world, look)
-            wantFov = Float(g.fov)
+        if let grid, isTrack, let s = grid.slot(grid.focus) {
+            let pose = grid.camera(slot: s, turn: turn, pitch: pitch, zoom: zoom, detail: detail)
+            let world = gridNode.simdWorldTransform
+            let side = simd_normalize(simd_cross(pose.look - pose.eye, SIMD3<Float>(0, 1, 0)))
+            let offset = side * (shownFocus * simd_distance(pose.eye, pose.look) * 0.29)
+            wantEye = Self.apply(world, pose.eye - offset)
+            wantLook = Self.apply(world, pose.look - offset)
+            wantFov = pose.fov
         } else {
             let distance = isTrack ? radius * zoom : radius / sin(Float(15).degreesToRadians) * 0.95 * zoom
             let p = pitch
@@ -658,8 +726,8 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
             let dy = Float(t.y - lastPanY)
             lastPanX = t.x
             lastPanY = t.y
-            yaw += dx * 0.009
-            let lo: Float = isTrack ? 0.25 : 0.02
+            if grid != nil { turn += dx * 0.009 } else { yaw += dx * 0.009 }
+            let lo: Float = isTrack && grid == nil ? 0.25 : 0.02
             let hi: Float = isTrack ? 1.35 : 0.75
             pitch = min(max(pitch + dy * 0.004, lo), hi)
         default:
@@ -869,7 +937,7 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
                 normals.append(SCNVector3(0, 1, 0))
                 if i < n {
                     let v = Int32(i * 2)
-                    idx += [v, v + 1, v + 2, v + 1, v + 3, v + 2]
+                    idx += [v, v + 2, v + 1, v + 1, v + 2, v + 3]
                 }
             }
             let geo = SCNGeometry(
@@ -903,7 +971,7 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
         let scale = max(1, extent / 600)
         root.addChildNode(ribbon(width: 26 * scale, raise: 0.02, color: UIColor(red: 0.62, green: 0.58, blue: 0.5, alpha: 1), name: "verge"))
         root.addChildNode(ribbon(width: 18 * scale, raise: 0.06, color: UIColor(white: 0.26, alpha: 1), name: "road", emission: UIColor(white: 0.035, alpha: 1)))
-        let line = ribbon(width: 0.8 * scale, raise: 0.09, color: UIColor(white: 0.92, alpha: 1), name: "line", emission: UIColor(white: 0.25, alpha: 1))
+        let line = ribbon(width: 0.16 * scale, raise: 0.09, color: UIColor(white: 0.92, alpha: 1), name: "line", emission: UIColor(white: 0.25, alpha: 1))
         root.addChildNode(line)
 
         for i in stride(from: 0, to: n, by: 2) where lift[i] > 1.5 {
@@ -924,7 +992,7 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
             let a = path[0]
             let b = path[1]
             let t = simd_normalize(b - a)
-            let start = SCNBox(width: CGFloat(18 * scale), height: 0.05, length: CGFloat(3 * scale), chamferRadius: 0)
+            let start = SCNBox(width: CGFloat(18 * scale), height: 0.05, length: CGFloat(0.35 * scale), chamferRadius: 0)
             let sm = SCNMaterial()
             sm.lightingModel = .constant
             sm.diffuse.contents = UIColor.white

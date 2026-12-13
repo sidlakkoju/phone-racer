@@ -5,7 +5,8 @@ enum Gr {
     static let green = Color(red: 57 / 255, green: 217 / 255, blue: 138 / 255)
     static let red = Color(red: 1, green: 59 / 255, blue: 48 / 255)
     static let night = Color(red: 157 / 255, green: 180 / 255, blue: 1)
-    static let ink = Color(white: 0.067)
+    static let ink = Color(red: 12/255, green: 13/255, blue: 17/255)
+    static let cream = Color(red: 1, green: 248/255, blue: 233/255)
     static let soft = Color(white: 0.9)
     static let dim = Color(white: 0.604)
     static let faint = Color(white: 0.42)
@@ -55,11 +56,11 @@ struct GrGlass: ViewModifier {
 
     func body(content: Content) -> some View {
         content.background {
-            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: min(radius, 9), style: .continuous)
             shape.fill(.ultraThinMaterial)
                 .environment(\.colorScheme, .dark)
-                .overlay(shape.fill(Color(white: 0.055).opacity(opacity)))
-                .overlay(shape.strokeBorder(Color.white.opacity(0.07), lineWidth: 1))
+                .overlay(shape.fill(Gr.ink.opacity(min(1, opacity + 0.16))))
+                .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
         }
     }
 }
@@ -77,6 +78,23 @@ struct GrExtruded: ViewModifier {
 }
 
 extension View {
+    func slanted() -> some View {
+        transformEffect(CGAffineTransform(a: 1, b: 0, c: -0.17, d: 1, tx: 3, ty: 0))
+    }
+
+    func stamp(_ size: CGFloat = 14, selected: Bool = false) -> some View {
+        font(Gr.title(size)).slanted()
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .foregroundStyle(selected ? Gr.ink : Gr.cream)
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background {
+                Capsule().fill(selected ? Gr.cream : Gr.ink)
+                    .shadow(color: .black.opacity(0.5), radius: 0, y: 3)
+            }
+    }
+
     func grGlass(_ radius: CGFloat = 20, opacity: Double = 0.62) -> some View {
         modifier(GrGlass(radius: radius, opacity: opacity))
     }
@@ -124,7 +142,7 @@ struct LeaderRow: View {
                 .lineLimit(1)
                 .layoutPriority(2)
         }
-        .font(Gr.mono(size, bold: on))
+        .font(Gr.title(size + 1, heavy: on).italic())
         .foregroundStyle(on ? Gr.ink : Gr.soft)
     }
 }

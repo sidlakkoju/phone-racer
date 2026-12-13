@@ -35,6 +35,7 @@ const STAND_IN_CLASSES := ["barrier", "tyres", "armco"]
 const SKIP_MATERIALS := ["env_fence"]
 
 var out_dir := ""
+var _hinges := {}
 var _textures := {}
 var _materials := {}
 var _means := {}
@@ -164,6 +165,9 @@ func _run() -> void:
 		})
 		if id == "circuit":
 			tracks[-1]["grid"] = _grid_layout(track)
+		elif id == "playground":
+			tracks[-1]["grid"] = _start_layout(Playground.spawn_transform())
+			tracks[-1]["runway"] = _start_layout(Playground.runway_start())
 	var catalog := {
 		"version": 1,
 		"cars": _cars(),
@@ -197,6 +201,7 @@ func _cars() -> Array:
 			"paints": paints,
 			"model": "car_%s.usdz" % def.id,
 			"source": _car_source(def),
+			"hinges": _hinges.get(def.id, []),
 			"available": CarCatalog.available(i),
 		})
 	return cars
@@ -217,6 +222,19 @@ func _export_built_car(def: CarDefinition) -> String:
 		m.resource_name = "paint"
 	if car._model != null and car._model.paint_material != null:
 		car._model.paint_material.resource_name = "paint"
+	# USDZ retains the hinge nodes but drops glTF extras. Record travel
+	# relative to the exported pose (linked aero starts at high load).
+	var hinges := []
+	if car.model() != null:
+		for part: Dictionary in car.model().actuators._parts:
+			if part.group not in ["wing", "flap", "aero"] or not part.has("angles"):
+				continue
+			var axis: Vector3 = part.axis
+			var low: float = part.angles.low - part.angles.high if part.group == "aero" else 0.0
+			var high: float = 0.0 if part.group == "aero" else part.angles.high
+			hinges.append({"name": part.node.name, "group": part.group, "low": low, "high": high,
+					"axis": [axis.x, -axis.z, axis.y], "start": part.pitch_start})
+	_hinges[def.id] = hinges
 	var visuals := car.find_child("Visuals", false, false) as Node3D
 	var root := Node3D.new()
 	root.name = "car_%s" % def.id
@@ -244,6 +262,14 @@ func _drop_hidden(node: Node) -> void:
 			child.free()
 		else:
 			_drop_hidden(child)
+
+
+func _start_layout(start: Transform3D) -> Dictionary:
+	var p := Vector3(start.origin.x, 0, start.origin.z)
+	var f := -start.basis.z
+	var eye := p - f * 9 + start.basis.x * 5 + Vector3.UP * 2.4
+	var look := p + f * 4 + Vector3.UP
+	return {"slots": [[p.x, p.y, p.z, f.x, f.z]], "eye": [eye.x, eye.y, eye.z], "look": [look.x, look.y, look.z], "fov": 36.0}
 
 
 func _grid_layout(track: RaceTrack) -> Dictionary:

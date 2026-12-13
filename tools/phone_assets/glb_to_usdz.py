@@ -197,6 +197,18 @@ def main():
     reset_scene()
     import_glb(os.path.abspath(args.input))
     clean_names()
+    # Blender 5.3 aborts inside USD export on the imported Roadster
+    # sunshade. Rebuild its untextured shader with the same PBR inputs.
+    shade = bpy.data.materials.get("sunshade")
+    if shade and shade.node_tree:
+        source = shade.node_tree.nodes.get("Principled BSDF")
+        if source:
+            visor = bpy.data.materials.new("visor")
+            visor.use_nodes = True
+            target = visor.node_tree.nodes.get("Principled BSDF")
+            for key in ("Base Color", "Metallic", "Roughness", "Alpha"):
+                target.inputs[key].default_value = source.inputs[key].default_value
+            shade.user_remap(visor)
     before = total_tris()
     decimate(args.max_tris, args.min_object_tris, args.sharp_angle)
     alphas = material_alphas()

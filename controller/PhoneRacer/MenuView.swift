@@ -7,6 +7,10 @@ enum MenuStyle {
 
 struct MenuView: View {
     let store: MenuStore
+    let tuning: TuningStore
+    @State private var lineup = false
+    @State private var inspecting = false
+    @State private var flyover = false
     let haptics: HapticsPlayer
     let onSettings: () -> Void
     @State private var dialog: TrackDialog?
@@ -26,7 +30,8 @@ struct MenuView: View {
                 MenuSceneView(
                     backdrop: backdrop,
                     focusShift: focusShift,
-                    fallbackCar: store.car?.model ?? store.catalog.cars.first?.model
+                    fallbackCar: store.car?.model ?? store.catalog.cars.first?.model,
+                    onPick: lineup ? choose : nil
                 )
                 .ignoresSafeArea()
                 shade
@@ -61,6 +66,13 @@ struct MenuView: View {
             .foregroundStyle(.white)
         }
         .background(Color.black)
+        .onChange(of: store.state.screen) { _, _ in
+            lineup = false
+            flyover = false
+        }
+        .fullScreenCover(isPresented: $inspecting) {
+            TuningView(store: tuning, menu: store)
+        }
         .animation(Gr.glide, value: store.state.screen)
         .animation(Gr.spring, value: dialog?.id)
     }
@@ -76,8 +88,9 @@ struct MenuView: View {
     }
 
     private var focusShift: CGFloat {
+        if lineup { return 0 }
         switch store.state.screen {
-        case "mode": return -0.05
+        case "mode": return 0.55
         case MenuStore.draw: return 0
         default: return 0.42
         }
@@ -85,29 +98,25 @@ struct MenuView: View {
 
     private var backdrop: MenuBackdrop {
         let s = store.state
-        let carFile = store.car?.model ?? "car_\(s.car).usdz"
-        let track = store.track
-        if let track, !track.hasModel, track.outline.count >= 3, ["track", "mode", MenuStore.draw].contains(s.screen) {
-            return .drawn(id: track.id, outline: track.outline, crossings: track.crossings, lighting: s.lighting, dimmed: s.screen != "track")
+        if !store.drawing && !(s.screen == "track" && flyover) {
+            return store.venue(lineup: lineup)
         }
-        switch s.screen {
-        case "mode" where track?.grid != nil:
-            let file = track?.model ?? "track_\(s.track).usdz"
-            return .grid(track: file, lighting: s.lighting, car: carFile, paints: store.gridPaints, layout: track!.grid!)
-        case "mode" where !(track?.modes.contains("race") ?? true) && !(track?.hasModel ?? false):
-            return .car(file: carFile, paint: store.paintRGB)
-        case "track", "mode", MenuStore.draw:
-            let file = track?.model ?? "track_\(s.track).usdz"
-            return .track(file: file, lighting: s.lighting, start: track?.start, dimmed: s.screen != "track")
-        default:
-            return .car(file: carFile, paint: store.paintRGB)
+        if let track = store.track, !track.hasModel, track.outline.count >= 3 {
+            return .drawn(id: track.id, outline: track.outline, crossings: track.crossings, lighting: s.lighting, dimmed: store.drawing)
         }
+        return .track(file: store.track?.model ?? "", lighting: s.lighting, start: store.track?.start, dimmed: store.drawing)
+    }
+
+    private func choose(_ id: String) {
+        haptics.tap()
+        if id != store.state.car { store.set("car", id) }
+        lineup = false
     }
 
     private var topBar: some View {
         HStack(spacing: 10) {
-            Text("Phone Racer")
-                .font(Gr.title(15))
+            Text("PHONE RACER  /////")
+                .font(Gr.title(17)).slanted()
                 .grLegible()
                 .fixedSize()
             Spacer(minLength: 6)
@@ -136,8 +145,7 @@ struct MenuView: View {
                     store.go(to: s)
                 } label: {
                     Text(s.uppercased())
-                        .font(Gr.mono(11))
-                        .tracking(1)
+                        .font(Gr.title(14)).slanted()
                         .foregroundStyle(i == step ? Gr.ink : Color(white: 0.81))
                         .frame(width: w, height: 28)
                         .contentShape(Rectangle())
@@ -208,7 +216,7 @@ struct MenuView: View {
                 case "mode":
                     ModeStepPanel(store: store, haptics: haptics)
                 default:
-                    CarStepPanel(store: store, haptics: haptics)
+                    if !lineup { CarStepPanel(store: store, haptics: haptics) }
                 }
             }
             .frame(width: panelWidth, alignment: .topLeading)
@@ -224,13 +232,17 @@ struct MenuView: View {
                 case "mode":
                     ModeHero(store: store)
                 default:
-                    CarHero(store: store)
+                    EmptyView()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .topTrailing)
             .padding(.top, 8)
             .id("right-\(store.state.screen)")
             .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 14)), removal: .opacity))
+            if lineup && step == 0 {
+                HStack(spacing: 0) { carButtons }
+                    .padding(.top, 5)
+            }
             VStack {
                 Spacer(minLength: 0)
                 ZStack(alignment: .bottom) {
@@ -241,6 +253,19 @@ struct MenuView: View {
                                 store.back()
                             }
                             .transition(.opacity.combined(with: .scale(scale: 0.7)))
+                        }
+                        if step == 0 {
+                            Button { lineup.toggle() } label: {
+                                Text(lineup ? "CLOSE" : "LINEUP").stamp()
+                            }
+                            if !lineup {
+                                carButtons
+                                Button { inspecting = true } label: { Text("TUNE ↗").stamp() }
+                            }
+                        } else if step == 1 {
+                            Button { flyover.toggle() } label: {
+                                Text(flyover ? "ON TRACK" : "FLYOVER").stamp()
+                            }
                         }
                         Spacer(minLength: 0)
                         PrimaryButton(title: nextTitle, enabled: nextEnabled) {
@@ -260,13 +285,23 @@ struct MenuView: View {
         }
     }
 
+    @ViewBuilder private var carButtons: some View {
+        ForEach(store.catalog.cars.filter(\.available)) { car in
+            Button { choose(car.id) } label: {
+                Text(car.shortName).stamp(selected: car.id == store.state.car)
+            }
+            .frame(maxWidth: lineup ? .infinity : nil)
+            .accessibilityLabel(car.name)
+        }
+    }
+
     private var nextEnabled: Bool {
         store.state.screen != "car" || (store.car?.available ?? true)
     }
 
     private var nextTitle: String {
         switch store.state.screen {
-        case "track": return "Next: Mode →"
+        case "track": return "Mode ↗"
         case "mode":
             switch store.state.mode {
             case "free": return "Start driving →"
@@ -274,7 +309,7 @@ struct MenuView: View {
             case "topspeed": return "Start top speed →"
             default: return "Start race →"
             }
-        default: return "Next: Track →"
+        default: return "Track ↗"
         }
     }
 
@@ -314,13 +349,13 @@ struct PrimaryButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(Gr.title(16))
+            Text(title.uppercased())
+                .font(Gr.title(19)).slanted()
                 .foregroundStyle(Gr.ink)
                 .lineLimit(1)
                 .padding(.horizontal, 24)
                 .frame(height: height)
-                .background(Capsule().fill(enabled ? Color.white : Color(white: 0.5)))
+                .background(Capsule().fill(enabled ? Gr.cream : Color(white: 0.5)))
                 .shadow(color: .black.opacity(0.4), radius: 12, y: 8)
                 .contentTransition(.interpolate)
                 .animation(Gr.spring, value: title)
@@ -381,90 +416,54 @@ struct LeftPanel<Content: View>: View {
     }
 }
 
+private extension CatalogCar {
+    var shortName: String {
+        let model = name.split(separator: " ").dropFirst()
+        return model.isEmpty ? name.uppercased() : model.joined(separator: " ").uppercased()
+    }
+}
+
 struct CarStepPanel: View {
     let store: MenuStore
     let haptics: HapticsPlayer
 
     var body: some View {
-        LeftPanel {
-            if store.catalog.cars.isEmpty {
-                LeaderRow(title: store.state.car.isEmpty ? "WAITING FOR THE MAC" : store.state.car.uppercased(), value: "", on: false)
-                    .frame(height: 32)
-                    .padding(.horizontal, 12)
-            }
-            PillList(items: store.catalog.cars, selected: store.state.car, enabled: { $0.available }) { car in
-                guard car.id != store.state.car else { return }
-                haptics.tap()
-                store.set("car", car.id)
-            } row: { car, on in
-                LeaderRow(title: car.name.uppercased(), value: car.available ? Self.power(car) : "SOON", on: on)
-            }
-            if let paints = store.car?.paints, !paints.isEmpty {
-                let index = min(max(store.state.paint, 0), paints.count - 1)
-                HStack(spacing: 8) {
-                    Text("PAINT").foregroundStyle(Gr.dim)
-                    Text(paints[index].name.uppercased())
-                        .contentTransition(.opacity)
-                        .animation(.easeOut(duration: 0.15), value: index)
+        if let car = store.car {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(car.name.contains(" ") ? String(car.name.prefix { $0 != " " }).uppercased() : "PHONE RACER")
+                    .stamp(13, selected: true)
+                Text(car.shortName)
+                    .font(Gr.title(48)).slanted()
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(1)
+                    .grExtruded()
+                Spacer(minLength: 4)
+                Text(car.stats.map { $0.1.uppercased() }.joined(separator: "  /  "))
+                    .font(Gr.title(14)).slanted()
+                    .minimumScaleFactor(0.65)
+                    .lineLimit(1)
+                    .grLegible()
+                if car.paints.indices.contains(store.state.paint) {
+                    Text(car.paints[store.state.paint].name.uppercased())
+                        .font(Gr.title(13)).slanted().grLegible()
                 }
-                .font(Gr.mono(10))
-                .tracking(1)
-                .padding(.horizontal, 10)
-                .padding(.top, 10)
-                .padding(.bottom, 2)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 6), spacing: 0) {
-                    ForEach(Array(paints.enumerated()), id: \.offset) { i, paint in
-                        Button {
-                            guard i != store.state.paint else { return }
-                            haptics.tap()
-                            store.set("paint", i)
-                        } label: {
-                            PaintSphere(rgb: paint.rgb, selected: i == index)
-                                .frame(height: 42)
-                                .frame(maxWidth: .infinity)
-                                .contentShape(Rectangle())
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(Array(car.paints.enumerated()), id: \.offset) { i, paint in
+                            Button {
+                                haptics.tap()
+                                store.set("paint", i)
+                            } label: {
+                                PaintSphere(rgb: paint.rgb, selected: i == store.state.paint)
+                                    .frame(width: 36, height: 38)
+                            }
+                            .accessibilityLabel(paint.name)
                         }
-                        .buttonStyle(GrPress(scale: 0.86))
-                        .accessibilityLabel(paint.name)
                     }
                 }
-                .padding(.horizontal, 2)
+                .frame(height: 40)
             }
-        }
-    }
-
-    static func power(_ car: CatalogCar) -> String {
-        (car.stats.first { $0.0 == "Power" }?.1 ?? "").uppercased()
-    }
-}
-
-struct CarHero: View {
-    let store: MenuStore
-
-    var body: some View {
-        if let car = store.car {
-            let power = CarStepPanel.power(car).split(separator: " ")
-            let number = (power.first.map(String.init) ?? "").replacingOccurrences(of: ",", with: "")
-            let unit = power.dropFirst().joined(separator: " ")
-            let line = car.stats.filter { $0.0 != "Power" }.map { $0.1.uppercased() }.joined(separator: " · ")
-            VStack(alignment: .trailing, spacing: 4) {
-                HStack(alignment: .lastTextBaseline, spacing: 6) {
-                    Text(number)
-                        .font(Gr.display(64))
-                        .grExtruded()
-                        .contentTransition(.numericText(value: Double(number) ?? 0))
-                    Text(unit)
-                        .font(Gr.mono(11))
-                        .foregroundStyle(Color(white: 0.88))
-                }
-                Text(line)
-                    .font(Gr.mono(10))
-                    .tracking(0.8)
-                    .foregroundStyle(Color(white: 0.9))
-                    .grLegible()
-                    .contentTransition(.opacity)
-            }
-            .animation(Gr.spring, value: car.id)
+            .animation(Gr.glide, value: car.id)
         }
     }
 }
@@ -488,7 +487,7 @@ struct TrackStepPanel: View {
                 HStack(spacing: 8) {
                     TrackThumb(track: track, on: on)
                         .frame(width: 22, height: 16)
-                    LeaderRow(title: track.name.uppercased(), value: track.available ? track.length : "SOON", on: on)
+                    LeaderRow(title: track.name.uppercased(), value: track.available ? track.length : "SOON", on: on, size: 11)
                 }
             }
             if store.canDraw {
@@ -631,6 +630,7 @@ struct CrossingMark: View {
 }
 
 struct TrackHero: View {
+    @State private var details = false
     let store: MenuStore
     let haptics: HapticsPlayer
     let onDialog: (TrackDialog) -> Void
@@ -639,8 +639,8 @@ struct TrackHero: View {
         if let track = store.track {
             VStack(alignment: .trailing, spacing: 8) {
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(track.name)
-                        .font(Gr.title(24))
+                    Text(track.name.uppercased())
+                        .font(Gr.title(26)).slanted()
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                         .grLegible()
@@ -652,10 +652,16 @@ struct TrackHero: View {
                         .grLegible()
                 }
                 if track.drawn {
-                    DrawnCard(store: store, track: track, haptics: haptics, onDialog: onDialog)
-                        .transition(.opacity.combined(with: .offset(y: 10)))
+                    Button { details.toggle() } label: {
+                        Text(details ? "CLOSE" : "DETAILS ↗").stamp(12)
+                    }
+                    if details {
+                        DrawnCard(store: store, track: track, haptics: haptics, onDialog: onDialog)
+                            .transition(.opacity)
+                    }
                 }
             }
+            .onChange(of: track.id) { _, _ in details = false }
             .frame(maxWidth: 290, alignment: .trailing)
             .animation(Gr.spring, value: track.id)
         }
@@ -822,12 +828,12 @@ struct ModeHero: View {
                 .grLegible()
             HStack(alignment: .lastTextBaseline, spacing: 6) {
                 Text("\(field)")
-                    .font(Gr.display(64))
+                    .font(Gr.title(48)).slanted()
                     .grExtruded()
                     .contentTransition(.numericText(value: Double(field)))
                 Text(race ? "CARS · \(s.laps) LAPS" : "CAR · \(subtitle(s.mode, lot: store.modes.contains("topspeed")))")
-                    .font(Gr.mono(11))
-                    .foregroundStyle(Color(white: 0.88))
+                    .font(Gr.title(13)).slanted().grLegible()
+                    .foregroundStyle(Gr.cream)
                     .contentTransition(.numericText())
             }
             if race {

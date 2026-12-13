@@ -85,6 +85,7 @@ struct CatalogCar: Identifiable, Hashable {
     let detail: String
     let stats: [(String, String)]
     let paints: [CatalogPaint]
+    var hinges: [Hinge] = []
     let model: String
     let available: Bool
 
@@ -107,6 +108,7 @@ struct CatalogTrack: Identifiable, Hashable {
     let model: String
     let start: [Double]?
     let grid: GridLayout?
+    var runway: GridLayout?
     let available: Bool
     var drawn = false
     var outline: [SIMD2<Double>] = []
@@ -145,6 +147,8 @@ struct Catalog {
             guard let id = car["id"] as? String else { return nil }
             let stats = car["stats"] as? [String: Any] ?? [:]
             let order = [("power", "Power"), ("weight", "Weight"), ("zero_100", "0–100"), ("top", "Top speed")]
+            let data = try? JSONSerialization.data(withJSONObject: car["hinges"] as? [Any] ?? [])
+            let hinges = data.flatMap { try? JSONDecoder().decode([Hinge].self, from: $0) } ?? []
             return CatalogCar(
                 id: id,
                 name: car["name"] as? String ?? id,
@@ -153,6 +157,7 @@ struct Catalog {
                 paints: (car["paints"] as? [[String: Any]] ?? []).map {
                     CatalogPaint(name: $0["name"] as? String ?? "", rgb: ($0["rgb"] as? [NSNumber] ?? []).map(\.doubleValue))
                 },
+                hinges: hinges,
                 model: car["model"] as? String ?? "car_\(id).usdz",
                 available: car["available"] as? Bool ?? true
             )
@@ -167,6 +172,7 @@ struct Catalog {
                 model: track["model"] as? String ?? "track_\(id).usdz",
                 start: (track["start"] as? [NSNumber])?.map(\.doubleValue),
                 grid: Self.grid(track["grid"]),
+                runway: Self.grid(track["runway"]),
                 available: track["available"] as? Bool ?? true
             )
         }
@@ -308,6 +314,7 @@ final class MenuStore {
             model: bundled?.model ?? "",
             start: bundled?.start,
             grid: bundled?.grid,
+            runway: bundled?.runway,
             available: true
         )
         track.drawn = t["drawn"] as? Bool ?? false

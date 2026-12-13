@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 struct ContentView: View {
@@ -5,6 +6,7 @@ struct ContentView: View {
     let tuning: TuningStore
     let haptics: HapticsPlayer
     let menu: MenuStore
+    @State private var tuningOpen = false
     @State private var showingSettings = false
     @AppStorage("macHosts") private var savedHosts = ""
     @AppStorage("diagnostics") private var diagnostics = false
@@ -26,7 +28,7 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             if menu.visible {
-                MenuView(store: menu, haptics: haptics) { showingSettings = true }
+                MenuView(store: menu, tuning: tuning, haptics: haptics) { showingSettings = true }
                     .transition(.opacity)
             } else {
                 controller
@@ -82,9 +84,13 @@ struct ContentView: View {
                 onCancel: { scanning = false }
             )
         }
+        .fullScreenCover(isPresented: $tuningOpen) {
+            TuningView(store: tuning, menu: menu)
+        }
         .sheet(isPresented: $showingSettings, onDismiss: { if game.garage { tuning.leaveGarage() } }) {
             SettingsSheet(
                 tuning: tuning,
+                menu: menu,
                 menuAvailable: game.menu != nil && !menu.visible,
                 onPair: {
                     showingSettings = false
@@ -212,13 +218,13 @@ struct ContentView: View {
                     Image(systemName: game.paused ? "play.fill" : "pause.fill")
                         .font(.system(size: 24, weight: .bold))
                         .contentTransition(.symbolEffect(.replace))
-                    Text(game.paused ? "Resume" : "Pause")
-                        .font(Gr.title(14))
+                    Text(game.paused ? "RESUME" : "PAUSE")
+                        .font(Gr.title(14)).slanted()
                 }
                 .foregroundStyle(game.paused ? Color(red: 0.024, green: 0.149, blue: 0.082) : .white)
                 .frame(width: 96, height: 104)
-                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(game.paused ? Gr.green : Gr.tile))
-                .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(game.paused ? Gr.green : Gr.tile))
+                .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
             .buttonStyle(GrPress())
             TimelineView(.animation) { _ in
@@ -228,8 +234,8 @@ struct ContentView: View {
             VStack(spacing: 6) {
                 Image(systemName: "backward.fill")
                     .font(.system(size: 24, weight: .bold))
-                Text(rewindOn ? "Rewinding" : "Rewind")
-                    .font(Gr.title(14))
+                Text(rewindOn ? "REWINDING" : "REWIND")
+                    .font(Gr.title(14)).slanted()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(rewindOn ? "RELEASE TO PLAY" : "HOLD")
@@ -242,14 +248,14 @@ struct ContentView: View {
             .foregroundStyle(rewindOn ? Gr.ink : .white)
             .padding(.horizontal, 6)
             .frame(width: 96, height: 104)
-            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(rewindOn ? Color.white : Gr.tile))
+            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(rewindOn ? Color.white : Gr.tile))
             .scaleEffect(rewindOn ? 0.96 : 1)
             .animation(Gr.snap, value: rewindOn)
             .overlay {
                 HoldPad { setRewinding($0) }
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Rewind")
+            .accessibilityLabel("REWIND")
         }
     }
 
@@ -264,8 +270,8 @@ struct ContentView: View {
                         Image(systemName: "camera")
                             .font(.system(size: 19, weight: .semibold))
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("View")
-                                .font(Gr.title(15))
+                            Text("VIEW")
+                                .font(Gr.title(15)).slanted()
                             Text(viewName)
                                 .font(Gr.mono(10))
                                 .tracking(1)
@@ -280,8 +286,8 @@ struct ContentView: View {
                     .padding(.horizontal, 16)
                     .frame(maxWidth: .infinity)
                     .frame(height: 62)
-                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Gr.tile))
-                    .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Gr.tile))
+                    .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
                 .buttonStyle(GrPress(scale: 0.95))
                 Button {
@@ -293,16 +299,16 @@ struct ContentView: View {
                         Image(systemName: "arrow.counterclockwise")
                             .font(.system(size: 17, weight: .bold))
                             .rotationEffect(.degrees(resetSpin))
-                        Text("Reset view")
-                            .font(Gr.title(15))
+                        Text("RESET VIEW")
+                            .font(Gr.title(15)).slanted()
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                     }
                     .padding(.horizontal, 12)
                     .frame(height: 62)
                     .frame(maxWidth: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Gr.tile))
-                    .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Gr.tile))
+                    .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
                 .buttonStyle(GrPress(scale: 0.95))
                 .frame(maxWidth: 160)
@@ -458,7 +464,7 @@ struct ContentView: View {
         }
         .padding(12)
         .background(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .fill(Color(white: 0.118).opacity(0.97))
                 .shadow(color: .black.opacity(0.5), radius: 15, y: -12)
         )
@@ -495,8 +501,8 @@ struct ContentView: View {
     private var pauseCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text("Paused")
-                    .font(Gr.title(20))
+                Text("PAUSED")
+                    .font(Gr.title(20)).slanted()
                 if let history = game.history {
                     Text(String(format: "%.1f S OF REWIND HISTORY", history))
                         .font(Gr.mono(10))
@@ -519,8 +525,8 @@ struct ContentView: View {
                 link.pressPause()
                 haptics.tap()
             } label: {
-                Text("Resume")
-                    .font(Gr.title(17))
+                Text("RESUME")
+                    .font(Gr.title(17)).slanted()
                     .foregroundStyle(Gr.ink)
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)
@@ -532,13 +538,13 @@ struct ContentView: View {
                 pauseButton(game.race ? "RESTART RACE" : "START RACE") { tuning.go(to: "race") }
                 pauseButton("MAIN MENU", enabled: game.menu != nil) { menu.open() }
                 pauseButton("RACING LINE", on: game.line) { link.sendCommand(["op": "racing_line"]) }
-                pauseButton("TUNE THE CAR") { showingSettings = true }
+                pauseButton("TUNE THE CAR") { tuningOpen = true }
             }
             Spacer(minLength: 0)
         }
         .padding(14)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Gr.well))
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Gr.well))
     }
 
     private func pauseButton(_ title: String, on: Bool = false, enabled: Bool = true, action: @escaping () -> Void) -> some View {
@@ -567,8 +573,8 @@ struct ContentView: View {
             Image(systemName: "arrow.uturn.backward")
                 .font(.system(size: 20, weight: .bold))
             VStack(alignment: .leading, spacing: 2) {
-                Text(lookingBack ? "Looking back" : "Look back")
-                    .font(Gr.title(15))
+                Text(lookingBack ? "LOOKING BACK" : "LOOK BACK")
+                    .font(Gr.title(15)).slanted()
                 Text(lookingBack ? "RELEASE" : "HOLD")
                     .font(Gr.mono(10))
                     .tracking(1)
@@ -581,7 +587,7 @@ struct ContentView: View {
         .padding(.horizontal, 16)
         .foregroundStyle(lookingBack ? Gr.ink : .white)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(lookingBack ? Gr.amber : Gr.tile))
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(lookingBack ? Gr.amber : Gr.tile))
         .scaleEffect(lookingBack ? 0.96 : 1)
         .animation(Gr.snap, value: lookingBack)
         .contentShape(Rectangle())
@@ -599,7 +605,7 @@ struct ContentView: View {
                     link.setLookBack(false)
                 }
         )
-        .accessibilityLabel("Look back")
+        .accessibilityLabel("LOOK BACK")
     }
 
     private static let lookBlue = Color(red: 0.184, green: 0.42, blue: 1)
@@ -622,7 +628,7 @@ struct ContentView: View {
             hint = "DRAG · PULL DOWN TO LOCK"
         }
         return ZStack(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .fill(on ? Self.lookBlue : Gr.tile)
             Canvas { ctx, size in
                 var dots = Path()
@@ -637,13 +643,13 @@ struct ContentView: View {
                 }
                 ctx.fill(dots, with: .color(.white.opacity(on ? 0.3 : 0.1)))
             }
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             HStack(spacing: 10) {
                 Image(systemName: look.locked ? "lock.fill" : "rotate.3d")
                     .font(.system(size: 19, weight: .bold))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(Gr.title(15))
+                        .font(Gr.title(15)).slanted()
                     Text(hint)
                         .font(Gr.mono(9))
                         .tracking(0.6)
@@ -660,7 +666,7 @@ struct ContentView: View {
     private func lookLock(_ l: Layout, area: CGRect) -> some View {
         ZStack(alignment: .topLeading) {
             if look.locked {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .strokeBorder(Self.lookBlue, lineWidth: 3)
                     .frame(width: area.width + 10, height: area.height + 10)
                     .offset(x: area.minX - 5, y: area.minY - 5)

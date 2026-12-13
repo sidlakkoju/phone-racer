@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsSheet: View {
     let tuning: TuningStore
+    let menu: MenuStore
     let menuAvailable: Bool
     let onPair: () -> Void
     let onMainMenu: () -> Void
@@ -13,7 +14,7 @@ struct SettingsSheet: View {
             List {
                 Section {
                     NavigationLink {
-                        TuningView(store: tuning, onDone: { dismiss() })
+                        TuningView(store: tuning, menu: menu, onDone: { dismiss() })
                     } label: {
                         row("Advanced tuning", "slider.horizontal.3")
                     }
@@ -57,7 +58,7 @@ struct SettingsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text("Settings")
+                    Text("SETTINGS").italic()
                         .font(Gr.title(16))
                 }
                 ToolbarItem(placement: .confirmationAction) {
