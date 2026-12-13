@@ -55,18 +55,20 @@ func _physics_process(delta: float) -> bool:
 					quit(1)
 					return true
 				garages.entered.connect(func(i: int) -> void: entered_bay = i)
-				if garages.doors.is_empty():
+				if DisplayServer.get_name() != "headless":
+					_check(garages.doors.size() == garages.count and garages.bays.size() == garages.count, "every bay has a shutter and interior")
+				elif garages.doors.is_empty():
 					# Headless builds no furniture visuals; the probe follows the doors.
 					var root := Node3D.new()
 					garages.add_child(root)
 					garages.add_visuals(root, func() -> MeshInstance3D: return _stand_in(root), func() -> MeshInstance3D: return null)
-				var far := garages.bay(BAY, -60.0)
+				var far := garages.bay(BAY, 15.0)
 				far.origin.y = drive.track.surface_height(far.origin.x, far.origin.z) + 0.7
 				drive.car.reset_to(far)
 				_next()
 		1:
 			if t - mark > 1.0:
-				_check(garages.open[BAY] < 0.01, "door shut with the car 60 m away (open %.2f)" % garages.open[BAY])
+				_check(garages.open[BAY] < 0.01, "door shut with the car behind the building (open %.2f)" % garages.open[BAY])
 				var xf := garages.bay(BAY, -APPROACH)
 				xf.origin.y = drive.track.surface_height(xf.origin.x, xf.origin.z) + 0.7
 				drive.car.reset_to(xf)
@@ -106,8 +108,14 @@ func _physics_process(delta: float) -> bool:
 				_key(KEY_S, false)
 				_check(_local().z > 9.0, "car reversed out under its own power (%.1f m outside after %.1f s)" % [_local().z, t - mark])
 				_check(not drive.tuning_panel.visible and garages.armed, "panel closed and garage re-armed outside")
-				drive.car.reset_to(drive.track.start_transform())
-				_next()
+				if drive.race.in_race():
+					_check(drive.race.player_car == drive.car, "player can continue racing after tuning")
+					drive.goto("track")
+					stage = 8
+					mark = t
+				else:
+					drive.car.reset_to(drive.track.start_transform())
+					_next()
 		6:
 			if t - mark > 0.3 and not reopen_checked:
 				reopen_checked = true
@@ -121,14 +129,23 @@ func _physics_process(delta: float) -> bool:
 				_next()
 		7:
 			if t - mark > PitGarages.OPEN_TIME + 1.0:
-				_check(garages.open[BAY + 1] < 0.01 and garages.inside == -1, "doors shut and garages idle during a race (open %.2f)" % garages.open[BAY + 1])
+				_check(garages.open[BAY + 1] < 0.01 and garages.inside == -1, "garage idle while player is on the starting grid (open %.2f)" % garages.open[BAY + 1])
+				# Repeat the same drive in, tune and reverse out with a race running.
+				var xf := garages.bay(BAY, -APPROACH)
+				xf.origin.y = drive.track.surface_height(xf.origin.x, xf.origin.z) + 0.7
+				drive.car.reset_to(xf)
+				entered_bay = -1
+				stage = 2
+				mark = t
+		8:
+			if t - mark > 0.5:
 				# The web build has no garage probe (Graphics.WEB).
 				Graphics.settings = Graphics.settings.merged(Graphics.WEB, true)
 				var xf := garages.bay(OPEN_AT_REST, -8.0)
 				xf.origin.y = drive.track.surface_height(xf.origin.x, xf.origin.z) + 0.7
 				drive.car.reset_to(xf)
 				_next()
-		8:
+		9:
 			if t - mark > 0.5:
 				var probes := garages.find_children("*", "ReflectionProbe", true, false)
 				_check(garages._probe == null and probes.is_empty(), "no garage probe with the web's settings, beside open bay %d (open %.2f, %d probes)" % [OPEN_AT_REST, garages.open[OPEN_AT_REST], probes.size()])
