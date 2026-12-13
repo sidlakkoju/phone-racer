@@ -182,6 +182,8 @@ func finish(pacer: BuildPacer = null) -> void:
 		furniture.track = self
 		add_child(furniture)
 		await furniture.build(pacer)
+		if furniture.hd and ResourceLoader.exists(Woodland.ATLAS):
+			await Woodland.build(furniture, pacer)
 		if furniture.garages != null:
 			surfaces.set_pit_boxes(furniture.garages)
 	if structures != null:

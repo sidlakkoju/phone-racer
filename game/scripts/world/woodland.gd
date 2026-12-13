@@ -1,0 +1,131 @@
+class_name Woodland
+extends RefCounted
+## Distant tree belts, seeded by layout. One static batch per occupied tile, no
+## per-frame placement, physics bodies or streaming during a lap.
+
+const TILE := 160.0
+const BORDER := 148.0
+const CLEARANCE := 42
+const ASPECT := [1.08, 0.82, 0.95, 0.73, 0.24, 0.30, 0.56, 0.48]
+const ATLAS := "res://env/surfaces/woodland.png"
+
+
+## One metre per pixel. Exclude both levels at crossings and leave the pit
+## apron, hospitality buildings, grandstands and light towers in the clear.
+static func _reserve(f: TrackFurniture, area: Rect2) -> Image:
+	var mask := Image.create(ceili(area.size.x), ceili(area.size.y), false, Image.FORMAT_R8)
+	for i in range(0, f.pts.size(), 4):
+		var p := Vector2(f.pts[i].x, f.pts[i].z) - area.position
+		mask.fill_rect(Rect2i(Vector2i(p) - Vector2i.ONE * CLEARANCE, Vector2i.ONE * CLEARANCE * 2), Color.WHITE)
+	for item: Array in f.items:
+		var kind := FurnitureCatalog.kind(item[3])
+		var size := Vector3.ZERO
+		match kind:
+			"pit_building":
+				size = Vector3(f.pit_half * 2.0, 0, FurnitureCatalog.PIT_DEPTH + FurnitureCatalog.PADDOCK_DEPTH)
+			"grandstand":
+				size = Vector3(FurnitureCatalog.STANDS[item[3]].length, 0, FurnitureCatalog.STAND_DEPTH)
+			"floodlight":
+				size = Vector3(2, 0, 2)
+			_:
+				continue
+		var xf: Transform3D = item[2]
+		var box := (xf * AABB(Vector3(0, 0, -size.z), size)).grow(15.0)
+		var start := Vector2(box.position.x, box.position.z) - area.position
+		mask.fill_rect(Rect2i(Vector2i(start), Vector2i(ceili(box.size.x), ceili(box.size.z))), Color.WHITE)
+	return mask
+
+
+static func build(f: TrackFurniture, pacer: BuildPacer = null) -> void:
+	var area := f.track.bounds.grow(BORDER)
+	var mask := _reserve(f, area)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = f.track.layout_hash()
+	var noise := FastNoiseLite.new()
+	noise.seed = rng.randi_range(0, 65535)
+	noise.frequency = 0.009
+	noise.fractal_octaves = 3
+	# Limit overdraw on phones, and cap the work even on the largest drawings.
+	var light := Graphics.mobile() or Graphics.web()
+	var spacing := maxf(10.0 if light else 7.8, sqrt(area.get_area() / (9500 if light else 15500)))
+	var inner := Rect2(Vector2.ZERO, area.size).grow(-10.0)
+	var flat := PackedVector2Array()
+	for z in floori(area.size.y / spacing):
+		if pacer != null and pacer.due():
+			await pacer.frame()
+		for x in floori(area.size.x / spacing):
+			var p := Vector2(x + rng.randf_range(0.1, 0.9), z + rng.randf_range(0.1, 0.9)) * spacing
+			if mask.get_pixelv(Vector2i(p)).r > 0.0 or not inner.has_point(p):
+				continue
+			p += area.position
+			var density := noise.get_noise_2dv(p)
+			if density > rng.randf_range(-0.08, 0.32) and not Playground.contains(Vector3(p.x, 0.0, p.y), 30.0):
+				flat.append(p)
+	await _shade(f.track.surfaces.terrain_material, area, flat, pacer)
+	var heights := f.ground(flat)
+	var cells := {}
+	for i in flat.size():
+		var key := Vector2i((flat[i] / TILE).floor())
+		if not cells.has(key):
+			cells[key] = []
+		cells[key].append(Vector3(flat[i].x, heights[i] - 0.55, flat[i].y))
+
+	var material := ShaderMaterial.new()
+	material.shader = load("res://scripts/world/woodland.gdshader")
+	material.set_shader_parameter("canopy", load(ATLAS))
+	var quad := QuadMesh.new()
+	quad.material = material
+	# The shader turns each upright quad about its foot. Bound every azimuth.
+	quad.custom_aabb = AABB(Vector3(-0.5, 0, -0.5), Vector3.ONE)
+	var root := Node3D.new()
+	root.name = "Woodland"
+	f.add_child(root)
+	for key: Vector2i in cells:
+		if pacer != null and pacer.due():
+			await pacer.frame()
+		var trees: Array = cells[key]
+		var batch := MultiMesh.new()
+		batch.transform_format = MultiMesh.TRANSFORM_3D
+		batch.use_custom_data = true
+		batch.mesh = quad
+		batch.instance_count = trees.size()
+		for i in trees.size():
+			var p: Vector3 = trees[i]
+			# Each copse has a dominant species, with younger trees interspersed.
+			var grove := noise.get_noise_2d(p.x + 300.0, p.z) + rng.randf_range(-0.12, 0.12)
+			var species := rng.randi_range(0, 3)
+			if grove > 0.24:
+				species = rng.randi_range(6, 7)
+			elif grove < -0.30:
+				species = rng.randi_range(4, 5)
+			var h := rng.randf_range(10.0, 19.0) * (1.25 if species >= 4 else 1.0)
+			var w := h * float(ASPECT[species]) * rng.randf_range(0.87, 1.12)
+			batch.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(w, h, w)), p))
+			batch.set_instance_custom_data(i, Color(float(species % 4) * 0.25, floori(species / 4.0) * 0.5, rng.randf(), rng.randf()))
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = batch
+		if light:
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(node)
+
+
+## Root contact remains visible beyond the cascades and on devices without
+## foliage shadows. A single R8 texel per two metres, sampled at terrain
+## vertices. Overlapping crowns leave some skylight at the forest floor.
+static func _shade(ground: ShaderMaterial, area: Rect2, trees: PackedVector2Array, pacer: BuildPacer) -> void:
+	var size := Vector2i((area.size * 0.5).ceil())
+	var shade := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
+	shade.fill(Color.WHITE)
+	var stamp := Image.create(9, 9, false, Image.FORMAT_RGBA8)
+	for y in 9:
+		for x in 9:
+			var r := Vector2(x - 4, y - 4).length()
+			stamp.set_pixel(x, y, Color(0.28, 0.28, 0.28, (1.0 - smoothstep(0.0, 4.0, r)) * 0.72))
+	for i in trees.size():
+		if pacer != null and i % 256 == 0 and pacer.due():
+			await pacer.frame()
+		var p := Vector2i((trees[i] - area.position) * 0.5)
+		shade.blend_rect(stamp, Rect2i(0, 0, 9, 9), p - Vector2i(4, 4))
+	shade.convert(Image.FORMAT_R8)
+	ground.set_shader_parameter("canopy_shade", ImageTexture.create_from_image(shade))
+	ground.set_shader_parameter("woodland_rect", Vector4(area.position.x, area.position.y, 2 * size.x, 2 * size.y))

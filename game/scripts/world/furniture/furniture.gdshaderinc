@@ -66,7 +66,7 @@ instance uniform float inst_tone = 1.0;
 varying flat vec2 lod_keep;
 varying vec4 model_pos;
 #ifdef GLASS
-varying vec3 glass_pos;
+varying flat float glass_face;
 #endif
 
 float hash_lamp(vec3 p) {
@@ -121,7 +121,9 @@ void vertex() {
 	BINORMAL = normalize(cross(NORMAL, TANGENT));
 #endif
 #ifdef GLASS
-	glass_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	// Keep the seed constant across a facade. The mesh offsets each floor's
+	// glass UV by whole tiles so a room can never change halfway up a pane.
+	glass_face = round(dot(NORMAL, vec3(7.0, 0.0, 13.0))) + floor(dot(MODEL_MATRIX[3].xz, vec2(0.02)));
 #endif
 	if (lod_keep.x <= 0.0 || lod_keep.y <= 0.0) {
 		VERTEX = vec3(0.0);
@@ -196,31 +198,32 @@ void fragment() {
 	float facing = clamp(view_ts.z, 0.0, 1.0);
 	float fres = pow(1.0 - facing, 5.0);
 	float row = clamp((UV.y - glass_rows.x) / (glass_rows.y - glass_rows.x), 0.02, 0.98);
-	float storey = floor(glass_pos.y / 3.4) + floor((glass_pos.x + glass_pos.z) / 97.0);
-	vec3 face_n = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
-	storey += floor(dot(face_n, vec3(3.1, 0.7, 5.3)) * 2.0 + 0.5) * 13.0;
-	vec2 room = vec2(floor(UV.x * 16.0), storey);
-	vec2 run = vec2(floor(UV.x * 16.0 / 5.0), storey);
+	vec2 room = vec2(floor(UV.x * 16.0), glass_face);
+	vec2 run = vec2(floor(UV.x * 16.0 / 5.0), glass_face);
 	vec4 rnd = fract(sin(vec4(dot(room, vec2(12.9898, 78.233)), dot(room, vec2(39.346, 11.135)), dot(room, vec2(73.156, 52.235)), dot(room, vec2(27.61, 94.27)))) * 43758.5453);
 	float run_rnd = fract(sin(dot(run, vec2(91.73, 37.31))) * 43758.5453);
-	float local = fract(UV.x * 16.0);
-	float shifted = clamp(local - view_ts.x / max(facing, 0.3) * interior_depth, 0.02, 0.98);
-	vec2 in_uv = vec2((floor(rnd.x * 32.0) + shifted) / 32.0, mix(glass_rows.z, glass_rows.w, row));
-	vec3 inside = lin4(texture(albedo_tex, in_uv)).rgb;
+	vec3 wv = normalize(CAMERA_POSITION_WORLD - model_pos.xyz);
+	float depth = interior_depth / max(facing, 0.3);
+	vec2 offset = vec2(-view_ts.x, wv.y * 0.35) * depth;
+	vec2 local = clamp(vec2(fract(UV.x * 16.0), row) + offset, vec2(0.02), vec2(0.98));
+	vec2 in_uv = vec2((floor(rnd.x * 32.0) + local.x) / 32.0, mix(glass_rows.z, glass_rows.w, local.y));
+	// Do not include the jumps between random atlas cells in the mip footprint.
+	vec2 room_scale = vec2(0.5, (glass_rows.w - glass_rows.z) / (glass_rows.y - glass_rows.x));
+	vec3 inside = lin4(textureGrad(albedo_tex, in_uv, dFdx(UV) * room_scale, dFdy(UV) * room_scale)).rgb;
 	float lum = dot(inside, vec3(0.333));
 	float ceiling = mix(1.0, 0.42, smoothstep(0.05, 0.95, row));
 	float lit_day = step(0.3, rnd.y);
 	float lit_night = step(0.25, run_rnd) * step(0.06, rnd.y);
 	float lit = max(always_lit, mix(lit_day, lit_night, window_night));
 	vec3 day_in = (min(inside, vec3(0.5)) * mix(0.7, 1.3, rnd.z) + vec3(0.03) * ceiling) * mix(vec3(1.05, 1.0, 0.92), vec3(0.94, 1.0, 1.07), rnd.w);
-	vec3 night_in = vec3(1.0, 0.84, 0.62) * (ceiling * (0.22 + 0.8 * smoothstep(0.02, 0.16, lum)) + 2.2 * smoothstep(0.45, 0.9, lum)) * mix(0.75, 1.35, rnd.z);
+	vec3 lamp_tint = mix(vec3(1.0, 0.68, 0.39), vec3(0.83, 0.92, 1.0), run_rnd);
+	vec3 night_in = lamp_tint * (ceiling * (0.045 + 1.2 * min(lum, 0.3)) + 1.4 * smoothstep(0.4, 0.85, lum)) * mix(0.8, 1.15, rnd.z);
 	vec3 dark = vec3(0.045, 0.047, 0.05) * (0.6 + rnd.z) * min(1.0, 0.2 / max(interior_gain, 0.01));
 	inside = mix(dark, mix(day_in, night_in, window_night), lit);
-	float head = smoothstep(0.2, 0.0, row) * pane;
+	float head = (1.0 - smoothstep(0.0, 0.2, row)) * pane;
 	inside *= 1.0 - 0.55 * head * (1.0 - window_night);
 	vec2 tilt = (rnd.zw - 0.5) * pane_warp * pane * (1.0 + 1.5 * fres);
 	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL + TANGENT * tilt.x + BINORMAL * tilt.y, 0.0)).xyz);
-	vec3 wv = normalize(CAMERA_POSITION_WORLD - glass_pos);
 	vec3 refl = reflect(-wv, wn);
 	float ang = atan(refl.x, refl.z);
 	float skyline = 0.014 + 0.006 * sin(ang * 5.0) + 0.003 * sin(ang * 13.0 + 1.3);

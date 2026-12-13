@@ -7,7 +7,7 @@ import build_buildings as bb
 from build_buildings import (X, NX, Y, NY, G, TW, D, H0, GD, FW, DH, FZ, DX0, PAD_D, HY0, HD, ZV,
                              wall_f, wall_b, wall_r, wall_l, band_f, band_b, band_r, band_l, glass_f, glass_b, glass_r, glass_l,
                              down, up, taper_beam, rail, skirt_line, skirt_rect, door_frame, hvac, seat, seat_strip,
-                             shrubs, tree, umbrella, truck, street_light, gatehouse, pit_deck, gd_boxes)
+                             tree, truck, street_light, gatehouse, pit_deck, gd_boxes)
 from envlib import MB, Family, material, trans
 from atlas_layout import R
 from mathutils import Matrix, Vector
@@ -44,10 +44,8 @@ def garage_front(mb, n, lod, plate_y, plate_z):
         door_frame(mb, x, lod)
         a = x - DX0 if g else 0.0
         wall_f(mb, a, x + DX0, 0.0, 0.0, DH, "wall")
-        mb.panel((0, plate_y - 0.045, 0), X, x + 2.58, x + 3.42, plate_z, plate_z + 0.78, "garage_%d" % (g + 1), fit=True)
-        if lod < 2:
-            mb.box(x + 2.54, plate_y - 0.04, plate_z - 0.04, x + 3.46, plate_y, plate_z + 0.82, "steel_dark", skip="y+")
         skirt_line(mb, (a, 0.0), (x + DX0, 0.0), (0, -1), 0.45, FZ + 0.03)
+    bb.pit_front(mb, lod, n, plate_y, plate_z)
     wall_f(mb, lg - DX0, lg, 0.0, 0.0, DH, "wall")
 
 
@@ -175,7 +173,7 @@ def pit_building_m(lod):
     footing(mb, lg, xt)
     mb.panel((0, 0, 0), X, 0, lg, DH, H0 - 0.2, "steel_dark", 0.1, 0.9)
 
-    mb.box(0.0, by, H0 - 0.2, lg, by + 0.18, H0 + 0.4, "steel_white")
+    mb.box(0.0, by, H0 - 0.2, lg, by + 0.18, H0 + 0.4, "steel_dark")
     down(mb, 0.0, lg, by + 0.18, 0.0, H0 - 0.18, "wall", v0=0.0, v1=0.5)
     mb.deck(0.0, lg, by + 0.18, 1.0, H0 + 0.05, "paving", step=1.0, v0=0.1, v1=0.9)
     mb.panel((0, 0, 0), NY, 0, -by - 0.18, H0 - 0.18, H0 + 0.05, "steel_white", 0.3, 0.7)
@@ -204,7 +202,8 @@ def pit_building_m(lod):
     band_f(mb, 0.0, lg, 1.0, zg, m_under(1.0) + 0.02, "cladding")
 
     mb.slab(-1.2, lg, ry0, ry1, rza, rzb, rth, "roof", "wall", "steel_white", step=1.0 if lod < 2 else 8.05, vb=(0.0, 0.5))
-    mb.box(-1.3, ry0 - 0.14, rza - 0.55, lg, ry0, rza + 0.06, "steel_dark", skip="x+", vr=(0, 1))
+    bb.visor(mb, lod, -1.2, lg, ry0, rza, 3.2, 1.9, 1, span=2)
+    bb.pit_trusses(mb, lod, NM, zs, m_under(-1.7), -0.8)
     mb.box(-1.2, ry1, rzb - 0.3, lg, ry1 + 0.14, rzb - 0.08, "galv", skip="y-", fit=True)
     for g in range(NM + 1):
         cx = min(max(g * G, 0.2), lg - 0.2)
@@ -255,6 +254,7 @@ def pit_building_m(lod):
         ex0, ex1, ey0, ey1 = rx0 - 0.8, rx1 + 0.8, cy0 - 1.0, cy1 + 0.4
         for (xa, ya, xb, yb) in ((ex0, ey0, ex1, ey0), (ex1, ey0, ex1, ey1), (ex1, ey1, ex0, ey1), (ex0, ey1, ex0, ey0)):
             rail(mb, (xa, ya, zt), (xb, yb, zt), 1.1, lod, step=2.5)
+    bb.control_trim(mb, lod, lg, M_CR0, zt, rx0 - 1.0, rx1 + 1.0, cy0 - 1.2, cy1 + 0.6)
     roof_kit(mb, lg + 1.0, 1.0, zt, lod, 5.5)
     return mb
 
@@ -307,6 +307,7 @@ def pit_building_s(lod):
 
     cx0, cx1, cy0, cy1 = 12.0, 36.0, 3.6, 10.6
     mb.slab(cx0 - 0.8, cx1 + 0.8, cy0 - 1.2, cy1 + 0.8, 8.25, 7.85, 0.14, "roof", "wall", "steel_white", step=1.0 if lod < 2 else 9.0, vb=(0.0, 0.5))
+    bb.visor(mb, lod, cx0 - 0.8, cx1 + 0.8, cy0 - 1.2, 8.25, 3.5, 1.2, 1)
     for py in (cy0, cy1):
         for px in (cx0, 24.0, cx1):
             pr = [0.07, 0.09, 0.14][lod]
@@ -357,6 +358,7 @@ def pit_building_s(lod):
         ex0, ex1, ey0, ey1 = lg - 0.15, xt + 0.15, cy + 0.9, D + 0.15
         for (xa, ya, xb, yb) in ((ex1, ey0, ex1, ey1), (ex1, ey1, ex0, ey1), (ex0, ey1, ex0, ey0)):
             rail(mb, (xa, ya, f1 + 0.15), (xb, yb, f1 + 0.15), 1.1, lod, step=2.5)
+    bb.control_trim(mb, lod, lg, f1, c1 + 0.26, lg - 0.9, xt + 0.9, -1.3, cy + 0.7)
     roof_kit(mb, lg + 1.0, 0.6, c1 + 0.26, lod, 4.0)
     return mb
 
@@ -384,92 +386,13 @@ def pit_wall_sized(lod, lw, decks, inset):
     return mb
 
 
-def unit(mb, x0, w, floors, reg, ter, lod, seed):
-    x1, y0, y1 = x0 + w, HY0, HY0 + HD
-    fh = 3.5
-    top = FZ + floors * fh + 0.2
-    for put_wall, put_glass, put_band, args in ((wall_l, glass_l, band_l, (x0, y0, y1)), (wall_r, glass_r, band_r, (x1, y0, y1)), (wall_b, glass_b, band_b, (x0, x1, y1))):
-        put_wall(mb, *args, 0.0, 0.25, "steel_dark")
-        for f in range(floors):
-            zf = FZ + f * fh
-            put_band(mb, *args, max(zf, 0.25), zf + 1.0, reg)
-            put_glass(mb, *args, zf + 1.0, zf + 2.9, lod)
-            put_band(mb, *args, zf + 2.9, zf + fh, reg)
-        put_band(mb, *args, FZ + floors * fh, top, reg)
-    for xa, xb in ((x0, x0 + 0.5), (x1 - 0.5, x1)):
-        z = 0.0
-        while z < top - 0.01:
-            band_f(mb, xa, xb, y0, z, min(z + 2.0, top), reg)
-            z += 2.0
-    for f in range(floors):
-        zf = FZ + f * fh
-        last = f == floors - 1 and floors == 3
-        yf = y0 + (1.2 if f == 0 else (4.0 if last else 0.0))
-        glass_f(mb, x0 + 0.5, x1 - 0.5, yf, zf + (0.0 if f == 0 else 0.25), zf + fh - 0.4, lod, sb=0.1)
-        band_f(mb, x0 + 0.5, x1 - 0.5, yf, zf + fh - 0.4, zf + fh + (0.25 if f < floors - 1 else 0.2), "cladding")
-        if f == 0:
-            mb.panel((x0 + 0.5, 0, 0), Y, y0, yf, 0.0, fh + 0.3, reg, 0.03, 0.47)
-            mb.panel((x1 - 0.5, 0, 0), NY, -yf, -y0, 0.0, fh + 0.3, reg, 0.03, 0.47)
-            down(mb, x0 + 0.5, x1 - 0.5, y0, yf, zf + fh - 0.4, "wall", v0=0.0, v1=0.5)
-        if last:
-            mb.deck(x0 + 0.5, x1 - 0.5, y0, yf, zf + 0.25, "paving", step=1.0, v0=0.1, v1=0.9)
-            mb.panel((x0 + 0.5, 0, 0), Y, y0, yf, zf + 0.25, top, reg, 0.03, 0.47)
-            mb.panel((x1 - 0.5, 0, 0), NY, -yf, -y0, zf + 0.25, top, reg, 0.03, 0.47)
-            if lod < 2:
-                mb.panel((0, y0 + 0.02, 0), X, x0 + 0.5, x1 - 0.5, zf + 0.25, zf + 1.3, "glass", 0.1, 0.6, mat=2)
-                mb.panel((0, y0 + 0.03, 0), NX, -(x1 - 0.5), -(x0 + 0.5), zf + 0.25, zf + 1.3, "glass", 0.1, 0.6, mat=2)
-                for k in range(3):
-                    umbrella(mb, x0 + w * (0.19 + 0.31 * k), y0 + 2.0, zf + 0.25, lod)
-    zt = FZ + fh
-    if floors > 1:
-        mb.box(x0 + 0.3, y0 - ter, zt - 0.05, x1 - 0.3, y0, zt + 0.25, "steel_white", skip="y+")
-        mb.deck(x0 + 0.3, x1 - 0.3, y0 - ter, y0, zt + 0.255, "paving", step=1.0, v0=0.1, v1=0.9)
-    else:
-        mb.box(x0 + 0.3, y0 - ter, zt + 0.05, x1 - 0.3, y0 - 0.4, zt + 0.25, "steel_white", skip="y+")
-    if lod < 2:
-        if floors > 1:
-            mb.panel((0, y0 - ter + 0.05, 0), X, x0 + 0.35, x1 - 0.35, zt + 0.25, zt + 1.3, "glass", 0.1, 0.6, mat=2)
-            mb.panel((0, y0 - ter + 0.06, 0), NX, -(x1 - 0.35), -(x0 + 0.35), zt + 0.25, zt + 1.3, "glass", 0.1, 0.6, mat=2)
-            mb.tube((x0 + 0.35, y0 - ter + 0.055, zt + 1.32), (x1 - 0.35, y0 - ter + 0.055, zt + 1.32), 0.03, 0.03, 6 if lod == 0 else 4, "cladding", 0.3, 0.7, along_u=True)
-        zs = zt - 0.05 if floors > 1 else zt + 0.05
-        down(mb, x0 + 1.0, x1 - 1.0, y0 - ter * 0.55, y0 - ter * 0.55 + 0.15, zs - 0.005, "flood_led", mat=1)
-        for cx in (x0 + 1.0, x0 + w * 0.33, x0 + w * 0.67, x1 - 1.0):
-            mb.tube((cx, y0 - ter + 0.3, FZ), (cx, y0 - ter + 0.3, zs), 0.08, 0.08, 8 if lod == 0 else 5, "steel_white", 0.05, 0.95)
-        cxm = x0 + w * (0.5 if seed % 2 else 0.3)
-        mb.box(cxm - 2.4, y0 - ter - 1.8, 2.9, cxm + 2.4, y0 - ter, 3.08, "steel_dark")
-        down(mb, cxm - 2.0, cxm + 2.0, y0 - ter - 1.0, y0 - ter - 0.88, 2.895, "flood_led", mat=1)
-        mb.box(cxm - 1.0, y0 + 1.17, FZ, cxm + 1.0, y0 + 1.2, 2.4, "steel_dark", skip="y+z-", vr=(0, 2.4))
-        mb.box(cxm + 3.2, y0 - ter - 1.2, FZ, cxm + 4.1, y0 - ter - 0.95, 3.0, "steel_dark", skip="z-", vr=(0, 1))
-        mb.panel((0, y0 - ter - 1.205, 0), X, cxm + 3.28, cxm + 4.02, 0.5, 2.9, "steel_white", 0.2, 0.8)
-        for px in (x0 + 2.0, x0 + 8.0, x1 - 11.0, x1 - 5.0):
-            if abs(px + 1.5 - cxm) < 4.2:
-                continue
-            mb.box(px, y0 - ter - 1.0, FZ, px + 3.0, y0 - ter - 0.2, 0.5, "steel_dark", skip="z-", vr=(0, 1))
-            if lod == 0:
-                shrubs(mb, px, px + 3.0, y0 - ter - 0.6, 0.48, lod, seed * 31 + int(px))
-            else:
-                mb.box(px + 0.1, y0 - ter - 0.9, 0.5, px + 2.9, y0 - ter - 0.3, 0.95, "hedge", skip="z-", fit=True)
-        if floors <= 2:
-            for (xa, ya, xb, yb2) in ((x0, y0 - 0.2, x1, y0 - 0.2), (x1, y0 - 0.2, x1, y1), (x1, y1, x0, y1), (x0, y1, x0, y0 - 0.2)):
-                rail(mb, (xa, ya, top + 0.22), (xb, yb2, top + 0.22), 1.1, lod, step=3.0, reg="satin")
-            for k in range(int((w - 6.0) / 6.3) + 1):
-                umbrella(mb, x0 + 4.0 + k * 6.3, y0 + 3.0 + (k % 2) * 3.0, top + 0.22, lod)
-    mb.box(x0 - 0.3, y0 - 0.4, top, x1 + 0.3, y1 + 0.3, top + 0.22, "steel_white", skip="z+")
-    mb.deck(x0 - 0.3, x1 + 0.3, y0 - 0.4, y1 + 0.3, top + 0.22, "roof" if floors == 3 else "paving", step=1.0 if lod < 2 else HD)
-    if lod < 2:
-        hvac(mb, x0 + 4.0, y1 - 2.2, top + 0.34, lod)
-        hvac(mb, x0 + 9.0, y1 - 2.2, top + 0.34, lod)
-
-
 def paddock_sized(lod, cfg):
     mb = MB(6 if lod == 0 else 0)
     mb.gm = 2
     lp, n = cfg["length"], cfg["garages"]
-    mb.deck(0.0, lp, 0.0, PAD_D, FZ, "paving", step=1.0 if lod < 2 else 4.0)
-    for yy in (2.4, 20.0, 36.4):
-        up(mb, 0.0, lp, yy, yy + 0.22, FZ + 0.012, "steel_dark")
+    bb.boulevard(mb, 0.0, lp, lod)
     for k, (x0, w, floors, reg, ter) in enumerate(cfg["units"]):
-        unit(mb, x0, w, floors, reg, ter, lod, k + 1)
+        bb.hospitality(mb, x0, w, floors, reg, ter, lod, k + 1)
     for tx, ty in cfg["trucks"]:
         truck(mb, tx, ty, lod)
     gated = [False, False]
@@ -492,7 +415,7 @@ def paddock_sized(lod, cfg):
     if lod < 2:
         k = 0
         while 8.0 + k * 15.75 < lp - 6.0:
-            street_light(mb, 8.0 + k * 15.75, 21.9 if k % 2 else 3.0, lod, arm=-1.4 if k % 2 else 1.4)
+            street_light(mb, 8.0 + k * 15.75, 12.1 if k % 2 else 3.0, lod, arm=-1.4 if k % 2 else 1.4)
             k += 1
         k = 0
         while 6.0 + k * 29.5 < lp - 3.0:
@@ -502,12 +425,6 @@ def paddock_sized(lod, cfg):
         while 11.0 + k * 16.0 < lp - 6.0:
             tree(mb, 11.0 + k * 16.0, 17.6, lod, 60 + k + n)
             k += 1
-        for x0, w, floors, reg, ter in cfg["units"]:
-            tx = x0 + w * 0.5 + 5.5
-            mb.box(tx - 0.45, 16.0, FZ, tx + 0.45, 16.25, 3.2, "steel_dark", skip="z-", vr=(0, 1))
-            mb.panel((0, 15.995, 0), X, tx - 0.38, tx + 0.38, 1.0, 3.1, "steel_white", 0.2, 0.8)
-            for j in range(2):
-                umbrella(mb, x0 + 8.0 + j * (w - 13.0), 14.2, FZ, lod)
         for g in range(1 if gated[0] else 0, n, 2):
             bx = g * G + 0.3
             for j in range(2):
@@ -734,7 +651,7 @@ def grandstand_small(lod):
     cols = [0.4, 8.13, 15.87, 23.6]
     rafters(mb, lod, gl, cols, roof, 0.3, 0.0, False)
     ya, yb, za, zb, da, db = roof
-    mb.box(-0.62, yb - 0.3, zb - 0.32, gl + 0.62, yb - 0.2, zb + 0.5, "steel_white", skip="y+", vr=(0.0, 1.0))
+    bb.visor(mb, lod, -0.6, gl + 0.6, yb - 0.2, zb + 0.3, 1.7, 1.1, 3)
     for cx in cols:
         py = YB + 0.5
         pr = [0.09, 0.11, 0.16][lod]
@@ -802,10 +719,7 @@ def grandstand_large(lod):
             ys = 8.2
             pr = 0.1 if lod == 0 else 0.13
             mb.tube((cx, yg + 1.7, b2 + 0.05), (cx, ys, under_beam(roof, ys) + 0.1), pr, pr, 8 if lod == 0 else 4, "steel_white", 0.05, 0.95)
-    mb.box(-0.62, yb - 0.36, zb - 0.95, gl + 0.62, yb - 0.2, zb + rt + 0.12, "steel_dark", skip="y+", vr=(0.0, 1.0))
-    mb.panel((0, yb - 0.37, 0), X, 0.2, gl - 0.2, zb - 0.8, zb - 0.08, "led_band", mat=3)
-    mb.box(-0.6, yb - 0.5, zb - 0.92, gl + 0.6, yb - 0.36, zb - 0.82, "galv", skip="y+", fit=True)
-    mb.box(-0.62, yb - 0.2, zb - 0.95, gl + 0.62, yb - 0.14, zb - 0.3, "steel_dark", skip="y-")
+    bb.visor(mb, lod, -0.6, gl + 0.6, yb - 0.2, zb + rt, 2.1, 2.1, 3)
     xs = [4.35 + k * 7.9 for k in range(8)]
     lens_row(mb, lod, xs, roof, yb + 2.2, 0.55)
     lens_row(mb, lod, xs, roof, yb + 8.8, 1.25)

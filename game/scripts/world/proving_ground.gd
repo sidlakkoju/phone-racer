@@ -47,7 +47,7 @@ func _build_ground() -> void:
 	material.set_shader_parameter("lawn_ar", TrackSurfaces.texture("lawn_ar"))
 	material.set_shader_parameter("noise_map", load(TrackSurfaces.LITE_DIR + "/noise.webp"))
 	if not pad:
-		material.set_shader_parameter("pad_rect", Vector4(1e7, 1e7, 0.0, 0.0))
+		material.set_shader_parameter("has_pad", false)
 	plane.material = material
 	mesh.mesh = plane
 	body.add_child(mesh)

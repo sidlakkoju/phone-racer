@@ -12,8 +12,8 @@ uniform sampler2D track_data : filter_linear, repeat_enable;
 uniform float point_count = 1.0;
 uniform float data_rows = 4.0;
 uniform float block_length = 1.0;
-uniform vec3 red_paint = vec3(0.34, 0.006, 0.018);
-uniform vec3 white_paint = vec3(0.86, 0.86, 0.84);
+uniform vec3 red_paint = vec3(0.313, 0.009, 0.016);
+uniform vec3 white_paint = vec3(0.705, 0.70, 0.67);
 uniform vec3 rubber_color = vec3(0.035, 0.035, 0.037);
 uniform float ribs_per_block = 5.0;
 uniform float rib_height = 0.012;
@@ -58,14 +58,14 @@ void fragment() {
 	vec4 grain = lin4(texture(asphalt_ar, wp / 0.9));
 	vec4 gnh = texture(asphalt_nh, wp / 0.9);
 	float g = dot(grain.rgb, vec3(0.333));
-	float grit = smoothstep(0.14, 0.05, g) * (1.0 - smoothstep(0.05, 0.2, uw * bl));
+	float grit = (1.0 - smoothstep(0.004, 0.02, g)) * (1.0 - smoothstep(0.05, 0.2, uw * bl));
 	float block_tone = 0.93 + 0.14 * hash12(vec2(floor(u), side * 7.0 + floor(UV2.x * 0.01)));
 #ifdef GROUND_AA
 	// Blocks a pixel or more across are one tone each; smaller, they'd be noise.
 	block_tone = mix(block_tone, 1.0, smoothstep(0.3, 1.0, uw));
 #endif
-	vec3 base = paint * (0.94 + 0.12 * clamp(g * 2.5, 0.0, 1.0)) * block_tone;
-	base = mix(base, base * 0.45, grit * 0.5);
+	vec3 base = paint * (0.83 + 0.27 * clamp(g * 35.0, 0.0, 1.0)) * block_tone;
+	base = mix(base, base * 0.45, grit * 0.7);
 	float joint_w = max(fwidth(u), 1e-4);
 	float fj = abs(fract(u + 0.5) - 0.5);
 	float joint = (1.0 - smoothstep(0.018, 0.018 + joint_w, fj)) * (1.0 - smoothstep(0.08, 0.3, joint_w * bl)) * step(0.3, s) * step(0.3, run_len - s);
@@ -144,7 +144,7 @@ void fragment() {
 	float far_groove = (1.0 - rib_vis) * band * 0.3;
 	base *= 1.0 - 0.35 * groove * rib_vis - 0.12 * far_groove;
 	ALBEDO = base;
-	ROUGHNESS = mix(mix(0.62, 0.66, red), 0.7, clamp(rub * 1.5 + grit * 0.5, 0.0, 1.0));
+	ROUGHNESS = mix(mix(0.62, 0.66, red), 0.7, clamp(rub * 1.5 + grit * 0.7, 0.0, 1.0));
 	SPECULAR = 0.1;
 	AO = 1.0 - 0.5 * groove * rib_vis;
 	n = world_normal(n, gnh.rg, 0.3 + 0.2 * rub);

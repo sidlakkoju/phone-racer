@@ -21,8 +21,8 @@ const MATERIALS := ["asphalt", "patch", "lawn", "meadow", "dry", "dirt", "rock",
 ## bright, saturated patterns show every jaggy and shimmer the web has left, so
 ## these are calmer than the shaders' own, after the two web games the owner
 ## benchmarks against:
-## - The lawn and the far meadow are a muted olive instead of lime, with the mow
-##   stripes at about 7.5% instead of 13%.
+## - The lawn and meadow use a muted olive tint. Mowing stripes have
+##   about 7.5% contrast on the web.
 ## - Kerb and run-off red is a dark brick red. Raising its green, as ragingbot's
 ##   (0.44, 0.034, 0.03) does, turns it orange under this sun. The kerb white is
 ##   ragingbot's off-white.
@@ -32,8 +32,8 @@ const MATERIALS := ["asphalt", "patch", "lawn", "meadow", "dry", "dirt", "rock",
 ## The night keeps the shaders' values, which look right under the floodlights.
 const WEB_DAY := {
 	"terrain": {
-		"lawn_tint": Color(0.64, 0.68, 0.82),
-		"meadow_tint": Color(0.72, 0.72, 0.86),
+		"lawn_tint": Color(0.585, 0.625, 0.84),
+		"meadow_tint": Color(0.68, 0.66, 0.86),
 		"mow_contrast": 0.075,
 		"runoff_a": Vector3(0.5, 0.49, 0.46),
 		"runoff_b": Vector3(0.26, 0.012, 0.014),
@@ -57,6 +57,7 @@ var data_image: Image
 var data_texture: ImageTexture
 var s_at := PackedFloat32Array()
 var marks: TyreMarks
+var grass: VergeGrass
 var pit := PackedFloat32Array()
 var pad := PackedFloat64Array()
 var kerbs := PackedByteArray()
@@ -97,6 +98,8 @@ func apply_graphics() -> void:
 	road_far_material.shader = Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, ("NO_PIT " + far).strip_edges())
 	curb_material.shader = Graphics.ground_shader("res://scripts/world/curb.gdshader", not Graphics.flood, far)
 	terrain_material.shader = Graphics.ground_shader("res://scripts/world/terrain.gdshader", not Graphics.flood, far)
+	if grass != null:
+		grass.apply_graphics()
 
 
 static func texture(key: String) -> Texture2D:
@@ -232,6 +235,12 @@ func _build_field(pacer: BuildPacer = null) -> void:
 	terrain_material.set_shader_parameter("field_origin", Vector2(origin.x, origin.y))
 	terrain_material.set_shader_parameter("field_size", Vector2((dims.x - 1) * origin.z, (dims.y - 1) * origin.z))
 	terrain_material.set_shader_parameter("field_texel", Vector2(1.0 / dims.x, 1.0 / dims.y))
+	# Cutout overdraw is costly on tile GPUs and WebGL. Those render the
+	# textured grass alone, as does the low desktop tier.
+	if not Graphics.mobile() and not Graphics.web() and not Graphics.software_gl() and DisplayServer.get_name() != "headless":
+		grass = VergeGrass.new()
+		add_child(grass)
+		grass.build(self, img, origin)
 
 
 func _heights(flat: PackedVector2Array, near_y := PackedFloat32Array()) -> PackedFloat64Array:
