@@ -120,10 +120,20 @@ func fallback_texture() -> Texture2D:
 
 
 static func decode_band(img: Image) -> void:
-	img.clear_mipmaps()
+	# The mobile resolution is already mip 1 of the baked panorama.
+	# Extract it before decompressing to avoid a 225 MB full-size RGBH
+	# intermediate per tile, then rebuild the smaller mips uncompressed.
+	var w := maxi(img.get_width() / 2, 1)
+	var h := maxi(img.get_height() / 2, 1)
+	if img.get_mipmap_count() >= 2:
+		var mip := img.get_data().slice(img.get_mipmap_offset(1), img.get_mipmap_offset(2))
+		img.set_data(w, h, false, img.get_format(), mip)
+	else:
+		img.clear_mipmaps()
 	if img.is_compressed():
 		img.decompress()
-	img.resize(maxi(img.get_width() / 2, 1), maxi(img.get_height() / 2, 1), Image.INTERPOLATE_BILINEAR)
+	if img.get_width() != w or img.get_height() != h:
+		img.resize(w, h, Image.INTERPOLATE_BILINEAR)
 	img.generate_mipmaps()
 	img.convert(Image.FORMAT_RGBE9995)
 

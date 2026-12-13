@@ -1,0 +1,61 @@
+extends SceneTree
+## Exercise the native phone path, including a change of mind while the flood
+## grid and (when installed) the HD sky textures are still being prepared.
+
+var failures := 0
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("PASS  " if ok else "FAIL  ") + what)
+	if not ok:
+		failures += 1
+
+
+func _initialize() -> void:
+	OS.set_environment("GFX_MOBILE", "1")
+	OS.set_environment("GFX_SKY_DECODE", "1")
+	Graphics.use_flood(false)
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var img: Image = load("res://env/sky/night_fallback.res").duplicate()
+	var size := img.get_size()
+	SkyPreset.decode_band(img)
+	_check(img.get_size() == size / 2 and img.has_mipmaps() and img.get_format() == Image.FORMAT_RGBE9995, "mobile sky is half size with a complete HDR mip chain")
+
+	var track := RaceTrack.new()
+	track.track_id = "circuit"
+	root.add_child(track)
+	var rig := Lighting.new()
+	root.add_child(rig)
+	var f := track.furniture
+	# The headless renderer omits furniture visuals, including the lights.
+	var lights := TrackLights.new()
+	f.add_child(lights)
+	f._lights = lights
+	lights.build(f)
+	var shader := track.surfaces.road_material.shader
+	for i in [2, 0, 2, 1]:
+		rig.apply(i)
+		f.set_lighting(rig.preset)
+	_check(lights._map_task >= 0 and not lights._mapped, "a lighting switch doesn't wait for the map worker")
+	var timeout := Time.get_ticks_msec() + 10000
+	while (lights._map_task >= 0 or rig._hd_thread.is_started()) and Time.get_ticks_msec() < timeout:
+		await process_frame
+	_check(lights._mapped and lights._grid_tex != null and lights._origin.w == 0.0, "a late flood map leaves a daylight preset unlit")
+	_check(not rig._hd_thread.is_started() and (not rig.preset.has_hd() or rig._hd_key == rig.preset.key), "the latest sky wins after rapid toggles")
+	_check(rig._previews.size() == Lighting.count(), "all three phone previews are resident")
+	var grid := lights._grid_tex
+	rig.apply(2)
+	f.set_lighting(rig.preset)
+	_check(lights._origin.w > 0.0 and grid == lights._grid_tex, "night reuses the completed light maps")
+	_check(shader == track.surfaces.road_material.shader and not shader.code.contains("#define NO_FLOOD"), "day and night share a flood-capable phone ground shader")
+	if rig.preset.has_hd():
+		while rig._hd_thread.is_started() and Time.get_ticks_msec() < timeout:
+			await process_frame
+		_check(rig.sky_material.get_shader_parameter("tiles") == rig.preset.tiles, "returning to night restores the HD panorama")
+	track.free()
+	rig.free()
+	print("night_switch_test: %d failures" % failures)
+	quit(1 if failures > 0 else 0)
