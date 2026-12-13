@@ -145,7 +145,9 @@ The simulator has no Metal support for Godot, so it renders with the OpenGL Comp
 
 On the GT3 RS, select either door to open or close it independently. Select the rear wing or a front duct for **Active aero**. In **Auto**, the front flaps and upper rear wing flatten on fast full-throttle straights, add tyre load for corners and act as an air brake under hard braking. Drag and grip change as the surfaces move. Picking a fixed position overrides Auto, including during braking. Switch to the cockpit for live shift lights, lap times, a circuit map and pedal inputs.
 
-The tuning panel covers the car, handling, AI level and field size, lighting (sunny afternoon or golden hour) and graphics tier (low, medium, default, max).
+On the car screen, choose **Lineup** (G) to see the starting grid and click a car. The arrow keys also change the selection. Drag to rotate the selected car. Choose **Tune** (T), then click the rear wing for downforce or the rear wheels for steering and torque vectoring. The left menu has the complete setup, including phone, feedback and race controls. **Save** writes your tune. **Done** returns to the menu with the current adjustments.
+
+In a race, **F1** shows standings and the detailed HUD. **M** toggles the map overview. Settings (Tab in the menu) includes lighting, graphics and speed units.
 
 On desktop, **Settings → 3D resolution → Native** renders the 3D scene at full window resolution while keeping the selected graphics tier. Try it on Default for sharper detail without the extra effects of Max. Choose **Preset** to restore the tier’s original scale if the frame rate drops. The choice is saved locally.
 

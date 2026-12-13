@@ -11,11 +11,9 @@ const BRIDGE := Color(0.29, 0.64, 1.0)
 const TUNNEL := Color(1.0, 0.48, 0.27)
 const MODE_TAGS := {"race": "Grid + AI", "free": "Timed laps", "hotlap": "Live delta", "topspeed": "4-mile runway"}
 const NEXT_TEXT := {"car": "Next: Track →", "track": "Next: Mode →"}
-const STAT_ROWS := [["weight", "Weight"], ["zero_100", "0–100"], ["top", "Top speed"]]
 
 static var _infos := {}
 static var _circuit_km := 0.0
-static var _profiles := {}
 static var _thumbs := {}
 
 var drive: DriveScene
@@ -116,6 +114,8 @@ func _change(key: String, dir: int) -> void:
 
 func _pick(key: String, value: Variant) -> void:
 	var list := rows()
+	if key == "car":
+		drive.showroom.lineup = false
 	if list.has(key):
 		focus = list.find(key)
 	if key == "car" and not CarCatalog.available(int(value)):
@@ -155,6 +155,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			pair_open = false
 		get_viewport().set_input_as_handled()
 		return
+	if menu().screen == "car":
+		if key.physical_keycode == KEY_G:
+			_toggle_lineup()
+			get_viewport().set_input_as_handled()
+			return
+		if key.physical_keycode == KEY_T:
+			_tune()
+			get_viewport().set_input_as_handled()
+			return
+		if drive.showroom.lineup and key.physical_keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_BACKSPACE]:
+			drive.showroom.lineup = false
+			get_viewport().set_input_as_handled()
+			return
 	var list := rows()
 	if menu().screen == "track":
 		var picked := menu().track_id()
@@ -237,9 +250,12 @@ func _gui_input(event: InputEvent) -> void:
 			while absf(_scroll_acc) >= ROW_PITCH:
 				_list_top += 1 if _scroll_acc > 0.0 else -1
 				_scroll_acc -= signf(_scroll_acc) * ROW_PITCH
-		if _dragging and menu().screen == "car":
-			drive.showroom.spin_by(mm.relative.x)
-			_drag_moved += absf(mm.relative.x)
+		if _dragging and menu().screen == "car" and not drive.showroom.lineup:
+			# Touch can deliver absolute positions with zero relative motion.
+			var dx := mm.position.x - _press_at.x
+			_press_at = mm.position
+			drive.showroom.spin_by(dx)
+			_drag_moved += absf(dx)
 		accept_event()
 
 
@@ -283,8 +299,9 @@ func _vignette() -> void:
 	draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(w * 0.38, 0), Vector2(w * 0.38, h), Vector2(0, h)]), PackedColorArray([dark, clear, clear, dark]))
 	var right := Color(0, 0, 0, 0.35)
 	draw_polygon(PackedVector2Array([Vector2(w * 0.62, 0), Vector2(w, 0), Vector2(w, h), Vector2(w * 0.62, h)]), PackedColorArray([clear, right, right, clear]))
-	var top := Color(0, 0, 0, 0.55)
-	draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(w, 0), Vector2(w, 138), Vector2(0, 138)]), PackedColorArray([top, top, clear, clear]))
+	var top := Color(0, 0, 0, 0.74)
+	draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(w, 0), Vector2(w, 235), Vector2(0, 235)]), PackedColorArray([top, top, clear, clear]))
+	draw_polygon(PackedVector2Array([Vector2(0, h), Vector2(w, h), Vector2(w, h - 285), Vector2(0, h - 285)]), PackedColorArray([top, top, clear, clear]))
 	draw_set_transform(Vector2.ZERO)
 
 
@@ -302,98 +319,120 @@ func _caption(pos: Vector2, title: String, row_key: String, screen: String, extr
 		caps(pos + Vector2(14 * f + Graphite.width(Graphite.caps(), title.to_upper(), 15) + 14, 0), extra, TEXT, 15)
 
 
+func _toggle_lineup() -> void:
+	drive.showroom.lineup = not drive.showroom.lineup
+	focus = 0
+	pair_open = false
+
+
+func _tune() -> void:
+	pair_open = false
+	drive.open_menu_tuning()
+
+
+func _model(def: CarDefinition) -> String:
+	var name_parts := def.name_shown().split(" ", false, 1)
+	return name_parts[-1].to_upper() if def.show_branding else def.name_shown().to_upper()
+
+
 func _car_step(p: float, live: bool) -> void:
 	var m := menu()
 	var def := m.car_def()
-	var per_row := 6
-	var paint_rows := ceili(def.paints.size() / float(per_row))
-	var x := MARGIN
-	var w := LEFT_W
-	var top := TOP
-	var h := PAD + 40.0 + CarCatalog.count() * ROW_PITCH + 52.0 + paint_rows * 64.0 + PAD - 4.0
-	_enter(_left(p), Vector2(x, top), live)
-	panel(Rect2(Vector2(x, top), Vector2(w, spring("car_panel_h", h, 18.0, 0.85))))
-	_caption(Vector2(x + PAD + 12, top + PAD + 22), "Car", "car", "car")
-	var items: Array = []
-	for i in CarCatalog.count():
-		var cd := CarCatalog.get_car(i)
-		var ok := CarCatalog.available(i)
-		items.append([cd.name_shown().to_upper(), String(_info(cd)["stats"]["power"]).to_upper() if ok else "COMING SOON", ok, Color.TRANSPARENT, _profile(cd.id)])
-	var y := select_list("car_list", x + PAD, top + PAD + 40.0, w - PAD * 2.0, items, m.car_index(), func(i: int) -> void: _pick("car", i))
-	_caption(Vector2(x + PAD + 12, y + 30), "Paint", "paint", "car", def.paint_name(m.paint_index()))
-	y += 52.0
-	var cell := (w - PAD * 2.0) / per_row
-	for i in def.paints.size():
-		var c := Vector2(x + PAD + cell * (i % per_row) + cell * 0.5, y + 30.0 + 64.0 * (i / per_row))
-		var hr := Rect2(c - Vector2(cell, 64.0) * 0.5, Vector2(cell, 64.0))
-		var over := hit(hr, func() -> void: _pick("paint", i), "paint:%d" % i)
-		var on := i == m.paint_index()
-		var lift := spring("paint:%d:%s" % [i, def.id], 1.0 if on else (0.3 if over else 0.0), 17.0, 0.5)
-		var ring := spring("ring:%d:%s" % [i, def.id], 1.0 if on else 0.0, 20.0, 0.8)
-		Graphite.swatch(self, c - Vector2(0, 5.0 * lift), 21.0 * (1.0 + 0.12 * lift), def.paints[i], lift, ring, _fade)
-	if touch_ui():
-		_car_strip(p, live)
+	var wide := drive.showroom.lineup
+	_enter(_left(p), Vector2(MARGIN, TOP), live)
+	if wide:
+		Graphite.slant(self, Vector2(MARGIN, TOP + (62 if touch_ui() else 88)), "PICK A CAR", Graphite.display(), 74 if touch_ui() else 92, a(TEXT), _xf, 5)
+		_lineup_choices()
 	else:
-		_car_card(p, live)
+		_poster(def)
+		_paints(def)
+	_car_bar(wide)
 
 
-func _car_card(p: float, live: bool) -> void:
-	var def := menu().car_def()
-	var stats: Dictionary = _info(def)["stats"]
-	var w := CARD_W - 20.0
-	var h := 280.0
-	var r := Rect2(Vector2(size.x - MARGIN - w, size.y - BOTTOM - h), Vector2(w, h))
-	_enter(p, r.position + Vector2(w, h), live)
-	panel(r)
-	var power := float(String(stats["power"]).to_int())
-	var shown := roundi(spring("hero_ps", power, 10.0, 0.9))
-	var unit_w := Graphite.width(Graphite.caps(), "PS", 17)
-	var base := Vector2(r.end.x - 30.0, r.position.y + 140.0)
-	caps_r(base - Vector2(0, 12), "PS", DIM, 17)
-	var hs := str(shown)
-	Graphite.hero(self, Vector2(base.x - unit_w - 12.0 - Graphite.hero_width(hs, 140), base.y), hs, 140, _fade)
-	var y := base.y + 46.0
-	for k: Array in STAT_ROWS:
-		var label := CarStats.zero_label() if k[0] == "zero_100" else String(k[1])
-		data_row(r.position.x + 30.0, r.end.x - 30.0, y, label.to_upper(), String(stats[k[0]]).to_upper())
-		y += 34.0
+func _poster(def: CarDefinition) -> void:
+	var stats: Dictionary = _info(def).stats
+	var brand := def.name_shown().get_slice(" ", 0) if def.show_branding and " " in def.name_shown() else "Phone Racer"
+	var model := _model(def)
+	var f := Graphite.display()
+	var fs := mini(154, floori(size.x * 0.385 * 154 / Graphite.width(f, model, 154)))
+	var base := _xf
+	var sc := minf(size.y / 900.0, 1.12)
+	_xf *= Transform2D(-0.065, Vector2.ONE * sc, 0.0, Vector2(MARGIN + 10, 154.0 * sc))
+	draw_set_transform_matrix(_xf)
+	var tw := Graphite.width(Graphite.title(900), brand.to_upper(), 32) + 40.0
+	stamp(Rect2(0, 0, tw, 47), brand.to_upper(), 32)
+	Graphite.slant(self, Vector2(-10, 180), model, f, fs, a(Color.WHITE), _xf, 6.0)
+	italic(Vector2(0, 230), "%s  /  %s" % [String(stats.power).to_upper(), String(stats.top).to_upper()], 32, TEXT, 850, 3.0)
+	_xf = base
+	draw_set_transform_matrix(base)
+	var specs := "%s   /   %s  %s" % [stats.weight, CarStats.zero_label(), stats.zero_100]
+	italic(Vector2(MARGIN, size.y - 276), specs.to_upper(), 23, TEXT, 800, 2)
 
 
-func _car_strip(p: float, live: bool) -> void:
-	var stats: Dictionary = _info(menu().car_def())["stats"]
-	var base := Vector2(MARGIN, size.y - 42.0 - 10.0)
-	_enter(p, base, live)
-	_strip_shade(base)
-	var power := float(String(stats["power"]).to_int())
-	var hs := str(roundi(spring("hero_ps", power, 10.0, 0.9)))
-	Graphite.hero(self, base, hs, 84, _fade, 3)
-	var x := base.x + Graphite.hero_width(hs, 84) + 12.0
-	_shadowed(Vector2(x, base.y - 6.0), "PS", Graphite.caps(), 16, TEXT)
-	x += Graphite.width(Graphite.caps(), "PS", 16) + 30.0
-	draw_line(Vector2(x, base.y - 58.0), Vector2(x, base.y - 2.0), a(Color(1, 1, 1, 0.3)), 1.5, true)
-	x += 32.0
-	for k: Array in STAT_ROWS:
-		var key := CarStats.zero_label() if k[0] == "zero_100" else String(k[1])
-		var value := String(stats[k[0]]).to_upper()
-		_shadowed(Vector2(x, base.y - 28.0), value, Graphite.mono(700), 26, TEXT)
-		_shadowed(Vector2(x, base.y - 2.0), key.to_upper(), Graphite.caps(), 13, Color(1, 1, 1, 0.72))
-		x += maxf(Graphite.width(Graphite.mono(700), value, 26), Graphite.width(Graphite.caps(), key.to_upper(), 13)) + 40.0
+func _paints(def: CarDefinition) -> void:
+	var y := size.y - 238.0
+	var sw := minf(53.0, (size.x * 0.39 - MARGIN) / maxi(1, def.paints.size()))
+	var pi := menu().paint_index()
+	var r := Rect2(MARGIN, y, sw * def.paints.size(), 58)
+	for i in def.paints.size():
+		var cell := Rect2(MARGIN + i * sw, y, sw, r.size.y)
+		var over := hit(cell.grow_individual(0, 6, 0, 6), _pick.bind("paint", i), "paint:%d" % i)
+		var chip := cell.grow(-4)
+		pill(chip, TEXT if pi == i else Color(1, 1, 1, 0.7 if over else 0.34))
+		if pi == i:
+			pill(chip.grow(-3), INK)
+		pill(chip.grow(-6 if pi == i else -1), def.paints[i])
+	italic(Vector2(MARGIN, y + 86), def.paint_name(pi).to_upper(), 19, TEXT, 750, 2)
+	if focus == 1:
+		pill(Rect2(MARGIN, y - 10, r.size.x, 4), TEXT)
 
 
-func _strip_shade(base: Vector2) -> void:
-	var h := size.y
-	var top := base.y - 190.0
-	var right := base.x + 760.0
-	var dark := a(Color(0, 0, 0, 0.42))
-	var clear := a(Color(0, 0, 0, 0))
-	draw_polygon(PackedVector2Array([Vector2(-offset_left, top), Vector2(right, top), Vector2(right, h), Vector2(-offset_left, h)]), PackedColorArray([clear, clear, clear, dark]))
-	draw_polygon(PackedVector2Array([Vector2(-offset_left, top), Vector2(-offset_left, h), Vector2(right, h)]), PackedColorArray([clear, dark, clear]))
+func _lineup_choices() -> void:
+	var room := drive.showroom
+	var cell := (size.x - MARGIN * 2) / CarCatalog.count()
+	for slot in CarCatalog.count():
+		var i := Showroom.slot_index(slot)
+		var c := room.car_at(i)
+		if c == null or not c.visible or room.camera.is_position_behind(c.global_position):
+			continue
+		var pt := room.camera.unproject_position(c.global_position) - position
+		# Reserve separate columns for the labels, even during the move out.
+		var x := MARGIN + cell * (slot + 0.5)
+		var near := (CarCatalog.count() - 1 - slot) % 2 == 1
+		var tag := Rect2(x - 141, size.y * 0.53 - 30.0, 282, 60)
+		var anchor := Vector2(pt.x, pt.y + (-44 if near else 44))
+		var col := TEXT if i == menu().car_index() else Color.WHITE
+		var over := hit(Rect2(pt - Vector2(cell * 0.42, 90), Vector2(cell * 0.84, 180)), _pick.bind("car", i), "model:%d" % i)
+		if hit(tag, _pick.bind("car", i), "tag:%d" % i):
+			over = true
+		if anchor.y < tag.position.y or anchor.y > tag.end.y:
+			draw_line(anchor, Vector2(x, tag.end.y if near else tag.position.y), a(col), 2.0, true)
+			draw_circle(anchor, 5.0, a(col), true, -1, true)
+		var active := over or i == menu().car_index()
+		stamp(tag, _model(CarCatalog.get_car(i)), 30, TEXT if active else INK, INK if active else TEXT)
 
 
-func _shadowed(pos: Vector2, s: String, font: Font, size_px: int, col: Color) -> void:
-	draw_string_outline(font, pos + Vector2(0, 2), s, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, 8, a(Color(0, 0, 0, 0.16)))
-	Graphite.text(self, pos + Vector2(0, 2), s, font, size_px, a(Color(0, 0, 0, 0.5)))
-	Graphite.text(self, pos, s, font, size_px, a(col))
+func _car_bar(wide: bool) -> void:
+	var y := size.y - 120.0
+	var x := MARGIN
+	var cell := minf(262.0, (size.x - 2.0 * MARGIN - 710.0) / CarCatalog.count())
+	var grid := Rect2(x, y, 178, 72)
+	var hover_grid := hit(grid, _toggle_lineup, "lineup")
+	stamp(grid, "CLOSE" if wide else "LINEUP", 26, Color("#37383c") if hover_grid else INK, TEXT)
+	x = grid.end.x + 14.0
+	if wide:
+		return
+	for slot in CarCatalog.count():
+		var i := Showroom.slot_index(slot)
+		var on := i == menu().car_index()
+		var r := Rect2(x + cell * slot, y, cell, 72)
+		var over := hit(r, _pick.bind("car", i), "car_list:%d" % i)
+		var bg := TEXT if on else (Color("#333438") if over else INK)
+		var title := "%02d   %s" % [slot + 1, _model(CarCatalog.get_car(i))]
+		stamp(r, title, 28, bg, INK if on else TEXT)
+	var tune := Rect2(size.x - MARGIN - 484, y, 202, 72)
+	var over_tune := hit(tune, _tune, "tune")
+	stamp(tune, "TUNE ↗", 32, Color("#37383c") if over_tune else INK, TEXT)
 
 
 func _track_step(p: float, live: bool) -> void:
@@ -456,13 +495,6 @@ func _track_step(p: float, live: bool) -> void:
 	var dy := y0 + shown * ROW_PITCH - ROW_PITCH + ROW_H + 14.0
 	_draw_entry(Rect2(Vector2(x + PAD, dy), Vector2(lw, 52.0)), rows_for("track").find("draw") == focus and live)
 	_track_card(p, live)
-
-
-func _profile(id: String) -> Texture2D:
-	if not _profiles.has(id):
-		var path := "res://ui/cars/%s.png" % id
-		_profiles[id] = load(path) if ResourceLoader.exists(path) else null
-	return _profiles[id]
 
 
 func _track_thumb(r: Rect2, id: String, col: Color) -> void:
@@ -784,10 +816,15 @@ func _list_bottom() -> float:
 func _bottom_bar() -> void:
 	var m := menu()
 	var y := size.y - 42.0 - BAR_H
+	if m.screen == "car":
+		if drive.showroom.lineup:
+			return
+		var next := Rect2(size.x - MARGIN - 260, size.y - 120, 260, 72)
+		var over := hit(next, m.next, "next")
+		stamp(next, "TRACK ↗", 40, Color.WHITE if over else TEXT)
+		return
 	if not touch_ui():
 		var hints := ["↑↓ select", "←→ change", "⏎ next", "esc back", "⇥ settings"]
-		if m.screen == "car":
-			hints = ["↑↓ select", "←→ change", "⏎ next", "⇥ settings", "drag to spin"]
 		if m.screen == "track" and TrackCatalog.is_drawn(m.track_id()):
 			hints = ["↑↓ select", "←→ change", "⏎ next", "R rename", "⌦ delete"]
 		var hx := MARGIN

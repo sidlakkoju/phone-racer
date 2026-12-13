@@ -932,6 +932,19 @@ func exit_menu() -> void:
 	_refresh_car()
 
 
+## Tuning edits the actual car, which otherwise keeps its previous definition
+## until exit_menu. Wait for deferred web content just as the picker does.
+func open_menu_tuning() -> void:
+	if not menu.active:
+		return
+	showroom.lineup = false
+	_refresh_car()
+	if car.definition != menu.car_def():
+		menu_ui.toast("Waiting for %s" % menu.car_def().name_shown())
+		return
+	tuning_panel.open_garage(showroom)
+
+
 func _refresh_car() -> bool:
 	if not _apply_car_choice():
 		return false
@@ -1365,6 +1378,9 @@ func _process(delta: float) -> void:
 			if _content_card == "":
 				WebPage.idle()
 	remote.process()
+	if menu.active and tuning_panel.visible and car.definition != menu.car_def():
+		# The phone can change the selection while the panel is open.
+		tuning_panel.visible = false
 	if watched != null and (not race.in_race() or not race.competitors.has(watched) or not is_instance_valid(watched.car)):
 		watch_own()
 	elif watched == null and planner_view.competitor != race.player:

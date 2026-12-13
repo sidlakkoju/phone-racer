@@ -97,7 +97,7 @@ func target() -> Car:
 		return null
 	if drive.menu.active:
 		var ui := drive.menu_ui
-		if drive.menu.screen != "car" or not ui.dialog.is_empty() or ui.pair_open or drive.menu.rebuilding():
+		if drive.showroom.lineup or drive.menu.screen != "car" or not ui.dialog.is_empty() or ui.pair_open or drive.menu.rebuilding():
 			return null
 		return drive.showroom.display
 	if not drive.car.visible or drive.watched_car() != drive.car:
@@ -384,12 +384,13 @@ func _draw() -> void:
 	# Above the car where there is room; else beside it, on whichever side has
 	# room; else below. The leader runs from the card's near edge to the part.
 	var x := clampf(p.x - 26.0, _left_edge(), right_edge - w)
+	var bottom := size.y - (140.0 if in_menu() else 16.0)
 	var y := (p.y - 90.0 if inside else minf(outline.position.y, p.y) - GAP) - h
 	var side := "above"
 	if y < floor_y:
 		var right := maxf(outline.end.x, p.x) + GAP
 		var left := minf(outline.position.x, p.x) - GAP - w
-		y = clampf(p.y - h * 0.5, floor_y, size.y - h - 16.0)
+		y = clampf(p.y - h * 0.5, floor_y, bottom - h)
 		if not inside and right + w <= right_edge:
 			side = "right"
 			x = right
@@ -398,7 +399,7 @@ func _draw() -> void:
 			x = left
 		else:
 			side = "below"
-			y = clampf((p.y + 90.0 if inside else maxf(outline.end.y, p.y) + GAP), floor_y, size.y - h - 16.0)
+			y = clampf((p.y + 90.0 if inside else maxf(outline.end.y, p.y) + GAP), floor_y, bottom - h)
 	var r := Rect2(Vector2(x, y), Vector2(w, h))
 	card_rect = r
 	var k := spring("card", 1.0, 20.0, 0.85)
@@ -477,8 +478,8 @@ func _left_edge() -> float:
 
 
 func _right_edge() -> float:
-	if in_menu() and touch_ui():
-		return drive.menu_ui.offset_left + drive.menu_ui.size.x - MARGIN - MenuUi.CARD_W + 20.0 - 16.0
+	if in_menu():
+		return drive.menu_ui.offset_left + drive.menu_ui.size.x - MARGIN
 	return _bounds().end.x - 16.0
 
 

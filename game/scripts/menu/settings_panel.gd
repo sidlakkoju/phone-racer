@@ -54,7 +54,10 @@ func _act(row: String, dir: int) -> void:
 		"tuning":
 			if dir == 0:
 				close()
-				drive.tuning_panel.visible = true
+				if drive.menu.active:
+					drive.open_menu_tuning()
+				else:
+					drive.tuning_panel.visible = true
 		"back":
 			if dir == 0:
 				close()
@@ -95,7 +98,7 @@ func _draw() -> void:
 	var r := Rect2(Vector2(size.x * 0.5 - WIDTH * 0.5, size.y * 0.5 - h * 0.5), Vector2(WIDTH, h))
 	layer(k, Vector2(0, (1.0 - k) * 22.0), 0.95 + 0.05 * k, r.get_center())
 	panel(r, 0.76)
-	heading(r.position + Vector2(32, 62), "Settings", 34)
+	italic(r.position + Vector2(32, 62), "SETTINGS", 39, TEXT, 900)
 	var y0 := r.position.y + 92.0
 	var x := r.position.x + PAD
 	var w := WIDTH - PAD * 2.0

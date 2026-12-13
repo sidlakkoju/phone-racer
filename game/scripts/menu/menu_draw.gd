@@ -1,7 +1,8 @@
 class_name MenuDraw
 extends Control
 
-const TEXT := Graphite.TEXT
+const TEXT := Graphite.CREAM
+const INK := Graphite.BLACK
 const DIM := Graphite.DIM
 const FAINT := Graphite.FAINT
 const ACCENT := Graphite.AMBER
@@ -152,13 +153,33 @@ func heading_width(s: String, size: int) -> float:
 	return Graphite.width(Graphite.title(), s, size)
 
 
-func panel(r: Rect2, tint := Graphite.GLASS, radius := PANEL_R) -> void:
-	glass.panel(r, radius, tint, _fade, _xf)
-	Graphite.outline(self, r, a(Graphite.HAIRLINE), minf(radius, minf(r.size.x, r.size.y) * 0.5), 1.0)
+func panel(r: Rect2, tint := Graphite.GLASS, _radius := PANEL_R) -> void:
+	draw_rect(r, a(Color(INK, minf(0.98, tint + 0.23))))
 
 
-func pill(r: Rect2, col: Color, radius := -1.0) -> void:
-	Graphite.pill(self, r, a(col), radius)
+func pill(r: Rect2, col: Color, _radius := -1.0) -> void:
+	if r.has_area():
+		Graphite.tape(self, r, a(col))
+
+
+func italic(pos: Vector2, text: String, px: int, color := TEXT, weight := 850, shadow := 0.0) -> void:
+	Graphite.slant(self, pos, text, Graphite.title(weight), px, a(color), _xf, shadow)
+
+
+func stamp(r: Rect2, text: String, px: int, bg := TEXT, fg := INK) -> void:
+	pill(r, bg)
+	var f := Graphite.title(900)
+	var fs := mini(px, floori(px * (r.size.x - 16.0) / maxf(Graphite.width(f, text, px), 1.0)))
+	var base := r.get_center() + Vector2(-Graphite.width(f, text, fs) * 0.5 - fs * 0.06, fs * 0.36)
+	Graphite.slant(self, base, text, f, fs, a(fg), _xf)
+
+
+func wordmark(at: Vector2) -> void:
+	italic(at, "PHONE RACER", 35, TEXT, 900, 2.0)
+	var start := at.x + Graphite.width(Graphite.title(900), "PHONE RACER", 35) + 17.0
+	for i in 5:
+		var p := Vector2(start + i * 19.0, at.y - 1.0)
+		draw_line(p, p + Vector2(10, -23), a(TEXT), 10.0, true)
 
 
 func screen_rect() -> Rect2:
@@ -175,21 +196,14 @@ func _scaled(r: Rect2, s: float) -> Rect2:
 
 func button(r: Rect2, text: String, action: Callable, primary := false, enabled := true, key := "") -> void:
 	var k := key if key != "" else text
-	var over := hit(r, action, k) and enabled
+	var over := enabled and hit(r, action, k)
 	var rr := _scaled(r, press(k))
+	var px := 26 if r.size.y >= 64 else (21 if r.size.y >= 50 else 17)
 	if primary:
-		var bg := TEXT if enabled else Color(1, 1, 1, 0.22)
-		pill(Rect2(rr.position + Vector2(0, 8), rr.size), Color(0, 0, 0, 0.18 if enabled else 0.0))
-		pill(rr, bg.darkened(0.06) if over else bg)
-		var size := 25 if r.size.y >= 64 else (20 if r.size.y >= 50 else 17)
-		var f := Graphite.title()
-		Graphite.text_c(self, Vector2(rr.get_center().x, rr.get_center().y + size * 0.36), text, f, size, a(Graphite.INK if enabled else Color(0.1, 0.1, 0.1, 0.6)))
+		pill(Rect2(rr.position + Vector2(0, 5), rr.size), INK)
+		stamp(rr, text.to_upper(), px, (Color.WHITE if over else TEXT) if enabled else DIM)
 	else:
-		panel(rr, Graphite.GLASS_SOFT, rr.size.y * 0.5)
-		if over:
-			pill(rr, Color(1, 1, 1, 0.08))
-		var size := 17 if r.size.y >= 50 else 15
-		Graphite.text_c(self, Vector2(rr.get_center().x, rr.get_center().y + size * 0.36), text, Graphite.caps(), size, a(TEXT if enabled else FAINT))
+		stamp(rr, text, px, Color("#383940") if over else Color("#24252a"), TEXT if enabled else FAINT)
 
 
 func warn_button(r: Rect2, text: String, action: Callable, key := "") -> void:
@@ -205,7 +219,7 @@ func round_button(c: Vector2, radius: float, glyph: String, action: Callable, ke
 	var r := Rect2(c - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
 	var over := hit(r, action, key) and enabled
 	var s := press(key)
-	draw_circle(c, radius * s, a(Color(1, 1, 1, 0.2 if over else 0.12)), true, -1.0, true)
+	pill(_scaled(r, s), Color(1, 1, 1, 0.2 if over else 0.12))
 	Graphite.text_c(self, c + Vector2(0, 7), glyph, Graphite.mono(700), 20, a(TEXT if enabled else FAINT))
 
 
@@ -224,13 +238,13 @@ func row(r: Rect2, left: String, right: String, on: float, enabled := true, righ
 	var cy := r.position.y + r.size.y * 0.5 + 6
 	var weight := 700 if on > 0.5 else 500
 	var col := row_color(on, enabled)
-	var fl := Graphite.mono(weight)
+	var fl := Graphite.title(weight)
 	var right_w := Graphite.width(fl, right, 17)
 	var x := r.position.x + 20 + lead
 	var max_left := r.end.x - x - 20.0 - right_w - 24.0
 	var l := Graphite.fit(left, fl, 17, max_left)
 	var lw := Graphite.width(fl, l, 17)
-	Graphite.text(self, Vector2(x, cy), l, fl, 17, a(col))
+	italic(Vector2(x, cy), l, 17, col, weight)
 	var rc := col if right_col.a <= 0.0 else right_col.lerp(Graphite.INK, on)
 	Graphite.text(self, Vector2(r.end.x - 20 - right_w, cy), right, fl, 17, a(rc))
 	if right != "":
@@ -301,35 +315,31 @@ func segmented(key: String, r: Rect2, labels: Array, selected: int, pick: Callab
 
 
 func top_bar(step: int, sub := "", back_action := Callable()) -> void:
+	var d: DriveScene = get("drive")
 	var y := 40.0
-	var h := 50.0
-	var back_k := spring("top_back", 1.0 if back_action.is_valid() else 0.0, 16.0, 0.9)
-	var saved := _fade
-	var chip_x := MARGIN + h + 16.0
-	if back_k < 0.99:
-		_fade = saved * (1.0 - back_k)
-		heading(Vector2(MARGIN, y + 35), "Phone Racer", 30)
-		chip_x = lerpf(MARGIN + heading_width("Phone Racer", 30) + 18.0, chip_x, back_k)
-	if back_k > 0.01:
-		_fade = saved * back_k
-		_back_chevron(Rect2(Vector2(MARGIN, y), Vector2(h, h)), back_action)
-	_fade = saved
-	var drive_node: DriveScene = get("drive")
-	if drive_node == null or not drive_node.receiver.local:
-		_pair_chip(y, drive_node != null and drive_node.receiver.connected, chip_x)
-	var tabs := Rect2(Vector2(size.x * 0.5 - 207, y), Vector2(414, h))
-	var labels := ["1 CAR", "2 TRACK", "3 MODE"]
-	if sub != "":
-		labels[1] = "2 %s" % sub
-	segmented("tabs", tabs, labels, step, _pick_step, [], 16)
-	var gear := Vector2(size.x - MARGIN - h * 0.5, y + h * 0.5)
-	var gr := Rect2(gear - Vector2(h, h) * 0.5, Vector2(h, h))
-	var over := hit(gr, _open_settings, "gear")
-	var s := press("gear")
-	panel(_scaled(gr, s), Graphite.GLASS_SOFT, h * 0.5)
-	if over:
-		draw_circle(gear, h * 0.5 * s, a(Color(1, 1, 1, 0.08)), true, -1.0, true)
-	_gear(gear, 9.5 * s)
+	var x := MARGIN
+	if back_action.is_valid():
+		_back_chevron(Rect2(x, y, 52, 52), back_action)
+		x += 70.0
+	else:
+		wordmark(Vector2(x, y + 38))
+		x += 370.0
+	if d != null and not d.receiver.local:
+		_pair_chip(y, d.receiver.connected, x)
+	var labels := ["Car", "Track" if sub == "" else sub, "Mode"]
+	var first := maxf(size.x * 0.5 - 180.0, x + 164.0)
+	var pitch := minf(142.0, (size.x - MARGIN - 160.0 - first) / labels.size())
+	for i in labels.size():
+		var r := Rect2(first + pitch * i, y - 5.0, pitch, 60.0)
+		var over := hit(r, _pick_step.bind(i), "tabs:%d" % i)
+		var tw := Graphite.width(Graphite.title(850), labels[i], 29)
+		var tx := r.get_center().x - tw * 0.5
+		italic(Vector2(tx, y + 35), labels[i], 29, TEXT if i == step or over else Graphite.SOFT, 850, 2)
+		if i == step:
+			pill(Rect2(tx, y + 48, tw, 5), TEXT)
+	var gear := Rect2(size.x - MARGIN - 145.0, y - 5, 145, 60)
+	var hovered := hit(gear, _open_settings, "gear")
+	italic(Vector2(gear.position.x + 18, y + 35), "Settings", 28, Color.WHITE if hovered else TEXT, 850, 2)
 
 
 func _back_chevron(r: Rect2, action: Callable) -> void:
@@ -364,14 +374,6 @@ func _pairing_open() -> bool:
 
 func _toggle_pairing() -> void:
 	pass
-
-
-func _gear(c: Vector2, r: float) -> void:
-	var col := a(TEXT)
-	draw_arc(c, r * 0.42, 0, TAU, 24, col, 2.6, true)
-	for i in 8:
-		var d := Vector2.RIGHT.rotated(i * TAU / 8.0)
-		draw_line(c + d * r * 0.72, c + d * r * 1.05, col, 2.8, true)
 
 
 func _pick_step(i: int) -> void:

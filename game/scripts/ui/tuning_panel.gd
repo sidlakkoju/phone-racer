@@ -61,6 +61,7 @@ var _scroll := 0.0
 var _dragging := false
 var _track := Rect2()
 var _grab := Rect2()
+var _garage: GarageSetup
 var _list: RowList
 var _overlay: Overlay
 
@@ -82,21 +83,36 @@ func _ready() -> void:
 	add_child(_overlay)
 
 
+func open_garage(room: Showroom) -> void:
+	_garage = GarageSetup.new(room, schema)
+	status = ""
+	visible = true
+	_list.visible = false
+	select_field("downforce_rear")
+
+
 func _notification(what: int) -> void:
 	super._notification(what)
 	if what == NOTIFICATION_VISIBILITY_CHANGED:
 		if is_visible_in_tree():
 			springs.snap("open", 0.0)
 		else:
+			if _garage != null:
+				_garage = null
+				category = 0
+				selected = 0
+				_list.visible = true
 			confirming = false
 			_dragging = false
+			_touch_down = false
+			_grab = Rect2()
 			_dim_hud(1.0)
 	elif what == NOTIFICATION_MOUSE_EXIT:
 		hover = Vector2(-1, -1)
 
 
 func _has_point(point: Vector2) -> bool:
-	return panel_rect().has_point(point)
+	return _garage != null or panel_rect().has_point(point)
 
 
 func panel_rect() -> Rect2:
@@ -126,6 +142,8 @@ func _editor_rect() -> Rect2:
 
 
 func _categories() -> Array:
+	if _garage != null:
+		return _garage.groups.keys()
 	return schema.categories() if schema != null else []
 
 
@@ -139,6 +157,8 @@ func _category_name() -> String:
 
 func _rows() -> Array:
 	var c := _category_name()
+	if _garage != null:
+		return _garage.groups.get(c, [])
 	return schema.rows_in(c) if c != "" else []
 
 
@@ -154,8 +174,8 @@ func select_field(field_name: String) -> void:
 	var i := schema.find_row(field_name)
 	if i < 0:
 		return
-	category = _categories().find(schema.category(i))
-	selected = schema.rows_in(schema.category(i)).find(i)
+	category = _garage.section_of(i) if _garage != null else _categories().find(schema.category(i))
+	selected = _rows().find(i)
 	_scroll = 0.0
 	_reveal()
 
@@ -204,6 +224,8 @@ func _clamp_scroll(items: Array) -> void:
 
 
 func _reveal() -> void:
+	if _garage != null:
+		return
 	var items := _layout()
 	var view_h := _list_rect().size.y
 	for k in items.size():
@@ -243,7 +265,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				_select(wrapi(selected + 1, 0, count))
 		KEY_LEFT, KEY_RIGHT:
 			var row := selected_row()
-			if row >= 0:
+			if row >= 0 and not _fixed_shift(row):
 				var scale := 10.0 if key.shift_pressed else (0.1 if key.alt_pressed else 1.0)
 				schema.nudge(row, -1.0 if key.physical_keycode == KEY_LEFT else 1.0, scale)
 				status = ""
@@ -269,18 +291,20 @@ func _save() -> void:
 
 
 func _reset_row(row: int) -> void:
-	if row >= 0:
+	if row >= 0 and not _fixed_shift(row):
 		schema.reset(row)
 		status = ""
 
 
 func _reset_section() -> void:
-	schema.reset_category(_category_name())
+	for row: int in _rows():
+		_reset_row(row)
 	status = ""
 
 
 func _reset_all() -> void:
-	schema.reset_all()
+	for row in schema.rows.size():
+		_reset_row(row)
 	confirming = false
 	status = "Everything back to default (not saved)"
 
@@ -294,6 +318,11 @@ func _dim_hud(alpha: float) -> void:
 func _update(_delta: float) -> void:
 	if not visible:
 		return
+	_overlay.visible = confirming
+	_overlay.position = Vector2.ZERO
+	_overlay.size = size
+	if _garage != null:
+		return
 	var lr := _list_rect()
 	var k := springs.peek("open", 1.0)
 	_dim_hud(clampf(1.0 - k, 0.0, 1.0))
@@ -301,16 +330,13 @@ func _update(_delta: float) -> void:
 	_list.size = lr.size
 	_list.modulate.a = clampf(k, 0.0, 1.0)
 	_list.mouse_filter = Control.MOUSE_FILTER_IGNORE if confirming else Control.MOUSE_FILTER_STOP
-	_overlay.visible = confirming
-	_overlay.position = Vector2.ZERO
-	_overlay.size = size
 	_clamp_scroll(_layout())
 	_list.queue_redraw()
 
 
 func _total_changed() -> int:
 	var total := 0
-	for c: String in _categories():
+	for c: String in schema.categories():
 		total += schema.changed_count(c)
 	return total
 
@@ -321,6 +347,10 @@ func _draw() -> void:
 		return
 	var k := spring("open", 1.0, 15.0, 0.75)
 	_fade = clampf(k, 0.0, 1.0)
+	if _garage != null:
+		_live = not confirming
+		_draw_garage()
+		return
 	draw_rect(screen_rect(), a(Color(0, 0, 0, 0.32)))
 	draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, 150)), a(Color(0, 0, 0, 0.18)))
 	_fade = 1.0
@@ -604,7 +634,7 @@ func _gui_input(event: InputEvent) -> void:
 			_set_from_x(mm.position.x)
 		accept_event()
 		return
-	if touch_ui() and _touch_scroll(mb, mm):
+	if _garage == null and touch_ui() and _touch_scroll(mb, mm):
 		accept_event()
 		return
 	super._gui_input(event)
@@ -669,3 +699,166 @@ func _wrap(s: String, font: Font, font_size: int, max_w: float) -> PackedStringA
 	if line != "":
 		lines.append(line)
 	return lines
+
+
+func _draw_garage() -> void:
+	var full := screen_rect()
+	var dark := a(Color(INK, 0.98))
+	var clear := Color(INK, 0)
+	var top := full.position.y
+	var bottom := full.end.y
+	var left := full.position.x
+	var right := full.end.x
+	var split := size.x * 0.34
+	draw_polygon(PackedVector2Array([Vector2(left, top), Vector2(right, top), Vector2(right, 196), Vector2(left, 196)]), PackedColorArray([dark, dark, clear, clear]))
+	draw_polygon(PackedVector2Array([Vector2(left, bottom), Vector2(right, bottom), Vector2(right, bottom - 325), Vector2(left, bottom - 325)]), PackedColorArray([dark, dark, clear, clear]))
+	draw_colored_polygon(PackedVector2Array([Vector2(left, top), Vector2(split, top), Vector2(split - 32, bottom), Vector2(left, bottom)]), a(INK))
+	wordmark(Vector2(MARGIN, 72))
+	var end := size.x - MARGIN
+	var start := split + 16.0
+	var avail := end - start
+	var save := Rect2(end - 276, 30, 142, 58)
+	button(Rect2(end - 118, 30, 118, 58), "Done", func() -> void: visible = false, false, true, "close")
+	button(save, "Save", _save, true, not confirming, "save")
+	button(Rect2(save.position.x - 158, 30, 142, 58), "Reset all", func() -> void: confirming = true, false, _total_changed() > 0, "reset_all")
+	var title := status if status != "" else schema.car_name().to_upper() + ("   /   Unsaved" if schema.unsaved else "")
+	italic(Vector2(start, 68), Graphite.fit(title, Graphite.title(850), 24, avail - 460), 24, Graphite.RED if status.begins_with("Save failed") else TEXT, 850, 2)
+	_garage.parts(self)
+	_garage_menu(split - 58.0)
+	_garage_editor(start, end)
+
+
+func _garage_menu(end: float) -> void:
+	var cats := _categories()
+	var row := selected_row()
+	if row < 0:
+		return
+	var fields := _rows()
+	var tabs := {}
+	if _category_name() == "Feedback":
+		for i: int in fields:
+			var sub := schema.group(i)
+			if not tabs.has(sub):
+				tabs[sub] = []
+			tabs[sub].append(i)
+		fields = tabs[schema.group(row)]
+	var count := fields.size()
+	var limit := 4 if count > 5 else 5
+	var page := fields.find(row) / limit
+	var start := page * limit
+	var stop := mini(start + limit, count)
+	var lines := cats.size() + stop - start + int(count > limit) + int(not tabs.is_empty())
+	var y := 112.0
+	var pitch := minf((size.y - y - 30.0) / lines, 68.0)
+	var x := MARGIN
+	var w := end - x
+	var px := clampi(roundi(pitch * 0.47), 19, 26)
+	var small := clampi(roundi(pitch * 0.405), 17, 22)
+	for j in cats.size():
+		var name: String = cats[j]
+		var on := j == category
+		var r := Rect2(x, y, w, pitch)
+		var over := hit(r, set_category.bind(j), "section:" + name)
+		if on:
+			pill(Rect2(-offset_left - 12, y, end + offset_left + 12, pitch), TEXT)
+		elif over:
+			pill(r, Color(1, 1, 1, 0.12))
+		var color := INK if on else TEXT
+		var base := y + pitch * 0.5
+		italic(Vector2(x, base + px * 0.36), name.to_upper() if on else name, px, color)
+		var list: Array = _garage.groups[name]
+		var changed := list.any(schema.changed)
+		var badge := ("* " if changed else "") + "%02d" % list.size()
+		Graphite.text_r(self, Vector2(end - 6, base + 7), badge, Graphite.display(), 23, a(color, 0.8))
+		y += pitch
+		if not on:
+			draw_line(Vector2(x, y), Vector2(end, y), a(Color(1, 1, 1, 0.16)))
+			continue
+		if not tabs.is_empty():
+			var tw := w / tabs.size()
+			var tx := x
+			for sub: String in tabs:
+				var tr := Rect2(tx, y + 3, tw, pitch - 6)
+				hit(tr, select_field.bind(schema.field(tabs[sub][0])), "sub:" + sub)
+				stamp(tr, GarageSetup.FEEDBACK.get(sub, sub), 18, Color("#414145") if schema.group(row) == sub else INK, TEXT)
+				tx += tw
+			y += pitch
+		for k in range(start, stop):
+			var f: int = fields[k]
+			var rr := Rect2(x, y, w, pitch)
+			var hovered := hit(rr, select_field.bind(schema.field(f)), "field:" + schema.field(f))
+			var col := TEXT if row == f or hovered else Graphite.SOFT
+			if row == f:
+				pill(Rect2(x, y + pitch * 0.3, 7, pitch * 0.4), TEXT)
+			var val := _garage_value(f) + (" *" if schema.changed(f) else "")
+			var vw := Graphite.width(Graphite.title(700), val, small)
+			var pos := Vector2(x + 18, rr.get_center().y + small * 0.35)
+			var font := Graphite.title(800 if row == f else 550)
+			Graphite.text(self, pos, Graphite.fit(schema.label(f), font, small, w - vw - 36.0), font, small, a(col))
+			Graphite.text_r(self, Vector2(end - 6, pos.y), val, Graphite.title(700), small, a(col))
+			y += pitch
+			draw_line(Vector2(x, y), Vector2(end, y), a(Color(1, 1, 1, 0.16)))
+		if count > limit:
+			var pages := ceili(count / float(limit))
+			for dir in [-1, 1]:
+				var next := posmod(page + dir, pages) * limit
+				var ar := Rect2(x if dir < 0 else end - w * 0.25, y + 2, w * 0.25, pitch - 4)
+				hit(ar, select_field.bind(schema.field(fields[next])), "page:%d" % dir)
+				stamp(ar, "←" if dir < 0 else "→", 23, Color("#222327"), TEXT)
+			label_c(Vector2(x + w * 0.5, y + pitch * 0.5 + 6), "%d–%d / %d" % [start + 1, stop, count], 16, TEXT)
+			y += pitch
+
+
+func _fixed_shift(row: int) -> bool:
+	return _garage != null and schema.car.tuning.gear_ratios.size() == 1 and schema.field(row) in ["shift_up_rpm", "shift_down_rpm"]
+
+
+func _garage_value(row: int) -> String:
+	if _fixed_shift(row):
+		return "Single speed"
+	if schema.field(row) in ["rear_steer_low", "rear_steer_high"]:
+		return "%.1f%%" % (schema.value(row) * schema.display_scale(row))
+	var unit := schema.unit(row)
+	var separator := "" if unit in ["", "°", "%", "×", ":1"] else " "
+	return schema.display(row) + separator + unit
+
+
+func _garage_editor(x0: float, x1: float) -> void:
+	var row := selected_row()
+	_grab = Rect2()
+	_track = Rect2()
+	if row < 0:
+		return
+	var w := x1 - x0
+	var y := size.y - 160.0
+	var value := _garage_value(row)
+	var px := 50
+	var f := Graphite.display()
+	var vw := Graphite.width(f, value, px)
+	Graphite.slant(self, Vector2(x1 - vw - 6, y), value, f, px, a(TEXT), _xf, 3)
+	var fs := mini(38, int(38 * (w - vw - 32) / maxf(1.0, Graphite.width(Graphite.title(850), schema.label(row), 38))))
+	italic(Vector2(x0, y), schema.label(row), fs, TEXT, 850, 3)
+	var cy := y + 49.0
+	if _fixed_shift(row):
+		Graphite.text(self, Vector2(x0, cy + 8), "Shift points apply to cars with multiple gears.", Graphite.title(550), 22, a(TEXT))
+		return
+	if schema.is_toggle(row):
+		segmented("garage_toggle", Rect2(x0, cy - 26, w, 52), ["OFF", "ON"], int(schema.value(row)), _set_toggle.bind(row))
+	else:
+		var lo := schema.min_value(row)
+		var span := maxf(0.00001, schema.max_value(row) - lo)
+		_track = Rect2(x0 + 94.0, cy - 5.0, w - 188.0, 10)
+		_grab = _track.grow(24)
+		var frac := clampf((schema.value(row) - lo) / span, 0.0, 1.0)
+		pill(_track, Color("#535357"))
+		pill(Rect2(_track.position, Vector2(_track.size.x * frac, 10)), TEXT)
+		var dx := _track.position.x + _track.size.x * frac
+		pill(Rect2(dx - 10, cy - 22, 20, 44), INK)
+		pill(Rect2(dx - 7, cy - 19, 14, 38), Color.WHITE)
+		button(Rect2(x0, cy - 26, 62, 52), "−", _step.bind(row, -1.0), false, true, "less")
+		button(Rect2(x1 - 62, cy - 26, 62, 52), "+", _step.bind(row, 1.0), false, true, "more")
+	var lines := _wrap(schema.help(row), Graphite.title(550), 21, w - 290)
+	for i in mini(2, lines.size()):
+		Graphite.text(self, Vector2(x0, y + 110 + i * 25), lines[i], Graphite.title(550), 21, a(TEXT))
+	button(Rect2(x1 - 267, y + 89, 100, 48), "Reset", _reset_row.bind(row), false, schema.changed(row), "reset")
+	button(Rect2(x1 - 154, y + 89, 154, 48), "Reset section", _reset_section, false, true, "reset_section")

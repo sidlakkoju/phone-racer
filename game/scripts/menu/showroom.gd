@@ -1,9 +1,7 @@
 class_name Showroom
 extends Node3D
 
-const AUTO_SPIN := 0.22
 const SPIN_DECAY := 2.5
-const SPOT_INDEX := 22
 const CAMERA_EASE := 3.2
 const FLY_SPEED := 0.05
 const FLY_RADIUS := 340.0
@@ -20,9 +18,16 @@ var grid_cars: Array[Car] = []
 var key_light: SpotLight3D
 var active := false
 var yaw := 0.0
-var spin := AUTO_SPIN
+var spin := 0.0
 var zoom := 1.0
-# Set while the car controls are in use, so the part being worked holds still.
+var lineup := false
+var _parked := {}
+var _pan := 0.0
+var _wide := 0.0
+var _rear := 0.0
+var _at_cars := false
+var _loading_row := false
+# Stop the drag's momentum while working a part.
 var hold_spin := false
 
 var _car_index := -1
@@ -65,6 +70,7 @@ func activate() -> void:
 
 func deactivate() -> void:
 	active = false
+	lineup = false
 	visible = false
 	key_light.visible = false
 
@@ -82,6 +88,9 @@ func cars() -> Array:
 	var out := []
 	if display != null and display.visible:
 		out.append(display)
+	for c: Car in _parked.values():
+		if c.visible:
+			out.append(c)
 	for c in grid_cars:
 		if c.visible:
 			out.append(c)
@@ -137,7 +146,10 @@ func _sync_display() -> void:
 	if ci != _car_index and WebContent.ready_for(def.model_paths(), def.name_shown()):
 		_car_index = ci
 		_paint_index = -1
-		if ShaderWarmup.car_warm(def):
+		yaw = 0.0
+		spin = 0.0
+		zoom = 1.0
+		if _parked.has(ci) or ShaderWarmup.car_warm(def):
 			_show_car(def)
 		else:
 			# The web warms only the cars in the scene up at the start: one shown for
@@ -166,8 +178,14 @@ func _load_car(def: CarDefinition) -> void:
 
 
 func _show_car(def: CarDefinition) -> void:
-	display.set_definition(def)
-	_settle(display)
+	var old := CarCatalog.index_of(display.definition.id)
+	_parked[old] = display
+	display.visible = false
+	if _parked.has(_car_index):
+		display = _parked[_car_index]
+		_parked.erase(_car_index)
+	else:
+		display = _make_car(def, def.paint(0))
 	Graphics.apply_car(display, true)
 
 
@@ -229,12 +247,18 @@ func _process(delta: float) -> void:
 	_sync_display()
 	if display != null and display.visible:
 		display.animate_parked(delta)
-	var screen := drive.menu.screen
+	var screen := "car" if drive.tuning_panel.visible else drive.menu.screen
 	var target := camera.global_transform
-	key_light.visible = screen == "car"
+	var at_cars := screen == "car"
+	if not at_cars:
+		lineup = false
+		for c: Car in _parked.values():
+			c.visible = false
+		camera.fov = lerpf(camera.fov, 42.0, 1.0 - exp(-delta * CAMERA_EASE))
+	key_light.visible = at_cars and drive.menu.lighting_index() != 0
 	match screen:
 		"car":
-			target = _turntable(delta)
+			target = _garage(delta)
 		"track":
 			display.visible = false
 			camera.h_offset = lerpf(camera.h_offset, 0.0, 1.0 - exp(-delta * CAMERA_EASE))
@@ -247,23 +271,115 @@ func _process(delta: float) -> void:
 		_snap = false
 		camera.global_transform = target
 	else:
-		camera.global_transform = camera.global_transform.interpolate_with(target, 1.0 - exp(-delta * CAMERA_EASE))
+		var ease := 12.0 if at_cars and _at_cars else CAMERA_EASE
+		camera.global_transform = camera.global_transform.interpolate_with(target, 1.0 - exp(-delta * ease))
+	_at_cars = at_cars
 
 
-func _turntable(delta: float) -> Transform3D:
-	spin = lerpf(spin, 0.0 if hold_spin else AUTO_SPIN, 1.0 - exp(-delta * (SPIN_DECAY * 3.0 if hold_spin else SPIN_DECAY)))
-	yaw = wrapf(yaw + spin * delta, -PI, PI)
-	var fr := _track_frame(drive.track.surfaces.s_at[SPOT_INDEX])
-	var spot: Vector3 = _surface(fr[0])
+## The catalogue wraps from the lead car to the back of the queue.
+static func slot_index(slot: int) -> int:
+	return posmod(slot + 1, CarCatalog.count())
+
+
+func car_at(index: int) -> Car:
+	return display if index == _car_index else _parked.get(index)
+
+
+func _add_parked(index: int) -> void:
+	var def := CarCatalog.get_car(index)
+	var c := _make_car(def, def.paint(0))
+	Graphics.apply_car(c, true)
+	c.visible = false
+	_parked[index] = c
+
+
+## The web ships the other cars separately. Defer cold models to the explicit
+## lineup view and use the existing warm-up cover while their shaders load.
+func _prepare_row() -> void:
+	for i in CarCatalog.count():
+		if car_at(i) != null or not CarCatalog.available(i):
+			continue
+		var def := CarCatalog.get_car(i)
+		if not WebContent.has_all(def.model_paths()):
+			continue
+		_models[def.id] = await PacedLoad.model(def.model_path())
+		if not is_inside_tree():
+			return
+		if car_at(i) == null:
+			_add_parked(i)
+		await get_tree().process_frame
+	_loading_row = false
+
+
+func _park_row() -> void:
+	for slot in CarCatalog.count():
+		var index := slot_index(slot)
+		if not CarCatalog.available(index):
+			continue
+		var c := car_at(index)
+		if c == null:
+			var def := CarCatalog.get_car(index)
+			if ShaderWarmup.car_warm(def) and WebContent.has_all(def.model_paths()):
+				_add_parked(index)
+				c = car_at(index)
+			else:
+				if lineup and not _loading_row and WebContent.ready_for(def.model_paths(), def.name_shown()):
+					_loading_row = true
+					drive.warm_up_change(_prepare_row)
+				continue
+		var fr := grid_slot(drive.track, CarCatalog.count() - 1 - slot)
+		c.visible = true
+		var angle := yaw if c == display else 0.0
+		_place(c, fr[0], fr[1].rotated(Vector3.UP, angle))
+
+
+func _garage(delta: float) -> Transform3D:
+	var tuning := drive.tuning_panel.visible
+	if tuning or lineup:
+		yaw = 0.0
+		spin = 0.0
+		zoom = 1.0
+	else:
+		spin *= exp(-delta * SPIN_DECAY * (3.0 if hold_spin else 1.0))
+		yaw = wrapf(yaw + spin * delta, -PI, PI)
+	_park_row()
+	var slot := float(CarCatalog.count() - 1 - posmod(_car_index - 1, CarCatalog.count()))
+	var wide := 1.0 if lineup and not tuning else 0.0
+	var rear := 1.0 if tuning else 0.0
+	if _snap or not _at_cars:
+		_pan = slot
+		_wide = wide
+		_rear = rear
+	var k := 1.0 - exp(-delta * 8.0)
+	_pan = lerpf(_pan, slot, k)
+	_wide = lerpf(_wide, wide, k)
+	_rear = lerpf(_rear, rear, k)
+	var pull := minf(absf(_pan - slot), 1.0) * (1.0 - _wide)
+	# Follow the same alternating grid boxes as the starting field. Pull back
+	# over the centre line for the overview, without crossing the catch fence.
+	var middle := (CarCatalog.count() - 1) * 0.5
+	var station := GRID_NOSE - GRID_FIRST - lerpf(_pan, middle, _wide) * GRID_STEP
+	var fr := _track_frame(station)
+	var lateral := -cos(_pan * PI) * GRID_SIDE * (1.0 - _wide)
+	var ground := _surface(fr[0] + fr[2] * lateral)
 	var fwd: Vector3 = fr[1]
 	var side: Vector3 = fr[2]
-	display.visible = true
-	_place(display, spot, fwd.rotated(Vector3.UP, yaw))
-	key_light.global_transform = Transform3D(Basis.looking_at(Vector3.DOWN, fwd), spot + Vector3(0, 9.0, 0) - side * 2.0)
-	camera.h_offset = lerpf(camera.h_offset, -1.25 * zoom, 1.0 - exp(-delta * CAMERA_EASE))
-	var dist := 7.0 * zoom
-	var eye := spot - side * dist * 0.94 + fwd * dist * 0.34 + Vector3(0, 1.35 + 0.25 * zoom, 0)
-	return Transform3D(Basis.looking_at(spot + Vector3(0, 0.55, 0) - eye, Vector3.UP), eye)
+	key_light.global_transform = Transform3D(Basis.looking_at(Vector3.DOWN, fwd), ground + Vector3.UP * 9.0 - side * 2.0)
+	var angle := 0.715 + 0.8 * _wide + 1.43 * _rear + 0.37 * pull
+	var dist := (7.45 + 2.55 * _wide - 0.59 * _rear + 1.6 * pull) * zoom
+	var elev := 1.52 + 6.84 * _wide + 0.9 * _rear + 1.55 * pull
+	var eye := ground + (fwd * cos(angle) + side * sin(angle)) * dist + Vector3.UP * elev
+	var aim := ground + Vector3.UP * (1.15 - 0.57 * _wide - 0.60 * _rear)
+	var view := get_viewport().get_visible_rect().size
+	var aspect := view.x / maxf(view.y, 1.0)
+	var fit := minf(aspect, 16.0 / 9.0)
+	var fov := 36.5 + 11.5 * _wide - 3.15 * _rear + 4.3 * pull
+	# Keep the same horizontal space for the car and the menu on squarer screens.
+	var half := tan(deg_to_rad(fov * 0.5)) * (16.0 / 9.0) / fit
+	camera.fov = rad_to_deg(atan(half)) * 2.0
+	var shift := 0.137 * (1.0 - _wide) + 0.043 * _rear - 0.03 * pull
+	camera.h_offset = -shift * eye.distance_to(aim) * half * 2.0 * fit
+	return Transform3D(Basis.looking_at(aim - eye, Vector3.UP), eye)
 
 
 func _flyover() -> Transform3D:
