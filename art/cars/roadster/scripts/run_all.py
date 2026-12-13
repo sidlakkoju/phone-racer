@@ -1,9 +1,13 @@
 import sys, os, importlib
+from pathlib import Path
 D = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if D + '/scripts' not in sys.path:
     sys.path.insert(0, D + '/scripts')
+if str(Path(D).parent) not in sys.path:
+    sys.path.insert(0, str(Path(D).parent))
+import wheel_wells
 import rd_common, rd_lines, rd_body, rd_body2, rd_wheels, rd_details, rd_ends, rd_rear, rd_under, rd_interior, rd_cabin, rd_split, rd_preview, rd_scale
-MODS = [rd_common, rd_lines, rd_body, rd_body2, rd_wheels, rd_details, rd_ends, rd_rear, rd_under, rd_interior, rd_cabin, rd_split, rd_preview, rd_scale]
+MODS = [wheel_wells, rd_common, rd_lines, rd_body, rd_body2, rd_wheels, rd_details, rd_ends, rd_rear, rd_under, rd_interior, rd_cabin, rd_split, rd_preview, rd_scale]
 
 
 def reload_all():
@@ -31,3 +35,4 @@ def build():
     rd_interior.build_rocket()
     rd_ends.hinges()
     rd_scale.apply()
+    wheel_wells.fit(roadster=True)

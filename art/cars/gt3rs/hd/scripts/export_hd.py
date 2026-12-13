@@ -1,10 +1,14 @@
 """Run with blender -b -P art/cars/gt3rs/hd/scripts/export_hd.py."""
-import bpy, os, json, io, contextlib
+import bpy, os, json, io, contextlib, sys
 from pathlib import Path
 
 HD = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HD.parents[1]))
+import wheel_wells
+
 GLB = str(HD.parents[3] / "game/cars/gt3rs/hd/gt3rs_hd.glb")
 bpy.ops.wm.open_mainfile(filepath=str(HD / "gt3rs_hd.blend"))
+wheel_wells.fit(roadster=False)
 (HD / "work").mkdir(exist_ok=True)
 os.makedirs(os.path.dirname(GLB), exist_ok=True)
 car = bpy.data.collections["car"]

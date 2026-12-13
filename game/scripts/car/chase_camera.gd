@@ -494,16 +494,25 @@ func _neck_offset(turn: Basis) -> Vector3:
 	return turn * NECK_EYE - NECK_EYE + lean
 
 
+# Mounted views ride with the body even when the visual bump stops engage.
+func _body_frame(xf: Transform3D) -> Transform3D:
+	if target.model() != null:
+		return target.model().get_global_transform_interpolated()
+	return xf.translated_local(Vector3.UP * target.tuning.ground_offset())
+
+
 func _desired(xf: Transform3D, follow: float) -> Transform3D:
+	if _in_place(mode):
+		xf = _body_frame(xf)
 	match mode:
 		HOOD:
-			return Transform3D(xf.basis * _head_turn(), xf * Vector3(0, 0.78, -0.2))
+			return Transform3D(xf.basis * _head_turn(), xf * Vector3(0, 0.78 - target.visual_ground_offset(), -0.2))
 		COCKPIT:
-			var eye := target.definition.driver_eye + Vector3(0, target.tuning.ground_offset(), 0) + _head + _neck_offset(_head_turn())
+			var eye := target.definition.driver_eye + _head + _neck_offset(_head_turn())
 			var look := Basis(Vector3.UP, _look_yaw - _head_yaw_s) * Basis(Vector3.RIGHT, target.definition.cockpit_pitch - _head_pitch_s)
 			return Transform3D(_mounted_basis(xf) * look, xf * eye)
 		BUMPER:
-			var nose := Vector3(0, target.tuning.ground_offset() + BUMPER_HEIGHT, -target.tuning.body_length * 0.5 - 0.03)
+			var nose := Vector3(0, BUMPER_HEIGHT, -target.tuning.body_length * 0.5 - 0.03)
 			return Transform3D(_mounted_basis(xf) * _head_turn(), xf * nose)
 	if orbiting:
 		return _orbit_transform(xf.origin)
@@ -515,7 +524,8 @@ func _desired(xf: Transform3D, follow: float) -> Transform3D:
 
 func _look_back_transform(xf: Transform3D) -> Transform3D:
 	if _in_place(mode):
-		var tail := Vector3(0, target.tuning.ground_offset() + BACKUP_HEIGHT, target.tuning.body_length * 0.5 + 0.08)
+		xf = _body_frame(xf)
+		var tail := Vector3(0, BACKUP_HEIGHT, target.tuning.body_length * 0.5 + 0.08)
 		var behind := _mounted_basis(xf) * Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, BACKUP_PITCH)
 		return Transform3D(behind, xf * tail)
 	var car_pos := xf.origin

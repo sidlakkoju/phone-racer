@@ -190,8 +190,7 @@ func _place(delta: float) -> void:
 	global_transform = plane
 	var to_plane := plane.affine_inverse() * xf
 	var s := strength()
-	var t := car.tuning
-	var rise := to_plane.origin.y + LIFT + t.ground_offset()
+	var rise := to_plane.origin.y + LIFT + car.visual_ground_offset()
 	var lift01 := clampf(rise / BODY_FADE.y, 0.0, 1.0)
 	var spread := BODY_SOFT * (1.0 + lift01)
 	var fp := _footprint

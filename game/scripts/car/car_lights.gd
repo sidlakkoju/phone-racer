@@ -283,7 +283,7 @@ func _add_beams(car: Car, heads: Array[Vector3]) -> void:
 	for h in heads:
 		at += h
 	at /= float(heads.size())
-	var height := maxf(at.y - car.tuning.ground_offset(), 0.3)
+	var height := maxf(at.y - car.visual_ground_offset(), 0.3)
 	var pattern: Array = _beam_pattern(height, reach, width, halogen)
 	_beam_energy = BEAM_LIGHT * float(pattern[1]) * (def.beam_power if def != null else 0.8)
 	var b := SpotLight3D.new()

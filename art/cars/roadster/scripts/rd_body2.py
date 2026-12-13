@@ -838,27 +838,7 @@ def under():
         v.co -= v.normal * 0.014
     for f in bm.faces:
         f.material_index = 0
-    for sx in (1, -1):
-        for (yc, zc, ell) in ((FA, FR, ELL_F), (RA, RR, ELL_R)):
-            ry_, rz_ = ell[0] + 0.03, ell[1] + 0.03
-            rings = []
-            for x in (0.50, None):
-                ring = []
-                for a in range(-20, 201, 5):
-                    yy = yc + ry_ * math.cos(math.radians(a))
-                    zz = zc + rz_ * math.sin(math.radians(a))
-                    xx = x if x else body_x(yy, zz) - (0.05 if yc > 0 else 0.11)
-                    ring.append(bm.verts.new((sx * xx, yy, zz)))
-                rings.append(ring)
-            for k in range(len(rings[0]) - 1):
-                if yc < 0 and -20 + 5 * k >= 150:
-                    continue
-                q = (rings[0][k], rings[0][k + 1], rings[1][k + 1], rings[1][k])
-                bm.faces.new(q if sx > 0 else q[::-1])
-            wall = [bm.verts.new((sx * 0.50, yc, zc))] + rings[0]
-            for k in range(1, len(wall) - 1):
-                q = (wall[0], wall[k + 1], wall[k])
-                bm.faces.new(q if sx > 0 else q[::-1])
+    # Fit the liners after the floor, cabin and ducts are in place.
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
     o = new_obj("body_under", bm, ["trim_black"], smooth=True, angle=40)
     return o
