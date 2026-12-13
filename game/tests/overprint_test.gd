@@ -55,7 +55,7 @@ func _run() -> void:
 	for slot in CarCatalog.count():
 		var c := room.car_at(Showroom.slot_index(slot))
 		var box := Showroom.grid_slot(drive.track, CarCatalog.count() - slot - 1)
-		_check(c != null and (c.global_position + Vector3.UP * c.tuning.ground_offset()).distance_to(box[0]) < 0.01, "car %d is on its grid mark" % slot)
+		_check(c != null and (c.global_position + Vector3.UP * c.visual_ground_offset()).distance_to(box[0]) < 0.01, "car %d is on its grid mark" % slot)
 	if rendered:
 		_click(ui, "model:2")
 	else:

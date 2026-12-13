@@ -87,7 +87,14 @@ func _spring_sweep() -> void:
 	var profiles := CarHull._cache.size()
 	for fraction in [0.0, 0.25, 0.5, 0.75, 1.0]:
 		_set_slider(fraction)
-		await _wait(1)
+		await _wait(85 if fraction == 0.0 else 1)
+		if fraction == 0.0:
+			var model := parked.model()
+			var wheel := parked.wheels[0]
+			var hub := model.to_local(wheel.pivot.global_position)
+			_check(model.rotation.x < 0.0, "soft front springs lower the nose in the preview")
+			_check(hub.y - wheel.radius <= model.bump.x + 0.0001, "the preview respects the front bump stop")
+			_check(absf(wheel.pivot.position.y - wheel.radius - parked.visual_ground_offset()) < 0.001, "the front tyre stays on the grid")
 	_check(CarHull._cache.size() == profiles, "spring changes reuse the model geometry")
 	_check(d.car._shape.shape != shared and shared.points == initial, "adjusting the player leaves the parked hull intact")
 	_check(is_equal_approx(d.car._shape.position.y, d.car.tuning.ground_offset()), "the collision shape follows the last spring input")
