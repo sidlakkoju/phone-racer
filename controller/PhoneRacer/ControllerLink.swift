@@ -146,7 +146,8 @@ final class ControllerLink: @unchecked Sendable {
     private var game = GameState()
     private var gameAt: UInt64 = 0
     private var rawAngle = 0.0
-    private var center: Double?
+    private var landscape = Double.pi / 2
+    private var trim = 0.0
     private var steer = 0.0
     private var state = "Not paired"
     private var sentCount = 0
@@ -232,7 +233,7 @@ final class ControllerLink: @unchecked Sendable {
 
     func recenter() {
         lock.lock()
-        center = rawAngle
+        trim = Self.wrap(rawAngle - landscape)
         lock.unlock()
     }
 
@@ -377,10 +378,12 @@ final class ControllerLink: @unchecked Sendable {
         lock.lock()
         if let angle {
             rawAngle = angle
-            if center == nil {
-                center = (angle / (Double.pi / 2)).rounded() * (Double.pi / 2)
+            if abs(Self.wrap(angle - .pi / 2)) < .pi / 4 {
+                landscape = .pi / 2
+            } else if abs(Self.wrap(angle + .pi / 2)) < .pi / 4 {
+                landscape = -.pi / 2
             }
-            steer = Self.wrap(angle - (center ?? 0))
+            steer = Self.wrap(angle - landscape - trim)
         }
         seq &+= 1
         let s = seq
