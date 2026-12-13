@@ -835,44 +835,20 @@ impl Track {
         }
     }
 
-    /// Sinks the gravel traps into the terrain: `gravel_stamp` for every track point in
-    /// order, then `gravel_row` for every row.
-    fn gravel_reach(t: &Terrain) -> i64 {
-        ((GRAVEL_DEPTH + HALF_WIDTH + CURB_WIDTH + GRAVEL_GAP + 4.0) / t.cell).ceil() as i64
-    }
-
-    fn gravel_stamp(&self, t: &Terrain, best: &mut [(f64, usize)], k: usize) {
-        let n = self.points.len();
-        if self.gravel_out[k].abs() - self.gravel_in[k].abs() < 1e-6 && self.gravel_out[(k + 1) % n].abs() - self.gravel_in[(k + 1) % n].abs() < 1e-6 && self.gravel_out[(k + n - 1) % n].abs() - self.gravel_in[(k + n - 1) % n].abs() < 1e-6 {
-            return;
-        }
-        let p = self.points[k];
-        let ci = ((p.x - t.x0) / t.cell).round() as i64;
-        let cj = ((p.z - t.z0) / t.cell).round() as i64;
-        let r = Self::gravel_reach(t);
-        for j in (cj - r).max(0)..=(cj + r).min(t.nz as i64 - 1) {
-            for i in (ci - r).max(0)..=(ci + r).min(t.nx as i64 - 1) {
-                let x = t.x0 + i as f64 * t.cell;
-                let z = t.z0 + j as f64 * t.cell;
-                let d2 = (x - p.x).powi(2) + (z - p.z).powi(2);
-                let slot = &mut best[j as usize * t.nx + i as usize];
-                if d2 < slot.0 {
-                    *slot = (d2, k);
-                }
-            }
-        }
-    }
-
-    fn gravel_row(&self, t: &mut Terrain, best: &[(f64, usize)], j: usize) {
+    /// Use the same nearest road as the terrain. Searching only stretches with gravel
+    /// can let a trap beside the upper road cut a trench across the road below.
+    fn gravel_row(&self, t: &mut Terrain, nearest: &[usize], j: usize) {
+        // Allow for the nearest sample being along the road from the foot of the perpendicular.
+        let reach = HALF_WIDTH + CURB_WIDTH + GRAVEL_GAP + GRAVEL_DEPTH + GRAVEL_WANDER_OUT + SAMPLE_SPACING;
+        let z = t.z0 + j as f64 * t.cell;
         for i in 0..t.nx {
-            let (_, k0) = best[j * t.nx + i];
-            if k0 == usize::MAX {
+            let k = nearest[j * t.nx + i];
+            let x = t.x0 + i as f64 * t.cell;
+            let p = DVec3::new(x, self.points[k].y, z);
+            if Self::flat_dist2(p, self.points[k]) > reach * reach {
                 continue;
             }
-            let x = t.x0 + i as f64 * t.cell;
-            let z = t.z0 + j as f64 * t.cell;
-            let k = self.nearest(DVec3::new(x, 0.0, z), k0 as i64) as usize;
-            let (lat, fi) = self.locate(DVec3::new(x, self.points[k].y, z), k);
+            let (lat, fi) = self.locate(p, k);
             let d = self.gravel_depth(lat, fi);
             if d > 0.0 && lat.abs() > HALF_WIDTH + CURB_WIDTH {
                 let w = ease(0.0, GRAVEL_LIP, d);
@@ -1484,7 +1460,7 @@ impl TerrainView {
 
 /// `Track::apply_elevation` in steps (`Track::elevation_build`): the search for a height
 /// profile (`ProfileSearch`), the terrain around it (`TerrainBuild`), then the gravel traps
-/// sunk into the terrain, a few points or a row a step. The web build has no threads, so
+/// sunk into the terrain, one row per step. The web build has no threads, so
 /// it runs a few milliseconds of steps a frame (`NativeTrack.elevate_step`).
 pub struct ElevationBuild {
     params: ElevationParams,
@@ -1494,12 +1470,9 @@ pub struct ElevationBuild {
 enum ElevationStage {
     Search(ProfileSearch),
     Terrain(TerrainBuild),
-    Gravel { prof: Profile, terrain: Terrain, best: Vec<(f64, usize)>, at: usize, of: usize },
+    Gravel { prof: Profile, terrain: Terrain, nearest: Vec<usize>, at: usize },
     Done,
 }
-
-/// Track points stamped per gravel step.
-const GRAVEL_STAMP_STEP: usize = 64;
 
 impl ElevationBuild {
     /// 0..1 through the work, roughly by time.
@@ -1507,7 +1480,7 @@ impl ElevationBuild {
         match &self.stage {
             ElevationStage::Search(s) => 0.45 * s.progress(),
             ElevationStage::Terrain(t) => 0.45 + 0.45 * t.progress(),
-            ElevationStage::Gravel { at, of, .. } => 0.9 + 0.1 * *at as f64 / *of as f64,
+            ElevationStage::Gravel { at, terrain, .. } => 0.9 + 0.1 * *at as f64 / terrain.nz as f64,
             ElevationStage::Done => 1.0,
         }
     }
@@ -1521,29 +1494,19 @@ impl ElevationBuild {
             }
             ElevationStage::Terrain(mut build) => {
                 self.stage = if build.step() {
-                    let (terrain, prof) = build.finish();
+                    let (terrain, prof, nearest) = build.finish();
                     for (i, p) in track.points.iter_mut().enumerate() {
                         p.y = prof.heights[i];
                     }
-                    let best = vec![(f64::MAX, usize::MAX); terrain.nx * terrain.nz];
-                    let of = track.points.len() + terrain.nz + 1;
-                    ElevationStage::Gravel { prof, terrain, best, at: 0, of }
+                    ElevationStage::Gravel { prof, terrain, nearest, at: 0 }
                 } else {
                     ElevationStage::Terrain(build)
                 };
             }
-            ElevationStage::Gravel { prof, mut terrain, mut best, at, of } => {
-                // `at` counts the track points stamped, then the rows sunk after them.
-                let n = track.points.len();
-                if at < n {
-                    let end = (at + GRAVEL_STAMP_STEP).min(n);
-                    for k in at..end {
-                        track.gravel_stamp(&terrain, &mut best, k);
-                    }
-                    self.stage = ElevationStage::Gravel { prof, terrain, best, at: end, of };
-                } else if at < n + terrain.nz {
-                    track.gravel_row(&mut terrain, &best, at - n);
-                    self.stage = ElevationStage::Gravel { prof, terrain, best, at: at + 1, of };
+            ElevationStage::Gravel { prof, mut terrain, nearest, at } => {
+                if at < terrain.nz {
+                    track.gravel_row(&mut terrain, &nearest, at);
+                    self.stage = ElevationStage::Gravel { prof, terrain, nearest, at: at + 1 };
                 } else {
                     track.finish_elevation(prof, terrain);
                     return true;

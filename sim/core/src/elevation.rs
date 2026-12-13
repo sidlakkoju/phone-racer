@@ -960,10 +960,10 @@ impl TerrainBuild {
         }
     }
 
-    /// The terrain, and the profile with its heights lifted as the terrain was.
-    pub fn finish(mut self) -> (Terrain, Profile) {
+    /// The terrain, lifted profile and nearest non-deck track point within the stamp radius.
+    pub fn finish(mut self) -> (Terrain, Profile, Vec<usize>) {
         while !self.step() {}
-        let TerrainBuild { points, sides, mut prof, road_half, p, skip, x0, z0, nx, nz, mut h, dist, .. } = self;
+        let TerrainBuild { points, sides, mut prof, road_half, p, skip, x0, z0, nx, nz, mut h, dist, nearest_k, .. } = self;
         let n = points.len();
         let lo = h.iter().cloned().fold(f64::INFINITY, f64::min);
         let lift = 0.6 - lo;
@@ -1044,7 +1044,7 @@ impl TerrainBuild {
                 }
             }
         }
-        (Terrain { x0, z0, cell: p.cell, nx, nz, h: h.iter().map(|v| *v as f32).collect(), solid }, prof)
+        (Terrain { x0, z0, cell: p.cell, nx, nz, h: h.iter().map(|v| *v as f32).collect(), solid }, prof, nearest_k)
     }
 }
 

@@ -84,3 +84,31 @@ fn crossings_are_grade_separated_within_the_elevation_rules() {
         }
     }
 }
+
+#[test]
+fn gravel_beside_a_crossing_cannot_cut_into_the_other_road() {
+    let stroke = curve(240, |t| (320.0 * t.sin(), 170.0 * (2.0 * t).sin()));
+    let clean = clean_sketch(&stroke, &SketchParams::default()).unwrap();
+    let mut t = Track::new(&clean.control_points, DEFAULT_ORIGIN_OFFSET);
+    // Put a gravel trap along just one arm of the eight. Its footprint crosses
+    // the other arm well away from the centre of the crossing.
+    t.gravel_in.fill(9.0);
+    t.gravel_out.fill(9.0);
+    let c = &t.crossings[0];
+    for k in -16..=16 {
+        let i = (c.b as i64 + k).rem_euclid(t.n() as i64) as usize;
+        t.gravel_out[i] = 26.0;
+    }
+    let lower = c.a;
+    t.apply_elevation(&ElevationParams { seed: 2, candidates: 1, margin: 40.0, ..Default::default() });
+    assert_eq!(t.crossings[0].under, lower);
+    for k in -16..=16 {
+        let i = (lower as i64 + k).rem_euclid(t.n() as i64) as usize;
+        for lat in [-6.0, -3.0, 0.0, 3.0, 6.0] {
+            let p = t.points[i] + lat * t.sides[i];
+            let want = p.y + lat * t.bank[i];
+            let got = t.ground_ray(p + glam::DVec3::Y, glam::DVec3::NEG_Y, 2.0).unwrap().0.y;
+            assert!((got - want).abs() < 0.05, "surface {:+.3} m off at {k}, {lat} m across", got - want);
+        }
+    }
+}
