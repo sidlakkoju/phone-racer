@@ -69,6 +69,9 @@ var _tower_halo: ShaderMaterial
 var tower_masts: Array[int] = []
 var _built := false
 var _mapped := false
+var _map_task := -1
+var _map_images: Array[Image] = []
+var _map_origin := Vector2.ZERO
 var _origin := Vector4(0.0, 0.0, 1.0, 0.0)
 var _tint := Vector4(1.0, 1.0, 1.0, 0.0)
 
@@ -108,6 +111,10 @@ func build(f: TrackFurniture) -> void:
 		add_child(s)
 		_car_spots.append(s)
 	_built = true
+	# The grid depends only on the track. Prepare it while the phone
+	# finishes loading the venue, well before the first lighting change.
+	if Graphics.mobile() and not Graphics.web():
+		_map_task = WorkerThreadPool.add_task(_build_maps.bind(f.pts), false, "Floodlight maps")
 
 
 func _tower_mast(xf: Transform3D) -> void:
@@ -406,10 +413,12 @@ func _halo_material() -> ShaderMaterial:
 	return m
 
 
-func _build_maps() -> void:
+# Worker input is the packed point array and the now immutable mast list.
+# No scene nodes or renderer state are accessed until _install_maps().
+func _build_maps(points: PackedVector3Array) -> void:
 	var lo := Vector2(INF, INF)
 	var hi := -lo
-	for p in furniture.pts:
+	for p in points:
 		lo = lo.min(Vector2(p.x, p.z))
 		hi = hi.max(Vector2(p.x, p.z))
 	for m: Array in masts:
@@ -439,7 +448,7 @@ func _build_maps() -> void:
 		var cx := (head.x - lo.x) / CELL
 		var cz := (head.z - lo.y) / CELL
 		var r := reach / CELL
-		var height := maxf(head.y - furniture.pts[0].y, 4.0)
+		var height := maxf(head.y - points[0].y, 4.0)
 		for gz in range(maxi(0, floori(cz - r)), mini(h, ceili(cz + r) + 1)):
 			for gx in range(maxi(0, floori(cx - r)), mini(w, ceili(cx + r) + 1)):
 				var dx := (float(gx) + 0.5 - cx) * CELL
@@ -482,12 +491,20 @@ func _build_maps() -> void:
 			n += 1
 	var ia := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, a)
 	var ib := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, b)
-	RenderingServer.global_shader_parameter_set("flood_map_a", ImageTexture.create_from_image(ia))
-	RenderingServer.global_shader_parameter_set("flood_map_b", ImageTexture.create_from_image(ib))
-	RenderingServer.global_shader_parameter_set("flood_masts", ImageTexture.create_from_image(data))
-	_origin = Vector4(lo.x, lo.y, CELL, 0.0)
+	_map_images = [ia, ib, data]
+	_map_origin = lo
+
+
+func _install_maps() -> void:
+	_mapped = true
+	var size := _map_images[0].get_size()
+	RenderingServer.global_shader_parameter_set("flood_map_a", ImageTexture.create_from_image(_map_images[0]))
+	RenderingServer.global_shader_parameter_set("flood_map_b", ImageTexture.create_from_image(_map_images[1]))
+	RenderingServer.global_shader_parameter_set("flood_masts", ImageTexture.create_from_image(_map_images[2]))
+	_map_images.clear()
+	_origin = Vector4(_map_origin.x, _map_origin.y, CELL, _strength)
 	RenderingServer.global_shader_parameter_set("flood_params", _origin)
-	_grid_size = Vector2i(ceili(w / float(GRID)), ceili(h / float(GRID)))
+	_grid_size = Vector2i(ceili(size.x / float(GRID)), ceili(size.y / float(GRID)))
 	_grid_bytes.resize(_grid_size.x * _grid_size.y * 2)
 	_grid_bytes.fill(0)
 	_grid_marked.clear()
@@ -503,13 +520,14 @@ func lit() -> bool:
 
 func set_preset(p: SkyPreset) -> void:
 	_strength = p.flood_energy
-	if _strength > 0.0 and not _mapped:
-		_mapped = true
-		_build_maps()
+	if _strength > 0.0 and not _mapped and _map_task < 0:
+		_build_maps(furniture.pts)
+		_install_maps()
 	var c := p.flood_color
 	_tint = Vector4(c.r, c.g, c.b, 0.0)
 	RenderingServer.global_shader_parameter_set("flood_tint", _tint)
-	RenderingServer.global_shader_parameter_set("flood_params", Vector4(_origin.x, _origin.y, _origin.z, _strength))
+	_origin.w = _strength if _mapped else 0.0
+	RenderingServer.global_shader_parameter_set("flood_params", _origin)
 	if _lens != null:
 		_lens.set_shader_parameter("energy", p.lamp_energy * LENS_SHARE if _strength > 0.0 else LENS_DAY)
 		_lens.set_shader_parameter("tint", Vector3(c.r, c.g, c.b))
@@ -533,18 +551,29 @@ func set_preset(p: SkyPreset) -> void:
 func _steel_glow() -> void:
 	if _steel == null:
 		return
-	_steel.emission_enabled = _strength > 0.0
-	_steel.emission = Color(_tint.x, _tint.y, _tint.z) * STEEL_GLOW
+	# A black emission keeps the same material variant on daylight switches.
+	var light := Color(_tint.x, _tint.y, _tint.z) if _strength > 0.0 else Color.BLACK
+	_steel.emission_enabled = true
+	_steel.emission = light * STEEL_GLOW
 	if _housing != null:
-		_housing.emission_enabled = _strength > 0.0
-		_housing.emission = Color(_tint.x, _tint.y, _tint.z) * HOUSING_GLOW
+		_housing.emission_enabled = true
+		_housing.emission = light * HOUSING_GLOW
 
 
 func _exit_tree() -> void:
+	if _map_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_map_task)
+		_map_task = -1
 	RenderingServer.global_shader_parameter_set("flood_params", Vector4(0.0, 0.0, 1.0, 0.0))
 
 
 func _process(delta: float) -> void:
+	if _map_task >= 0:
+		if not WorkerThreadPool.is_task_completed(_map_task):
+			return
+		WorkerThreadPool.wait_for_task_completion(_map_task)
+		_map_task = -1
+		_install_maps()
 	if not _built or _strength <= 0.0:
 		return
 	_update_cars()

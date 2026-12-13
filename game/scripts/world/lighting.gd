@@ -10,9 +10,9 @@ var sky_material: ShaderMaterial
 var preset: SkyPreset
 var index := -1
 var _agx_default := 1.0
-var _hd_task := -1
+var _hd_thread := Thread.new()
 var _hd_key := ""
-var _hd_images: Array[Image] = []
+var _previews: Dictionary[String, Texture2D] = {}
 
 
 # Sizes the web's sun shadow for this frame's lens once the camera has set it
@@ -69,6 +69,18 @@ func _ready() -> void:
 func _default() -> void:
 	if index < 0:
 		apply(0)
+	# On phones without BPTC support, even the small preview would be
+	# decompressed synchronously on every switch. Prepare each one once
+	# at startup. WebContent streams the web presets only on demand.
+	if Graphics.mobile() and not Graphics.web():
+		for path in PRESETS:
+			_preview(load(path))
+
+
+func _preview(p: SkyPreset) -> Texture2D:
+	if not _previews.has(p.key):
+		_previews[p.key] = p.fallback_texture()
+	return _previews[p.key]
 
 
 static func count() -> int:
@@ -96,10 +108,11 @@ func apply(i: int) -> void:
 
 func apply_preset(p: SkyPreset) -> void:
 	preset = p
-	if _async_sky() and preset.has_hd():
-		var small: Array[Texture2D] = [preset.fallback_texture()]
+	if _async_sky():
+		var small: Array[Texture2D] = [_preview(preset)]
 		_set_bands(small, false)
-		_load_hd()
+		if preset.has_hd():
+			_load_hd()
 	else:
 		_set_bands(preset.band_textures(), preset.has_hd())
 	sky_material.set_shader_parameter("band_bottom", deg_to_rad(preset.band_bottom_deg))
@@ -212,7 +225,7 @@ func _set_bands(bands: Array[Texture2D], hd: bool) -> void:
 
 
 static func _async_sky() -> bool:
-	return Graphics.mobile() or OS.get_environment("GFX_SKY_ASYNC") == "1"
+	return not OS.has_feature("nothreads") and (Graphics.mobile() or OS.get_environment("GFX_SKY_ASYNC") == "1")
 
 
 static func _decode_sky() -> bool:
@@ -220,46 +233,42 @@ static func _decode_sky() -> bool:
 
 
 func _load_hd() -> void:
-	if _hd_task >= 0:
+	if _hd_thread.is_started():
 		return
 	_hd_key = preset.key
-	_hd_images = []
-	_hd_task = WorkerThreadPool.add_task(_read_bands.bind(preset.hd_paths(), _decode_sky()), false, "Sky bands")
+	# Keep these loads out of WorkerThreadPool. Godot 4.7 can return null
+	# when the same uncached band is loaded again inside a pool task,
+	# leaving every subsequent visit on the preview.
+	_hd_thread.start(_read_bands.bind(preset.hd_paths(), _decode_sky()), Thread.PRIORITY_LOW)
 
 
-func _read_bands(paths: PackedStringArray, decode: bool) -> void:
-	var out: Array[Image] = []
+static func _read_bands(paths: PackedStringArray, decode: bool) -> Array[Texture2D]:
+	var out: Array[Texture2D] = []
 	for path in paths:
 		var img := ResourceLoader.load(path, "Image", ResourceLoader.CACHE_MODE_IGNORE) as Image
 		if img == null:
-			return
+			return []
 		if decode:
 			SkyPreset.decode_band(img)
-		out.append(img)
-	_hd_images = out
+		# RenderingDevice can create textures asynchronously. Submit each
+		# band here instead of both large uploads on one gameplay frame.
+		out.append(ImageTexture.create_from_image(img))
+	return out
 
 
 func _process(_delta: float) -> void:
-	if _hd_task < 0 or not WorkerThreadPool.is_task_completed(_hd_task):
+	if not _hd_thread.is_started() or _hd_thread.is_alive():
 		return
-	WorkerThreadPool.wait_for_task_completion(_hd_task)
-	_hd_task = -1
-	var images := _hd_images
-	_hd_images = []
+	var bands: Array[Texture2D] = _hd_thread.wait_to_finish()
 	if preset == null or not preset.has_hd() or not _async_sky():
 		return
 	if _hd_key != preset.key:
 		_load_hd()
 		return
-	if images.size() != preset.tiles:
-		return
-	var bands: Array[Texture2D] = []
-	for img in images:
-		bands.append(ImageTexture.create_from_image(img))
-	_set_bands(bands, true)
+	if bands.size() == preset.tiles:
+		_set_bands(bands, true)
 
 
 func _exit_tree() -> void:
-	if _hd_task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_hd_task)
-		_hd_task = -1
+	if _hd_thread.is_started():
+		_hd_thread.wait_to_finish()

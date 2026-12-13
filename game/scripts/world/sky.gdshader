@@ -81,20 +81,24 @@ vec3 graded(vec3 dir, vec2 p, float v, vec3 raw) {
 	float e = max(p.y, 0.0);
 	float w = exp(-e / grade_height);
 	vec3 c = mix(grade_zenith, hz, w);
+	float a = acos(clamp(dot(dir, sun), -1.0, 1.0));
 	if (grade_detail > 0.0) {
 		vec3 blur = band_lod(p, v, 5.0);
 		float rl = dot(raw, vec3(0.2126, 0.7152, 0.0722));
 		float bl = dot(blur, vec3(0.2126, 0.7152, 0.0722));
 		float r = rl / max(bl, 1e-5);
 		float hot = smoothstep(2.0, 6.0, max(rl, bl) / max(sun_clamp, 1e-3));
-		c *= mix(1.0, clamp(r, 0.5, 1.8), grade_detail * (1.0 - hot));
-		// Leave the stars and the moon in the night exposure. A small
-		// residual over the local mean keeps the dome dark between them.
-		if (energy < 0.01) {
-			c += max(raw - blur, vec3(0.0)) * 0.07;
+		// The night panorama contains a clipped solar disc. Its enormous
+		// contribution to mip 5 leaves a square in both the local contrast
+		// and the star residual. Fade out both across its footprint, even
+		// on the 2K fallback, and let the preset draw the moon and aureole.
+		bool night = energy < 0.01;
+		float detail = night ? smoothstep(0.16, 0.25, a) : 1.0;
+		c *= mix(1.0, clamp(r, 0.5, 1.8), grade_detail * (1.0 - hot) * detail);
+		if (night) {
+			c += max(raw - blur, vec3(0.0)) * (0.07 * detail);
 		}
 	}
-	float a = acos(clamp(dot(dir, sun), -1.0, 1.0));
 	c += halo.rgb * halo.a * (exp(-a * a / (halo_width.x * halo_width.x)) + 0.35 * exp(-a / halo_width.y));
 	c += disc.rgb * disc.a * (1.0 - smoothstep(0.004, 0.0075, a));
 	c += glow.rgb * exp(-a / max(glow.a, 1e-4));

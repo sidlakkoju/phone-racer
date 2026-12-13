@@ -452,7 +452,11 @@ static var _fit_lens := Vector3.ZERO
 static var tier := _env_tier()
 static var settings := _load(tier)
 static var _variants := {}
-static var flood := false
+# Native phones keep one ground shader across all three skies. flood_light()
+# exits before sampling when the energy is zero. Switching shader variants at
+# night otherwise compiles each ground material while the player is driving.
+# WebGL still needs the daylight variants to fit its texture unit limit.
+static var flood := mobile() and not web()
 static var view: Viewport
 ## The web FrameGuard's cuts: a factor on the 3D resolution, and the sun's
 ## shadow drawn near the camera only (1) or not at all (2).
@@ -945,6 +949,7 @@ static func shader(path: String, no_flood := false, extra := "") -> Shader:
 
 
 static func use_flood(on: bool) -> bool:
+	on = on or (mobile() and not web())
 	if on == flood:
 		return false
 	flood = on
