@@ -35,6 +35,8 @@ var active := false
 
 var _beat := 0.0
 var _save_in := -1.0
+# Each parked car keeps the colour it had when the camera left it.
+var _paints := {}
 var _sender_ip := ""
 var _sender_port := 0
 var _rebuild_in := -1.0
@@ -238,8 +240,9 @@ func set_value(key: String, value: Variant) -> bool:
 				return false
 			if i == car_index():
 				return true
+			_paints[car_index()] = paint_index()
 			s.car = float(i)
-			s.paint = float(clampi(paint_index(), 0, maxi(CarCatalog.get_car(i).paints.size() - 1, 0)))
+			s.paint = float(_paints.get(i, 0))
 		"paint":
 			var n := maxi(car_def().paints.size(), 1)
 			s.paint = float(clampi(int(value), 0, n - 1))

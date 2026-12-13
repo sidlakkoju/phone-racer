@@ -97,7 +97,7 @@ func target() -> Car:
 		return null
 	if drive.menu.active:
 		var ui := drive.menu_ui
-		if drive.menu.screen != "car" or not ui.dialog.is_empty() or ui.pair_open or drive.menu.rebuilding():
+		if drive.showroom.lineup or drive.menu.screen != "car" or not ui.dialog.is_empty() or ui.pair_open or drive.menu.rebuilding():
 			return null
 		return drive.showroom.display
 	if not drive.car.visible or drive.watched_car() != drive.car:
@@ -384,12 +384,13 @@ func _draw() -> void:
 	# Above the car where there is room; else beside it, on whichever side has
 	# room; else below. The leader runs from the card's near edge to the part.
 	var x := clampf(p.x - 26.0, _left_edge(), right_edge - w)
+	var bottom := size.y - (140.0 if in_menu() else 16.0)
 	var y := (p.y - 90.0 if inside else minf(outline.position.y, p.y) - GAP) - h
 	var side := "above"
 	if y < floor_y:
 		var right := maxf(outline.end.x, p.x) + GAP
 		var left := minf(outline.position.x, p.x) - GAP - w
-		y = clampf(p.y - h * 0.5, floor_y, size.y - h - 16.0)
+		y = clampf(p.y - h * 0.5, floor_y, bottom - h)
 		if not inside and right + w <= right_edge:
 			side = "right"
 			x = right
@@ -398,7 +399,7 @@ func _draw() -> void:
 			x = left
 		else:
 			side = "below"
-			y = clampf((p.y + 90.0 if inside else maxf(outline.end.y, p.y) + GAP), floor_y, size.y - h - 16.0)
+			y = clampf((p.y + 90.0 if inside else maxf(outline.end.y, p.y) + GAP), floor_y, bottom - h)
 	var r := Rect2(Vector2(x, y), Vector2(w, h))
 	card_rect = r
 	var k := spring("card", 1.0, 20.0, 0.85)
@@ -418,7 +419,7 @@ func _draw() -> void:
 	var drift := (edge - p).normalized() * (1.0 - k) * -8.0
 	layer(smoothstep(0.0, 1.0, k), drift, 0.97 + 0.03 * k, edge)
 	hit(r, func() -> void: pass, "card")
-	panel(r, Graphite.GLASS, 20.0 * z)
+	panel(r)
 	var tx := r.position.x + pad
 	var ty := r.position.y + pad + verb_size
 	Graphite.text(self, Vector2(tx, ty), _verb(id), Graphite.title(500), verb_size, a(VERB))
@@ -447,12 +448,8 @@ func _pill_button(r: Rect2, text: String, action: Callable, on: bool, key: Strin
 	var over := hit(r, action, key)
 	var rr := _scaled(r, press(key))
 	var lit := spring(key + ":on", 1.0 if on else 0.0, 20.0, 0.85)
-	if lit < 0.99:
-		panel(rr, Graphite.GLASS_SOFT, rr.size.y * 0.5)
-	if over and lit < 0.5:
-		pill(rr, Color(1, 1, 1, 0.1))
-	if lit > 0.01:
-		pill(rr, Color(1, 1, 1, lit * (0.94 if over else 1.0)))
+	var base := Color("#383940") if over else Color("#24252a")
+	pill(rr, base.lerp(TEXT, clampf(lit, 0.0, 1.0)))
 	Graphite.text_c(self, Vector2(rr.get_center().x, rr.get_center().y + text_size * 0.36), text, Graphite.caps(), text_size, a(TEXT.lerp(Graphite.INK, lit)))
 
 
@@ -477,8 +474,8 @@ func _left_edge() -> float:
 
 
 func _right_edge() -> float:
-	if in_menu() and touch_ui():
-		return drive.menu_ui.offset_left + drive.menu_ui.size.x - MARGIN - MenuUi.CARD_W + 20.0 - 16.0
+	if in_menu():
+		return drive.menu_ui.offset_left + drive.menu_ui.size.x - MARGIN
 	return _bounds().end.x - 16.0
 
 

@@ -2,6 +2,8 @@ class_name Graphite
 extends RefCounted
 
 const TEXT := Color(1, 1, 1)
+const CREAM := Color("#fff8e9")
+const BLACK := Color("#0c0d11")
 const SOFT := Color(0.9, 0.9, 0.9)
 const MUTED := Color(0.69, 0.69, 0.69)
 const DIM := Color(0.604, 0.604, 0.604)
@@ -95,6 +97,38 @@ static func width(font: Font, s: String, size: int) -> float:
 		w = font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 		by_size[s] = w
 	return w
+
+
+## The hit rectangle stays axis-aligned. Fill and border share the same
+## corners, including during press animations.
+static func tape(ci: CanvasItem, r: Rect2, col: Color, border := Color.TRANSPARENT, dashed := false) -> void:
+	if not r.has_area():
+		return
+	var dx := minf(r.size.y * 0.09, r.size.x * 0.2)
+	var p := r.position
+	var q := r.end
+	var corners := PackedVector2Array([
+		Vector2(p.x + dx, p.y), Vector2(q.x + dx, p.y),
+		Vector2(q.x - dx, q.y), Vector2(p.x - dx, q.y),
+	])
+	if col.a > 0.0:
+		ci.draw_colored_polygon(corners, col)
+	if border.a > 0.0:
+		corners.append(corners[0])
+		if dashed:
+			for i in 4:
+				ci.draw_dashed_line(corners[i], corners[i + 1], border, 1.5, 5.0, true, true)
+		else:
+			ci.draw_polyline(corners, border, 2.0, true)
+
+
+## Shear around the baseline, preserving a caller's transition transform.
+static func slant(ci: CanvasItem, pos: Vector2, s: String, f: Font, px: int, col: Color, parent := Transform2D.IDENTITY, shadow := 0.0) -> void:
+	ci.draw_set_transform_matrix(parent * Transform2D(Vector2.RIGHT, Vector2(-0.18, 1), pos))
+	if shadow > 0.0:
+		text(ci, Vector2.ONE * shadow, s, f, px, Color(BLACK, col.a))
+	text(ci, Vector2.ZERO, s, f, px, col)
+	ci.draw_set_transform_matrix(parent)
 
 
 static func glass_material() -> ShaderMaterial:

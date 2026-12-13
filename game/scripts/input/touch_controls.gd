@@ -823,6 +823,9 @@ func _draw() -> void:
 	if sheet_open():
 		_draw_sheet()
 		return
+	if drive.hud.showing_results():
+		_draw_pause_button()
+		return
 	_draw_coach()
 	_draw_feedback()
 	_draw_pause_button()
@@ -850,7 +853,7 @@ func _draw_pause_button() -> void:
 	var k := spring("pause_a", 0.7 if moving else 1.0, 6.0, 1.0)
 	var saved := _fade
 	_fade = k
-	panel(Rect2(c - Vector2(rad, rad), Vector2(rad, rad) * 2.0), 0.5, rad)
+	pill(Rect2(c - Vector2(rad, rad), Vector2(rad, rad) * 2.0), Color(INK, 0.73))
 	_icon_pause(c, 7.0 * u, Color.WHITE)
 	_fade = saved
 
@@ -906,10 +909,8 @@ func _draw_rewind_pill() -> void:
 	r.position.y += (1.0 - k) * 16.0 * u
 	var saved := _fade
 	_fade = clampf(k, 0.0, 1.0)
-	panel(r, 0.62, r.size.y * 0.5)
-	var hk := spring("rewind_hold", 1.0 if holding else 0.0, 30.0, 0.8)
-	if hk > 0.01:
-		pill(r, Color(Graphite.AMBER, hk))
+	var hk := clampf(spring("rewind_hold", 1.0 if holding else 0.0, 30.0, 0.8), 0.0, 1.0)
+	pill(r, Color(INK, 0.85).lerp(ACCENT, hk))
 	var disc := Vector2(r.position.x + r.size.y * 0.5, r.get_center().y)
 	draw_circle(disc, r.size.y * 0.5 - 5.0 * u, a(Graphite.AMBER.lerp(Graphite.INK, hk)), true, -1.0, true)
 	_icon_rewind(disc, 6.5 * u, Graphite.INK.lerp(Graphite.AMBER, hk))
@@ -945,7 +946,7 @@ func _draw_toast() -> void:
 	var r := Rect2(Vector2(size.x * 0.5 - w * 0.5, float(_l["top"]) + 70.0 * u - (1.0 - k) * 8.0 * u), Vector2(w, 28.0 * u))
 	var saved := _fade
 	_fade = clampf(k, 0.0, 1.0)
-	panel(r, 0.6, r.size.y * 0.5)
+	pill(r, Color(INK, 0.83))
 	caps_c(Vector2(r.get_center().x, r.get_center().y + 4.0 * u), _toast_text, Color.WHITE, _px(10))
 	_fade = saved
 
@@ -1000,7 +1001,7 @@ func _draw_sheet() -> void:
 	scrim(0.22)
 	var sheet := _r("sheet")
 	layer(k, Vector2(0, (1.0 - k) * 18.0 * u), 0.96 + 0.04 * k, sheet.get_center())
-	panel(sheet, 0.8, 26.0 * u)
+	panel(sheet, 0.8)
 	var inner := sheet.grow(-16.0 * u)
 	heading(Vector2(inner.position.x, inner.position.y + 26.0 * u), "Paused", _px(26))
 	caps_r(Vector2(inner.end.x, inner.position.y + 24.0 * u), _sheet_detail(), DIM, _px(9))
@@ -1015,7 +1016,7 @@ func _draw_sheet() -> void:
 			var key := String(it[0])
 			var r := _r("item:" + key)
 			var held := _touches.values().any(func(t: Dictionary) -> bool: return t["owner"] == "item:" + key)
-			pill(r, Color(1, 1, 1, 0.2 if held else 0.09), 14.0 * u)
+			pill(r, Color(1, 1, 1, 0.2 if held else 0.09))
 			Graphite.text(self, Vector2(r.position.x + 12.0 * u, r.get_center().y + 4.5 * u), Graphite.fit(String(it[1]), Graphite.title(600), _px(13), r.size.x - 20.0 * u), Graphite.title(600), _px(13), a(Color.WHITE))
 	else:
 		for it: Array in TILES:
@@ -1030,7 +1031,7 @@ func _draw_sheet() -> void:
 func _draw_inspect() -> void:
 	var u: float = _l["u"]
 	var dr := _scaled(_r("done"), press("done"))
-	panel(dr, 0.6, dr.size.y * 0.5)
+	pill(dr, Color(INK, 0.83))
 	var c := dr.get_center()
 	var k := 5.0 * u
 	var cx := dr.position.x + 22.0 * u
@@ -1064,7 +1065,7 @@ func _draw_tile(key: String, title: String) -> void:
 	var held := _touches.values().any(func(t: Dictionary) -> bool: return t["owner"] == "tile:" + key or (key == "rewind" and t["owner"] == "rewind"))
 	var on := (key == "line" and drive.line_view != null and drive.line_view.visible) or (key == "modes" and submenu == "modes")
 	var rr := _scaled(r, 0.95 if held else 1.0)
-	pill(rr, Color.WHITE if on else Color(1, 1, 1, 0.16 if held else 0.08), 14.0 * u)
+	pill(rr, Color.WHITE if on else Color(1, 1, 1, 0.16 if held else 0.08))
 	var fg := Graphite.INK if on else Color.WHITE
 	_tile_icon(key, Vector2(rr.position.x + 16.0 * u, rr.position.y + 17.0 * u), 6.5 * u, fg)
 	Graphite.text(self, Vector2(rr.position.x + 10.0 * u, rr.end.y - 19.0 * u), Graphite.fit(title, Graphite.title(600), _px(12), rr.size.x - 16.0 * u), Graphite.title(600), _px(12), a(fg))
@@ -1139,8 +1140,8 @@ func _tile_icon(key: String, c: Vector2, s: float, col: Color) -> void:
 
 func _icon_pause(c: Vector2, s: float, col: Color) -> void:
 	var w := s * 0.55
-	pill(Rect2(c + Vector2(-s * 0.75, -s), Vector2(w, s * 2.0)), col, w * 0.3)
-	pill(Rect2(c + Vector2(s * 0.2, -s), Vector2(w, s * 2.0)), col, w * 0.3)
+	pill(Rect2(c + Vector2(-s * 0.75, -s), Vector2(w, s * 2.0)), col)
+	pill(Rect2(c + Vector2(s * 0.2, -s), Vector2(w, s * 2.0)), col)
 
 
 func _icon_rewind(c: Vector2, s: float, col: Color) -> void:
