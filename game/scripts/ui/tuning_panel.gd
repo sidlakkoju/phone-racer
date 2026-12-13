@@ -227,26 +227,23 @@ func _draw_confirm(c: MenuDraw) -> void:
 	c._begin()
 	var k := c.spring("confirm", 1.0, 16.0, 0.75)
 	c._fade = clampf(k, 0.0, 1.0)
-	c.scrim(0.45)
+	# The overlay is a child of the inset panel. Cover the whole viewport.
+	c.draw_rect(screen_rect(), c.a(Color(0, 0, 0, 0.55)))
 	c._fade = 1.0
 	c.hit(Rect2(Vector2.ZERO, c.size), func() -> void: pass)
 	var w := 560.0
-	var box := Rect2(Vector2(c.size.x * 0.5 - w * 0.5, c.size.y * 0.5 - 130), Vector2(w, 260))
+	var h := 250.0 if touch_ui() else 290.0
+	var box := Rect2((c.size - Vector2(w, h)) * 0.5, Vector2(w, h))
 	c.layer(k, Vector2(0, (1.0 - k) * 18.0), 0.96 + 0.04 * k, box.get_center())
-	c.pill(Rect2(box.position + Vector2(0, 14), box.size), Color(0, 0, 0, 0.3), PANEL_R)
-	c.pill(box, Color(0.075, 0.075, 0.08, 0.97), PANEL_R)
-	Graphite.outline(c, box, c.a(Graphite.HAIRLINE), PANEL_R, 1.0)
-	c.heading(box.position + Vector2(36, 66), "Reset everything?", 32)
+	c.panel(box, 0.8)
+	c.italic(box.position + Vector2(36, 66), "Reset everything?", 32)
 	Graphite.text(c, box.position + Vector2(36, 106), "Every setting in every section goes back to its default.", Graphite.title(600), 18, c.a(Graphite.MUTED), w - 72)
 	Graphite.text(c, box.position + Vector2(36, 132), "Nothing is written to disk until you save.", Graphite.title(600), 18, c.a(Graphite.MUTED), w - 72)
 	var bw := (w - 72 - 14) * 0.5
-	var cancel := Rect2(box.position + Vector2(36, 168), Vector2(bw, 56))
-	var over := c.hit(cancel, func() -> void: confirming = false, "confirm_cancel")
-	var cr := c._scaled(cancel, c.press("confirm_cancel"))
-	c.pill(cr, Color(1, 1, 1, 0.18 if over else 0.12))
-	c.caps_c(Vector2(cr.get_center().x, cr.get_center().y + 6), "Cancel", TEXT, 17)
+	c.button(Rect2(box.position + Vector2(36, 168), Vector2(bw, 56)), "CANCEL", func() -> void: confirming = false, false, true, "confirm_cancel")
 	c.warn_button(Rect2(box.position + Vector2(50 + bw, 168), Vector2(bw, 56)), "Reset all", _reset_all, "confirm_reset")
-	c.caps(Vector2(box.position.x + 36, box.end.y + 34), "⏎ reset   esc cancel", Color(1, 1, 1, 0.55), 13)
+	if not touch_ui():
+		c.caps(Vector2(box.position.x + 36, box.end.y - 26), "⏎ reset   esc cancel", DIM, 13)
 	c.end_layer()
 
 

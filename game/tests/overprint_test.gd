@@ -111,7 +111,22 @@ func _run() -> void:
 	drive.settings_panel.open()
 	drive.settings_panel._act("tuning", 0)
 	_check(panel.visible and schema.car.definition.id == "gt3rs", "Settings opens the same garage on the new selection")
+	if rendered:
+		panel.confirming = true
+		await _wait(55)
+		_click(panel._overlay, "confirm_cancel")
+		_check(not panel.confirming and panel.visible, "Cancel dismisses only the reset dialog")
 	panel.visible = false
 	_check(panel._categories() == schema.categories(), "the driving panel retains the standard categories")
+	if rendered:
+		m.set_screen("track")
+		await _wait(75)
+		ui.focus = ui.rows().find("draw")
+		await _wait(30)
+		_click(ui, "draw")
+		await _wait(55)
+		_check(m.screen == FrontEnd.DRAW, "the focused draw button opens the sketch pad")
+		_click(drive.track_sketch, "top_back")
+		_check(m.screen == "track", "the back button returns to the track list")
 	print("overprint_test: %d failures" % failures)
 	quit(1 if failures else 0)

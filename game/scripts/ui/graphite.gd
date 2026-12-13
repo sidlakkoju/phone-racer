@@ -99,15 +99,27 @@ static func width(font: Font, s: String, size: int) -> float:
 	return w
 
 
-## The hit rectangle stays axis-aligned. Only the two short edges lean.
-static func tape(ci: CanvasItem, r: Rect2, col: Color) -> void:
+## The hit rectangle stays axis-aligned. Fill and border share the same
+## corners, including during press animations.
+static func tape(ci: CanvasItem, r: Rect2, col: Color, border := Color.TRANSPARENT, dashed := false) -> void:
+	if not r.has_area():
+		return
 	var dx := minf(r.size.y * 0.09, r.size.x * 0.2)
 	var p := r.position
 	var q := r.end
-	ci.draw_colored_polygon(PackedVector2Array([
+	var corners := PackedVector2Array([
 		Vector2(p.x + dx, p.y), Vector2(q.x + dx, p.y),
 		Vector2(q.x - dx, q.y), Vector2(p.x - dx, q.y),
-	]), col)
+	])
+	if col.a > 0.0:
+		ci.draw_colored_polygon(corners, col)
+	if border.a > 0.0:
+		corners.append(corners[0])
+		if dashed:
+			for i in 4:
+				ci.draw_dashed_line(corners[i], corners[i + 1], border, 1.5, 5.0, true, true)
+		else:
+			ci.draw_polyline(corners, border, 2.0, true)
 
 
 ## Shear around the baseline, preserving a caller's transition transform.

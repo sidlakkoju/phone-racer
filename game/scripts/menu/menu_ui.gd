@@ -530,7 +530,9 @@ func _track_thumb(r: Rect2, id: String, col: Color) -> void:
 
 
 func _clip_alpha(y: float, clip: Vector2) -> float:
-	return clampf(minf(y - clip.x, clip.y - (y + ROW_H)) / 26.0 + 1.0, 0.0, 1.0)
+	# The draw button begins 10 px below the clip edge. Finish fading
+	# before a scrolling track can paint over it or accept its clicks.
+	return clampf(minf(y - clip.x, clip.y - (y + ROW_H)) / 10.0 + 1.0, 0.0, 1.0)
 
 
 func _track_short(id: String) -> String:
@@ -559,32 +561,10 @@ func _ai_tag(id: String) -> Array:
 func _draw_entry(r: Rect2, focused: bool) -> void:
 	var over := hit(r, open_draw, "draw")
 	var rr := _scaled(r, press("draw"))
-	var f := spring("draw_focus", 1.0 if focused else 0.0, 18.0, 0.8)
-	if f > 0.01 or over:
-		pill(rr, Color(1, 1, 1, maxf(0.1 * f, 0.07 if over else 0.0)))
-	_dashed_capsule(rr, Color(0.4, 0.4, 0.4).lerp(ACCENT, 0.6 * f))
+	var f := clampf(spring("draw_focus", 1.0 if focused or over else 0.0, 18.0, 0.8), 0.0, 1.0)
+	var edge := Color(0.4, 0.4, 0.4).lerp(ACCENT, f)
+	Graphite.tape(self, rr, a(Color(ACCENT, 0.1 * f)), a(edge), true)
 	caps_c(Vector2(rr.get_center().x, rr.get_center().y + 6), "+ Draw a new track", ACCENT, 16)
-
-
-func _dashed_capsule(r: Rect2, col: Color) -> void:
-	var rad := r.size.y * 0.5
-	var c := a(col)
-	var pts := PackedVector2Array()
-	var x := r.position.x + rad
-	while x < r.end.x - rad - 4.0:
-		for yy in [r.position.y + 0.75, r.end.y - 0.75]:
-			pts.append(Vector2(x, yy))
-			pts.append(Vector2(minf(x + 5.0, r.end.x - rad), yy))
-		x += 9.0
-	for side in 2:
-		var cc := Vector2(r.position.x + rad if side == 0 else r.end.x - rad, r.get_center().y)
-		var a0 := PI * 0.5 if side == 0 else -PI * 0.5
-		var t := 0.0
-		while t < PI - 0.05:
-			pts.append(cc + Vector2.from_angle(a0 + t) * (rad - 0.75))
-			pts.append(cc + Vector2.from_angle(a0 + minf(t + 5.0 / rad, PI)) * (rad - 0.75))
-			t += 9.0 / rad
-	draw_multiline(pts, c, 1.5)
 
 
 func open_draw() -> void:
@@ -873,7 +853,7 @@ func _toast_pill() -> void:
 	var tw := Graphite.width(Graphite.mono(700), _toast, 17) + 76.0
 	var r := Rect2(Vector2(size.x * 0.5 - tw * 0.5, size.y - BOTTOM - 26.0 - 54.0), Vector2(tw, 54))
 	layer(k, Vector2(0, (1.0 - k) * 16.0), 0.94 + 0.06 * k, r.get_center())
-	panel(r, 0.8, 27.0)
+	pill(r, Color(INK, 0.98))
 	draw_circle(Vector2(r.position.x + 30, r.get_center().y), 5.0, a(ACCENT), true, -1.0, true)
 	label(Vector2(r.position.x + 48, r.get_center().y + 6), _toast, 17, TEXT, 700)
 	end_layer()
@@ -989,9 +969,6 @@ static func name_field() -> LineEdit:
 		sb.bg_color = Color(1, 1, 1, 0.1)
 		sb.border_color = Color(1, 1, 1, 0.7) if state == "focus" else Color(1, 1, 1, 0.2)
 		sb.set_border_width_all(2 if state == "focus" else 1)
-		sb.set_corner_radius_all(28)
-		sb.corner_detail = 12
-		sb.anti_aliasing = true
 		sb.content_margin_left = 24
 		sb.content_margin_right = 24
 		e.add_theme_stylebox_override(state, sb)

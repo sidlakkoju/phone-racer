@@ -10,7 +10,6 @@ const GOOD := Graphite.GREEN
 const MARGIN := 60.0
 const ROW_H := 50.0
 const ROW_PITCH := 55.0
-const PANEL_R := 32.0
 const PAD := 18.0
 const PILL_W := 16.0
 const PILL_Z := 0.62
@@ -153,13 +152,12 @@ func heading_width(s: String, size: int) -> float:
 	return Graphite.width(Graphite.title(), s, size)
 
 
-func panel(r: Rect2, tint := Graphite.GLASS, _radius := PANEL_R) -> void:
+func panel(r: Rect2, tint := Graphite.GLASS) -> void:
 	draw_rect(r, a(Color(INK, minf(0.98, tint + 0.23))))
 
 
-func pill(r: Rect2, col: Color, _radius := -1.0) -> void:
-	if r.has_area():
-		Graphite.tape(self, r, a(col))
+func pill(r: Rect2, col: Color) -> void:
+	Graphite.tape(self, r, a(col))
 
 
 func italic(pos: Vector2, text: String, px: int, color := TEXT, weight := 850, shadow := 0.0) -> void:
@@ -210,14 +208,13 @@ func warn_button(r: Rect2, text: String, action: Callable, key := "") -> void:
 	var k := key if key != "" else text
 	var over := hit(r, action, k)
 	var rr := _scaled(r, press(k))
-	pill(Rect2(rr.position + Vector2(0, 8), rr.size), Color(0, 0, 0, 0.18))
-	pill(rr, ACCENT.darkened(0.08) if over else ACCENT)
-	Graphite.text_c(self, Vector2(rr.get_center().x, rr.get_center().y + 7), text, Graphite.title(), 20, a(Graphite.INK))
+	pill(Rect2(rr.position + Vector2(0, 5), rr.size), INK)
+	stamp(rr, text.to_upper(), 21, ACCENT.lightened(0.12) if over else ACCENT)
 
 
 func round_button(c: Vector2, radius: float, glyph: String, action: Callable, key: String, enabled := true) -> void:
 	var r := Rect2(c - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
-	var over := hit(r, action, key) and enabled
+	var over := enabled and hit(r, action, key)
 	var s := press(key)
 	pill(_scaled(r, s), Color(1, 1, 1, 0.2 if over else 0.12))
 	Graphite.text_c(self, c + Vector2(0, 7), glyph, Graphite.mono(700), 20, a(TEXT if enabled else FAINT))
@@ -295,10 +292,10 @@ func select_list(key: String, x: float, y: float, w: float, items: Array, select
 
 
 func segmented(key: String, r: Rect2, labels: Array, selected: int, pick: Callable, pill_cols := [], size := 15) -> void:
-	panel(r, Graphite.GLASS_SOFT, r.size.y * 0.5)
+	pill(r, Color(INK, 0.9))
 	var inner := r.grow(-4.0)
 	var w := inner.size.x / labels.size()
-	var px := spring(key, inner.position.x + selected * w)
+	var px := clampf(spring(key, inner.position.x + selected * w), inner.position.x, inner.end.x - w)
 	var col: Color = TEXT
 	if not pill_cols.is_empty():
 		var fr := clampf((px - inner.position.x) / w, 0.0, labels.size() - 1.0)
@@ -347,9 +344,7 @@ func _back_chevron(r: Rect2, action: Callable) -> void:
 	var over := hit(r, action, "top_back") if live else false
 	var s := press("top_back")
 	var c := r.get_center()
-	panel(_scaled(r, s), Graphite.GLASS_SOFT, r.size.y * 0.5)
-	if over:
-		draw_circle(c, r.size.y * 0.5 * s, a(Color(1, 1, 1, 0.08)), true, -1.0, true)
+	pill(_scaled(r, s), Color("#383940") if over else Color(INK, 0.88))
 	var k := 7.0 * s
 	draw_polyline(PackedVector2Array([c + Vector2(k * 0.45, -k), c + Vector2(-k * 0.55, 0), c + Vector2(k * 0.45, k)]), a(TEXT), 3.0, true)
 
