@@ -52,12 +52,24 @@ var _ai_cars: Array[Car] = []
 var _in := PackedFloat64Array()
 
 
+## A cold launch opens on pole. Keep the rest of the save, including the
+## Roadster's paint if it was the last car. Track changes carry settings
+## directly and never reset a selection made in this session.
+static func load_settings(start_menu := false) -> RaceSettings:
+	var saved := SavePath.read(SETTINGS_PATH)
+	var s: RaceSettings = load(saved) if ResourceLoader.exists(saved) else RaceSettings.new()
+	if start_menu and roundi(s.car) != CarCatalog.LINEUP[0]:
+		s = s.duplicate()
+		s.car = CarCatalog.LINEUP[0]
+		s.paint = 0.0
+	return s
+
+
 func _ready() -> void:
 	process_physics_priority = -8
 	native.set_history_capacity(TimeControl.CAPACITY)
 	if settings == null:
-		var saved := SavePath.read(SETTINGS_PATH)
-		settings = load(saved) if ResourceLoader.exists(saved) else RaceSettings.new()
+		settings = load_settings()
 	SpeedUnits.apply(settings.units)
 
 

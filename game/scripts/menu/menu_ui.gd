@@ -366,7 +366,9 @@ func _poster(def: CarDefinition) -> void:
 	_xf = base
 	draw_set_transform_matrix(base)
 	var specs := "%s   /   %s  %s" % [stats.weight, CarStats.zero_label(), stats.zero_100]
-	italic(Vector2(MARGIN, size.y - 276), specs.to_upper(), 23, TEXT, 800, 2)
+	# On wide phones keep the stats close to the swatches, below the next grid box.
+	var gap := lerpf(12.0, 38.0, smoothstep(760.0, 900.0, size.y))
+	italic(Vector2(MARGIN, size.y - 238.0 - gap), specs.to_upper(), 23, TEXT, 800, 2)
 
 
 func _paints(def: CarDefinition) -> void:
@@ -389,17 +391,23 @@ func _paints(def: CarDefinition) -> void:
 
 func _lineup_choices() -> void:
 	var room := drive.showroom
-	var cell := (size.x - MARGIN * 2) / CarCatalog.count()
-	for slot in CarCatalog.count():
-		var i := Showroom.slot_index(slot)
+	# The camera crosses the grid on the way out. Reveal the labels once
+	# the cars are in the same left-to-right order as their columns.
+	if room._wide < 0.9:
+		return
+	var base_fade := _fade
+	_fade *= smoothstep(0.9, 0.99, room._wide)
+	var cell := (size.x - MARGIN * 2) / CarCatalog.LINEUP.size()
+	for slot in CarCatalog.LINEUP.size():
+		var i := CarCatalog.LINEUP[slot]
 		var c := room.car_at(i)
 		if c == null or not c.visible or room.camera.is_position_behind(c.global_position):
 			continue
 		var pt := room.camera.unproject_position(c.global_position) - position
 		# Reserve separate columns for the labels, even during the move out.
 		var x := MARGIN + cell * (slot + 0.5)
-		var near := (CarCatalog.count() - 1 - slot) % 2 == 1
-		var tag := Rect2(x - 141, size.y * 0.53 - 30.0, 282, 60)
+		var near := slot % 2 == 0
+		var tag := Rect2(x - 141, size.y * 0.505 - 30.0, 282, 60)
 		var anchor := Vector2(pt.x, pt.y + (-44 if near else 44))
 		var col := TEXT if i == menu().car_index() else Color.WHITE
 		var over := hit(Rect2(pt - Vector2(cell * 0.42, 90), Vector2(cell * 0.84, 180)), _pick.bind("car", i), "model:%d" % i)
@@ -410,20 +418,21 @@ func _lineup_choices() -> void:
 			draw_circle(anchor, 5.0, a(col), true, -1, true)
 		var active := over or i == menu().car_index()
 		stamp(tag, _model(CarCatalog.get_car(i)), 30, TEXT if active else INK, INK if active else TEXT)
+	_fade = base_fade
 
 
 func _car_bar(wide: bool) -> void:
 	var y := size.y - 120.0
 	var x := MARGIN
-	var cell := minf(262.0, (size.x - 2.0 * MARGIN - 710.0) / CarCatalog.count())
+	var cell := minf(262.0, (size.x - 2.0 * MARGIN - 710.0) / CarCatalog.LINEUP.size())
 	var grid := Rect2(x, y, 178, 72)
 	var hover_grid := hit(grid, _toggle_lineup, "lineup")
 	stamp(grid, "CLOSE" if wide else "LINEUP", 26, Color("#37383c") if hover_grid else INK, TEXT)
 	x = grid.end.x + 14.0
 	if wide:
 		return
-	for slot in CarCatalog.count():
-		var i := Showroom.slot_index(slot)
+	for slot in CarCatalog.LINEUP.size():
+		var i := CarCatalog.LINEUP[slot]
 		var on := i == menu().car_index()
 		var r := Rect2(x + cell * slot, y, cell, 72)
 		var over := hit(r, _pick.bind("car", i), "car_list:%d" % i)

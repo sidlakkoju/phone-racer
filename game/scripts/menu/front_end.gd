@@ -296,12 +296,13 @@ func set_value(key: String, value: Variant) -> bool:
 func step(key: String, dir: int) -> void:
 	match key:
 		"car":
-			var i := car_index()
-			for k in CarCatalog.count():
-				i = posmod(i + dir, CarCatalog.count())
+			var slot := CarCatalog.LINEUP.find(car_index())
+			for k in CarCatalog.LINEUP.size():
+				slot = posmod(slot + dir, CarCatalog.LINEUP.size())
+				var i := CarCatalog.LINEUP[slot]
 				if CarCatalog.available(i):
+					set_value("car", i)
 					break
-			set_value("car", i)
 		"paint":
 			set_value("paint", posmod(paint_index() + dir, maxi(car_def().paints.size(), 1)))
 		"track":
@@ -550,7 +551,7 @@ func handle_command(msg: Dictionary, ip: String, port: int) -> void:
 
 func _fix_choices() -> void:
 	if not CarCatalog.available(car_index()):
-		for i in CarCatalog.count():
+		for i in CarCatalog.LINEUP:
 			if CarCatalog.available(i):
 				settings().car = float(i)
 				break

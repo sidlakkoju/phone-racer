@@ -91,8 +91,8 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   the phone's memory until then. Anything that needs a later pack asks for it
   first: picking the GT3 RS, a sky, the playground or starting a drive waits
   behind a "Downloading" card with the bytes so far, and the car or sky changes
-  when it is in. A saved car or sky is fetched before the menu appears (for up to 20 s; then
-  the menu opens with a car and sky from the core). A download that makes no
+  when it is in. The menu opens on the Roadster from the core pack. It waits
+  up to 20 s for the saved sky before using the core sky. A download that makes no
   progress for 20 s is dropped and retried; after two failures the card says it
   can't download it and is retrying.
   `?packs=hold` downloads nothing until asked (to test the waits), `?packs=lazy`

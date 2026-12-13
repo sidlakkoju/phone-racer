@@ -41,6 +41,14 @@ func _run() -> void:
 	var ui := drive.menu_ui
 	var panel := drive.tuning_panel
 	var rendered := DisplayServer.get_name() != "headless"
+	_check(room.display.definition.id == "roadster" and drive.car.definition == m.car_def(), "the Roadster loads first in the garage and for driving")
+	var order := ["roadster", "gt3rs", "classic"]
+	var buttons: Array[String] = []
+	if rendered:
+		for h: Array in ui._hits:
+			if String(h[2]).begins_with("car_list:"):
+				buttons.append(CarCatalog.get_car(int(String(h[2]).get_slice(":", 1))).id)
+		_check(buttons == order, "selector buttons run from Roadster to Porsche to Classic")
 	m.set_value("car", "gt3rs")
 	m.set_value("paint", 3)
 	await _wait(60)
@@ -52,10 +60,15 @@ func _run() -> void:
 		ui._toggle_lineup()
 	await _wait(120)
 	_check(room.lineup and room.cars().size() == CarCatalog.count(), "lineup shows every model")
-	for slot in CarCatalog.count():
-		var c := room.car_at(Showroom.slot_index(slot))
-		var box := Showroom.grid_slot(drive.track, CarCatalog.count() - slot - 1)
+	var last_x := 0.0
+	for slot in order.size():
+		var c := room.car_at(CarCatalog.index_of(order[slot]))
+		var box := Showroom.grid_slot(drive.track, slot)
 		_check(c != null and (c.global_position + Vector3.UP * c.visual_ground_offset()).distance_to(box[0]) < 0.01, "car %d is on its grid mark" % slot)
+		if rendered and c != null:
+			var x := room.camera.unproject_position(c.global_position).x
+			_check(x > last_x and x < root.size.x, "lineup reads left to right at " + order[slot])
+			last_x = x
 	if rendered:
 		_click(ui, "model:2")
 	else:
