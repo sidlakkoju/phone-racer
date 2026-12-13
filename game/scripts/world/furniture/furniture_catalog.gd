@@ -219,6 +219,18 @@ static func paths_of(names: Array) -> PackedStringArray:
 	return out
 
 
+## Start loading models whose meshes we don't already hold. The caller must
+## collect each returned path with load_threaded_get, even on cancellation.
+static func request_models(names: Array) -> PackedStringArray:
+	var requested := PackedStringArray()
+	for path in paths_of(names):
+		if _cache.has(path.get_file().get_basename()) or not ResourceLoader.exists(path):
+			continue
+		if ResourceLoader.load_threaded_request(path, "PackedScene", true) == OK:
+			requested.append(path)
+	return requested
+
+
 static func asset(name: String) -> Dictionary:
 	if _cache.has(name):
 		return _cache[name]

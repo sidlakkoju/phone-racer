@@ -74,6 +74,8 @@ var prepared := false
 ## Set once finish() has run. The web build runs it before the node enters the tree
 ## (see DriveScene._paced_build), so _ready skips it.
 var finished := false
+## Keep the packed scenes in ResourceLoader's cache until finish() takes their meshes.
+var _models: Array[Resource] = []
 
 
 func _ready() -> void:
@@ -108,6 +110,11 @@ func prepare(pacer: BuildPacer = null) -> void:
 		count = native.elevate_finish()
 	else:
 		count = native.build_elevated(cps, origin_offset, ELEVATION_SEED) if elevated else native.build(cps, origin_offset)
+	if elevated:
+		crossings = native.crossings() if native.has_method("crossings") else PackedFloat64Array()
+	var requested := PackedStringArray()
+	if custom and pacer == null and not is_inside_tree() and DisplayServer.get_name() != "headless":
+		requested = _request_models()
 	_stage(0.55, "Laying the road")
 	if pacer != null:
 		await pacer.frame()
@@ -124,12 +131,37 @@ func prepare(pacer: BuildPacer = null) -> void:
 		bank = native.bank()
 		for i in points.size():
 			points[i].y = heights[i]
-		crossings = native.crossings() if native.has_method("crossings") else PackedFloat64Array()
 		deck = native.deck_mask() if crossings.size() > 0 else PackedByteArray()
 		await _build_terrain(pacer)
 	await _build_meshes(pacer)
+	# Pair every request even if the player has since selected another track.
+	for path in requested:
+		_models.append(ResourceLoader.load_threaded_get(path))
 	prepared = true
 	_stage(0.8, "Placing barriers and buildings")
+
+
+## In a worker build, overlap loading the large venue and crossing models
+## with the road meshes. The usual catalogue still decides what gets placed.
+func _request_models() -> PackedStringArray:
+	var names := []
+	if OS.get_environment("FURNITURE") != "0" and OS.get_environment("FURNITURE_HD") != "0":
+		var pad := native.paddock()
+		if pad.size() > 21:
+			var venue: Dictionary = FurnitureCatalog.VENUES[TrackFurniture.SIZE_NAMES[int(pad[21])]]
+			for key in ["pit_building", "pit_wall", "paddock", "grandstand"]:
+				names.append(venue[key])
+		else:
+			names.append("grandstand_small")
+		# A long straight can substitute the covered stand at any venue.
+		names.append("grandstand_large")
+	for k in range(0, crossings.size(), 5):
+		var variant := TrackStructures.variant_for(layout_hash(), k, int(crossings[k + 2]) == 1)
+		var spec: Dictionary = TrackStructures.VARIANTS[variant]
+		for key in ["portal", "lining", "parapet", "deck"]:
+			if spec.has(key):
+				names.append(spec[key])
+	return FurnitureCatalog.request_models(names)
 
 
 ## Structures and furniture. They make many rendering calls, each of which would wait a
@@ -154,6 +186,7 @@ func finish(pacer: BuildPacer = null) -> void:
 			surfaces.set_pit_boxes(furniture.garages)
 	if structures != null:
 		structures.link_barriers(furniture)
+	_models.clear()
 	finished = true
 	_stage(1.0, "Done")
 

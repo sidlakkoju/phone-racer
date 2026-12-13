@@ -212,11 +212,19 @@ func _solve(lam: float, pacer: BuildPacer) -> void:
 		r.seed = jitter
 		for i in n:
 			d[i] = clampf(sin(float(i) / n * TAU * (2 + jitter % 5)) * r.randf_range(0.5, 2.5), -wmax_at[i], wmax_at[i])
+	var search := NativeLineSearch.new()
+	search.setup(pts, side2, wmax_at, seg, limits)
 	var steps := [48, 32, 20, 12, 7, 4, 2]
 	for k in steps.size():
-		await _smooth(d, steps[k], 400 if steps[k] > 4 else 200, pacer)
+		var sweeps := 400 if steps[k] > 4 else 200
+		while sweeps > 0:
+			if pacer != null and pacer.due():
+				await pacer.frame()
+			var batch := mini(sweeps, 32) if pacer != null else sweeps
+			d = search.smooth(d, steps[k], batch)
+			sweeps -= batch
 		solve_progress = 0.15 * float(k + 1) / steps.size()
-	await _refine(d, 40.0, pacer)
+	await _refine(d, 40.0, pacer, search.lap_time)
 	solve_progress = 1.0
 
 
@@ -243,15 +251,15 @@ func _smooth(d: PackedFloat32Array, h: int, sweeps: int, pacer: BuildPacer = nul
 
 
 func refine(start: PackedFloat32Array, seconds: float) -> PackedFloat32Array:
-	_refine(start, seconds, null)
+	_refine(start, seconds, null, lap_time_for)
 	return _solved
 
 
 ## Leaves the line in _solved. `seconds` caps the time spent refining; with a pacer,
 ## the frames drawn in between don't count, so a paced solve does the same work.
-func _refine(start: PackedFloat32Array, seconds: float, pacer: BuildPacer) -> void:
+func _refine(start: PackedFloat32Array, seconds: float, pacer: BuildPacer, score: Callable) -> void:
 	var d := start.duplicate()
-	var best := lap_time_for(d)
+	var best: float = score.call(d)
 	var t0 := Time.get_ticks_msec()
 	var waited := 0
 	for w: int in [40, 24, 14, 8]:
@@ -271,7 +279,7 @@ func _refine(start: PackedFloat32Array, seconds: float, pacer: BuildPacer) -> vo
 							var i := (c + k + n) % n
 							var b := 0.5 * (1.0 + cos(PI * float(k) / float(w)))
 							trial[i] = clampf(trial[i] + dir * amp * b, -wmax_at[i], wmax_at[i])
-						var cost := lap_time_for(trial)
+						var cost: float = score.call(trial)
 						if cost < best - 1e-4:
 							best = cost
 							d = trial

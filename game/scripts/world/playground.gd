@@ -148,6 +148,12 @@ var defer_pieces := false
 var _building := false
 
 
+# The same pieces and ground shaders are needed on every track. Keep the
+# resources across scene swaps, loading the pieces only when first requested.
+static var _piece_scenes := {}
+static var _ground_shaders := {}
+
+
 func _ready() -> void:
 	position = Vector3.ZERO
 	_build_pad()
@@ -221,7 +227,11 @@ func _park(c: Car, frozen: bool) -> void:
 ## far shadow needs its variant (Graphics.far_shadow_define).
 static func ground_shader(path: String) -> Shader:
 	var far := Graphics.far_shadow_define()
-	return load(path) if far == "" else Graphics.shader(path, false, far)
+	if far != "":
+		return Graphics.shader(path, false, far)
+	if not _ground_shaders.has(path):
+		_ground_shaders[path] = load(path)
+	return _ground_shaders[path]
 
 
 static func spawn_transform() -> Transform3D:
@@ -502,7 +512,9 @@ func _place(model: String, offset: Vector3, yaw_deg: float) -> void:
 	if not ResourceLoader.exists(path):
 		push_warning("Playground: %s is missing" % path)
 		return
-	var scene := load(path) as PackedScene
+	if not _piece_scenes.has(path):
+		_piece_scenes[path] = load(path)
+	var scene := _piece_scenes[path] as PackedScene
 	var root := scene.instantiate() as Node3D
 	root.name = model
 	root.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), CENTER + offset)

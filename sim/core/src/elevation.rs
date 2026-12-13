@@ -145,11 +145,19 @@ fn gaussian_smooth(h: &[f64], sigma_samples: f64) -> Vec<f64> {
         .collect()
 }
 
+#[inline]
+fn neighbours(i: usize, n: usize) -> (usize, usize) {
+    (if i == 0 { n - 1 } else { i - 1 }, if i + 1 == n { 0 } else { i + 1 })
+}
+
+#[inline]
+fn derivatives_at(h: &[f64], ds: f64, i: usize) -> (f64, f64) {
+    let (a, b) = neighbours(i, h.len());
+    ((h[b] - h[a]) / (2.0 * ds), (h[b] - 2.0 * h[i] + h[a]) / (ds * ds))
+}
+
 fn derivatives(h: &[f64], ds: f64) -> (Vec<f64>, Vec<f64>) {
-    let n = h.len();
-    let grade = (0..n).map(|i| (h[(i + 1) % n] - h[wrap(i as i64 - 1, n)]) / (2.0 * ds)).collect();
-    let vcurv = (0..n).map(|i| (h[(i + 1) % n] - 2.0 * h[i] + h[wrap(i as i64 - 1, n)]) / (ds * ds)).collect();
-    (grade, vcurv)
+    (0..h.len()).map(|i| derivatives_at(h, ds, i)).unzip()
 }
 
 fn flat_weight(i: usize, n: usize, ds: f64, p: &ElevationParams) -> f64 {
@@ -185,25 +193,24 @@ fn shape_profile(h0: &[f64], speed: &[f64], ds: f64, p: &ElevationParams) -> Vec
     }
     let mut radius: i64 = 4;
     let mut mark = vec![false; n];
+    let mut src = vec![0.0; n];
     for round in 0..600 {
         for i in 0..n {
             if weights[i] > 0.999 {
                 h[i] = plateau;
             }
         }
-        let (grade, _) = derivatives(&h, ds);
-        let worst = grade.iter().fold(0.0f64, |m, g| m.max(g.abs()));
+        let worst = (0..n).fold(0.0f64, |m, i| m.max(derivatives_at(&h, ds, i).0.abs()));
         if worst > p.max_grade {
             let k = p.max_grade / worst;
             for v in h.iter_mut() {
                 *v = plateau + (*v - plateau) * k;
             }
         }
-        let (_, vcurv) = derivatives(&h, ds);
         mark.fill(false);
         let mut any = false;
         for i in 0..n {
-            let load = vcurv[i] * speed[i] * speed[i] / G;
+            let load = derivatives_at(&h, ds, i).1 * speed[i] * speed[i] / G;
             if load < -p.crest_g || load > p.sag_g {
                 any = true;
                 for k in -radius..=radius {
@@ -218,10 +225,11 @@ fn shape_profile(h0: &[f64], speed: &[f64], ds: f64, p: &ElevationParams) -> Vec
             radius = (radius * 2).min(64);
         }
         for _ in 0..4 {
-            let src = h.clone();
+            src.copy_from_slice(&h);
             for j in 0..n {
                 if mark[j] {
-                    h[j] = 0.25 * src[wrap(j as i64 - 1, n)] + 0.5 * src[j] + 0.25 * src[(j + 1) % n];
+                    let (a, b) = neighbours(j, n);
+                    h[j] = 0.25 * src[a] + 0.5 * src[j] + 0.25 * src[b];
                 }
             }
         }
@@ -325,31 +333,49 @@ fn gaussian_bump(h: &mut [f64], centre: usize, amp: f64, sigma: f64, ds: f64) {
 /// Points with `hold` keep their height. Returns the worst remaining violation.
 fn enforce_local(h: &mut [f64], speed: &[f64], ds: f64, p: &ElevationParams, hold: &[bool]) -> f64 {
     let n = h.len();
-    let mut mark = vec![false; n];
+    // After the first sweep only the smoothed samples and their immediate
+    // neighbours can have a new grade or curvature. Include held points in
+    // the next check too: a violation there may persist for several rounds.
+    let mut check: Vec<usize> = (0..n).collect();
+    let mut next = Vec::new();
+    let mut seen = vec![0; n];
+    let mut smooth = vec![0; n];
+    let mut tmp = vec![0.0; n];
     let mut worst = 0.0f64;
-    for round in 0..400 {
-        let (grade, vcurv) = derivatives(h, ds);
-        mark.fill(false);
+    for round in 1..=400 {
         worst = 0.0;
-        let radius: i64 = if round < 100 { 3 } else { 8 };
-        for i in 0..n {
-            let load = vcurv[i] * speed[i] * speed[i] / G;
-            let v = (grade[i].abs() / p.max_grade - 1.0).max(-load / p.crest_g - 1.0).max(load / p.sag_g - 1.0);
+        let radius: i64 = if round <= 100 { 3 } else { 8 };
+        next.clear();
+        for &i in &check {
+            let (grade, vcurv) = derivatives_at(h, ds, i);
+            let load = vcurv * speed[i] * speed[i] / G;
+            let v = (grade.abs() / p.max_grade - 1.0).max(-load / p.crest_g - 1.0).max(load / p.sag_g - 1.0);
             if v > 1e-3 {
                 worst = worst.max(v);
-                for k in -radius..=radius {
-                    mark[wrap(i as i64 + k, n)] = true;
+                for k in -radius - 1..=radius + 1 {
+                    let j = wrap(i as i64 + k, n);
+                    if seen[j] != round {
+                        seen[j] = round;
+                        next.push(j);
+                    }
+                    if k.abs() <= radius && !hold[j] {
+                        smooth[j] = round;
+                    }
                 }
             }
         }
-        if worst <= 1e-3 {
+        if next.is_empty() {
             return 0.0;
         }
+        std::mem::swap(&mut check, &mut next);
         for _ in 0..2 {
-            let src = h.to_vec();
-            for j in 0..n {
-                if mark[j] && !hold[j] {
-                    h[j] = 0.25 * src[wrap(j as i64 - 1, n)] + 0.5 * src[j] + 0.25 * src[(j + 1) % n];
+            for &j in &check {
+                tmp[j] = h[j];
+            }
+            for &j in &check {
+                if smooth[j] == round {
+                    let (a, b) = neighbours(j, n);
+                    h[j] = 0.25 * tmp[a] + 0.5 * tmp[j] + 0.25 * tmp[b];
                 }
             }
         }
@@ -602,8 +628,9 @@ impl ProfileSearch {
 fn blended_base(points: &[DVec3], sides: &[DVec3], heights: &[f64], bank: &[f64], offset: &[f64], skip: &[bool], near: usize, x: f64, z: f64, band: f64) -> Option<(f64, f64, f64)> {
     let n = points.len();
     let p = DVec2::new(x, z);
-    let mut cands: Vec<(f64, f64, f64)> = Vec::with_capacity(16);
-    for off in -40i64..=40 {
+    const REACH: i64 = 40;
+    let mut cands = Vec::with_capacity((2 * REACH + 1) as usize);
+    for off in -REACH..=REACH {
         let a = wrap(near as i64 + off, n);
         let b = (a + 1) % n;
         if !skip.is_empty() && (skip[a] || skip[b]) {
@@ -805,9 +832,13 @@ impl TerrainBuild {
 
     /// Does the next piece of work; true once only `finish` is left.
     pub fn step(&mut self) -> bool {
+        self.step_with_workers(1)
+    }
+
+    pub(crate) fn step_with_workers(&mut self, workers: usize) -> bool {
         match self.stage {
             0 => self.stamp(),
-            1 => self.ground_row(),
+            1 => self.ground_rows(workers),
             2 => self.sweep(),
             3 => self.relief_row(),
             _ => return true,
@@ -857,51 +888,71 @@ impl TerrainBuild {
         }
     }
 
-    /// The ground of one row: the road's height on it, blending out to the landscape.
-    fn ground_row(&mut self) {
+    /// Heights depend on the finished road and the nearest-point stamp, never
+    /// another ground row. The smoothing sweeps start only after the join.
+    fn ground_rows(&mut self, workers: usize) {
         let n = self.points.len();
         let (points, sides, prof, skip, land, p) = (&self.points, &self.sides, &self.prof, &self.skip, &self.land, &self.p);
         let (x0, z0, nx) = (self.x0, self.z0, self.nx);
         let band = self.road_half;
-        let j = self.at;
-        for i in 0..nx {
-            let x = x0 + i as f64 * p.cell;
-            let z = z0 + j as f64 * p.cell;
-            let idx0 = j * nx + i;
-            if self.nearest_d2[idx0].is_infinite() {
-                self.h[idx0] = land.eval(x, z);
-                continue;
-            }
-            let k = self.nearest_k[idx0];
-            let idx = idx0;
-            let (ad, base, off) = match blended_base(points, sides, &prof.heights, &prof.bank, &self.offset_at, skip, k, x, z, band) {
-                Some(v) => v,
-                None => {
-                    let q = points[k];
-                    let ad = ((q.x - x).powi(2) + (q.z - z).powi(2)).sqrt();
-                    (ad, prof.heights[k], self.offset_at[k])
+        let fill = |j: usize, h: &mut [f64], dist: &mut [f64], flat: &mut [f64]| {
+            for i in 0..nx {
+                let x = x0 + i as f64 * p.cell;
+                let z = z0 + j as f64 * p.cell;
+                let idx = j * nx + i;
+                if self.nearest_d2[idx].is_infinite() {
+                    h[i] = land.eval(x, z);
+                    continue;
                 }
-            };
-            self.dist[idx] = ad;
-            let lat = (DVec2::new(x - points[k].x, z - points[k].z)).dot(DVec2::new(sides[k].x, sides[k].z));
-            let pad = pad_weight(&self.pads, n, k, lat);
-            self.flat[idx] = pad;
-            if ad <= band {
-                self.h[idx] = base;
-            } else {
-                let natural = land.eval(x, z) + off * (1.0 - smoothstep(band, 110.0, ad));
-                self.h[idx] = base + (natural - base) * smoothstep(0.0, 40.0, ad - band) * (1.0 - pad);
-                for r in &self.rects {
-                    let own = (k + n - r.own_from) % n < r.own_len;
-                    let w = r.weight(x, z) * if own { 1.0 } else { smoothstep(band + 2.0, band + 18.0, ad) };
-                    if w > 0.0 {
-                        self.h[idx] += (prof.heights[r.height_index] - self.h[idx]) * w;
-                        self.flat[idx] = self.flat[idx].max(w);
+                let k = self.nearest_k[idx];
+                let (ad, base, off) = match blended_base(points, sides, &prof.heights, &prof.bank, &self.offset_at, skip, k, x, z, band) {
+                    Some(v) => v,
+                    None => {
+                        let q = points[k];
+                        let ad = ((q.x - x).powi(2) + (q.z - z).powi(2)).sqrt();
+                        (ad, prof.heights[k], self.offset_at[k])
+                    }
+                };
+                dist[i] = ad;
+                let lat = (DVec2::new(x - points[k].x, z - points[k].z)).dot(DVec2::new(sides[k].x, sides[k].z));
+                let pad = pad_weight(&self.pads, n, k, lat);
+                flat[i] = pad;
+                if ad <= band {
+                    h[i] = base;
+                } else {
+                    let natural = land.eval(x, z) + off * (1.0 - smoothstep(band, 110.0, ad));
+                    h[i] = base + (natural - base) * smoothstep(0.0, 40.0, ad - band) * (1.0 - pad);
+                    for r in &self.rects {
+                        let own = (k + n - r.own_from) % n < r.own_len;
+                        let w = r.weight(x, z) * if own { 1.0 } else { smoothstep(band + 2.0, band + 18.0, ad) };
+                        if w > 0.0 {
+                            h[i] += (prof.heights[r.height_index] - h[i]) * w;
+                            flat[i] = flat[i].max(w);
+                        }
                     }
                 }
             }
+        };
+        if workers == 1 {
+            let row = self.at * nx..(self.at + 1) * nx;
+            fill(self.at, &mut self.h[row.clone()], &mut self.dist[row.clone()], &mut self.flat[row]);
+            self.at += 1;
+        } else {
+            let rows = self.nz.div_ceil(workers);
+            let chunk = nx * rows;
+            std::thread::scope(|scope| {
+                let bands = self.h.chunks_mut(chunk).zip(self.dist.chunks_mut(chunk)).zip(self.flat.chunks_mut(chunk));
+                for (band, ((h, dist), flat)) in bands.enumerate() {
+                    scope.spawn(move || {
+                        let lines = h.chunks_mut(nx).zip(dist.chunks_mut(nx)).zip(flat.chunks_mut(nx));
+                        for (r, ((h, dist), flat)) in lines.enumerate() {
+                            fill(band * rows + r, h, dist, flat);
+                        }
+                    });
+                }
+            });
+            self.at = self.nz;
         }
-        self.at += 1;
         if self.at == self.nz {
             self.tmp = self.h.clone();
             self.stage = 2;

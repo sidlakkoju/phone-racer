@@ -798,7 +798,13 @@ impl Track {
 
     pub fn apply_elevation(&mut self, params: &ElevationParams) {
         let mut build = self.elevation_build(params);
-        while !build.step(self) {}
+        // On a native build the independent ground rows can run concurrently.
+        // Leave cores for the running scene, and keep paced builds single-row.
+        #[cfg(not(target_family = "wasm"))]
+        let workers = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2).min(6));
+        #[cfg(target_family = "wasm")]
+        let workers = 1;
+        while !build.step_with_workers(self, workers) {}
     }
 
     /// `apply_elevation` in steps (`ElevationBuild::step`), for the web build, which has no
@@ -1488,12 +1494,16 @@ impl ElevationBuild {
     /// Does the next piece of work on `track`, the one this build came from; true once the
     /// track has its elevation. `track` must not be used for anything else meanwhile.
     pub fn step(&mut self, track: &mut Track) -> bool {
+        self.step_with_workers(track, 1)
+    }
+
+    fn step_with_workers(&mut self, track: &mut Track, workers: usize) -> bool {
         match std::mem::replace(&mut self.stage, ElevationStage::Done) {
             ElevationStage::Search(mut search) => {
                 self.stage = if search.step() { ElevationStage::Terrain(track.start_terrain(search, &self.params)) } else { ElevationStage::Search(search) };
             }
             ElevationStage::Terrain(mut build) => {
-                self.stage = if build.step() {
+                self.stage = if build.step_with_workers(workers) {
                     let (terrain, prof, nearest) = build.finish();
                     for (i, p) in track.points.iter_mut().enumerate() {
                         p.y = prof.heights[i];

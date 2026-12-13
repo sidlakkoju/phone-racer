@@ -34,12 +34,16 @@ extends Resource
 @export var beam_power := 0.8
 @export var beam_halogen := true
 
+## Like the base model, the detailed car is reused across track changes.
+var _detailed_scene: PackedScene
+
 
 func model_scene() -> PackedScene:
 	if detailed_model_path != "" and ResourceLoader.exists(detailed_model_path):
-		var detailed := load(detailed_model_path) as PackedScene
-		if detailed != null:
-			return detailed
+		if _detailed_scene == null or _detailed_scene.resource_path != detailed_model_path:
+			_detailed_scene = load(detailed_model_path) as PackedScene
+		if _detailed_scene != null:
+			return _detailed_scene
 	if model_file != "" and ResourceLoader.exists(model_file):
 		return load(model_file) as PackedScene
 	return model
