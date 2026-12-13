@@ -6,7 +6,8 @@ extends RefCounted
 const TILE := 160.0
 const BORDER := 148.0
 const CLEARANCE := 42
-const ASPECT := [1.08, 0.82, 0.95, 0.73, 0.24, 0.30, 0.56, 0.48]
+# The lower atlas row packs upright crowns into half-width cells.
+const ASPECT := [1.08, 0.82, 0.95, 0.73, 0.36, 0.41, 0.56, 0.61, 0.64, 0.58, 0.56, 0.53]
 const ATLAS := "res://env/surfaces/woodland.png"
 
 
@@ -76,7 +77,7 @@ static func build(f: TrackFurniture, pacer: BuildPacer = null) -> void:
 	var quad := QuadMesh.new()
 	quad.material = material
 	# The shader turns each upright quad about its foot. Bound every azimuth.
-	quad.custom_aabb = AABB(Vector3(-0.5, 0, -0.5), Vector3.ONE)
+	quad.custom_aabb = AABB(Vector3(-0.6, 0, -0.6), Vector3(1.2, 1.0, 1.2))
 	var root := Node3D.new()
 	root.name = "Woodland"
 	f.add_child(root)
@@ -95,13 +96,14 @@ static func build(f: TrackFurniture, pacer: BuildPacer = null) -> void:
 			var grove := noise.get_noise_2d(p.x + 300.0, p.z) + rng.randf_range(-0.12, 0.12)
 			var species := rng.randi_range(0, 3)
 			if grove > 0.24:
-				species = rng.randi_range(6, 7)
+				species = rng.randi_range(8, 11)
 			elif grove < -0.30:
-				species = rng.randi_range(4, 5)
-			var h := rng.randf_range(10.0, 19.0) * (1.25 if species >= 4 else 1.0)
+				species = rng.randi_range(4, 7)
+			var h := rng.randf_range(10.0, 19.0) * (1.2 if species >= 4 else 1.0)
 			var w := h * float(ASPECT[species]) * rng.randf_range(0.87, 1.12)
 			batch.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(w, h, w)), p))
-			batch.set_instance_custom_data(i, Color(float(species % 4) * 0.25, floori(species / 4.0) * 0.5, rng.randf(), rng.randf()))
+			var uv := Vector2(species * 0.25, 0.0) if species < 4 else Vector2((species - 4) * 0.125, 0.5)
+			batch.set_instance_custom_data(i, Color(uv.x, uv.y, rng.randf(), rng.randf()))
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = batch
 		if light:
