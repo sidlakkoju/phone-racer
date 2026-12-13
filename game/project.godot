@@ -37,6 +37,8 @@ common/physics_interpolation=true
 [rendering]
 
 driver/depth_prepass/enable.web=false
+limits/global_shader_variables/buffer_size=131072
+limits/global_shader_variables/buffer_size.web=65536
 lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
 lights_and_shadows/positional_shadow/soft_shadow_filter_quality=3

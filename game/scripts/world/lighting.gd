@@ -32,6 +32,7 @@ class ShadowFit extends Node:
 func _init() -> void:
 	sky_material = ShaderMaterial.new()
 	sky_material.shader = load("res://scripts/world/sky.gdshader")
+	sky_material.set_shader_parameter("ridgelines", preload("res://env/sky/ridgelines.png"))
 	var sky := Sky.new()
 	sky.sky_material = sky_material
 	sky.process_mode = Sky.PROCESS_MODE_QUALITY

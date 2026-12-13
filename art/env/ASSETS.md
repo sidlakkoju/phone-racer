@@ -85,10 +85,10 @@ The buildings family was rebuilt as a new, clean F1-style venue: white composite
 | braking_board_300 | 748 → 748 | 292 → 292 | 32 → 32 |
 | corner_board_01 | 470 → 470 | 206 → 206 | 22 → 22 |
 | sponsor_board_1 | 510 → 510 | 200 → 200 | 52 → 52 |
-| pit_building | 16410 → 33956 | 3138 → 6219 | 654 → 974 |
+| pit_building | 16410 → 38886 | 3138 → 7315 | 654 → 1096 |
 | pit_wall | 6470 → 17348 | 1294 → 3512 | 960 → 1606 |
-| grandstand | 36318 → 37640 | 18962 → 5956 | 4642 → 450 |
-| paddock | new: 48142 | new: 9028 | new: 1088 |
+| grandstand | 36318 → 32246 | 18962 → 6106 | 4642 → 828 |
+| paddock | new: 57796 | new: 11526 | new: 1542 |
 | floodlight | 4028 → 9138 | 550 → 1124 | 198 → 134 |
 | start_gantry | 6702 → 7558 | 1670 → 1940 | 660 → 364 |
 | marshal_post | 1296 → 998 | 384 → 887 | 128 → 318 |
@@ -97,6 +97,10 @@ The buildings family was rebuilt as a new, clean F1-style venue: white composite
 ## Venue sizes (`build_venues.py`)
 
 Drawn tracks have start/finish straights of different lengths, so the start/finish venue comes in three sizes. `FurnitureCatalog.VENUES` holds the asset names, lengths and garage count of each; the large one is the buildings family above, unchanged.
+
+Pit buildings, hospitality suites and grandstands share a folded canopy edge with recessed lighting. Pit garages have matching number plates on the track and service sides. A marked service road with pedestrian crossings links the garage apron to the sheltered hospitality entrances.
+
+The glazing uses whole-tile UV offsets per storey and a seed shared by the panes on each facade. This keeps each room continuous across its window and stable as the building changes detail level. All three sizes reuse the buildings and emissive atlases.
 
 | Size | Pit building | Garages | Pit wall | Paddock | Main grandstand |
 |---|---|---|---|---|---|
@@ -540,8 +544,8 @@ Drawn tracks have start/finish straights of different lengths, so the start/fini
 ### pit_building
 
 - **File:** `game/env/hd/pit_building.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 135.44 x 19.60 x 30.87 m
-- **Triangles:** LOD0 33956, LOD1 6219, LOD2 974
+- **Size (X along track, Y depth, Z height in Blender):** 135.49 x 23.50 x 30.87 m
+- **Triangles:** LOD0 38886, LOD1 7315, LOD2 1096
 - **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_contact` (); `env_emissive` (emissive atlas 1024x1024 (albedo, ORM, emission)); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `env_glass_rail` (); `env_glass_room` ()
 - **Pivot:** start end on the ground, front on local Y=0 facing -Y (toward pit lane / track), body extends to +Y
 - **Tiling:** single building, +X along the track
@@ -561,7 +565,7 @@ Drawn tracks have start/finish straights of different lengths, so the start/fini
 
 - **File:** `game/env/hd/grandstand.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 42.85 x 22.30 x 17.90 m
-- **Triangles:** LOD0 37640, LOD1 5956, LOD2 450
+- **Triangles:** LOD0 32246, LOD1 6106, LOD2 828
 - **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_contact` (); `env_emissive` (emissive atlas 1024x1024 (albedo, ORM, emission)); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
 - **Pivot:** start end on the ground, front on local Y=0 facing -Y (toward pit lane / track), body extends to +Y
 - **Tiling:** single building, +X along the track
@@ -570,8 +574,8 @@ Drawn tracks have start/finish straights of different lengths, so the start/fini
 ### paddock
 
 - **File:** `game/env/hd/paddock.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 142.07 x 47.40 x 12.31 m
-- **Triangles:** LOD0 48142, LOD1 9028, LOD2 1088
+- **Size (X along track, Y depth, Z height in Blender):** 142.07 x 47.40 x 13.04 m
+- **Triangles:** LOD0 57796, LOD1 11526, LOD2 1542
 - **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM)); `env_frond` (); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
 - **Pivot:** pit_building pivot moved 12.5 m back (local Y=0 is the building's rear face); boulevard, hospitality row, truck yard and fence extend to +Y 47.4 m
 - **Tiling:** single piece behind pit_building
@@ -622,8 +626,8 @@ Drawn tracks have start/finish straights of different lengths, so the start/fini
 ### pit_building_m
 
 - **File:** `game/env/hd/pit_building_m.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 97.20 x 17.48 x 21.55 m
-- **Triangles:** LOD0 6478, LOD1 3225, LOD2 522
+- **Size (X along track, Y depth, Z height in Blender):** 97.15 x 20.40 x 21.55 m
+- **Triangles:** LOD0 8786, LOD1 4465, LOD2 764
 - **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_contact` (); `env_emissive` (emissive atlas 1024x1024 (albedo, ORM, emission)); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `env_glass_rail` (); `env_glass_room` ()
 - **Pivot:** start end on the ground, front on local Y=0 facing -Y (toward pit lane / track), body extends to +Y
 - **Tiling:** single building, +X along the track
@@ -633,7 +637,7 @@ Drawn tracks have start/finish straights of different lengths, so the start/fini
 
 - **File:** `game/env/hd/pit_building_s.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 60.00 x 17.47 x 15.36 m
-- **Triangles:** LOD0 10675, LOD1 2437, LOD2 350
+- **Triangles:** LOD0 14074, LOD1 3099, LOD2 454
 - **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_contact` (); `env_emissive` (emissive atlas 1024x1024 (albedo, ORM, emission)); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `env_glass_rail` (); `env_glass_room` ()
 - **Pivot:** start end on the ground, front on local Y=0 facing -Y (toward pit lane / track), body extends to +Y
 - **Tiling:** single building, +X along the track
@@ -662,8 +666,8 @@ Drawn tracks have start/finish straights of different lengths, so the start/fini
 ### paddock_m
 
 - **File:** `game/env/hd/paddock_m.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 94.07 x 47.40 x 12.31 m
-- **Triangles:** LOD0 34713, LOD1 6614, LOD2 848
+- **Size (X along track, Y depth, Z height in Blender):** 94.07 x 47.40 x 13.04 m
+- **Triangles:** LOD0 41686, LOD1 8428, LOD2 1190
 - **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM)); `env_frond` (); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
 - **Pivot:** its pit building's pivot moved 12.5 m back (local Y=0 is the building's rear face); spans X 0 to 94 m and extends to +Y 47.4 m
 - **Tiling:** single piece behind its pit building
@@ -672,8 +676,8 @@ Drawn tracks have start/finish straights of different lengths, so the start/fini
 ### paddock_s
 
 - **File:** `game/env/hd/paddock_s.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 58.07 x 47.40 x 9.98 m
-- **Triangles:** LOD0 18633, LOD1 3938, LOD2 502
+- **Size (X along track, Y depth, Z height in Blender):** 58.07 x 47.40 x 11.19 m
+- **Triangles:** LOD0 21720, LOD1 4714, LOD2 676
 - **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM)); `env_frond` (); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
 - **Pivot:** its pit building's pivot moved 12.5 m back (local Y=0 is the building's rear face); spans X 0 to 58 m and extends to +Y 47.4 m
 - **Tiling:** single piece behind its pit building
@@ -682,8 +686,8 @@ Drawn tracks have start/finish straights of different lengths, so the start/fini
 ### grandstand_small
 
 - **File:** `game/env/hd/grandstand_small.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 26.85 x 20.12 x 13.80 m
-- **Triangles:** LOD0 23163, LOD1 3924, LOD2 392
+- **Size (X along track, Y depth, Z height in Blender):** 26.85 x 20.12 x 14.91 m
+- **Triangles:** LOD0 19774, LOD1 4094, LOD2 606
 - **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_contact` (); `env_emissive` (emissive atlas 1024x1024 (albedo, ORM, emission)); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
 - **Pivot:** start end on the ground, front on local Y=0 facing -Y (toward pit lane / track), body extends to +Y
 - **Tiling:** single building, +X along the track
@@ -692,13 +696,12 @@ Drawn tracks have start/finish straights of different lengths, so the start/fini
 ### grandstand_large
 
 - **File:** `game/env/hd/grandstand_large.glb`
-- **Size (X along track, Y depth, Z height in Blender):** 66.85 x 22.70 x 22.50 m
-- **Triangles:** LOD0 60432, LOD1 9224, LOD2 672
+- **Size (X along track, Y depth, Z height in Blender):** 66.85 x 24.50 x 22.86 m
+- **Triangles:** LOD0 51002, LOD1 9372, LOD2 1232
 - **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_contact` (); `env_emissive` (emissive atlas 1024x1024 (albedo, ORM, emission)); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
 - **Pivot:** start end on the ground, front on local Y=0 facing -Y (toward pit lane / track), body extends to +Y
 - **Tiling:** single building, +X along the track
 - **Special meshes:** `grandstand_large_col` (collision, 48 triangles)
-## Family: structures (`art/env/structures.blend`)
 
 ### wall_concrete
 

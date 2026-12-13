@@ -21,10 +21,7 @@ uniform vec3 taxi_color : source_color = vec3(0.95, 0.74, 0.16);
 uniform sampler2D asphalt_ar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 asphalt_tint : source_color = vec3(0.72, 0.76, 0.84);
 uniform float asphalt_gain = 4.2;
-uniform sampler2D meadow_ar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D lawn_ar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
-uniform vec3 meadow_tint : source_color = vec3(0.72, 0.84, 0.6);
+#include "res://scripts/world/meadow.gdshaderinc"
 
 varying vec3 world_pos;
 
@@ -97,11 +94,7 @@ void fragment() {
 	float grass = smoothstep(0.0, 3.0, paved_d + (texture(noise_map, w * 0.05).a - 0.5) * 4.0) * smoothstep(0.0, 1.5, paved_d);
 	vec3 g = vec3(0.0);
 	if (grass > 0.001) {
-		vec4 ma = lin4(texture(meadow_ar, w / 3.1));
-		vec4 la = lin4(texture(lawn_ar, w / 2.4 + 0.37));
-		float n_lo = texture(noise_map, w * 0.0021).r;
-		float n_mid = texture(noise_map, w * 0.0093).g;
-		g = mix(ma.rgb, la.rgb, 0.35) * lin3(meadow_tint) * (0.8 + 0.35 * n_mid) * mix(vec3(1.0), vec3(1.08, 1.02, 0.86), n_lo);
+		g = meadow_color(w);
 	}
 	ALBEDO = mix(col, g, grass);
 	ROUGHNESS = mix(mix(0.88, 0.78, rubber), 0.95, grass);

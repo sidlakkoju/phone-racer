@@ -77,6 +77,8 @@ out = ["# Phase 3 trackside furniture: asset catalogue", "",
        "| Asset | LOD0 | LOD1 | LOD2 |", "|---|---|---|---|"]
 VENUE_NOTES = ["## Venue sizes (`build_venues.py`)", "",
        "Drawn tracks have start/finish straights of different lengths, so the start/finish venue comes in three sizes. `FurnitureCatalog.VENUES` holds the asset names, lengths and garage count of each; the large one is the buildings family above, unchanged.", "",
+       "Pit buildings, hospitality suites and grandstands share a folded canopy edge with recessed lighting. Pit garages have matching number plates on the track and service sides. A marked service road with pedestrian crossings links the garage apron to the sheltered hospitality entrances.", "",
+       "The glazing uses whole-tile UV offsets per storey and a seed shared by the panes on each facade. This keeps each room continuous across its window and stable as the building changes detail level. All three sizes reuse the buildings and emissive atlases.", "",
        "| Size | Pit building | Garages | Pit wall | Paddock | Main grandstand |", "|---|---|---|---|---|---|",
        "| L | `pit_building`, 130 m | 20 | `pit_wall`, 126 m | `paddock`, 142 m | 2 x `grandstand` (40 m) |",
        "| M | `pit_building_m`, 94 m | 14 | `pit_wall_m`, 90 m | `paddock_m`, 94 m | 2 x `grandstand_small` (24 m) |",

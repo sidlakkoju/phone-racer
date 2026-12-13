@@ -5,6 +5,7 @@ render_mode use_debanding;
 
 uniform sampler2D band_0 : filter_linear_mipmap, repeat_disable, hint_default_black;
 uniform sampler2D band_1 : filter_linear_mipmap, repeat_disable, hint_default_black;
+uniform sampler2D ridgelines : filter_linear_mipmap, repeat_enable;
 uniform int tiles = 1;
 uniform float core_frac = 1.0;
 uniform float pad_frac = 0.0;
@@ -86,13 +87,43 @@ vec3 graded(vec3 dir, vec2 p, float v, vec3 raw) {
 		float bl = dot(blur, vec3(0.2126, 0.7152, 0.0722));
 		float r = rl / max(bl, 1e-5);
 		float hot = smoothstep(2.0, 6.0, max(rl, bl) / max(sun_clamp, 1e-3));
-		c *= mix(1.0, clamp(r, 0.6, 1.4), grade_detail * (1.0 - hot));
+		c *= mix(1.0, clamp(r, 0.5, 1.8), grade_detail * (1.0 - hot));
+		// Leave the stars and the moon in the night exposure. A small
+		// residual over the local mean keeps the dome dark between them.
+		if (energy < 0.01) {
+			c += max(raw - blur, vec3(0.0)) * 0.07;
+		}
 	}
 	float a = acos(clamp(dot(dir, sun), -1.0, 1.0));
 	c += halo.rgb * halo.a * (exp(-a * a / (halo_width.x * halo_width.x)) + 0.35 * exp(-a / halo_width.y));
 	c += disc.rgb * disc.a * (1.0 - smoothstep(0.004, 0.0075, a));
 	c += glow.rgb * exp(-a / max(glow.a, 1e-4));
 	return c;
+}
+
+// One distant relief map, separate from the rotating HDR panorama. Its
+// channels store the optical depth and two sun angles (art/env/scripts/ridgelines.py).
+// The haze picks up the sky colour towards the sun. Keep the same contours
+// in the sky radiance texture that the car and architectural glass reflect.
+vec3 horizon(vec3 sky_color, vec2 p, vec3 dir) {
+	vec3 dx = dFdx(dir);
+	vec3 dy = dFdy(dir);
+	if (p.y > 0.26 || p.y < -0.05) {
+		return sky_color;
+	}
+	vec2 uv = vec2(p.x - yaw / TAU, clamp(1.0 - p.y / 0.26, 0.012, 0.988));
+	// Use angular derivatives, continuous through the panorama's wrap.
+	vec2 du = vec2(-dir.z, dir.x) / (TAU * max(dot(dir.xz, dir.xz), 0.01));
+	vec4 ridge = textureGrad(ridgelines, uv, vec2(dot(dx.xz, du), -dx.y / 0.26), vec2(dot(dy.xz, du), -dy.y / 0.26));
+	float low_sun = 1.0 - smoothstep(0.18, 0.68, LIGHT0_DIRECTION.y);
+	float direct = mix(ridge.g, ridge.b, low_sun);
+	vec3 land = vec3(0.021, 0.036, 0.043) + direct * mix(vec3(0.101, 0.106, 0.094), vec3(0.28, 0.129, 0.061), low_sun);
+	vec3 haze = mix(vec3(0.28, 0.395, 0.55), vec3(0.46, 0.265, 0.245), low_sun);
+	float forward_scatter = max(dot(dir, LIGHT0_DIRECTION), 0.0);
+	haze += vec3(0.58, 0.34, 0.14) * low_sun * pow(forward_scatter, 9.0);
+	vec3 c = mix(land, haze, ridge.r);
+	c *= min(1.0, energy * 13.0);
+	return mix(sky_color, c, ridge.a * smoothstep(-0.05, 0.0, p.y));
 }
 
 void sky() {
@@ -132,5 +163,5 @@ void sky() {
 	}
 	// The Compatibility renderer converts COLOR from sRGB after this (with the
 	// environment's sky energy, 1 here, applied first).
-	COLOR = srgb_out(COLOR);
+	COLOR = srgb_out(horizon(COLOR, p, EYEDIR));
 }

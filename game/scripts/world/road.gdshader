@@ -22,10 +22,10 @@ uniform float grid_step = 7.5;
 uniform float grid_side = 2.8;
 uniform float grid_slots = 12.0;
 uniform float asphalt_size = 3.2;
-uniform vec3 asphalt_tint : source_color = vec3(0.8, 0.85, 0.95);
-uniform float asphalt_gain = 4.4;
+uniform vec3 asphalt_tint : source_color = vec3(0.728, 0.853, 0.943);
+uniform float asphalt_gain = 3.75;
 uniform vec3 paint_white : source_color = vec3(0.95, 0.95, 0.94);
-uniform vec3 rubber_color : source_color = vec3(0.17, 0.17, 0.175);
+uniform vec3 rubber_color : source_color = vec3(0.124, 0.128, 0.137);
 uniform vec3 box_yellow : source_color = vec3(0.93, 0.72, 0.1);
 uniform vec3 pit_coat : source_color = vec3(0.52, 0.52, 0.5);
 uniform float pit_side = 0.0;
@@ -93,13 +93,17 @@ void fragment() {
 	vec4 n_big = texture(noise_map, wp * 0.0045);
 	float macro = n_big.r;
 	float meso = n_big.g;
-	float lane_tone = hash12(vec2(floor((d + 40.0) / 3.3), floor(s / 120.0))) - 0.5;
-	vec3 albedo = ar.rgb * lin3(asphalt_tint) * asphalt_gain * (0.9 + 0.2 * macro) * (0.96 + 0.08 * meso) * (1.0 + 0.04 * lane_tone);
-	if (detail < 1.0) {
-		float far_tone = textureGrad(noise_map, wp * 0.03 + 0.17, wx * 0.03, wy * 0.03).g;
-		albedo *= 1.0 + (far_tone - 0.5) * 0.12 * (1.0 - detail);
-	}
-	float rough = mix(clamp(0.8 + 0.12 * nh.b, 0.0, 1.0), 0.87, 1.0 - detail);
+	// The three paving passes run with the circuit. Vary their grain
+	// along the lap, feather the darker joins and filter them at distance.
+	float joint = abs(abs(d) - half_width / 3.0 + 0.055 * (meso - 0.5));
+	float seal = aa_band_w(joint, -0.034, 0.034, sdw.y) * on_track;
+	vec4 streaks = texture(noise_map, vec2(s * 0.003, d * 0.082));
+	float lay = (streaks.g - 0.5) * 0.19 + (streaks.a - 0.5) * 0.115;
+	float tone = 1.0 + 0.32 * (macro - 0.5) + 0.22 * (meso - 0.5) + lay;
+	vec3 stone = ar.rgb * lin3(asphalt_tint);
+	vec3 albedo = mix(stone, vec3(dot(stone, vec3(0.213, 0.715, 0.072))), 0.5);
+	albedo *= asphalt_gain * tone * (1.0 - seal * (0.13 + 0.24 * streaks.r));
+	float rough = clamp(0.74 + 0.15 * nh.b - 0.064 * seal + lay * 0.4, 0.65, 0.98);
 	vec4 gh = hash42(floor(wp * 70.0));
 	float sparkle = step(0.985, gh.x) * detail * smoothstep(0.35, 0.1, length(fract(wp * 70.0) - gh.yz));
 #ifdef GROUND_AA
@@ -112,12 +116,13 @@ void fragment() {
 
 	float dl = d - line.r;
 	float core = exp(-dl * dl / (2.0 * 0.5 * 0.5));
-	float tracks = exp(-pow(abs(dl) - 0.78, 2.0) / (2.0 * 0.22 * 0.22));
+	float track_edge = abs(dl) - 0.78;
+	float tracks = exp(-track_edge * track_edge / (2.0 * 0.22 * 0.22));
 	float halo = exp(-dl * dl / (2.0 * 2.4 * 2.4));
-	float streaky = 0.75 + 0.5 * texture(noise_map, vec2(s * 0.01, d * 0.35)).a;
+	float streaky = 0.64 + 0.72 * streaks.a;
 	float use = 0.5 + 0.3 * abs(meta.a) + 0.45 * line.b + 0.3 * line.a;
-	float rubber = clamp((0.6 * core + 0.6 * tracks + 0.12 * halo) * use * streaky, 0.0, 1.0) * on_track;
-	albedo *= 1.08;
+	float rubber = clamp((0.39 * core + 0.71 * tracks + 0.21 * halo) * use * streaky, 0.0, 1.0) * on_track;
+	albedo *= 1.04;
 	albedo = mix(albedo, lin3(rubber_color), rubber * 0.75);
 	rough = mix(rough, 0.68, clamp(rubber * 1.2, 0.0, 1.0));
 	sparkle *= 1.0 - rubber;
@@ -296,8 +301,13 @@ void fragment() {
 	}
 #endif
 	float paint = max(max(max(edge, grid), finish_white), pit_paint) * mix(1.0, 0.85, rubber);
-	float agg = clamp(dot(ar.rgb, vec3(0.333)) * 4.0, 0.0, 1.0);
-	albedo = mix(albedo, lin3(paint_white) * (0.88 + 0.14 * agg) * (0.97 + 0.03 * meso), paint);
+	// Thin paint lets dark aggregate show through. The coarse mip
+	// averages it away before the pits can turn into sparkling dots.
+	float agg = smoothstep(0.005, 0.023, dot(ar.rgb, vec3(0.333)));
+	float chips = (1.0 - agg) * detail * (0.1 + 0.22 * n_big.a);
+	paint *= 1.0 - chips;
+	pit_yellow *= 1.0 - chips;
+	albedo = mix(albedo, lin3(paint_white) * (0.74 + 0.19 * agg) * (0.97 + 0.03 * meso), paint);
 	albedo = mix(albedo, lin3(box_yellow) * (0.85 + 0.15 * agg), pit_yellow);
 	albedo = mix(albedo, vec3(0.012), finish_black);
 	rough = mix(rough, 0.52, max(max(paint, pit_yellow), finish_black));

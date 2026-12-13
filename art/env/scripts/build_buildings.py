@@ -28,13 +28,17 @@ def hvac(mb, x, y, z, lod, reg="steel_white"):
             mb.box(x + fx - 0.1, y + 0.1, z - 0.15, x + fx + 0.1, y + 1.2, z, "steel_dark", skip="z-z+")
 
 
+def seat_finish(x, y):
+    # A pair of forward-pointing stripes woven through the seat banks.
+    k = int(2 * x + 1.25 * abs(y - 6.6)) % 26
+    return "steel_white" if k < 3 else ("steel_dark" if k < 6 else "seats")
+
+
 def seat(mb, x, y, z, lod, k):
+    finish = seat_finish(x, y)
     u0 = k * 0.5
     xa, xb = x + 0.03, x + 0.47
-    if lod == 0:
-        xs = [xa, xa + 0.147, xa + 0.293, xb]
-        cy = [0.0, 0.018, 0.018, 0.0]
-    elif lod == 1:
+    if lod < 2:
         xs = [xa, (xa + xb) / 2, xb]
         cy = [0.0, 0.02, 0.0]
     else:
@@ -42,19 +46,19 @@ def seat(mb, x, y, z, lod, k):
         cy = [0.0, 0.0]
     yb = y + 0.70
     us = [u0 + (xx - x) for xx in xs]
-    mb.loft([[(xx, yb + c, z + 0.44), (xx, yb + c + 0.04, z + 0.85)] for xx, c in zip(xs, cy)], us, "seats", [0.5, 0.97])
-    mb.quad((xa, y + 0.30, z + 0.44), (xb, y + 0.30, z + 0.44), (xb, y + 0.70, z + 0.44), (xa, y + 0.70, z + 0.44), "seats", u0 + 0.03, 0.05, u0 + 0.47, 0.45)
+    mb.loft([[(xx, yb + c, z + 0.44), (xx, yb + c + 0.04, z + 0.85)] for xx, c in zip(xs, cy)], us, finish, [0.5, 0.97])
+    mb.quad((xa, y + 0.30, z + 0.44), (xb, y + 0.30, z + 0.44), (xb, y + 0.70, z + 0.44), (xa, y + 0.70, z + 0.44), finish, u0 + 0.03, 0.05, u0 + 0.47, 0.45)
     if lod < 2:
         rx = list(reversed(xs))
         rc = list(reversed(cy))
-        mb.loft([[(xx, yb + c + 0.03, z + 0.44), (xx, yb + c + 0.07, z + 0.85)] for xx, c in zip(rx, rc)], list(reversed(us)), "seats", [0.5, 0.97])
-        mb.loft([[(xx, yb + c + 0.04, z + 0.85), (xx, yb + c + 0.07, z + 0.85)] for xx, c in zip(xs, cy)], us, "seats", [0.97, 1.0])
-        mb.quad((xa, y + 0.30, z + 0.40), (xb, y + 0.30, z + 0.40), (xb, y + 0.30, z + 0.44), (xa, y + 0.30, z + 0.44), "seats", u0 + 0.03, 0.0, u0 + 0.47, 0.05)
+        mb.loft([[(xx, yb + c + 0.03, z + 0.44), (xx, yb + c + 0.07, z + 0.85)] for xx, c in zip(rx, rc)], list(reversed(us)), finish, [0.5, 0.97])
+        mb.loft([[(xx, yb + c + 0.04, z + 0.85), (xx, yb + c + 0.07, z + 0.85)] for xx, c in zip(xs, cy)], us, finish, [0.97, 1.0])
+        mb.quad((xa, y + 0.30, z + 0.40), (xb, y + 0.30, z + 0.40), (xb, y + 0.30, z + 0.44), (xa, y + 0.30, z + 0.44), finish, u0 + 0.03, 0.0, u0 + 0.47, 0.05)
     if lod == 0:
-        mb.quad((xb, yb, z + 0.44), (xb, yb + 0.03, z + 0.44), (xb, yb + 0.07, z + 0.85), (xb, yb + 0.04, z + 0.85), "seats", u0 + 0.47, 0.5, u0 + 0.49, 0.97)
-        mb.quad((xa, yb + 0.03, z + 0.44), (xa, yb, z + 0.44), (xa, yb + 0.04, z + 0.85), (xa, yb + 0.07, z + 0.85), "seats", u0 + 0.01, 0.5, u0 + 0.03, 0.97)
-        mb.quad((xb, y + 0.30, z + 0.40), (xb, y + 0.70, z + 0.40), (xb, y + 0.70, z + 0.44), (xb, y + 0.30, z + 0.44), "seats", u0 + 0.1, 0.0, u0 + 0.4, 0.05)
-        mb.quad((xa, y + 0.70, z + 0.40), (xa, y + 0.30, z + 0.40), (xa, y + 0.30, z + 0.44), (xa, y + 0.70, z + 0.44), "seats", u0 + 0.1, 0.0, u0 + 0.4, 0.05)
+        mb.quad((xb, yb, z + 0.44), (xb, yb + 0.03, z + 0.44), (xb, yb + 0.07, z + 0.85), (xb, yb + 0.04, z + 0.85), finish, u0 + 0.47, 0.5, u0 + 0.49, 0.97)
+        mb.quad((xa, yb + 0.03, z + 0.44), (xa, yb, z + 0.44), (xa, yb + 0.04, z + 0.85), (xa, yb + 0.07, z + 0.85), finish, u0 + 0.01, 0.5, u0 + 0.03, 0.97)
+        mb.quad((xb, y + 0.30, z + 0.40), (xb, y + 0.70, z + 0.40), (xb, y + 0.70, z + 0.44), (xb, y + 0.30, z + 0.44), finish, u0 + 0.1, 0.0, u0 + 0.4, 0.05)
+        mb.quad((xa, y + 0.70, z + 0.40), (xa, y + 0.30, z + 0.40), (xa, y + 0.30, z + 0.44), (xa, y + 0.70, z + 0.44), finish, u0 + 0.1, 0.0, u0 + 0.4, 0.05)
 
 
 def disc(mb, x, yc, zc, r, n, reg, mat=0):
@@ -154,10 +158,13 @@ def curtain(mb, o, d, a, b, z0, z1, lod, sb=0.24, fin=2.0):
     d = Vector(d)
     n = d.cross(ZV)
     gm = getattr(mb, "gm", 0)
+    # Offset by complete tiles to seed a different room strip on each floor.
+    # Facing and local U stay constant over a pane at every detail level.
+    tile = R["glass"].u_m * round(z0 / 3.5)
     if lod == 2:
-        mb.panel(tuple(o), tuple(d), a, b, z0, z1, "glass", mat=gm)
+        mb.panel(tuple(o), tuple(d), a, b, z0, z1, "glass", uoff=tile, mat=gm)
         return
-    mb.panel(tuple(o - n * sb), tuple(d), a, b, z0, z1, "glass", mat=gm)
+    mb.panel(tuple(o - n * sb), tuple(d), a, b, z0, z1, "glass", uoff=tile, mat=gm)
     P = lambda t, dep, z: tuple(o + d * t - n * dep + ZV * z)
     q = lambda p0, p1, p2, p3: mb.quad(p0, p1, p2, p3, "steel_dark", 0, 0.2, 1, 0.8)
     q(P(a, 0, z0), P(b, 0, z0), P(b, sb, z0), P(a, sb, z0))
@@ -494,6 +501,109 @@ def door_extras(mb_mat):
     return {"pit_building_door": (mb, [mb_mat], None)}
 
 
+def visor(mb, lod, x0, x1, y, z, depth, rise, mat, span=1, rim="steel_white"):
+    """Fold the edge of a flat roof up into a continuous, swept sunshade.
+
+    The roof still bears on straight rafters. Only its nose changes height and
+    projection across a span. The underside, recessed light and upper lip share
+    vertices, including where the slope reverses.
+    """
+    count = (24, 12, 6)[lod] * span
+    rows = []
+    for i in range(count + 1):
+        t = i / count
+        x = x0 + (x1 - x0) * t
+        wave = 0.5 + 0.5 * math.cos(math.tau * t * span)
+        nose = y - depth * (0.67 + 0.33 * wave)
+        high = z + rise * wave
+        # Cross section from the ceiling, around the tip, back to the roof.
+        profile = [(y + 0.04, z - 0.36), (nose + 0.35, high - 0.40),
+                   (nose + 0.11, high - 0.32), (nose + 0.08, high - 0.23),
+                   (nose, high - 0.19), (nose, high + 0.12),
+                   (nose + 0.17, high + 0.22), (y + 0.04, z + 0.05)]
+        if lod == 2:
+            profile = [profile[j] for j in (0, 1, 5, 7)]
+        rows.append([(x, yy, zz) for yy, zz in profile])
+    surfaces = ("steel_dark", rim, "roof") if lod == 2 else ("steel_dark", "cladding", "white_led", "steel_dark", rim, rim, "roof")
+    for a, b in zip(rows, rows[1:]):
+        for j, reg in enumerate(surfaces):
+            lit = reg == "white_led"
+            u, v = (0.05, 0.95) if lit else (a[j][0], b[j][0])
+            mb.quad(a[j], b[j], b[j + 1], a[j + 1], reg, u, 0.1, v, 0.9, mat if lit else 0)
+    if lod == 0 and depth > 2.0:
+        # Joint covers at the soffit seams. Their positions follow the exact
+        # tessellation so the strips stay against the underside of the shell.
+        pitch = max(1, round(2.5 * count / (x1 - x0)))
+        for row in rows[1:-1:pitch]:
+            (x, ya, za), (_, yb, zb) = row[:2]
+            taper_beam(mb, x, ya, yb, za + 0.04, zb + 0.04, 0.16, 0.08, 0.028, "cladding")
+    for row in (rows[0], rows[-1][::-1]):
+        mb.poly(row, rim, lambda p: (p[1], 0.2 + (p[2] - z + 0.4) * 0.6 / (rise + 0.62)))
+
+
+def blade(mb, a, b, w, depth, reg="steel_white"):
+    """Rectangular raking strut with horizontal feet."""
+    x, y, z = a
+    dx, dy, dz = Vector(b) - Vector(a)
+    mb.push(Matrix(((1, 0, dx / dz, x), (0, 1, dy / dz, y), (0, 0, 1, z), (0, 0, 0, 1))))
+    mb.box(-w / 2, -depth / 2, 0, w / 2, depth / 2, dz, reg, skip="z-z+")
+    mb.pop()
+
+
+def pit_front(mb, lod, n, y, z):
+    # Enamelled number plates set in a dark cassette. Red reveals at each
+    # garage interrupt the long white apron and mark the bay boundaries.
+    for g in range(n):
+        x = g * G
+        mb.panel((0, y - 0.068, 0), X, x + 2.58, x + 3.42, z, z + 0.78, "garage_%d" % (g + 1), fit=True)
+        if lod < 2:
+            mb.box(x + 2.47, y - 0.06, z - 0.05, x + 3.53, y, z + 0.83, "steel_dark", skip="y+")
+            mb.panel((0, y - 0.07, 0), X, x + 2.48, x + 2.56, z, z + 0.78, "red", fit=True)
+            mb.box(x + 0.02, -0.09, FZ, x + 0.26, 0.0, DH, "steel_dark", skip="y+z-")
+            mb.panel((0, -0.10, 0), X, x + 0.05, x + 0.23, 0.4, 2.7, "red", fit=True)
+            # Rear numbers double as wayfinding from the hospitality walk.
+            mb.panel((0, D + 1.66, 0), NX, -(x + 3.4), -(x + 2.6), 3.17, 3.91, "garage_%d" % (g + 1), fit=True)
+            mb.box(x + 2.56, D + 1.49, 3.13, x + 3.44, D + 1.65, 3.95, "steel_dark")
+            mb.panel((0, D + 1.66, 0), NX, -(x + 3.4), -(x + 2.6), 3.13, 3.17, "red", fit=True)
+    if lod < 2:
+        mb.box(0.0, y - 0.025, z + 0.16, n * G, y, z + 0.28, "red", skip="y+", fit=True)
+
+
+def pit_trusses(mb, lod, n, base, tip, front):
+    # Paired outriggers on a two-garage rhythm, planted on the outer edge of
+    # the balcony. Each branch meets the next bay's roof beam.
+    for pair in range(n // 2):
+        x = (2 * pair + 1) * G
+        for direction in (-1, 1):
+            end = x + direction * (G - 0.22)
+            blade(mb, (x + direction * 0.24, front, base), (end, front - 0.95, tip), 0.43, 0.36)
+        if lod < 2:
+            mb.box(x - 0.55, front - 0.28, base, x + 0.55, front + 0.28, base + 0.34, "steel_dark", skip="z-")
+            mb.box(x - 0.45, front - 0.29, base + 0.12, x + 0.45, front - 0.28, base + 0.2, "red", skip="y+", fit=True)
+
+
+def control_trim(mb, lod, x0, base, top, left, right, y, back):
+    # Wraparound observation deck, deep corner reveals and the service core.
+    visor(mb, lod, left, right, y, top, 1.45, 0.38, 1)
+    for sign, x in ((-1, left), (1, right)):
+        mb.box(x - 0.04, y, top - 0.37, x + 0.04, back, top + 0.04, "steel_dark")
+        if lod < 2:
+            mb.panel((x + sign * 0.05, 0, 0), (0, sign, 0), min(sign * y, sign * back),
+                     max(sign * y, sign * back), top - 0.31, top - 0.22, "white_led", fit=True, mat=1)
+    if base == CR0:
+        # The tower's solid face looks directly up the start straight.
+        mb.panel((x0 - 0.03, 0, 0), NY, -10.6, -1.8, 17.9, 19.0, "text_control", fit=True)
+        if lod < 2:
+            for k in range(22):
+                yy = 0.25 + k * 0.56
+                mb.box(x0 - 0.45, yy, H2, x0, yy + 0.11, 17.6, "cladding", skip="x+z-")
+    if lod < 2:
+        for i in range(5):
+            yy = D - 3.4 + 0.65 * i
+            blade(mb, (x0 + TW + 0.23, yy, 0.0), (x0 + TW + 0.50, yy - 1.8, base),
+                  0.46, 0.19, "steel_dark" if i else "red")
+
+
 def pit_building(lod):
     mb = MB(6 if lod == 0 else 0)
     mb.gm = 2
@@ -504,13 +614,11 @@ def pit_building(lod):
         door_frame(mb, x, lod)
         a = x - DX0 if g else 0.0
         wall_f(mb, a, x + DX0, 0.0, 0.0, DH, "wall")
-        mb.panel((0, -2.045, 0), X, x + 2.58, x + 3.42, 4.31, 5.09, "garage_%d" % (g + 1), fit=True)
-        if lod < 2:
-            mb.box(x + 2.54, -2.04, 4.27, x + 3.46, -2.0, 5.13, "steel_dark", skip="y+")
         skirt_line(mb, (a, 0.0), (x + DX0, 0.0), (0, -1), 0.45, FZ + 0.03)
         if lod == 0 and g % 4 == 0:
             mb.box(x - 0.05, -0.32, 3.7, x + 0.05, 0.0, 3.76, "steel_dark", skip="y+")
             mb.box(x - 0.07, -0.5, 3.6, x + 0.07, -0.26, 3.72, "steel_white")
+    pit_front(mb, lod, N, -2.0, 4.31)
     wall_f(mb, L - DX0, L, 0.0, 0.0, DH, "wall")
     skirt_line(mb, (L - DX0, 0.0), (XT, 0.0), (0, -1), 0.45, FZ + 0.03)
     skirt_line(mb, (0.0, 0.0), (0.0, D), (-1, 0), 0.8, 0.035)
@@ -519,7 +627,7 @@ def pit_building(lod):
     mb.panel((0, 0, 0), X, 0, L, DH, H0 - 0.2, "steel_dark", 0.1, 0.9)
     mb.box(-1.0, -1.5, -0.1, XT + 1.0, 0.0, FZ, "precast", skip="z-y+", vr=(-0.5, 0.5), vtop=(0.1, 0.85))
 
-    mb.box(0.0, -2.0, H0 - 0.2, L, -1.82, H0 + 0.4, "steel_white")
+    mb.box(0.0, -2.0, H0 - 0.2, L, -1.82, H0 + 0.4, "steel_dark")
     down(mb, 0.0, L, -1.82, 0.0, H0 - 0.18, "wall", v0=0.0, v1=0.5)
     mb.deck(0.0, L, -1.82, 1.0, H0 + 0.05, "paving", step=1.0, v0=0.1, v1=0.9)
     mb.panel((0, 0, 0), NY, 0, 1.82, H0 - 0.18, H0 + 0.05, "steel_white", 0.3, 0.7)
@@ -636,20 +744,13 @@ def pit_building(lod):
     def under(yy):
         return cz0 + (cz1 - cz0) * (yy - cy0) / (cy1 - cy0) - th
 
-    FD = 1.9
-    mb.box(cx0 - 0.1, cy0 - 0.14, cz0 - FD, L, cy0, cz0 + 0.06, "steel_dark", skip="x+", vr=(0, 1))
-    if lod < 2:
-        mb.panel((0, cy0 - 0.15, 0), X, cx0 + 0.3, L - 0.4, cz0 - FD + 0.14, cz0 - 0.12, "led_band", mat=1)
-        mb.box(cx0, cy0, cz0 - FD + 0.02, L, cy0 + 0.16, cz0 - FD + 0.2, "steel_white", skip="y-x+")
-    else:
-        mb.panel((0, cy0 - 0.15, 0), X, cx0 + 0.3, L - 0.4, cz0 - FD + 0.14, cz0 - 0.12, "led_band", mat=1)
-    mb.box(cx0 - 0.14, cy0 - 0.3, cz0 + 0.0, L, cy0 - 0.14, cz0 + 0.2, "steel_white", skip="y+x+")
+    visor(mb, lod, cx0, L, cy0, cz0, 4.2, 2.65, 1, span=2)
+    pit_trusses(mb, lod, N, H0 + 0.05, under(-2.45), -1.5)
     mb.box(cx0 - 0.1, cy1, cz1 - 0.72, L, cy1 + 0.12, cz1 + 0.06, "steel_white", skip="y-x+")
     mb.box(cx0 - 0.14, cy0, min(cz0, cz1) - 0.95, cx0, cy1, max(cz0, cz1) + 0.06, "steel_dark", skip="x+y-y+", vr=(0, 1))
     for g in range(N + 1):
         cx = min(max(g * G, 0.25), L - 0.25)
         cr = [0.12, 0.14, 0.2][lod]
-        mb.tube((cx, -1.4, H0 + 0.05), (cx, -1.4, under(-1.4) - 0.5), cr, cr, [12, 6, 4][lod], "steel_white", 0.05, 0.95)
         mb.tube((cx, 4.6, H2 + 0.02), (cx, 4.6, under(4.6) - 0.5), cr * 0.9, cr * 0.9, [10, 6, 4][lod], "steel_white", 0.05, 0.95)
         if lod < 2:
             taper_beam(mb, cx, -1.4, cy0 + 0.15, under(-1.4), under(cy0 + 0.15), 0.55, 0.14, 0.09)
@@ -657,12 +758,7 @@ def pit_building(lod):
             taper_beam(mb, cx, cy1 - 0.1, 4.6, under(cy1 - 0.1), under(4.6), 0.2, 0.55, 0.09)
             if g < N:
                 down(mb, cx + 2.8, cx + 3.2, -3.4, -3.0, under(-3.2) - 0.006, "white_led", mat=1)
-            tr = 0.05 if lod == 0 else 0.07
-            mb.tube((cx, -1.4, under(-1.4) - 2.3), (cx, cy0 + 0.1, cz0 - FD + 0.14), tr, tr, 6 if lod == 0 else 4, "steel_white", 0.2, 0.8)
-            mb.tube((cx, cy0 + 0.08, cz0 - FD + 0.2), (cx, cy0 + 0.08, under(cy0 + 0.08)), tr, tr, 6 if lod == 0 else 4, "steel_white", 0.2, 0.8)
         if lod == 0:
-            mb.tube((cx, -1.4, H0 + 0.05), (cx, -1.4, H0 + 0.09), 0.24, 0.24, 12, "steel_dark", 0.4, 0.6, cap1=True)
-            mb.tube((cx, -1.4, under(-1.4) - 0.58), (cx, -1.4, under(-1.4) - 0.5), 0.2, 0.2, 12, "steel_white", 0.4, 0.6, cap0=True)
             mb.tube((cx, 4.6, H2 + 0.02), (cx, 4.6, H2 + 0.06), 0.22, 0.22, 10, "steel_dark", 0.4, 0.6, cap1=True)
 
     wall_f(mb, L, L + 1.5, 0.0, 0.0, H0 - 0.6, "wall")
@@ -689,7 +785,7 @@ def pit_building(lod):
         if z0 > H0:
             mb.box(L + 0.02, -0.4, z0 - 0.02, XT + 0.4, D + 0.4, z0 + 0.24, "steel_white", vr=(z0 - 0.3, z0 + 0.7))
     wall_l(mb, L, 0.0, 1.0, H0, H1 - 0.4, "wall")
-    wall_l(mb, L, 0.0, D, H2, CR0, "wall")
+    wall_l(mb, L, 0.0, D, H2, CR0, "steel_dark")
     o = 1.0
     e = 0.6
     rx0, rx1, ry0, ry1 = L - o, XT + o, -o, D + o
@@ -722,6 +818,7 @@ def pit_building(lod):
     mb.box(tx0 - 0.7, ty0 - 0.7, CR1, tx1 + 0.7, ty1 + 0.7, CR1 + 0.32, "steel_white", skip="z+")
     mb.deck(tx0 - 0.7, tx1 + 0.7, ty0 - 0.7, ty1 + 0.7, CR1 + 0.32, "roof", step=1.0 if lod < 2 else 16.0)
     zr = CR1 + 0.32
+    control_trim(mb, lod, L, CR0, zr, tx0 - 0.7, tx1 + 0.7, ty0 - 0.7, ty1 + 0.7)
     if lod < 2:
         mb.panel((0, -0.03, 0), X, L + 0.6, L + 9.4, 18.6, 19.7, "text_control", fit=True)
         hvac(mb, L + 4, 6, zr + 0.12, lod)
@@ -757,9 +854,16 @@ def pit_building_boxes():
 
 
 def seat_strip(mb, x0, x1, y, z):
+    # Merge adjacent seats of the same colour in the long-distance mesh.
     yb = y + 0.70
-    mb.quad((x0, yb, z + 0.44), (x1, yb, z + 0.44), (x1, yb + 0.04, z + 0.85), (x0, yb + 0.04, z + 0.85), "seats", x0, 0.5, x1, 0.97)
-    mb.quad((x0, y + 0.30, z + 0.44), (x1, y + 0.30, z + 0.44), (x1, y + 0.70, z + 0.44), (x0, y + 0.70, z + 0.44), "seats", x0, 0.05, x1, 0.45)
+    while x0 < x1 - 1e-5:
+        finish = seat_finish(x0, y)
+        end = x0 + 0.5
+        while end < x1 - 1e-5 and seat_finish(end, y) == finish:
+            end += 0.5
+        mb.quad((x0, yb, z + 0.44), (end, yb, z + 0.44), (end, yb + 0.04, z + 0.85), (x0, yb + 0.04, z + 0.85), finish, x0, 0.5, end, 0.97)
+        mb.quad((x0, y + 0.30, z + 0.44), (end, y + 0.30, z + 0.44), (end, y + 0.70, z + 0.44), (x0, y + 0.70, z + 0.44), finish, x0, 0.05, end, 0.45)
+        x0 = end
 
 
 VOMS = (13.85, 26.2)
@@ -875,9 +979,7 @@ def grandstand(lod):
     mb.box(-0.3, yg + 0.25, bz1 + 0.02, GL + 0.3, yg + 0.75, bz1 + 0.75, "steel_white", skip="z-", vr=(bz1, bz1 + 1.0))
     rt = 0.42
     mb.slab(-0.6, GL + 0.6, yB - 0.2, yA + 0.4, zB + rt + 0.02 - 0.2 * slope, zA + rt + 0.02 + 0.4 * slope, rt, "roof", "roof", "steel_white", step=1.0 if lod < 2 else 22.0, vb=(0.0, 1.0))
-    mb.box(-0.62, yB - 0.34, zB - 0.6, GL + 0.62, yB - 0.2, zB + rt + 0.12, "cladding", skip="y+", vr=(0.0, 1.2))
-    mb.box(-0.6, yB - 0.48, zB - 0.56, GL + 0.6, yB - 0.34, zB - 0.42, "galv", skip="y+", fit=True)
-    mb.box(-0.62, yB - 0.2, zB - 0.6, GL + 0.62, yB - 0.14, zB - 0.3, "steel_dark", skip="y-")
+    visor(mb, lod, -0.6, GL + 0.6, yB - 0.2, zB + rt, 2.55, 1.7, 3)
     mb.box(-0.6, yA + 0.4, zA + 0.4 * slope - 0.12, GL + 0.6, yA + 0.62, zA + 0.4 * slope + 0.16, "galv", skip="y-", fit=True)
     if lod < 2:
         for k in range(6):
@@ -1374,14 +1476,14 @@ def tree(mb, x, y, lod, seed):
     tx, ty, tz = pts[-1]
     rot = rng.uniform(0, 6.28)
     spec = []
-    n_out = rng.randint(18, 24) if lod == 0 else 9
+    n_out = rng.randint(16, 21) if lod == 0 else 9
     for k in range(n_out):
-        spec.append((rot + 2.4 * k, rng.uniform(3.2, 4.2), rng.uniform(-0.3, 1.5), 1.7, False))
+        spec.append((rot + 2.4 * k, rng.uniform(2.6, 4.2), rng.uniform(-0.9, 2.1), rng.uniform(1.2, 2.3), False))
     for k in range(6 if lod == 0 else 3):
         spec.append((rot + 1.05 * k, rng.uniform(2.0, 2.8), rng.uniform(2.2, 3.0), 0.9, False))
-    for k in range(7 if lod == 0 else 0):
-        spec.append((rot + 0.9 * k, rng.uniform(1.5, 2.0), -1.7, 0.5, True))
-    ns = 6 if lod == 0 else 3
+    for k in range(4 if lod == 0 else 0):
+        spec.append((rot + 1.57 * k, rng.uniform(1.5, 2.0), -1.7, 0.5, True))
+    ns = 5 if lod == 0 else 3
     for a, ln, up0, droop, dead in spec:
         rg = R["frond_dead" if dead else "frond_green"]
         ca, sa = math.cos(a), math.sin(a)
@@ -1390,7 +1492,7 @@ def tree(mb, x, y, lod, seed):
             t = i / ns
             r = ln * (t - 0.12 * t * t) * (0.45 if dead else 1.0)
             z = tz - (0.5 if dead else 0.0) + up0 * t - (max(up0, 0.0) * 0.7 + droop) * t * t
-            w = 0.58
+            w = 0.28 if dead else 0.48
             c = (tx + ca * r, ty + sa * r, z)
             rows.append(((c[0] - sa * w, c[1] + ca * w, z - 0.34), c, (c[0] + sa * w, c[1] - ca * w, z - 0.34)))
         for i in range(ns):
@@ -1412,10 +1514,121 @@ def umbrella(mb, x, y, z, lod):
         mb.tube((x, y, z + 0.72), (x, y, z + 0.75), 0.45, 0.45, 10, "steel_white", 0.4, 0.6, cap1=True, cap0=True)
 
 
-def hospitality(mb, x0, floors, reg, ter, lod, seed):
-    x1, y0, y1 = x0 + HW, HY0, HY0 + HD
+def boulevard(mb, x0, x1, lod):
+    # Mark a service lane between the garage apron and the cafe terraces.
+    # Break the long paving strips into panels near the buildings so the
+    # vertex AO can actually pick up the planters, fences and shutters.
+    for a, b, reg in ((0.0, 4.5, "paving"), (4.5, 5.1, "precast"),
+                      (5.1, 11.0, "paving"), (11.0, 11.6, "precast"),
+                      (11.6, 19.5, "paving"), (19.5, 20.0, "precast"), (20.0, PAD_D, "paving")):
+        cells = max(1, int((x1 - x0) / 3.0)) if lod == 0 and a in (0.0, 11.6, 20.0) else 1
+        for k in range(cells):
+            xa = x0 + (x1 - x0) * k / cells
+            xb = x0 + (x1 - x0) * (k + 1) / cells
+            mb.deck(xa, xb, a, b, FZ, reg, step=1.0 if lod < 2 else 4.0)
+    if lod < 2:
+        for yy in (2.4, 4.35, 11.6, 20.0, 36.4):
+            up(mb, x0, x1, yy, yy + 0.14, FZ + 0.012, "steel_dark")
+        for yy in (5.15, 10.82):
+            up(mb, x0, x1, yy, yy + 0.08, FZ + 0.014, "steel_white")
+        for k in range(int((x1 - x0) / 5.0)):
+            xx = x0 + k * 5.0
+            up(mb, xx + 1.0, xx + 2.2, 8.0, 8.1, FZ + 0.014, "steel_white")
+
+
+def cafe(mb, x, y, lod):
+    umbrella(mb, x, y, FZ, lod)
+    if lod > 0:
+        return
+    # Three folded aluminium chairs around each parasol table.
+    for i in range(3):
+        angle = i * math.tau / 3 + x * 1.2
+        mb.push(trans(x, y, FZ) @ Matrix.Rotation(angle, 4, "Z"))
+        mb.box(-0.23, 0.54, 0.4, 0.23, 0.96, 0.44, "steel_dark")
+        mb.box(-0.23, 0.93, 0.44, 0.23, 0.97, 0.83, "steel_dark", skip="z-")
+        for dx in (-0.21, 0.18):
+            mb.box(dx, 0.58, 0.0, dx + 0.03, 0.92, 0.4, "cladding", skip="z-z+")
+        mb.pop()
+
+
+def service_front(mb, lod, x0, x1, top, floors, trim, accent):
+    # The back of the paddock is seen on the approach to the infield corner.
+    # Short buildings have an open roof terrace. Taller suites have a sun
+    # screen returning down the back to the loading doors.
+    y = HY0 + HD
+    if floors < 3:
+        a, b = x0 + 1.3, x1 - 2.6
+        if floors == 1:
+            a += 2.5
+        mb.slab(a, b, y - 5.7, y + 0.8, top + 2.73, top + 3.92, 0.22, "roof", trim, trim, step=6.5)
+        for x in (a + 1.0, b - 1.0):
+            blade(mb, (x, y - 4.65, top + 0.22), (x, y - 5.1, top + 2.64), 0.19, 0.32, trim)
+            blade(mb, (x, y - 0.45, top + 0.22), (x, y + 0.2, top + 3.68), 0.19, 0.32, trim)
+        if lod < 2:
+            mb.box(a - 0.02, y + 0.78, top + 3.48, b + 0.02, y + 0.91, top + 3.93, "steel_dark")
+            mb.panel((0, y + 0.93, 0), NX, -b, -a, top + 3.51, top + 3.59, accent, fit=True)
+    else:
+        mb.push(trans(x1 + x0, 2 * y + 0.3, 0) @ Matrix.Rotation(math.pi, 4, "Z"))
+        visor(mb, lod, x0 - 0.3, x1 + 0.3, y, top + 0.22, 1.85, 1.85, 1)
+        mb.pop()
+    # Exposed, inclined bracing and a return over the loading doors.
+    for x in (x0 + 1.25, x1 - 5.0):
+        blade(mb, (x, y + 0.2, FZ), (x + 2.6, y + 0.4, top + 0.12), 0.58, 0.65, trim)
+    if lod == 2 or floors == 1:
+        return
+    mb.box(x0, y, 3.51, x1, y + 1.15, 3.95, "steel_dark", skip="y-")
+    mb.panel((0, y + 1.16, 0), NX, -x1, -x0, 3.73, 3.9, accent, fit=True)
+    for k in range(6):
+        x = x1 - 8.8 + k * 0.56
+        blade(mb, (x, y + 0.22, 3.94), (x + 1.4, y + 0.3, top), 0.12, 0.46, "steel_dark")
+    for x in (x0 + 7.0, x1 - 9.0):
+        mb.box(x - 2.0, y, FZ, x + 2.0, y + 0.12, 3.15, "steel_dark", skip="y-z-")
+        mb.panel((0, y + 0.14, 0), NX, -x - 1.88, -x + 1.88, FZ, 2.99, "door", fit=True)
+
+
+def pavilion_frame(mb, x0, x1, ter, top, floors, lod, number):
+    # Each hospitality unit has its own livery, with a shared folded roof
+    # and raked ends wrapping the balcony like a single structural frame.
+    accent = ("red", "blue", "orange", "steel_white")[(number - 1) % 4]
+    trim = "steel_dark" if number % 2 else "cladding"
+    y = HY0 - ter
+    service_front(mb, lod, x0, x1, top, floors, trim, accent)
+    if floors > 1:
+        visor(mb, lod, x0 - 0.3, x1 + 0.3, HY0 - 0.4, top + 0.22, ter + 0.85, 0.65, 1, rim=trim)
+        for end, side in ((x0, 1), (x1, -1)):
+            blade(mb, (end + side * 1.5, y + 0.3, FZ + 3.69),
+                  (end + side * 0.22, y + 0.1, top + 0.32), 0.53, 0.55, trim)
+            if lod < 2:
+                for j in range(4):
+                    yy = HY0 + 1.25 + j * 0.65
+                    blade(mb, (end - side * 0.12, yy, FZ), (end - side * 0.31, yy + 2.0, top),
+                          0.45, 0.14, trim if j else accent)
+    if lod == 2:
+        return
+    # Recessed linear lights, steel fascia and matching suite numbers.
+    mb.box(x0 + 0.29, y - 0.08, FZ + 3.22, x1 - 0.29, y + 0.14, FZ + 3.72, "steel_dark", skip="y+")
+    mb.panel((0, y - 0.09, 0), X, x0 + 0.35, x1 - 0.35, FZ + 3.25, FZ + 3.39, accent, fit=True)
+    sign = x0 + 0.5 * (x1 - x0) + 5.5
+    mb.box(sign - 0.48, 15.8, FZ, sign + 0.48, 16.15, 3.2, "steel_dark", skip="z-")
+    mb.panel((0, 15.785, 0), X, sign - 0.41, sign + 0.41, 2.23, 2.99, "garage_%d" % number, fit=True)
+    mb.panel((0, 15.785, 0), X, sign - 0.42, sign + 0.42, 2.1, 2.18, accent, fit=True)
+    for j in range(2):
+        cafe(mb, x0 + 5.4 if j == 0 else x1 - 4.0, 14.2, lod)
+    mid = (x0 + x1) / 2
+    for j in range(7):
+        yy = 5.45 + j * 0.8
+        up(mb, mid - 1.5, mid + 1.5, yy, yy + 0.38, FZ + 0.018, "steel_white")
+    for sx in (-1, 1):
+        xx = mid + sx * 1.9
+        mb.tube((xx, 11.25, FZ), (xx, 11.25, 0.87), 0.09, 0.09, 6, "steel_dark", 0.2, 0.8, cap1=True)
+        mb.tube((xx, 11.25, 0.72), (xx, 11.25, 0.78), 0.094, 0.094, 6, "steel_white", 0.2, 0.8)
+
+
+def hospitality(mb, x0, w, floors, reg, ter, lod, seed):
+    x1, y0, y1 = x0 + w, HY0, HY0 + HD
     fh = 3.5
     top = FZ + floors * fh + 0.2
+    pavilion_frame(mb, x0, x1, ter, top, floors, lod, seed)
     for put_wall, put_glass, put_band, args in ((wall_l, glass_l, band_l, (x0, y0, y1)), (wall_r, glass_r, band_r, (x1, y0, y1)), (wall_b, glass_b, band_b, (x0, x1, y1))):
         put_wall(mb, *args, 0.0, 0.25, "steel_dark")
         for f in range(floors):
@@ -1447,23 +1660,30 @@ def hospitality(mb, x0, floors, reg, ter, lod, seed):
                 mb.panel((0, y0 + 0.02, 0), X, x0 + 0.5, x1 - 0.5, zf + 0.25, zf + 1.3, "glass", 0.1, 0.6, mat=2)
                 mb.panel((0, y0 + 0.03, 0), NX, -(x1 - 0.5), -(x0 + 0.5), zf + 0.25, zf + 1.3, "glass", 0.1, 0.6, mat=2)
                 for k in range(3):
-                    umbrella(mb, x0 + 5.0 + k * 8.5, y0 + 2.0, zf + 0.25, lod)
+                    umbrella(mb, x0 + w * (0.19 + 0.31 * k), y0 + 2.0, zf + 0.25, lod)
     zt = FZ + fh
-    mb.box(x0 + 0.3, y0 - ter, zt - 0.05, x1 - 0.3, y0, zt + 0.25, "steel_white", skip="y+")
-    mb.deck(x0 + 0.3, x1 - 0.3, y0 - ter, y0, zt + 0.255, "paving", step=1.0, v0=0.1, v1=0.9)
+    if floors > 1:
+        mb.box(x0 + 0.3, y0 - ter, zt - 0.05, x1 - 0.3, y0, zt + 0.25, "steel_white", skip="y+")
+        mb.deck(x0 + 0.3, x1 - 0.3, y0 - ter, y0, zt + 0.255, "paving", step=1.0, v0=0.1, v1=0.9)
+    else:
+        mb.box(x0 + 0.3, y0 - ter, zt + 0.05, x1 - 0.3, y0 - 0.4, zt + 0.25, "steel_white", skip="y+")
     if lod < 2:
-        mb.panel((0, y0 - ter + 0.05, 0), X, x0 + 0.35, x1 - 0.35, zt + 0.25, zt + 1.3, "glass", 0.1, 0.6, mat=2)
-        mb.panel((0, y0 - ter + 0.06, 0), NX, -(x1 - 0.35), -(x0 + 0.35), zt + 0.25, zt + 1.3, "glass", 0.1, 0.6, mat=2)
-        mb.tube((x0 + 0.35, y0 - ter + 0.055, zt + 1.32), (x1 - 0.35, y0 - ter + 0.055, zt + 1.32), 0.03, 0.03, 6 if lod == 0 else 4, "cladding", 0.3, 0.7, along_u=True)
-        down(mb, x0 + 1.0, x1 - 1.0, y0 - ter * 0.55, y0 - ter * 0.55 + 0.15, zt - 0.055, "flood_led", mat=1)
-        for cx in (x0 + 1.0, x0 + HW * 0.33, x0 + HW * 0.67, x1 - 1.0):
-            mb.tube((cx, y0 - ter + 0.3, FZ), (cx, y0 - ter + 0.3, zt - 0.05), 0.08, 0.08, 8 if lod == 0 else 5, "steel_white", 0.05, 0.95)
-        cxm = x0 + HW * (0.5 if seed % 2 else 0.3)
-        mb.box(cxm - 2.4, y0 - ter - 1.8, 2.9, cxm + 2.4, y0 - ter, 3.08, "steel_dark")
+        if floors > 1:
+            mb.panel((0, y0 - ter + 0.05, 0), X, x0 + 0.35, x1 - 0.35, zt + 0.25, zt + 1.3, "glass", 0.1, 0.6, mat=2)
+            mb.panel((0, y0 - ter + 0.06, 0), NX, -(x1 - 0.35), -(x0 + 0.35), zt + 0.25, zt + 1.3, "glass", 0.1, 0.6, mat=2)
+            mb.tube((x0 + 0.35, y0 - ter + 0.055, zt + 1.32), (x1 - 0.35, y0 - ter + 0.055, zt + 1.32), 0.03, 0.03, 6 if lod == 0 else 4, "cladding", 0.3, 0.7, along_u=True)
+        zs = zt - 0.05 if floors > 1 else zt + 0.05
+        down(mb, x0 + 1.0, x1 - 1.0, y0 - ter * 0.55, y0 - ter * 0.55 + 0.15, zs - 0.005, "flood_led", mat=1)
+        for cx in (x0 + 1.0, x0 + w * 0.33, x0 + w * 0.67, x1 - 1.0):
+            mb.tube((cx, y0 - ter + 0.3, FZ), (cx, y0 - ter + 0.3, zs), 0.08, 0.08, 8 if lod == 0 else 5, "steel_white", 0.05, 0.95)
+        cxm = x0 + w * (0.5 if seed % 2 else 0.3)
+        mb.box(cxm - 2.4, y0 - ter - 1.8, 2.9, cxm + 2.4, y0 + 1.2, 3.08, "steel_dark")
+        for xx in (cxm - 2.28, cxm + 2.28):
+            mb.box(xx - 0.1, y0 - ter - 1.75, FZ, xx + 0.1, y0 - ter - 1.1, 2.91, "steel_dark", skip="z-z+")
         down(mb, cxm - 2.0, cxm + 2.0, y0 - ter - 1.0, y0 - ter - 0.88, 2.895, "flood_led", mat=1)
         mb.box(cxm - 1.0, y0 + 1.17, FZ, cxm + 1.0, y0 + 1.2, 2.4, "steel_dark", skip="y+z-", vr=(0, 2.4))
-        mb.box(cxm + 3.2, y0 - ter - 1.2, FZ, cxm + 4.1, y0 - ter - 0.95, 3.0, "steel_dark", skip="z-", vr=(0, 1))
-        mb.panel((0, y0 - ter - 1.205, 0), X, cxm + 3.28, cxm + 4.02, 0.5, 2.9, "steel_white", 0.2, 0.8)
+        for dx in (-0.1, 0.1):
+            mb.box(cxm + dx, y0 + 1.10, 0.72, cxm + dx + 0.04, y0 + 1.17, 1.72, "cladding", skip="y+")
         for px in (x0 + 2.0, x0 + 8.0, x1 - 11.0, x1 - 5.0):
             if abs(px + 1.5 - cxm) < 4.2:
                 continue
@@ -1472,11 +1692,11 @@ def hospitality(mb, x0, floors, reg, ter, lod, seed):
                 shrubs(mb, px, px + 3.0, y0 - ter - 0.6, 0.48, lod, seed * 31 + int(px))
             else:
                 mb.box(px + 0.1, y0 - ter - 0.9, 0.5, px + 2.9, y0 - ter - 0.3, 0.95, "hedge", skip="z-", fit=True)
-        if floors == 2:
+        if floors <= 2:
             for (xa, ya, xb, yb2) in ((x0, y0 - 0.2, x1, y0 - 0.2), (x1, y0 - 0.2, x1, y1), (x1, y1, x0, y1), (x0, y1, x0, y0 - 0.2)):
                 rail(mb, (xa, ya, top + 0.22), (xb, yb2, top + 0.22), 1.1, lod, step=3.0, reg="satin")
-            for k in range(4):
-                umbrella(mb, x0 + 4.0 + k * 6.3, y0 + 3.0 + (k % 2) * 3.0, top + 0.22, lod)
+            for k in range(int((w - 6.0) / 6.3) + 1):
+                umbrella(mb, x0 + 4.0 + k * 6.3, y0 + 3.0, top + 0.22, lod)
     mb.box(x0 - 0.3, y0 - 0.4, top, x1 + 0.3, y1 + 0.3, top + 0.22, "steel_white", skip="z+")
     mb.deck(x0 - 0.3, x1 + 0.3, y0 - 0.4, y1 + 0.3, top + 0.22, "roof" if floors == 3 else "paving", step=1.0 if lod < 2 else HD)
     if lod < 2:
@@ -1489,6 +1709,16 @@ def truck(mb, x0, y0, lod):
     mb.box(x0 + 13.9, y0 + 0.05, 0.9, x0 + 16.2, y0 + 2.5, 3.6, "steel_dark", vr=(0.9, 1.9))
     mb.box(x0 + 13.6, y0 + 0.3, 0.9, x0 + 13.9, y0 + 2.25, 1.2, "steel_dark")
     if lod < 2:
+        for side, yy in ((1, y0 + 2.565), (-1, y0 - 0.015)):
+            def livery(xa, xb, za, zb, reg):
+                u0, u1 = (xa, xb) if side < 0 else (-xb, -xa)
+                mb.panel((x0, yy, 0), (-side, 0, 0), u0, u1, za, zb, reg, fit=True)
+            livery(0.0, 13.6, 1.3, 1.64, "steel_dark")
+            livery(0.0, 13.6, 1.64, 1.78, "red")
+            for j in range(3):
+                x = x0 + 0.25 + j * 0.8
+                pts = [(x, yy, 1.78), (x + 0.55, yy, 1.78), (x + 2.5, yy, 4.0), (x + 1.95, yy, 4.0)]
+                mb.quad(*(pts if side < 0 else pts[::-1]), "red" if j == 2 else "steel_dark")
         mb.box(x0 + 16.2, y0 + 0.25, 2.0, x0 + 16.22, y0 + 2.3, 3.1, "glass", skip="x-", mat=2, fit=True)
         mb.box(x0 + 0.3, y0 + 0.2, 0.75, x0 + 13.4, y0 + 2.35, 1.15, "steel_dark", skip="z+")
         mb.box(x0 - 0.04, y0 + 0.05, 1.15, x0, y0 + 2.5, 1.4, "satin", skip="x+", fit=True)
@@ -1542,11 +1772,9 @@ def paddock(lod):
     mb = MB(6 if lod == 0 else 0)
     mb.gm = 2
     x0p, x1p = -6.0, XT + 6.0
-    mb.deck(x0p, x1p, 0.0, PAD_D, FZ, "paving", step=1.0 if lod < 2 else 4.0)
-    for yy in (2.4, 20.0, 36.4):
-        up(mb, x0p, x1p, yy, yy + 0.22, FZ + 0.012, "steel_dark")
+    boulevard(mb, x0p, x1p, lod)
     for k, (x0, floors, reg, ter) in enumerate(HOSP):
-        hospitality(mb, x0, floors, reg, ter, lod, k + 1)
+        hospitality(mb, x0, HW, floors, reg, ter, lod, k + 1)
     for tx, ty in TRUCKS:
         truck(mb, tx, ty, lod)
     gatehouse(mb, x0p + 0.6, x0p + 4.6, lod)
@@ -1566,18 +1794,11 @@ def paddock(lod):
             mb.tube(tuple(a + ZV * 2.5), tuple(b + ZV * 2.5), 0.03, 0.03, 4, "galv", 0.3, 0.7, us=0.05)
     if lod < 2:
         for k in range(9):
-            street_light(mb, 2.0 + k * 15.75, 21.9 if k % 2 else 3.0, lod, arm=-1.4 if k % 2 else 1.4)
+            street_light(mb, 2.0 + k * 15.75, 12.1 if k % 2 else 3.0, lod, arm=-1.4 if k % 2 else 1.4)
         for k in range(5):
             street_light(mb, 6.0 + k * 29.5, 36.2, lod, arm=1.4)
         for k in range(8):
             tree(mb, 9.0 + k * 16.0, 17.6, lod, 40 + k)
-        for k in range(4):
-            tx = HOSP[k][0] + HW * 0.5 + 5.5
-            mb.box(tx - 0.45, 16.0, FZ, tx + 0.45, 16.25, 3.2, "steel_dark", skip="z-", vr=(0, 1))
-            mb.panel((0, 15.995, 0), X, tx - 0.38, tx + 0.38, 1.0, 3.1, "steel_white", 0.2, 0.8)
-            for j in range(2):
-                ux = HOSP[k][0] + 6.0 + j * 14.0
-                umbrella(mb, ux + 2.0, 14.2, FZ, lod)
         for g in range(0, N, 2):
             bx = g * G + 0.3
             for j in range(2):
