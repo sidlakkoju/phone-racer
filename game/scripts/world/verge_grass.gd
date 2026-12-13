@@ -27,6 +27,8 @@ func build(s: TrackSurfaces, field: Image, origin: Vector4) -> void:
 	for side: int in [-1, 1]:
 		var tiles: Array[Transform3D] = []
 		var warps: Array[Color] = []
+		var planted := PackedInt32Array()
+		planted.resize(n)
 		var prev := _row(s, 0, side, field, origin)
 		for i in n:
 			var next := _row(s, (i + 1) % n, side, field, origin)
@@ -45,14 +47,42 @@ func build(s: TrackSurfaces, field: Image, origin: Vector4) -> void:
 				var warp := basis.inverse() * (d - b - (c - a))
 				if warp.length_squared() > 0.2:
 					continue
+				planted[i] |= 1 << k
 				tiles.append(Transform3D(basis, a))
-				warps.append(Color(warp.x, warp.y, warp.z, hash(Vector3i(i, side, k)) % 1009 / 1009.0))
+				# The fractional seed leaves four integer bits for the edge
+				# mask, even with half-precision instance data.
+				var seed_offset := (hash(Vector3i(i, side, k)) & 127) / 128.0
+				warps.append(Color(warp.x, warp.y, warp.z, seed_offset))
 			prev = next
-			if (i + 1) % BATCH == 0 or i == n - 1:
-				if not tiles.is_empty():
-					_batch(patch, tiles, warps)
-					tiles.clear()
-					warps.clear()
+		_place_batches(patch, tiles, warps, planted)
+
+
+# Fade only along missing neighbours. Check the whole loop before batching
+# so a culling boundary or the start line doesn't cut a seam in the verge.
+func _place_batches(patch: Mesh, tiles: Array[Transform3D], warps: Array[Color], planted: PackedInt32Array) -> void:
+	var first := 0
+	var idx := 0
+	var n := planted.size()
+	for i in n:
+		for k in STRIPS.size() - 1:
+			var bit := 1 << k
+			if (planted[i] & bit) == 0:
+				continue
+			var edges := 0
+			if (planted[i - 1] & bit) == 0:
+				edges |= 1
+			if (planted[(i + 1) % n] & bit) == 0:
+				edges |= 2
+			if (planted[i] & (bit >> 1)) == 0:
+				edges |= 4
+			if (planted[i] & (bit << 1)) == 0:
+				edges |= 8
+			warps[idx].a += edges
+			idx += 1
+		if (i + 1) % BATCH == 0 or i == n - 1:
+			if idx > first:
+				_batch(patch, tiles.slice(first, idx), warps.slice(first, idx))
+				first = idx
 
 
 func apply_graphics() -> void:

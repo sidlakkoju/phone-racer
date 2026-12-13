@@ -84,7 +84,7 @@ uniform float gravel_size = 0.75;
 uniform float gravel_sat = 0.7;
 uniform float gravel_contrast = 1.7;
 uniform float mow_width = 1.8;
-uniform float mow_contrast = 0.14;
+uniform float mow_contrast = 0.045;
 
 // Baked contact underneath the distant trees. This is a vertex lookup
 // so it doesn't take a fragment sampler from the WebGL surface layers.
@@ -193,32 +193,15 @@ void fragment() {
 	vec4 nh = vec4(0.5, 0.5, 0.9, 0.5);
 	float ao = 1.0;
 
-	// Mow stripes across the lawn, and how many of them a pixel spans (taken out
-	// here, where every pixel of the quad runs it).
-	float mow_k = (ad + 0.28 * n_mid + 0.045 * clumps.g) / (2.0 * mow_width);
-#ifdef GROUND_AA
+	// Broad, broken swaths in the cut grass. Filter even on mobile where
+	// a regular unfiltered pattern beats against the road at grazing angles.
+	float mow_k = (ad + 1.8 * n_mid + 0.75 * clumps.r + 0.3 * clumps.g) / (2.0 * mow_width);
 	float mow_w = fwidth(mow_k);
-#endif
 	if (near > 0.001) {
 		vec4 ln;
 		vec4 la = layer(lawn_ar, NHT(lawn_nh, lawn_ar), wp / lawn_size, wx / lawn_size, wy / lawn_size, detail, ln);
-		float lx = texture(field, clamp(fuv + vec2(field_texel.x, 0.0), vec2(0.0), vec2(1.0))).r - f.r;
-		float lz = texture(field, clamp(fuv + vec2(0.0, field_texel.y), vec2(0.0), vec2(1.0))).r - f.r;
-		vec2 across = normalize(vec2(lx, lz) + vec2(1e-5));
-		vec2 mow_dir = vec2(-across.y, across.x);
-		float band = fract(mow_k);
-		float stripe_sign = band < 0.5 ? 1.0 : -1.0;
-		float soft = smoothstep(0.0, 0.05, band) * (1.0 - smoothstep(0.45, 0.5, band)) + smoothstep(0.5, 0.55, band) * (1.0 - smoothstep(0.95, 1.0, band));
-#ifdef GROUND_AA
-		// A stripe averaged over the pixel, its soft edge averaged out, and once a
-		// stripe is down to about two pixels, faded rather than left to beat against
-		// the pixel grid.
-		stripe_sign = (1.0 - 2.0 * square_box(2.0 * mow_k, 2.0 * mow_w)) * (1.0 - smoothstep(0.25, 0.5, mow_w));
-		soft = mix(soft, 0.9, clamp(mow_w * 10.0, 0.0, 1.0));
-#endif
-		vec3 view_w = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
-		float facing = dot(-view_w.xz, mow_dir);
-		float mow = 1.0 + mow_contrast * (0.5 + 0.9 * n_mid) * stripe_sign * facing * mix(0.4, 1.0, soft) * step(ad, 900.0) * (1.0 - smoothstep(0.025, 0.07, 1.0 - nrm.y));
+		float lay = smoothstep(0.23, 0.7, clumps.r) * (1.0 - smoothstep(0.025, 0.07, 1.0 - nrm.y));
+		float mow = 1.0 + mow_contrast * lay * sin(TAU * mow_k) * (1.0 - smoothstep(0.18, 0.48, mow_w));
 		// Use the packed height and AO to separate light tips from thatch.
 		vec3 lc = la.rgb * lin3(lawn_tint);
 		float contrast = 0.6 * (la.a - 0.81);
@@ -242,8 +225,10 @@ void fragment() {
 
 	// A worn fringe where the mower and tyres track the edge. Its width
 	// follows the clumps rather than a straight band of paint.
-	float edge = ad - half_width - step(0.5, meta.r) * curb_width;
-	float worn = 1.0 - smoothstep(0.0, 0.08 + 0.68 * n_hi, abs(edge));
+	float edge = ad - half_width;
+	float fringe = 0.1 + 0.52 * n_hi + 0.34 * clumps.g;
+	vec2 worn_edges = 1.0 - smoothstep(vec2(0.0), vec2(fringe), abs(vec2(edge, edge - curb_width)));
+	float worn = mix(worn_edges.x, worn_edges.y, meta.g);
 	albedo *= grass_tone(n_big, clumps, 1.0 - near);
 	albedo *= mix(vec3(1.0), vec3(1.38, 0.88, 0.81), worn);
 #if CURRENT_RENDERER != RENDERER_COMPATIBILITY
@@ -427,16 +412,16 @@ void fragment() {
 		ao *= mix(1.0, mix(1.0, ga.a, 0.8 * detail), gravel);
 	}
 
-	float turf_edge = half_width + curb_width + gravel_gap;
-	float ad_w = max(fwidth(ad), 1e-4);
-	float turf = 0.0;
-	if (ad > half_width + curb_width - 0.05 - 0.5 * ad_w && ad < turf_edge + 0.375 + 0.5 * ad_w && runoff < 1.0 && gravel < 1.0) {
-		float turf_wob = (textureGrad(noise_map, wp * 0.55 + 0.2, wx * 0.55, wy * 0.55).a - 0.5) * 0.6 + (textureGrad(noise_map, wp * 2.1 + 0.7, wx * 2.1, wy * 2.1).b - 0.5) * 0.15;
-		turf = smoothstep(0.15, 0.85, meta.r + (turf_wob - 0.05) * 0.5) * aa_band_w(ad, half_width + curb_width - 0.05, turf_edge + turf_wob, ad_w) * (1.0 - runoff) * (1.0 - gravel) * (1.0 - smoothstep(half_width + 0.02, half_width + 0.3, max(abs(edges.b), max(abs(texture(track_data, vec2(tx - 6.0 / point_count, 2.5 / data_rows)).b), abs(texture(track_data, vec2(tx + 6.0 / point_count, 2.5 / data_rows)).b)))));
-	}
+	// Blend the clipped turf into the lawn, following the same clumps as
+	// the grass blades. Bring the outer margin in first at the ends.
+	float across_t = ad - half_width - curb_width;
+	float taper = smoothstep(0.45, 1.0, meta.b);
+	float margin = (clumps.r - 0.5) * 0.55 + (clumps.g - 0.5) * 0.6 + (n_hi - 0.5) * 0.48;
+	float outer = across_t + margin + (1.0 - taper) * 0.75;
+	float turf = 0.72 * taper * smoothstep(-0.25, -0.05, across_t) * (1.0 - smoothstep(0.08, gravel_gap, outer));
+	turf *= (1.0 - runoff) * (1.0 - gravel);
 	float turf_rough = 1.0;
 	if (turf > 0.001) {
-		float across_t = ad - half_width - curb_width;
 		vec2 tuv = vec2(wp.x + wp.y, wp.x - wp.y) * (0.7071 / turf_size);
 		vec2 tdx = vec2(wx.x + wx.y, wx.x - wx.y) * (0.7071 / turf_size);
 		vec2 tdy = vec2(wy.x + wy.y, wy.x - wy.y) * (0.7071 / turf_size);
@@ -455,8 +440,6 @@ void fragment() {
 		vec3 bare = tg.rgb * lin3(asphalt_tint) * 4.7;
 		tc = mix(tc, mix(tc, bare, 0.55), smoothstep(0.55, 0.8, fade_n) * 0.7);
 		tc = mix(tc, tc * vec3(0.9, 0.86, 0.8), wear);
-		float seam = aa_band(across_t, gravel_gap - 0.03, gravel_gap) * 0.25;
-		tc *= 1.0 - seam;
 		albedo = mix(albedo, tc, turf);
 		vec4 tgn = NH(asphalt_nh, wp / 0.9, wx / 0.9, wy / 0.9);
 		nh = mix(nh, vec4(mix(vec2(0.5), mix(tn.rg, tgn.rg, 0.6), 0.6), 0.82, tgn.a), turf * mix(1.0, 0.7, wear));
@@ -517,9 +500,9 @@ void fragment() {
 		ao = mix(ao, mix(1.0, pa.a, 0.5 * detail), runoff);
 	}
 
-	float grassy = (1.0 - max(max(max(gravel, stones), runoff), rock)) * (1.0 - turf);
-	ROUGHNESS = clamp(max(nh.b, 0.97 * grassy) * mix(1.0, turf_rough, turf), 0.3, 1.0);
-	SPECULAR = mix(mix(mix(0.4, 0.0, grassy), 0.32, turf), mix(0.3, 0.14, runoff_paint_k), runoff);
+	float grassy = 1.0 - max(max(max(gravel, stones), runoff), rock);
+	ROUGHNESS = clamp(max(nh.b, 0.97 * grassy * (1.0 - turf)) * mix(1.0, turf_rough, turf), 0.3, 1.0);
+	SPECULAR = mix(mix(mix(0.4, 0.0, grassy), 0.13, turf), mix(0.3, 0.14, runoff_paint_k), runoff);
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.25;
 	float und = grassy * smoothstep(20.0, 60.0, ad);
