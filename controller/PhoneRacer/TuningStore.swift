@@ -71,6 +71,24 @@ final class TuningStore {
     var carName = ""
     var unsaved = false
     var editing: Int?
+    private var target: CatalogCar?
+
+    func begin(car: CatalogCar?) {
+        target = car
+        rows = []
+        pendingRows = []
+        latestValues = [:]
+        editing = nil
+        status = ""
+        carName = ""
+        refresh()
+    }
+
+    private func send(_ message: [String: Any]) {
+        var command = message
+        command["target_car"] = target?.id
+        link.sendCommand(command)
+    }
 
     @ObservationIgnored private let link: ControllerLink
     @ObservationIgnored private var lastSent: [Int: Date] = [:]
@@ -115,7 +133,7 @@ final class TuningStore {
     }
 
     func refresh() {
-        link.sendCommand(["op": "schema"])
+        send(["op": "schema"])
     }
 
     func set(_ index: Int, _ value: Double, final: Bool) {
@@ -124,7 +142,7 @@ final class TuningStore {
         let now = Date()
         if final || now.timeIntervalSince(lastSent[index] ?? .distantPast) > 0.05 {
             lastSent[index] = now
-            link.sendCommand(["op": "set", "i": index, "v": value])
+            send(["op": "set", "i": index, "v": value])
         }
     }
 
@@ -136,7 +154,7 @@ final class TuningStore {
     }
 
     func reset(_ index: Int) {
-        link.sendCommand(["op": "default", "i": index])
+        send(["op": "default", "i": index])
     }
 
     func resetSection(_ category: String) {
@@ -146,11 +164,11 @@ final class TuningStore {
     }
 
     func resetAll() {
-        link.sendCommand(["op": "defaults"])
+        send(["op": "defaults"])
     }
 
     func save() {
-        link.sendCommand(["op": "save"])
+        send(["op": "save"])
     }
 
     func go(to place: String) {
@@ -163,6 +181,10 @@ final class TuningStore {
 
     private func apply(_ data: Data) {
         guard let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        if let target, let name = message["car"] as? String, name != target.name {
+            status = "Select \(target.name) in the game, then retry."
+            return
+        }
         let offset = (message["o"] as? NSNumber)?.intValue ?? 0
         let total = (message["n"] as? NSNumber)?.intValue
         if message["t"] as? String == "schema", let schema = message["rows"] as? [[String: Any]] {
@@ -174,6 +196,16 @@ final class TuningStore {
                 let index = offset + i
                 let group = row["g"] as? String ?? ""
                 let name = row["n"] as? String ?? ""
+                var category = row["c"] as? String ?? group
+                if ["rear_steer_low", "rear_steer_high", "torque_vectoring", "rear_grip_scale"].contains(name) {
+                    category = "Rear wheels"
+                } else if category == "Controls" {
+                    category = group == "Steering" ? "Steering" : "Phone & assists"
+                } else if category == "Engine & drivetrain" {
+                    category = "Powertrain"
+                }
+                let sections = ["Aero", "Rear wheels", "Steering", "Tyres & brakes", "Suspension & body",
+                                "Powertrain", "Phone & assists", "Feedback", "Race"]
                 pendingRows[index] = TuningRow(
                     id: index,
                     group: group,
@@ -183,8 +215,8 @@ final class TuningStore {
                     max: (row["max"] as? NSNumber)?.doubleValue ?? 1,
                     defaultValue: (row["d"] as? NSNumber)?.doubleValue ?? 0,
                     isToggle: row["b"] as? Bool ?? false,
-                    category: row["c"] as? String ?? group,
-                    categoryOrder: (row["co"] as? NSNumber)?.intValue,
+                    category: category,
+                    categoryOrder: sections.firstIndex(of: category),
                     title: row["l"] as? String ?? "",
                     unit: row["u"] as? String ?? TuningRow.fallbackUnit(name),
                     help: row["h"] as? String ?? "",

@@ -118,7 +118,20 @@ func _initialize() -> void:
 		_check(_last_menu().get("track") == "circuit", "the choice falls back to the circuit")
 		_check(biggest <= LIMIT, "largest packet %d bytes (limit %d)" % [biggest, LIMIT])
 	)
-	_queue(10, func() -> void: pass)
+	_queue(10, func() -> void:
+		_send({"op": "menu_set", "key": "car", "value": "classic"})
+		_send({"op": "schema", "target_car": "classic"})
+	)
+	_queue(15, func() -> void:
+		_check(drive().car.definition.id == "classic", "phone tuning loads the selected car")
+		var i := drive().schema.find_row("downforce_front")
+		_send({"op": "set", "i": i, "v": 75, "target_car": "classic"})
+		_send({"op": "set", "i": i, "v": 120, "target_car": "gt3rs"})
+	)
+	_queue(10, func() -> void:
+		_check(is_equal_approx(drive().car.tuning.downforce_front, 75), "a delayed edit for another car is ignored")
+		_check(biggest <= LIMIT, "tuning packets fit the phone budget")
+	)
 
 
 func _send(msg: Dictionary) -> void:

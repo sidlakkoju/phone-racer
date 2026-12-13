@@ -5,6 +5,7 @@ const MAX_CHUNK := 900
 
 var receiver: PhoneReceiver
 var schema: TuningSchema
+var prepare_car: Callable
 var on_goto: Callable
 var on_racing_line: Callable
 var on_watch: Callable
@@ -28,6 +29,11 @@ func process() -> void:
 		if String(msg.get("op", "")).begins_with("menu_"):
 			if on_menu.is_valid():
 				on_menu.call(msg, command["ip"], command["port"])
+			continue
+		# Older controllers omit the target. A delayed slider event must
+		# never edit the next car after the menu selection changes.
+		var target := String(msg.get("target_car", ""))
+		if target != "" and prepare_car.is_valid() and not prepare_car.call(target, msg.get("op") == "schema"):
 			continue
 		var index := int(msg.get("i", -1))
 		var valid_index := index >= 0 and index < schema.rows.size()

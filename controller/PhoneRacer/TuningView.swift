@@ -2,6 +2,9 @@ import SwiftUI
 
 struct TuningView: View {
     let store: TuningStore
+    let menu: MenuStore
+    @State private var whole = true
+    @State private var replay = 0
     var onDone: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var category = ""
@@ -23,7 +26,7 @@ struct TuningView: View {
                     VStack(spacing: 12) {
                         ProgressView()
                             .tint(.white)
-                        Text("WAITING FOR THE MAC…")
+                        Text(store.status.isEmpty ? "WAITING FOR THE MAC…" : store.status)
                             .font(Gr.mono(11))
                             .tracking(1)
                             .foregroundStyle(Gr.dim)
@@ -42,12 +45,28 @@ struct TuningView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     HStack(alignment: .top, spacing: 10) {
-                        rail
-                            .frame(width: min(176, geo.size.width * 0.2))
-                        editor
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                        rowList
-                            .frame(width: min(260, geo.size.width * 0.29))
+                        rail.frame(width: min(150, geo.size.width * 0.18))
+                        rowList.frame(width: min(225, geo.size.width * 0.26))
+                        VStack(spacing: 5) {
+                            MenuSceneView(backdrop: menu.venue(inspecting: true, liveCar: previewCar), focusShift: 0,
+                                          fallbackCar: previewCar?.model,
+                                          detail: whole ? "" : selectedRow?.name ?? "",
+                                          preview: selectedRow.map { TuningPreview($0, replay: replay) },
+                                          hinges: previewCar?.hinges ?? [], onPick: pick)
+                                .overlay(alignment: .topLeading) {
+                                    if let row = selectedRow, canReplay(row) {
+                                        Button { replay += 1 } label: { Text("REPLAY").stamp(11) }.padding(5)
+                                    }
+                                }
+                                .overlay(alignment: .topTrailing) {
+                                    Button { whole.toggle() } label: {
+                                        Text(whole ? "FOCUS" : "WHOLE CAR").stamp(11)
+                                    }.padding(5)
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .clipped()
+                            editor
+                        }
                     }
                 }
             }
@@ -69,7 +88,10 @@ struct TuningView: View {
         } message: {
             Text("Every setting in every section goes back to its default. Nothing is written to disk until you save.")
         }
-        .onAppear { store.refresh() }
+        .onChange(of: menu.state.car, initial: true) { _, _ in
+            store.begin(car: menu.visible ? menu.car : nil)
+            whole = true
+        }
         .onChange(of: store.categories) { _, cats in
             if !cats.contains(category) { category = cats.first ?? "" }
         }
@@ -77,6 +99,26 @@ struct TuningView: View {
         .animation(Gr.spring, value: selectedRow?.id)
         .animation(Gr.spring, value: changedOnly)
         .animation(Gr.spring, value: searchOpen)
+    }
+
+    private var previewCar: CatalogCar? {
+        menu.catalog.cars.first { $0.name == store.carName } ?? menu.car
+    }
+
+    private func canReplay(_ row: TuningRow) -> Bool {
+        let group = TuningPreview(row, replay: replay).group
+        if group == "fans" { return previewCar?.id == "roadster" }
+        return !group.isEmpty && previewCar?.hinges.contains { $0.group == group || $0.group == "aero" } == true
+    }
+
+    private func pick(_ field: String) {
+        guard let row = store.rows.first(where: { $0.name == field }) else { return }
+        query = ""
+        searchOpen = false
+        changedOnly = false
+        category = row.category
+        selected = row.id
+        whole = false
     }
 
     private var current: String {
@@ -111,7 +153,7 @@ struct TuningView: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("Tuning")
+                    Text("TUNING").slanted()
                         .font(Gr.title(15))
                     if !store.carName.isEmpty {
                         Text(store.carName.uppercased())
@@ -236,6 +278,7 @@ struct TuningView: View {
                         let on = query.isEmpty && name == current
                         let n = store.changedCount(in: name)
                         Button {
+                            whole = false
                             category = name
                             selected = nil
                             query = ""
@@ -244,7 +287,7 @@ struct TuningView: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Text(name.uppercased())
-                                    .font(Gr.mono(11, bold: on))
+                                    .font(Gr.title(12, heavy: on)).slanted()
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.7)
                                 Spacer(minLength: 4)
@@ -346,6 +389,7 @@ struct TuningView: View {
         let on = row.id == selectedRow?.id
         return Button {
             searchFocused = false
+            whole = false
             selected = row.id
         } label: {
             HStack(spacing: 0) {
@@ -366,7 +410,7 @@ struct TuningView: View {
                     .layoutPriority(2)
                     .contentTransition(.numericText())
             }
-            .font(Gr.mono(11, bold: on))
+            .font(Gr.title(12, heavy: on)).slanted()
             .foregroundStyle(on ? Gr.ink : Color(white: 0.88))
             .padding(.horizontal, 10)
             .frame(height: 30)
@@ -389,7 +433,7 @@ struct TuningView: View {
 
     @ViewBuilder
     private var editor: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
                 Text(query.isEmpty ? "\(current.uppercased()) · \(store.rows(in: current).count)" : "RESULTS · \(visibleRows.count)")
                     .font(Gr.mono(10))
@@ -420,7 +464,6 @@ struct TuningView: View {
                     .id(row.id)
                     .transition(.opacity.combined(with: .offset(y: 8)))
             }
-            Spacer(minLength: 0)
             if !store.status.isEmpty {
                 HStack(spacing: 6) {
                     Circle()
@@ -471,11 +514,11 @@ struct EditorCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(row.label)
-                        .font(Gr.title(14))
+                        .font(Gr.title(15)).slanted()
                         .lineLimit(2)
                         .minimumScaleFactor(0.8)
                     if !row.help.isEmpty {
@@ -489,7 +532,7 @@ struct EditorCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(alignment: .lastTextBaseline, spacing: 4) {
                     Text(row.isToggle ? row.formatted.uppercased() : row.formatted)
-                        .font(Gr.display(46))
+                        .font(Gr.display(32).italic())
                         .foregroundStyle(row.changed ? Color(red: 1, green: 0.81, blue: 0.36) : .white)
                         .grExtruded()
                         .contentTransition(.numericText(value: row.value))
@@ -545,7 +588,7 @@ struct EditorCard: View {
             .animation(Gr.spring, value: row.changed)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.vertical, 5)
         .grGlass(18, opacity: 0.72)
     }
 
