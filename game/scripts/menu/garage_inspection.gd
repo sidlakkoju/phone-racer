@@ -37,7 +37,10 @@ func reset() -> void:
 			w.steered.rotation.y = 0.0
 		if _display.model() != null:
 			_display.model().actuators.preview()
-			_display.model().transform = _body_rest
+			if _display.has_method(&"set_parked_suspension"):
+				_display.call(&"set_parked_suspension", _display.tuning)
+			else:
+				_display.model().transform = _body_rest
 	_display = null
 	field = ""
 	group = ""
@@ -161,7 +164,7 @@ func step(panel: TuningPanel, car: Car, delta: float) -> void:
 	orbit.z = lerpf(orbit.z, maxf(0.12, target.y + length * sin(pitch)), k)
 	aim = aim.lerp(target, k)
 	fov = lerpf(fov, lerpf(_lens, 33.35 + 5.0 * away, wide) * _zoom, k)
-	_preview(panel.schema, row, delta)
+	_preview(panel, row, delta)
 	_show_blades(cutaway() and not whole and wide < 0.4 and orbit.y < 4.8)
 
 
@@ -191,7 +194,8 @@ func _show_blades(on: bool) -> void:
 			mesh.material_overlay = _duct if part == "aero_duct" else _cutaway
 
 
-func _preview(schema: TuningSchema, row: int, delta: float) -> void:
+func _preview(panel: TuningPanel, row: int, delta: float) -> void:
+	var schema := panel.schema
 	var t := schema.car.tuning
 	var fast := field in ["rear_steer_high", "high_speed_steer_deg"]
 	var lock := deg_to_rad(t.high_speed_steer_deg if fast else t.max_steer_deg)
@@ -204,12 +208,9 @@ func _preview(schema: TuningSchema, row: int, delta: float) -> void:
 	var model := _display.model()
 	if model == null:
 		return
-	# Apply spring sag to the sprung body. Wheel contact stays on the grid.
-	var base := _display.tuning
-	var front := clampf(t.static_compression(true) - base.static_compression(true), -0.06, 0.045)
-	var rear := clampf(t.static_compression(false) - base.static_compression(false), -0.06, 0.04)
-	model.position.y = lerpf(model.position.y, _body_rest.origin.y - (front + rear) * 0.5, k)
-	model.rotation.x = lerpf(model.rotation.x, atan2(rear - front, t.wheelbase), k)
+	# Follow a held slider directly. Ease discrete edits such as a reset.
+	var sliding := panel._dragging and field in ["spring_front", "spring_rear"]
+	_suspension(t, 1.0 if sliding else k)
 	# Downforce is a load at 200 km/h, not a hinge angle. Illustrate its
 	# relative setting over the real rig's travel on this model only.
 	_delay = maxf(0.0, _delay - delta)
@@ -217,3 +218,16 @@ func _preview(schema: TuningSchema, row: int, delta: float) -> void:
 	_travel = move_toward(_travel, sqrt(fraction) if _delay == 0.0 else 0.0, delta * 1.75)
 	_fan_angle = wrapf(_fan_angle + delta * CarActuators.FAN_IDLE * _travel, -PI, PI)
 	model.actuators.preview(group, _travel, _fan_angle)
+
+
+func _suspension(t: CarTuning, k: float) -> void:
+	# Use the model's travel limits when the parked suspension rig is available.
+	if _display.has_method(&"set_parked_suspension"):
+		_display.call(&"set_parked_suspension", t, k)
+		return
+	var model := _display.model()
+	var base := _display.tuning
+	var front := clampf(t.static_compression(true) - base.static_compression(true), -0.06, 0.045)
+	var rear := clampf(t.static_compression(false) - base.static_compression(false), -0.06, 0.04)
+	model.position.y = lerpf(model.position.y, _body_rest.origin.y - (front + rear) * 0.5, k)
+	model.rotation.x = lerpf(model.rotation.x, atan2(rear - front, t.wheelbase), k)

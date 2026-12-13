@@ -287,7 +287,8 @@ func _set_from_x(x: float) -> void:
 	var t := clampf((x - _track.position.x) / maxf(_track.size.x, 1.0), 0.0, 1.0)
 	var v := lo + t * (hi - lo)
 	v = clampf(lo + snappedf(v - lo, schema.step(i)), lo, hi)
-	schema.set_value(i, v)
+	if not is_equal_approx(v, schema.value(i)):
+		schema.set_value(i, v)
 	status = ""
 
 

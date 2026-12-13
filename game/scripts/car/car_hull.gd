@@ -7,54 +7,78 @@ const BELT_HEIGHT := 0.9
 
 static var _cache := {}
 
+var _upper := PackedVector3Array()
+var _floor := PackedVector3Array()
+var _max_floor := BELT_HEIGHT - 0.1
+var _last_y := INF
+var _shape: ConvexPolygonShape3D
+
 
 static func shape_for(def: CarDefinition, tuning: CarTuning) -> ConvexPolygonShape3D:
-	if def == null or def.model_scene() == null:
+	var scene := def.model_scene() if def != null else null
+	if scene == null:
 		return null
-	var key := "%s|%.3f|%.3f|%.3f|%.3f|%.1f|%.1f" % [def.model_scene().resource_path, tuning.body_width, floor_height(tuning), tuning.ground_offset(), tuning.wheelbase, def.approach_angle_deg, def.departure_angle_deg]
-	if _cache.has(key):
-		return _cache[key]
-	var points := build_points(def.model_scene(), tuning, def.model_offset, def.trim, def.approach_angle_deg, def.departure_angle_deg)
-	var shape: ConvexPolygonShape3D = null
-	if points.size() >= 4:
-		shape = ConvexPolygonShape3D.new()
-		shape.points = points
-	_cache[key] = shape
-	return shape
+	var path := scene.resource_path if not scene.resource_path.is_empty() else str(scene.get_instance_id())
+	var key := [path, def.model_offset, def.trim, tuning.body_width, tuning.wheelbase, def.approach_angle_deg, def.departure_angle_deg]
+	var floor_y := floor_height(tuning) - tuning.ground_offset()
+	var hull: CarHull = _cache.get(key)
+	if hull != null and hull._last_y == floor_y:
+		return hull._shape
+	# If the sloping floor reaches the belt, its corners no longer move as
+	# a unit. Re-sample those unusual geometries at the requested height.
+	if hull == null or maxf(floor_y, hull._last_y) > hull._max_floor:
+		hull = CarHull.new()
+		hull._prepare(scene, def, tuning, floor_y)
+		_cache[key] = hull
+	return hull._shape_at(floor_y)
 
 
 static func floor_height(tuning: CarTuning) -> float:
 	return tuning.body_center_y - tuning.body_height * 0.5
 
 
-static func build_points(scene: PackedScene, tuning: CarTuning, offset := Vector3.ZERO, trim := "", approach_deg := 0.0, departure_deg := 0.0) -> PackedVector3Array:
+func _prepare(scene: PackedScene, def: CarDefinition, tuning: CarTuning, floor_y: float) -> void:
 	var root := scene.instantiate() as Node3D
-	CarModel.apply_trim(root, trim)
+	CarModel.apply_trim(root, def.trim)
 	var raw := PackedVector3Array()
-	_collect(root, Transform3D(Basis.IDENTITY, offset), raw)
+	_collect(root, Transform3D(Basis.IDENTITY, def.model_offset), raw)
 	root.free()
 	if raw.size() < 4:
-		return PackedVector3Array()
+		return
 	var half_width := tuning.body_width * 0.5
-	var floor_y := floor_height(tuning) - tuning.ground_offset()
 	var belt_y := maxf(BELT_HEIGHT, floor_y + 0.1)
-	var shell := PackedVector3Array()
 	var axle := tuning.wheelbase * 0.5
-	var approach := tan(deg_to_rad(approach_deg))
-	var departure := tan(deg_to_rad(departure_deg))
+	var approach := tan(deg_to_rad(def.approach_angle_deg))
+	var departure := tan(deg_to_rad(def.departure_angle_deg))
 	for p in raw:
+		var x := clampf(p.x, -half_width, half_width)
+		_upper.append(Vector3(x, maxf(p.y, belt_y), p.z))
+		if p.y > belt_y:
+			continue
 		# Past an axle the floor rises at the approach (front, -z) or
 		# departure (rear) angle, so the nose and tail clear a concave curve
 		# the way the real car's bumpers do.
 		var lift := maxf(-p.z - axle, 0.0) * approach + maxf(p.z - axle, 0.0) * departure
-		var floor_here := minf(floor_y + lift, belt_y)
-		var q := Vector3(clampf(p.x, -half_width, half_width), maxf(p.y, floor_here), p.z)
-		if q.y <= belt_y:
-			shell.append(Vector3(q.x, floor_here, q.z))
-			shell.append(Vector3(q.x, belt_y, q.z))
-		else:
-			shell.append(q)
-	return _support_points(shell)
+		_max_floor = minf(_max_floor, belt_y - lift)
+		_floor.append(Vector3(x, minf(lift, belt_y - floor_y), p.z))
+	# Translating the floor adds the same amount to every dot product in
+	# a given direction, so only its original support points are needed.
+	_upper = _support_points(_upper)
+	_floor = _support_points(_floor)
+
+
+func _shape_at(floor_y: float) -> ConvexPolygonShape3D:
+	_last_y = floor_y
+	var points := _upper.duplicate()
+	for p in _floor:
+		points.append(p + Vector3.UP * floor_y)
+	# Other cars may still be using the previous shape.
+	_shape = null
+	var support := _support_points(points)
+	if support.size() >= 4:
+		_shape = ConvexPolygonShape3D.new()
+		_shape.points = support
+	return _shape
 
 
 static func _collect(node: Node, parent: Transform3D, out: PackedVector3Array) -> void:
@@ -76,6 +100,8 @@ static func _collect(node: Node, parent: Transform3D, out: PackedVector3Array) -
 
 
 static func _support_points(points: PackedVector3Array) -> PackedVector3Array:
+	if points.is_empty():
+		return points
 	var picked := {}
 	var golden := PI * (3.0 - sqrt(5.0))
 	for i in DIRECTIONS:

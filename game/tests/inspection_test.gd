@@ -76,6 +76,25 @@ func _set_slider(fraction: float) -> void:
 	_check(is_equal_approx(d.schema.value(row), value), "slider edits " + d.schema.field(row))
 
 
+func _spring_sweep() -> void:
+	panel.select_field("spring_front")
+	await _wait(8)
+	var row := panel.selected_row()
+	var original := d.schema.value(row)
+	var parked := d.showroom.display
+	var shared := parked._shape.shape as ConvexPolygonShape3D
+	var initial := shared.points
+	var profiles := CarHull._cache.size()
+	for fraction in [0.0, 0.25, 0.5, 0.75, 1.0]:
+		_set_slider(fraction)
+		await _wait(1)
+	_check(CarHull._cache.size() == profiles, "spring changes reuse the model geometry")
+	_check(d.car._shape.shape != shared and shared.points == initial, "adjusting the player leaves the parked hull intact")
+	_check(is_equal_approx(d.car._shape.position.y, d.car.tuning.ground_offset()), "the collision shape follows the last spring input")
+	d.schema.set_value(row, original)
+	_check((d.car._shape.shape as ConvexPolygonShape3D).points == initial, "returning to the starting rate restores the hull")
+
+
 func _run() -> void:
 	await _wait(15)
 	panel = d.tuning_panel
@@ -121,6 +140,7 @@ func _run() -> void:
 	panel.select_field("max_steer_deg")
 	await _wait(116)
 	_check(absf(gt.wheels[0].steered.rotation.y) > 0.1, "steering lock turns the actual wheel")
+	await _spring_sweep()
 	panel.visible = false
 	_check(is_zero_approx(gt.wheels[0].steered.rotation.y), "closing restores the parked wheels")
 	d.menu.set_value("car", "roadster")
@@ -144,6 +164,7 @@ func _run() -> void:
 	_orbit(panel.size * Vector2(0.68, 0.45), Vector2(30, -22))
 	await _wait(45)
 	_check(room.inspection.orbit.x > before.x and room.inspection.orbit.z < before.z, "dragging right and up in advanced tuning turns toward the rear and lowers the view")
+	await _spring_sweep()
 	panel.visible = false
 	_check(not d.time.paused and d.camera.current and d.car.visible and d.hud.visible, "Done returns to the running drive")
 	d.time.pause()
