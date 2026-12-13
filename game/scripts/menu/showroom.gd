@@ -21,6 +21,7 @@ var yaw := 0.0
 var spin := 0.0
 var zoom := 1.0
 var lineup := false
+var inspection := GarageInspection.new()
 var _parked := {}
 var _pan := 0.0
 var _wide := 0.0
@@ -69,6 +70,7 @@ func activate() -> void:
 
 
 func deactivate() -> void:
+	inspection.reset()
 	active = false
 	lineup = false
 	visible = false
@@ -123,6 +125,21 @@ func _settle(c: Car) -> void:
 
 
 func _sync_display() -> void:
+	if not drive.menu.active:
+		# During a drive we must inspect the current car even if the phone
+		# has queued a different selection for the next session.
+		var player := drive.car
+		if display == null or display.definition != player.definition:
+			_car_index = CarCatalog.index_of(player.definition.id)
+			if display == null:
+				display = _make_car(player.definition, player.body_color)
+				Graphics.apply_car(display, true)
+			else:
+				_show_car(player.definition)
+		if display.body_color != player.body_color:
+			display.set_paint(player.body_color)
+		_paint_index = -1
+		return
 	var menu := drive.menu
 	var ci := menu.car_index()
 	var pi := menu.paint_index()
@@ -314,6 +331,10 @@ func _prepare_row() -> void:
 func _park_row() -> void:
 	for slot in CarCatalog.count():
 		var index := slot_index(slot)
+		if drive.tuning_panel.visible and index != _car_index:
+			if _parked.has(index):
+				_parked[index].visible = false
+			continue
 		if not CarCatalog.available(index):
 			continue
 		var c := car_at(index)
@@ -365,15 +386,20 @@ func _garage(delta: float) -> Transform3D:
 	var fwd: Vector3 = fr[1]
 	var side: Vector3 = fr[2]
 	key_light.global_transform = Transform3D(Basis.looking_at(Vector3.DOWN, fwd), ground + Vector3.UP * 9.0 - side * 2.0)
-	var angle := 0.715 + 0.8 * _wide + 1.43 * _rear + 0.37 * pull
-	var dist := (7.45 + 2.55 * _wide - 0.59 * _rear + 1.6 * pull) * zoom
-	var elev := 1.52 + 6.84 * _wide + 0.9 * _rear + 1.55 * pull
+	if tuning:
+		inspection.step(drive.tuning_panel, display, delta)
+	# Blend in polar coordinates so even a change between opposite ends of
+	# the car travels around the body instead of cutting through it.
+	var angle := lerp_angle(0.715 + 0.8 * _wide + 0.37 * pull, inspection.orbit.x, _rear)
+	var dist := lerpf((7.45 + 2.55 * _wide + 1.6 * pull) * zoom, inspection.orbit.y, _rear)
+	var elev := lerpf(1.52 + 6.84 * _wide + 1.55 * pull, inspection.orbit.z, _rear)
 	var eye := ground + (fwd * cos(angle) + side * sin(angle)) * dist + Vector3.UP * elev
-	var aim := ground + Vector3.UP * (1.15 - 0.57 * _wide - 0.60 * _rear)
+	var detail := side * inspection.aim.x + Vector3.UP * inspection.aim.y - fwd * inspection.aim.z
+	var aim := ground + (Vector3.UP * (1.15 - 0.57 * _wide)).lerp(detail, _rear)
 	var view := get_viewport().get_visible_rect().size
 	var aspect := view.x / maxf(view.y, 1.0)
 	var fit := minf(aspect, 16.0 / 9.0)
-	var fov := 36.5 + 11.5 * _wide - 3.15 * _rear + 4.3 * pull
+	var fov := lerpf(36.5 + 11.5 * _wide + 4.3 * pull, inspection.fov, _rear)
 	# Keep the same horizontal space for the car and the menu on squarer screens.
 	var half := tan(deg_to_rad(fov * 0.5)) * (16.0 / 9.0) / fit
 	camera.fov = rad_to_deg(atan(half)) * 2.0

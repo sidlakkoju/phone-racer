@@ -47,6 +47,9 @@ var rig: GraphicsRig
 var view: View3D
 var menu: FrontEnd
 var showroom: Showroom
+var _inspecting_drive := false
+var _resume_drive := false
+var _hidden_for_tuning: Array[Node] = []
 var menu_ui: MenuUi
 var track_sketch: TrackSketch
 var pause_menu: PauseMenu
@@ -866,6 +869,7 @@ func _build_menu() -> void:
 		else:
 			Input.emulate_touch_from_mouse = true
 	ui.move_child(tuning_panel, -1)
+	tuning_panel.visibility_changed.connect(_tuning_changed)
 
 
 func _wants_menu() -> bool:
@@ -896,6 +900,7 @@ func start_mode(mode: String, track_id: String) -> void:
 
 
 func enter_menu() -> void:
+	tuning_panel.visible = false
 	time.clear()
 	_watch(null)
 	race.end_race()
@@ -903,7 +908,6 @@ func enter_menu() -> void:
 	show_planner(false)
 	_line_was = line_view.visible
 	line_view.visible = false
-	tuning_panel.visible = false
 	settings_panel.close()
 	car.reset_to(PARK_SPAWN)
 	car.hold = true
@@ -945,6 +949,33 @@ func open_menu_tuning() -> void:
 	tuning_panel.open_garage(showroom)
 
 
+## Tab, Settings, touch and the pit bays all open the same panel. Borrow
+## the grid camera and a display copy, leaving the race and chase pose intact.
+func _tuning_changed() -> void:
+	if not is_inside_tree() or is_queued_for_deletion():
+		return
+	if tuning_panel.visible and not menu.active:
+		_inspecting_drive = true
+		_resume_drive = not time.paused
+		time.pause()
+		for node: Node in [hud, line_view, planner_view, car] + race.ai_cars():
+			if is_instance_valid(node) and node.visible:
+				_hidden_for_tuning.append(node)
+				node.hide()
+		showroom.activate()
+		tuning_panel.open_garage(showroom)
+	elif not tuning_panel.visible and _inspecting_drive:
+		_inspecting_drive = false
+		showroom.deactivate()
+		camera.make_current()
+		for node in _hidden_for_tuning:
+			if is_instance_valid(node):
+				node.show()
+		_hidden_for_tuning.clear()
+		if _resume_drive:
+			time.resume()
+
+
 func _refresh_car() -> bool:
 	if not _apply_car_choice():
 		return false
@@ -959,6 +990,7 @@ func goto(to: String) -> void:
 		return
 	if menu != null and menu.active:
 		menu.close()
+	tuning_panel.visible = false
 	time.clear()
 	_watch(null)
 	car.visible = true
@@ -1220,7 +1252,7 @@ func _on_line_built() -> void:
 
 
 func _marking_cars() -> Array:
-	if menu != null and menu.active:
+	if showroom != null and showroom.active:
 		return showroom.cars()
 	var out := [car]
 	for c: Competitor in race.competitors:
@@ -1389,7 +1421,7 @@ func _process(delta: float) -> void:
 		goto(home())
 	_apply_lighting()
 	_apply_graphics()
-	rig.watched = showroom.display if menu.active else watched_car()
+	rig.watched = showroom.display if showroom.active else watched_car()
 	if Graphics.software_gl() and get_viewport().get_camera_3d() != null:
 		get_viewport().get_camera_3d().far = Graphics.SOFTWARE_GL_FAR
 	if not menu.active:
@@ -1411,7 +1443,7 @@ func _notification(what: int) -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not event.is_pressed() or event.is_echo() or menu.active or settings_panel.visible:
+	if not event.is_pressed() or event.is_echo() or menu.active or settings_panel.visible or tuning_panel.visible:
 		return
 	var key := event as InputEventKey
 	match key.physical_keycode:

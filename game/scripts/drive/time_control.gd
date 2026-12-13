@@ -90,7 +90,7 @@ func _physics_process(delta: float) -> void:
 	var buttons := receiver.buttons if receiver.connected else 0
 	var pressed := buttons & ~_last_buttons
 	_last_buttons = buttons
-	if drive.menu != null and drive.menu.active:
+	if drive.menu != null and (drive.menu.active or drive.tuning_panel.visible):
 		_send_state(delta)
 		return
 	if pressed & BUTTON_PAUSE:

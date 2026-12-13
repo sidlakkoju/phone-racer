@@ -313,9 +313,13 @@ func update(car: Car, delta: float) -> void:
 		var run := 0.0 if control["fans"] == "off" else 1.0
 		_fan_run = move_toward(_fan_run, run, delta / (FAN_SPIN_UP if run > _fan_run else FAN_SPIN_DOWN))
 		_fan_angle = wrapf(_fan_angle + (FAN_IDLE + FAN_PER_MS * absf(car.speed)) * _fan_run * _fan_run * delta, -PI, PI)
-		for f in _fans:
-			var rest: Transform3D = f["rest"]
-			(f["node"] as Node3D).transform = Transform3D(rest.basis * Basis(f["axis"], _fan_angle), rest.origin)
+		_spin_fans(_fan_angle)
+
+
+func _spin_fans(angle: float) -> void:
+	for f in _fans:
+		var rest: Transform3D = f["rest"]
+		(f["node"] as Node3D).transform = Transform3D(rest.basis * Basis(f["axis"], angle), rest.origin)
 
 
 func _update_deployables(car: Car, delta: float) -> void:
@@ -375,7 +379,15 @@ func pose(amount: float, wing_mode := "high") -> void:
 	_apply_all()
 
 
-func _apply_all() -> void:
+## Showroom only. Draw a sample of the authored travel without writing control
+## overrides, native aero weights or saved settings. An empty group restores
+## the current automatic or manually selected pose.
+func preview(group := "", travel := 0.0, fan_angle := 0.0) -> void:
+	_apply_all(group, travel)
+	_spin_fans(fan_angle if group == "fans" else _fan_angle)
+
+
+func _apply_all(preview_group := "", stroke := 0.0) -> void:
 	var total := 0.0
 	for m in MODES:
 		total += _weight[m]
@@ -384,6 +396,8 @@ func _apply_all() -> void:
 		var rest: Transform3D = p["rest"]
 		var group: String = p["group"]
 		var amount := 1.0 if group == "aero" else _ease(_state[group])
+		if group == preview_group and group != "aero":
+			amount = stroke
 		if p.has("slide"):
 			var travel := rest.basis * (p["slide"] as Vector3) * amount
 			if p.has("contacts"):
@@ -395,13 +409,18 @@ func _apply_all() -> void:
 			continue
 		var angles: Dictionary = p["angles"]
 		var angle: float = angles["high"]
-		if (group == "wing" or group == "aero") and total > 0.0:
+		if group == "aero" and preview_group == "aero":
+			# The GT3 RS links the two flap pairs and upper wing. The
+			# air-brake stroke beyond high downforce is for braking only.
+			angle = lerpf(angles["low"], angles["high"], stroke)
+		elif (group == "wing" or group == "aero") and total > 0.0:
 			var start: float = p["pitch_start"]
 			if start > 0.0:
 				amount = smoothstep(start, 1.0, amount)
-			angle = 0.0
-			for m in MODES:
-				angle += angles[m] * _weight[m] / total
+			if group != preview_group:
+				angle = 0.0
+				for m in MODES:
+					angle += angles[m] * _weight[m] / total
 		var basis := rest.basis
 		if p["axis"] != Vector3.ZERO:
 			basis = rest.basis * Basis(p["axis"], angle * amount)

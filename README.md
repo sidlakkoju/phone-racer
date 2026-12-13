@@ -145,7 +145,11 @@ The simulator has no Metal support for Godot, so it renders with the OpenGL Comp
 
 On the GT3 RS, select either door to open or close it independently. Select the rear wing or a front duct for **Active aero**. In **Auto**, the front flaps and upper rear wing flatten on fast full-throttle straights, add tyre load for corners and act as an air brake under hard braking. Drag and grip change as the surfaces move. Picking a fixed position overrides Auto, including during braking. Switch to the cockpit for live shift lights, lap times, a circuit map and pedal inputs.
 
-On the car screen, choose **Lineup** (G) to see the starting grid and click a car. The arrow keys also change the selection. Drag to rotate the selected car. Choose **Tune** (T), then click the rear wing for downforce or the rear wheels for steering and torque vectoring. The left menu has the complete setup, including phone, feedback and race controls. **Save** writes your tune. **Done** returns to the menu with the current adjustments.
+On the car screen, choose **Lineup** (G) to see the starting grid and click a car. The arrow keys also change the selection. Drag to rotate the selected car.
+
+**Tune** (T) and **Settings → Advanced tuning** open the same 3D inspector. Drag to orbit and scroll or use +/− to zoom. Click a part or select a setting on the left to bring it into view. Try **Front downforce** for the Roadster hood flap or a cutaway of the GT3 RS front ducts. Choose **Whole car** to pick another part. Click the rear wheels for rear steering and torque vectoring.
+
+The aero preview illustrates the selected load using the model’s available travel. **Replay** shows the movement again. During driving, speed, braking and the active aero controls determine the actual position. Opening tuning during a drive pauses the session. **Done** or Esc restores the previous view and pause state with adjustments applied. **Save** keeps the tune for future sessions.
 
 In a race, **F1** shows standings and the detailed HUD. **M** toggles the map overview. Settings (Tab in the menu) includes lighting, graphics and speed units.
 
