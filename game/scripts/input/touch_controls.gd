@@ -113,7 +113,7 @@ func _ready() -> void:
 func active() -> bool:
 	if drive == null or drive.menu == null:
 		return false
-	return not drive.menu.active and not drive.settings_panel.visible and not drive.tuning_panel.visible
+	return drive.roadster_console == null and not drive.menu.active and not drive.settings_panel.visible and not drive.tuning_panel.visible
 
 
 func paused() -> bool:
@@ -541,14 +541,27 @@ func _down(index: int, p: Vector2) -> bool:
 			HapticsLink.tap()
 		_claim(index, "rewind", p)
 		return true
+	var cards := drive.car_controls
+	if cards != null and drive.camera.is_inside():
+		if cards.open_id == "display" and cards.card_rect.has_point(p):
+			_claim(index, "display_card", p)
+			return true
+		if not cards.display_hit(p).is_empty():
+			_claim(index, "display", p)
+			return true
+		if cards.open_id == "display":
+			cards.open_id = ""
+	_drive_down(index, p)
+	return true
+
+
+func _drive_down(index: int, p: Vector2) -> void:
 	if _r("brake_zone").has_point(p):
 		_pedal_down(index, "brake", p)
-		return true
-	if _r("throttle_zone").has_point(p):
+	elif _r("throttle_zone").has_point(p):
 		_pedal_down(index, "throttle", p)
-		return true
-	_claim(index, "center", p)
-	return true
+	else:
+		_claim(index, "center", p)
 
 
 func _pedal_down(index: int, owner: String, p: Vector2) -> void:
@@ -635,11 +648,20 @@ func _move(index: int, p: Vector2) -> void:
 
 
 func _promote_holds() -> void:
-	for t: Dictionary in _touches.values():
-		if t["owner"] != "center":
+	for index: int in _touches:
+		var t: Dictionary = _touches[index]
+		if t["owner"] != "center" and t["owner"] != "display":
 			continue
-		var travel := (t["pos"] as Vector2).distance_to(t["start"])
-		if _clock - float(t["at"]) >= HOLD_LOOK_BACK and travel < TAP_TRAVEL * float(_l.get("u", 1.0)):
+		var moved := (t["pos"] as Vector2).distance_to(t["start"]) >= TAP_TRAVEL * float(_l.get("u", 1.0))
+		var held := _clock - float(t["at"]) >= HOLD_LOOK_BACK
+		# The glass overlaps the pedal zone. A slide or hold still drives.
+		if t["owner"] == "display" and (held or moved):
+			drive.car_controls.open_id = ""
+			var current: Vector2 = t["pos"]
+			_drive_down(index, t["start"])
+			t = _touches[index]
+			t["pos"] = current
+		if t["owner"] == "center" and held and not moved:
 			t["owner"] = "look_back"
 			HapticsLink.tap()
 
@@ -669,7 +691,12 @@ func _up(index: int, p: Vector2, canceled: bool) -> bool:
 	if not inside:
 		return true
 	var grow := 12.0 * u
-	if owner == "center":
+	if owner == "display" and p.distance_to(t["start"]) < TAP_TRAVEL * u:
+		drive.car_controls.tap(t["start"])
+	elif owner == "display_card" and p.distance_to(t["start"]) < TAP_TRAVEL * u:
+		if drive.car_controls.open_id == "display":
+			drive.car_controls.press_card(p)
+	elif owner == "center":
 		if p.distance_to(t["start"]) < TAP_TRAVEL * u:
 			HapticsLink.tap()
 			_pulse(BUTTON_NEXT_VIEW)
@@ -991,6 +1018,9 @@ func _draw_toast() -> void:
 
 func _draw_coach() -> void:
 	var k := spring("coach", 1.0 if coach_showing() else 0.0, 8.0, 1.0)
+	# A cockpit card can sit over the throttle hint as well as the centre.
+	var card := drive.car_controls != null and drive.car_controls.open_id != ""
+	k *= 1.0 - spring("coach_card", 1.0 if card else 0.0, 20.0, 1.0)
 	if k < 0.01:
 		return
 	var u: float = _l["u"]
@@ -1014,7 +1044,6 @@ func _draw_coach() -> void:
 		_shadow_text(c, "Brake" if side == 0 else "Throttle", Graphite.title(), _px(22), Color.WHITE)
 		_shadow_text(c + Vector2(0, 19.0 * u), "TOUCH HIGHER FOR MORE", Graphite.caps(), _px(9), Color.WHITE)
 	var mid := _r("center").get_center().x
-	_fade = k * (1.0 - spring("coach_mid_hide", 1.0 if drive.car_controls != null and drive.car_controls.open_id != "" else 0.0, 14.0, 1.0))
 	_shadow_text(Vector2(mid, size.y * 0.52), "MIDDLE", Graphite.caps(), _px(9), Color(1, 1, 1, 0.9))
 	_shadow_text(Vector2(mid, size.y * 0.52 + 15.0 * u), "TAP · VIEW", Graphite.caps(), _px(9), Color(1, 1, 1, 0.75))
 	_shadow_text(Vector2(mid, size.y * 0.52 + 30.0 * u), "HOLD · LOOK BACK", Graphite.caps(), _px(9), Color(1, 1, 1, 0.75))

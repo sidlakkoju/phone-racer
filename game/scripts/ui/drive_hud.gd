@@ -156,6 +156,8 @@ func _draw() -> void:
 	_draw_alerts(racing)
 	if not compact and (receiver == null or not receiver.local):
 		var hint := "F1 details    M map    Esc pause" if not racing else "F1 standings    M map    P pause"
+		if watched == null and car.definition.id == "roadster":
+			hint += "    I display"
 		if show_details:
 			hint = "F1 hide details   Tab tuning   R reset   C camera   V line   B mirror   [ ] watch   M map   P pause   Hold ⌫ rewind"
 		if watched != null and not drive.race.hot_lap:
