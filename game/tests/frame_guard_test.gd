@@ -143,16 +143,23 @@ func _web_density() -> void:
 	var hd := Vector2i(1920, 1080)
 	var dense := Vector2i(2500, 1405)
 	var old := Graphics.WEB_MAX_PIXEL_RATIO / 2.5
-	var full := Graphics.web_density(dense, 2.5, false, 1.0, 1.0, false)
+	var full := Graphics.web_density(dense, 2.5, false, 1.0, false)
 	_check(is_equal_approx(pow(full / old, 2.0), 2.0), "web: high density can use twice as many scene pixels")
-	_check(is_equal_approx(Graphics.web_density(hd, 1.0, false, 1.0, 1.0, false), 1.0), "web: never supersample a 1x canvas")
-	_check(is_equal_approx(Graphics.web_density(hd, 2.0, false, 1.0, 1.0, false), 1.0), "web: a 2x laptop can reach native resolution")
-	_check(is_equal_approx(Graphics.web_density(dense, 2.5, false, 1.0, 1.0, true), old), "web: first desktop cut removes extra pixels")
-	_check(is_equal_approx(Graphics.web_density(dense, 2.5, false, 1.0, 0.7, true), old * 0.7), "web: desktop minimum is unchanged")
-	_check(is_equal_approx(Graphics.web_density(hd, 2.0, true, 0.5, 1.0, false), sqrt(0.5)), "web: double the samples on a 2x phone")
-	_check(is_equal_approx(Graphics.web_density(hd, 2.0, true, 0.5, 0.6, false), 0.3), "web: phone minimum is unchanged")
-	_check(is_equal_approx(Graphics.web_density(hd * 2, 2.0, true, 0.5, 1.0, false), 0.5), "web: no extra pixels above the phone budget")
-	_check(is_equal_approx(Graphics.web_density(hd * 3, 3.0, false, 1.0, 1.0, false), 2.0 / 3.0), "web: a 6K canvas caps the extra detail at 4K")
+	_check(is_equal_approx(Graphics.web_density(hd, 1.0, false, 1.0, false), 1.0), "web: never supersample a 1x canvas")
+	_check(is_equal_approx(Graphics.web_density(hd, 2.0, false, 1.0, false), 1.0), "web: a 2x laptop can reach native resolution")
+	_check(is_equal_approx(Graphics.web_density(dense, 2.5, false, 1.0, true), old), "web: first desktop cut removes extra pixels")
+	_check(is_equal_approx(Graphics.web_density(dense, 2.5, false, 0.7, true), old * 0.7), "web: desktop minimum is unchanged")
+	_check(is_equal_approx(Graphics.web_density(hd, 2.0, true, 1.0, false), 1.0), "web: a 2x phone draws at its full canvas resolution")
+	var phone := Vector2i(2556, 1008)
+	var sharp := Graphics.web_density(phone, 3.0, true, 1.0, false)
+	_check(is_equal_approx(sharp * sharp * phone.x * phone.y, Graphics.WEB_TOUCH_DETAIL_PIXELS), "web: a 3x phone uses the 1080p area budget")
+	var previous := 1.0
+	for step: Array in FrameGuard.WEB_TOUCH_STEPS:
+		var density := Graphics.web_density(phone, 3.0, true, step[1], step[0])
+		_check(density < previous and density >= sharp * 0.75 and density * 3.0 >= 2.0, "web: phone guard keeps at least two samples per CSS pixel on an 852x336 screen")
+		previous = density
+	_check(is_equal_approx(Graphics.web_density(hd * 2, 2.0, true, 1.0, false), 0.5), "web: tablets respect the phone pixel budget")
+	_check(is_equal_approx(Graphics.web_density(hd * 3, 3.0, false, 1.0, false), 2.0 / 3.0), "web: a 6K canvas caps the extra detail at 4K")
 
 
 # Exercise the web viewport arrangement on a headless desktop build.

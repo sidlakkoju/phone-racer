@@ -1,7 +1,7 @@
 {
   "_about": [
     "The web build's content packs (tools/web/split_pck.py). The page starts the game with the core pack,",
-    "everything not listed here, and fetches these after the menu shows, in this order. The game waits for",
+    "everything not listed here, and fetches these as the track builds, in this order. The game waits for",
     "one when it needs a file in it (scripts/web/web_content.gd). Patterns are matched against whole paths",
     "under res://; * crosses folders. A file left out stays in the core, which is always safe.",
     "tools/web/pack_check.gd fails the build when a file in the core refers to one moved here.",
@@ -19,7 +19,7 @@
     },
     {
       "name": "car-gt3rs",
-      "files": ["cars/gt3rs/*.glb", "cars/gt3rs/*.png"],
+      "files": ["cars/gt3rs/hd/*.glb", "cars/gt3rs/hd/*.png"],
       "phones_on_demand": true
     },
     {

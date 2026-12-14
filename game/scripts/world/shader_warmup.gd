@@ -1,6 +1,6 @@
 class_name ShaderWarmup
 extends Node3D
-## Builds the web version's shaders before they are needed, behind a cover.
+## Builds the web version's shaders before they are needed.
 ##
 ## WebGL (Godot's Compatibility renderer) compiles a material's shader program the
 ## first time it draws, and which program it needs depends on more than the material:
@@ -15,13 +15,12 @@ extends Node3D
 ## spot, both, and a spot with shadows, each light black and 0.2 m across, in front of
 ## a camera of its own high above the world, out of reach of the scene's lights.
 ## Proxies go up in batches sized to keep frames short and come down two frames later,
-## while something covers the picture (the page's loading screen, or the last frame
-## held on screen). The materials are those of every GeometryInstance3D in the scene,
-## hidden ones too, plus a hidden spare of each car, drawn as a car nobody watches (the
-## grid's and the AI's). The catalogue's other cars aren't loaded at the start: the
-## menu warms one up the first time it shows it (Showroom), and its materials stay so
-## its programs aren't freed. Materials that share a shader share its programs, so one of
-## them stands for all. Which contexts a material gets follows the scene's lights:
+## offscreen during the first touch menu or behind the loading card otherwise.
+## The materials come from every GeometryInstance3D in the scene, hidden ones too,
+## plus a spare of each racing car drawn as a car nobody watches (the grid and AI).
+## Showroom warms a parked preview's detailed model when it is first selected.
+## One material stands for all that share a shader. Which contexts a material gets
+## follows the scene's lights:
 ## their kind, their cull mask, where the static ones reach (a car's lights reach
 ## anywhere, its beams only the playground), and whether the lighting can turn them on.
 ##
@@ -86,6 +85,11 @@ var _batch := FIRST_BATCH
 var _up: Array = []
 var _cells: Array[Node3D] = []
 var _rig: Node3D
+## On the first touch-web load the menu keeps its camera and can accept
+## input as soon as it has drawn. Only the tiny proxies use this viewport.
+var background := false
+var _background_view: SubViewport
+var _planned_state := ""
 var _eye: Camera3D
 var _was: Camera3D
 var _spares: Node3D
@@ -126,15 +130,29 @@ func _run() -> void:
 	await get_tree().process_frame
 	if not is_inside_tree():
 		return
-	# The window's camera: on phones a View3D draws the 3D picture from its place.
-	var cam := get_viewport().get_camera_3d()
-	if cam == null:
-		_finish()
-		return
+	if background:
+		_background_view = SubViewport.new()
+		_background_view.size = Vector2i(128, 64)
+		_background_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		_background_view.positional_shadow_atlas_size = drive.view_3d().positional_shadow_atlas_size
+		add_child(_background_view)
+		# The menu camera has drawn its first frame. Keep preparing the
+		# driving shaders while the player chooses a car and track.
+		WebPage.ready()
+		# Present the menu and let the far-shadow readback finish before
+		# attaching terrain physics. Driving waits for both.
+		for i in 3:
+			await get_tree().process_frame
+			if not is_inside_tree():
+				return
 	if prepare.is_valid():
 		await prepare.call()
 		if not is_inside_tree():
 			return
+	if get_viewport().get_camera_3d() == null:
+		_finish()
+		return
+	_planned_state = state_key()
 	_spares = Node3D.new()
 	_spares.name = "Cars"
 	_spares.visible = false
@@ -199,14 +217,16 @@ func _finish() -> void:
 		_rig.queue_free()
 		_rig = null
 	if _eye != null:
-		if _eye.current and is_instance_valid(_was):
+		if not background and _eye.current and is_instance_valid(_was):
 			_was.make_current()
 		_eye.queue_free()
 		_eye = null
 	if _spares != null:
 		_spares.queue_free()
 		_spares = null
-	warmed_key = state_key()
+	# A lighting or tier change during a background pass needs a fresh
+	# warm-up before driving.
+	warmed_key = _planned_state if _planned_state == state_key() else ""
 	for def: CarDefinition in _cars:
 		warmed_cars[def.id] = warmed_key
 	finished.emit()
@@ -224,7 +244,9 @@ func _add_spares() -> void:
 	var root: Node = drive if drive != null else get_parent()
 	for n in root.find_children("*", "Car", true, false):
 		var def := (n as Car).definition
-		if def != null and not _cars.has(def):
+		# A showroom preview is drawn by _plan, but it never races.
+		# Its shaders cannot stand in for the full car with the same id.
+		if def != null and def == CarCatalog.find(def.id) and not _cars.has(def):
 			_cars.append(def)
 	for def in _cars:
 		if not is_inside_tree():
@@ -507,7 +529,10 @@ func _build_rig(cam: Camera3D) -> void:
 	_eye.environment = cam.environment
 	_eye.attributes = cam.attributes
 	_eye.compositor = cam.compositor
-	add_child(_eye)
+	if background:
+		_background_view.add_child(_eye)
+	else:
+		add_child(_eye)
 	_eye.global_transform = Transform3D(Basis(), EYE_AT)
 	_eye.make_current()
 	_rig = Node3D.new()

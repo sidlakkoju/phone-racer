@@ -72,6 +72,59 @@ impl NativeTrack {
         n
     }
 
+    /// The web export runs the normal generator once, for the built-in circuit only.
+    /// Keep the original precision of the profile and terrain, including the solid mask.
+    #[func]
+    fn bake_elevation(&self) -> VarArray {
+        let mut data = VarArray::new();
+        let Some(t) = &self.track else { return data };
+        let Some(g) = &t.terrain else { return data };
+        if !t.crossings.is_empty() {
+            return data;
+        }
+        for v in [&t.heights, &t.grade, &t.vcurv, &t.bank] {
+            data.push(&PackedFloat64Array::from(v.as_slice()).to_variant());
+        }
+        data.push(&(t.elevation_seed as i64).to_variant());
+        data.push(&PackedFloat64Array::from(&[g.x0, g.z0, g.cell, g.nx as f64, g.nz as f64][..]).to_variant());
+        data.push(&PackedFloat32Array::from(g.h.as_slice()).to_variant());
+        data.push(&PackedByteArray::from(g.solid.as_slice()).to_variant());
+        data
+    }
+
+    /// Restore the result of bake_elevation onto a freshly sampled flat track.
+    /// A missing or incompatible bake falls back to the paced generator.
+    #[func]
+    fn restore_elevation(&mut self, data: VarArray) -> bool {
+        let Some(t) = self.track.as_mut().and_then(Arc::get_mut) else { return false };
+        if !t.crossings.is_empty() || t.terrain.is_some() || data.len() != 8 {
+            return false;
+        }
+        let mut fields = data.iter_shared();
+        let mut profile = || fields.next()?.try_to::<PackedFloat64Array>().ok().filter(|v| v.len() == t.n());
+        let (Some(heights), Some(grade), Some(vcurv), Some(bank)) = (profile(), profile(), profile(), profile()) else { return false };
+        let Ok(seed) = data.at(4).try_to::<i64>() else { return false };
+        let Ok(grid) = data.at(5).try_to::<PackedFloat64Array>() else { return false };
+        let Ok(h) = data.at(6).try_to::<PackedFloat32Array>() else { return false };
+        let Ok(solid) = data.at(7).try_to::<PackedByteArray>() else { return false };
+        let &[x0, z0, cell, w, d] = grid.as_slice() else { return false };
+        let (nx, nz) = (w as usize, d as usize);
+        if nx < 2 || nz < 2 || !x0.is_finite() || !z0.is_finite() || !cell.is_finite() || cell <= 0.0 || nx.checked_mul(nz) != Some(h.len()) || (nx - 1) * (nz - 1) != solid.len() {
+            return false;
+        }
+        let terrain = racer_core::elevation::Terrain { x0, z0, cell, nx, nz, h: h.as_slice().to_vec(), solid: solid.as_slice().to_vec() };
+        for (p, &y) in t.points.iter_mut().zip(heights.as_slice()) {
+            p.y = y;
+        }
+        t.heights = heights.as_slice().to_vec();
+        t.grade = grade.as_slice().to_vec();
+        t.vcurv = vcurv.as_slice().to_vec();
+        t.bank = bank.as_slice().to_vec();
+        t.elevation_seed = seed as u64;
+        t.terrain = Some(Arc::new(terrain));
+        true
+    }
+
     /// `build_elevated` in steps, for the web build, which has no threads: `elevate_begin`,
     /// then `elevate_step` (a frame's worth each) until it returns true, then
     /// `elevate_finish`, which returns what `build_elevated` does. The track is the same

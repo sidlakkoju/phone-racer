@@ -39,12 +39,12 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   Compatibility treats colours and textures as sRGB.
 - WebGL compiles a shader for each material and kind of light the first time it is
   drawn, which used to hitch the first lap. `ShaderWarmup`
-  (`game/scripts/world/shader_warmup.gd`) draws them all behind the loading card
-  ("Preparing the graphics"): every material in the scene, hidden ones and the
-  other catalogue cars included, on tiny proxies in front of a camera of its own,
+  (`game/scripts/world/shader_warmup.gd`) draws the materials of the loaded
+  cars and scenery, hidden ones included, on tiny proxies in front of its own camera,
   in each light context it can meet (none, omni, spot, both, shadowed spot). It
-  runs at boot, after a track rebuild, and before driving when the lighting
-  changed in the menu. Native builds skip it; `PHONE_RACER_WARMUP=1` forces it on
+  runs offscreen while the first touch menu is interactive. A drive waits for
+  outstanding work. Desktop startup, track rebuilds and changes of lighting
+  still use the loading card. Native builds skip it. `PHONE_RACER_WARMUP=1` forces it on
   for a test (`game/tests/shader_warmup_test.gd`).
 - `shell.html` answers WebGL state queries the engine makes every frame from state
   it tracks, since each one stalls the page waiting for the GPU process.
@@ -53,17 +53,21 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   Shaders still have to read 16 textures at most, so the terrain leaves out its
   detail normal maps on the web, and shaders only declare the floodlight textures
   they read.
-- `graphics.gd` uses its `WEB` profile and a lower resolution on touch devices.
-  Phones report at most a 2x screen to the engine (`shell.html`); the 3D picture is
-  sized from the real ratio, so only the UI is drawn on the smaller canvas.
+- `tools/web/bake_start.gd` runs in the web copy after import. It stores the
+  generated circuit elevation, terrain and solid mask, and the opening models'
+  collision shapes and shadow meshes. The export compares the saved data with
+  the generated samples and hulls. Drawn tracks still build as usual, and a tune
+  that changes hull geometry uses the usual car hull builder.
+- Touch screens use the web profile with 2x MSAA. Phones allow up to 3x canvas
+  density, tablets 2x. The HUD always uses the canvas resolution.
 - The export runs from a copy of `game/` in `build/web-game`, where
   `web_textures.py` imports the large 3D textures VRAM compressed (many are
   Lossless in `game/`, which the web would decode on load and keep uncompressed on
   the GPU). Its rules list per texture group which formats and size limits apply;
   `python3 tools/web/web_textures.py --list game` prints the result.
-  The copy's GT3 RS definition also points at its detailed model, which the game
-  shows wherever it exists, and the web packs leave out the low-detail model and
-  its textures (`DETAILED_ONLY`).
+  The core includes the smaller GT3 RS for its parked grid slot. The detailed
+  model stays in its own pack and replaces the preview on selection. All three
+  cars appear on the opening screen without waiting for that download.
   It also imports the copy's models without shadow meshes, a second
   position-only copy of each mesh: the shadow pass draws the full meshes instead.
 - There are two packs: `index.pck` with the textures in desktop GPU formats
@@ -83,7 +87,7 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   the core. `pack_check.gd` fails the build if a resource in one pack refers to
   one in a later pack (car definitions on the web name their model by path,
   `web_cars.py`, so a car's model can wait in its own pack).
-- Once the menu is up, the page downloads the later packs one at a time at low
+- As the circuit builds, the page downloads the later packs one at a time at low
   priority, writes each into the engine's file system between frames and the game
   mounts it (`WebContent`, `game/scripts/web/web_content.gd`, about 1 ms each). On a
   touch device `car-gt3rs` and `extras` only go into the service worker's cache
@@ -91,8 +95,9 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   the phone's memory until then. Anything that needs a later pack asks for it
   first: picking the GT3 RS, a sky, the playground or starting a drive waits
   behind a "Downloading" card with the bytes so far, and the car or sky changes
-  when it is in. The menu opens on the Roadster from the core pack. It waits
-  up to 20 s for the saved sky before using the core sky. A download that makes no
+  when it is in. The menu opens on the Roadster from the core pack. A saved
+  sky downloads during construction with daylight available until it arrives.
+  A download that makes no
   progress for 20 s is dropped and retried; after two failures the card says it
   can't download it and is retrying.
   `?packs=hold` downloads nothing until asked (to test the waits), `?packs=lazy`
@@ -104,15 +109,14 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   the 120 FPS setting, touch devices to 60 FPS. Saved settings win. The page
   skips whole display frames when needed, so a 120 Hz screen can show every frame
   at 120 or every other frame at 60. A 60 Hz screen still draws once per refresh.
-- At full quality, a high-density canvas can use up to twice the 3D pixels of
-  the baseline (1.65 pixels per CSS pixel and 1800 rows on desktop, the tier's
-  own scale on touch). Extra detail stops at the canvas size, 4K worth of pixels
-  on desktop or 1080p worth on touch. The HUD stays at canvas resolution.
-  `?GFX_OUTPUT=<fraction>` sets the baseline directly and skips the extra detail.
-- FrameGuard removes the extra pixels if a quarter of a second's frames miss
-  the 60 fps floor (or the display rate, if lower). The first step also cuts
-  desktop MSAA to 2x or phone resolution to 90% of baseline. Later steps reduce
-  scale to 70% on desktop or 60% on touch. Recovery takes at least eight good
+- Desktop can use twice the baseline 3D pixels (1.65 pixels per CSS pixel,
+  1800 rows), up to the canvas and 4K area. Touch uses the canvas up to
+  1920 × 1080 pixels by area on every tier. `?GFX_OUTPUT=<fraction>` overrides
+  that starting size.
+- FrameGuard steps down when a quarter of a second's frames miss 60 fps (or
+  the display rate if lower). Desktop trades 4x MSAA for 2x and reduces the
+  scale to 70% of baseline. Touch steps down to 75% of the starting size,
+  without an additional tier multiplier. Recovery takes at least eight good
   seconds per step. The last automatic step disables blur. Changing shadow mode
   would compile shaders mid-drive, so that only happens by hand.
   `?GFX_GUARD=<0-6>` holds a level. 5 draws the sun shadow only near the camera
@@ -132,11 +136,11 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   or around from the hood or bumper, or for a moment after a cut (the chase
   camera's snap or blend, or a teleport); a long frame is not a cut. At night it
   is at half strength, and the FrameGuard turns it off from its last level. It is
-  a setting (Settings, Motion blur), on unless the browser asks for reduced
-  motion. `?GFX_BLUR=1` or `=0` forces it on or off, and
+  a setting (Settings, Motion blur), off by default on touch screens and when
+  the browser asks for reduced motion. `?GFX_BLUR=1` or `=0` forces it on or off, and
   `?GFX_BLUR_NIGHT=<x>` sets the night strength, for comparisons.
 - `?perf=1` shows frame times, missed frames, WebGL calls and draws per frame, the
-  canvas size and the guard's level in a corner, and returns them from
+  canvas and 3D sizes and the guard's level in a corner, and returns them from
   `phoneRacer.perf()`.
 - Each car on the web gets a soft contact shadow under its body and tyres
   (`CarContactShadow`, `game/scripts/car/car_contact_shadow.gd`): one draw per car,

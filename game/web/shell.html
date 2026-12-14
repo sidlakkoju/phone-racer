@@ -97,6 +97,13 @@ body.touch .only-desk { display: none; }
 /* Room for it on a phone held sideways: the car goes, and on the shortest screens the controls. */
 @media (max-height: 500px) { body.homehint .car { display: none; } body.homehint #loading, body.homehint #ready { gap: 18px; } }
 @media (max-height: 340px) { body.homehint #loading .hints { display: none; } }
+/* Once the engine can unlock audio, allow the motion prompt during the build. */
+#loading.enabling .hints, #loading.enabling .car { display: none; }
+@media (max-height: 500px) {
+	#loading.enabling { gap: 14px; }
+	#loading.enabling .card { padding: 12px 20px; }
+}
+@media (max-height: 340px) { #loading.enabling .title { display: none; } }
 </style>
 $GODOT_HEAD_INCLUDE
 </head>
@@ -239,9 +246,8 @@ window.phoneRacer = {
 // (third...) frame. Engine.max_fps would instead skip frames by the clock, which
 // beats against the display.
 //
-// Phones: a 3x screen makes the canvas 3x the page's size in each direction.
-// Report at most 2x to the engine (the 3D picture is sized to match in
-// graphics.gd, from realPixelRatio), so only the menus and HUD get softer.
+// Allow a Retina phone canvas up to 3x. Keep the tablet cap at 2x to
+// bound the HUD buffers. Graphics.web_density budgets the 3D separately.
 (function () {
 	const pr = window.phoneRacer;
 	const raf = window.requestAnimationFrame.bind(window);
@@ -314,7 +320,7 @@ window.phoneRacer = {
 					get() {
 						const real = read.call(window) || 1;
 						pr.realPixelRatio = real;
-						return Math.min(real, 2);
+						return Math.min(real, Math.min(screen.width, screen.height) < 600 ? 3 : 2);
 					},
 				});
 			} catch (e) { /* keep the real ratio */ }
@@ -495,7 +501,7 @@ window.phoneRacer = {
 			missed: +(100 * iv.filter((v) => v > period * 1.5).length / Math.max(1, iv.length)).toFixed(1),
 			cpu50: +pct(frames.map((f) => f[1]), 0.5).toFixed(1), cpu95: +pct(frames.map((f) => f[1]), 0.95).toFixed(1),
 			gl: Math.round(mean(frames.map((f) => f[2]))), draws: Math.round(mean(frames.map((f) => f[3]))),
-			canvas: c.width + 'x' + c.height, dpr: window.devicePixelRatio, realDpr: pr.realPixelRatio,
+			world: pr.world, canvas: c.width + 'x' + c.height, dpr: window.devicePixelRatio, realDpr: pr.realPixelRatio,
 			hz: pr.displayHz, divisor: pr.frameDivisor, guard: pr.guard || '0',
 		};
 	};
@@ -504,7 +510,7 @@ window.phoneRacer = {
 	document.addEventListener('DOMContentLoaded', () => document.body.appendChild(box));
 	setInterval(() => {
 		const s = pr.perf();
-		box.textContent = `${s.fps} fps  p95 ${s.p95} ms  missed ${s.missed}%\ncpu ${s.cpu50}/${s.cpu95} ms  gl ${s.gl}  draws ${s.draws}\n${s.canvas} @${s.dpr}x (${s.realDpr}x)  ${s.hz} Hz /${s.divisor}  guard ${s.guard}`;
+		box.textContent = `${s.fps} fps  p95 ${s.p95} ms  missed ${s.missed}%\ncpu ${s.cpu50}/${s.cpu95} ms  gl ${s.gl}  draws ${s.draws}\n${s.canvas} @${s.dpr}x (${s.realDpr}x)  ${s.hz} Hz /${s.divisor}  ${s.world} guard ${s.guard}`;
 	}, 500);
 }());
 </script>
@@ -518,7 +524,7 @@ const engine = new Engine(GODOT_CONFIG);
 // Content packs. The game starts with the core pack (everything the menu shows) and
 // the rest comes in packs of its own (tools/web/packs.json, listed in config.js):
 // the sounds, the other skies, the GT3 RS, the playground, the parts of drawn tracks.
-// Once the game is up (startPacks), each is fetched in turn at low priority, through
+// Once the engine is up (startPacks), each is fetched in turn at low priority, through
 // the service worker, which keeps it like the rest; then it is put in the file system
 // between frames and the game mounts it (onPack, scripts/web/web_content.gd). When the
 // game needs one first it asks for it (wantPack), and waits behind its busy card.
@@ -709,6 +715,11 @@ const engine = new Engine(GODOT_CONFIG);
 	// The engine is running, but the game builds its first scene before it draws;
 	// web_page.gd calls onGameReady from its first frame.
 	function started() {
+		// Overlap the drive audio with track construction and shader compilation.
+		if (window.phoneRacer.touch) {
+			window.phoneRacer.startPacks();
+			offerSteering();
+		}
 		stage.textContent = 'Building the circuit';
 		amount.textContent = '';
 		bar.classList.add('busy');
@@ -732,16 +743,31 @@ const engine = new Engine(GODOT_CONFIG);
 	}
 
 	function showGame() {
+		performance.mark('phone-racer-menu');
 		loading.hidden = true;
-		window.phoneRacer.startPacks();
 		document.body.classList.add('started');
 		if (!window.phoneRacer.touch) {
+			window.phoneRacer.startPacks();
 			document.getElementById('canvas').focus();
 			return;
 		}
+		if (steeringRequested) return;
+		ready.insertBefore(go, ready.querySelector('.label'));
+		go.textContent = 'Tap to drive';
 		ready.appendChild(homeHint);
 		ready.hidden = false;
-		document.getElementById('go').addEventListener('click', () => {
+	}
+
+	const go = document.getElementById('go');
+	let steeringRequested = false;
+	function offerSteering() {
+		loading.classList.add('enabling');
+		go.textContent = 'Enable tilt steering';
+		loading.insertBefore(go, homeHint);
+		go.addEventListener('click', () => {
+			steeringRequested = true;
+			loading.classList.remove('enabling');
+			go.hidden = true;
 			window.phoneRacer.resumeAudio();
 			showHint(false);
 			window.phoneRacer.listenForTilt().then((state) => {
@@ -866,7 +892,7 @@ const engine = new Engine(GODOT_CONFIG);
 			const controlled = new Promise((resolve) => sw.addEventListener('controllerchange', resolve, { once: true }));
 			return Promise.race([
 				registered.then(() => controlled),
-				new Promise((resolve) => setTimeout(resolve, 3000)),
+				new Promise((resolve) => setTimeout(resolve, 350)),
 			]).catch(() => {});
 		} catch (e) {
 			return Promise.resolve();
@@ -875,17 +901,29 @@ const engine = new Engine(GODOT_CONFIG);
 	const pack = texturePack();
 	const config = window.phoneRacerConfig || {};
 	window.phoneRacer.setupPacks(!pack ? 'desktop' : pack === config.etc2Pack ? 'etc2' : 'mobile');
-	serviceWorker().then(() => engine.startGame({
-		...(pack ? { mainPack: pack.file, fileSizes: Object.assign({}, GODOT_CONFIG.fileSizes, { [pack.file]: pack.size }) } : {}),
-		onProgress: function (current, total) {
-			if (current > 0 && total > 0) {
-				bar.classList.remove('busy');
-				bar.firstElementChild.style.width = (100 * current / total).toFixed(1) + '%';
-				amount.textContent = Math.round(current / 1048576) + ' / ' + Math.round(total / 1048576) + ' MB';
-				if (current >= total) stage.textContent = 'Starting';
-			}
-		},
-	})).then(started, (err) => fail(err));
+	// Emscripten requests the engine side module and the simulation in
+	// sequence after the loader finishes. Let both transfers start with it.
+	serviceWorker().then(() => {
+		for (const href of [GODOT_CONFIG.executable + '.side.wasm', ...(GODOT_CONFIG.gdextensionLibs || [])]) {
+			const link = document.createElement('link');
+			link.rel = 'preload';
+			link.as = 'fetch';
+			link.crossOrigin = 'anonymous';
+			link.href = href;
+			document.head.appendChild(link);
+		}
+		return engine.startGame({
+			...(pack ? { mainPack: pack.file, fileSizes: Object.assign({}, GODOT_CONFIG.fileSizes, { [pack.file]: pack.size }) } : {}),
+			onProgress: function (current, total) {
+				if (current > 0 && total > 0) {
+					bar.classList.remove('busy');
+					bar.firstElementChild.style.width = (100 * current / total).toFixed(1) + '%';
+					amount.textContent = Math.round(current / 1048576) + ' / ' + Math.round(total / 1048576) + ' MB';
+					if (current >= total) stage.textContent = 'Starting';
+				}
+			},
+		});
+	}).then(started, (err) => fail(err));
 }());
 </script>
 </body>

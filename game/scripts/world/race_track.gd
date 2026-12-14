@@ -1,6 +1,7 @@
 class_name RaceTrack
 extends Node3D
 
+const BAKED := "res://web_circuit.res"
 const CONTROL_POINTS := [
 	Vector2(-200, 0), Vector2(150, 0), Vector2(230, -15), Vector2(260, -70),
 	Vector2(255, -130), Vector2(215, -165), Vector2(150, -170), Vector2(120, -200),
@@ -71,6 +72,9 @@ var build_progress := 0.0
 var build_stage := ""
 ## Set once prepare() has run, so _ready only does the part that must be on the main thread.
 var prepared := false
+## The first web menu can draw before the physics server builds the terrain
+## mesh. DriveScene then finishes it during warm-up, before any car drives.
+var defer_terrain_collision := false
 ## Set once finish() has run. The web build runs it before the node enters the tree
 ## (see DriveScene._paced_build), so _ready skips it.
 var finished := false
@@ -83,6 +87,18 @@ func _ready() -> void:
 		prepare()
 	if not finished:
 		finish()
+
+
+## The web export includes this generator's exact output for the stock circuit.
+## Return zero for a missing or stale resource so the normal build can take over.
+func restore_circuit(cps: PackedVector2Array) -> int:
+	if not ResourceLoader.exists(BAKED):
+		return 0
+	var data: Resource = load(BAKED)
+	if data == null or data.get_meta("points") != cps or data.get_meta("offset") != origin_offset or data.get_meta("seed") != ELEVATION_SEED:
+		return 0
+	var count := native.build(cps, origin_offset)
+	return count if native.restore_elevation(data.get_meta("elevation")) else 0
 
 
 ## The heavy part of building the track: the native build (elevation, terrain, crossings),
@@ -100,15 +116,15 @@ func prepare(pacer: BuildPacer = null) -> void:
 	_stage(0.05, "Building terrain and elevation")
 	if pacer != null:
 		await pacer.frame()
-	var count: int
-	if pacer != null and elevated and native.has_method("elevate_begin"):
+	var count := restore_circuit(cps) if Graphics.web() and elevated and not custom else 0
+	if count == 0 and pacer != null and elevated and native.has_method("elevate_begin"):
 		# The same track as build_elevated, a slice a frame.
 		native.elevate_begin(cps, origin_offset, ELEVATION_SEED)
 		while not native.elevate_step(pacer.slice_ms()):
 			_stage(0.05 + 0.5 * native.elevate_progress(), "Building terrain and elevation")
 			await pacer.frame()
 		count = native.elevate_finish()
-	else:
+	elif count == 0:
 		count = native.build_elevated(cps, origin_offset, ELEVATION_SEED) if elevated else native.build(cps, origin_offset)
 	if elevated:
 		crossings = native.crossings() if native.has_method("crossings") else PackedFloat64Array()
@@ -462,6 +478,12 @@ func _build_terrain(pacer: BuildPacer = null) -> void:
 	_build_shadow_caster()
 	if pacer != null and pacer.due():
 		await pacer.frame()
+	if not defer_terrain_collision:
+		build_terrain_collision()
+
+
+func build_terrain_collision() -> void:
+	defer_terrain_collision = false
 	var body := StaticBody3D.new()
 	body.name = "TerrainBody"
 	body.collision_layer = Car.GROUND_LAYER

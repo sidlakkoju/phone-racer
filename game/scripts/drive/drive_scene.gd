@@ -309,7 +309,10 @@ func _ready() -> void:
 	else:
 		goto("track")
 	if ShaderWarmup.enabled():
-		_warm_up()
+		if track.defer_terrain_collision:
+			_warm_up(Callable(), track.build_terrain_collision, true)
+		else:
+			_warm_up()
 
 
 ## Which catalogue track this scene was built with: "circuit", "user:<id>", or
@@ -604,11 +607,12 @@ func _hold_frame() -> CanvasLayer:
 
 ## Runs the shader warm-up (see ShaderWarmup), with `then` called when it's done.
 ## `prepare`, when given, is awaited first, a frame in, to add what is to be warmed.
-func _warm_up(then := Callable(), prepare := Callable()) -> void:
+func _warm_up(then := Callable(), prepare := Callable(), background := false) -> void:
 	_after_warmup = then
 	warmup = ShaderWarmup.new()
 	warmup.drive = self
 	warmup.prepare = prepare
+	warmup.background = background
 	add_child(warmup)
 
 
@@ -732,6 +736,11 @@ func _poll_content() -> void:
 func warm_up_first(then: Callable) -> bool:
 	if ShaderWarmup.enabled():
 		if warmup != null:
+			# A fast start can catch the first menu still preparing the drive.
+			# Hold the selected mode and show progress until it can launch.
+			if warmup.background and cover == null:
+				cover = _hold_frame()
+				WebPage.busy(WARMUP_STAGE)
 			# After the one under way and whatever waits on it (a car the menu swaps
 			# in starts its own), check again.
 			var before := _after_warmup
@@ -1409,6 +1418,8 @@ func _process(delta: float) -> void:
 		_poll_bake()
 	if warmup == null and not _after_bake.is_valid():
 		WebPage.ready()
+	var menu_live := warmup == null or (warmup.background and cover == null)
+	if menu_live and not _after_bake.is_valid():
 		if _next == null:
 			_poll_content()
 			if _content_card == "":

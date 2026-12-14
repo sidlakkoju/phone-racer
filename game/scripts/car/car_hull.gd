@@ -14,11 +14,19 @@ var _last_y := INF
 var _shape: ConvexPolygonShape3D
 
 
+## All inputs to _prepare and _shape_at besides the model itself.
+static func bake_key(def: CarDefinition, tuning: CarTuning) -> Array:
+	return [def.model_offset, def.trim, tuning.body_width, tuning.wheelbase, def.approach_angle_deg, def.departure_angle_deg, floor_height(tuning) - tuning.ground_offset()]
+
+
 static func shape_for(def: CarDefinition, tuning: CarTuning) -> ConvexPolygonShape3D:
 	var scene := def.model_scene() if def != null else null
 	if scene == null:
 		return null
 	var path := scene.resource_path if not scene.resource_path.is_empty() else str(scene.get_instance_id())
+	var bake := def.baked_geometry()
+	if bake != null and bake.get_meta("key") == bake_key(def, tuning):
+		return bake.get_meta("shape")
 	var key := [path, def.model_offset, def.trim, tuning.body_width, tuning.wheelbase, def.approach_angle_deg, def.departure_angle_deg]
 	var floor_y := floor_height(tuning) - tuning.ground_offset()
 	var hull: CarHull = _cache.get(key)

@@ -28,6 +28,9 @@ var frames := 0
 var busy_usec := 0
 ## How long this slice may run.
 var slice_usec := SLICE_USEC
+## The first build has only the page's animated loading card to draw. Give
+## it larger slices than a rebuild, where the menu needs to stay interactive.
+var minimum_usec := SLICE_USEC
 
 var _tree := Engine.get_main_loop() as SceneTree
 var _t0 := Time.get_ticks_usec()
@@ -48,7 +51,7 @@ func frame() -> void:
 		await _never
 	frames += 1
 	_t0 = Time.get_ticks_usec()
-	slice_usec = clampi(_t0 - now, SLICE_USEC, MAX_SLICE_USEC)
+	slice_usec = clampi(_t0 - now, minimum_usec, MAX_SLICE_USEC)
 
 
 ## The slice's length in milliseconds, for native code that works to a time budget.

@@ -125,6 +125,7 @@ python3 "$root/tools/web/web_cars.py" "$web_game"
 python3 "$root/tools/web/hash_names.py" lib "$web_game"
 cd "$web_game"
 godot --headless --import > "$out.import.log" 2>&1 || true
+godot --headless --script "$root/tools/web/bake_start.gd"
 godot --headless --export-release Web "$out/index.html" > "$out.log" 2>&1 || true
 godot --headless --export-pack "Web mobile" "$out/index.mobile.pck" >> "$out.log" 2>&1 || true
 grep -E "ERROR|SCRIPT ERROR" "$out.log" | head -20 || true
@@ -132,7 +133,7 @@ grep -E "ERROR|SCRIPT ERROR" "$out.log" | head -20 || true
 # Godot compresses scenes and meshes in 4 KiB zstd blocks, which neither compress
 # well nor gzip on the way; recompress each as one block (tools/web/reblock_pack.py).
 python3 "$root/tools/web/reblock_pack.py" "$out"/index{,.mobile,.etc2}.pck(N)
-# The page starts with a core pack and fetches the rest after the menu shows
+# The page starts with a core pack and fetches the rest while the track builds
 # (tools/web/packs.json): split both packs, and check nothing left in the core refers
 # to a file that moved.
 python3 "$root/tools/web/split_pck.py" "$root/tools/web/packs.json" "$out"/index{,.mobile,.etc2}.pck(N)

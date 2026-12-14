@@ -114,14 +114,14 @@ static func reduced_motion() -> bool:
 
 
 ## Whether blur is on for the setting RaceSettings.motion_blur: 1 on, 0 off,
-## below 0 not chosen yet (on unless the page asks for reduced motion).
+## below 0 not chosen yet (on for desktop without reduced motion).
 ## ?GFX_BLUR overrides it.
 static func wanted(setting: float, reduced := false) -> bool:
 	var f := forced()
 	if f != "":
 		return f == "1"
 	if setting < 0.0:
-		return not reduced
+		return not reduced and not WebPage.touch()
 	return setting > 0.5
 
 

@@ -36,6 +36,7 @@ extends Resource
 
 ## Like the base model, the detailed car is reused across track changes.
 var _detailed_scene: PackedScene
+var _geometry: Resource
 
 
 func model_scene() -> PackedScene:
@@ -44,9 +45,22 @@ func model_scene() -> PackedScene:
 			_detailed_scene = load(detailed_model_path) as PackedScene
 		if _detailed_scene != null:
 			return _detailed_scene
-	if model_file != "" and ResourceLoader.exists(model_file):
-		return load(model_file) as PackedScene
+	# The web copy stores a path. Keep the scene alive between instancing,
+	# shadow setup and collision setup, just as the native definition does.
+	if model_file != "" and model == null and ResourceLoader.exists(model_file):
+		model = load(model_file) as PackedScene
 	return model
+
+
+## Only the web export has geometry baked alongside its opening models.
+func baked_geometry() -> Resource:
+	if model_file == "" or model_path() != model_file:
+		return null
+	if _geometry == null:
+		var path := model_file.get_basename() + "_geometry.res"
+		if ResourceLoader.exists(path):
+			_geometry = load(path)
+	return _geometry
 
 
 ## The path of the scene model_scene() loads.

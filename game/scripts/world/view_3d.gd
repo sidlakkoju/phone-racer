@@ -173,6 +173,7 @@ func _resize() -> void:
 		output = clampf(Graphics.view_output(get_tree().root.size), 0.25, 1.0)
 	var size := Vector2(get_tree().root.size) * output
 	viewport.size = Vector2i(maxi(roundi(size.x), 1), maxi(roundi(size.y), 1))
+	WebPage.publish("world", "%dx%d" % [viewport.size.x, viewport.size.y])
 	if _post != null:
 		_apply_post()
 
