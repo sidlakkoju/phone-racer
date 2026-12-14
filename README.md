@@ -57,10 +57,9 @@ The whole game also runs on the iPhone as its own app, **Racer** (`com.phonerace
 
 **Controls:**
 - **Steering:** tilt the phone like a wheel. It re-centres at each race countdown, and Re-centre in the pause sheet does it any time.
-- **Pedals:** there are no buttons. Press anywhere on the left 42% of the screen to brake, or on the right 42% for throttle.
-  - Throttle starts at full; slide your thumb down to ease off.
-  - Brake starts at 35%; slide up to brake harder.
-  - A ring under the thumb, a line on that screen edge and two small gauges beside the speedo show how much. The first few drives show the zones until you use a pedal.
+- **Pedals** use the left 42% of the screen for brake and the right 42% for throttle. Touch anywhere in either zone at the height you want, then slide up for more or down for less. Lift to release.
+  - The bottom 10% is a rest zone. Halfway up either bar gives 50%, and the top of the bar (68% up the screen) gives full input. On larger screens the stops stay within thumb reach at 45 and 306 points from the bottom.
+  - The first few drives show the pedal zones. The bars stay visible as you drive.
 - **The middle of the screen:** tap for the next camera, hold to look back.
 - **Rewind:** after a spin, a crash or leaving the track, a Hold to rewind button appears above the speedo for 5 s. It's also in the pause sheet.
 - **Pause** (top left) opens the pause sheet: Resume, Rewind (hold), Restart, Reset car, Camera, Racing line, Re-centre, Modes (race, free drive, AI hot laps, watch), Tune car, Settings and Main menu. While paused, drag the scene to look around, pinch to zoom and double-tap to reset the view.
