@@ -1,7 +1,7 @@
 extends SceneTree
 
 # Exercise the actual keyboard controls, colliders and controller at 120 Hz.
-const RUNS := [KEY_U, KEY_K, KEY_I, KEY_F]
+const RUNS := [KEY_U, KEY_K, KEY_Y, KEY_F]
 var drive: DriveScene
 var tick := 0
 var run := 0
@@ -55,7 +55,7 @@ func _physics_process(dt: float) -> bool:
 	if since == -120:
 		_key(code, true)
 	if since == -10 and code == KEY_U:
-		_key(KEY_I)
+		_key(KEY_Y)
 	if since == 0:
 		_check(car._core.jet_forces().is_empty() and car._core.nitrogen_kg() == 250.0, "staged with a full supply")
 		roll = 0.0
@@ -105,7 +105,7 @@ func _physics_process(dt: float) -> bool:
 		_check(car.global_basis.y.y > 0.99 and car.wheels.any(func(w): return w.grounded) and absf(previous_vy) < 0.85,
 				"upright touchdown at %.3f m/s vertical" % previous_vy)
 		_check(not contact, "no chassis contacts")
-		if code == KEY_I:
+		if code == KEY_Y:
 			_check(stopped > 0.7 and inverted and apex > 18.0 and car.global_basis.z.z < -0.98, "wall stop, overhang and return at %.2f m apex" % apex)
 			_check(absf(roll - PI) < 0.15, "half roll %.1f degrees" % rad_to_deg(roll))
 		else:

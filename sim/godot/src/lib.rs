@@ -592,6 +592,64 @@ impl NativeCar {
         self.car.nitrogen_kg
     }
 
+    /// Read the same sample as the displayed car, without restoring or
+    /// truncating history. Only the open flight panel requests these values.
+    #[func]
+    fn flight_telemetry(&self, frame: i64, trace_start: i64) -> VarDictionary {
+        use racer_core::flight::{self, EXHAUST_SPEED, FULL_KG, LIMITS, NOZZLES};
+        let index = if frame < 0 {
+            self.history.len()
+        } else {
+            let Some(i) = self.history.iter().rposition(|(f, _)| *f == frame) else {
+                return VarDictionary::new();
+            };
+            i
+        };
+        let c = self.history.get(index).map_or(&self.car, |(_, car)| car);
+        let h = c.flight.as_deref();
+        let jets = h.map_or([0.; NOZZLES], |h| h.thrust);
+        let (force, moments) = h.map(|h| h.output(c.center_of_mass)).unwrap_or_default();
+        let demand = h.and_then(|h| h.demand);
+        let (lift, moment) = demand.unwrap_or_default();
+        let mut data = vdict! {
+            "phase" => h.map_or("Idle", |h| h.phase_name()),
+            "kg" => c.nitrogen_kg,
+            "capacity" => FULL_KG,
+            "reserve" => flight::reserve(c.tuning.mass),
+            "flow" => jets.iter().sum::<f64>() / EXHAUST_SPEED,
+            "pressure" => c.nitrogen_kg / FULL_KG,
+            "knee" => flight::REGULATOR_KNEE,
+            "limit" => flight::thrust_limit(c.nitrogen_kg),
+            "jets" => &PackedFloat64Array::from(jets.as_slice()),
+            "ratings" => &PackedFloat64Array::from(LIMITS.as_slice()),
+            "height" => h.map_or(0., |h| h.height(c)),
+            "hover_height" => flight::HEIGHT,
+            "climb" => c.linear_velocity.y,
+            "roll_rate" => c.angular_velocity.dot(-c.forward()).to_degrees(),
+            "weight" => -racer_core::car::GRAVITY.y * c.tuning.mass,
+            "allocated" => demand.is_some(),
+            "lift_request" => lift,
+            "torque_request" => vec3(moment),
+            "force" => vec3(force),
+            "torque" => vec3(moments.iter().sum()),
+            "moments" => &PackedVector3Array::from(moments.map(vec3).as_slice()),
+        };
+        if trace_start >= 0 {
+            // One height per saved physics snapshot, oldest first. Gaps
+            // separate manoeuvres. Never read past the rewind playhead.
+            let end = (index + 1).min(self.history.len());
+            let mut heights = PackedFloat32Array::new();
+            for (saved, car) in self.history.range(end.saturating_sub(150)..end) {
+                if *saved < trace_start {
+                    continue;
+                }
+                heights.push(car.flight.as_ref().map_or(f32::NAN, |h| h.height(car) as f32));
+            }
+            data.set("heights", &heights);
+        }
+        data
+    }
+
     /// How hard the ground-effect fans run, 0 (off) to 1 (normal), scaling the
     /// tuning's fan downforce.
     #[func]

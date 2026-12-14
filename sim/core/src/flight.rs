@@ -6,16 +6,24 @@ use std::f64::consts::{PI, TAU};
 
 pub const NOZZLES: usize = 10;
 pub const FULL_KG: f64 = 250.0;
-const EXHAUST_SPEED: f64 = 55.0 * 9.80665;
-const HEIGHT: f64 = 1.0;
+pub const EXHAUST_SPEED: f64 = 55.0 * 9.80665;
+pub const HEIGHT: f64 = 1.0;
 const MPH_60: f64 = 26.8224;
 const G: f64 = -GRAVITY.y;
 const STUNT_MIN_KG: f64 = FULL_KG * 0.95;
 // Estimated limits at full pressure, in model order: lift, drive, yaw.
 // Individual valve ratings and the pressure curve aren't published.
-const LIMITS: [f64; NOZZLES] = [
+pub const LIMITS: [f64; NOZZLES] = [
     20000., 20000., 20000., 20000., 20000., 20000., 20000., 20000., 4000., 4000.,
 ];
+
+// Normalised pressure estimate for a fixed-volume, constant-temperature tank.
+// The regulator supplies full rated thrust down to half the initial pressure.
+pub const REGULATOR_KNEE: f64 = 0.5;
+
+pub fn thrust_limit(kg: f64) -> f64 {
+    (kg / FULL_KG / REGULATOR_KNEE).clamp(0., 1.)
+}
 
 #[derive(Clone, Debug)]
 pub struct Flight {
@@ -26,6 +34,9 @@ pub struct Flight {
     phase: Phase,
     elapsed: f64,
     pub thrust: [f64; NOZZLES],
+    // Keep the command alongside its allocation, including in rewind snapshots.
+    pub demand: Option<(f64, DVec3)>,
+    command_phase: Phase,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -90,6 +101,8 @@ impl Car {
             heading: looking_at(self.forward().with_y(0.0), DVec3::Y),
             elapsed: 0.0,
             thrust: [0.; NOZZLES],
+            demand: None,
+            command_phase: phase,
         }));
     }
 
@@ -181,20 +194,50 @@ impl Car {
 
 // Keep enough pressure to trim the more heavily loaded front pair (~61%
 // of lift), plus two seconds of hover gas for descent and braking.
-fn reserve(mass: f64) -> f64 {
+pub fn reserve(mass: f64) -> f64 {
     mass * -GRAVITY.y * (0.65 * FULL_KG / (LIMITS[0] + LIMITS[1]) + 2.0 / EXHAUST_SPEED)
 }
 
 impl Flight {
+    pub fn phase_name(&self) -> &'static str {
+        match self.command_phase {
+            Phase::Hover => "Hover",
+            Phase::Land => "Landing",
+            Phase::Launch => "Launch",
+            Phase::RunUp { .. } => "Run-up",
+            Phase::Approach => "Approach",
+            Phase::WallStop(_) => "Wall stop",
+            Phase::Climb => "Climb",
+            Phase::Lift { .. } => "Liftoff",
+            Phase::Coast => "Coast",
+            Phase::Roll(_) => "Roll",
+            Phase::Recover => "Recovery",
+        }
+    }
+
+    pub fn height(&self, car: &Car) -> f64 {
+        car.com_global().y - self.origin.y
+    }
+
+    // Jet force and each nozzle's moment about the chassis centre of mass.
+    pub fn output(&self, com: DVec3) -> (DVec3, [DVec3; NOZZLES]) {
+        let mut force = DVec3::ZERO;
+        let moments = std::array::from_fn(|i| {
+            let f = self.directions[i] * self.thrust[i];
+            force += f;
+            (self.mounts[i] - com).cross(f)
+        });
+        (force, moments)
+    }
+
     fn command(&mut self, car: &Car, dt: f64) -> Option<[f64; NOZZLES]> {
         let mass = car.tuning.mass;
-        let height = car.com_global().y - self.origin.y;
+        let height = self.height(car);
         let vy = car.linear_velocity.y;
         let on_ground = car.wheels.iter().any(|w| w.grounded);
-        let fill = car.nitrogen_kg / FULL_KG;
-        // A regulator maintains rated thrust until half full, then the
-        // available force falls with tank pressure.
-        let pressure = (2.0 * fill).min(1.);
+        let pressure = thrust_limit(car.nitrogen_kg);
+        self.command_phase = self.phase;
+        self.demand = None;
         let (lift, torque) = match self.phase {
             Phase::Launch | Phase::RunUp { .. } => {
                 let target = if matches!(self.phase, Phase::Launch) {
@@ -295,6 +338,7 @@ impl Flight {
                 )
             }
         };
+        self.demand = Some((lift, torque));
         Some(self.allocate(car.center_of_mass, lift, torque, pressure))
     }
 
@@ -384,6 +428,8 @@ mod tests {
             origin: DVec3::ZERO,
             heading: DQuat::IDENTITY,
             phase: Phase::Hover,
+            command_phase: Phase::Hover,
+            demand: None,
             elapsed: 0.,
             thrust: [0.; NOZZLES],
         }
@@ -411,6 +457,20 @@ mod tests {
         assert_eq!(car.input_brake, 1.);
         car.start_flight(Maneuver::Kickflip, h.mounts, h.directions);
         assert!(car.flight.is_none());
+    }
+
+    #[test]
+    fn telemetry_uses_the_applied_forces_and_the_current_centre_of_mass() {
+        let mut h = rig();
+        h.thrust[1] = 2000.;
+        h.thrust[4] = 1000.;
+        let (force, moments) = h.output(DVec3::Z * 0.5);
+        assert_eq!(force, DVec3::new(0., 2000., -1000.));
+        assert_eq!(moments[1], DVec3::new(3000., 0., 2000.));
+        assert_eq!(moments[4], DVec3::new(0., -360., 0.));
+        assert_eq!(thrust_limit(0.), 0.);
+        assert_eq!(thrust_limit(0.25 * FULL_KG), 0.5);
+        assert_eq!(thrust_limit(FULL_KG), 1.);
     }
 
     #[test]

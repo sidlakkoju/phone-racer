@@ -130,8 +130,9 @@ The simulator has no Metal support for Godot, so it renders with the OpenGL Comp
 | WASD / arrows | tilt, pedals | drive |
 | J | | Roadster Rocket in free drive, hover or land |
 | U / K | | Roadster Rocket, jump / kickflip |
-| I | | Roadster Rocket, climb the Playground ramp and roll out of the overhang |
+| Y | | Roadster Rocket, climb the Playground ramp and roll out of the overhang |
 | F | | Roadster Rocket, launch to 60 mph with four rear jets |
+| F2 / F3 | | Roadster Rocket, open or close Flight lab / cycle tabs |
 | L | flag button | start a race (Esc ends it) |
 | C | View | cycle cameras: chase, far chase, hood, cockpit, bumper |
 | I | | open the Roadster display during a drive |
@@ -153,11 +154,17 @@ In the Roadster cockpit, click or tap the centre screen, then select **Open** on
 - **Vehicle** has aero presets, exterior lights, display options and a powertrain cutaway. **Listen** plays three original synth tracks. **Navigate** shows the circuit and toggles the racing line.
 - **Track Mode** shows live telemetry while driving. **Setup** adjusts the aero controls, front and rear downforce split, brake bias, ABS and traction control. The balance and assist changes use the tuning panel's settings. Choose **Save** in Tune to keep them for future sessions. **Exit Track Mode** returns to Home.
 
-**Roadster Rocket** · Choose Free Drive on the Playground. Press **Shift + U** or **Shift + K** to line up with the five parked cars, **Shift + I** for the ramp or **Shift + F** for the runway. Let the car settle, release Shift and tap the same letter to start. Leave the fans on Auto or On for the ramp. The car stops on the wall, climbs onto the overhang, then rolls upright after the tyres leave the lip.
+**Roadster Rocket** · Choose Free Drive on the Playground. Press **Shift + U** or **Shift + K** to line up with the five parked cars, **Shift + Y** for the ramp or **Shift + F** for the runway. Let the car settle, release Shift and tap the same letter to start. Leave the fans on Auto or On for the ramp. The car stops on the wall, climbs onto the overhang, then rolls upright after the tyres leave the lip.
 
 You can also jump, kickflip or launch from a standstill on level ground with plenty of room ahead and overhead. Braking cancels the run-up. **J** holds a one-metre hover until you press it again or reach the landing reserve. The jump, kickflip and ramp require at least 95% of the gas supply. **R** resets the car and refills it.
 
 The controller uses the ten fixed nozzle positions and directions from the model. At 120 Hz it uses measured height, velocity, orientation and spin to command each jet. The four rear jets deliver up to 80 kN combined alongside the electric motors until the car reaches 60 mph. Mass stays at the selected tune as gas drains. The shared 250 kg supply, 55 s specific impulse and valve limits are simulation assumptions. A regulator holds maximum thrust steady until half full, then it falls with the remaining gas. See the [Roadster engineering interview](https://www.youtube.com/watch?v=22rvpUecLts&t=1048s) and [Engineering Explained’s hover calculation](https://www.youtube.com/watch?v=hJSbro3EBnY&t=493s).
+
+**Flight lab** · In desktop Free Drive, press **F2** and click a tab or press **F3**. The gauges show the shared COPV nitrogen supply, flow in kg/s, estimated pressure and maximum available thrust. The amber tick marks the hover landing reserve. Try these experiments on the Playground.
+
+- **Thrusters** · Press **J** and compare the front and rear lift pairs. Each reading shows applied kN and a percentage of that nozzle’s rated thrust. Click a nozzle or its readout to see the turning moments it produces around the centre of gravity. Click again to return to the phase explanation.
+- **Feedback** · Watch the height trace approach the one-metre line. Compare requested lift with applied lift and see how they settle near the car’s weight. Try a kickflip and watch roll torque change sign as the car stops spinning. Hold **Backspace** to rewind, release to inspect a saved frame and press **P** to resume.
+- **Pressure** · Watch the dot move left during a burn. The tank model assumes constant temperature and volume, so estimated pressure is the fraction of gas remaining. The regulator maintains rated thrust down to 50% pressure. At 40%, each 20 kN jet can still deliver 16 kN. Absolute pressure and individual bottle pressures are not modelled.
 
 On the GT3 RS, select either door to open or close it independently. Select the rear wing or a front duct for **Active aero**. In **Auto**, the front flaps and upper rear wing flatten on fast full-throttle straights, add tyre load for corners and act as an air brake under hard braking. Drag and grip change as the surfaces move. Picking a fixed position overrides Auto, including during braking. Switch to the cockpit for live shift lights, lap times, a circuit map and pedal inputs.
 
