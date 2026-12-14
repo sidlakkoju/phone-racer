@@ -1,0 +1,12 @@
+; Prints the web engine's class list for tools/web/engine_classes.mjs.
+config_version=5
+
+[application]
+
+config/name="Engine probe"
+run/main_scene="res://probe.tscn"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

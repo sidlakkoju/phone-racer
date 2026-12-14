@@ -1,0 +1,5 @@
+# The web engine tools/build_web.sh exports with. Written by tools/web/build_engine.sh.
+sha256 1c3c21f60b43b5eb4707d009ac7c8c314a4c86855d33986d6ee671ec8999a6ea
+profile 9a71132a274112946566f314ae13adf419f604dc4af4d4100841017dcd7d19da
+godot 4.7.2-stable
+emscripten 4.0.20

@@ -13,12 +13,16 @@ glam = { workspace = true }
 godot-core = { version = "=0.5.6", default-features = false }
 
 # The audio streams are mixed on Godot's audio thread natively; the web build is
-# single-threaded, where gdext forbids experimental-threads.
+# single-threaded, where gdext forbids experimental-threads. The web engine leaves
+# out classes the game doesn't use (tools/web/engine.profile.json), so the web
+# build looks up each engine method the first time it is called
+# (lazy-function-tables) instead of all of them at load, which would fail on the
+# missing ones.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 godot = { version = "0.5.6", features = ["api-4-7", "experimental-threads"] }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
-godot = { version = "0.5.6", features = ["api-4-7", "experimental-wasm", "experimental-wasm-nothreads"] }
+godot = { version = "0.5.6", features = ["api-4-7", "experimental-wasm", "experimental-wasm-nothreads", "lazy-function-tables"] }
 
 # FLAC for the web build's baked sound effects (flac_bind.rs): the bake encodes on
 # desktop, the web decodes. iOS uses neither.
