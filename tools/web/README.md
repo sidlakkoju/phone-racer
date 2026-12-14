@@ -44,8 +44,13 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   in each light context it can meet (none, omni, spot, both, shadowed spot). It
   runs offscreen while the first touch menu is interactive. The stock terrain
   collision body joins the scene during that preparation. A drive waits for
-  both. Desktop startup, track rebuilds and changes of lighting
-  still use the loading card. Native builds skip it. `PHONE_RACER_WARMUP=1` forces it on
+  both. Desktop startup and track rebuilds use the loading card.
+  The first switch to another sky in the menu or pause screen holds the last
+  3D picture while the visible materials compile in small batches. The controls
+  stay live and a new selection cancels the previous pass. The scene keeps
+  the sky textures and up to two daylight shadow maps for repeat visits.
+  The floodlight grid is calculated in WASM on the first Night selection.
+  Native builds skip the shader warm-up. `PHONE_RACER_WARMUP=1` forces it on
   for a test (`game/tests/shader_warmup_test.gd`).
 - `shell.html` answers WebGL state queries the engine makes every frame from state
   it tracks, since each one stalls the page waiting for the GPU process.

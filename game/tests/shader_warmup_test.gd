@@ -179,6 +179,31 @@ func _go() -> void:
 	_check(others == CarCatalog.count(), "all %d cars are covered" % others)
 	d.menu.set_value("track", "circuit")
 
+	# Give the forced warm-up a web-style 3D viewport. A first look
+	# holds only its picture, so the player can switch back mid-pass.
+	d.view = View3D.new()
+	d.add_child(d.view)
+	var first := d.menu.lighting_index()
+	var next := (first + 1) % Lighting.count()
+	d.menu.set_value("lighting", next)
+	_check(d.warmup != null and d.warmup.preview and d.cover == null, "a new sky prepares offscreen without blocking input")
+	await _frames(3)
+	_check(d.view.viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED, "the last 3D picture remains while preparing")
+	d.menu.set_value("lighting", first)
+	await _frames(2)
+	_check(d.warmup == null and d.lighting().index == first and d.view.viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "a new tap cancels preparation and restores the original view")
+	d.menu.set_value("lighting", next)
+	waited = 0
+	while d.warmup != null and waited < 600:
+		await _frames(1)
+		waited += 1
+	_check(waited > 0 and d.warmup == null and d.lighting().index == next, "the cancelled sky can finish on a later visit")
+	_check(ShaderWarmup.warmed_key != ShaderWarmup.state_key(), "preview does not claim to have prepared driving")
+	d.menu.set_value("lighting", first)
+	d.menu.set_value("lighting", next)
+	_check(d.warmup == null and d.lighting().index == next, "a repeat visit needs no preparation")
+	d.menu.set_value("lighting", first)
+
 	# Starting with the same lighting goes straight on; with another one it warms up
 	# first, behind a held frame, then starts.
 	d.menu.open("mode")

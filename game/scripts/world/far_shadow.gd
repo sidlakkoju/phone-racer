@@ -22,7 +22,8 @@ extends Node
 ## It bakes when the scene is ready and again when the sun moves (a lighting
 ## preset) or the tier changes the casters, behind the loading card or the
 ## warm-up's held frame (DriveScene waits for busy()). A sun without a shadow
-## (night, the FrameGuard's last level) turns it off; the map is dropped.
+## (night, the FrameGuard's last level) turns it off. Keep both daylight maps
+## for this track so switching back doesn't stall WebGL reading the tiles again.
 ##
 ## Each frame it hands the ground's materials where the live shadow fades
 ## (the lens moves it), how much of the sun the shade keeps out
@@ -75,6 +76,8 @@ var depth_range := 0.0
 ## How the last bake went, for the log and tests: casters, ms, frames, size.
 var stats := {}
 
+# At most two RG8 maps (8 MiB each on touch, 32 MiB on desktop).
+var _maps := {}
 var _baked_key := ""
 ## Counts casters_changed() calls, so the key changes with them.
 var _casters := 0
@@ -118,7 +121,10 @@ func refresh() -> void:
 		return
 	_wanted_key = _key()
 	if _wanted_key != _baked_key and not _busy:
-		_bake()
+		if _maps.has(_wanted_key):
+			_use_map(_wanted_key)
+		else:
+			_bake()
 
 
 func _key() -> String:
@@ -129,6 +135,7 @@ func _key() -> String:
 ## Bakes again for casters added since (the web builds the playground's pieces late,
 ## see DriveScene.playground_first).
 func casters_changed() -> void:
+	_maps.clear()
 	_casters += 1
 	refresh()
 
@@ -340,9 +347,9 @@ func _bake() -> void:
 	if gen != _generation or not is_inside_tree():
 		return
 	var key := _wanted_key
-	if key == "":
+	if key == "" or _maps.has(key):
 		_busy = false
-		_drop()
+		refresh()
 		return
 	var t1 := Time.get_ticks_usec()
 	var light := -sun.global_transform.basis.z
@@ -429,14 +436,10 @@ func _bake() -> void:
 			await get_tree().process_frame
 	var t3 := Time.get_ticks_usec()
 	_free_rids()
-	texture = ImageTexture.create_from_image(image)
-	map_u = f.u
-	map_v = f.v
-	map_z = f.z
-	map_size = Vector2i(image.get_width(), image.get_height())
-	texel_size = Vector2(f.size.x / map_size.x, f.size.y / map_size.y)
-	texel_m = maxf(texel_size.x, texel_size.y)
-	depth_range = f.depth
+	if _maps.size() >= 2:
+		_maps.erase(_maps.keys()[0])
+	_maps[key] = {"texture": ImageTexture.create_from_image(image), "fit": f}
+	_use_map(key)
 	busy_usec += Time.get_ticks_usec() - t3
 	stats = {
 		"casters": list.size(), "thin": thin, "out_of_range": skipped[0], "texels": map_size.x, "tiles": tiles * tiles,
@@ -446,14 +449,23 @@ func _bake() -> void:
 	}
 	if OS.is_stdout_verbose() or OS.has_feature("web"):
 		print("Far shadow: %d casters (left out: %d thin, %d out of range), %d px over %.0f x %.0f m (texels %.2f x %.2f m, %.0f m deep), %d tiles in %d frames, %.0f ms busy, %.0f ms in all" % [list.size(), thin, skipped[0], map_size.x, f.size.x, f.size.y, texel_size.x, texel_size.y, f.depth, tiles * tiles, frames, busy_usec / 1000.0, stats.ms])
-	_baked_key = key
 	_busy = false
+	# The sun may have moved again while this one baked.
+	refresh()
+
+
+func _use_map(key: String) -> void:
+	_baked_key = key
+	texture = _maps[key].texture
+	var f: Dictionary = _maps[key].fit
+	map_u = f.u
+	map_v = f.v
+	map_z = f.z
+	map_size = texture.get_size()
+	texel_size = Vector2(f.size.x / map_size.x, f.size.y / map_size.y)
+	texel_m = maxf(texel_size.x, texel_size.y)
+	depth_range = f.depth
 	_push(true)
-	# The sun moved again while this one baked.
-	if _wanted_key != "" and _wanted_key != _baked_key:
-		_bake()
-	elif _wanted_key == "":
-		_drop()
 
 
 func _free_rids() -> void:

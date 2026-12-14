@@ -108,6 +108,7 @@ var _grip_steady := 0.0
 var _car_index := -1
 var _paint_index := -1
 var _lighting_index := -1
+var _shown_skies := {}
 var _graphics_index := -1
 var _line_was := false
 var _trace := PackedFloat32Array()
@@ -609,12 +610,13 @@ func _hold_frame() -> CanvasLayer:
 
 ## Runs the shader warm-up (see ShaderWarmup), with `then` called when it's done.
 ## `prepare`, when given, is awaited first, a frame in, to add what is to be warmed.
-func _warm_up(then := Callable(), prepare := Callable(), background := false) -> void:
+func _warm_up(then := Callable(), prepare := Callable(), background := false, preview := false) -> void:
 	_after_warmup = then
 	warmup = ShaderWarmup.new()
 	warmup.drive = self
 	warmup.prepare = prepare
 	warmup.background = background
+	warmup.preview = preview
 	add_child(warmup)
 
 
@@ -721,7 +723,10 @@ func _poll_content() -> void:
 	if wait.is_empty():
 		if _content_card != "":
 			_content_card = ""
-			WebPage.idle()
+			if warmup != null and warmup.preview:
+				WebPage.busy("Lighting", lighting().preset.title)
+			else:
+				WebPage.idle()
 		return
 	if _content_card == "":
 		WebPage.busy(wait[1], wait[0])
@@ -787,8 +792,19 @@ func _poll_bake() -> void:
 
 ## Reports the warm-up's progress while it runs, and clears up after it.
 func _poll_warmup() -> void:
+	if warmup.preview:
+		var changed := menu.lighting_index() != _lighting_index
+		if not changed and not warmup.done and (menu.active or time.paused):
+			if _content_card == "":
+				WebPage.busy_stage("Lighting  %d%%" % roundi(warmup.progress * 100.0))
+			return
+		if warmup.done:
+			_shown_skies[_lighting_index] = true
+		view.viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		if _content_card == "":
+			WebPage.idle()
 	# The far shadow bakes behind the same cover.
-	if not warmup.done or (far_shadow != null and far_shadow.busy()):
+	elif not warmup.done or (far_shadow != null and far_shadow.busy()):
 		var shown := "%s  %d%%" % [WARMUP_STAGE, roundi(warmup.progress * 100.0)]
 		if WebPage.is_ready():
 			WebPage.busy_stage(shown)
@@ -804,6 +820,9 @@ func _poll_warmup() -> void:
 		cover = null
 	var then := _after_warmup
 	_after_warmup = Callable()
+	# If the pick changed while the previous pass was running, apply
+	# it before a queued Start decides which shaders are ready.
+	_apply_lighting()
 	if then.is_valid():
 		then.call()
 
@@ -1306,6 +1325,12 @@ func _apply_lighting() -> void:
 			if _lighting_index >= 0:
 				return
 			i = 0
+		# Keep the 2D controls live over the last 3D frame while WebGL
+		# links a new sky's materials. Never delay the opening view.
+		var preview := ShaderWarmup.enabled() and view != null and menu != null \
+			and (menu.active or time.paused) and (WebPage.is_ready() or not Graphics.web())
+		if preview and warmup != null:
+			return
 		_lighting_index = i
 		lighting().apply(i)
 		if view != null:
@@ -1323,6 +1348,12 @@ func _apply_lighting() -> void:
 		if far_shadow != null:
 			far_shadow.sky = lighting().preset.key
 			far_shadow.refresh()
+		if preview and not _shown_skies.has(i):
+			view.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			WebPage.busy("Lighting", lighting().preset.title)
+			_warm_up(Callable(), Callable(), true, true)
+		else:
+			_shown_skies[i] = true
 
 
 func view_3d() -> Viewport:
@@ -1424,7 +1455,7 @@ func _process(delta: float) -> void:
 	if menu_live and not _after_bake.is_valid():
 		if _next == null:
 			_poll_content()
-			if _content_card == "":
+			if _content_card == "" and (warmup == null or not warmup.preview):
 				WebPage.idle()
 	remote.process()
 	if menu.active and tuning_panel.visible and car.definition != menu.car_def():

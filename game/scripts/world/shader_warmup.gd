@@ -88,6 +88,9 @@ var _rig: Node3D
 ## On the first touch-web load the menu keeps its camera and can accept
 ## input as soon as it has drawn. Only the tiny proxies use this viewport.
 var background := false
+## First look at a new sky. Only prepare the visible scene, without spawning
+## racing spares or claiming the full driving warm-up is complete.
+var preview := false
 var _background_view: SubViewport
 var _planned_state := ""
 var _eye: Camera3D
@@ -109,8 +112,8 @@ static func car_warm(def: CarDefinition) -> bool:
 ## The scene-wide state that decides which programs the materials need.
 static func state_key() -> String:
 	var d := DriveScene.current
-	var light := d.race.settings.lighting if d != null and d.race != null else -1.0
-	return "%d|%s|%d" % [roundi(light), Graphics.tier, Graphics.guard_shadows]
+	var light := d._lighting_index if d != null else -1
+	return "%d|%s|%d" % [light, Graphics.tier, Graphics.guard_shadows]
 
 
 func _init() -> void:
@@ -136,6 +139,23 @@ func _run() -> void:
 		_background_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		_background_view.positional_shadow_atlas_size = drive.view_3d().positional_shadow_atlas_size
 		add_child(_background_view)
+		if preview:
+			# Input may arrive before process_frame. Give the showroom
+			# and track lights a turn to move and switch on first.
+			await get_tree().process_frame
+			if not is_inside_tree() or is_queued_for_deletion():
+				return
+			var camera := get_viewport().get_camera_3d()
+			if camera == null:
+				_finish()
+				return
+			_batch = 1
+			var start := Time.get_ticks_usec()
+			_plan()
+			plan_usec = Time.get_ticks_usec() - start
+			_build_rig(camera)
+			_last_usec = Time.get_ticks_usec()
+			return
 		# The menu camera has drawn its first frame. Keep preparing the
 		# driving shaders while the player chooses a car and track.
 		WebPage.ready()
@@ -185,7 +205,10 @@ func _process(_delta: float) -> void:
 		if _up.is_empty():
 			_finish()
 		return
-	if took < FAST_USEC:
+	if preview:
+		# A single cold WebGL link can already take a whole frame.
+		_batch = mini(_batch + 1, 4) if took < 20000 else 1
+	elif took < FAST_USEC:
 		_batch = mini(_batch * 2, MAX_BATCH)
 	elif took > SLOW_USEC:
 		_batch = maxi(_batch / 4, 1)
@@ -224,6 +247,9 @@ func _finish() -> void:
 	if _spares != null:
 		_spares.queue_free()
 		_spares = null
+	if preview:
+		finished.emit()
+		return
 	# A lighting or tier change during a background pass needs a fresh
 	# warm-up before driving.
 	warmed_key = _planned_state if _planned_state == state_key() else ""
@@ -285,13 +311,17 @@ func _plan() -> void:
 	var roots: Array[Node] = [drive if drive != null else get_parent()]
 	for root in roots:
 		for n in root.find_children("*", "GeometryInstance3D", true, false):
-			if n == self or is_ancestor_of(n) and not _spares.is_ancestor_of(n):
+			if preview and not (n as GeometryInstance3D).is_visible_in_tree():
+				continue
+			if is_ancestor_of(n) and (preview or not _spares.is_ancestor_of(n)):
 				continue
 			_plan_instance(n as GeometryInstance3D, lights, seen)
 	cell_jobs.resize(CELLS)
 	cell_jobs.fill(0)
 	for j: Array in _jobs:
 		cell_jobs[j[1]] += 1
+	if preview:
+		return
 	# Keep the spare cars' materials (and so their shaders) for the session.
 	for n in _spares.find_children("*", "GeometryInstance3D", true, false):
 		for m in _materials(n as GeometryInstance3D):
@@ -302,7 +332,7 @@ func _plan() -> void:
 func _plan_instance(g: GeometryInstance3D, lights: Array, seen: Dictionary) -> void:
 	var layers := g.layers
 	var shadows := g.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var moving := _moving(g)
+	var moving := not preview and _moving(g)
 	var local := g.custom_aabb if g.custom_aabb.has_volume() else g.get_aabb()
 	var box := g.global_transform * local
 	var huge := box.get_longest_axis_size() > HUGE
@@ -447,24 +477,26 @@ func _lights() -> Array:
 	var out := []
 	var atlas := drive.view_3d().positional_shadow_atlas_size if drive != null else 0
 	var all := (drive if drive != null else get_parent()).find_children("*", "Light3D", true, false)
-	var beams: Variant = _playground_reach(all)
+	var beams: Variant = null if preview else _playground_reach(all)
 	for n in all:
 		if n is DirectionalLight3D or is_ancestor_of(n):
 			continue
 		var l := n as Light3D
 		var parent := l.get_parent()
 		var on := l.is_visible_in_tree()
-		var moving := _moving(l)
-		if _under(l, "Showroom"):
-			# The menu's own key light: the menu draws what it lights itself.
-			continue
-		if parent is CarLights:
-			on = CarLights.on if l is OmniLight3D else CarLights.beam_level > 0.0
-		elif parent is TrackLights:
-			on = (parent as TrackLights).lit()
-			moving = true
-		elif l.has_meta(&"warmup_may_light"):
-			on = true
+		var moving := not preview and _moving(l)
+		# A preview needs the showroom key light and the lights on now.
+		# Driving needs every combination that could come on later.
+		if not preview:
+			if _under(l, "Showroom"):
+				continue
+			if parent is CarLights:
+				on = CarLights.on if l is OmniLight3D else CarLights.beam_level > 0.0
+			elif parent is TrackLights:
+				on = (parent as TrackLights).lit()
+				moving = true
+			elif l.has_meta(&"warmup_may_light"):
+				on = true
 		if not on or l.light_energy <= 0.0 and not (parent is CarLights or parent is TrackLights):
 			continue
 		var kind := OMNI
@@ -475,7 +507,7 @@ func _lights() -> Array:
 		elif l is OmniLight3D:
 			reach = (l as OmniLight3D).omni_range
 		var box: Variant = null
-		if parent is CarLights and l is SpotLight3D:
+		if not preview and parent is CarLights and l is SpotLight3D:
 			if beams == null:
 				continue
 			box = beams
@@ -502,6 +534,17 @@ func _cells_for(kinds: int) -> Array:
 	var out := [NONE]
 	var o := kinds & (1 << OMNI) != 0
 	var s := kinds & (1 << SPOT) != 0
+	if preview:
+		# Only the current combination for this instance. While driving
+		# the cars can move into and out of each light independently.
+		if kinds & (1 << SHADOWED):
+			var cells := [SHADOWED_OMNI if o else SHADOWED]
+			if s:
+				cells.append(BOTH if o else SPOT)
+			return cells
+		if s:
+			return [BOTH if o else SPOT]
+		return [OMNI if o else NONE]
 	if o:
 		out.append(OMNI)
 	if s:

@@ -319,6 +319,30 @@ func _bake(world: Node3D) -> void:
 	var lb := _lum(lit, p_behind)
 	var ls := _lum(lit, p_side)
 	_check(lb < ls * 0.9, "on screen the far shadow darkens the point behind (%.3f against %.3f beside)" % [lb, ls])
+	var first := fs.texture
+	var first_u := fs.map_u
+	var original := _sun.transform
+	_sun.rotate_y(0.45)
+	fs.refresh()
+	while fs.busy():
+		await process_frame
+	var second := fs.texture
+	_check(second != null and second != first, "a different sun bakes its own map")
+	_sun.shadow_enabled = false
+	fs.refresh()
+	_check(fs.texture == null and not fs.busy(), "night unbinds the map")
+	_sun.shadow_enabled = true
+	_sun.transform = original
+	fs.refresh()
+	_check(fs.texture == first and fs.map_u == first_u and not fs.busy(), "daylight restores the matching map and projection without baking")
+	_sun.rotate_y(0.45)
+	fs.refresh()
+	_check(fs.texture == second and not fs.busy(), "both daylight maps survive a night switch")
+	fs.casters_changed()
+	_check(fs.busy(), "a change in geometry invalidates cached shadows")
+	while fs.busy():
+		await process_frame
+	_check(fs.texture != second, "new casters get a fresh map")
 	fs.queue_free()
 	root.queue_free()
 	ground.queue_free()

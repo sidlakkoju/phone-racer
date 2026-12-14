@@ -448,11 +448,11 @@ static var _fit_lens := Vector3.ZERO
 static var tier := _env_tier()
 static var settings := _load(tier)
 static var _variants := {}
-# Native phones keep one ground shader across all three skies. flood_light()
+# Native builds keep one ground shader across all three skies. flood_light()
 # exits before sampling when the energy is zero. Switching shader variants at
 # night otherwise compiles each ground material while the player is driving.
 # WebGL still needs the daylight variants to fit its texture unit limit.
-static var flood := mobile() and not web()
+static var flood := not web()
 static var view: Viewport
 ## The web FrameGuard's cuts: a factor on the 3D resolution, and the sun's
 ## shadow drawn near the camera only (1) or not at all (2).
@@ -926,7 +926,6 @@ static func _slice_end(a: float, r: float, spread: float) -> float:
 
 
 static func shader(path: String, no_flood := false, extra := "") -> Shader:
-	var base: Shader = load(path)
 	var defines := ""
 	if settings.aniso_detail:
 		defines += "#define DETAIL_FILTER filter_linear_mipmap_anisotropic\n"
@@ -934,10 +933,12 @@ static func shader(path: String, no_flood := false, extra := "") -> Shader:
 		defines += "#define NO_FLOOD\n"
 	for e in extra.split(" ", false):
 		defines += "#define %s\n" % e
-	if defines == "":
-		return base
 	var key := path + "|" + defines
 	if not _variants.has(key):
+		var base: Shader = load(path)
+		if defines == "":
+			_variants[key] = base
+			return base
 		var code := base.code
 		var at := code.find("\n") + 1
 		var variant := Shader.new()
@@ -948,7 +949,7 @@ static func shader(path: String, no_flood := false, extra := "") -> Shader:
 
 
 static func use_flood(on: bool) -> bool:
-	on = on or (mobile() and not web())
+	on = on or not web()
 	if on == flood:
 		return false
 	flood = on
