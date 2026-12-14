@@ -5,7 +5,7 @@
 
 The web build holds its whole pack in memory and downloads it before the game
 starts. Most of it isn't needed to reach the menu: the sounds play from the first
-drive, the GT3 RS only shows when it's picked, the other skies and venue sizes when
+drive, the detailed GT3 RS loads on selection, the other skies and venue sizes when
 they're chosen. tools/web/packs.json lists those as named packs, each a set of
 source files (globs relative to res://, matched against whole paths). This moves
 them out of <pack> into <pack stem>.<name>.pck beside it (index.pck ->

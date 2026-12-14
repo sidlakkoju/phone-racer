@@ -3,7 +3,7 @@ extends RefCounted
 ## The web build's content packs. The page starts the game with the core pack only;
 ## the rest (sounds, the GT3 RS, the playground, the other skies, bridge and tunnel
 ## parts...) comes in packs of its own (tools/web/packs.json, split by
-## tools/web/split_pck.py), which the page fetches once the menu is up and copies into
+## tools/web/split_pck.py), which the page fetches as the first track builds and copies into
 ## the file system between frames. The game mounts each one as it arrives.
 ##
 ## The core lists which source files went to which pack (res://web_packs.json), so
@@ -22,7 +22,7 @@ const DIR := "/packs"
 
 ## Asks older than this many frames no longer hold the card up.
 const ASK_FRAMES := 2
-## How long a wait with somewhere else to go (a car and sky in the core at boot, a
+## How long a wait with somewhere else to go (a car during a track change, a
 ## drawn track's parts) waits with no bytes coming. The page drops a download stalled
 ## as long and tries it again.
 const PATIENCE := 20.0

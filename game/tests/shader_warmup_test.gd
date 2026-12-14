@@ -33,9 +33,10 @@ func _frames(n: int) -> void:
 		await process_frame
 
 
-func _scene() -> DriveScene:
+func _scene(background := false) -> DriveScene:
 	var d: DriveScene = load("res://scenes/drive.tscn").instantiate()
 	d.open_menu = 1
+	(d.get_node("RaceTrack") as RaceTrack).defer_terrain_collision = background
 	get_root().add_child(d)
 	return d
 
@@ -48,8 +49,13 @@ func _go() -> void:
 	d.free()
 	await _frames(2)
 
+	# Mirror the split export with the detailed Porsche still in transit.
+	var gt := CarCatalog.find("gt3rs")
+	gt.model_file = gt.model.resource_path
+	WebContent._pack_of[gt.detailed_model_path] = "car-gt3rs"
 	OS.set_environment("PHONE_RACER_WARMUP", "1")
-	d = _scene()
+	d = _scene(true)
+	_check(not d.track.has_node("TerrainBody"), "the menu can open before physics builds the ground")
 	var menu_camera := d.showroom.camera
 	_check(d.warmup != null, "the web build warms up as the scene starts")
 	var w := d.warmup
@@ -60,7 +66,8 @@ func _go() -> void:
 		await _frames(1)
 		waited += 1
 		if d.warmup != null and d.warmup._eye != null:
-			_check_once("the warm-up draws from a camera of its own", get_root().get_camera_3d() == d.warmup._eye)
+			_check_once("the warm-up draws offscreen without taking the menu camera", get_root().get_camera_3d() == menu_camera and d.warmup._background_view.get_camera_3d() == d.warmup._eye)
+	_check(d.track.has_node("TerrainBody") and not d.track.defer_terrain_collision, "the ground is present before driving")
 	_check(d.warmup == null, "it finishes (%d frames, %d proxies)" % [waited, made])
 	_check(get_root().get_camera_3d() == menu_camera, "the menu camera is current again")
 	_check(d.find_children("*", "ShaderWarmup", true, false).is_empty(), "nothing of it is left in the scene")
@@ -78,30 +85,33 @@ func _go() -> void:
 	_check(_drawn(d.planner_view), "the hidden planner overlay is drawn")
 	_check(_drawn(d.track.surfaces.marks), "the tyre marks are drawn")
 
-	# Only the chosen car is loaded at the start: the playground's pieces and parked
-	# cars wait until it's first wanted, and the other cars until the menu shows one.
 	var shown := d.car.definition
-	var loaded := {}
-	for n in d.find_children("*", "Car", true, false):
-		loaded[(n as Car).definition] = true
-	_check(loaded.keys() == [shown], "only the chosen car (%s) is loaded at the start (%s)" % [shown.id, loaded.keys().map(func(x: CarDefinition) -> String: return x.id)])
+	var preview := d.showroom.car_at(CarCatalog.index_of(gt.id))
+	_check(d.showroom.cars().size() == 3 and shown.id == "roadster", "all three grid cars show without opening Lineup")
+	_check(preview != null and preview.definition != gt and preview.definition.model_path() == gt.model_file, "the parked Porsche uses its core model")
+	_check(ShaderWarmup.car_warm(CarCatalog.find("classic")), "the Classic is ready at startup")
+	_check(WebContent._wanted.is_empty(), "showing the row doesn't request the detail pack")
 	_check(not d.playground.complete and d.playground.lineup.is_empty() and d.playground.pieces.is_empty(), "the playground's pieces and parked cars wait")
 	_check(ShaderWarmup.car_warm(shown), "the chosen car is warm")
 	_check(_car_covered(d, d.showroom.display), "%s's shaders were all drawn, as the watched car" % shown.id)
 
 	# Picking another car shows it behind a held frame and the busy card while it's
 	# warmed up, once; after that it switches straight away.
-	var other := CarCatalog.get_car((CarCatalog.index_of(shown.id) + 1) % CarCatalog.count())
+	var other := gt
 	_check(not ShaderWarmup.car_warm(other), "%s isn't warm yet" % other.id)
 	d.menu.set_value("car", other.id)
 	await _frames(1)
-	_check(d.warmup != null and d.cover != null and d.showroom.display.definition == shown, "picking %s warms it up behind a held frame first" % other.id)
+	_check(d.showroom.display.definition == shown and WebContent._wanted.has("car-gt3rs"), "selection requests the detailed model and waits")
+	WebContent._mounted["car-gt3rs"] = true
+	await _frames(1)
+	_check(d.warmup != null and d.cover != null and d.showroom.display == preview, "the Porsche upgrades in place behind a held frame")
 	waited = 0
 	while d.warmup != null and waited < 600:
 		await _frames(1)
 		waited += 1
 	await _frames(1)
 	_check(d.cover == null and d.showroom.display.definition == other, "then the menu shows %s (%d frames)" % [other.id, waited])
+	_check(d.showroom.cars().size() == 3 and d.showroom.display.definition.model_path() == gt.detailed_model_path, "the full Porsche replaces its preview without losing the Roadster")
 	_check(ShaderWarmup.car_warm(other) and _car_covered(d, d.showroom.display), "%s's shaders were all drawn" % other.id)
 	d.menu.set_value("car", shown.id)
 	await _frames(1)

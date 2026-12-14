@@ -27,7 +27,6 @@ var _pan := 0.0
 var _wide := 0.0
 var _rear := 0.0
 var _at_cars := false
-var _loading_row := false
 # Stop the drag's momentum while working a part.
 var hold_spin := false
 
@@ -166,12 +165,15 @@ func _sync_display() -> void:
 		yaw = 0.0
 		spin = 0.0
 		zoom = 1.0
-		if _parked.has(ci) or ShaderWarmup.car_warm(def):
+		if _parked.has(ci):
+			_show_car(def)
+			# Upgrade the parked preview in place. The previous selection
+			# stays on its grid mark while the detailed model warms.
+			if display.definition != def:
+				drive.warm_up_change(_load_car.bind(def))
+		elif ShaderWarmup.car_warm(def):
 			_show_car(def)
 		else:
-			# The web warms only the cars in the scene up at the start: one shown for
-			# the first time is loaded and swapped in behind the busy card, a piece a
-			# frame, and warmed up there.
 			drive.warm_up_change(_load_car.bind(def))
 	if pi != _paint_index and ci == _car_index:
 		_paint_index = pi
@@ -299,28 +301,17 @@ func car_at(index: int) -> Car:
 
 func _add_parked(index: int) -> void:
 	var def := CarCatalog.get_car(index)
+	# The split web build keeps a small model in the core for this slot.
+	# Never change the catalogue definition used for driving and tuning.
+	if not WebContent.has_all(def.model_paths()):
+		if def.model_file == "" or not WebContent.has(def.model_file):
+			return
+		def = def.duplicate()
+		def.detailed_model_path = ""
 	var c := _make_car(def, def.paint(0))
 	Graphics.apply_car(c, true)
 	c.visible = false
 	_parked[index] = c
-
-
-## The web ships the other cars separately. Defer cold models to the explicit
-## lineup view and use the existing warm-up cover while their shaders load.
-func _prepare_row() -> void:
-	for i in CarCatalog.LINEUP:
-		if car_at(i) != null or not CarCatalog.available(i):
-			continue
-		var def := CarCatalog.get_car(i)
-		if not WebContent.has_all(def.model_paths()):
-			continue
-		_models[def.id] = await PacedLoad.model(def.model_path())
-		if not is_inside_tree():
-			return
-		if car_at(i) == null:
-			_add_parked(i)
-		await get_tree().process_frame
-	_loading_row = false
 
 
 func _park_row() -> void:
@@ -334,14 +325,9 @@ func _park_row() -> void:
 			continue
 		var c := car_at(index)
 		if c == null:
-			var def := CarCatalog.get_car(index)
-			if ShaderWarmup.car_warm(def) and WebContent.has_all(def.model_paths()):
-				_add_parked(index)
-				c = car_at(index)
-			else:
-				if lineup and not _loading_row and WebContent.ready_for(def.model_paths(), def.name_shown()):
-					_loading_row = true
-					drive.warm_up_change(_prepare_row)
+			_add_parked(index)
+			c = car_at(index)
+			if c == null:
 				continue
 		var fr := grid_slot(drive.track, slot)
 		c.visible = true

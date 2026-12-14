@@ -16,10 +16,6 @@ pack with both would be half dead weight, and a web game holds its whole pack in
 memory, so the copy's "Web" preset exports the desktop formats only and a new
 "Web mobile" preset the phone ones; shell.html picks the pack the GPU can sample.
 
-The GT3 RS's definition loads its low-detail model with it, although the game
-shows the detailed one wherever it exists. The copy's definition points at the
-detailed model instead, and the web packs leave out the low one (DETAILED_ONLY).
-
 The copy's 3D models also import without shadow meshes (SHADOW_MESHES): Godot
 otherwise stores a second, position-only copy of each mesh for the shadow pass,
 which the web would download and keep in memory. The shadow pass draws the full
@@ -46,7 +42,8 @@ RULES = [
     ("icon*.png", {"keep": True}),                      # app icons
     ("ui/*", {"keep": True}),                           # 2D, drawn 1:1
     # The building atlas: about 216 texels/m at 4096, finer than a 1440-row canvas
-    # shows past 5 m, so 2048 for colour and lighting maps alike.
+    # shows past 5 m, so keep 2048 for colour and ORM, 1024 for relief.
+    ("env/hd/textures/buildings_normal.*", {"limit": 1024}),
     ("env/hd/textures/buildings_*", {"limit": 2048}),
     # Bridge and tunnel brick, stone and concrete: 512-975 texels/m at 2048, so at
     # 1024 still 256-487, as fine as the screen from 3-4 m.
@@ -67,7 +64,10 @@ RULES = [
     ("env/hd/textures/signage_orm.*", {"limit": 1024}),
     # The Roadster's tyre sidewall: its lettering still reads at 1024 in a
     # car close-up.
-    ("cars/roadster/roadster_tyre_sidewall.*", {"hq": True, "limit": 1024}),
+    ("cars/roadster/roadster_tyre_sidewall*", {"hq": True, "limit": 1024}),
+    # Only the parked GT3 RS uses the small model. Its 2K decal atlas
+    # would be larger than the entire car at this distance.
+    ("cars/gt3rs/gt3rs_decals_atlas.png", {"hq": True, "limit": 512}),
     # The cars: seen close up, so full size, and their decals, badges, gauges and
     # tyre lettering get the 8-bit formats.
     ("cars/*", {"hq": True}),
@@ -221,39 +221,6 @@ def sync(game, copy):
             os.rmdir(dirpath)
 
 
-# Car definitions whose low-detail model the web never shows: definition, low
-# model, detailed model, and the low model's own files to leave out of the packs.
-DETAILED_ONLY = [
-    ("cars/gt3rs/gt3rs.tres", "res://cars/gt3rs/gt3rs.glb", "res://cars/gt3rs/hd/gt3rs_hd.glb",
-     ["cars/gt3rs/gt3rs.glb", "cars/gt3rs/gt3rs_decals_atlas.png", "cars/gt3rs/gt3rs_carbon_weave.png"]),
-]
-
-
-def detailed_only(copy):
-    """Point the copy's car definitions at their detailed models and exclude the low ones."""
-    excluded = []
-    for definition, low, detailed, files in DETAILED_ONLY:
-        path = os.path.join(copy, definition)
-        with open(path) as f:
-            text = f.read()
-        new = text.replace('path="%s"' % low, 'path="%s"' % detailed)
-        if new == text or 'detailed_model_path = "%s"' % detailed not in text:
-            sys.exit("web_textures.py: %s no longer loads %s, or shows another detailed model; update DETAILED_ONLY" % (definition, low))
-        with open(path, "w") as f:
-            f.write(new)
-        excluded += files
-    path = os.path.join(copy, "export_presets.cfg")
-    with open(path) as f:
-        text = f.read()
-    head = re.search(r'^\[preset\.(\d+)\]\n\nname="Web"\n.*?^exclude_filter="(.*?)"$', text, re.M | re.S)
-    if head is None:
-        sys.exit("web_textures.py: no exclude filter in the Web export preset")
-    start, end = head.span(2)
-    text = text[:start] + ", ".join([head.group(2)] + excluded) + text[end:]
-    with open(path, "w") as f:
-        f.write(text)
-
-
 def split_presets(copy):
     """Make the copy's Web preset desktop-only and add a phone-only "Web mobile" one."""
     path = os.path.join(copy, "export_presets.cfg")
@@ -281,7 +248,6 @@ def split_presets(copy):
 
 def apply(game, copy):
     sync(game, copy)
-    detailed_only(copy)
     split_presets(copy)
     changed = 0
     for rel, (text, new, _) in plan(game).items():

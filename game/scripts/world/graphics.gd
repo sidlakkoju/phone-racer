@@ -378,10 +378,6 @@ const WEB_MAX_PIXEL_RATIO := 1.65
 const WEB_MAX_HEIGHT := 1800.0
 const WEB_DETAIL_PIXELS := 3840.0 * 2160.0
 const WEB_TOUCH_DETAIL_PIXELS := 1920.0 * 1080.0
-# Phones render the 3D at this fraction of the screen's real resolution and
-# draw the UI sharp. The page reports at most a 2x screen (web/shell.html), so
-# on a 3x phone the fraction of the canvas is 1.5 times this.
-const WEB_TOUCH_OUTPUT := {"low": 0.5, "medium": 0.6, "default": 0.667, "max": 0.8}
 
 # The web build's sun shadow, merged after WEB. Each tier keeps its cascades
 # and reach; what changes is how Compatibility draws them:
@@ -615,7 +611,6 @@ static func _load(name: String) -> Dictionary:
 		s.merge(WEB, true)
 		s.merge(web_shadows(name, WebPage.touch()), true)
 		if WebPage.touch():
-			s.output = minf(WEB_TOUCH_OUTPUT.get(name, 0.6) * WebPage.pixel_ratio_cut(), 1.0)
 			# Phone GPUs pay for every sample; 2x keeps the edges clean at this size.
 			s.aa = "msaa2"
 		# The desktop's 3D size follows the window: see view_output().
@@ -667,15 +662,19 @@ static func view_output(size: Vector2i) -> float:
 		return settings.output
 	if env("GFX_OUTPUT") != "":
 		return settings.output * guard_scale
-	return web_density(size, DisplayServer.screen_get_scale(), WebPage.touch(), settings.output, guard_scale, guard_msaa)
+	return web_density(size, DisplayServer.screen_get_scale(), WebPage.touch(), guard_scale, guard_msaa)
 
 
-static func web_density(size: Vector2i, ratio: float, touch: bool, output: float, scale: float, msaa_cut: bool) -> float:
-	var base := output if touch else minf(1.0, minf(WEB_MAX_PIXEL_RATIO / maxf(ratio, 1.0), WEB_MAX_HEIGHT / maxi(size.y, 1)))
+static func web_density(size: Vector2i, ratio: float, touch: bool, scale: float, msaa_cut: bool) -> float:
+	# Touch starts at canvas density up to a 1080p pixel budget, even on
+	# Low. Apply the guard once to that size, never to a second tier scale.
+	if touch:
+		var cap := sqrt(WEB_TOUCH_DETAIL_PIXELS / maxf(float(size.x) * size.y, 1.0))
+		return minf(1.0, cap) * scale
+	var base := minf(1.0, minf(WEB_MAX_PIXEL_RATIO / maxf(ratio, 1.0), WEB_MAX_HEIGHT / maxi(size.y, 1)))
 	if msaa_cut or scale < 1.0:
 		return base * scale
-	var budget := WEB_TOUCH_DETAIL_PIXELS if touch else WEB_DETAIL_PIXELS
-	var limit := sqrt(budget / maxf(float(size.x) * size.y, 1.0))
+	var limit := sqrt(WEB_DETAIL_PIXELS / maxf(float(size.x) * size.y, 1.0))
 	return maxf(base, minf(1.0, minf(base * sqrt(2.0), limit)))
 
 

@@ -32,15 +32,19 @@ func _process(_delta: float) -> void:
 
 func _boot() -> void:
 	var pacer := BuildPacer.new()
+	pacer.minimum_usec = BuildPacer.MAX_SLICE_USEC
 	await pacer.frame()
 	var settings := RaceDirector.load_settings(true)
 	var car := CarCatalog.get_car(roundi(settings.car))
-	await _fetch_saved(settings, car)
+	# Fetch a saved sky alongside the build. DriveScene uses daylight
+	# until it arrives and fetch_first still waits for it before driving.
+	WebContent.want(Lighting.content_paths(roundi(settings.lighting)))
 	_drive = load(DRIVE).instantiate()
 	_drive.open_menu = 1
 	_drive.resolve_track()
 	_track = _drive.get_node("RaceTrack")
 	await pacer.frame()
+	_track.defer_terrain_collision = WebPage.touch() and _track.elevated
 	await _track.prepare(pacer)
 	_line = RacingLine.new(_track, CarLimits.new(car.load_tuning()))
 	_phase = 1
@@ -59,14 +63,3 @@ func _boot() -> void:
 	tree.root.add_child(_drive)
 	tree.current_scene = _drive
 	queue_free()
-
-
-## The Roadster is in the core pack. Wait for the chosen sky here without
-## fetching a previous session's car. A saved drawing waits in RaceTrack.fetch.
-func _fetch_saved(s: RaceSettings, car: CarDefinition) -> void:
-	var paths := car.model_paths()
-	paths.append_array(Lighting.content_paths(int(roundf(s.lighting))))
-	var report := func(status: String, fraction: float) -> void:
-		WebPage.loading(status.replace("Downloading", "Downloading your car and sky").replace("download,", "download your car and sky,"), fraction)
-	if not await WebContent.need(paths, WebContent.PATIENCE, report):
-		push_warning("BootWeb: starting with the sky from the core pack")

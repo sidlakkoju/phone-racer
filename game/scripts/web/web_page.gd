@@ -68,16 +68,6 @@ static func set_frame_rate(fps: int) -> void:
 		_page.setFrameRate(fps)
 
 
-## How much finer the screen is than the resolution the page reports (it
-## reports at most 2x on phones): 1.5 on a 3x phone, otherwise 1.
-static func pixel_ratio_cut() -> float:
-	if not active():
-		return 1.0
-	var real := float(JavaScriptBridge.eval("(window.phoneRacer && window.phoneRacer.realPixelRatio) || window.devicePixelRatio || 1", true))
-	var shown := float(JavaScriptBridge.eval("window.devicePixelRatio || 1", true))
-	return maxf(real / maxf(shown, 0.01), 1.0)
-
-
 ## Tells the page the game is drawing, so it can take its loading screen down.
 static func ready() -> void:
 	if _ready_sent or not active():

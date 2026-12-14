@@ -49,7 +49,8 @@ static func enabled() -> bool:
 func setup(model: CarModel, def: CarDefinition, wheels: Array) -> bool:
 	var key := "%s|%s|%s" % [def.model_scene().resource_path, def.trim, def.model_offset]
 	if not _meshes.has(key):
-		_meshes[key] = body_mesh(body_points(model))
+		var bake := def.baked_geometry()
+		_meshes[key] = bake.get_meta("shadow") if bake != null else body_mesh(body_points(model))
 	var mesh: ArrayMesh = _meshes[key]
 	if mesh == null:
 		return false

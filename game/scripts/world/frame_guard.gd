@@ -16,7 +16,7 @@ const MAX_FRAME := 0.25
 # on View3D's FXAA by day (Graphics.post_aa), then the 3D picture's resolution
 # drops in 10% steps to 70% (the 3D is already drawn below the canvas's
 # resolution, see Graphics.view_output, and lower gets soft). Phones draw 2x MSAA
-# anyway and keep the resolution steps down to 60%. The last automatic level also
+# anyway and step down to 75% of the budgeted picture. The last automatic level also
 # turns the motion blur off (MotionBlur.GUARD_OFF). Two more levels,
 # the sun's shadow drawn to WEB_SHADOW_NEAR metres in one map and then no sun
 # shadow, are only set by hand (?GFX_GUARD=<steps> and <steps + 1>): changing the
@@ -27,7 +27,7 @@ const MAX_FRAME := 0.25
 # WEB_RECOVER_AFTER good seconds; one taken back within WEB_RELAPSE of being given
 # back doubles that wait, so a device on the edge doesn't flicker.
 const WEB_STEPS := [[false, 1.0], [true, 1.0], [true, 0.9], [true, 0.8], [true, 0.7]]
-const WEB_TOUCH_STEPS := [[false, 1.0], [false, 0.9], [false, 0.8], [false, 0.7], [false, 0.6]]
+const WEB_TOUCH_STEPS := [[false, 1.0], [false, 0.93], [false, 0.87], [false, 0.81], [false, 0.75]]
 const WEB_SHADOW_NEAR := 60.0
 const WEB_RECOVER_AFTER := 8.0
 const WEB_RECOVER_MAX := 120.0
