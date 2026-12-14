@@ -32,6 +32,7 @@ var minimap_overview := false
 var minimap_zoom := 1.1
 var watched: Competitor
 var compact := false
+var _xf := Transform2D.IDENTITY
 
 var springs := Graphite.Springs.new()
 var _ai_bottom := 0.0
@@ -65,11 +66,30 @@ func showing_results() -> bool:
 	return race != null and race.in_race() and not race.hot_lap and race.player != null and race.player.finished and not drive.time.paused
 
 
+# Draw in the existing HUD coordinate system. The editor and touch controls
+# share viewport coordinates even when the phone HUD is inset and scaled.
+func _widget(key: String, r: Rect2) -> void:
+	_xf = Transform2D.IDENTITY
+	if drive != null and drive.hud_layout != null:
+		var base := Rect2(position + r.position * scale, r.size * scale)
+		var target := drive.hud_layout.place(key, base)
+		if target != base:
+			var k := target.size / base.size
+			_xf = Transform2D(0, k, 0, (target.position - position) / scale - r.position * k)
+	draw_set_transform_matrix(_xf)
+
+
+func _end_widget() -> void:
+	_xf = Transform2D.IDENTITY
+	draw_set_transform_matrix(_xf)
+
+
 func _draw() -> void:
 	if car == null:
 		return
 	# Don't leave countdown lights, key hints or gauges behind a modal.
-	if drive != null and drive.time != null and drive.time.paused and not drive.time.rewinding and not drive.time.frozen:
+	var editing := drive != null and drive.hud_layout != null and drive.hud_layout.visible
+	if not editing and drive != null and drive.time != null and drive.time.paused and not drive.time.rewinding and not drive.time.frozen:
 		return
 	var racing := drive != null and drive.race != null and drive.race.in_race()
 	var details := show_details and not racing and not compact
@@ -82,22 +102,39 @@ func _draw() -> void:
 		_draw_alerts(true)
 		_draw_results(drive.race)
 		return
+	_widget("speedo", speed_r)
 	_draw_speedo(speed_r)
+	_end_widget()
+	var rpm := rpm_rect(speed_r)
+	_widget("rpm", rpm)
+	_draw_rpm(rpm)
+	_end_widget()
 	var map_r := Rect2(Vector2(M, size.y - 40.0 - MAP.y), MAP)
 	var playground := drive != null and drive.in_playground()
 	var left_bottom := size.y - 40.0
 	if compact:
 		if not playground:
-			_draw_minimap_compact(Rect2(Vector2(size.x - M - COMPACT_MAP, TOP - 6.0), Vector2(COMPACT_MAP, COMPACT_MAP)))
+			map_r = Rect2(Vector2(size.x - M - COMPACT_MAP, TOP - 6.0), Vector2(COMPACT_MAP, COMPACT_MAP))
+			_widget("map", map_r)
+			_draw_minimap_compact(map_r)
+			_end_widget()
 	elif not playground and (not racing or show_details or minimap_overview):
+		_widget("map", map_r)
 		_draw_minimap(map_r)
+		_end_widget()
 		left_bottom = map_r.position.y - 14.0
 	if watched != null:
 		_draw_watch(watched, Vector2(size.x - M - 392, speed_r.position.y - 300.0))
 	elif details:
-		_draw_inputs(Vector2(M, left_bottom - 150.0))
+		var inputs := Rect2(M, left_bottom - 150.0, 300, 150)
+		_widget("inputs", inputs)
+		_draw_inputs(inputs.position)
+		_end_widget()
 	if details:
-		_draw_link(Rect2(Vector2(size.x - M - 300.0, speed_r.position.y - 180.0), Vector2(300, 128)))
+		var link := Rect2(Vector2(size.x - M - 300.0, speed_r.position.y - 180.0), Vector2(300, 128))
+		_widget("link", link)
+		_draw_link(link)
+		_end_widget()
 	_alert_bottom = TOP
 	if racing and drive.race.hot_lap:
 		_draw_hot_lap(drive.race)
@@ -105,13 +142,17 @@ func _draw() -> void:
 		_draw_race(drive.race)
 	else:
 		if details:
+			_widget("wheels", Rect2(M, TOP, 418, 270))
 			_draw_wheels(Vector2(M, TOP))
+			_end_widget()
 		if drive != null and drive.solo_hot_lap:
 			_draw_solo_lap(drive)
 		elif playground:
 			_draw_top_speed()
 		else:
 			_draw_lap()
+	if editing:
+		return
 	_draw_alerts(racing)
 	if not compact and (receiver == null or not receiver.local):
 		var hint := "F1 details    M map    Esc pause" if not racing else "F1 standings    M map    P pause"
@@ -305,19 +346,22 @@ static func _rounded(r: Rect2, rad: float) -> PackedVector2Array:
 
 
 func _clock(at: Vector2, value: String, font: Font, px: int, color: Color) -> void:
-	draw_set_transform_matrix(Transform2D(Vector2.RIGHT, Vector2(-0.18, 1), at))
+	draw_set_transform_matrix(_xf * Transform2D(Vector2.RIGHT, Vector2(-0.18, 1), at))
 	Graphite.text_tabular(self, Vector2(3, 3), value, font, px, Color(Graphite.BLACK, color.a))
 	Graphite.text_tabular(self, Vector2.ZERO, value, font, px, color)
-	draw_set_transform(Vector2.ZERO)
+	draw_set_transform_matrix(_xf)
 
 
 func _timer_card(caption: String, right: String, big: String, best: String, delta: float, foot: String, foot_col := MUTED, unit := "") -> void:
 	if compact:
+		_widget("timer", Rect2(size.x * 0.5 - 220, TOP, 440, 80))
 		_timer_compact(caption, right, big, best, delta, unit)
+		_end_widget()
 		return
 	var has_foot := foot != ""
 	var h := 150.0 + (26.0 if has_foot else 0.0)
 	var r := Rect2(Vector2(size.x - M - CARD_W, TOP), Vector2(CARD_W, h))
+	_widget("timer", r)
 	_card(r)
 	var x0 := r.position.x + 24.0
 	var x1 := r.end.x - 24.0
@@ -350,6 +394,7 @@ func _timer_card(caption: String, right: String, big: String, best: String, delt
 		Graphite.text_r(self, Vector2(px, y), best.to_upper(), Graphite.mono(700), 15, MUTED)
 	if has_foot:
 		_caps(Vector2(x0, y + 28), foot, 13, foot_col, x1 - x0)
+	_end_widget()
 	_alert_bottom = TOP
 
 
@@ -444,13 +489,16 @@ func _draw_race(race: RaceDirector) -> void:
 		if compact:
 			_timer_card("Lap %d/%d" % [lap, race.laps] if not me.finished else "Finished", "P%d of %d" % [me.position, race.competitors.size()], _lap_text(current), "best " + _lap_text(me.best_lap), NAN, "")
 		else:
+			_widget("position", Rect2(M, TOP, 380, 96))
 			var pos := "P%d" % me.position
-			Graphite.slant(self, Vector2(M, TOP + 86), pos, Graphite.display(), 106, TEXT, Transform2D.IDENTITY, 5)
+			Graphite.slant(self, Vector2(M, TOP + 86), pos, Graphite.display(), 106, TEXT, _xf, 5)
 			var x := M + Graphite.width(Graphite.display(), pos, 106) + 40.0
 			var badge := Rect2(x, TOP + 25, 194, 46)
 			Graphite.tape(self, badge, TEXT)
 			var lap_text := "LAP %d / %d" % [lap, race.laps] if not me.finished else "FINISHED"
-			Graphite.slant(self, badge.get_center() + Vector2(-Graphite.width(Graphite.title(900), lap_text, 27) * 0.5, 10), lap_text, Graphite.title(900), 27, Graphite.BLACK)
+			Graphite.slant(self, badge.get_center() + Vector2(-Graphite.width(Graphite.title(900), lap_text, 27) * 0.5, 10), lap_text, Graphite.title(900), 27, Graphite.BLACK, _xf)
+			_end_widget()
+			_widget("timer", Rect2(size.x - M - CARD_W, TOP, CARD_W, 100))
 			var clock := _lap_text(current) if current >= 0.0 else "0:00.000"
 			var f := Graphite.title(850)
 			var px := 56
@@ -459,7 +507,11 @@ func _draw_race(race: RaceDirector) -> void:
 			if show_details:
 				var sub := "AI %s  /  BEST %s  /  LAST %s" % [AiSkill.level_name(race.level), _lap_text(me.best_lap), _lap_text(me.last_lap)]
 				Graphite.text_r(self, Vector2(size.x - M, TOP + 88), sub, Graphite.title(750), 19, TEXT)
+			_end_widget()
+			if show_details:
 				_draw_tower(race, Vector2(M, TOP + 114))
+	if drive.hud_layout.visible:
+		return
 	if race.state == RaceDirector.State.COUNTDOWN or (race.state == RaceDirector.State.RACING and race.race_clock < 1.2):
 		_draw_lights(race)
 
@@ -701,6 +753,18 @@ static func _lap_text(seconds: float) -> String:
 	return "%d:%06.3f" % [int(seconds) / 60, fmod(seconds, 60.0)]
 
 
+func rpm_rect(r: Rect2) -> Rect2:
+	return Rect2(r.position.x + 4, r.end.y - (32 if compact else 48) - 8, r.size.x, 6)
+
+
+func _draw_rpm(r: Rect2) -> void:
+	var vc := view_car()
+	var rpm := clampf(vc.engine_rpm / vc.tuning.redline_rpm, 0.0, 1.0)
+	var shift := vc.engine_rpm > vc.tuning.shift_up_rpm * 0.92
+	Graphite.tape(self, r, Graphite.BLACK)
+	Graphite.tape(self, Rect2(r.position, Vector2(maxf(r.size.x * rpm, 1), r.size.y)), BAD if vc.limiter else (WARN if shift else TEXT))
+
+
 func _draw_speedo(r: Rect2) -> void:
 	var vc := view_car()
 	var value := str(roundi(SpeedUnits.from_mps(absf(vc.speed))))
@@ -710,7 +774,7 @@ func _draw_speedo(r: Rect2) -> void:
 	var h := 32.0 if compact else 48.0
 	var y := r.end.y - h
 	var base := Vector2(cx - Graphite.width(f, value, px) * 0.5 - px * 0.07, y - 14)
-	Graphite.slant(self, base, value, f, px, Color.WHITE, Transform2D.IDENTITY, 4.0)
+	Graphite.slant(self, base, value, f, px, Color.WHITE, _xf, 4.0)
 	var gear := "R" if vc.gear < 0 else ("N" if vc.gear == 0 else str(vc.gear))
 	if vc.tuning.gear_ratios.size() == 1 and vc.gear > 0:
 		gear = "D"
@@ -722,10 +786,7 @@ func _draw_speedo(r: Rect2) -> void:
 	var tape := Rect2(r.position.x, y, r.size.x, h)
 	Graphite.tape(self, Rect2(tape.position + Vector2(0, 4), tape.size), Graphite.BLACK)
 	Graphite.tape(self, tape, bg)
-	Graphite.slant(self, Vector2(cx - width * 0.5 - 2, y + h * 0.73), desc, Graphite.title(900), label_size, Graphite.BLACK)
-	var rpm := clampf(vc.engine_rpm / vc.tuning.redline_rpm, 0.0, 1.0)
-	Graphite.tape(self, Rect2(r.position.x + 4, y - 8, tape.size.x, 6), Graphite.BLACK)
-	Graphite.tape(self, Rect2(r.position.x + 4, y - 8, maxf(tape.size.x * rpm, 1), 6), bg)
+	Graphite.slant(self, Vector2(cx - width * 0.5 - 2, y + h * 0.73), desc, Graphite.title(900), label_size, Graphite.BLACK, _xf)
 	var flags := []
 	if vc.tc_active:
 		flags.append("TC")

@@ -91,7 +91,7 @@ func _ready() -> void:
 func target() -> Car:
 	if drive == null:
 		return null
-	if drive.settings_panel.visible or drive.tuning_panel.visible or drive.pause_menu.visible:
+	if drive.settings_panel.visible or drive.tuning_panel.visible or drive.pause_menu.visible or drive.hud_layout.visible:
 		return null
 	if drive.touch != null and drive.touch.active() and not drive.touch.inspecting():
 		return null

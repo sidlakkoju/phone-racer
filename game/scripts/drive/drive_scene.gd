@@ -53,6 +53,7 @@ var _hidden_for_tuning: Array[Node] = []
 var menu_ui: MenuUi
 var track_sketch: TrackSketch
 var pause_menu: PauseMenu
+var hud_layout: HudLayout
 var car_controls: CarControls
 var settings_panel: SettingsPanel
 var touch: TouchControls
@@ -858,6 +859,10 @@ func _build_menu() -> void:
 			Input.emulate_mouse_from_touch = false
 		else:
 			Input.emulate_touch_from_mouse = true
+	hud_layout = HudLayout.new()
+	hud_layout.name = "HudLayout"
+	hud_layout.drive = self
+	ui.add_child(hud_layout)
 	ui.move_child(tuning_panel, -1)
 	tuning_panel.visibility_changed.connect(_tuning_changed)
 

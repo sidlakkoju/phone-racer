@@ -58,11 +58,11 @@ The whole game also runs on the iPhone as its own app, **Racer** (`com.phonerace
 **Controls:**
 - **Steering:** tilt the phone like a wheel. It re-centres at each race countdown, and Re-centre in the pause sheet does it any time.
 - **Pedals** use the left 42% of the screen for brake and the right 42% for throttle. Touch anywhere in either zone at the height you want, then slide up for more or down for less. Lift to release.
-  - The bottom 10% is a rest zone. Halfway up either bar gives 50%, and the top of the bar (68% up the screen) gives full input. On larger screens the stops stay within thumb reach at 45 and 306 points from the bottom.
+  - By default the bottom 10% is a rest zone. Halfway up either bar gives 50%, and the top of the bar (68% up the screen) gives full input. On larger screens the stops stay within thumb reach at 45 and 306 points from the bottom.
   - The first few drives show the pedal zones. The bars stay visible as you drive.
 - **The middle of the screen:** tap for the next camera, hold to look back.
 - **Rewind:** after a spin, a crash or leaving the track, a Hold to rewind button appears above the speedo for 5 s. It's also in the pause sheet.
-- **Pause** (top left) opens the pause sheet: Resume, Rewind (hold), Restart, Reset car, Camera, Racing line, Re-centre, Modes (race, free drive, AI hot laps, watch), Tune car, Settings and Main menu. While paused, drag the scene to look around, pinch to zoom and double-tap to reset the view.
+- **Pause** (top left) opens the pause sheet: Resume, Look around, Edit layout, Rewind (hold), Restart, Reset car, Camera, Racing line, Re-centre, Modes (race, free drive, AI hot laps, watch), Tune car, Settings and Main menu. While paused, drag the scene to look around, pinch to zoom and double-tap to reset the view.
 
 Settings has the graphics tier and a 60 / 120 fps choice. Both start from defaults for the phone's model and are saved on the phone.
 
@@ -153,6 +153,15 @@ The aero preview illustrates the selected load using the model’s available tra
 In a race, **F1** shows standings and the detailed HUD. **M** toggles the map overview. Settings (Tab in the menu) includes lighting, graphics and speed units.
 
 On desktop, **Settings → 3D resolution → Native** renders the 3D scene at full window resolution while keeping the selected graphics tier. Try it on Default for sharper detail without the extra effects of Max. Choose **Preset** to restore the tier’s original scale if the frame rate drops. The choice is saved locally.
+
+### Customize the driving display
+
+During a drive, open **Pause → Edit layout**. On desktop, press **P** to pause. Your desktop and touch layouts are saved separately on this device.
+
+- Drag a display to move it. Drag a highlighted corner or use **− / +** to resize it. Use the arrows beside the name to select overlapping items. The tachometer follows the speedometer until you edit it separately.
+- On touchscreens, choose **Center pedals** for a middle grip. Drag each bar to place it, or drag just its top or bottom to change where full input or zero begins. Each pedal still works across its whole side. You can also move Pause and Rewind.
+- **Move panel** switches the editor between the top and bottom of the screen. **Reset** restores the selected item and **Reset all** restores the entire layout. Choose **Save** to keep changes or **Cancel** to discard them.
+- The editor uses the current driving view. On desktop, turn on **F1** details before pausing to arrange the additional free-drive displays. In a race, **M** or **F1** still controls whether the map is visible.
 
 ## Layout
 
