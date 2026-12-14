@@ -24,6 +24,7 @@ var spill: SpotLight3D
 var acceleration := Vector2.ZERO
 var _velocity := Vector3.ZERO
 var _pane := Rect2()
+var _glass := Plane()
 var docked: Node2D
 
 
@@ -32,9 +33,9 @@ func attach(target: Car, screen: MeshInstance3D) -> SubViewport:
 		var base := screen.mesh.surface_get_material(i) as StandardMaterial3D
 		if base == null or base.resource_name != "screen_ui":
 			continue
-		# The flat glass is UV-mapped left to right and bottom to top in
-		# local XY. Exclude the bezel and stalk from the touch area.
+		# Only the flat glass accepts taps. Exclude the bezel and stalk.
 		var vertices: PackedVector3Array = screen.mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]
+		_glass = Plane(vertices[0], vertices[1], vertices[2])
 		_pane = Rect2(Vector2(vertices[0].x, vertices[0].y), Vector2.ZERO)
 		for vertex in vertices:
 			_pane = _pane.expand(Vector2(vertex.x, vertex.y))
@@ -69,28 +70,14 @@ func attach(target: Car, screen: MeshInstance3D) -> SubViewport:
 	return null
 
 
-func page_at(local: Vector3) -> String:
-	var point := Vector2(local.x, local.y)
-	if not _pane.has_point(point):
-		return ""
-	var uv := (point - _pane.position) / _pane.size
-	var pixel := Vector2(uv.x, 1.0 - uv.y) * Vector2(SIZE)
-	if is_instance_valid(docked):
-		return docked.page_at_pixel(pixel)
-	return dashboard_page(pixel)
-
-
-static func dashboard_page(pixel: Vector2) -> String:
-	if pixel.y >= 560:
-		if pixel.x < 204:
-			return "Setup"
-		if pixel.x >= 806:
-			return "Home"
-	if Rect2(814, 56, 202, 202).has_point(pixel):
-		return "Dynamics"
-	if Rect2(402, 56, 404, 270).has_point(pixel):
-		return "Navigate"
-	return "Track"
+# Intersect the cockpit glass directly so a tap on mobile never has to build
+# collision shapes for the whole car. Return the anchor in the screen's frame.
+func pick_glass(cam: Camera3D, at: Vector2) -> Variant:
+	var inv := car.model()._screen.get_global_transform_interpolated().affine_inverse()
+	var local: Variant = _glass.intersects_ray(inv * cam.project_ray_origin(at), inv.basis * cam.project_ray_normal(at))
+	if local == null or not _pane.has_point(Vector2(local.x, local.y)):
+		return null
+	return local
 
 
 func _process(delta: float) -> void:

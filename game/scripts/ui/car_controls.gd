@@ -26,6 +26,7 @@ const TOUCH_ZOOM := 1.3
 const DRIVE_CLOSE_S := 1.0
 const PEDAL_ON := 0.1
 const NAMES := {
+	"display": "Roadster display",
 	"aero": "Active aero",
 	"wing": "Rear wing",
 	"bargeboards": "Bargeboards",
@@ -51,6 +52,7 @@ const OPTION_NAMES := {
 }
 const BINARY := ["door_l", "door_r", "trunk"]
 const HIGHLIGHT := preload("res://scripts/ui/car_highlight.gdshader")
+const RoadsterDisplay := preload("res://scripts/car/roadster_display.gd")
 
 # The player's settings, carried from the menu's car to the one they drive and
 # on to the next car; the doors and trunk are left to each car.
@@ -130,17 +132,20 @@ func _update(delta: float) -> void:
 			picker = CarPicker.for_car(car)
 	else:
 		picker = null
-	if picker == null:
+	# A phone can show the display card while driving without a parts picker.
+	if open_id == "display" and (_display() == null or _spot != drive.car.model()._screen):
+		open_id = ""
+	if picker == null and open_id != "display":
 		hover_id = ""
 		_set_cursor(false)
 		visible = false
 		return
 	visible = true
-	if open_id != "" and not open_id in picker.controls():
+	if open_id != "" and open_id != "display" and not open_id in picker.controls():
 		open_id = ""
-	if not in_menu() and get_tree().paused:
+	if car != null and not in_menu() and get_tree().paused:
 		car.animate_parked(delta)
-	if open_id != "" and not in_menu() and maxf(car.input_throttle, car.input_brake) > PEDAL_ON:
+	if open_id != "" and not in_menu() and maxf(drive.car.input_throttle, drive.car.input_brake) > PEDAL_ON:
 		_driven += delta
 		if _driven >= DRIVE_CLOSE_S:
 			open_id = ""
@@ -148,7 +153,8 @@ func _update(delta: float) -> void:
 		_driven = 0.0
 	if in_menu():
 		drive.showroom.hold_spin = hover_id != "" or open_id != ""
-	_set_cursor(hover_id != "" or (open_id != "" and over_hit(hover) and not card_rect.has_point(hover)) or _over_button(hover))
+	var over_card := open_id != "" and over_hit(hover) and (open_id == "display" or not card_rect.has_point(hover))
+	_set_cursor(hover_id != "" or over_card or _over_button(hover))
 	if hover_id != "":
 		_set_glow(hover_id, 1.0)
 	else:
@@ -173,7 +179,7 @@ func _set_glow(id: String, level := 1.0) -> void:
 		if k != id:
 			_glow_meshes(k, 0.0)
 			_glowing.erase(k)
-	if id == "" or picker == null:
+	if id == "" or id == "display" or picker == null:
 		return
 	_glowing[id] = true
 	_glow_meshes(id, spring("glow:" + id, level, 16.0, 1.0))
@@ -247,17 +253,42 @@ func touch_driving() -> bool:
 	return drive != null and drive.touch != null and drive.touch.visible
 
 
+func _display() -> RoadsterDisplay:
+	if drive == null or drive.roadster_console != null or drive.time.paused:
+		return null
+	if not drive.camera.is_inside() or not drive.can_open_roadster():
+		return null
+	var vp := drive.car.model()._instruments
+	return vp.get_child(0) as RoadsterDisplay if vp != null else null
+
+
+func display_hit(at: Vector2) -> Dictionary:
+	var display := _display()
+	if display == null:
+		return {}
+	var local: Variant = display.pick_glass(drive.camera, at)
+	if local == null:
+		return {}
+	return {"control": "display", "mesh": drive.car.model()._screen, "local": local}
+
+
+func _open_display() -> void:
+	var display := _display()
+	if open_id == "display" and display != null:
+		drive.open_roadster(display.docked.page if is_instance_valid(display.docked) else "Home")
+
+
 func press_card(at: Vector2) -> bool:
-	if not visible or picker == null or open_id == "" or not card_rect.has_point(at):
+	if not visible or open_id == "" or not card_rect.has_point(at):
 		return false
 	click_at(at)
 	return true
 
 
 func tap(at: Vector2) -> bool:
-	if not visible or picker == null:
+	if not visible and not touch_driving():
 		return false
-	var hit := _pick_hit(at)
+	var hit := display_hit(at) if picker == null else _pick_hit(at)
 	var picked: Variant = hit.get("control")
 	if picked != null and String(picked) != "":
 		if open_id == picked:
@@ -272,7 +303,7 @@ func tap(at: Vector2) -> bool:
 
 
 func _input(event: InputEvent) -> void:
-	if not visible or picker == null:
+	if not visible:
 		return
 	if touch_driving() and (event is InputEventMouse):
 		return
@@ -281,6 +312,8 @@ func _input(event: InputEvent) -> void:
 		if key.pressed and not key.echo and key.physical_keycode == KEY_ESCAPE and open_id != "":
 			open_id = ""
 			get_viewport().set_input_as_handled()
+		return
+	if picker == null:
 		return
 	var mm := event as InputEventMouseMotion
 	if mm != null:
@@ -314,15 +347,10 @@ func _input(event: InputEvent) -> void:
 		hover = Vector2(-1, -1)
 	# A click, not a drag to turn the car or the camera: on a part it shows that
 	# part's card, anywhere else it puts the card away.
-	if mb.position.distance_to(_press_at) < (TOUCH_SLOP if touch_ui() else CLICK_SLOP) and not (in_menu() and drive.menu_ui.over_hit(mb.position)):
+	if not mb.canceled and mb.position.distance_to(_press_at) < (TOUCH_SLOP if touch_ui() else CLICK_SLOP) and not (in_menu() and drive.menu_ui.over_hit(mb.position)):
 		var hit := _pick_hit(mb.position)
 		var picked: Variant = hit.get("control")
-		if not in_menu() and drive.can_open_roadster() and car.model()._instruments != null and hit.get("mesh") == car.model()._screen:
-			var display := car.model()._instruments.get_child(0)
-			var page: String = display.page_at(hit.local)
-			if page != "":
-				drive.open_roadster(page)
-		elif picked != null and picked == _press_id and String(picked) != "":
+		if picked != null and picked == _press_id and String(picked) != "":
 			if open_id == picked:
 				open_id = ""
 			else:
@@ -342,6 +370,10 @@ func _pick_hit(at: Vector2) -> Dictionary:
 		return {}
 	if in_menu() and drive.menu_ui.over_hit(at):
 		return {}
+	if not in_menu() and cam == drive.camera and drive.camera.is_inside():
+		var hit := display_hit(at)
+		if not hit.is_empty() and picker.clear_view(cam, "display", hit.mesh.to_global(hit.local)):
+			return hit
 	return picker.pick_hit(cam, at)
 
 
@@ -351,15 +383,19 @@ func _draw() -> void:
 	_begin()
 	buttons.clear()
 	var cam := camera()
-	if cam == null or picker == null or open_id == "" or _act == null:
+	var ready_to_draw := is_instance_valid(_spot) if open_id == "display" else picker != null and _act != null
+	if cam == null or open_id == "" or not ready_to_draw:
 		card_rect = Rect2()
 		return
 	var id := open_id
-	var p3 := _spot.global_transform * _spot_local if is_instance_valid(_spot) else picker.anchor(id, cam)
+	var p3 := _spot.get_global_transform_interpolated() * _spot_local if is_instance_valid(_spot) else picker.anchor(id, cam)
 	if cam.is_position_behind(p3):
 		card_rect = Rect2()
 		return
 	var p := cam.unproject_position(p3)
+	if id == "display" and not Rect2(Vector2.ZERO, size).has_point(p):
+		card_rect = Rect2()
+		return
 	var actions := _actions(id)
 	var z := TOUCH_ZOOM if touch_ui() else 1.0
 	var pad := PAD * z
@@ -388,13 +424,21 @@ func _draw() -> void:
 	# Above the car where there is room, else below it; the leader drops to the part.
 	var inside := cam is ChaseCamera and (cam as ChaseCamera).is_inside()
 	# The car at rest and the part as it is now, so a raised door or lid stays clear.
-	var outline := picker.screen_rect(cam).merge(picker.part_rect(id, cam))
+	var outline := Rect2() if inside or picker == null else picker.screen_rect(cam).merge(picker.part_rect(id, cam))
 	var floor_y := 112.0 if in_menu() or touch_driving() else 20.0
 	# Above the car where there is room; else beside it, on whichever side has
 	# room; else below. The leader runs from the card's near edge to the part.
 	var x := clampf(p.x - 26.0, _left_edge(), right_edge - w)
 	var bottom := size.y - (140.0 if in_menu() else 16.0)
 	var y := (p.y - 90.0 if inside else minf(outline.position.y, p.y) - GAP) - h
+	if id == "display":
+		# Keep the card above the tilted top edge even when the tap was low
+		# on the glass. Fall back to the usual layout when zoomed in.
+		var bounds := (_spot as MeshInstance3D).get_aabb()
+		var top := Vector3(_spot_local.x, bounds.end.y, bounds.position.z)
+		var above := cam.unproject_position(_spot.get_global_transform_interpolated() * top).y - GAP - h
+		if above >= floor_y:
+			y = above
 	var side := "above"
 	if y < floor_y:
 		var right := maxf(outline.end.x, p.x) + GAP
@@ -427,7 +471,8 @@ func _draw() -> void:
 	draw_circle(p, 3.0, Color(1, 1, 1, 0.8 * k), true, -1.0, true)
 	var drift := (edge - p).normalized() * (1.0 - k) * -8.0
 	layer(smoothstep(0.0, 1.0, k), drift, 0.97 + 0.03 * k, edge)
-	hit(r, func() -> void: pass, "card")
+	var background := _open_display if id == "display" else func() -> void: pass
+	hit(r, background, "card")
 	panel(r)
 	var tx := r.position.x + pad
 	var ty := r.position.y + pad + verb_size
@@ -465,6 +510,8 @@ func _pill_button(r: Rect2, text: String, action: Callable, on: bool, key: Strin
 # What a part's card offers, as [key, text, action, highlighted]: one button for
 # a door or the trunk, a button per setting for the rest, the current one lit.
 func _actions(id: String) -> Array:
+	if id == "display":
+		return [["open", "Open", _open_display, true]]
 	if id in BINARY:
 		var open := _act.get_control(id) == "open"
 		return [["toggle", "Close" if open else "Open", func() -> void: toggle(id), true]]
@@ -497,13 +544,15 @@ func _bounds() -> Rect2:
 # --- state text --------------------------------------------------------------
 
 func _moving(id: String) -> bool:
-	if _act == null:
+	if _act == null or not id in BINARY:
 		return false
 	var s := _act.state(id)
-	return id in BINARY and s > 0.0 and s < 1.0
+	return s > 0.0 and s < 1.0
 
 
 func _verb(id: String) -> String:
+	if id == "display":
+		return "Cockpit"
 	if _act == null:
 		return ""
 	var c := _act.get_control(id)

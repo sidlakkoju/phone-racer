@@ -15,16 +15,13 @@ func _ready() -> void:
 
 
 func items() -> Array:
-	var list := [
+	return [
 		["resume", "Resume"],
 		["restart", _restart_title()],
 		["layout", "Edit layout"],
 		["settings", "Settings"],
 		["menu", "Main menu"],
 	]
-	if drive.can_open_roadster():
-		list.insert(2, ["roadster", "Roadster display"])
-	return list
 
 
 func _restart_title() -> String:
@@ -57,8 +54,6 @@ func choose(id: String) -> void:
 			drive.time.resume()
 		"restart":
 			drive.goto(drive.place)
-		"roadster":
-			drive.open_roadster()
 		"layout":
 			drive.hud_layout.open()
 		"settings":

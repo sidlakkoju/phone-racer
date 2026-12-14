@@ -143,7 +143,7 @@ The simulator has no Metal support for Godot, so it renders with the OpenGL Comp
 | Tab | Tune | tuning panel |
 | stop inside a pit garage | | tuning panel, and the settings sheet on the phone; the doors open as you approach |
 
-In the Roadster, press **I**, choose **Pause → Roadster display** (**Roadster** on touchscreens), or click the centre screen in cockpit view. The enlarged display pauses driving. **Close** or Esc returns you to the previous view and pause state. In the parked cockpit the selected page stays on the glass until you pull away or change cameras.
+In the Roadster cockpit, click or tap the centre screen, then select **Open** on the **Roadster display** card. You can also press **I** from any driving view. Only the enlarged display pauses driving. **Close** or Esc returns you to the previous view and pause state. In the parked cockpit the selected page stays on the glass until you pull away or change cameras.
 
 - **Home** lets you drag the car to rotate it. Select a diamond to work a door, the trunk, rear wing, hood vent, bargeboards, fans or lights.
 - **Vehicle** has aero presets, exterior lights, display options and a powertrain cutaway. **Listen** plays three original synth tracks. **Navigate** shows the circuit and toggles the racing line.

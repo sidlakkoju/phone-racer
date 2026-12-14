@@ -1,7 +1,7 @@
 extends SceneTree
 
-# Also run with PHONE_RACER_TOUCH=1. A window exercises the rendered hit
-# rectangles and the camera ray, including when the screen is turned away.
+# Also run with PHONE_RACER_TOUCH=1. A window exercises the rendered card
+# and console buttons. Both modes send actual input to the cockpit glass.
 var d: DriveScene
 var failed := false
 var touch: bool
@@ -33,20 +33,26 @@ func _key(code: Key) -> void:
 	root.push_input(e, true)
 
 
+func _pointer(p: Vector2, down: bool, canceled := false) -> void:
+	if touch:
+		var e := InputEventScreenTouch.new()
+		e.index = 4
+		e.position = p
+		e.pressed = down
+		e.canceled = canceled
+		root.push_input(e, true)
+	else:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.position = p
+		e.pressed = down
+		e.canceled = canceled
+		root.push_input(e, true)
+
+
 func _tap(p: Vector2) -> void:
 	for down in [true, false]:
-		if touch:
-			var e := InputEventScreenTouch.new()
-			e.index = 4
-			e.position = p
-			e.pressed = down
-			root.push_input(e, true)
-		else:
-			var e := InputEventMouseButton.new()
-			e.button_index = MOUSE_BUTTON_LEFT
-			e.position = p
-			e.pressed = down
-			root.push_input(e, true)
+		_pointer(p, down)
 		await _wait(2)
 
 
@@ -74,18 +80,31 @@ func _run() -> void:
 	await _wait(30)
 	var model := d.car.model()
 	var display := model._instruments.get_child(0)
-	_check(display.page_at(Vector3(-0.15, 0.58, -0.37)) == "Setup", "glass lower left maps to Setup")
-	_check(display.page_at(Vector3(0.15, 0.58, -0.37)) == "Home", "glass lower right exits track mode")
-	_check(display.page_at(Vector3.ZERO) == "", "ignore the screen mount")
+	var cards := d.car_controls
+	var glass := d.camera.unproject_position(model._screen.to_global(Vector3(0, 0.676, -0.394)))
+	_check(not cards.display_hit(glass).is_empty() and cards.display_hit(Vector2(100, 100)).is_empty(), "only the centre glass takes a display tap")
+	_pointer(glass, true)
+	await _wait()
 	if touch:
-		d.time.pause()
-		await _wait()
-		await _tap(d.touch._r("roadster").get_center())
-	elif drawn:
-		var on_glass := model._screen.to_global(Vector3(0.15, 0.58, -0.37))
-		await _tap(d.camera.unproject_position(on_glass))
+		_check(d.touch.throttle == 0 and d.touch.brake == 0 and cards.picker == null, "glass tap owns the finger without pedals or a full car picker")
+	_pointer(glass, false, true)
+	await _wait()
+	_check(cards.open_id == "" and d.roadster_console == null, "canceled tap does nothing")
+	await _tap(glass)
+	await _wait(15)
+	_check(cards.visible and cards.open_id == "display" and d.roadster_console == null and not d.time.paused, "first tap shows only a part card")
+	await _tap(glass)
+	_check(cards.open_id == "" and not d.time.paused, "second glass tap dismisses the card")
+	await _tap(glass)
+	await _wait(20)
+	if drawn:
+		if not cards.buttons.has("open"):
+			_check(false, "no Open button on the glass card")
+			quit(1)
+			return
+		await _tap((cards.buttons.open as Rect2).get_center())
 	else:
-		_key(KEY_I)
+		cards._open_display()
 	await _wait()
 	var c := d.roadster_console
 	_check(c != null and c.page == "Home" and d.time.paused, "display opens on the player's Roadster")
@@ -137,18 +156,51 @@ func _run() -> void:
 	_check(d.roadster_radio.song == 1 and d.roadster_radio.playing, "selected music plays")
 	await _choose("radio/play")
 	_check(not d.roadster_radio.playing, "pause stops playback")
-	await _choose("page/Home")
+	await _choose("page/Navigate")
 	await _choose("close")
-	_check(d.roadster_console == null and d.time.paused == touch, "Close restores the previous pause state")
-	if touch:
-		d.time.resume()
+	_check(d.roadster_console == null and not d.time.paused, "Close resumes driving")
 	await _wait(6)
 	_check(is_instance_valid(display.docked), "parked cockpit retains the selected page")
-	_key(KEY_I)
+	await _tap(glass)
+	await _wait(20)
+	if drawn:
+		await _tap(cards.card_rect.position + Vector2(32, 30))
+	else:
+		cards._open_display()
 	await _wait()
+	_check(d.roadster_console != null and d.roadster_console.page == "Navigate", "the whole card reopens the parked page")
 	_key(KEY_ESCAPE)
 	await _wait()
 	_check(not d.time.paused and d.roadster_console == null, "Esc closes only the display")
+	await _tap(glass)
+	d.camera.set_mode(ChaseCamera.CHASE)
+	await _wait()
+	_check(cards.open_id == "" and d.roadster_console == null, "changing view dismisses the card")
+	d.camera.set_mode(ChaseCamera.COCKPIT)
+	d.camera.snap()
+	await _wait(25)
+	display = model._instruments.get_child(0)
+	_key(KEY_I)
+	await _wait()
+	_check(d.roadster_console != null and d.time.paused, "keyboard shortcut still opens the display")
+	_key(KEY_ESCAPE)
+	await _wait()
+	if touch:
+		_pointer(glass, true)
+		var slide := InputEventScreenDrag.new()
+		slide.index = 4
+		slide.position = glass - Vector2(0, 120)
+		root.push_input(slide, true)
+		await _wait()
+		_check(d.touch.throttle > 0 and cards.open_id == "", "sliding on the glass drives without waiting for a hold")
+		_pointer(slide.position, false)
+		await _wait()
+		_pointer(glass, true)
+		await _wait(33)
+		_check(d.touch.throttle > 0 and cards.open_id == "", "holding the glass still operates the pedal")
+		_pointer(glass, false)
+		await _wait()
+		_check(d.touch.throttle == 0 and cards.open_id == "", "releasing a hold leaves no pedal or card")
 	d.car.linear_velocity = -d.car.global_basis.z * 8
 	await _wait(8)
 	_check(not is_instance_valid(display.docked), "pulling away restores live telemetry")

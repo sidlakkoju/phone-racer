@@ -86,11 +86,6 @@ func close(resume := true) -> void:
 		queue_free()
 
 
-func page_at_pixel(pixel: Vector2) -> String:
-	var hit := _hit_at(pixel)
-	return hit.get_slice("/", 1) if hit.begins_with("page/") else page
-
-
 func _layout() -> void:
 	var safe := get_viewport_rect() if drive.touch == null else drive.touch.safe_rect()
 	scale = Vector2.ONE * minf(safe.size.x / SIZE.x, safe.size.y / SIZE.y)
