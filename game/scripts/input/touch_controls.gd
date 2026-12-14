@@ -113,7 +113,7 @@ func _ready() -> void:
 func active() -> bool:
 	if drive == null or drive.menu == null:
 		return false
-	return not drive.menu.active and not drive.settings_panel.visible and not drive.tuning_panel.visible
+	return drive.roadster_console == null and not drive.menu.active and not drive.settings_panel.visible and not drive.tuning_panel.visible
 
 
 func paused() -> bool:
@@ -390,11 +390,15 @@ func _layout() -> Dictionary:
 	var sheet := Rect2(s.x * 0.5 - sw * 0.5, maxf(s.y * 0.5 - sh * 0.5, top), sw, sh)
 	l["sheet"] = sheet
 	var inner := sheet.grow(-pad)
-	var look_w := 150.0 * u
-	var layout_w := 120.0 * u
-	l["resume"] = Rect2(inner.position.x, inner.position.y + 34.0 * u + 12.0 * u, inner.size.x - look_w - layout_w - gap * 2.0, 48.0 * u)
+	var console := sheet_open() and drive.can_open_roadster()
+	var look_w := (122.0 if console else 150.0) * u
+	var layout_w := (104.0 if console else 120.0) * u
+	var console_w := 132.0 * u if console else 0.0
+	l["resume"] = Rect2(inner.position.x, inner.position.y + 34.0 * u + 12.0 * u, inner.size.x - look_w - layout_w - gap * 2.0 - console_w, 48.0 * u)
 	l["look"] = Rect2((l["resume"] as Rect2).end.x + gap, (l["resume"] as Rect2).position.y, look_w, 48.0 * u)
 	l["layout"] = Rect2((l["look"] as Rect2).end.x + gap, (l["resume"] as Rect2).position.y, layout_w, 48.0 * u)
+	if console:
+		l["roadster"] = Rect2(inner.end.x - console_w + gap, (l["resume"] as Rect2).position.y, console_w - gap, 48.0 * u)
 	l["done"] = Rect2(left, top, 96.0 * u, PAUSE_SIZE * u)
 	var ty: float = (l["resume"] as Rect2).end.y + 12.0 * u
 	var tw := (inner.size.x - gap * 4.0) / 5.0
@@ -578,6 +582,9 @@ func _sheet_down(index: int, p: Vector2) -> bool:
 		_claim(index, "btn:resume", p)
 		springs.kick("press:resume", 0.95, 0.0)
 		return true
+	if _r("roadster").has_point(p):
+		_claim(index, "btn:roadster", p)
+		return true
 	if _r("layout").has_point(p):
 		_claim(index, "btn:layout", p)
 		springs.kick("press:layout", 0.95, 0.0)
@@ -697,6 +704,8 @@ func _press(key: String) -> void:
 	match key:
 		"pause", "resume":
 			_pulse(BUTTON_PAUSE)
+		"roadster":
+			drive.open_roadster()
 		"layout":
 			drive.hud_layout.open()
 		"look":
@@ -1036,10 +1045,12 @@ func _draw_sheet() -> void:
 	var rr := _scaled(_r("resume"), press("resume"))
 	pill(rr, Color.WHITE)
 	Graphite.text_c(self, Vector2(rr.get_center().x, rr.get_center().y + 6.5 * u), "Resume", Graphite.title(), _px(18), a(Graphite.INK))
-	for key: String in ["look", "layout"]:
+	for key: String in ["look", "layout", "roadster"]:
+		if not _l.has(key):
+			continue
 		var lr := _scaled(_r(key), press(key))
 		pill(lr, Color(1, 1, 1, 0.12))
-		var title := "Look around" if key == "look" else "Edit layout"
+		var title: String = {"look": "Look around", "layout": "Edit layout", "roadster": "Roadster"}[key]
 		Graphite.text_c(self, lr.get_center() + Vector2(0, 5.0 * u), title, Graphite.title(600), _px(14), a(Color.WHITE))
 	if submenu == "modes":
 		for it: Array in MODE_ITEMS:

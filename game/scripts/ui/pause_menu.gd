@@ -15,13 +15,16 @@ func _ready() -> void:
 
 
 func items() -> Array:
-	return [
+	var list := [
 		["resume", "Resume"],
 		["restart", _restart_title()],
 		["layout", "Edit layout"],
 		["settings", "Settings"],
 		["menu", "Main menu"],
 	]
+	if drive.can_open_roadster():
+		list.insert(2, ["roadster", "Roadster display"])
+	return list
 
 
 func _restart_title() -> String:
@@ -37,7 +40,7 @@ func _restart_title() -> String:
 
 func wanted() -> bool:
 	var t := drive.time
-	return t != null and t.paused and not t.rewinding and not t.frozen and not drive.menu.active and not drive.settings_panel.visible and not drive.tuning_panel.visible and not touch_ui() and not drive.hud_layout.visible
+	return drive.roadster_console == null and t != null and t.paused and not t.rewinding and not t.frozen and not drive.menu.active and not drive.settings_panel.visible and not drive.tuning_panel.visible and not touch_ui() and not drive.hud_layout.visible
 
 
 func _update(_delta: float) -> void:
@@ -54,6 +57,8 @@ func choose(id: String) -> void:
 			drive.time.resume()
 		"restart":
 			drive.goto(drive.place)
+		"roadster":
+			drive.open_roadster()
 		"layout":
 			drive.hud_layout.open()
 		"settings":

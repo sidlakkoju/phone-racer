@@ -91,7 +91,7 @@ func _ready() -> void:
 func target() -> Car:
 	if drive == null:
 		return null
-	if drive.settings_panel.visible or drive.tuning_panel.visible or drive.pause_menu.visible or drive.hud_layout.visible:
+	if drive.roadster_console != null or drive.settings_panel.visible or drive.tuning_panel.visible or drive.pause_menu.visible or drive.hud_layout.visible:
 		return null
 	if drive.touch != null and drive.touch.active() and not drive.touch.inspecting():
 		return null
@@ -210,7 +210,11 @@ func set_control(id: String, value: String) -> void:
 		return
 	if touch_ui():
 		HapticsLink.tap()
-	_act.set_control(id, value)
+	apply_control(_act, id, value)
+
+
+static func apply_control(act: CarActuators, id: String, value: String) -> void:
+	act.set_control(id, value)
 	if not id in BINARY:
 		saved[id] = value
 
@@ -313,7 +317,12 @@ func _input(event: InputEvent) -> void:
 	if mb.position.distance_to(_press_at) < (TOUCH_SLOP if touch_ui() else CLICK_SLOP) and not (in_menu() and drive.menu_ui.over_hit(mb.position)):
 		var hit := _pick_hit(mb.position)
 		var picked: Variant = hit.get("control")
-		if picked != null and picked == _press_id and String(picked) != "":
+		if not in_menu() and drive.can_open_roadster() and car.model()._instruments != null and hit.get("mesh") == car.model()._screen:
+			var display := car.model()._instruments.get_child(0)
+			var page: String = display.page_at(hit.local)
+			if page != "":
+				drive.open_roadster(page)
+		elif picked != null and picked == _press_id and String(picked) != "":
 			if open_id == picked:
 				open_id = ""
 			else:

@@ -55,6 +55,8 @@ var track_sketch: TrackSketch
 var pause_menu: PauseMenu
 var hud_layout: HudLayout
 var car_controls: CarControls
+var roadster_console: RoadsterConsole
+var roadster_radio: RoadsterRadio
 var settings_panel: SettingsPanel
 var touch: TouchControls
 ## The web build's shader warm-up while it runs (see ShaderWarmup), what covers the
@@ -1457,11 +1459,26 @@ func _notification(what: int) -> void:
 		time.pause()
 
 
+func can_open_roadster() -> bool:
+	return car.visible and watched_car() == car and car.definition.id == "roadster" and car.model() != null \
+		and not (menu.active or time.rewinding or time.frozen or tuning_panel.visible or settings_panel.visible or hud_layout.visible)
+
+
+func open_roadster(page := "Home") -> void:
+	if not can_open_roadster() or roadster_console != null:
+		return
+	roadster_console = RoadsterConsole.new()
+	roadster_console.open(self, page)
+	$UI.add_child(roadster_console)
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event.is_pressed() or event.is_echo() or menu.active or settings_panel.visible or tuning_panel.visible:
 		return
 	var key := event as InputEventKey
 	match key.physical_keycode:
+		KEY_I:
+			open_roadster()
 		KEY_R:
 			if key.shift_pressed:
 				goto(home())

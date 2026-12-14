@@ -130,6 +130,7 @@ The simulator has no Metal support for Godot, so it renders with the OpenGL Comp
 | WASD / arrows | tilt, pedals | drive |
 | L | flag button | start a race (Esc ends it) |
 | C | View | cycle cameras: chase, far chase, hood, cockpit, bumper |
+| I | | open the Roadster display during a drive |
 | Q (hold) | Look back (hold) | look behind |
 | mouse drag, scroll | Look around (hold or lock), pinch | look around and zoom |
 | click a part of the car | | show its card, click again to work it: doors, trunk, wing, bargeboards, front flap, fans, headlights (menu and driving) |
@@ -141,6 +142,12 @@ The simulator has no Metal support for Godot, so it renders with the OpenGL Comp
 | O / H | binoculars menu / flag menu | AI planner overlay / AI hot lap |
 | Tab | Tune | tuning panel |
 | stop inside a pit garage | | tuning panel, and the settings sheet on the phone; the doors open as you approach |
+
+In the Roadster, press **I**, choose **Pause → Roadster display** (**Roadster** on touchscreens), or click the centre screen in cockpit view. The enlarged display pauses driving. **Close** or Esc returns you to the previous view and pause state. In the parked cockpit the selected page stays on the glass until you pull away or change cameras.
+
+- **Home** lets you drag the car to rotate it. Select a diamond to work a door, the trunk, rear wing, hood vent, bargeboards, fans or lights.
+- **Vehicle** has aero presets, exterior lights, display options and a powertrain cutaway. **Listen** plays three original synth tracks. **Navigate** shows the circuit and toggles the racing line.
+- **Track Mode** shows live telemetry while driving. **Setup** adjusts the aero controls, front and rear downforce split, brake bias, ABS and traction control. The balance and assist changes use the tuning panel's settings. Choose **Save** in Tune to keep them for future sessions. **Exit Track Mode** returns to Home.
 
 On the GT3 RS, select either door to open or close it independently. Select the rear wing or a front duct for **Active aero**. In **Auto**, the front flaps and upper rear wing flatten on fast full-throttle straights, add tyre load for corners and act as an air brake under hard braking. Drag and grip change as the surfaces move. Picking a fixed position overrides Auto, including during braking. Switch to the cockpit for live shift lights, lap times, a circuit map and pedal inputs.
 
