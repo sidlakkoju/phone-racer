@@ -10,6 +10,9 @@ var drawn := DisplayServer.get_name() != "headless"
 
 func _initialize() -> void:
 	OS.set_environment("PHONE_RACER_NO_SAVE", "1")
+	# The web build adds the shadow hull before the picker is built in chase
+	# view. Its hidden geometry must not block the screen after moving inside.
+	Graphics.settings["car_shadow_stand_in"] = true
 	d = load("res://scenes/drive.tscn").instantiate()
 	d.open_menu = 1
 	root.add_child(d)
@@ -75,6 +78,7 @@ func _run() -> void:
 	d.menu.set_value("mode", "free")
 	d.menu.start()
 	await _wait(30)
+	_check(d.car.model().has_node("ShadowHull"), "web shadow hull is present before entering the cockpit")
 	d.camera.set_mode(ChaseCamera.COCKPIT)
 	d.camera.snap()
 	await _wait(30)
