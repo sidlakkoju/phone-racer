@@ -152,6 +152,8 @@ The aero preview illustrates the selected load using the model’s available tra
 
 In a race, **F1** shows standings and the detailed HUD. **M** toggles the map overview. Settings (Tab in the menu) includes lighting, graphics and speed units.
 
+**Settings → Steering sensitivity** adjusts tilt steering on the mobile game and when using a phone to steer on desktop. Drag toward **High** for more steering at the same tilt, or **Low** for gentler turns. Tap **Default** to restore your tuned response. With the row selected, use ← / → to adjust and Enter to reset. The slider leaves your Max tilt, Deadzone and Response curve settings intact.
+
 On desktop, **Settings → 3D resolution → Native** renders the 3D scene at full window resolution while keeping the selected graphics tier. Try it on Default for sharper detail without the extra effects of Max. Choose **Preset** to restore the tier’s original scale if the frame rate drops. The choice is saved locally.
 
 ### Customize the driving display

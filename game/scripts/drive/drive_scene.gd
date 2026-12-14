@@ -1170,7 +1170,7 @@ func _physics_process(delta: float) -> void:
 	var throttle := 0.0
 	var brake := 0.0
 	if receiver.connected and not keyboard_active:
-		steer = shaper.shape(receiver.steer_rad)
+		steer = shaper.shape(receiver.steer_rad, race.settings.steering_sensitivity)
 		throttle = receiver.throttle
 		brake = receiver.brake
 		hud.input_source = "Touch" if receiver.local else "Phone"
