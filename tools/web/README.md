@@ -42,8 +42,9 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   (`game/scripts/world/shader_warmup.gd`) draws the materials of the loaded
   cars and scenery, hidden ones included, on tiny proxies in front of its own camera,
   in each light context it can meet (none, omni, spot, both, shadowed spot). It
-  runs offscreen while the first touch menu is interactive. A drive waits for
-  outstanding work. Desktop startup, track rebuilds and changes of lighting
+  runs offscreen while the first touch menu is interactive. The stock terrain
+  collision body joins the scene during that preparation. A drive waits for
+  both. Desktop startup, track rebuilds and changes of lighting
   still use the loading card. Native builds skip it. `PHONE_RACER_WARMUP=1` forces it on
   for a test (`game/tests/shader_warmup_test.gd`).
 - `shell.html` answers WebGL state queries the engine makes every frame from state
@@ -87,18 +88,19 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   the core. `pack_check.gd` fails the build if a resource in one pack refers to
   one in a later pack (car definitions on the web name their model by path,
   `web_cars.py`, so a car's model can wait in its own pack).
-- As the circuit builds, the page downloads the later packs one at a time at low
+- On touch, the page offers tilt steering and starts fetching audio during
+  construction. Desktop starts fetching extras once the menu opens.
+  The page downloads the later packs one at a time at low
   priority, writes each into the engine's file system between frames and the game
   mounts it (`WebContent`, `game/scripts/web/web_content.gd`, about 1 ms each). On a
   touch device `car-gt3rs` and `extras` only go into the service worker's cache
-  and are mounted when something asks for them, which keeps their 40 MB out of
+  and are mounted when something asks for them, which keeps those files out of
   the phone's memory until then. Anything that needs a later pack asks for it
   first: picking the GT3 RS, a sky, the playground or starting a drive waits
   behind a "Downloading" card with the bytes so far, and the car or sky changes
   when it is in. The menu opens on the Roadster from the core pack. A saved
   sky downloads during construction with daylight available until it arrives.
-  A download that makes no
-  progress for 20 s is dropped and retried; after two failures the card says it
+  A download that makes no progress for 20 s is dropped and retried; after two failures the card says it
   can't download it and is retrying.
   `?packs=hold` downloads nothing until asked (to test the waits), `?packs=lazy`
   or `?packs=eager` picks either behaviour, and `phoneRacer.packState()` reports
@@ -190,6 +192,20 @@ gh variable set PHONE_RACER_SIGNAL --body "wss://<worker>.workers.dev"
 ```
 
 ## Tests
+
+After building and serving locally, run the touch startup check in Playwright
+WebKit. It tries the steering button during and after loading, holds optional
+packs, checks the canvas and render sizes at both ends of the automatic scale,
+and reports time to the menu from the page's `phone-racer-menu` mark. The
+test simulates tilt input. Check permission prompts, frame rate and memory on
+a physical phone.
+
+```bash
+cd tools/web
+npm ci
+npx playwright install webkit
+node test_touch_start.mjs http://localhost:8060
+```
 
 `test_texture_units.mjs` drives by day and by night with WebGL limited to what
 Apple devices allow (16 textures per shader, 32 in all). Linux and Windows browsers
