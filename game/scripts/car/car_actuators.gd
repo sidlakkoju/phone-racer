@@ -310,7 +310,7 @@ func update(car: Car, delta: float) -> void:
 	if moved:
 		_apply_all()
 	if not _fans.is_empty():
-		var run := 0.0 if control["fans"] == "off" else 1.0
+		var run := 0.0 if control["fans"] == "off" or car.hover_active() else 1.0
 		_fan_run = move_toward(_fan_run, run, delta / (FAN_SPIN_UP if run > _fan_run else FAN_SPIN_DOWN))
 		_fan_angle = wrapf(_fan_angle + (FAN_IDLE + FAN_PER_MS * absf(car.speed)) * _fan_run * _fan_run * delta, -PI, PI)
 		_spin_fans(_fan_angle)
@@ -346,6 +346,9 @@ func _update_deployables(car: Car, delta: float) -> void:
 		_end_seals_down = true
 	_target["skirt_end"] = _forced("fans", "on", "off", _end_seals_down)
 	_target["skirt"] = 0.0 if control["fans"] == "off" else 1.0
+	if car.hover_active():
+		_target["skirt"] = 0.0
+		_target["skirt_end"] = 0.0
 
 
 func _forced(id: String, on: String, off: String, auto: bool) -> float:

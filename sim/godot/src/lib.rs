@@ -548,7 +548,32 @@ impl IRefCounted for NativeCar {
 impl NativeCar {
     #[func]
     fn set_tuning(&mut self, tuning: Gd<Resource>) {
+        if self.car.hover.is_some() && !tuning.get("car_id").try_to::<GString>().is_ok_and(|id| id == "roadster") {
+            self.car.hover = None;
+        }
         self.car.set_tuning(read_tuning(&tuning));
+    }
+
+    #[func]
+    fn toggle_hover(&mut self, mounts: PackedVector3Array, directions: PackedVector3Array) {
+        use racer_core::hover::NOZZLES;
+        if mounts.len() != NOZZLES || directions.len() != NOZZLES {
+            return;
+        }
+        self.car.toggle_hover(
+            std::array::from_fn(|i| dvec(mounts.as_slice()[i])),
+            std::array::from_fn(|i| dvec(directions.as_slice()[i]).normalize()),
+        );
+    }
+
+    #[func]
+    fn hover_active(&self) -> bool {
+        self.car.hover.is_some()
+    }
+
+    #[func]
+    fn nitrogen_kg(&self) -> f64 {
+        self.car.nitrogen_kg
     }
 
     /// How hard the ground-effect fans run, 0 (off) to 1 (normal), scaling the

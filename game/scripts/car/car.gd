@@ -219,6 +219,29 @@ func downforce_kg() -> Vector2:
 	return _core.aero_load() / 9.81
 
 
+func hover_active() -> bool:
+	return _core.hover_active()
+
+
+func toggle_hover() -> void:
+	if definition.id != "roadster" or definition.trim != "rocket" or _model == null or freeze or hold:
+		return
+	# Keep the same order as the native valve limits. Use the authored rigid
+	# mounts, excluding the visual suspension correction on the model node.
+	var mounts := PackedVector3Array()
+	var directions := PackedVector3Array()
+	var rest := Transform3D(Basis.IDENTITY, Vector3.UP * _model.rest_y)
+	var to_body := rest * _model.global_transform.affine_inverse()
+	for suffix in ["down_fl", "down_fr", "down_rl", "down_rr", "rear_1", "rear_2", "rear_3", "rear_4", "yaw_l", "yaw_r"]:
+		var jet := _model.scene.find_child("thruster_" + suffix, true, false) as Node3D
+		if jet == null or jet.get_meta("extras", {}).get("exhaust_axis_godot") != "+Z":
+			return
+		var mount := to_body * jet.global_transform
+		mounts.append(mount.origin)
+		directions.append(-mount.basis.z.normalized())
+	_core.toggle_hover(mounts, directions)
+
+
 func reset_to(xform: Transform3D) -> void:
 	global_transform = xform
 	linear_velocity = Vector3.ZERO

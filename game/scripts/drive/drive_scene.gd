@@ -1519,6 +1519,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			goto("track")
 		KEY_L:
 			goto("race")
+		KEY_J:
+			if not get_tree().paused and watched == null and not race.in_race():
+				car.toggle_hover()
 		KEY_H:
 			if key.shift_pressed:
 				goto("hotlap_level")
