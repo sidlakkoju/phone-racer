@@ -284,6 +284,8 @@ func set_value(key: String, value: Variant) -> bool:
 				return false
 			s.units = u
 			SpeedUnits.apply(u)
+		"steering_sensitivity":
+			s.steering_sensitivity = clampi(int(value), -10, 10)
 		"motion_blur":
 			s.motion_blur = 1.0 if (bool(value) if value is bool else int(value) > 0) else 0.0
 		_:
@@ -592,7 +594,7 @@ func _process(delta: float) -> void:
 			drive.rebuild_for_track(scene_track_id(), _rebuild_to[0], _rebuild_to[1])
 			return
 	if _save_in > 0.0:
-		_save_in -= delta
+		_save_in = maxf(0.0, _save_in - delta)
 		if _save_in <= 0.0:
 			_flush_save()
 	if not active:

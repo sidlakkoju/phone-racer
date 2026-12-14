@@ -1,14 +1,16 @@
 class_name SettingsPanel
 extends MenuDraw
 
-const ROWS := ["graphics", "lighting", "units", "tuning", "back"]
-const DESKTOP_ROWS := ["graphics", "native_resolution", "lighting", "units", "tuning", "back"]
-const MOBILE_ROWS := ["graphics", "frame_rate", "lighting", "units", "tuning", "back"]
+const ROWS := ["graphics", "lighting", "units", "steering_sensitivity", "tuning", "back"]
+const DESKTOP_ROWS := ["graphics", "native_resolution", "lighting", "units", "steering_sensitivity", "tuning", "back"]
+const MOBILE_ROWS := ["graphics", "frame_rate", "lighting", "units", "steering_sensitivity", "tuning", "back"]
 const RATES := [60, 120]
 const WIDTH := 620.0
 
 var drive: DriveScene
 var focus := 0
+var _sensitivity_bar := Rect2()
+var _sliding := false
 
 
 func _ready() -> void:
@@ -34,6 +36,7 @@ func open() -> void:
 
 
 func close() -> void:
+	_sliding = false
 	visible = false
 
 
@@ -51,6 +54,8 @@ func _act(row: String, dir: int) -> void:
 			drive.menu.step("units", dir)
 		"motion_blur":
 			drive.menu.set_value("motion_blur", 1 - drive.menu.motion_blur_index())
+		"steering_sensitivity":
+			drive.menu.set_value(row, 0 if dir == 0 else drive.menu.settings().steering_sensitivity + dir)
 		"tuning":
 			if dir == 0:
 				close()
@@ -77,7 +82,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_RIGHT:
 			_act(rows()[focus], 1)
 		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
-			_act(rows()[focus], 0 if rows()[focus] in ["tuning", "back"] else 1)
+			_act(rows()[focus], 0 if rows()[focus] in ["steering_sensitivity", "tuning", "back"] else 1)
 		KEY_ESCAPE, KEY_TAB:
 			close()
 		_:
@@ -139,13 +144,67 @@ func _draw() -> void:
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Motion blur", DIM.lerp(TEXT, on), 16)
 				segmented("motion_blur", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), ["OFF", "ON"], drive.menu.motion_blur_index(), _set_row.bind("motion_blur", i), [], 13)
+			"steering_sensitivity":
+				hit(rr, func() -> void: focus = i)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Steering sensitivity", DIM.lerp(TEXT, on), 15)
+				_draw_sensitivity(Rect2(rr.end.x - 360, rr.position.y, 356, rr.size.y))
 			"tuning":
 				_link(rr, "Advanced tuning", "Car setup, steering and race sliders", on * link_k, focused, _act.bind(row_key, 0), i)
 			"back":
 				_link(rr, "Back", "", on * link_k, focused, _act.bind(row_key, 0), i)
 	if not touch_ui():
-		caps(Vector2(r.position.x + 32, r.end.y - 26), "↑↓ select   ←→ change   ⏎ open   esc close", Color(1, 1, 1, 0.55), 13)
+		var action := "reset" if rows()[focus] == "steering_sensitivity" else "open"
+		caps(Vector2(r.position.x + 32, r.end.y - 26), "↑↓ select   ←→ change   ⏎ %s   esc close" % action, Color(1, 1, 1, 0.55), 13)
 	end_layer()
+
+
+func _draw_sensitivity(r: Rect2) -> void:
+	var track := r.grow_individual(-18, 0, -18, 0)
+	_sensitivity_bar = _xf * track
+	var value := drive.menu.settings().steering_sensitivity
+	var t := inverse_lerp(-10.0, 10.0, value)
+	var y := track.position.y + 36
+	var start := Vector2(track.position.x, y)
+	var end := Vector2(track.end.x, y)
+	var thumb := start.lerp(end, t)
+	var baseline := track.position.y + 16
+	caps(Vector2(start.x, baseline), "Low", Graphite.MUTED, 13)
+	caps_c(Vector2(track.get_center().x, baseline), "Default", TEXT if value == 0 else Graphite.MUTED, 13)
+	caps_r(Vector2(end.x, baseline), "High", Graphite.MUTED, 13)
+	draw_line(start, end, a(Graphite.LEADER), 5.0)
+	draw_line(start, thumb, a(ACCENT), 5.0)
+	draw_line(Vector2(track.get_center().x, y - 6), Vector2(track.get_center().x, y + 6), a(TEXT), 2.0)
+	draw_circle(thumb, 12.0 if _sliding else 10.0, a(TEXT), true, -1.0, true)
+
+
+func _slide(p: Vector2, pressed := false) -> void:
+	var t := clampf((p.x - _sensitivity_bar.position.x) / _sensitivity_bar.size.x, 0.0, 1.0)
+	var value := roundi(lerpf(-10.0, 10.0, t))
+	# Give the labels larger tap targets without snapping a fine drag.
+	if pressed and p.y < _sensitivity_bar.get_center().y:
+		if absf(t - 0.5) <= 0.12:
+			value = 0
+		elif t <= 0.1 or t >= 0.9:
+			value = -10 if t < 0.5 else 10
+	if value != drive.menu.settings().steering_sensitivity:
+		drive.menu.set_value("steering_sensitivity", value)
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		_sliding = event.pressed and _sensitivity_bar.grow_individual(18, 0, 18, 0).has_point(event.position)
+		if _sliding:
+			focus = rows().find("steering_sensitivity")
+			_slide(event.position, true)
+			accept_event()
+			return
+	if _sliding and event is InputEventMouseMotion:
+		_sliding = event.button_mask & MOUSE_BUTTON_MASK_LEFT != 0
+		if _sliding:
+			_slide(event.position)
+		accept_event()
+		return
+	super._gui_input(event)
 
 
 func _set_row(j: int, key: String, i: int) -> void:
