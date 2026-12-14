@@ -105,6 +105,7 @@ func _initialize() -> void:
 		_check(dr.built_track_id() == UserTracks.catalog_id(eight), "the scene was rebuilt on the saved track")
 		_check(dr.track.layout_hash() == int(eight["layout_hash"]), "the built track has the saved layout hash")
 		_check(dr.track.crossings.size() == 5 and dr.track.structures != null, "its crossing has a structure")
+		_check_crossing_boards(dr.track)
 		_check(dr.menu.active and dr.menu.screen == "track" and dr.menu.lighting_index() == 2, "the menu reopens on the track step with the same lighting")
 		_check(dr.menu_ui._ai_tag(dr.menu.track_id())[0] != "", "the entry shows an AI status (%s)" % dr.menu_ui._ai_tag(dr.menu.track_id())[0])
 		dr.menu.set_screen(FrontEnd.DRAW)
@@ -188,6 +189,29 @@ func _initialize() -> void:
 func _queue(frames: int, f: Callable) -> void:
 	waits.append(frames)
 	steps.append(f)
+
+
+## Pick an apex that puts the usual turn marker on the upper span.
+## Grounding it there would plant the post in the road underneath.
+func _check_crossing_boards(track: RaceTrack) -> void:
+	var f := track.furniture
+	var over := int(track.crossings[0])
+	var line := RacingLine.new(track, null)
+	line.line_v.resize(f.n)
+	line.apexes.append((over + TrackFurniture.TURN_BOARD_LEAD) % f.n)
+	var saved := f.board_items
+	f.board_items = []
+	f._braking_boards(line)
+	_check(f.board_items.size() == 1, "the turn marker survives on the approach to the crossing")
+	if f.board_items.size() == 1:
+		var p: Vector3 = f.board_items[0][2].origin
+		var j := track.nearest(p, -1)
+		var offset := track.lateral_offset(p, j)
+		_check(absf(offset) > RaceTrack.HALF_WIDTH + TrackFurniture.ROAD_CLEAR, "the grounded marker clears the road below")
+		var side := 1 if offset > 0.0 else -1
+		var before := fposmod(f.s_at[over] - f.s_at[j], f.length())
+		_check(before < TrackFurniture.TURN_BOARD_LIMIT and track.structures.keep_clear[side][j] == 0, "the marker stands on the approach outside the parapet")
+	f.board_items = saved
 
 
 func _check(ok: bool, what: String) -> void:
