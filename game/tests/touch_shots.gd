@@ -92,17 +92,17 @@ func _go() -> void:
 	var t := touch()
 	var w := t.size.x
 	var h := t.size.y
-	var u: float = t._l["u"]
-	var thr := Vector2(w * 0.8, h * 0.55)
+	var track := _rect("throttle_track")
+	var thr := Vector2(w * 0.8, track.position.y)
 	_touch(1, thr, true)
 	await _wait(150)
-	_drag(1, thr + Vector2(0, 40.0 * u))
+	var half := Vector2(thr.x, track.get_center().y)
+	_drag(1, half)
 	await _wait(20)
 	await _shot("drive_throttle")
-	_touch(1, thr, false)
-	var brk := Vector2(w * 0.18, h * 0.6)
+	_touch(1, half, false)
+	var brk := Vector2(w * 0.18, track.position.y + track.size.y * 0.25)
 	_touch(2, brk, true)
-	_drag(2, brk + Vector2(0, -50.0 * u))
 	await _wait(12)
 	await _shot("drive_brake")
 	_touch(2, brk, false)

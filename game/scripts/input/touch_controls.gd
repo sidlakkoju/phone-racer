@@ -18,9 +18,10 @@ const ZOOM_MAX := 8.0
 const DRAG_START := 8.0
 const PINCH_START := 0.06
 const PEDAL_SPLIT := 0.42
-const THROTTLE_TRAVEL := 110.0
-const BRAKE_TRAVEL := 90.0
-const BRAKE_START := 0.35
+const PEDAL_REST := 0.10
+const PEDAL_FULL := 0.68
+const PEDAL_HEIGHT_LIMIT := 450.0
+const PEDAL_BADGE_WIDTH := 44.0
 const HOLD_LOOK_BACK := 0.25
 const TAP_TRAVEL := 24.0
 const DOUBLE_TAP := 0.32
@@ -308,13 +309,17 @@ func _owned(owner: String) -> bool:
 	return false
 
 
+# Use landscape height up to a large phone's logical height. On tablets
+# both stops stay the same distance from the bottom, regardless of density.
+static func pedal_track(height: float, u: float, x: float) -> Rect2:
+	var reach := minf(height, PEDAL_HEIGHT_LIMIT * u)
+	return Rect2(x - 6.0 * u, height - PEDAL_FULL * reach, 12.0 * u, (PEDAL_FULL - PEDAL_REST) * reach)
+
+
 func pedal_value(t: Dictionary) -> float:
-	var u: float = _l.get("u", 1.0)
+	var track := _r(t["owner"] + "_track")
 	var y: float = (t["pos"] as Vector2).y
-	var anchor: float = t["anchor"]
-	if t["owner"] == "throttle":
-		return clampf(1.0 - (y - anchor) / (THROTTLE_TRAVEL * u), 0.0, 1.0)
-	return clampf(BRAKE_START + (anchor - y) / (BRAKE_TRAVEL * u) * (1.0 - BRAKE_START), 0.0, 1.0)
+	return clampf((track.end.y - y) / track.size.y, 0.0, 1.0)
 
 
 func _pedal(owner: String) -> float:
@@ -363,15 +368,20 @@ func _layout() -> Dictionary:
 	var left := maxf(safe.position.x, 12.0 * u)
 	var right := maxf(s.x - safe.end.x, 12.0 * u)
 	var top := maxf(safe.position.y, 12.0 * u)
-	var l := {"u": u, "left": left, "right": right, "top": top}
+	var l := {"safe": safe, "u": u, "left": left, "right": right, "top": top}
 	l["pause"] = Rect2(left, top, PAUSE_SIZE * u, PAUSE_SIZE * u)
 	l["brake_zone"] = Rect2(0, 0, s.x * PEDAL_SPLIT, s.y)
 	l["throttle_zone"] = Rect2(s.x * (1.0 - PEDAL_SPLIT), 0, s.x * PEDAL_SPLIT, s.y)
+	var inset := PEDAL_BADGE_WIDTH * 0.5 * u
+	l["brake_track"] = pedal_track(s.y, u, left + inset)
+	l["throttle_track"] = pedal_track(s.y, u, s.x - right - inset)
 	l["center"] = Rect2(s.x * PEDAL_SPLIT, 0, s.x * (1.0 - PEDAL_SPLIT * 2.0), s.y)
 	var speedo := _speedo_rect()
-	l["speedo"] = speedo
+	l["speedo"] = drive.hud_layout.place("speedo", speedo)
 	var pw := 150.0 * u
 	l["rewind_pill"] = Rect2(s.x * 0.5 - pw * 0.5, speedo.position.y - 14.0 * u - 46.0 * u, pw, 46.0 * u)
+	for key: String in ["brake_track", "throttle_track", "pause", "rewind_pill"]:
+		l[key] = drive.hud_layout.place(key, l[key])
 	var sw := minf(540.0 * u, s.x - left - right - 24.0 * u)
 	var pad := 16.0 * u
 	var tile_h := 62.0 * u
@@ -381,8 +391,10 @@ func _layout() -> Dictionary:
 	l["sheet"] = sheet
 	var inner := sheet.grow(-pad)
 	var look_w := 150.0 * u
-	l["resume"] = Rect2(inner.position.x, inner.position.y + 34.0 * u + 12.0 * u, inner.size.x - look_w - gap, 48.0 * u)
+	var layout_w := 120.0 * u
+	l["resume"] = Rect2(inner.position.x, inner.position.y + 34.0 * u + 12.0 * u, inner.size.x - look_w - layout_w - gap * 2.0, 48.0 * u)
 	l["look"] = Rect2((l["resume"] as Rect2).end.x + gap, (l["resume"] as Rect2).position.y, look_w, 48.0 * u)
+	l["layout"] = Rect2((l["look"] as Rect2).end.x + gap, (l["resume"] as Rect2).position.y, layout_w, 48.0 * u)
 	l["done"] = Rect2(left, top, 96.0 * u, PAUSE_SIZE * u)
 	var ty: float = (l["resume"] as Rect2).end.y + 12.0 * u
 	var tw := (inner.size.x - gap * 4.0) / 5.0
@@ -510,7 +522,7 @@ func _push_button(p: Vector2, down: bool, canceled: bool) -> void:
 
 
 func _claim(index: int, owner: String, p: Vector2) -> Dictionary:
-	var t := {"owner": owner, "pos": p, "start": p, "anchor": p.y, "at": _clock}
+	var t := {"owner": owner, "pos": p, "start": p, "at": _clock}
 	_touches[index] = t
 	return t
 
@@ -540,9 +552,11 @@ func _down(index: int, p: Vector2) -> bool:
 
 
 func _pedal_down(index: int, owner: String, p: Vector2) -> void:
-	_claim(index, owner, p)
+	var t := _claim(index, owner, p)
 	springs.snap("ring:%d" % index, 0.0)
-	HapticsLink.tap()
+	# A direct full-brake press already gets its tap in _feed.
+	if owner != "brake" or pedal_value(t) <= 0.99:
+		HapticsLink.tap()
 	if not _coach_done:
 		_coach_done = true
 		if _coach_left > 0:
@@ -563,6 +577,10 @@ func _sheet_down(index: int, p: Vector2) -> bool:
 	if _r("resume").has_point(p):
 		_claim(index, "btn:resume", p)
 		springs.kick("press:resume", 0.95, 0.0)
+		return true
+	if _r("layout").has_point(p):
+		_claim(index, "btn:layout", p)
+		springs.kick("press:layout", 0.95, 0.0)
 		return true
 	if _r("look").has_point(p):
 		_claim(index, "btn:look", p)
@@ -611,15 +629,9 @@ func _inspect_down(index: int, p: Vector2) -> bool:
 
 func _move(index: int, p: Vector2) -> void:
 	var t: Dictionary = _touches[index]
-	var owner: String = t["owner"]
 	t["pos"] = p
-	match owner:
-		"throttle":
-			t["anchor"] = minf(float(t["anchor"]), p.y)
-		"brake":
-			t["anchor"] = maxf(float(t["anchor"]), p.y)
-		"look":
-			_view_move(index, p)
+	if t["owner"] == "look":
+		_view_move(index, p)
 
 
 func _promote_holds() -> void:
@@ -685,6 +697,8 @@ func _press(key: String) -> void:
 	match key:
 		"pause", "resume":
 			_pulse(BUTTON_PAUSE)
+		"layout":
+			drive.hud_layout.open()
 		"look":
 			look_around()
 		"done":
@@ -798,14 +812,14 @@ func _load_coach() -> int:
 	var cfg := ConfigFile.new()
 	if cfg.load(COACH_PATH) != OK:
 		return COACH_RUNS
-	return int(cfg.get_value("coach", "left", COACH_RUNS))
+	return int(cfg.get_value("coach", "fixed_pedals_left", COACH_RUNS))
 
 
 func _save_coach() -> void:
 	if OS.get_environment("PHONE_RACER_NO_SAVE") == "1":
 		return
 	var cfg := ConfigFile.new()
-	cfg.set_value("coach", "left", _coach_left)
+	cfg.set_value("coach", "fixed_pedals_left", _coach_left)
 	cfg.save(COACH_PATH)
 
 
@@ -816,6 +830,11 @@ func _px(pt: float) -> int:
 func _draw() -> void:
 	_begin()
 	if _l.is_empty():
+		return
+	if drive.hud_layout.visible:
+		_draw_feedback()
+		_draw_pause_button()
+		_draw_rewind_pill()
 		return
 	if inspecting():
 		_draw_inspect()
@@ -845,8 +864,8 @@ func _shadow_text(pos: Vector2, s: String, font: Font, size_px: int, col: Color,
 
 
 func _draw_pause_button() -> void:
-	var u: float = _l["u"]
 	var r := _r("pause")
+	var u := r.size.y / PAUSE_SIZE
 	var c := r.get_center()
 	var rad := 20.0 * u * press("pause")
 	var moving := drive != null and drive.car != null and drive.car.linear_velocity.length() > 8.0
@@ -873,17 +892,8 @@ func _draw_feedback() -> void:
 		draw_arc(c, 28.0 * u * k, 0.0, TAU, 48, a(Color(1, 1, 1, 0.5)), 2.0 * u, true)
 		if v > 0.01:
 			draw_circle(c, 22.0 * u * k * v, a(Color(col, 0.45)), true, -1.0, true)
-	var bottom := size.y - 22.0 * u
-	var travel := size.y * 0.62
-	for side in 2:
-		var v := brake if side == 0 else throttle
-		var shown := spring("rail:%d" % side, v, 30.0, 1.0)
-		if shown < 0.005:
-			continue
-		var col := BRAKE_COL if side == 0 else THROTTLE_COL
-		var x := 5.0 * u if side == 0 else size.x - 9.0 * u
-		var h := maxf(travel * shown, 4.0 * u)
-		pill(Rect2(Vector2(x, bottom - h), Vector2(4.0 * u, h)), Color(col, 0.9))
+	_draw_pedal("brake", brake, BRAKE_COL)
+	_draw_pedal("throttle", throttle, THROTTLE_COL)
 	var sp := _r("speedo")
 	if sp.size.y <= 0.0:
 		return
@@ -898,10 +908,38 @@ func _draw_feedback() -> void:
 			pill(Rect2(Vector2(track.position.x, track.end.y - fh), Vector2(track.size.x, fh)), col)
 
 
+func _draw_pedal(owner: String, value: float, col: Color) -> void:
+	var u: float = _l["u"]
+	var track := _r(owner + "_track")
+	var x := track.get_center().x
+	var y := track.end.y - track.size.y * value
+	var held := _owned(owner)
+	Graphite.pill(self, track.grow(2.0 * u), Color(INK, 0.65 if held else 0.44))
+	Graphite.pill(self, track, Color(col, 0.22))
+	Graphite.pill(self, Rect2(track.position.x, y, track.size.x, track.end.y - y), col)
+	for i in range(1, 4):
+		var width := (4.0 if i == 2 else 2.0) * u
+		var tick := Vector2(x, track.end.y - track.size.y * i / 4.0)
+		draw_line(tick - Vector2(width, 0), tick + Vector2(width, 0), Color(1, 1, 1, 0.65), 1.5 * u, true)
+	var marker := Rect2(x - 10.0 * u, y - 1.5 * u, 20.0 * u, 3.0 * u)
+	Graphite.pill(self, marker.grow(u), Color(INK, 0.55))
+	Graphite.pill(self, marker, Color.WHITE if held else col)
+	if held:
+		var w := PEDAL_BADGE_WIDTH * u
+		var badge := Rect2(x - w * 0.5, track.position.y - 28.0 * u, w, 20.0 * u)
+		if badge.position.y < 76.0 * u or badge.intersects(_r("pause").grow(4.0 * u)):
+			var dir := 1.0 if owner == "brake" else -1.0
+			badge.position += Vector2(dir * (w * 0.5 + track.size.x * 0.5 + 8.0 * u), 32.0 * u)
+		Graphite.pill(self, badge, Color(INK, 0.8))
+		label_c(badge.get_center() + Vector2(0, 4.0 * u), "%d%%" % roundi(value * 100.0), _px(11), Color.WHITE, 800)
+
+
 func _draw_rewind_pill() -> void:
 	var u: float = _l["u"]
 	var on := rewind_offered()
-	var k := spring("rewind_pill", 1.0 if on else 0.0, 18.0, 0.62)
+	var k := 1.0 if drive.hud_layout.visible else spring("rewind_pill", 1.0 if on else 0.0, 18.0, 0.62)
+	var factor := _r("rewind_pill").size.y / (46.0 * u)
+	u *= factor
 	if k < 0.01:
 		return
 	var holding := _owned("rewind") or (drive.time != null and drive.time.rewinding)
@@ -916,9 +954,9 @@ func _draw_rewind_pill() -> void:
 	_icon_rewind(disc, 6.5 * u, Graphite.INK.lerp(Graphite.AMBER, hk))
 	var fg := Color.WHITE.lerp(Graphite.INK, hk)
 	var tx := disc.x + r.size.y * 0.5 + 2.0 * u
-	Graphite.text(self, Vector2(tx, r.get_center().y - 1.0 * u), "Rewinding" if holding else "Hold to rewind", Graphite.title(), _px(13), a(fg))
+	Graphite.text(self, Vector2(tx, r.get_center().y - 1.0 * u), "Rewinding" if holding else "Hold to rewind", Graphite.title(), _px(13 * factor), a(fg))
 	var sub := "release to stop" if holding else ("throttle to resume" if drive.time.frozen else "or from pause")
-	caps(Vector2(tx, r.get_center().y + 12.0 * u), sub, Color(fg, 0.7), _px(8))
+	caps(Vector2(tx, r.get_center().y + 12.0 * u), sub, Color(fg, 0.7), _px(8 * factor))
 	if not holding and not drive.time.frozen:
 		var life := clampf((_incident_until - _clock) / INCIDENT_SECONDS, 0.0, 1.0)
 		var lw := (r.size.x - r.size.y - 8.0 * u) * life
@@ -964,33 +1002,23 @@ func _draw_coach() -> void:
 	draw_polygon(PackedVector2Array([bz.position, Vector2(bz.end.x, bz.position.y), bz.end, Vector2(bz.position.x, bz.end.y)]), PackedColorArray([a(band), a(Color(band, 0.0)), a(Color(band, 0.0)), a(band)]))
 	band = Color(THROTTLE_COL, 0.1)
 	draw_polygon(PackedVector2Array([tz.position, Vector2(tz.end.x, tz.position.y), tz.end, Vector2(tz.position.x, tz.end.y)]), PackedColorArray([a(Color(band, 0.0)), a(band), a(band), a(Color(band, 0.0))]))
-	var swing := sin(_clock * 3.4)
-	var ghost_y := size.y * 0.68
-	_ghost(Vector2(bz.position.x + bz.size.x * 0.45, ghost_y - swing * 22.0 * u))
-	_ghost(Vector2(tz.position.x + tz.size.x * 0.55, ghost_y + swing * 22.0 * u))
-	var cy := size.y * 0.4
-	_shadow_text(Vector2(bz.position.x + bz.size.x * 0.45, cy), "Brake", Graphite.title(), _px(22), Color.WHITE)
-	_shadow_text(Vector2(bz.position.x + bz.size.x * 0.45, cy + 20.0 * u), "HOLD ANYWHERE · SLIDE UP FOR MORE", Graphite.caps(), _px(9), Color(1, 1, 1, 0.9))
-	_shadow_text(Vector2(tz.position.x + tz.size.x * 0.55, cy), "Throttle", Graphite.title(), _px(22), Color.WHITE)
-	_shadow_text(Vector2(tz.position.x + tz.size.x * 0.55, cy + 20.0 * u), "HOLD ANYWHERE · SLIDE DOWN TO EASE", Graphite.caps(), _px(9), Color(1, 1, 1, 0.9))
+	for side in 2:
+		var track := _r("brake_track" if side == 0 else "throttle_track")
+		var dir := 1.0 if side == 0 else -1.0
+		var x := track.get_center().x + dir * 30.0 * u
+		_shadow_text(Vector2(x, track.position.y + 3.0 * u), "100%", Graphite.mono(800), _px(11), Color.WHITE)
+		_shadow_text(Vector2(x, track.end.y + 3.0 * u), "0%", Graphite.mono(800), _px(11), Color.WHITE)
+		var c := track.get_center() + Vector2(dir * 96.0 * u, -4.0 * u)
+		if not _r("brake_zone" if side == 0 else "throttle_zone").has_point(c + Vector2(dir * 65.0 * u, 0)):
+			c.x = track.get_center().x - dir * 96.0 * u
+		_shadow_text(c, "Brake" if side == 0 else "Throttle", Graphite.title(), _px(22), Color.WHITE)
+		_shadow_text(c + Vector2(0, 19.0 * u), "TOUCH HIGHER FOR MORE", Graphite.caps(), _px(9), Color.WHITE)
 	var mid := _r("center").get_center().x
 	_fade = k * (1.0 - spring("coach_mid_hide", 1.0 if drive.car_controls != null and drive.car_controls.open_id != "" else 0.0, 14.0, 1.0))
 	_shadow_text(Vector2(mid, size.y * 0.52), "MIDDLE", Graphite.caps(), _px(9), Color(1, 1, 1, 0.9))
 	_shadow_text(Vector2(mid, size.y * 0.52 + 15.0 * u), "TAP · VIEW", Graphite.caps(), _px(9), Color(1, 1, 1, 0.75))
 	_shadow_text(Vector2(mid, size.y * 0.52 + 30.0 * u), "HOLD · LOOK BACK", Graphite.caps(), _px(9), Color(1, 1, 1, 0.75))
 	_fade = saved
-
-
-func _ghost(c: Vector2) -> void:
-	var u: float = _l["u"]
-	var r := 30.0 * u
-	var n := 28
-	for i in n:
-		if i % 2 == 1:
-			continue
-		var a0 := TAU * i / n
-		draw_arc(c, r, a0, a0 + TAU / n, 4, a(Color(1, 1, 1, 0.85)), 2.0 * u, true)
-	draw_circle(c, r - 4.0 * u, a(Color(1, 1, 1, 0.12)), true, -1.0, true)
 
 
 func _draw_sheet() -> void:
@@ -1008,9 +1036,11 @@ func _draw_sheet() -> void:
 	var rr := _scaled(_r("resume"), press("resume"))
 	pill(rr, Color.WHITE)
 	Graphite.text_c(self, Vector2(rr.get_center().x, rr.get_center().y + 6.5 * u), "Resume", Graphite.title(), _px(18), a(Graphite.INK))
-	var lr := _scaled(_r("look"), press("look"))
-	pill(lr, Color(1, 1, 1, 0.12))
-	Graphite.text_c(self, Vector2(lr.get_center().x, lr.get_center().y + 5.0 * u), "Look around", Graphite.title(600), _px(14), a(Color.WHITE))
+	for key: String in ["look", "layout"]:
+		var lr := _scaled(_r(key), press(key))
+		pill(lr, Color(1, 1, 1, 0.12))
+		var title := "Look around" if key == "look" else "Edit layout"
+		Graphite.text_c(self, lr.get_center() + Vector2(0, 5.0 * u), title, Graphite.title(600), _px(14), a(Color.WHITE))
 	if submenu == "modes":
 		for it: Array in MODE_ITEMS:
 			var key := String(it[0])
