@@ -26,7 +26,7 @@ fn place(t: &Track, i: usize, lat: f64, speed: f64) -> Car {
     let tan = t.tangents[i];
     let side = tan.cross(DVec3::Y).normalize();
     let p = t.points[i] + side * lat;
-    let (pos, rot) = ground_pose(t, DVec2::new(p.x, p.z), DVec2::new(tan.x, tan.z).normalize());
+    let (pos, rot) = ground_pose(t, i, DVec2::new(p.x, p.z), DVec2::new(tan.x, tan.z).normalize());
     car.reset_to(pos, rot);
     for _ in 0..120 {
         car.step(DT, Some(t));
