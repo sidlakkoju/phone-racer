@@ -88,6 +88,8 @@ func _physics_process(delta: float) -> bool:
 				_check(act.fan_level() == 0.0, "fans stopped")
 				_check(_sag() < _sag_on - 0.005, "car rides higher without fan suction (%.4f m -> %.4f m)" % [_sag_on, _sag()])
 				_check(act.state("headlight") == 1.0 and car._lights.is_lit(), "headlight covers open and lamps lit by day")
+				var beams := car._lights.beams
+				_check(beams.size() == 1 and beams[0].spot_angle_attenuation > 0.0, "low beam has positive cone falloff for Godot's reciprocal exponent")
 				act.set_control("fans", "auto")
 				act.set_control("wing", "stowed")
 				_next("fans_back")

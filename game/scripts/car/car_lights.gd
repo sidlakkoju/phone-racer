@@ -293,7 +293,10 @@ func _add_beams(car: Car, heads: Array[Vector3]) -> void:
 	b.light_color = def.beam_color if def != null else Color(1.0, 0.84, 0.64)
 	b.light_projector = pattern[0]
 	b.spot_angle = BEAM_ANGLE
-	b.spot_angle_attenuation = 0.0
+	# Godot uses the reciprocal as the cone exponent. Zero gives infinity
+	# and can leak the projector outside the cone on Metal. Keep the edge
+	# steep so the texture still shapes the light inside it.
+	b.spot_angle_attenuation = 1.0 / 16.0
 	b.spot_range = reach * 1.6
 	b.spot_attenuation = BEAM_DECAY
 	b.light_specular = BEAM_SPECULAR
