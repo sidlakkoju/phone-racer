@@ -32,6 +32,10 @@ const NO_BARRIER_CLEAR := 24.0
 const SPONSOR_SPACING := 90.0
 const SPONSOR_CURVATURE := 1.0 / 120.0
 const BOARD_GAP := 1.2
+const TURN_BOARD_LEAD := 8 # Track samples
+## Keep turn numbers closer to turn-in than the 100 m braking board.
+const TURN_BOARD_LIMIT := 80.0
+const BOARD_HALF_WIDTH := 0.6 # The wider of the two signs (build_signage.py).
 const WALL_FRICTION := 0.3
 const ROAD_CLEAR := 0.5
 ## A marshal post is not put where the ground under it rises or falls more than this.
@@ -1168,7 +1172,7 @@ func _braking_boards(line: RacingLine) -> void:
 			turn_in -= 1
 		var sd := 1 if sign_a > 0.0 else -1
 		if ai < 16:
-			_board("corner_board_%02d" % (ai + 1), posmod(turn_in - 8, n), sd)
+			_turn_board("corner_board_%02d" % (ai + 1), posmod(turn_in, n), prev, sd)
 		if drop < 35.0 / 3.6:
 			continue
 		var s_ref := s_at[posmod(turn_in, n)]
@@ -1184,10 +1188,31 @@ func _braking_boards(line: RacingLine) -> void:
 				if absf(track.curvature[posmod(i + k, n)]) > 1.0 / 200.0:
 					straight_ok = false
 			if straight_ok:
-				_board("braking_board_%d" % int(dist), i, sd)
+				# Try the other verge at the same distance if this one is blocked.
+				var asset := "braking_board_%d" % int(dist)
+				if not _try_board(asset, i, sd):
+					_try_board(asset, i, -sd)
 
 
-func _board(asset: String, i: int, sd: int) -> void:
+func _turn_board(asset: String, turn_in: int, prev: int, sd: int) -> void:
+	# Try the usual position, then any remaining verge before turn-in.
+	for lead in range(TURN_BOARD_LEAD, 0, -1):
+		if _try_board(asset, posmod(turn_in - lead, n), sd):
+			return
+	# A crossing may cover that entire stretch. Look earlier on the approach.
+	var i := posmod(turn_in - TURN_BOARD_LEAD - 1, n)
+	while i != prev and fposmod(s_at[turn_in] - s_at[i], length()) <= TURN_BOARD_LIMIT:
+		if _try_board(asset, i, sd):
+			return
+		i = posmod(i - 1, n)
+
+
+func _try_board(asset: String, i: int, sd: int) -> bool:
+	# Clear the start line before looking up the verge at the final sample.
+	if absf(s_rel(i)) < 3.0:
+		i = posmod(i + 3, n)
+	if track.structures != null and (track.structures.keep_clear[sd] as PackedByteArray)[i] == 1:
+		return false
 	var d := _barrier_d(i, sd)
 	var lat := _edge(i) + 2.5
 	if zone_side[i] == sd and zone_kind[i] != 0:
@@ -1195,13 +1220,21 @@ func _board(asset: String, i: int, sd: int) -> void:
 	if d > 0.0:
 		lat = minf(lat, d - 0.9)
 	lat = maxf(lat, RaceTrack.HALF_WIDTH + 1.0)
-	if absf(s_rel(i)) < 3.0:
-		i = posmod(i + 3, n)
 	var f := frame_at(s_at[i])
 	var p: Vector3 = f[0] + (f[2] as Vector3) * float(sd) * lat
 	var xf := Transform3D(Basis(f[1], Vector3.UP, (f[1] as Vector3).cross(Vector3.UP)), p)
 	xf = _seat_centre(xf, 0.5, 0.04)
+	# The terrain under a runoff area can belong to a different stretch of
+	# road. Find the nearest road after seating, without a hint from the turn.
+	var j := track.nearest(xf.origin, -1)
+	var offset := track.lateral_offset(xf.origin, j)
+	var edge := _edge(j)
+	if offset * pit_side > 0.0:
+		edge = maxf(edge, paved_outer(s_rel(j)))
+	if absf(offset) < edge + BOARD_HALF_WIDTH + ROAD_CLEAR:
+		return false
 	board_items.append([asset, "board", xf, "", false])
+	return true
 
 
 func _on_road(it: Array) -> bool:
