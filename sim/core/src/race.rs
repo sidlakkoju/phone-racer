@@ -297,7 +297,7 @@ impl Race {
         let t2 = base.tan2[idx];
         let mut car = Car::new(tuning.clone());
         let p2 = line.point(idx, line.line_d[idx]);
-        let (pos, rot) = ground_pose(&self.track, p2, t2);
+        let (pos, rot) = ground_pose(&self.track, idx, p2, t2);
         car.reset_to(pos, rot);
         let v0 = line.line_v[idx] * 0.85;
         car.linear_velocity = (rot * DVec3::NEG_Z) * v0;
@@ -417,7 +417,7 @@ impl Race {
         let lateral = if slot % 2 == 0 { -GRID_SIDE } else { GRID_SIDE };
         let p2 = line.point(idx, lateral);
         let t2 = line.tan2[idx];
-        let (pose, rot) = ground_pose(&self.track, p2, t2);
+        let (pose, rot) = ground_pose(&self.track, idx, p2, t2);
         let car = &mut self.cars[id];
         car.reset_to(pose, rot);
         car.hold = true;
@@ -699,7 +699,7 @@ impl Race {
         let lateral = line.line_d[idx];
         let p2 = line.point(idx, lateral);
         let t2 = line.tan2[idx];
-        let (pose, rot) = ground_pose(&self.track, p2, t2);
+        let (pose, rot) = ground_pose(&self.track, idx, p2, t2);
         let car = &mut self.cars[id];
         let held = car.hold;
         car.reset_to(pose, rot);
@@ -714,10 +714,12 @@ impl Race {
     }
 }
 
-pub fn ground_pose(track: &Track, p2: glam::DVec2, t2: glam::DVec2) -> (DVec3, glam::DQuat) {
-    let ahead = track.surface_height(p2.x + t2.x * 2.0, p2.y + t2.y * 2.0);
-    let behind = track.surface_height(p2.x - t2.x * 2.0, p2.y - t2.y * 2.0);
-    let y = track.surface_height(p2.x, p2.y);
+pub fn ground_pose(track: &Track, idx: usize, p2: DVec2, t2: DVec2) -> (DVec3, glam::DQuat) {
+    // Use the same road level for the centre and both pitch samples.
+    let height = |p: DVec2| track.layered_height(DVec3::new(p.x, track.points[idx].y, p.y));
+    let ahead = height(p2 + t2 * 2.0);
+    let behind = height(p2 - t2 * 2.0);
+    let y = height(p2);
     let fwd = DVec3::new(t2.x, (ahead - behind) / 4.0, t2.y).normalize();
     (DVec3::new(p2.x, y + 0.7, p2.y), looking_at(fwd, DVec3::Y))
 }

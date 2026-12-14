@@ -463,8 +463,7 @@ impl NativeTrack {
 }
 
 fn layered_height(track: &Track, p: Vector3) -> f64 {
-    let o = glam::DVec3::new(p.x as f64, p.y as f64 + 2.5, p.z as f64);
-    track.ground_ray(o, glam::DVec3::NEG_Y, 40.0).map(|h| h.0.y).unwrap_or_else(|| track.surface_height(p.x as f64, p.z as f64))
+    track.layered_height(convert::dvec(p))
 }
 
 /// Checks a rendered block. A non-finite sample would stick in every bus effect after

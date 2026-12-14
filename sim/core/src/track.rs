@@ -1089,6 +1089,17 @@ impl Track {
         Some(TerrainView { x0: t.x0, z0: t.z0, cell: t.cell, nx: t.nx, stride: st, cols: cc, rows: cr, fine, heights: hv, verts, normals, tris })
     }
 
+    /// Cast from just above the intended road level, high enough for banking
+    /// but below the deck when the point is on the road underneath.
+    pub fn layered_height(&self, p: DVec3) -> f64 {
+        if self.deck.is_empty() {
+            return self.surface_height(p.x, p.z);
+        }
+        self.ground_ray(p + DVec3::Y * 2.5, DVec3::NEG_Y, 40.0)
+            .map(|hit| hit.0.y)
+            .unwrap_or_else(|| self.surface_height(p.x, p.z))
+    }
+
     pub fn surface_height(&self, x: f64, z: f64) -> f64 {
         self.terrain.as_ref().and_then(|t| t.height_at(x, z)).unwrap_or(0.0)
     }

@@ -12,6 +12,8 @@ const CONTROL_POINTS := [
 ]
 const SAMPLE_SPACING := 2.0
 const HALF_WIDTH := 6.5
+const NEAR_TRACK := HALF_WIDTH + 20.0
+const LAYER_TOLERANCE := 3.0
 const CURB_WIDTH := 1.4
 const VERGE_WIDTH := 45.0
 const CURB_CURVATURE := 1.0 / 90.0
@@ -294,6 +296,43 @@ func start_transform() -> Transform3D:
 	return Transform3D(basis, p + Vector3(0, 0.7, 0))
 
 
+## Free drive normally rights the car in place. At a crossing the terrain
+## follows the lower road, so sample from the road level the car was on.
+func reset_transform(p: Vector3, basis: Basis, hint: int) -> Transform3D:
+	if structures != null:
+		var i := _reset_index(p, hint)
+		var offset := lateral_offset(p, i)
+		var side := 1 if offset > 0.0 else -1
+		if structures.keep_clear[side][i] == 1 and absf(offset) < NEAR_TRACK:
+			# A shoulder here can be a parapet or a gap beside a tunnel wall.
+			if absf(offset) > HALF_WIDTH:
+				p = points[i]
+				basis = Basis.looking_at(tangents[i], Vector3.UP)
+			p.y = points[i].y
+			p.y = native.layered_heights_at(PackedVector3Array([p]))[0]
+			return Transform3D(basis, p + Vector3.UP * 0.7)
+	p.y = surface_height(p.x, p.z)
+	return Transform3D(basis, p + Vector3.UP * 0.7)
+
+
+## With missing or stale progress, the upper centreline can be nearer than
+## the tunnel centreline to a car against the wall. Prefer a nearby road at
+## the car's height. Keep the usual progress estimate if the car is airborne.
+func _reset_index(p: Vector3, hint: int) -> int:
+	var i := nearest(p, hint)
+	if absf(points[i].y - p.y) <= LAYER_TOLERANCE:
+		return i
+	var best := NEAR_TRACK * NEAR_TRACK
+	for j in points.size():
+		if absf(points[j].y - p.y) > LAYER_TOLERANCE:
+			continue
+		var d := _flat_dist2(points[j], p)
+		if d < best:
+			best = d
+			i = j
+	return i
+
+
 func nearest(p: Vector3, hint: int) -> int:
 	if crossings.size() > 0:
 		return _nearest_layered(p, hint)
@@ -345,7 +384,7 @@ func _nearest_layered(p: Vector3, hint: int) -> int:
 
 
 static func _layer_dist2(a: Vector3, b: Vector3) -> float:
-	var dy := maxf(absf(a.y - b.y) - 3.0, 0.0)
+	var dy := maxf(absf(a.y - b.y) - LAYER_TOLERANCE, 0.0)
 	return _flat_dist2(a, b) + 16.0 * dy * dy
 
 

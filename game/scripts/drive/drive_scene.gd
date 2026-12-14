@@ -1228,7 +1228,7 @@ func _physics_process(delta: float) -> void:
 func _update_lap() -> void:
 	var idx := track.nearest(car.global_position, _track_index)
 	var n := track.points.size()
-	var near_track := absf(track.lateral_offset(car.global_position, idx)) < RaceTrack.HALF_WIDTH + 20.0
+	var near_track := absf(track.lateral_offset(car.global_position, idx)) < RaceTrack.NEAR_TRACK
 	if _track_index >= 0 and near_track:
 		if _track_index > n * 0.9 and idx < n * 0.1:
 			if _lap_start >= 0.0:
@@ -1565,10 +1565,11 @@ func _reset_car() -> void:
 	var xf := car.global_transform
 	var heading := Vector3(-xf.basis.z.x, 0, -xf.basis.z.z)
 	var basis := Basis.looking_at(heading.normalized(), Vector3.UP) if heading.length() > 0.1 else Basis()
-	var ground := track.surface_height(xf.origin.x, xf.origin.z)
 	if Playground.contains(xf.origin, 20.0):
-		ground = playground.ground_height(xf.origin.x, xf.origin.z, xf.origin.y + 1.5)
-	car.reset_to(Transform3D(basis, Vector3(xf.origin.x, ground + 0.7, xf.origin.z)))
+		var ground := playground.ground_height(xf.origin.x, xf.origin.z, xf.origin.y + 1.5)
+		car.reset_to(Transform3D(basis, Vector3(xf.origin.x, ground + 0.7, xf.origin.z)))
+	else:
+		car.reset_to(track.reset_transform(xf.origin, basis, _track_index))
 	run_top = 0.0
 	car.hold = held
 	camera.snap()
