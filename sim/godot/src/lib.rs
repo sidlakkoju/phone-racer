@@ -548,19 +548,28 @@ impl IRefCounted for NativeCar {
 impl NativeCar {
     #[func]
     fn set_tuning(&mut self, tuning: Gd<Resource>) {
-        if self.car.hover.is_some() && !tuning.get("car_id").try_to::<GString>().is_ok_and(|id| id == "roadster") {
-            self.car.hover = None;
+        if self.car.flight.is_some() && !tuning.get("car_id").try_to::<GString>().is_ok_and(|id| id == "roadster") {
+            self.car.flight = None;
         }
         self.car.set_tuning(read_tuning(&tuning));
     }
 
     #[func]
-    fn toggle_hover(&mut self, mounts: PackedVector3Array, directions: PackedVector3Array) {
-        use racer_core::hover::NOZZLES;
+    fn start_flight(&mut self, request: GString, mounts: PackedVector3Array, directions: PackedVector3Array) {
+        use racer_core::flight::{Maneuver, NOZZLES};
         if mounts.len() != NOZZLES || directions.len() != NOZZLES {
             return;
         }
-        self.car.toggle_hover(
+        let mode = match request.to_string().as_str() {
+            "hover" => Maneuver::Hover,
+            "jump" => Maneuver::Jump,
+            "flip" => Maneuver::Kickflip,
+            "ramp" => Maneuver::Ramp,
+            "launch" => Maneuver::Launch,
+            _ => return,
+        };
+        self.car.start_flight(
+            mode,
             std::array::from_fn(|i| dvec(mounts.as_slice()[i])),
             std::array::from_fn(|i| dvec(directions.as_slice()[i]).normalize()),
         );
@@ -568,7 +577,14 @@ impl NativeCar {
 
     #[func]
     fn hover_active(&self) -> bool {
-        self.car.hover.is_some()
+        self.car.flying()
+    }
+
+    #[func]
+    fn jet_forces(&self) -> PackedFloat64Array {
+        self.car.flight.as_ref().map_or_else(PackedFloat64Array::new, |h| {
+            PackedFloat64Array::from(h.thrust.as_slice())
+        })
     }
 
     #[func]

@@ -3,7 +3,7 @@ pub mod car;
 pub mod driver;
 pub mod elevation;
 pub mod engine_audio;
-pub mod hover;
+pub mod flight;
 pub mod limits;
 pub mod line;
 pub mod plan_view;
