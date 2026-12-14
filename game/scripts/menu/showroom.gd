@@ -274,7 +274,7 @@ func _process(delta: float) -> void:
 		for c: Car in _parked.values():
 			c.visible = false
 		camera.fov = lerpf(camera.fov, 42.0, 1.0 - exp(-delta * CAMERA_EASE))
-	key_light.visible = at_cars and drive.menu.lighting_index() != 0
+	key_light.visible = at_cars and drive.lighting().index != 0
 	match screen:
 		"car":
 			target = _garage(delta)

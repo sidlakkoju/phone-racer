@@ -21,7 +21,6 @@ const TOWER_CLEAR := 16.0
 const GAP := 26.0
 const CELL := 4.0
 const REACH := 110.0
-const SLOTS := 8
 const MAX_MASTS := 255
 const CAR_SPOTS := 6
 const CAR_SPOT_GAIN := 0.6
@@ -429,10 +428,8 @@ func _build_maps(points: PackedVector3Array) -> void:
 	hi += Vector2(REACH, REACH)
 	var w := mini(ceili((hi.x - lo.x) / CELL), 1024)
 	var h := mini(ceili((hi.y - lo.y) / CELL), 1024)
-	var score := PackedFloat32Array()
-	score.resize(w * h * SLOTS)
-	var idx := PackedByteArray()
-	idx.resize(w * h * SLOTS)
+	var lamps := PackedFloat64Array()
+	var aims := PackedVector3Array()
 	var data := Image.create(maxi(masts.size(), 1) * 3, 1, false, Image.FORMAT_RGBAF)
 	for mi in masts.size():
 		var m: Array = masts[mi]
@@ -447,50 +444,11 @@ func _build_maps(points: PackedVector3Array) -> void:
 		var reach: float = REACH * float(m[4])
 		var cx := (head.x - lo.x) / CELL
 		var cz := (head.z - lo.y) / CELL
-		var r := reach / CELL
-		var height := maxf(head.y - points[0].y, 4.0)
-		for gz in range(maxi(0, floori(cz - r)), mini(h, ceili(cz + r) + 1)):
-			for gx in range(maxi(0, floori(cx - r)), mini(w, ceili(cx + r) + 1)):
-				var dx := (float(gx) + 0.5 - cx) * CELL
-				var dz := (float(gz) + 0.5 - cz) * CELL
-				var d2 := dx * dx + dz * dz
-				if d2 > reach * reach:
-					continue
-				var ld := Vector3(dx, -height, dz).normalized()
-				if ld.dot(aim) < float(m[2]) - 0.15:
-					continue
-				var sc := power / (d2 + height * height)
-				var base := (gz * w + gx) * SLOTS
-				var worst := 0
-				for k in range(1, SLOTS):
-					if score[base + k] < score[base + worst]:
-						worst = k
-				if sc > score[base + worst]:
-					score[base + worst] = sc
-					idx[base + worst] = mi + 1
-	var a := PackedByteArray()
-	var b := PackedByteArray()
-	a.resize(w * h * 4)
-	b.resize(w * h * 4)
-	for t in w * h:
-		var cell: Array = []
-		var best := 0.0
-		for k in SLOTS:
-			if idx[t * SLOTS + k] > 0:
-				cell.append([score[t * SLOTS + k], idx[t * SLOTS + k]])
-				best = maxf(best, score[t * SLOTS + k])
-		cell.sort_custom(func(x: Array, y: Array) -> bool: return float(x[0]) > float(y[0]))
-		var n := 0
-		for c: Array in cell:
-			if float(c[0]) < best * MIN_SHARE:
-				break
-			if n < 4:
-				a[t * 4 + n] = c[1]
-			else:
-				b[t * 4 + n - 4] = c[1]
-			n += 1
-	var ia := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, a)
-	var ib := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, b)
+		lamps.append_array(PackedFloat64Array([cx, cz, maxf(head.y - points[0].y, 4.0), reach, power, m[2]]))
+		aims.append(aim)
+	var maps := NativeFloodMap.build(Vector2i(w, h), CELL, lamps, aims, MIN_SHARE)
+	var ia := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, maps[0])
+	var ib := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, maps[1])
 	_map_images = [ia, ib, data]
 	_map_origin = lo
 

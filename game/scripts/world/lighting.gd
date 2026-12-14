@@ -35,7 +35,9 @@ func _init() -> void:
 	sky_material.set_shader_parameter("ridgelines", preload("res://env/sky/ridgelines.png"))
 	var sky := Sky.new()
 	sky.sky_material = sky_material
-	sky.process_mode = Sky.PROCESS_MODE_QUALITY
+	# Spread reflection filtering over frames when the sun moves or HD
+	# arrives. Keep the existing web renderer mode.
+	sky.process_mode = Sky.PROCESS_MODE_QUALITY if Graphics.web() else Sky.PROCESS_MODE_INCREMENTAL
 	env = Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
@@ -55,6 +57,8 @@ func _init() -> void:
 	world_env.environment = env
 	add_child(world_env)
 	sun = DirectionalLight3D.new()
+	# A preset jumps straight to its final direction, even between physics ticks.
+	sun.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	sun.shadow_blur = 1.0
 	add_child(sun)
 	if Graphics.web():
@@ -108,13 +112,14 @@ func apply(i: int) -> void:
 
 func apply_preset(p: SkyPreset) -> void:
 	preset = p
-	if _async_sky():
+	var hd := preset.has_hd()
+	if not hd or _async_sky():
 		var small: Array[Texture2D] = [_preview(preset)]
 		_set_bands(small, false)
-		if preset.has_hd():
+		if hd:
 			_load_hd()
 	else:
-		_set_bands(preset.band_textures(), preset.has_hd())
+		_set_bands(preset.band_textures(), true)
 	sky_material.set_shader_parameter("band_bottom", deg_to_rad(preset.band_bottom_deg))
 	sky_material.set_shader_parameter("yaw", deg_to_rad(preset.yaw_deg))
 	sky_material.set_shader_parameter("energy", preset.sky_energy)
@@ -225,7 +230,7 @@ func _set_bands(bands: Array[Texture2D], hd: bool) -> void:
 
 
 static func _async_sky() -> bool:
-	return not OS.has_feature("nothreads") and (Graphics.mobile() or OS.get_environment("GFX_SKY_ASYNC") == "1")
+	return not OS.has_feature("nothreads") and OS.get_environment("GFX_SKY_ASYNC") != "0"
 
 
 static func _decode_sky() -> bool:
@@ -239,17 +244,20 @@ func _load_hd() -> void:
 	# Keep these loads out of WorkerThreadPool. Godot 4.7 can return null
 	# when the same uncached band is loaded again inside a pool task,
 	# leaving every subsequent visit on the preview.
-	_hd_thread.start(_read_bands.bind(preset.hd_paths(), _decode_sky()), Thread.PRIORITY_LOW)
+	_hd_thread.start(_read_bands.bind(preset.hd_paths(), _decode_sky(), Graphics.mobile()), Thread.PRIORITY_LOW)
 
 
-static func _read_bands(paths: PackedStringArray, decode: bool) -> Array[Texture2D]:
+static func _read_bands(paths: PackedStringArray, decode: bool, mobile: bool) -> Array[Texture2D]:
 	var out: Array[Texture2D] = []
 	for path in paths:
 		var img := ResourceLoader.load(path, "Image", ResourceLoader.CACHE_MODE_IGNORE) as Image
 		if img == null:
 			return []
-		if decode:
+		if decode and mobile:
 			SkyPreset.decode_band(img)
+		elif decode and img.is_compressed():
+			# Desktops keep the full panorama even without BPTC.
+			img.decompress()
 		# RenderingDevice can create textures asynchronously. Submit each
 		# band here instead of both large uploads on one gameplay frame.
 		out.append(ImageTexture.create_from_image(img))
