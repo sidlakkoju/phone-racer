@@ -45,6 +45,22 @@ Several people and agents work on this repo at the same time, so every change go
    - Squash-merge and delete the branch: `gh pr merge --squash --delete-branch`.
    - If a change is risky, large, or changes behaviour the owner cares about (the car's handling, AI tuning, the phone protocol), leave the PR open for review instead of merging it.
 
+7. **Clean up your temporary worktree after the PR merges.** Run the merge by PR number from the main checkout so the temporary checkout stays on its topic branch. A squash merge can leave the original commits outside the history of `main`, so verify the exact PR head on GitHub.
+
+   From the main checkout, inspect the worktree you created for this PR:
+
+   ```bash
+   git worktree list
+   gh pr view <number> --json state,baseRefName,headRefName,headRefOid
+   git -C <path> branch --show-current
+   git -C <path> rev-parse HEAD
+   git -C <path> status --short --ignored
+   ```
+
+   Godot may rewrite tracked `.import` files or create untracked `.uid` files during tests. Review the diff and undo only incidental changes you know your own run generated, then check status again.
+
+   Remove it with `git worktree remove <path>` only if the PR is `MERGED` into `main`, the branch and commit both match, and the checkout is idle and clean. Git also deletes ignored files. Check that they are all disposable build outputs or caches. Preserve local assets, tuning, captures and other work. If anything is uncertain, locked or still in use, leave the worktree in place and report why. Never force removal or clean up someone else's checkout.
+
 ## Visual changes need images
 
 Any PR that changes how the game looks must attach images in its description as evidence that the change is right. That includes models, materials, textures, lighting, shaders, cameras, graphics settings and UI. A description of the change is not enough, and a Blender render is not enough for a model change: the evidence must come from the game.
