@@ -58,7 +58,7 @@ The whole game also runs on the iPhone as its own app, **Racer** (`com.phonerace
 **Controls:**
 - **Steering:** tilt the phone like a wheel. It re-centres at each race countdown, and Re-centre in the pause sheet does it any time.
 - **Pedals** use the left 42% of the screen for brake and the right 42% for throttle. Touch anywhere in either zone at the height you want, then slide up for more or down for less. Lift to release.
-  - By default the bottom 10% is a rest zone. Halfway up either bar gives 50%, and the top of the bar (68% up the screen) gives full input. On larger screens the stops stay within thumb reach at 45 and 306 points from the bottom.
+  - Both bars default to **80% size**. On phones, input starts about 16% up the screen and reaches full strength about 62% up. Halfway along either bar gives 50%. On larger screens the stops stay within thumb reach at about 71 and 280 points from the bottom.
   - The first few drives show the pedal zones. The bars stay visible as you drive.
 - **The middle of the screen:** tap for the next camera, hold to look back.
 - **Rewind:** after a spin, a crash or leaving the track, a Hold to rewind button appears above the speedo for 5 s. It's also in the pause sheet.

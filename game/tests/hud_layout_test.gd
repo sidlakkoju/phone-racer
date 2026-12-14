@@ -109,6 +109,14 @@ func _go() -> void:
 	await _open()
 	_check(editor.widget("map") == map and editor.widget("speedo") == speed, "cancel discards all changes")
 	if d.touch != null:
+		for key: String in HudLayout.PEDALS:
+			var base: Rect2 = editor.bases[key]
+			var track := editor.widget(key)
+			_check(track.size.is_equal_approx(base.size * 0.8) and track.get_center().is_equal_approx(base.get_center()), key + " defaults to 80% around its original center")
+		await _button("plus")
+		_check(is_equal_approx(editor._factor("brake_track"), 0.9), "the editor uses the original scale")
+		await _button("default")
+		_check(is_equal_approx(editor._factor("brake_track"), 0.8), "reset restores 80%")
 		await _button("middle")
 		var brake := editor.widget("brake_track")
 		_check(absf(brake.get_center().y - bounds.y / 2) < 1 and absf(editor.widget("throttle_track").get_center().y - bounds.y / 2) < 1, "mid grip centers both pedals")
@@ -141,5 +149,10 @@ func _go() -> void:
 	await _button("reset")
 	await _button("save")
 	_check(editor._saved.is_empty(), "reset all restores the defaults")
+	if d.touch != null:
+		await _wait()
+		for key: String in HudLayout.PEDALS:
+			var base := TouchControls.pedal_track(d.touch.size.y, d.touch._l["u"], 0.0)
+			_check(d.touch._r(key).size.is_equal_approx(base.size * 0.8), "reset all restores " + key + " to 80% in play")
 	print("hud_layout_test: %d failures" % failures)
 	quit(0 if failures == 0 else 1)
