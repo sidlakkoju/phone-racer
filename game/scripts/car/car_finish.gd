@@ -1,6 +1,6 @@
 extends RefCounted
 
-# The web version's car paint and glass.
+# Window depth on all renderers and the web version's car paint and glass.
 #
 # WebGL 2 runs Godot's Compatibility renderer, whose clearcoat only catches
 # direct light: the sky never reaches the coat, so the paint shows nothing but
@@ -19,8 +19,7 @@ extends RefCounted
 # The values are matched to the desktop's Forward+ paint on white, red and
 # black under the sunny and golden skies.
 #
-# The desktop and iOS apps keep the materials CarModel sets: nothing here runs
-# off the web.
+# The desktop and iOS apps keep the asset's paint and window tint.
 
 const COAT := 1.0
 const COAT_ROUGHNESS := 0.05
@@ -75,17 +74,24 @@ static func coat() -> ShaderMaterial:
 	return _coat
 
 
-## The web glass for a car glass material, or null to keep it as it is.
-static func glass(base: BaseMaterial3D, windscreen: bool) -> StandardMaterial3D:
-	if base == null or base.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
-		return null
-	var key := "%d|%s" % [base.get_instance_id(), windscreen]
+## The exterior panes blend with the cabin, then occlude later transparent
+## draws. Otherwise the racing line and inner sunshade can draw over the roof.
+static func glass(base: StandardMaterial3D, roof: bool, web_day := false) -> StandardMaterial3D:
+	var key := "%d|%s|%s" % [base.get_instance_id(), roof, web_day]
 	if not _glass.has(key):
 		var m := base.duplicate() as StandardMaterial3D
-		m.albedo_color = Color(GLASS_TINT, WINDSCREEN_ALPHA if windscreen else GLASS_ALPHA)
-		m.metallic = 0.0
-		m.metallic_specular = GLASS_SPECULAR
-		m.roughness = GLASS_ROUGHNESS
-		m.clearcoat_enabled = false
+		# The mirrored roof is already 94% opaque. Draw its exterior with
+		# the body so the fine panel seams get the same antialiasing.
+		if roof:
+			m.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+		else:
+			m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
+		if web_day:
+			var windscreen := base.resource_name.to_lower() == "glass_ws"
+			m.albedo_color = Color(GLASS_TINT, WINDSCREEN_ALPHA if windscreen else GLASS_ALPHA)
+			m.metallic = 0.0
+			m.metallic_specular = GLASS_SPECULAR
+			m.roughness = GLASS_ROUGHNESS
+			m.clearcoat_enabled = false
 		_glass[key] = m
 	return _glass[key]

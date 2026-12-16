@@ -1,10 +1,9 @@
 extends RefCounted
 
-# The web build's car shadow (Graphics.WEB_SHADOWS "car_shadow_stand_in"). The
-# model's own meshes made a poor shadow there: its glass and its underbody and
-# sill skirts are kept out of the shadow on purpose (CarModel._setup_visibility),
-# which left lit holes where the glasshouse is and a lit line under the sill,
-# and spokes, fins and vents made a ragged edge. Instead a closed, solid stand-in
+# Low sunlight leaks through the gaps in the model's shadow. Its glass,
+# underbody and sill skirts are kept out of the shadow (CarModel._setup_visibility),
+# leaving lit holes in the glasshouse and a stripe of light under the sill.
+# Spokes, fins and vents also make a ragged edge. A closed, solid stand-in
 # of the body and a plain cylinder per wheel cast the shadow, and none of the
 # model's meshes do. The body's stand-in is a row of convex pieces made from all
 # the body's vertices, glass and skirts included: SLICES of them lengthways, each
@@ -39,10 +38,6 @@ static var _meshes := {}
 var _parts: Array[GeometryInstance3D] = []
 var _model_casters: Array[GeometryInstance3D] = []
 var _model_modes: Array[int] = []
-
-
-static func enabled() -> bool:
-	return Graphics.settings.get("car_shadow_stand_in", false)
 
 
 ## Adds the stand-in to a built model; false if its body has no vertices.

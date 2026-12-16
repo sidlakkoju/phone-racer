@@ -42,7 +42,8 @@ func _physics_process(delta: float) -> bool:
 			drive.car.linear_velocity = tan * v0
 			for w in drive.car.wheels:
 				w.spin = v0 / w.radius
-			drive.car.gear = 3
+			# The Roadster has only one forward ratio.
+			drive.car.gear = mini(3, drive.car.tuning.gear_ratios.size())
 			phase = "drive"
 			t = 0.0
 		return false

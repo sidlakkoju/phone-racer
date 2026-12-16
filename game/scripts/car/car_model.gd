@@ -72,7 +72,7 @@ var _web_night := false
 var _shadow: Shadow
 
 
-func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -> void:
+func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color, solid_shadow: bool) -> void:
 	scene = def.model_scene().instantiate() as Node3D
 	scene.position = def.model_offset
 	add_child(scene)
@@ -119,7 +119,7 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -
 		_build_readout()
 	_setup_materials(paint, def.id == "roadster")
 	_setup_visibility()
-	if Shadow.enabled():
+	if solid_shadow:
 		_shadow = Shadow.new()
 		if not _shadow.setup(self, def, wheels):
 			_shadow = null
@@ -266,8 +266,12 @@ func _attach(n: Node3D, parent: Node3D, centre: Vector3) -> void:
 	n.transform = Transform3D(inv * basis, offset)
 
 
-func _setup_materials(paint: Color, use_asset_finish: bool) -> void:
+func _setup_materials(paint: Color, roadster: bool) -> void:
 	for mi in _meshes(scene):
+		# Identify the windows to hide in the cockpit before changing the
+		# exterior roof finish. The interior has its own tinted skylights.
+		if String(mi.name).begins_with("glass") and _all_glass(mi):
+			_glass.append(mi)
 		var light := _light_kind(mi)
 		if String(mi.name).begins_with("light_bar"):
 			for s in mi.mesh.get_surface_count():
@@ -288,7 +292,7 @@ func _setup_materials(paint: Color, use_asset_finish: bool) -> void:
 					paint_material.albedo_color = paint
 					# Preserve the Roadster's pearl base and lacquer from Blender.
 					# Legacy models rely on the original shared paint defaults.
-					if not use_asset_finish:
+					if not roadster:
 						paint_material.metallic = 0.6
 						paint_material.roughness = 0.32
 						paint_material.clearcoat_enabled = true
@@ -297,11 +301,13 @@ func _setup_materials(paint: Color, use_asset_finish: bool) -> void:
 					if Finish.active():
 						Finish.paint(paint_material)
 				mi.set_surface_override_material(s, paint_material)
-			elif key.begins_with("glass") and Finish.active():
-				var glass := Finish.glass(m, key == "glass_ws")
-				if glass != null:
-					_web_glass.append([mi, s, glass, mi.get_surface_override_material(s)])
-					mi.set_surface_override_material(s, glass)
+			elif key.begins_with("glass") and m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+				# The hatch glass extends over the cabin and meets the fixed roof.
+				var roof := roadster and key == "glass" and mi.name in [&"glass", &"glass_trunk"]
+				var glass := Finish.glass(m, roof)
+				mi.set_surface_override_material(s, glass)
+				if Finish.active():
+					_web_glass.append([mi, s, Finish.glass(m, roof, true), glass])
 			elif key.begins_with("light") and light != "":
 				mi.set_surface_override_material(s, _light_material(light, m))
 	if Finish.active():
@@ -394,8 +400,6 @@ func _setup_visibility() -> void:
 			reach = 70.0
 		elif under or n.begins_with("light_reverse"):
 			reach = 120.0
-		if n.begins_with("glass") and _all_glass(mi):
-			_glass.append(mi)
 		if cabin and not n.begins_with("tach"):
 			_cabin.append(mi)
 			_cabin_reach.append(reach)

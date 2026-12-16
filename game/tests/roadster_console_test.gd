@@ -10,9 +10,6 @@ var drawn := DisplayServer.get_name() != "headless"
 
 func _initialize() -> void:
 	OS.set_environment("PHONE_RACER_NO_SAVE", "1")
-	# The web build adds the shadow hull before the picker is built in chase
-	# view. Its hidden geometry must not block the screen after moving inside.
-	Graphics.settings["car_shadow_stand_in"] = true
 	d = load("res://scenes/drive.tscn").instantiate()
 	d.open_menu = 1
 	root.add_child(d)
@@ -78,10 +75,21 @@ func _run() -> void:
 	d.menu.set_value("mode", "free")
 	d.menu.start()
 	await _wait(30)
-	_check(d.car.model().has_node("ShadowHull"), "web shadow hull is present before entering the cockpit")
+	_check(d.car.model().has_node("ShadowHull"), "solid shadow hull is present before entering the cockpit")
+	var canopy := d.car.model().scene.find_child("glass", true, false) as MeshInstance3D
+	var hatch := d.car.model().scene.find_child("glass_trunk", true, false) as MeshInstance3D
+	_check(canopy.is_visible_in_tree() and hatch.is_visible_in_tree(), "the exterior glass is visible in chase view")
+	var arrows := d.line_view._chevrons.material_override
+	for window: MeshInstance3D in [canopy, hatch]:
+		for i in window.mesh.get_surface_count():
+			var pane := window.get_active_material(i) as BaseMaterial3D
+			var opaque := pane.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED
+			var writes_depth := pane.depth_draw_mode == BaseMaterial3D.DEPTH_DRAW_ALWAYS
+			_check(opaque or (writes_depth and pane.render_priority < arrows.render_priority), "%s surface %d occludes racing arrows behind it" % [window.name, i])
 	d.camera.set_mode(ChaseCamera.COCKPIT)
 	d.camera.snap()
 	await _wait(30)
+	_check(not canopy.is_visible_in_tree() and not hatch.is_visible_in_tree(), "the exterior glass stays out of the driver's view")
 	var model := d.car.model()
 	var display := model._instruments.get_child(0)
 	var cards := d.car_controls
@@ -179,6 +187,7 @@ func _run() -> void:
 	await _tap(glass)
 	d.camera.set_mode(ChaseCamera.CHASE)
 	await _wait()
+	_check(canopy.is_visible_in_tree() and hatch.is_visible_in_tree(), "returning to chase view restores the glass")
 	_check(cards.open_id == "" and d.roadster_console == null, "changing view dismisses the card")
 	d.camera.set_mode(ChaseCamera.COCKPIT)
 	d.camera.snap()
