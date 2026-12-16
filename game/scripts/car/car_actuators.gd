@@ -323,7 +323,8 @@ func _spin_fans(angle: float) -> void:
 
 
 func _update_deployables(car: Car, delta: float) -> void:
-	var v := absf(car.speed)
+	# Only forward motion should deploy the automatic aero.
+	var v := car.speed
 	var braking := car.input_brake
 	var steer := absf(car.input_steer)
 	var lat_g := absf(car.angular_velocity.y * v) / G
@@ -340,9 +341,10 @@ func _update_deployables(car: Car, delta: float) -> void:
 	_target["wing"] = 1.0 if wing_up else 0.0
 	_target["flap"] = _forced("flap", "open", "closed", downforce)
 	_target["bargeboard"] = _forced("bargeboards", "out", "in", wing_up)
-	if v > SEAL_RETRACT:
+	var seal_speed := absf(v)
+	if seal_speed > SEAL_RETRACT:
 		_end_seals_down = false
-	elif v < SEAL_LOWER:
+	elif seal_speed < SEAL_LOWER:
 		_end_seals_down = true
 	_target["skirt_end"] = _forced("fans", "on", "off", _end_seals_down)
 	_target["skirt"] = 0.0 if control["fans"] == "off" else 1.0

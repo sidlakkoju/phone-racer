@@ -106,6 +106,17 @@ func _yoke_deg() -> float:
 	return rad_to_deg(rel.get_rotation_quaternion().get_angle())
 
 
+func _check_reverse() -> void:
+	# Feed reverse motion above the air-brake threshold, with the
+	# brake pedal held as it is when powering backwards.
+	car.speed = -120.0 / 3.6
+	car.input_brake = 1.0
+	act.update(car, CarActuators.TRAVEL["wing"])
+	_check(_wing_at("") and act.mode != "brake", "wing stays stowed in reverse")
+	_check(_at("flap_front_hinge", "") and act.state("bargeboard") == 0.0, "flap and bargeboards stay closed in reverse")
+	_check(_seals_at_speed(), "end seals still retract at speed in reverse")
+
+
 func _physics_process(delta: float) -> bool:
 	t += delta
 	var kmh := car.speed * 3.6
@@ -243,6 +254,7 @@ func _physics_process(delta: float) -> bool:
 				_check(absf(deg - 90.0) < 1.0, "yoke at 90 deg with full input at a standstill (%.1f)" % deg)
 				_check(car.steer_angle > 0.0, "road wheels steer the same way")
 				car.input_steer = 0.0
+				_check_reverse()
 				stage = "done"
 		"done":
 			print("actuator_test: %d failures" % failures.size())
