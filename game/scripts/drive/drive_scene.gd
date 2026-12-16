@@ -1198,7 +1198,15 @@ func _pilot_target() -> Vector3:
 	if not _phone_pilot:
 		_neutral = angles
 		_phone_pilot = true
-	return flight_tune.phone_input(angles - _neutral)
+	var axes := flight_tune.phone_input(angles - _neutral)
+	if receiver.buttons & PhoneReceiver.STICK:
+		# Keep the takeoff reference for roll and for switching back to IMU in flight.
+		var stick := receiver.flight_stick
+		var amount := clampf(inverse_lerp(0.08, 1.0, stick.length()), 0.0, 1.0)
+		var command := stick.normalized() * amount
+		axes.x = command.y # Push forward to pitch down.
+		axes.y = -command.x
+	return axes
 
 
 func _physics_process(delta: float) -> void:

@@ -158,7 +158,13 @@ In the Roadster cockpit, click or tap the centre screen, then select **Open** on
 
 **Roadster Rocket** · Boost and Fly work in races, solo hot laps and Free Drive. You can hold them during the countdown to start at green. Hold **Space** or **Boost** for up to 80 kN of forward thrust, with or without throttle. Release or brake to cut the burn. Manual boost continues past 60 mph. The **F** launch stops at 60 mph.
 
-Hold **Fly** or **J** to lift off. The game takes your phone’s position at the start of each flight as neutral for all three axes. Tilt forward to lower the nose, bank to roll, and turn the phone left or right to yaw. On keyboard, use **W/S**, **A/D** and **Q/E** respectively. Hold a tilt to keep rotating through a flip. Return to neutral to stop spinning at the current angle.
+Hold **Fly** or **J** to lift off. Both mobile apps let you switch between **IMU** and **Stick** during flight and remember your choice. The phone’s position at takeoff sets neutral. Bank the phone to roll in either mode.
+
+- **IMU** (default) · Tilt forward to lower the nose and turn the phone left or right to yaw.
+- **Stick** · A joystick appears just left of the throttle while airborne. Push up to lower the nose, pull down to raise it and move sideways to yaw. Lift your thumb to center the stick.
+- **Keyboard** · Use **W/S** for pitch, **A/D** for roll and **Q/E** for yaw.
+
+Hold an input to keep rotating through a flip. Return to neutral to stop spinning at the current angle.
 
 Release **Fly** to coast. The same jets still steer the car in the air, including after a jump. Near the ground, landing assist automatically aligns the car with the surface and brakes the descent. It uses the remaining pressure, so a hard landing is possible with too little gas or too little room to recover. Release and press again after touchdown to take off. **R** resets the car and refills the tanks.
 
