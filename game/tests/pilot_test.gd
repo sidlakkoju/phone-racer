@@ -62,29 +62,52 @@ func _run() -> void:
 	touch._up(2, boost, false)
 	await _wait(6)
 	_check(not car._core.jet_active() and car.input_throttle > 0.99, "release only boost")
-	touch._down(2, fly)
-	touch._up(2, fly, false)
-	await _wait(120)
-	_check(car.pilot_mode() == 1 and car.wheels.all(func(w): return not w.grounded), "take off while accelerating")
-	touch._up(1, gas, false)
-	var heading := car.global_basis.get_euler().y
-	Input.set_gravity(Vector3(0.25, -0.96, -0.12) * 9.8)
-	Input.set_gyroscope(Vector3(0, 0.4, 0))
-	await _wait(60)
-	var angles := car.global_basis.get_euler()
-	_check(angles.z < -0.08 and angles.x < -0.04, "phone sets roll and pitch")
-	_check(angles.y - heading > 0.05, "phone yaw turns the nose")
-	Input.set_gravity(Vector3(0, -9.8, 0))
+	Input.set_gravity(Vector3(0.12, -0.97, 0.18) * 9.8)
+	Input.set_gyroscope(Vector3(0, 0.8, 0))
+	await _wait(12)
 	Input.set_gyroscope(Vector3.ZERO)
-	touch._down(2, boost)
+	await _wait(3)
+	touch._down(2, fly)
+	await _wait(90)
+	_check(car._core.flight_telemetry(-1, -1).requested_rates == Vector3.ZERO, "takeoff captures all three neutral axes")
+	_check(car.pilot_mode() == 1 and car.linear_velocity.y > 5 and car.input_throttle > 0.99, "hold Fly to climb while accelerating")
+	touch._up(1, gas, false)
+	touch._down(1, boost)
 	await _wait(12)
 	jets = car._core.jet_forces()
 	_check(jets.size() == 10 and jets[4] > 10000, "airborne boost")
-	touch._up(2, boost, false)
-	touch._down(2, fly)
+	touch._up(1, boost, false)
+	Input.set_gyroscope(Vector3(0, 0.4, 0))
+	await _wait(60)
+	_check((car.global_basis.inverse() * car.angular_velocity).y > 0.3, "turning the phone commands yaw rate")
+	Input.set_gyroscope(Vector3.ZERO)
+	drive.receiver.set_physics_process(false)
+	drive.receiver.connected = false
+	await _wait(5)
+	_check(car._core.jet_forces().count(0.0) == 10, "loss of phone cuts thrust")
 	touch._up(2, fly, false)
-	await _wait(8)
-	_check(car.pilot_mode() == 2, "assisted descent")
+	drive.receiver.set_physics_process(true)
+	Input.set_gravity(Vector3.DOWN * 9.8)
+
+	drive.goto("runway")
+	await _wait(130)
+	touch._down(2, fly)
+	await _wait(106)
+	_check(car._core.flight_telemetry(-1, -1).requested_rates == Vector3.ZERO, "a new flight captures the changed grip")
+	touch._up(2, fly, false)
+	await _wait(6)
+	var remaining := car._core.nitrogen_kg()
+	_check(car._core.flight_telemetry(-1, -1).lift_request == 0, "release cuts collective lift")
+	Input.set_gravity(Vector3(-0.3, -0.95, 0) * 9.8)
+	await _wait(34)
+	var coast := car._core.flight_telemetry(-1, -1)
+	_check(coast.phase == "Coasting" and coast.rates.z > 1.0 and coast.kg < remaining, "coasting uses jets to roll without Fly")
+	Input.set_gravity(Vector3.DOWN * 9.8)
+	for i in 300:
+		if car.pilot_mode() == 2:
+			break
+		await physics_frame
+	_check(car.pilot_mode() == 2 and car.linear_velocity.y < 0, "landing assist catches a fall hands-free")
 	var vy := 0.0
 	for i in 240:
 		if car.pilot_mode() == 0:
@@ -92,6 +115,31 @@ func _run() -> void:
 		vy = car.linear_velocity.y
 		await physics_frame
 	_check(car.pilot_mode() == 0 and absf(vy) < 1.0, "soft touchdown %.2f m/s" % vy)
+	await _wait(60)
+	_check(car.pilot_mode() == 0 and not car._core.jet_active(), "assist stops on contact")
+
+	# Use a quick flip tune so there is pressure left to stop the rotation.
+	drive.flight_tune.values.pitch = 360.0
+	drive.flight_tune.values.roll = 420.0
+	for axis in [Vector3.AXIS_X, Vector3.AXIS_Z]:
+		drive.goto("runway")
+		await _wait(120)
+		touch._down(2, fly)
+		await _wait(129)
+		var tilt := Vector3(0, -0.8, 0.6) if axis == Vector3.AXIS_X else Vector3(-0.6, -0.8, 0)
+		Input.set_gravity(tilt * 9.8)
+		var spin := 0.0
+		var inverted := false
+		for i in 185:
+			if i == 126:
+				Input.set_gravity(Vector3.DOWN * 9.8)
+			spin += (car.global_basis.inverse() * car.angular_velocity)[axis] / Engine.physics_ticks_per_second
+			inverted = inverted or car.global_basis.y.y < -0.9
+			await physics_frame
+		_check(inverted and spin > TAU and car.pilot_mode() == 1, "sustained tilt rotates through a full turn on axis %d" % axis)
+		_check(car.angular_velocity.length() < 0.1, "neutral arrests spin on axis %d" % axis)
+		touch._up(2, fly, false)
+
 	drive.goto("runway")
 	await _wait(130)
 	_key(KEY_SPACE, true)
@@ -106,20 +154,50 @@ func _run() -> void:
 	drive.goto("runway")
 	await _wait(130)
 	_key(KEY_J, true)
-	await _wait(3)
-	_key(KEY_J, false)
-	await _wait(100)
+	await _wait(65)
+	drive.flight_tune.set_value(0, 42.0)
+	await _wait(5)
+	_check(car._core.flight_telemetry(-1, -1).lift_request == 42000, "lift tuning applies in flight")
 	_key(KEY_D, true)
 	_key(KEY_W, true)
 	_key(KEY_Q, true)
-	await _wait(55)
-	angles = car.global_basis.get_euler()
-	_check(angles.z < -0.1 and angles.x < -0.08 and not drive.camera.looking_back, "keyboard flight overrides pedals and rear view")
+	await _wait(20)
+	var rates: Vector3 = car._core.flight_telemetry(-1, -1).requested_rates
+	_check(rates.z < -7 and rates.x < -6 and rates.y > 2 and not drive.camera.looking_back, "keyboard commands body rates and overrides rear view")
 	_key(KEY_D, false)
 	_key(KEY_W, false)
 	_key(KEY_Q, false)
-	drive.receiver.connected = false
-	drive.receiver.set_physics_process(false)
-	await _wait(5)
-	_check(car.pilot_mode() == 2, "loss of phone starts assisted descent")
+	_key(KEY_J, false)
+	await _wait(4)
+	_check(car._core.flight_telemetry(-1, -1).lift_request == 0.0, "releasing J cuts collective lift")
+	drive.flight_tune.reset()
+	drive.goto("solo")
+	await _wait(100)
+	_key(KEY_SPACE, true)
+	await _wait(10)
+	_check(drive.solo_hot_lap and car._core.jet_active(), "hot lap supports boost")
+	_key(KEY_SPACE, false)
+	_key(KEY_J, true)
+	await _wait(50)
+	_check(car.pilot_mode() == 1 and car.linear_velocity.y > 1.0, "hot lap supports flight")
+	_key(KEY_J, false)
+
+	drive.race.settings.opponents = 2.0
+	drive.goto("race")
+	await _wait(70)
+	touch._down(2, fly)
+	await _wait(20)
+	_check(car.hold and drive.rocket_available() and not car._core.jet_active(), "staged Roadster shows buttons and waits for green")
+	await _wait(390)
+	_check(drive.race.racing and car.pilot_mode() == 1 and car.linear_velocity.y > 1.0, "holding Fly across countdown takes off at green")
+	touch._down(1, boost)
+	await _wait(10)
+	jets = car._core.jet_forces()
+	_check(jets.size() == 10 and jets[4] > 10000, "race supports airborne boost")
+	touch._up(1, boost, false)
+	touch._up(2, fly, false)
+	drive.watch(1)
+	_check(not drive.rocket_available(), "spectating another car does not control its jets")
+	drive.watch_own()
+	_check(drive.rocket_available(), "returning to the player restores the controls")
 	quit(1 if failures else 0)

@@ -56,7 +56,7 @@ func _process(delta: float) -> void:
 	springs.step(delta)
 	_track_hot_lap()
 	if flight_panel != null and flight_panel.visible:
-		if not _can_inspect_flight() or drive.menu.active:
+		if not _can_inspect_flight() or drive.menu.active or showing_results():
 			flight_panel.hide()
 		else:
 			flight_panel.update_sample()
@@ -64,12 +64,11 @@ func _process(delta: float) -> void:
 
 
 func _can_inspect_flight() -> bool:
-	return drive != null and not compact and watched == null and not drive.race.in_race() \
-			and not drive.solo_hot_lap and car.definition.id == "roadster" and car.definition.trim == "rocket"
+	return drive != null and not compact and drive.rocket_available()
 
 
 func toggle_flight_panel() -> void:
-	if not _can_inspect_flight():
+	if not _can_inspect_flight() or showing_results():
 		return
 	if flight_panel == null:
 		flight_panel = FlightPanel.new()
@@ -127,11 +126,6 @@ func _draw() -> void:
 		_draw_alerts(true)
 		_draw_results(drive.race)
 		return
-	if not compact and not inspecting and drive != null and drive.rocket_available():
-		var mode := ["BOOST", "FLIGHT", "LANDING"][car.pilot_mode()] as String
-		var box := Rect2(size.x * 0.5 - 93, TOP, 186, 34)
-		Graphite.pill(self, box, Color(Graphite.INK, 0.75))
-		_text(box.position + Vector2(15, 23), "%s    N₂ %d%%" % [mode, car.fuel_percent()], 16, TEXT)
 	_widget("speedo", speed_r)
 	_draw_speedo(speed_r)
 	_end_widget()
@@ -169,7 +163,7 @@ func _draw() -> void:
 	if racing and drive.race.hot_lap:
 		_draw_hot_lap(drive.race)
 	elif racing:
-		_draw_race(drive.race)
+		_draw_race(drive.race, inspecting)
 	else:
 		if details:
 			_widget("wheels", Rect2(M, TOP, 418, 270))
@@ -520,7 +514,7 @@ func _draw_top_speed() -> void:
 	_timer_card("Top speed", "%d %s" % [roundi(other), SpeedUnits.label(not SpeedUnits.metric)], "%d" % roundi(SpeedUnits.from_mps(drive.run_top)), "best %d %s" % [roundi(SpeedUnits.from_mps(drive.best_top)), unit], NAN, "", MUTED, unit.to_upper())
 
 
-func _draw_race(race: RaceDirector) -> void:
+func _draw_race(race: RaceDirector, inspecting: bool) -> void:
 	var me := race.player
 	if me != null:
 		var lap := clampi(me.crossings, 1, race.laps)
@@ -528,22 +522,25 @@ func _draw_race(race: RaceDirector) -> void:
 		if compact:
 			_timer_card("Lap %d/%d" % [lap, race.laps] if not me.finished else "Finished", "P%d of %d" % [me.position, race.competitors.size()], _lap_text(current), "best " + _lap_text(me.best_lap), NAN, "")
 		else:
-			_widget("position", Rect2(M, TOP, 380, 96))
 			var pos := "P%d" % me.position
-			Graphite.slant(self, Vector2(M, TOP + 86), pos, Graphite.display(), 106, TEXT, _xf, 5)
-			var x := M + Graphite.width(Graphite.display(), pos, 106) + 40.0
-			var badge := Rect2(x, TOP + 25, 194, 46)
-			Graphite.tape(self, badge, TEXT)
 			var lap_text := "LAP %d / %d" % [lap, race.laps] if not me.finished else "FINISHED"
-			Graphite.slant(self, badge.get_center() + Vector2(-Graphite.width(Graphite.title(900), lap_text, 27) * 0.5, 10), lap_text, Graphite.title(900), 27, Graphite.BLACK, _xf)
-			_end_widget()
+			if not inspecting:
+				_widget("position", Rect2(M, TOP, 380, 96))
+				Graphite.slant(self, Vector2(M, TOP + 86), pos, Graphite.display(), 106, TEXT, _xf, 5)
+				var x := M + Graphite.width(Graphite.display(), pos, 106) + 40.0
+				var badge := Rect2(x, TOP + 25, 194, 46)
+				Graphite.tape(self, badge, TEXT)
+				Graphite.slant(self, badge.get_center() + Vector2(-Graphite.width(Graphite.title(900), lap_text, 27) * 0.5, 10), lap_text, Graphite.title(900), 27, Graphite.BLACK, _xf)
+				_end_widget()
 			_widget("timer", Rect2(size.x - M - CARD_W, TOP, CARD_W, 100))
 			var clock := _lap_text(current) if current >= 0.0 else "0:00.000"
 			var f := Graphite.title(850)
 			var px := 56
 			var w := Graphite.tabular_width(f, clock, px)
 			_clock(Vector2(size.x - M - w - 10, TOP + 53), clock, f, px, TEXT)
-			if show_details:
+			if inspecting:
+				Graphite.text_r(self, Vector2(size.x - M, TOP + 88), pos + "  /  " + lap_text, Graphite.title(750), 19, TEXT)
+			elif show_details:
 				var sub := "AI %s  /  BEST %s  /  LAST %s" % [AiSkill.level_name(race.level), _lap_text(me.best_lap), _lap_text(me.last_lap)]
 				Graphite.text_r(self, Vector2(size.x - M, TOP + 88), sub, Graphite.title(750), 19, TEXT)
 			_end_widget()

@@ -154,7 +154,7 @@ final class ControllerLink: @unchecked Sendable {
     private var trim = 0.0
     private var steer = 0.0
     private var boost = false
-    private var flyUntil: UInt64 = 0
+    private var fly = false
     private var heading = 0.0
     private var lastMotion: TimeInterval?
     private var state = "Not paired"
@@ -257,10 +257,9 @@ final class ControllerLink: @unchecked Sendable {
         lock.unlock()
     }
 
-    func pressFly() {
+    func setFly(_ held: Bool) {
         lock.lock()
-        let now = Self.nowMicros()
-        if now >= flyUntil + 50_000 { flyUntil = now + 200_000 }
+        fly = held
         lock.unlock()
     }
 
@@ -431,7 +430,7 @@ final class ControllerLink: @unchecked Sendable {
         if lookBack { buttons |= Self.buttonLookBack }
         if orbitGlance { buttons |= Self.buttonGlance }
         if rocket && boost { buttons |= Self.buttonBoost }
-        if rocket && now < flyUntil { buttons |= Self.buttonFly }
+        if rocket && fly { buttons |= Self.buttonFly }
         let yaw = orbitYaw
         let pitch = orbitPitch
         let zoom = orbitZoom

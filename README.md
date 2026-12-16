@@ -128,9 +128,9 @@ The simulator has no Metal support for Godot, so it renders with the OpenGL Comp
 | Key | Phone | Action |
 | --- | --- | --- |
 | WASD / arrows | tilt, pedals | drive |
-| Space (hold) | Boost (hold) | Roadster Rocket in Free Drive, fire the rear jets |
-| J | Fly / Land | take off or begin assisted descent |
-| W / S, A / D, Q / E in flight | tilt forward/back, bank, turn | pitch, roll, yaw |
+| Space (hold) | Boost (hold) | fire the Roadster’s rear jets in any driving mode |
+| J (hold) | Fly (hold) | apply lift, release to coast, land automatically |
+| W / S, A / D, Q / E in flight | tilt forward/back, bank, turn | set pitch, roll and yaw rates |
 | U / K | | Roadster Rocket, jump / kickflip |
 | Y | | Roadster Rocket, climb the Playground ramp and roll out of the overhang |
 | F | | Roadster Rocket, launch to 60 mph with four rear jets |
@@ -156,11 +156,11 @@ In the Roadster cockpit, click or tap the centre screen, then select **Open** on
 - **Vehicle** has aero presets, exterior lights, display options and a powertrain cutaway. **Listen** plays three original synth tracks. **Navigate** shows the circuit and toggles the racing line.
 - **Track Mode** shows live telemetry while driving. **Setup** adjusts the aero controls, front and rear downforce split, brake bias, ABS and traction control. The balance and assist changes use the tuning panel's settings. Choose **Save** in Tune to keep them for future sessions. **Exit Track Mode** returns to Home.
 
-**Roadster Rocket** · In Free Drive, hold **Space** or **Boost** for up to 80 kN of forward thrust, with or without throttle. Release to cut thrust or brake on the ground. The manual burn continues past 60 mph. The **F** launch stops at 60 mph.
+**Roadster Rocket** · Boost and Fly work in races, solo hot laps and Free Drive. You can hold them during the countdown to start at green. Hold **Space** or **Boost** for up to 80 kN of forward thrust, with or without throttle. Release or brake to cut the burn. Manual boost continues past 60 mph. The **F** launch stops at 60 mph.
 
-Tap **Fly** or press **J** on level ground with all four wheels down, stationary or moving. Hold the phone in your normal driving position as you lift off. Tilt forward to lower the nose, bank to roll, and turn the phone left or right to change heading. Returning to neutral requests level flight on the original heading. On keyboard, use **W/S** for nose down/up, **A/D** to bank and **Q/E** to turn. Use **Boost** in flight for forward thrust.
+Hold **Fly** or **J** to lift off. The game takes your phone’s position at the start of each flight as neutral for all three axes. Tilt forward to lower the nose, bank to roll, and turn the phone left or right to yaw. On keyboard, use **W/S**, **A/D** and **Q/E** respectively. Hold a tilt to keep rotating through a flip. Return to neutral to stop spinning at the current angle.
 
-The controller aims for one metre of clearance. Tap **Land** or press **J** again to level out and slow the descent. Low gas or a lost phone signal also starts landing. Takeoff requires enough gas for lift and a landing reserve. Steep terrain or insufficient pressure can still cause a hard landing. Press **R** to refill.
+Release **Fly** to coast. The same jets still steer the car in the air, including after a jump. Near the ground, landing assist automatically aligns the car with the surface and brakes the descent. It uses the remaining pressure, so a hard landing is possible with too little gas or too little room to recover. Release and press again after touchdown to take off. **R** resets the car and refills the tanks.
 
 **Playground stunts** · Choose Free Drive on the Playground. Press **Shift + U** or **Shift + K** to line up with the five parked cars, **Shift + Y** for the ramp or **Shift + F** for the runway. Let the car settle, release Shift and tap the same letter to start. Leave the fans on Auto or On for the ramp. The car stops on the wall, climbs onto the overhang, then rolls upright after the tyres leave the lip.
 
@@ -168,10 +168,11 @@ You can also jump, kickflip or launch from a standstill on level ground with ple
 
 The controller uses the ten fixed nozzle positions and directions from the model. At 120 Hz it uses measured height, velocity, orientation and spin to command each jet. Mass stays at the selected tune as gas drains. The shared 250 kg supply, 55 s specific impulse and valve limits are simulation assumptions. A regulator holds maximum thrust steady until half full, then it falls with the remaining gas. See the [Roadster engineering interview](https://www.youtube.com/watch?v=22rvpUecLts&t=1048s) and [Engineering Explained’s hover calculation](https://www.youtube.com/watch?v=hJSbro3EBnY&t=493s).
 
-**Flight lab** · In desktop Free Drive, press **F2** and click a tab or press **F3**. The gauges show the shared COPV nitrogen supply, flow in kg/s, estimated pressure and maximum available thrust. The amber tick marks the hover landing reserve. Try these experiments on the Playground.
+**Flight lab** · While driving the Roadster on desktop, press **F2** and click a tab or press **F3**. The gauges show the shared COPV nitrogen supply, flow in kg/s, estimated pressure and maximum available thrust. The amber tick marks the hover landing reserve. Try these experiments on the Playground.
 
-- **Thrusters** · Press **J** and compare the front and rear lift pairs. Each reading shows applied kN and a percentage of that nozzle’s rated thrust. Click a nozzle or its readout to see the turning moments it produces around the centre of gravity. Click again to return to the phase explanation.
-- **Feedback** · Watch the height trace approach the one-metre line. Compare requested lift with applied lift and see how they settle near the car’s weight. Try a kickflip and watch roll torque change sign as the car stops spinning. Hold **Backspace** to rewind, release to inspect a saved frame and press **P** to resume.
+- **Thrusters** · Hold **J** and compare the front and rear lift pairs. Each reading shows applied kN and a percentage of that nozzle’s rated thrust. Click a nozzle or its readout to see the turning moments it produces around the centre of gravity. Click again to return to the phase explanation.
+- **Feedback** · Watch ground clearance, requested and applied lift, turning moments and rotation rates. Hold **Backspace** to rewind, release to inspect a saved frame and press **P** to resume.
+- **Tune** · Drag the sliders, scroll or use +/− to change lift, rotation rates, response, coasting control, phone sensitivity and landing behaviour live. A larger catch margin starts landing assist earlier. Set it to zero to disable the assist. **Save** keeps your settings locally. **Defaults** restores the starting values.
 - **Pressure** · Watch the dot move left during a burn. The tank model assumes constant temperature and volume, so estimated pressure is the fraction of gas remaining. The regulator maintains rated thrust down to 50% pressure. At 40%, each 20 kN jet can still deliver 16 kN. Absolute pressure and individual bottle pressures are not modelled.
 
 On the GT3 RS, select either door to open or close it independently. Select the rear wing or a front duct for **Active aero**. In **Auto**, the front flaps and upper rear wing flatten on fast full-throttle straights, add tyre load for corners and act as an air brake under hard braking. Drag and grip change as the surfaces move. Picking a fixed position overrides Auto, including during braking. Switch to the cockpit for live shift lights, lap times, a circuit map and pedal inputs.

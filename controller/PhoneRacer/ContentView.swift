@@ -20,6 +20,7 @@ struct ContentView: View {
     @State private var enteringHost = false
     @State private var manualHost = ""
     @State private var boosting = false
+    @State private var flying = false
     @State private var rewindHeld = false
     @State private var look = LookUI()
     @State private var moreOpen = false
@@ -122,12 +123,7 @@ struct ContentView: View {
         let pad: CGFloat
         let bottom: CGFloat
 
-        let rocket: Bool
-        var edge: CGFloat { rocket ? size.width * 0.13 : side + column + gap / 2 }
-        var buttonWidth: CGFloat { side + column - edge - 6 }
-
-        init(_ size: CGSize, rocket: Bool) {
-            self.rocket = rocket
+        init(_ size: CGSize) {
             self.size = size
             side = max(16, min(48, size.width * 0.047))
             column = size.width * 0.194
@@ -137,9 +133,9 @@ struct ContentView: View {
             bottom = 14
         }
 
-        var lookBack: CGRect { CGRect(x: rocket ? edge + 6 : side, y: top, width: rocket ? buttonWidth : column, height: pad) }
-        var lookAround: CGRect { CGRect(x: size.width - side - column, y: top, width: rocket ? buttonWidth : column, height: pad) }
-        var stripTop: CGFloat { rocket ? top : top + pad + 12 }
+        var lookBack: CGRect { CGRect(x: side, y: top, width: column, height: pad) }
+        var lookAround: CGRect { CGRect(x: size.width - side - column, y: top, width: column, height: pad) }
+        var stripTop: CGFloat { top + pad + 12 }
         var center: CGRect {
             let x = side + column + gap
             return CGRect(x: x, y: top, width: size.width - 2 * x, height: size.height - top - bottom)
@@ -148,15 +144,15 @@ struct ContentView: View {
             let s: CGFloat = 58
             return CGRect(x: lookAround.midX - s / 2, y: lookAround.maxY + 50, width: s, height: s)
         }
-        var brakeFrame: CGRect { CGRect(x: 0, y: 0, width: edge, height: size.height) }
-        var throttleFrame: CGRect { CGRect(x: size.width - edge, y: 0, width: edge, height: size.height) }
+        var brakeFrame: CGRect { CGRect(x: 0, y: 0, width: side + column + gap / 2, height: size.height) }
+        var throttleFrame: CGRect { CGRect(x: size.width - side - column - gap / 2, y: 0, width: side + column + gap / 2, height: size.height) }
         var brakeVisual: UIEdgeInsets { UIEdgeInsets(top: stripTop, left: side, bottom: bottom, right: gap / 2) }
         var throttleVisual: UIEdgeInsets { UIEdgeInsets(top: stripTop, left: gap / 2, bottom: bottom, right: side) }
     }
 
     private var controller: some View {
         GeometryReader { geo in
-            let l = Layout(geo.size, rocket: game.rocket >= 0)
+            let l = Layout(geo.size)
             let center = l.center
             let lookArea = CGRect(x: center.minX, y: center.minY + 116, width: center.width, height: center.height - 116)
             ZStack(alignment: .topLeading) {
@@ -171,30 +167,15 @@ struct ContentView: View {
                     .offset(x: center.minX, y: center.minY)
                 lookLock(l, area: lookArea)
                     .allowsHitTesting(false)
-                Group {
-                    if l.rocket {
-                        Image(systemName: "arrow.uturn.backward").frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Gr.tile, in: RoundedRectangle(cornerRadius: 11))
-                            .overlay { HoldPad { link.setLookBack($0) } }
-                            .accessibilityLabel("Look back")
-                    } else { lookBackButton }
-                }
+                lookBackButton
                     .frame(width: l.lookBack.width, height: l.lookBack.height)
                     .offset(x: l.lookBack.minX, y: l.lookBack.minY)
-                Group {
-                    if l.rocket {
-                        Image(systemName: "viewfinder").frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Gr.tile, in: RoundedRectangle(cornerRadius: 11))
-                            .accessibilityLabel("Look around")
-                    } else { lookPad }
-                }
+                lookPad
                     .frame(width: l.lookAround.width, height: l.lookAround.height)
                     .offset(x: l.lookAround.minX, y: l.lookAround.minY)
                     .allowsHitTesting(false)
-                if l.rocket && !game.paused && !game.rewinding {
-                    rocketControls
-                        .frame(width: l.buttonWidth)
-                        .offset(x: l.lookBack.minX, y: geo.size.height - l.bottom - 150)
+                if game.rocket >= 0 && !game.paused && !game.rewinding && !moreOpen {
+                    rocketControls(in: center)
                 }
                 OrbitSurface(pad: l.lookAround, lockTarget: l.lockTarget, viewArea: lookArea) { setOrbit($0) }
             }
@@ -203,34 +184,41 @@ struct ContentView: View {
         .ignoresSafeArea()
     }
 
-    private var rocketControls: some View {
-        VStack(spacing: 8) {
-            Text("N₂ \(game.rocket)%").font(Gr.mono(12)).frame(height: 22)
-            Text("BOOST")
-                .foregroundStyle(boosting ? Gr.ink : Gr.amber)
-                .frame(maxWidth: .infinity).frame(height: 56)
-                .background(boosting ? Gr.amber : Gr.tile, in: RoundedRectangle(cornerRadius: 11))
-                .overlay {
-                    HoldPad { held in
-                        boosting = held
-                        link.setBoost(held)
-                        if held { haptics.tap() }
-                    }
-                }
-            Button {
-                link.pressFly()
-                haptics.tap()
-            } label: {
-                Text(game.pilot == 2 ? "LANDING" : game.pilot == 1 ? "LAND" : "FLY")
-                    .frame(maxWidth: .infinity).frame(height: 56)
-                    .background(Gr.tile, in: RoundedRectangle(cornerRadius: 11))
-            }
-            .disabled(game.pilot == 2)
+    private func rocketControls(in center: CGRect) -> some View {
+        // Leave the camera pads and both original pedal strips untouched.
+        let stacked = center.height >= 346 && !diagnostics
+        let gap: CGFloat = 10
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: gap)) : AnyLayout(HStackLayout(spacing: gap))
+        // Fit below the view controls and connection row. Align with the pedal bottoms.
+        let height = stacked ? min(62, (center.height - 218 - 2 * gap) / 2) : 46
+        let width = min(150, (center.width - gap) / 2)
+        let totalHeight = stacked ? 2 * height + gap : height
+        return layout {
+            rocketButton("BOOST", held: $boosting, send: link.setBoost)
+            rocketButton("FLY", held: $flying, send: link.setFly)
         }
-        .font(Gr.title(15))
-        .lineLimit(1)
-        .minimumScaleFactor(0.65)
-        .onDisappear { boosting = false; link.setBoost(false) }
+        .frame(width: stacked ? width : 2 * width + gap, height: totalHeight)
+        .offset(x: center.minX, y: center.maxY - totalHeight)
+        .onDisappear { releaseJets() }
+    }
+
+    private func rocketButton(_ name: String, held: Binding<Bool>, send: @escaping (Bool) -> Void) -> some View {
+        Text(name)
+            .font(Gr.title(16)).slanted()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .foregroundStyle(held.wrappedValue ? Gr.ink : .white)
+            .background(held.wrappedValue ? Gr.amber : Gr.tile, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .scaleEffect(held.wrappedValue ? 0.96 : 1)
+            .animation(Gr.snap, value: held.wrappedValue)
+            .overlay {
+                HoldPad { down in
+                    held.wrappedValue = down
+                    send(down)
+                    if down { haptics.tap() }
+                }
+            }
+            .accessibilityLabel(name)
+            .accessibilityHint("Hold to fire")
     }
 
     private func centerColumn(width: CGFloat, height: CGFloat) -> some View {
@@ -784,9 +772,15 @@ struct ContentView: View {
         }
     }
 
-    private func releaseInputs() {
+    private func releaseJets() {
         boosting = false
+        flying = false
         link.setBoost(false)
+        link.setFly(false)
+    }
+
+    private func releaseInputs() {
+        releaseJets()
         link.setThrottle(0)
         link.setBrake(0)
         setRewinding(false)

@@ -70,10 +70,6 @@ final class PedalStripView: UIView {
         label.font = UIFont(name: "JetBrainsMono-Bold", size: 12) ?? .monospacedSystemFont(ofSize: 12, weight: .bold)
         label.textAlignment = .center
         label.attributedText = NSAttributedString(string: kind.title, attributes: [.kern: 2])
-        for text in [number, label] {
-            text.adjustsFontSizeToFitWidth = true
-            text.minimumScaleFactor = 0.45
-        }
         addSubview(number)
         addSubview(label)
         isAccessibilityElement = true

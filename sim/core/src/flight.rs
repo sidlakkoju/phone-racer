@@ -8,6 +8,24 @@ pub const NOZZLES: usize = 10;
 pub const FULL_KG: f64 = 250.0;
 pub const EXHAUST_SPEED: f64 = 55.0 * 9.80665;
 pub const HEIGHT: f64 = 1.0;
+
+/// Body axes X/Y/Z are pitch/yaw/roll. All rate targets are radians per second.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PilotInput {
+    pub fly: bool,
+    pub boost: bool,
+    pub rates: DVec3,
+    pub lift: f64,
+    pub response: f64,
+    pub coast: f64,
+    // Plane reached by the centre of mass at tyre contact. Zero normal = no hit.
+    pub ground_normal: DVec3,
+    pub contact_d: f64,
+    pub catch_margin: f64,
+    pub braking: f64,
+    pub touchdown: f64,
+    pub leveling: f64,
+}
 const MPH_60: f64 = 26.8224;
 const G: f64 = -GRAVITY.y;
 const STUNT_MIN_KG: f64 = FULL_KG * 0.95;
@@ -37,10 +55,8 @@ pub struct Flight {
     // Keep the command alongside its allocation, including in rewind snapshots.
     pub demand: Option<(f64, DVec3)>,
     command_phase: Phase,
-    manual: bool,
-    boost: bool,
-    target: DVec3,
-    ground: Option<f64>,
+    input: PilotInput,
+    pub requested_rates: DVec3,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,6 +72,8 @@ pub enum Maneuver {
 
 #[derive(Clone, Copy, Debug)]
 enum Phase {
+    Pilot,
+    Catch,
     Boost,
     Hover,
     Land,
@@ -86,35 +104,36 @@ impl Car {
             self.flight = None;
         }
         if let Some(h) = &mut self.flight {
-            if matches!(request, Maneuver::Hover | Maneuver::Pilot)
-                && matches!(h.phase, Phase::Hover)
-            {
+            if request == Maneuver::Hover && matches!(h.phase, Phase::Hover) {
                 h.phase = Phase::Land;
             }
             return;
         }
         let required = match request {
-            Maneuver::Boost => 0.01,
-            Maneuver::Pilot | Maneuver::Hover => {
+            Maneuver::Boost | Maneuver::Pilot => 0.01,
+            Maneuver::Hover => {
                 reserve(self.tuning.mass) + self.tuning.mass * G * 1.5 / EXHAUST_SPEED
             }
             Maneuver::Launch => self.tuning.mass * MPH_60 / EXHAUST_SPEED,
             _ => STUNT_MIN_KG,
         };
-        let min_up = if request == Maneuver::Pilot { 0.95 } else { 0.99 };
+        let grounded = self.wheels.iter().any(|w| w.grounded);
+        let automated = !matches!(request, Maneuver::Pilot | Maneuver::Boost);
         if self.hold
-            || self.gear < 1
-            || (!matches!(request, Maneuver::Pilot | Maneuver::Boost)
-                && self.linear_velocity.length() > 0.5)
-            || (request != Maneuver::Boost
-                && (self.up().y < min_up || !self.wheels.iter().all(|w| w.grounded)))
+            || (self.gear < 1 && (request != Maneuver::Pilot || grounded))
+            || (request == Maneuver::Pilot && grounded && self.up().y < 0.95)
+            || (automated
+                && (self.linear_velocity.length() > 0.5
+                    || self.up().y < 0.99
+                    || !self.wheels.iter().all(|w| w.grounded)))
             || self.nitrogen_kg < required
         {
             return;
         }
         let phase = match request {
             Maneuver::Boost => Phase::Boost,
-            Maneuver::Pilot | Maneuver::Hover => Phase::Hover,
+            Maneuver::Pilot => Phase::Pilot,
+            Maneuver::Hover => Phase::Hover,
             Maneuver::Launch => Phase::Launch,
             Maneuver::Jump | Maneuver::Kickflip => Phase::RunUp {
                 flip: request == Maneuver::Kickflip,
@@ -126,15 +145,17 @@ impl Car {
             directions,
             phase,
             origin: self.com_global(),
-            heading: looking_at(self.forward().with_y(0.0), DVec3::Y),
+            heading: if automated {
+                looking_at(self.forward().with_y(0.0), DVec3::Y)
+            } else {
+                DQuat::IDENTITY
+            },
             elapsed: 0.0,
             thrust: [0.; NOZZLES],
             demand: None,
             command_phase: phase,
-            manual: request == Maneuver::Pilot,
-            boost: false,
-            target: DVec3::ZERO,
-            ground: None,
+            input: PilotInput::default(),
+            requested_rates: DVec3::ZERO,
         }));
     }
 
@@ -142,7 +163,9 @@ impl Car {
         self.flight.as_ref().is_some_and(|h| {
             matches!(
                 h.phase,
-                Phase::Hover
+                Phase::Pilot
+                    | Phase::Catch
+                    | Phase::Hover
                     | Phase::Land
                     | Phase::Lift { .. }
                     | Phase::Coast
@@ -203,7 +226,7 @@ impl Car {
                 }
                 (1., 0.)
             }
-            Phase::Boost | Phase::Hover | Phase::Land => return,
+            Phase::Pilot | Phase::Catch | Phase::Boost | Phase::Hover | Phase::Land => return,
             _ => (0., 0.),
         };
         self.input_throttle = pedals.0;
@@ -246,31 +269,23 @@ pub fn reserve(mass: f64) -> f64 {
 }
 
 impl Flight {
-    pub fn pilot_input(&mut self, boost: bool, target: DVec3, ground: f64) {
-        self.boost = boost;
-        self.target = target.clamp(
-            DVec3::new(-0.26, -0.78, -0.35),
-            DVec3::new(0.26, 0.78, 0.35),
-        );
-        if self.manual && ground.is_finite() {
-            // Follow changes in road elevation relative to the takeoff surface.
-            self.origin.y += ground - *self.ground.get_or_insert(ground);
-            self.ground = Some(ground);
-        }
+    pub fn pilot_input(&mut self, input: PilotInput) {
+        self.input = input;
     }
 
     pub fn pilot_mode(&self) -> i32 {
-        if !self.manual {
-            0
-        } else if matches!(self.phase, Phase::Land) {
-            2
-        } else {
-            1
+        match self.phase {
+            Phase::Pilot => 1,
+            Phase::Catch => 2,
+            _ => 0,
         }
     }
 
     pub fn phase_name(&self) -> &'static str {
         match self.command_phase {
+            Phase::Pilot if self.input.fly => "Flying",
+            Phase::Pilot => "Coasting",
+            Phase::Catch => "Flare",
             Phase::Boost => "Boost",
             Phase::Hover => "Hover",
             Phase::Land => "Landing",
@@ -287,6 +302,9 @@ impl Flight {
     }
 
     pub fn height(&self, car: &Car) -> f64 {
+        if self.pilot_mode() != 0 && self.input.ground_normal.y > 0. {
+            return self.input.ground_normal.dot(car.com_global()) - self.input.contact_d;
+        }
         car.com_global().y - self.origin.y
     }
 
@@ -309,8 +327,11 @@ impl Flight {
         let pressure = thrust_limit(car.nitrogen_kg);
         self.command_phase = self.phase;
         self.demand = None;
-        let boost = self.boost && car.input_brake <= 0.0 && car.gear > 0;
+        let boost = self.input.boost && car.input_brake <= 0.0 && car.gear > 0;
         let (lift, torque) = match self.phase {
+            Phase::Pilot | Phase::Catch => {
+                return self.pilot_command(car, boost, pressure, on_ground)
+            }
             Phase::Boost => {
                 if !boost {
                     return None;
@@ -359,30 +380,6 @@ impl Flight {
                 }
                 if matches!(self.phase, Phase::Land) && on_ground {
                     return None;
-                }
-                if self.manual {
-                    let landing = matches!(self.phase, Phase::Land);
-                    let target = if landing { DVec3::ZERO } else { self.target };
-                    let attitude = self.heading
-                        * DQuat::from_euler(glam::EulerRot::YXZ, target.y, target.x, target.z);
-                    let mut lift = self.hover_lift(car);
-                    let forward = if boost && !landing {
-                        4. * LIMITS[4] * pressure
-                    } else {
-                        0.
-                    };
-                    // Compensate the vertical component of thrust and aerodynamic load.
-                    lift += car.aero_front + car.aero_rear
-                        - forward * car.forward().y / car.up().y.max(0.6);
-                    let torque = self.attitude_torque(car, attitude);
-                    self.demand = Some((lift, torque));
-                    return Some(self.allocate_drive(
-                        car.center_of_mass,
-                        lift,
-                        torque,
-                        pressure,
-                        forward,
-                    ));
                 }
                 self.hover_control(car)
             }
@@ -451,6 +448,83 @@ impl Flight {
         Some(self.allocate(car.center_of_mass, lift, torque, pressure))
     }
 
+    fn pilot_command(
+        &mut self,
+        car: &Car,
+        boost: bool,
+        pressure: f64,
+        grounded: bool,
+    ) -> Option<[f64; NOZZLES]> {
+        let input = self.input;
+        if grounded && (!input.fly || matches!(self.phase, Phase::Catch)) {
+            return None;
+        }
+
+        // Monitor every approach, including jumps and hands-off descents.
+        // Judge both speed and tilt relative to the surface under the car.
+        let normal = input.ground_normal;
+        let height = self.height(car).max(0.);
+        let down = -car.linear_velocity.dot(normal);
+        let up = car.up().dot(normal).clamp(-1., 1.);
+        let braking = input.braking.max(1.);
+        let gravity = G * normal.y;
+        if input.catch_margin <= 0. || normal.y < 0.5 {
+            self.phase = Phase::Pilot;
+        } else if !grounded && down > 0.5 {
+            // A tilted car needs time to right itself before it can brake.
+            // Account for the speed it will gain during that rotation.
+            let turn_time = (up.acos() - 0.35).max(0.) / 6.;
+            let speed = down + gravity * turn_time;
+            let fall = (down + speed) * turn_time * 0.5;
+            let stop = (speed * speed - input.touchdown.powi(2)).max(0.) / (2. * braking);
+            if height <= fall + stop + input.catch_margin {
+                self.phase = Phase::Catch;
+            }
+        }
+
+        let body = car.rotation.conjugate();
+        let landing = matches!(self.phase, Phase::Catch);
+        let coasting = !input.fly && !landing;
+        let mut rates = input.rates;
+        let mut lift = if input.fly { input.lift } else { 0. };
+        let mut forward = if boost { 4. * LIMITS[4] * pressure } else { 0. };
+        if landing {
+            // Once committed, hold the flare through touchdown regardless of
+            // Fly or coast sensitivity. Do not spend pressure on forward boost.
+            let level = DQuat::from_rotation_arc(DVec3::Y, body * normal);
+            rates = (level.to_scaled_axis() * input.leveling).clamp_length_max(6.);
+            forward = 0.;
+            // Begin slowing just above wheel contact to allow for response lag.
+            let speed = (input.touchdown.powi(2) + 2. * braking * (height - 0.08).max(0.)).sqrt();
+            let accel = (gravity + (down - speed) * 22.).max(0.);
+            lift = if up > 0.0 {
+                car.tuning.mass * accel / up.max(0.35) + car.aero_front + car.aero_rear
+            } else {
+                0.
+            };
+        }
+        self.command_phase = self.phase;
+        self.requested_rates = rates;
+        let error = rates - body * car.angular_velocity;
+        // Avoid pulsing the valves for tiny residual spin while coasting.
+        if coasting && (input.coast == 0. || (!boost && error.length() < 0.01)) {
+            let mut jets = [0.; NOZZLES];
+            if boost {
+                jets[4..8].fill(LIMITS[4] * pressure);
+            }
+            self.demand = Some((0., DVec3::ZERO));
+            return Some(jets);
+        }
+        let gain = if coasting {
+            input.response * input.coast
+        } else {
+            input.response
+        };
+        let torque = car.inverse_inertia.inverse() * (error * gain);
+        self.demand = Some((lift, torque));
+        Some(self.allocate_drive(car.center_of_mass, lift, torque, pressure, forward))
+    }
+
     fn hover_lift(&self, car: &Car) -> f64 {
         let error = self.origin - car.com_global();
         let v = car.linear_velocity;
@@ -503,11 +577,20 @@ impl Flight {
         pressure: f64,
         forward: f64,
     ) -> [f64; NOZZLES] {
+        // With no collective lift, turning needs a one-sided burst from the
+        // same fixed jets. Prioritize the moment over incidental translation.
+        let weight = if matches!(self.phase, Phase::Catch)
+            || (matches!(self.phase, Phase::Pilot) && !self.input.fly)
+        {
+            9.
+        } else {
+            1.
+        };
         let mut moments = [DVec3::ZERO; NOZZLES];
         let mut scale = [0.0; NOZZLES];
         for i in 0..NOZZLES {
             moments[i] = (self.mounts[i] - com).cross(self.directions[i]);
-            scale[i] = 1.0 / (1.0 + moments[i].length_squared());
+            scale[i] = 1.0 / (1.0 + weight * moments[i].length_squared());
         }
         let mut forces = [0.0; NOZZLES];
         let mut remaining = DVec3::Y * lift - DVec3::Z * forward;
@@ -518,7 +601,7 @@ impl Flight {
             let count = if pass < 8 { 4 } else { NOZZLES };
             for i in 0..count {
                 let d = self.directions[i];
-                let step = (remaining.dot(d) + moment.dot(moments[i])) * scale[i];
+                let step = (remaining.dot(d) + weight * moment.dot(moments[i])) * scale[i];
                 let next = (forces[i] + step).clamp(0.0, LIMITS[i] * pressure);
                 let change = next - forces[i];
                 remaining -= d * change;
@@ -555,10 +638,8 @@ mod tests {
             heading: DQuat::IDENTITY,
             phase: Phase::Hover,
             command_phase: Phase::Hover,
-            manual: false,
-            boost: false,
-            target: DVec3::ZERO,
-            ground: None,
+            input: PilotInput::default(),
+            requested_rates: DVec3::ZERO,
             demand: None,
             elapsed: 0.,
             thrust: [0.; NOZZLES],

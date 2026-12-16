@@ -1,9 +1,16 @@
 class_name FlightPanel
 extends Control
 
-# The panel reads the allocator's last command. Nothing here drives the car.
-enum Page { JETS, CONTROL, SUPPLY }
-const TABS := ["Thrusters", "Feedback", "Pressure"]
+enum Page { JETS, CONTROL, SUPPLY, TUNE }
+const TABS := ["Thrusters", "Feedback", "Pressure", "Tune"]
+const TAB_W := 105.0
+const Tune := preload("res://scripts/drive/flight_tune.gd")
+const ROW_Y := 331.0
+const ROW_H := 28.0
+const TRACK_X := 171.0
+const TRACK_W := 144.0
+const RESET := Rect2(24, 716, 124, 40)
+const SAVE := Rect2(320, 716, 124, 40)
 const W := 468.0
 const PAD := 24.0
 const RIGHT := W - PAD
@@ -16,7 +23,10 @@ const GOLD := Graphite.AMBER
 const TABS_Y := 222.0
 const JETS := ["Lift FL", "Lift FR", "Lift RL", "Lift RR", "Rear 1", "Rear 2", "Rear 3", "Rear 4", "Yaw L", "Yaw R"]
 const LESSONS := {
-	"Idle": "Stop on level ground and press J. Watch the four corner jets lift the car, then ease off near one metre.",
+	"Idle": "Hold J for lift. Release to coast. Landing assist levels the car and brakes automatically near the ground.",
+	"Flying": "W/S, A/D and Q/E command pitch, roll and yaw rates. Center the controls to stop spinning at the current angle.",
+	"Coasting": "Steer with your phone or W/S, A/D and Q/E. Landing assist takes over as you approach the ground.",
+	"Flare": "Landing assist is using the remaining pressure to level the car and slow the descent. No input needed.",
 	"Run-up": "The motors and rear jets build forward speed. At 12.5 m/s the controller switches to vertical lift.",
 	"Boost": "Space fires the rear jets while you hold it. Braking cuts the burn. Available thrust falls below half pressure.",
 	"Launch": "All four rear jets push forward. They taper near 60 mph so the last burn stays close to the target.",
@@ -34,6 +44,8 @@ var drive: DriveScene
 var page := Page.JETS
 var sample: Dictionary
 var _selected := -1
+var _drag := -1
+var _save_state := ""
 var _hits: Array[Rect2] = []
 var _ports := PackedVector2Array()
 
@@ -49,6 +61,7 @@ func next_page() -> void:
 
 
 func _set_page(index: int) -> void:
+	_drag = -1
 	page = index as Page
 	_selected = -1
 	update_sample()
@@ -60,6 +73,7 @@ func update_sample() -> void:
 			or (time.paused and not time.rewinding and not time.frozen)
 	mouse_filter = MOUSE_FILTER_IGNORE if modal else MOUSE_FILTER_STOP
 	if modal:
+		_drag = -1
 		sample = {}
 	else:
 		var start := time.history_start_frame() if page == Page.CONTROL else -1
@@ -68,19 +82,72 @@ func update_sample() -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed):
+	if event is InputEventMouseMotion and _drag >= 0:
+		if event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			_slide(_drag, event.position.x)
+		else:
+			_drag = -1
+		accept_event()
+		return
+	if not event is InputEventMouseButton:
+		return
+	if event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		_drag = -1
+		return
+	if not event.pressed or sample.is_empty():
+		return
+	if page == Page.TUNE and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		var row := _row_at(event.position.y)
+		if row >= 0:
+			_step(row, 1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1)
+		accept_event()
+		return
+	if event.button_index != MOUSE_BUTTON_LEFT:
 		return
 	var p: Vector2 = event.position
 	if Rect2(384, 9, 72, 50).has_point(p):
+		_drag = -1
 		hide()
 	elif Rect2(PAD, TABS_Y, 420, 42).has_point(p):
-		_set_page(int((p.x - PAD) / 140))
+		_set_page(int((p.x - PAD) / TAB_W))
+	elif page == Page.TUNE:
+		var row := _row_at(p.y)
+		if RESET.has_point(p):
+			drive.flight_tune.reset()
+			_save_state = "Defaults applied"
+		elif SAVE.has_point(p):
+			_save_state = "Saved locally" if drive.flight_tune.save() == OK else "Save unavailable"
+		elif row >= 0:
+			if p.x >= TRACK_X - 8 and p.x <= TRACK_X + TRACK_W + 8:
+				_drag = row
+				_slide(row, p.x)
+			elif p.x >= TRACK_X - 36 and p.x < TRACK_X - 8:
+				_step(row, -1)
+			elif p.x > TRACK_X + TRACK_W + 8 and p.x < TRACK_X + TRACK_W + 36:
+				_step(row, 1)
 	elif page == Page.JETS:
 		for i in _hits.size():
 			if _hits[i].has_point(p) or p.distance_to(_ports[i]) <= 8.0:
 				_selected = -1 if _selected == i else i
 				break
 	accept_event()
+
+
+func _row_at(y: float) -> int:
+	var i := floori((y - ROW_Y + ROW_H / 2) / ROW_H)
+	return i if i >= 0 and i < Tune.ROWS.size() else -1
+
+
+func _step(i: int, direction: int) -> void:
+	var row: Array = Tune.ROWS[i]
+	drive.flight_tune.set_value(i, drive.flight_tune.values[row[0]] + direction * row[6])
+	_save_state = "Live"
+
+
+func _slide(i: int, x: float) -> void:
+	var row: Array = Tune.ROWS[i]
+	drive.flight_tune.set_value(i, lerpf(row[4], row[5], (x - TRACK_X) / TRACK_W))
+	_save_state = "Live"
 
 
 func _label(x: float, y: float, s: String, px := 17, color := DIM) -> void:
@@ -131,10 +198,10 @@ func _draw() -> void:
 	_bar(Rect2(249, 197, 195, 5), sample.limit, MINT)
 	Graphite.pill(self, Rect2(PAD, TABS_Y, 420, 42), Color("#252d38"), 7)
 	for i in TABS.size():
-		var x := PAD + 140 * i
+		var x := PAD + TAB_W * i
 		if page == i:
-			Graphite.pill(self, Rect2(x + 3, TABS_Y + 3, 134, 36), INK, 5)
-		Graphite.text_c(self, Vector2(x + 70, TABS_Y + 28), TABS[i], Graphite.title(700), 18, Graphite.BLACK if page == i else DIM)
+			Graphite.pill(self, Rect2(x + 3, TABS_Y + 3, TAB_W - 6, 36), INK, 5)
+		Graphite.text_c(self, Vector2(x + TAB_W / 2, TABS_Y + 27), TABS[i], Graphite.title(700), 16, Graphite.BLACK if page == i else DIM)
 	_caps(PAD, 297, sample.phase.to_upper(), MINT)
 	match page:
 		Page.JETS:
@@ -143,8 +210,38 @@ func _draw() -> void:
 			_draw_feedback()
 		Page.SUPPLY:
 			_draw_supply()
+		Page.TUNE:
+			_draw_tune()
+			return
 	_lesson()
-	Graphite.text_c(self, Vector2(W / 2, 771), "J hover    U jump    K flip    Y ramp    F launch", Graphite.mono(500), 15, DIM)
+	Graphite.text_c(self, Vector2(W / 2, 771), "Hold J to fly    Space to boost    F3 next tab", Graphite.mono(500), 15, DIM)
+
+
+func _draw_tune() -> void:
+	_num(RIGHT, 297, "%.1f m   %+.1f m/s" % [maxf(sample.height, 0), sample.climb], 16)
+	var tune := drive.flight_tune
+	for i in Tune.ROWS.size():
+		var row: Array = Tune.ROWS[i]
+		var y := ROW_Y + ROW_H * i
+		var value: float = tune.values[row[0]]
+		var t := inverse_lerp(row[4], row[5], value)
+		var color := MINT if i < 6 else (BLUE if i < 8 else GOLD)
+		if i in [6, 8]:
+			draw_line(Vector2(PAD, y - ROW_H / 2), Vector2(RIGHT, y - ROW_H / 2), GRID)
+		_label(PAD, y + 5, row[1], 15, INK)
+		for side in [-1, 1]:
+			var x := TRACK_X - 22 if side == -1 else TRACK_X + TRACK_W + 22
+			Graphite.text_c(self, Vector2(x, y + 6), "−" if side == -1 else "+", Graphite.mono(600), 19, DIM)
+		_bar(Rect2(TRACK_X, y - 2, TRACK_W, 4), t, color)
+		draw_circle(Vector2(TRACK_X + t * TRACK_W, y), 7 if i == _drag else 5, color, true, -1, true)
+		var label := "%s %s" % [str(snappedf(value, 0.1)).trim_suffix(".0"), row[2]]
+		_num(RIGHT, y + 5, "Off" if row[0] in ["coast", "margin"] and value == 0 else label, 15, color)
+	_label(PAD, 678, "Coast control sets steering strength with Fly off.", 16)
+	_label(PAD, 700, "More margin starts landing assist earlier. 0 = off.", 16)
+	for rect: Rect2 in [RESET, SAVE]:
+		Graphite.pill(self, rect, MINT if rect == SAVE else GRID, 7)
+		Graphite.text_c(self, rect.get_center() + Vector2(0, 6), "Save" if rect == SAVE else "Defaults", Graphite.title(700), 17, Graphite.BLACK if rect == SAVE else INK)
+	Graphite.text_c(self, Vector2(W / 2, 742), _save_state, Graphite.title(600), 15, DIM)
 
 
 func _draw_jets() -> void:
@@ -208,7 +305,7 @@ func _draw_feedback() -> void:
 		if is_finite(value):
 			top = maxf(top, ceilf(value))
 	var r := Rect2(PAD, 346, 420, 88)
-	_label(PAD, 330, "Height from start", 17, INK)
+	_label(PAD, 330, "Ground clearance" if sample.phase in ["Flying", "Coasting", "Flare"] else "Height from start", 17, INK)
 	_num(RIGHT, 330, "%.2f m" % sample.height if sample.phase != "Idle" else "—", 19, MINT)
 	_grid(r)
 	if sample.phase == "Hover":
@@ -279,7 +376,13 @@ func _lesson() -> void:
 		title = "How the regulator works"
 		message = "Pressure tracks the gas left at constant temperature. The regulator holds full thrust down to %.0f%% pressure, then the limit falls." % (sample.knee * 100)
 	elif page == Page.CONTROL:
-		if sample.phase == "Hover":
+		if sample.phase in ["Flying", "Coasting", "Flare"]:
+			title = "Pitch / yaw / roll   ·   degrees per second"
+			var requested: Vector3 = sample.requested_rates * (180.0 / PI)
+			var actual: Vector3 = sample.rates * (180.0 / PI)
+			message = "Target    %+.0f   /   %+.0f   /   %+.0f\nActual    %+.0f   /   %+.0f   /   %+.0f" % [
+				requested.x, requested.y, requested.z, actual.x, actual.y, actual.z]
+		elif sample.phase == "Hover":
 			title = "Hold the target height"
 			message = "Below target, the car adds lift. Rising too fast, it eases off. In steady hover, lift balances the car’s %.2f kN weight." % (sample.weight / 1000)
 		elif sample.phase == "Roll":
@@ -295,7 +398,7 @@ func _lesson() -> void:
 			message = "During the ground run the controller sets the pedals and rear jets directly. A dash means there is no lift or torque request."
 		else:
 			title = "Read the feedback loop"
-			message = "Try J from rest. The controller checks height and speed 120 times a second, then splits the correction among the jets."
+			message = "Hold J to lift off. Compare the commanded rotation rates with the measured rates as you bank, pitch or turn."
 	elif _selected >= 0:
 		var rated: float = sample.ratings[_selected]
 		var output: float = sample.jets[_selected]
@@ -311,7 +414,7 @@ func _lesson() -> void:
 	elif sample.phase == "Launch":
 		title = "Forward thrust   /   %.1f kN" % (-sample.force.z / 1000.0)
 	elif sample.phase == "Idle":
-		title = "Try a hover  ·  Click any jet to inspect"
+		title = "Hold J for lift  ·  Click any jet to inspect"
 		if sample.kg < sample.capacity:
 			title = "Idle   /   %.1f kg used since reset" % (sample.capacity - sample.kg)
 			message = "Hold Backspace to rewind and release to inspect the jets. Press P to resume or R to reset the car and refill the tanks."

@@ -587,9 +587,14 @@ impl NativeCar {
     }
 
     #[func]
-    fn pilot_input(&mut self, boost: bool, target: Vector3, ground: f64) {
+    fn pilot_input(&mut self, boost: bool, fly: bool, rates: Vector3, ground_normal: Vector3,
+        contact_d: f64, lift_kn: f64, response: f64, coast: f64, catch_margin: f64,
+        braking: f64, touchdown: f64, leveling: f64) {
         if let Some(h) = &mut self.car.flight {
-            h.pilot_input(boost, dvec(target), ground);
+            h.pilot_input(racer_core::flight::PilotInput {
+                boost, fly, rates: dvec(rates), ground_normal: dvec(ground_normal).normalize_or_zero(),
+                contact_d, lift: lift_kn * 1000., response, coast, catch_margin, braking, touchdown, leveling,
+            });
         }
     }
 
@@ -644,6 +649,8 @@ impl NativeCar {
             "hover_height" => flight::HEIGHT,
             "climb" => c.linear_velocity.y,
             "roll_rate" => c.angular_velocity.dot(-c.forward()).to_degrees(),
+            "rates" => vec3(c.rotation.conjugate() * c.angular_velocity),
+            "requested_rates" => vec3(h.map_or(glam::DVec3::ZERO, |h| h.requested_rates)),
             "weight" => -racer_core::car::GRAVITY.y * c.tuning.mass,
             "allocated" => demand.is_some(),
             "lift_request" => lift,

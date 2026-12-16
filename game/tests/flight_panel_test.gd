@@ -57,7 +57,7 @@ func _physics_process(_dt: float) -> bool:
 				return true
 			var d := panel.sample
 			_check(d.phase == "Idle" and d.kg == d.capacity and d.flow == 0 and d.limit == 1, "full shared supply at rest")
-			_key(KEY_J)
+			drive.car.toggle_hover()
 		420:
 			var d := panel.sample
 			_check(d.phase == "Hover" and d.allocated and absf(d.height - 1) < 0.04, "controller settles at the target")
@@ -76,9 +76,23 @@ func _physics_process(_dt: float) -> bool:
 			_key(KEY_F3)
 		438:
 			_check(panel.page == FlightPanel.Page.CONTROL and panel.sample.heights.size() > 50, "feedback view includes the recent flight trace")
-			_click(panel.global_position + Vector2(370, 242))
+			_click(panel.global_position + Vector2(270, 242))
 		450:
 			_check(panel.page == FlightPanel.Page.SUPPLY, "pressure tab accepts pointer input")
+			_click(panel.global_position + Vector2(390, 242))
+		455:
+			_check(panel.page == FlightPanel.Page.TUNE, "Tune tab accepts pointer input")
+			_click(panel.global_position + Vector2(337, 331))
+			_check(drive.flight_tune.values.lift == 35.0, "plus steps lift by one kN")
+			_click(panel.global_position + Vector2(243, 331))
+			_check(drive.flight_tune.values.lift == 45.0, "slider sets lift")
+			_click(panel.global_position + Vector2(171, 555))
+			_check(drive.flight_tune.values.margin == 0, "landing assist can be disabled")
+			_click(panel.global_position + Vector2(70, 735))
+			_check(drive.flight_tune.values.lift == 34.0 and drive.flight_tune.values.margin == 5, "Defaults restores the flight tune")
+			_key(KEY_F3)
+		460:
+			_check(panel.page == FlightPanel.Page.JETS, "F3 wraps after Tune")
 		705:
 			var d := panel.sample
 			_check(d.kg < d.reserve and d.pressure < d.knee and is_equal_approx(d.limit, d.pressure / d.knee), "pressure limit falls during automatic descent")
@@ -106,6 +120,11 @@ func _physics_process(_dt: float) -> bool:
 			_key(KEY_F1)
 		988:
 			_check(not panel.visible and drive.hud.show_details, "standard details replace the lab")
+			drive.race.settings.opponents = 2.0
+			drive.goto("race")
+			_key(KEY_F2)
+		995:
+			_check(panel.visible and not panel.sample.is_empty(), "flight lab opens on the starting grid")
 			print("RESULT ", failures, " failures")
 			quit(1 if failures else 0)
 	return false

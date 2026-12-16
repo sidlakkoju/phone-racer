@@ -233,19 +233,26 @@ func fuel_percent() -> int:
 	return roundi(_core.nitrogen_kg() * 100.0 / 250.0)
 
 
-func pilot_input(boost: bool, target: Vector3) -> void:
+func pilot_input(boost: bool, fly: bool, rates: Vector3, tune: Dictionary, control: bool) -> void:
 	if boost and not _core.jet_active() and gear > 0 and _core.nitrogen_kg() >= 0.01:
 		start_flight("boost")
 	if not _core.jet_active():
 		return
-	var ground := NAN
+	var normal := Vector3.ZERO
+	var contact_d := 0.0
 	if pilot_mode() != 0:
-		_ray.from = global_position + Vector3.UP * 0.5
-		_ray.to = global_position + Vector3.DOWN * 30.0
+		var com := global_transform * center_of_mass
+		_ray.from = com + Vector3.UP * 0.5
+		_ray.to = com + Vector3.DOWN * 250.0
 		var hit := get_world_3d().direct_space_state.intersect_ray(_ray)
-		if not hit.is_empty():
-			ground = hit.position.y
-	_core.pilot_input(boost, target, ground)
+		if not hit.is_empty() and hit.normal.y >= 0.5:
+			# Offset the road plane to the centre of mass at first tyre contact.
+			normal = hit.normal
+			var radius := maxf(tuning.wheel_radius_front, tuning.wheel_radius_rear)
+			contact_d = normal.dot(hit.position) + tuning.rest_length + radius - tuning.mount_height + center_of_mass.y
+	var coast: float = tune.coast * 0.01 if control else 0.0
+	_core.pilot_input(boost, fly, rates if fly or coast > 0 else Vector3.ZERO, normal, contact_d,
+		tune.lift, tune.response, coast, tune.margin, tune.braking, tune.touchdown, tune.leveling)
 
 
 func toggle_hover() -> void:
@@ -253,7 +260,7 @@ func toggle_hover() -> void:
 
 
 func start_flight(request: String) -> void:
-	if definition.id != "roadster" or definition.trim != "rocket" or _model == null or freeze or hold:
+	if definition.id != "roadster" or _model == null or freeze or hold:
 		return
 	if request == "ramp" and _model.actuators.get_control("fans") == "off":
 		return
