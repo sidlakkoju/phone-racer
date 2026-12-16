@@ -72,7 +72,7 @@ var _web_night := false
 var _shadow: Shadow
 
 
-func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -> void:
+func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color, solid_shadow: bool) -> void:
 	scene = def.model_scene().instantiate() as Node3D
 	scene.position = def.model_offset
 	add_child(scene)
@@ -119,7 +119,7 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color) -
 		_build_readout()
 	_setup_materials(paint, def.id == "roadster")
 	_setup_visibility()
-	if Shadow.enabled():
+	if solid_shadow:
 		_shadow = Shadow.new()
 		if not _shadow.setup(self, def, wheels):
 			_shadow = null

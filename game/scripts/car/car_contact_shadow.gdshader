@@ -35,10 +35,16 @@ void vertex() {
 void fragment() {
 	// Distance outside a rounded rectangle that stops v_soft short of the quad's edge.
 	vec2 core = max(v_half - v_soft, vec2(0.0));
-	float round_r = min(core.x, core.y) * 0.6;
+	float round_r = min(core.x, core.y) * 0.45;
 	vec2 q = abs(v_pos) - (core - round_r);
 	float d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - round_r;
-	float k = 1.0 - smoothstep(-0.4 * v_soft, v_soft, d);
+	// A short, dense contact edge and a wider, softer falloff from the same outline.
+	float x = d / v_soft;
+	float tight = 1.0 - smoothstep(-0.38, 0.27, x);
+	float wide = 1.0 - smoothstep(-0.55, 1.0, x);
+	float shade = clamp(v_alpha * mix(tight, wide, 0.55), 0.0, 1.0);
 	ALBEDO = vec3(0.0);
-	ALPHA = v_alpha * k * k;
+	// Forward+ and Mobile blend in linear light. Square the remaining
+	// light (1 - shade) there to approximate the same falloff as sRGB.
+	ALPHA = OUTPUT_IS_SRGB ? shade : shade * (2.0 - shade);
 }

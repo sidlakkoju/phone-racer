@@ -77,8 +77,8 @@ var shift_count := 0
 var last_shift_up := true
 
 var visuals := true
-## Whether the web build draws a contact shadow under this car. Parked display cars
-## (the showroom's, the shader warm-up's spares) turn it off: they never tick physics.
+## Driving cars get contact shadows and a solid sun shadow. Display cars
+## (showroom and shader warm-up) never tick physics and skip the contact pass.
 var contact_shadow := true
 var _since_shift := 0.0
 var _reverse_timer := 0.0
@@ -426,7 +426,9 @@ func _build_visuals() -> void:
 		_model = CarModel.new()
 		_model.name = "Model"
 		_visual_root.add_child(_model)
-		_model.build(definition, tuning, wheels, body_color)
+		# The web also uses the simpler caster for its display cars.
+		var solid_shadow: bool = Graphics.settings.get("car_shadow_stand_in", contact_shadow)
+		_model.build(definition, tuning, wheels, body_color, solid_shadow)
 		if _lights_later:
 			return
 		_add_lights()
@@ -458,9 +460,8 @@ func _add_lights() -> void:
 	_lights.setup(self, _model)
 
 
-# Web only: see CarContactShadow.
 func _add_contact_shadow() -> void:
-	if contact_shadow and CarContactShadow.wanted():
+	if contact_shadow and CarContactShadow.strength() > 0.0:
 		_shadow = CarContactShadow.new(self)
 		_visual_root.add_child(_shadow)
 

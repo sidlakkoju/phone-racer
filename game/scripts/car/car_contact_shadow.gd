@@ -3,26 +3,23 @@ extends MeshInstance3D
 
 ## A soft darkening on the ground under a car's body and under each tyre.
 ##
-## Only the web build draws one. WebGL's sun shadow under a car is coarse and
-## crawls as the car moves, so the car looks pasted onto the road; this grounds it
-## the way ambient occlusion would. Desktop and iPhone builds never create one and
-## render exactly as before.
+## Sun shadows alone lose contact in shade and under the low evening sun.
+## This pass follows the body and each tyre independently, including when the
+## car pitches over a crest or a wheel lifts off the road.
 ##
 ## It is one draw per car: five quads whose corners the shader places from two
 ## uniform arrays, so nothing is rebuilt per frame. They lie on the ground plane
 ## under the car, found by one ray per physics tick, and follow the car's
 ## interpolated transform every rendered frame.
 
-## Overall strength, as a multiple of the opacities below. The web page's
-## ?CONTACT_SHADOW=<x> scales it, and ?CONTACT_SHADOW=0 turns the shadow off.
-const STRENGTH := 1.0
-const BODY_ALPHA := 0.58
+const BODY_ALPHA := 0.68
+# The floodlight shader already darkens the road under each car. Keep the
+# tyre contacts but leave room for the red tail-light spill behind the bumper.
+const FLOODLIT_BODY_ALPHA := 0.36
 const TYRE_ALPHA := 0.8
 ## How far the body's shadow reaches past the car's outline, in metres.
-const BODY_SOFT := 0.25
-const TYRE_SOFT := 0.2
-## How far each tyre's shadow sits outboard of the tyre, so it reads beside the sills.
-const TYRE_OUT := 0.05
+const BODY_SOFT := 0.58
+const TYRE_SOFT := 0.24
 ## Height above the ground, so the quads don't fight the road for depth.
 const LIFT := 0.02
 ## Rise of the body above its resting height, in metres, over which its shadow fades out.
@@ -36,8 +33,6 @@ const RAY_UP := 1.0
 const RAY_DOWN := 4.0
 
 static var _strength := -1.0
-## Tests set this to build the shadow on a native build, which otherwise never has one.
-static var force := false
 # Held for the session: a car switch frees every car's shadow, and the next load would
 # compile the shader again mid-menu, outside the warm-up's loading card.
 static var _shader: Shader
@@ -63,17 +58,12 @@ var _look := PackedVector4Array()
 var _footprint := AABB()
 
 
-## Opacity scale for this session: STRENGTH times the page's ?CONTACT_SHADOW.
+## CONTACT_SHADOW scales opacity, with 0 disabling the pass entirely.
 static func strength() -> float:
 	if _strength < 0.0:
 		var v := Graphics.env("CONTACT_SHADOW")
-		_strength = STRENGTH * (clampf(v.to_float(), 0.0, 4.0) if v.is_valid_float() else 1.0)
+		_strength = clampf(v.to_float(), 0.0, 4.0) if v.is_valid_float() else 1.0
 	return _strength
-
-
-## True on the web build only; the native renderers' sun shadows already ground the car.
-static func wanted() -> bool:
-	return force or Graphics.web() and strength() > 0.0
 
 
 func _init(for_car: Car = null) -> void:
@@ -138,16 +128,15 @@ func _sample(delta: float) -> void:
 	_ray.from = origin + Vector3.UP * RAY_UP
 	_ray.to = origin - Vector3.UP * RAY_DOWN
 	var hit := car.get_world_3d().direct_space_state.intersect_ray(_ray)
-	if hit.is_empty() and not _have:
+	if hit.is_empty():
+		# Past a drop, the last road plane would leave a shadow hanging in midair.
+		_have = false
 		return
-	var n := _normal
-	var offset := _offset
-	if not hit.is_empty():
-		n = hit.normal if hit.normal.y >= 0.0 else -hit.normal
-		# Triangle edges step the normal; settle it so the shadow doesn't twitch.
-		if _have and delta > 0.0:
-			n = _normal.slerp(n, 1.0 - exp(-delta / NORMAL_TIME)).normalized()
-		offset = n.dot(hit.position)
+	var n: Vector3 = hit.normal if hit.normal.y >= 0.0 else -hit.normal
+	# Triangle edges step the normal. Settle it so the shadow doesn't twitch.
+	if _have and delta > 0.0:
+		n = _normal.slerp(n, 1.0 - exp(-delta / NORMAL_TIME)).normalized()
+	var offset := n.dot(hit.position)
 	_normal_prev = _normal if _have else n
 	_offset_prev = _offset if _have else offset
 	_normal = n
@@ -183,6 +172,7 @@ func _place(delta: float) -> void:
 	var xf := car.global_transform if _snapped else car.get_global_transform_interpolated()
 	var back := xf.basis.z - n * xf.basis.z.dot(n)
 	if back.length_squared() < 1e-6:
+		visible = false
 		return
 	back = back.normalized()
 	var origin := xf.origin - n * (n.dot(xf.origin) - offset)
@@ -196,7 +186,8 @@ func _place(delta: float) -> void:
 	var fp := _footprint
 	var c := to_plane * fp.get_center()
 	_shape[0] = Vector4(c.x, c.z, fp.size.x * 0.5 + spread, fp.size.z * 0.5 + spread)
-	_look[0] = Vector4(0.0, BODY_ALPHA * s * (1.0 - smoothstep(BODY_FADE.x, BODY_FADE.y, rise)), 0.0, spread)
+	var body_alpha := FLOODLIT_BODY_ALPHA if CarLights.on and CarLights.floodlit else BODY_ALPHA
+	_look[0] = Vector4(0.0, body_alpha * s * (1.0 - smoothstep(BODY_FADE.x, BODY_FADE.y, rise)), 0.0, spread)
 	var settle := 1.0 - exp(-delta / TYRE_TIME) if delta > 0.0 else 1.0
 	for i in 4:
 		var w: Car.Wheel = car.wheels[i]
@@ -206,8 +197,7 @@ func _place(delta: float) -> void:
 		var air := hub.y + LIFT - w.radius - _ground_shown[i]
 		var soft := TYRE_SOFT * (1.0 + clampf(air / TYRE_FADE.y, 0.0, 1.0))
 		var yaw := w.steered.rotation.y
-		var out := -TYRE_OUT if w.left else TYRE_OUT
-		_shape[i + 1] = Vector4(hub.x + out, hub.z, w.width * 0.42 + soft, w.radius * 0.38 + soft)
+		_shape[i + 1] = Vector4(hub.x, hub.z, w.width * 0.5 + soft, w.radius * 0.48 + soft)
 		_look[i + 1] = Vector4(_ground_shown[i], TYRE_ALPHA * s * (1.0 - smoothstep(TYRE_FADE.x, TYRE_FADE.y, air)), yaw, soft)
 	_material.set_shader_parameter("shape", _shape)
 	_material.set_shader_parameter("look", _look)

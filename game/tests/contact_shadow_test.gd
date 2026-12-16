@@ -1,6 +1,6 @@
 extends SceneTree
 
-# The web build's contact shadow (CarContactShadow), forced on here. A reset between
+# Cars get contact shadows by default on every renderer. A reset between
 # two places at different heights must not leave the tyres' shadows at the old height:
 # the wheels' contacts describe the old place until the car's next tick. Then the
 # shadow shows on the ground, fades with the car in the air, and comes back on landing.
@@ -22,7 +22,6 @@ var faded_checked := false
 
 
 func _initialize() -> void:
-	CarContactShadow.force = true
 	drive = load("res://scenes/drive.tscn").instantiate()
 	drive.open_menu = 0
 	get_root().add_child(drive)
@@ -66,7 +65,7 @@ func _physics_process(delta: float) -> bool:
 		0:
 			if t > 1.0:
 				shadow = car._shadow
-				_check(shadow != null, "the car has a contact shadow when forced on")
+				_check(shadow != null, "the car has a contact shadow by default")
 				if shadow == null:
 					_finish()
 					return false
@@ -89,6 +88,12 @@ func _physics_process(delta: float) -> bool:
 		1:
 			if t - mark > SETTLE:
 				_check(_alpha(0) > 0.3 and _alpha(1) > 0.5, "the shadow shows under a car at rest (body %.2f, tyre %.2f)" % [_alpha(0), _alpha(1)])
+				for i in 4:
+					var hub := shadow.to_local(car.wheels[i].pivot.global_position)
+					var patch := shadow._shape[i + 1]
+					_check(Vector2(hub.x, hub.z).distance_to(Vector2(patch.x, patch.y)) < 0.01, "tyre %d shadow sits directly under its hub" % i)
+				CarPicker.for_car(car)
+				_check(not shadow.has_node("Pick"), "the contact shadow never intercepts a car click")
 				car.reset_to(high)
 				car.hold = true
 				_next()
@@ -113,6 +118,17 @@ func _physics_process(delta: float) -> bool:
 				_check(_alpha(0) < 0.05 and _alpha(1) < 0.05, "the shadow fades out with the car in the air (body %.2f, tyre %.2f)" % [_alpha(0), _alpha(1)])
 			if t - mark > SETTLE:
 				_check(_alpha(0) > 0.3 and _alpha(1) > 0.5, "the shadow comes back when the car lands")
+				# Lose the surface without a reset, as when leaving the lip of a jump.
+				shadow._ray.collision_mask = 0
+				_next()
+		6:
+			if t - mark > 0.1:
+				_check(not shadow.visible, "no shadow hangs on the last road plane after a drop")
+				shadow._ray.collision_mask = Car.GROUND_LAYER
+				_next()
+		7:
+			if t - mark > 0.1:
+				_check(shadow.visible, "a new ground hit restores the shadow")
 				_finish()
 	return false
 

@@ -98,9 +98,9 @@ func _build(c: Car, m: CarModel) -> void:
 		var mi := n as MeshInstance3D
 		if mi.mesh == null or not mi.is_visible_in_tree():
 			continue
-		# The web shadow hull and wheel proxies never draw visible surfaces.
+		# Neither the ground quads nor the solid shadow casters are car parts.
 		# A pick body would keep blocking clicks even when the cockpit hides them.
-		if mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+		if mi is CarContactShadow or mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
 			continue
 		var id := owner_of(mi, root)
 		if id == "wing" and "aero" in offered:
