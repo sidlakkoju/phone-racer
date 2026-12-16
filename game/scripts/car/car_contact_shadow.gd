@@ -133,9 +133,10 @@ func _sample(delta: float) -> void:
 		_have = false
 		return
 	var n: Vector3 = hit.normal if hit.normal.y >= 0.0 else -hit.normal
-	# Triangle edges step the normal. Settle it so the shadow doesn't twitch.
+	# Neighbouring road triangles can be nearly parallel. Blend the normals
+	# directly so we don't need a rotation axis from a tiny cross product.
 	if _have and delta > 0.0:
-		n = _normal.slerp(n, 1.0 - exp(-delta / NORMAL_TIME)).normalized()
+		n = _normal.lerp(n, 1.0 - exp(-delta / NORMAL_TIME)).normalized()
 	var offset := n.dot(hit.position)
 	_normal_prev = _normal if _have else n
 	_offset_prev = _offset if _have else offset
