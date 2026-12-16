@@ -54,6 +54,10 @@ static func material_for(src: StandardMaterial3D) -> Material:
 			file = "furniture_flag.gdshader"
 		"env_glass", "env_glass_room", "env_glass_rail":
 			file = "furniture_glass.gdshader"
+		"env_transporter_glass":
+			file = "furniture_truck_glass.gdshader"
+		"env_transporter":
+			file = "furniture_truck.gdshader"
 	m.shader = shader(file)
 	m.set_meta("gfx_shader", file)
 	_materials[m.get_instance_id()] = m
