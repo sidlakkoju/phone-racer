@@ -1,6 +1,7 @@
 class_name Car
 extends RigidBody3D
 
+const ColdGas := preload("res://scripts/car/cold_gas.gd")
 const WHEEL_INERTIA := 1.2
 const AIR_DENSITY := 1.225
 const NOMINAL_LOAD := 3500.0
@@ -91,7 +92,7 @@ var _last_out := PackedFloat64Array()
 var _ray := PhysicsRayQueryParameters3D.new()
 var _shape: CollisionShape3D
 var _visual_root: Node3D
-var _plumes: Array[MeshInstance3D] = []
+var _gas: ColdGas
 var _jet_forces := PackedFloat64Array()
 var _paint_materials: Array[BaseMaterial3D] = []
 var _model: CarModel
@@ -266,6 +267,7 @@ func start_flight(request: String) -> void:
 		return
 	# Keep the same order as the native valve limits. Use the authored rigid
 	# mounts, excluding the visual suspension correction on the model node.
+	var nozzles: Array[Node3D] = []
 	var mounts := PackedVector3Array()
 	var directions := PackedVector3Array()
 	var rest := Transform3D(Basis.IDENTITY, Vector3.UP * _model.rest_y)
@@ -274,36 +276,20 @@ func start_flight(request: String) -> void:
 		var jet := _model.scene.find_child("thruster_" + suffix, true, false) as Node3D
 		if jet == null or jet.get_meta("extras", {}).get("exhaust_axis_godot") != "+Z":
 			return
+		nozzles.append(jet)
 		var mount := to_body * jet.global_transform
 		mounts.append(mount.origin)
 		directions.append(-mount.basis.z.normalized())
 	_core.start_flight(request, mounts, directions)
-	if visuals and _plumes.is_empty() and not _core.jet_forces().is_empty():
-		var material := ShaderMaterial.new()
-		material.shader = preload("res://scripts/car/cold_gas.gdshader")
-		var quad := QuadMesh.new()
-		quad.material = material
-		for i in mounts.size():
-			var plume := MeshInstance3D.new()
-			plume.mesh = quad
-			plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			plume.extra_cull_margin = 4.0
-			var up := Vector3.RIGHT if absf(directions[i].y) > 0.9 else Vector3.UP
-			plume.transform = Transform3D(Basis.looking_at(directions[i], up), mounts[i])
-			plume.visible = false
-			_visual_root.add_child(plume)
-			_plumes.append(plume)
+	if visuals and _gas == null and not _core.jet_forces().is_empty():
+		_gas = ColdGas.new(nozzles)
+		_visual_root.add_child(_gas)
 
 
-func _show_jets(forces: PackedFloat64Array) -> void:
-	if forces.is_empty() and _jet_forces.is_empty():
-		return
+func _show_jets(forces: PackedFloat64Array, delta := 0.0) -> void:
+	if _gas != null:
+		_gas.update_jets(forces, delta)
 	_jet_forces = forces
-	for i in _plumes.size():
-		var force := forces[i] if not forces.is_empty() else 0.0
-		_plumes[i].visible = force > 100.0
-		if _plumes[i].visible:
-			_plumes[i].scale.z = 3.6 * sqrt(force / 20000.0)
 
 
 func reset_to(xform: Transform3D) -> void:
@@ -352,8 +338,8 @@ func _physics_process(delta: float) -> void:
 	apply_torque(Vector3(o[3], o[4], o[5]))
 	_last_out = o
 	_mirror(o)
-	if not _plumes.is_empty():
-		_show_jets(_core.jet_forces())
+	if _gas != null:
+		_show_jets(_core.jet_forces(), delta)
 	if visuals:
 		_update_wheel_visuals(delta)
 
@@ -498,7 +484,7 @@ func _build_visuals() -> void:
 	_visual_root = Node3D.new()
 	_visual_root.name = "Visuals"
 	add_child(_visual_root)
-	_plumes.clear()
+	_gas = null
 	_jet_forces.clear()
 	_paint_materials.clear()
 	_model = null
