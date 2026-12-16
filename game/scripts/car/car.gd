@@ -225,6 +225,29 @@ func hover_active() -> bool:
 	return _core.hover_active()
 
 
+func pilot_mode() -> int:
+	return _core.pilot_mode()
+
+
+func fuel_percent() -> int:
+	return roundi(_core.nitrogen_kg() * 100.0 / 250.0)
+
+
+func pilot_input(boost: bool, target: Vector3) -> void:
+	if boost and not _core.jet_active() and gear > 0 and _core.nitrogen_kg() >= 0.01:
+		start_flight("boost")
+	if not _core.jet_active():
+		return
+	var ground := NAN
+	if pilot_mode() != 0:
+		_ray.from = global_position + Vector3.UP * 0.5
+		_ray.to = global_position + Vector3.DOWN * 30.0
+		var hit := get_world_3d().direct_space_state.intersect_ray(_ray)
+		if not hit.is_empty():
+			ground = hit.position.y
+	_core.pilot_input(boost, target, ground)
+
+
 func toggle_hover() -> void:
 	start_flight("hover")
 

@@ -10,6 +10,9 @@ const TYPE_COMMAND := 4
 const INPUT_SIZE := 32
 const INPUT_ORBIT_SIZE := 40
 const INPUT_ZOOM_SIZE := 44
+const INPUT_FLIGHT_SIZE := 52
+const BOOST := 512
+const FLY := 1024
 const ECHO_SIZE := 24
 const SEQ_MOD := 0x100000000
 const SEQ_HALF := 0x80000000
@@ -28,6 +31,7 @@ var steer_rad := 0.0
 var throttle := 0.0
 var brake := 0.0
 var buttons := 0
+var flight_angles := Vector2.ZERO
 var orbit_yaw := 0.0
 var orbit_pitch := 0.0
 var orbit_zoom := 1.0
@@ -53,6 +57,7 @@ var _steer := 0.0
 var _throttle := 0.0
 var _brake := 0.0
 var _buttons := 0
+var _flight_angles := Vector2.ZERO
 var _orbit_yaw := 0.0
 var _orbit_pitch := 0.0
 var _orbit_zoom := 1.0
@@ -120,6 +125,7 @@ func _physics_process(delta: float) -> void:
 	throttle = _throttle
 	brake = _brake
 	buttons = _buttons
+	flight_angles = _flight_angles
 	orbit_yaw = _orbit_yaw
 	orbit_pitch = _orbit_pitch
 	orbit_zoom = _orbit_zoom
@@ -314,6 +320,11 @@ func _ingest(packet: PackedByteArray, seq: int, phone_time: int, arrival: int, p
 	_throttle = clampf(packet.decode_float(20), 0.0, 1.0)
 	_brake = clampf(packet.decode_float(24), 0.0, 1.0)
 	_buttons = packet.decode_u32(28)
+	_flight_angles = Vector2.ZERO
+	if packet.size() >= INPUT_FLIGHT_SIZE:
+		var angles := Vector2(packet.decode_float(44), packet.decode_float(48))
+		if angles.is_finite():
+			_flight_angles = angles
 	var has_orbit := packet.size() >= INPUT_ORBIT_SIZE
 	_orbit_yaw = packet.decode_float(32) if has_orbit else 0.0
 	_orbit_pitch = packet.decode_float(36) if has_orbit else 0.0

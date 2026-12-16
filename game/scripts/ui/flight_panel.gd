@@ -18,6 +18,7 @@ const JETS := ["Lift FL", "Lift FR", "Lift RL", "Lift RR", "Rear 1", "Rear 2", "
 const LESSONS := {
 	"Idle": "Stop on level ground and press J. Watch the four corner jets lift the car, then ease off near one metre.",
 	"Run-up": "The motors and rear jets build forward speed. At 12.5 m/s the controller switches to vertical lift.",
+	"Boost": "Space fires the rear jets while you hold it. Braking cuts the burn. Available thrust falls below half pressure.",
 	"Launch": "All four rear jets push forward. They taper near 60 mph so the last burn stays close to the target.",
 	"Approach": "The car aims for 17 m/s. Watch the wheels and fans carry the car up the curve before the jets take over.",
 	"Wall stop": "The brakes hold the car on the wall. Fan suction presses the tyres into the surface for grip.",
@@ -287,6 +288,8 @@ func _lesson() -> void:
 		elif sample.allocated:
 			title = "Request vs. result"
 			message = "The controller asks for lift and turning moments. Each jet can only push in one direction. Watch for gaps when a jet hits its limit."
+		elif sample.phase == "Boost":
+			title = "Manual boost"
 		elif sample.phase != "Idle":
 			title = "Direct control"
 			message = "During the ground run the controller sets the pedals and rear jets directly. A dash means there is no lift or torque request."

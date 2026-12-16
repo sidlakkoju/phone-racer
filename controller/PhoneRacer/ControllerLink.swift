@@ -30,6 +30,8 @@ struct GameState: Equatable {
     var menu: String?
     var garage = false
     var camera = ""
+    var rocket = -1
+    var pilot = 0
 }
 
 struct PairingPayload {
@@ -87,6 +89,8 @@ final class ControllerLink: @unchecked Sendable {
     static let buttonGlance: UInt32 = 64
     static let buttonNextView: UInt32 = 128
     static let buttonLookBack: UInt32 = 256
+    static let buttonBoost: UInt32 = 512
+    static let buttonFly: UInt32 = 1024
     static let stateTimeout: UInt64 = 1_500_000
 
     private enum Wire {
@@ -149,6 +153,10 @@ final class ControllerLink: @unchecked Sendable {
     private var landscape = Double.pi / 2
     private var trim = 0.0
     private var steer = 0.0
+    private var boost = false
+    private var flyUntil: UInt64 = 0
+    private var heading = 0.0
+    private var lastMotion: TimeInterval?
     private var state = "Not paired"
     private var sentCount = 0
     private var echoCount = 0
@@ -170,7 +178,7 @@ final class ControllerLink: @unchecked Sendable {
             motion.deviceMotionUpdateInterval = 1.0 / Self.rateHz
             motion.startDeviceMotionUpdates(to: motionQueue) { [weak self] data, _ in
                 guard let self, let g = data?.gravity else { return }
-                self.tick(angle: atan2(g.x, -g.y))
+                self.tick(angle: atan2(g.x, -g.y), motion: data)
             }
         } else {
             let timer = DispatchSource.makeTimerSource(queue: netQueue)
@@ -240,6 +248,19 @@ final class ControllerLink: @unchecked Sendable {
     func pressReset() {
         lock.lock()
         resetUntil = Self.nowMicros() + 300_000
+        lock.unlock()
+    }
+
+    func setBoost(_ held: Bool) {
+        lock.lock()
+        boost = held
+        lock.unlock()
+    }
+
+    func pressFly() {
+        lock.lock()
+        let now = Self.nowMicros()
+        if now >= flyUntil + 50_000 { flyUntil = now + 200_000 }
         lock.unlock()
     }
 
@@ -372,10 +393,9 @@ final class ControllerLink: @unchecked Sendable {
         if shouldAdvance { openCurrentHost() }
     }
 
-    private func tick(angle: Double?) {
-        var packet = Data(count: Wire.inputSize)
-        let now = Self.nowMicros()
+    private func tick(angle: Double?, motion: CMDeviceMotion? = nil) {
         lock.lock()
+        let now = Self.nowMicros()
         if let angle {
             rawAngle = angle
             if abs(Self.wrap(angle - .pi / 2)) < .pi / 4 {
@@ -387,6 +407,17 @@ final class ControllerLink: @unchecked Sendable {
         }
         seq &+= 1
         let s = seq
+        let rocket = game.rocket >= 0 && now - gameAt < Self.stateTimeout
+        var inclination: Float = 0
+        if let motion {
+            let g = motion.gravity
+            let r = motion.rotationRate
+            let dt = min(0.05, motion.timestamp - (lastMotion ?? motion.timestamp))
+            lastMotion = motion.timestamp
+            heading = Self.wrap(heading - (g.x * r.x + g.y * r.y + g.z * r.z) * dt)
+            inclination = Float(asin(max(-1, min(1, -g.z))))
+        }
+        let bearing = Float(heading)
         let steerValue = Float(steer)
         let t = throttle
         let b = brake
@@ -399,6 +430,8 @@ final class ControllerLink: @unchecked Sendable {
         if orbitHeld { buttons |= Self.buttonOrbit }
         if lookBack { buttons |= Self.buttonLookBack }
         if orbitGlance { buttons |= Self.buttonGlance }
+        if rocket && boost { buttons |= Self.buttonBoost }
+        if rocket && now < flyUntil { buttons |= Self.buttonFly }
         let yaw = orbitYaw
         let pitch = orbitPitch
         let zoom = orbitZoom
@@ -407,6 +440,8 @@ final class ControllerLink: @unchecked Sendable {
         if conn != nil || web?.isOpen == true { sentCount += 1 }
         lock.unlock()
         guard conn != nil || web != nil else { return }
+        // Only games advertising Rocket support receive the two extra angles.
+        var packet = Data(count: Wire.inputSize + (rocket ? 8 : 0))
         packet.withUnsafeMutableBytes { p in
             p.storeBytes(of: Wire.magic.littleEndian, toByteOffset: 0, as: UInt16.self)
             p.storeBytes(of: Wire.version, toByteOffset: 2, as: UInt8.self)
@@ -420,6 +455,10 @@ final class ControllerLink: @unchecked Sendable {
             p.storeBytes(of: yaw.bitPattern.littleEndian, toByteOffset: 32, as: UInt32.self)
             p.storeBytes(of: pitch.bitPattern.littleEndian, toByteOffset: 36, as: UInt32.self)
             p.storeBytes(of: zoom.bitPattern.littleEndian, toByteOffset: 40, as: UInt32.self)
+            if rocket {
+                p.storeBytes(of: inclination.bitPattern.littleEndian, toByteOffset: 44, as: UInt32.self)
+                p.storeBytes(of: bearing.bitPattern.littleEndian, toByteOffset: 48, as: UInt32.self)
+            }
         }
         if let web {
             web.send(packet)
@@ -492,7 +531,9 @@ final class ControllerLink: @unchecked Sendable {
             hotLap: message["hot_lap"] as? Bool ?? false,
             menu: message["menu"] as? String,
             garage: message["garage"] as? Bool ?? false,
-            camera: message["camera"] as? String ?? ""
+            camera: message["camera"] as? String ?? "",
+            rocket: message["rocket"] as? Int ?? -1,
+            pilot: message["pilot"] as? Int ?? 0
         )
         lock.lock()
         game = next

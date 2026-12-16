@@ -300,7 +300,7 @@ func _process(delta: float) -> void:
 	_head_pitch_s = lerpf(_head_pitch_s, head_pitch, k)
 	_zoom_s *= pow(zoom / _zoom_s, k)
 	var desired := _desired(xf, 1.0 - exp(-delta * 18.0))
-	looking_back = _key_back or _phone_back
+	looking_back = (_key_back and (target == null or target.pilot_mode() == 0)) or _phone_back
 	if looking_back:
 		desired = _look_back_transform(xf)
 	elif _blend < 1.0:

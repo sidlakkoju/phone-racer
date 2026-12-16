@@ -100,6 +100,8 @@ var best_lap := -1.0
 
 var _keyboard_steer := 0.0
 var _last_buttons := 0
+var _neutral := Vector3.ZERO
+var _phone_pilot := false
 var _clock := 0.0
 var _lap_start := -1.0
 var _track_index := -1
@@ -1181,6 +1183,26 @@ func show_planner(on: bool) -> void:
 		camera.set_mode(ChaseCamera.CHASE)
 
 
+func rocket_available() -> bool:
+	return car != null and car.definition != null and car.definition.id == "roadster" and car.definition.trim == "rocket" \
+		and watched == null and race != null and not race.in_race() and not solo_hot_lap
+
+
+func _pilot_target() -> Vector3:
+	# Pitch and heading are radians. The existing steering angle supplies roll.
+	var angles := Vector3(-receiver.flight_angles.x, receiver.flight_angles.y, -receiver.steer_rad)
+	if not angles.is_finite():
+		return Vector3.ZERO
+	if not _phone_pilot:
+		_neutral = angles
+		_phone_pilot = true
+	var target := angles - _neutral
+	for i in 3:
+		var angle := wrapf(target[i], -PI, PI)
+		target[i] = signf(angle) * maxf(absf(angle) - 0.035, 0.0)
+	return target
+
+
 func _physics_process(delta: float) -> void:
 	if get_tree().paused or menu.active:
 		_last_buttons = receiver.buttons
@@ -1209,13 +1231,40 @@ func _physics_process(delta: float) -> void:
 		throttle = 1.0 if up else 0.0
 		brake = 1.0 if down else 0.0
 		hud.input_source = "Keyboard"
+	var pressed := receiver.buttons & ~_last_buttons
+	_last_buttons = receiver.buttons
+	var pilot := car.pilot_mode()
+	# Cut thrust before the normal half-second phone timeout.
+	var fresh := receiver.connected and (receiver.local or receiver.last_packet_age_usec < 120000)
+	if rocket_available():
+		if fresh and pressed & PhoneReceiver.FLY:
+			car.start_flight("pilot")
+			pilot = car.pilot_mode()
+		var boost := Input.is_physical_key_pressed(KEY_SPACE) or (fresh and (receiver.buttons & PhoneReceiver.BOOST) != 0)
+		var target := Vector3.ZERO
+		if pilot != 0:
+			var yaw := float(Input.is_physical_key_pressed(KEY_Q)) - float(Input.is_physical_key_pressed(KEY_E))
+			if fresh:
+				target = _pilot_target()
+			elif _phone_pilot and pilot == 1:
+				car.start_flight("pilot")
+			if keyboard_active or yaw != 0:
+				target = Vector3((float(down) - float(up)) * 0.20, yaw * 0.6, -key_target * 0.30)
+			steer = 0.0
+			throttle = receiver.throttle if fresh else 0.0
+			brake = receiver.brake if fresh else 0.0
+		else:
+			_phone_pilot = false
+		car.pilot_input(boost and brake <= 0.0, target)
+	elif pilot != 0 or not car._jet_forces.is_empty():
+		if pilot == 1:
+			car.start_flight("pilot")
+		car.pilot_input(false, Vector3.ZERO)
 	car.input_steer = steer
 	car.input_throttle = throttle
 	car.input_brake = brake
 	hud.steer_input = steer
 
-	var pressed := receiver.buttons & ~_last_buttons
-	_last_buttons = receiver.buttons
 	if pressed & 1:
 		_reset_car()
 	if in_playground():
@@ -1585,7 +1634,7 @@ func _flight_key(key: InputEventKey) -> void:
 		return
 	if code == KEY_Y and (not in_playground() or not Playground.on_run_up(car.global_transform)):
 		return
-	car.start_flight({KEY_J: "hover", KEY_F: "launch", KEY_K: "flip", KEY_U: "jump", KEY_Y: "ramp"}[code])
+	car.start_flight({KEY_J: "pilot", KEY_F: "launch", KEY_K: "flip", KEY_U: "jump", KEY_Y: "ramp"}[code])
 
 
 func _reset_car() -> void:

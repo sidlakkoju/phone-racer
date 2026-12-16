@@ -560,6 +560,8 @@ impl NativeCar {
             return;
         }
         let mode = match request.to_string().as_str() {
+            "pilot" => Maneuver::Pilot,
+            "boost" => Maneuver::Boost,
             "hover" => Maneuver::Hover,
             "jump" => Maneuver::Jump,
             "flip" => Maneuver::Kickflip,
@@ -572,6 +574,23 @@ impl NativeCar {
             std::array::from_fn(|i| dvec(mounts.as_slice()[i])),
             std::array::from_fn(|i| dvec(directions.as_slice()[i]).normalize()),
         );
+    }
+
+    #[func]
+    fn pilot_mode(&self) -> i32 {
+        self.car.flight.as_ref().map_or(0, |h| h.pilot_mode())
+    }
+
+    #[func]
+    fn jet_active(&self) -> bool {
+        self.car.flight.is_some()
+    }
+
+    #[func]
+    fn pilot_input(&mut self, boost: bool, target: Vector3, ground: f64) {
+        if let Some(h) = &mut self.car.flight {
+            h.pilot_input(boost, dvec(target), ground);
+        }
     }
 
     #[func]

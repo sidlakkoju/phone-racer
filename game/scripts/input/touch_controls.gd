@@ -169,7 +169,7 @@ func coach_showing() -> bool:
 
 func _update(delta: float) -> void:
 	_clock += delta
-	_read_tilt()
+	_read_tilt(delta)
 	var on := active()
 	if on != _active:
 		_active = on
@@ -221,10 +221,16 @@ func _inset_hud(on: bool) -> void:
 	hud.size = Vector2((size.x - left - right) / HUD_SCALE + DriveHud.M * 2.0, (size.y - hud.position.y) / HUD_SCALE)
 
 
-func _read_tilt() -> void:
+func _read_tilt(delta: float) -> void:
 	var g := WebPage.gravity() if WebPage.active() else Input.get_gravity()
 	if g.length_squared() < 0.01:
 		return
+	# Integrate angular velocity around world up, independent of landscape grip.
+	var up := -g.normalized()
+	var angles := drive.receiver.flight_angles
+	angles.x = asin(clampf(up.z, -1.0, 1.0))
+	angles.y = wrapf(angles.y + Input.get_gyroscope().dot(up) * delta, -PI, PI)
+	drive.receiver.flight_angles = angles
 	_raw = atan2(g.x, -g.y)
 	if is_nan(_center):
 		_center = roundf(_raw / (PI * 0.5)) * PI * 0.5
@@ -266,6 +272,8 @@ func _watch_incidents(delta: float) -> void:
 func _feed() -> void:
 	var held := 0
 	if _active:
+		if _owned("boost") and drive.rocket_available():
+			held |= PhoneReceiver.BOOST
 		if _owned("rewind"):
 			held |= BUTTON_REWIND
 		if _owned("look_back"):
@@ -369,7 +377,8 @@ func _layout() -> Dictionary:
 	var right := maxf(s.x - safe.end.x, 12.0 * u)
 	var top := maxf(safe.position.y, 12.0 * u)
 	var l := {"safe": safe, "u": u, "left": left, "right": right, "top": top}
-	l["pause"] = Rect2(left, top, PAUSE_SIZE * u, PAUSE_SIZE * u)
+	var rocket_x := maxf(s.x * 0.15, left + 56.0 * u)
+	l["pause"] = Rect2(rocket_x if drive.rocket_available() else left, top, PAUSE_SIZE * u, PAUSE_SIZE * u)
 	l["brake_zone"] = Rect2(0, 0, s.x * PEDAL_SPLIT, s.y)
 	l["throttle_zone"] = Rect2(s.x * (1.0 - PEDAL_SPLIT), 0, s.x * PEDAL_SPLIT, s.y)
 	var inset := PEDAL_BADGE_WIDTH * 0.5 * u
@@ -382,6 +391,12 @@ func _layout() -> Dictionary:
 	l["rewind_pill"] = Rect2(s.x * 0.5 - pw * 0.5, speedo.position.y - 14.0 * u - 46.0 * u, pw, 46.0 * u)
 	for key: String in ["brake_track", "throttle_track", "pause", "rewind_pill"]:
 		l[key] = drive.hud_layout.place(key, l[key])
+	if drive.rocket_available():
+		var x := rocket_x
+		var w := minf(104.0 * u, s.x * 0.34 - x)
+		var y := minf(safe.end.y, s.y - 16.0 * u)
+		l["boost"] = Rect2(x, y - 108.0 * u, w, 50.0 * u)
+		l["fly"] = Rect2(x, y - 50.0 * u, w, 50.0 * u)
 	var sw := minf(540.0 * u, s.x - left - right - 24.0 * u)
 	var pad := 16.0 * u
 	var tile_h := 62.0 * u
@@ -532,6 +547,11 @@ func _down(index: int, p: Vector2) -> bool:
 		return _inspect_down(index, p)
 	if sheet_open():
 		return _sheet_down(index, p)
+	for key in ["boost", "fly"]:
+		if _r(key).has_point(p):
+			_claim(index, key, p)
+			HapticsLink.tap()
+			return true
 	if _r("pause").grow(8.0 * _l["u"]).has_point(p):
 		_claim(index, "btn:pause", p)
 		springs.kick("press:pause", 0.9, 0.0)
@@ -691,7 +711,9 @@ func _up(index: int, p: Vector2, canceled: bool) -> bool:
 	if not inside:
 		return true
 	var grow := 12.0 * u
-	if owner == "display" and p.distance_to(t["start"]) < TAP_TRAVEL * u:
+	if owner == "fly" and _r("fly").has_point(p):
+		_pulse(PhoneReceiver.FLY)
+	elif owner == "display" and p.distance_to(t["start"]) < TAP_TRAVEL * u:
 		drive.car_controls.tap(t["start"])
 	elif owner == "display_card" and p.distance_to(t["start"]) < TAP_TRAVEL * u:
 		if drive.car_controls.open_id == "display":
@@ -874,6 +896,20 @@ func _draw() -> void:
 		return
 	_draw_coach()
 	_draw_feedback()
+	if drive.rocket_available():
+		var u: float = _l.u
+		var mode := drive.car.pilot_mode()
+		for key in ["boost", "fly"]:
+			var r := _r(key)
+			var on: bool = _owned(key) or (key == "fly" and mode != 0)
+			var title: String = "BOOST" if key == "boost" else ["FLY", "LAND", "LANDING"][mode]
+			Graphite.pill(self, r, Graphite.AMBER if on else Color(INK, 0.72))
+			label_c(r.get_center() + Vector2(0, 5 * u), title, _px(14), INK if on else Color.WHITE, 800)
+		var gas := _r("boost")
+		gas.position.y -= 24 * u
+		gas.size.y = 20 * u
+		Graphite.pill(self, gas, Color(INK, 0.65))
+		label_c(gas.get_center() + Vector2(0, 4 * u), "N₂ %d%%" % drive.car.fuel_percent(), _px(11), Color.WHITE, 800)
 	_draw_pause_button()
 	_draw_rewind_pill()
 	_draw_toast()
@@ -1041,6 +1077,8 @@ func _draw_coach() -> void:
 		var c := track.get_center() + Vector2(dir * 96.0 * u, -4.0 * u)
 		if not _r("brake_zone" if side == 0 else "throttle_zone").has_point(c + Vector2(dir * 65.0 * u, 0)):
 			c.x = track.get_center().x - dir * 96.0 * u
+		if side == 0 and drive.rocket_available():
+			c.y = _r("boost").position.y - 62.0 * u
 		_shadow_text(c, "Brake" if side == 0 else "Throttle", Graphite.title(), _px(22), Color.WHITE)
 		_shadow_text(c + Vector2(0, 19.0 * u), "TOUCH HIGHER FOR MORE", Graphite.caps(), _px(9), Color.WHITE)
 	var mid := _r("center").get_center().x

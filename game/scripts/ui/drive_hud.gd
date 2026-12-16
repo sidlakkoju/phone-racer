@@ -127,6 +127,11 @@ func _draw() -> void:
 		_draw_alerts(true)
 		_draw_results(drive.race)
 		return
+	if not compact and not inspecting and drive != null and drive.rocket_available():
+		var mode := ["BOOST", "FLIGHT", "LANDING"][car.pilot_mode()] as String
+		var box := Rect2(size.x * 0.5 - 93, TOP, 186, 34)
+		Graphite.pill(self, box, Color(Graphite.INK, 0.75))
+		_text(box.position + Vector2(15, 23), "%s    N₂ %d%%" % [mode, car.fuel_percent()], 16, TEXT)
 	_widget("speedo", speed_r)
 	_draw_speedo(speed_r)
 	_end_widget()

@@ -237,6 +237,8 @@ func _send_state(delta: float) -> void:
 	if not receiver.connected or receiver.peer_ip == "":
 		return
 	var body := JSON.stringify({
+		"rocket": drive.car.fuel_percent() if drive.rocket_available() else -1,
+		"pilot": drive.car.pilot_mode(),
 		"paused": paused,
 		"rewinding": rewinding,
 		"history": snappedf(history_seconds(), 0.1),
