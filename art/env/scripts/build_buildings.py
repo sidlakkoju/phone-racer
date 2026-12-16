@@ -10,6 +10,7 @@ importlib.reload(envlib)
 from envlib import MB, Family, material, render_family, trans
 from atlas_layout import R
 from bichon import BICHON
+from build_trucks import truck, truck_material
 from mathutils import Matrix, Vector
 
 X = (1, 0, 0)
@@ -1640,45 +1641,6 @@ def club_lounge(mb, x0, x1, lod, mirrored):
     mb.box(mid - 2.75, yf - 2.55, FZ, mid + 2.75, yf, 0.25, "precast", skip="z-")
 
 
-def truck(mb, x0, y0, lod):
-    mb.box(x0, y0, 1.15, x0 + 13.6, y0 + 2.55, 4.0, "steel_white", vr=(1.15, 2.15), vtop=(0.1, 0.9))
-    mb.box(x0 + 13.9, y0 + 0.05, 0.9, x0 + 16.2, y0 + 2.5, 3.6, "steel_dark", vr=(0.9, 1.9))
-    mb.box(x0 + 13.6, y0 + 0.3, 0.9, x0 + 13.9, y0 + 2.25, 1.2, "steel_dark")
-    if lod < 2:
-        for side, yy in ((1, y0 + 2.565), (-1, y0 - 0.015)):
-            def livery(xa, xb, za, zb, reg):
-                u0, u1 = (xa, xb) if side < 0 else (-xb, -xa)
-                mb.panel((x0, yy, 0), (-side, 0, 0), u0, u1, za, zb, reg, fit=True)
-            livery(0.0, 13.6, 1.3, 1.64, "steel_dark")
-            livery(0.0, 13.6, 1.64, 1.78, "red")
-            for j in range(3):
-                x = x0 + 0.25 + j * 0.8
-                pts = [(x, yy, 1.78), (x + 0.55, yy, 1.78), (x + 2.5, yy, 4.0), (x + 1.95, yy, 4.0)]
-                mb.quad(*(pts if side < 0 else pts[::-1]), "red" if j == 2 else "steel_dark")
-        mb.box(x0 + 16.2, y0 + 0.25, 2.0, x0 + 16.22, y0 + 2.3, 3.1, "glass", skip="x-", mat=2, fit=True)
-        mb.box(x0 + 0.3, y0 + 0.2, 0.75, x0 + 13.4, y0 + 2.35, 1.15, "steel_dark", skip="z+")
-        mb.box(x0 - 0.04, y0 + 0.05, 1.15, x0, y0 + 2.5, 1.4, "satin", skip="x+", fit=True)
-        for ly in (y0 + 0.15, y0 + 2.2):
-            mb.box(x0 - 0.05, ly, 0.85, x0, ly + 0.2, 1.05, "red", skip="x+", fit=True)
-            mb.box(x0 + 16.2, ly, 1.0, x0 + 16.24, ly + 0.2, 1.2, "steel_white", skip="x-")
-        for k in range(3):
-            mb.box(x0 + 6.0, y0 - 0.3 * (k + 1), 0.0, x0 + 7.2, y0 - 0.3 * k, 1.1 - 0.28 * (k + 1), "satin", skip="z-", fit=True)
-        for sy2 in (y0 - 0.02, y0 + 2.53):
-            mb.box(x0 + 4.7, sy2, 0.4, x0 + 11.6, sy2 + 0.04, 1.15, "steel_white")
-            for wx0, wx1 in ((0.5, 4.5), (11.7, 13.1)):
-                mb.box(x0 + wx0, sy2 - 0.02, 1.02, x0 + wx1, sy2 + 0.06, 1.15, "steel_dark")
-            mb.box(x0 + 13.95, sy2, 0.9, x0 + 15.2, sy2 + 0.05, 1.25, "steel_dark")
-        mb.box(x0 + 14.2, y0 + 0.02, 3.6, x0 + 16.0, y0 + 2.53, 3.95, "steel_white", skip="z-")
-        mb.box(x0 - 0.5, y0 + 0.1, 0.9, x0 - 0.04, y0 + 2.45, 0.98, "satin", fit=True)
-        for wx in (1.2, 2.5, 3.8, 14.5, 12.4):
-            for wy in (y0 + 0.02, y0 + 2.18):
-                mb.tube((x0 + wx, wy, 0.52), (x0 + wx, wy + 0.35, 0.52), 0.52, 0.52, 10 if lod == 0 else 6, "tyre", 0.05, 0.95, cap0=True, cap1=True, us=0.08)
-                if lod == 0:
-                    mb.tube((x0 + wx, wy - 0.006, 0.52), (x0 + wx, wy + 0.356, 0.52), 0.28, 0.28, 10, "satin", 0.3, 0.7, cap0=True, cap1=True, us=0.1)
-    else:
-        mb.box(x0 + 0.5, y0 + 0.1, 0.0, x0 + 15.5, y0 + 2.45, 1.0, "steel_dark", skip="z-z+")
-
-
 def street_light(mb, px, py, lod, arm=-1.4):
     mb.tube((px, py, FZ), (px, py, 7.0), 0.09, 0.06, 8 if lod == 0 else 5, "galv", 0.05, 0.95, us=0.3)
     mb.box(px - 0.05, min(py, py + arm), 6.95, px + 0.05, max(py, py + arm), 7.03, "galv", fit=True)
@@ -1872,7 +1834,7 @@ def main(render_only=None, do_render=True):
             ao=dict(dist=1.0), bevel=0.015,
             info=dict(pivot="start end on the ground; -Y face of the wall (with the fence) faces the track, team stands on +Y (pit lane) side; decks are 12 m long with 2 m gaps centred on multiples of 14 m", tile="single 126 m piece"))
     fam.add("grandstand", grandstand, [mB, mL, mG, mE, mC], col=cols["grandstand"], info=hero, ao=dict(dist=1.2, samples=12, strength=0.45), bevel=0.02)
-    fam.add("paddock", paddock, [mB, mL, mG, mF, mFr], col=cols["paddock"], ao=big, bevel=0.02,
+    fam.add("paddock", paddock, [mB, mL, mG, mF, mFr, truck_material()], col=cols["paddock"], ao=big, bevel=0.02,
             info=dict(pivot="pit_building pivot moved 12.5 m back (local Y=0 is the building's rear face); side returns extend 13 m past each end, rear fence at +Y 47.2 m", tile="single piece behind pit_building"))
     fam.add("floodlight", floodlight, [mB, mL, mC], ao=dict(dist=0.8), bevel=0.012, col=cols["floodlight"],
             info=dict(pivot="pole base centre on the ground; lamp bank aims toward -Y", tile="single prop"))
