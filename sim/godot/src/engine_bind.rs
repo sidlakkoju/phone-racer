@@ -2,6 +2,7 @@ use godot::classes::native::AudioFrame;
 use godot::classes::{AudioServer, AudioStream, AudioStreamPlayback, IAudioStream, IAudioStreamPlayback};
 use godot_core::meta::RawPtr;
 use godot::prelude::*;
+use racer_core::engine_audio::cold_gas::Jets;
 use racer_core::engine_audio::{EngineControl, EngineModel, EngineProfile, EngineVoice};
 use std::sync::{Arc, Mutex};
 
@@ -65,6 +66,7 @@ pub fn model_for(profile: EngineProfile, rate: f32) -> Arc<EngineModel> {
 #[derive(Default)]
 struct Shared {
     control: EngineControl,
+    jets: Jets,
     model: Option<Arc<EngineModel>>,
     version: u64,
     request: u64,
@@ -172,6 +174,12 @@ impl NativeEngineSynth {
     }
 
     #[func]
+    fn set_jets(&mut self, forces: PackedFloat64Array) {
+        let jets = Jets::from_forces(forces.as_slice());
+        self.shared.lock().unwrap().jets = jets;
+    }
+
+    #[func]
     fn mix_stats(&mut self) -> Vector3 {
         let mut shared = self.shared.lock().unwrap();
         let stats = Vector3::new(shared.mix_usec, shared.mix_usec_max, shared.mix_frames as f32);
@@ -181,16 +189,16 @@ impl NativeEngineSynth {
 
     #[func]
     fn render(&mut self, frames: i64) -> PackedVector2Array {
-        let (control, model) = {
+        let (control, jets, model) = {
             let shared = self.shared.lock().unwrap();
-            (shared.control, shared.model.clone())
+            (shared.control, shared.jets, shared.model.clone())
         };
         let n = frames.max(0) as usize;
         self.scratch.clear();
         self.scratch.resize(n, [0.0, 0.0]);
         if let Some(model) = model {
             let voice = self.voice.get_or_insert_with(|| EngineVoice::new(model, 1));
-            voice.render_stereo(&control, &mut self.scratch);
+            voice.render_drive(&control, jets, &mut self.scratch);
         }
         self.scratch.iter().map(|f| Vector2::new(f[0], f[1])).collect()
     }
@@ -235,12 +243,12 @@ impl IAudioStreamPlayback for NativeEngineSynthPlayback {
         let started = std::time::Instant::now();
         let n = frames.max(0) as usize;
         let out = unsafe { std::slice::from_raw_parts_mut(buffer.ptr(), n) };
-        let (control, fresh) = match self.shared.lock() {
+        let (control, jets, fresh) = match self.shared.lock() {
             Ok(shared) => {
                 let fresh = if shared.version != self.version { Some((shared.version, shared.model.clone())) } else { None };
-                (shared.control, fresh)
+                (shared.control, shared.jets, fresh)
             }
-            Err(_) => (EngineControl::default(), None),
+            Err(_) => (EngineControl::default(), Jets::default(), None),
         };
         if let Some((version, model)) = fresh {
             self.version = version;
@@ -249,7 +257,7 @@ impl IAudioStreamPlayback for NativeEngineSynthPlayback {
         match self.voice.as_mut() {
             Some(voice) if self.playing => {
                 self.scratch.resize(n, [0.0, 0.0]);
-                voice.render_stereo(&control, &mut self.scratch);
+                voice.render_drive(&control, jets, &mut self.scratch);
                 if crate::finite_or_silence(&mut self.scratch) {
                     for (o, s) in out.iter_mut().zip(&self.scratch) {
                         o.left = s[0];
