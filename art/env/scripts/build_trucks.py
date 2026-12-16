@@ -11,15 +11,16 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from atlas_layout import ATLAS_SIZE, R, Region
+from mathutils import Vector
 from envlib import OUT, Family, material, trans
 
 
 # One shared PBR surface for all transporters, independent of the building atlas.
 # RGB values are authored in sRGB; roughness and metallic are linear data.
 FINISHES = {
-    "paint": ((219, 224, 226), 0.28, 0.06),
+    "paint": ((207, 213, 216), 0.24, 0.0),
     "graphite": ((47, 53, 59), 0.30, 0.20),
-    "rubber": ((23, 25, 27), 0.84, 0.0),
+    "rubber": ((20, 22, 24), 0.86, 0.0),
     "alloy": ((159, 169, 177), 0.26, 0.88),
     "glass": ((25, 39, 45), 0.12, 0.42),
     "black": ((13, 17, 20), 0.68, 0.05),
@@ -30,10 +31,18 @@ FINISHES = {
     "panel": ((194, 201, 205), 0.40, 0.08),
     "plate": ((227, 229, 215), 0.48, 0.0),
     "grille": ((19, 23, 26), 0.70, 0.12),
+    "cloth": ((60, 66, 69), 0.92, 0.0),
+    "mirror": ((186, 197, 202), 0.07, 1.0),
+    "tyreside": ((25, 27, 29), 0.72, 0.0),
+    "lavender": ((184, 163, 227), 0.30, 0.0),
+    "plum": ((42, 36, 64), 0.30, 0.0),
 }
-ATLAS_SIZE["transporter"] = (512, 512)
+ATLAS_SIZE["transporter"] = (1024, 512)
 for i, key in enumerate(FINISHES):
-    R["truck_" + key] = Region("transporter", (i % 4) * 128, (i // 4) * 128, 128, 128, pad=12)
+    x, y = ((i % 4) * 128, (i // 4) * 128) if i < 16 else (512 + (i - 16) * 128, 384)
+    R["truck_" + key] = Region("transporter", x, y, 128, 128, pad=12)
+R["truck_team_wordmark"] = Region("transporter", 512, 0, 512, 64, pad=2)
+R["truck_team_logo"] = Region("transporter", 512, 64, 256, 256, pad=2)
 
 
 def build_textures():
@@ -41,10 +50,11 @@ def build_textures():
     import bpy
     import numpy as np
     rng = np.random.default_rng(107)
-    albedo = np.ones((512, 512, 4), dtype=np.float32)
+    albedo = np.ones((512, 1024, 4), dtype=np.float32)
     orm = np.ones_like(albedo)
     for i, (key, (color, rough, metal)) in enumerate(FINISHES.items()):
-        x, y = (i % 4) * 128, 512 - ((i // 4) + 1) * 128
+        region = R["truck_" + key]
+        x, y = region.x, 512 - region.y - region.h
         noise = rng.normal(0, 0.0015 if key != "rubber" else 0.004, (128, 128, 1))
         albedo[y:y + 128, x:x + 128, :3] = np.clip(np.array(color) / 255.0 + noise, 0, 1)
         orm[y:y + 128, x:x + 128, :3] = (1.0, rough, metal)
@@ -52,9 +62,28 @@ def build_textures():
             yy, xx = np.mgrid[:128, :128]
             weave = ((xx + yy) % 6 == 0) | ((xx - yy) % 6 == 0)
             albedo[y:y + 128, x:x + 128, :3] += weave[:, :, None] * 0.045
+    # Reuse the track's actual Monkey Racing wordmark. Repacking the existing
+    # sign atlas keeps the team graphics on the same PBR surface as the paint.
+    source = bpy.data.images.load(os.path.join(OUT, "textures", "signage_albedo.jpg"), check_existing=False)
+    source.colorspace_settings.name = "Non-Color"
+    source.scale(512, 512)
+    pixels = np.empty(512 * 512 * 4, dtype=np.float32)
+    source.pixels.foreach_get(pixels)
+    albedo[448:512, 512:1024] = pixels.reshape((512, 512, 4))[448:512]
+    bpy.data.images.remove(source)
+    orm[:, 512:, :3] = (1.0, 0.30, 0.0)
+    # Same pixel mark and sweater palette as brand_art.board(0).
+    from bichon import BICHON
+    palette = {".": (184, 163, 227), "W": (255, 255, 255), "C": (227, 221, 210),
+               "K": (23, 23, 28), "V": (143, 124, 194), "D": (108, 90, 163)}
+    for row, chars in enumerate(BICHON):
+        for col, char in enumerate(chars):
+            color = (246, 242, 255) if (col, row) in ((5, 14), (10, 14), (7, 13)) else palette[char]
+            y, x = 448 - (row + 1) * 16, 512 + col * 16
+            albedo[y:y + 16, x:x + 16, :3] = np.array(color) / 255.0
     for name, data, colorspace in (("albedo", albedo, "sRGB"), ("orm", orm, "Non-Color")):
         path = os.path.join(OUT, "textures", "transporter_" + name + ".jpg")
-        im = bpy.data.images.new("transporter_" + name, width=512, height=512, alpha=False)
+        im = bpy.data.images.new("transporter_" + name, width=1024, height=512, alpha=False)
         im.colorspace_settings.name = colorspace
         im.pixels.foreach_set(data.ravel())
         im.filepath_raw = path
@@ -76,10 +105,31 @@ def truck_material():
     return material("env_transporter", "transporter", normal=False)
 
 
+def truck_glass_material():
+    import bpy
+    name = "env_transporter_glass"
+    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    mat.use_nodes = True
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = (0.08, 0.13, 0.14, 1.0)
+    bsdf.inputs["Roughness"].default_value = 0.09
+    bsdf.inputs["Alpha"].default_value = 0.26
+    mat.surface_render_method = "DITHERED"
+    mat["alpha_blend"] = True
+    mat["two_sided"] = False
+    return mat
+
+
 class Truck:
     def __init__(self, mb, lod, mat):
         self.mb, self.lod, self.mat = mb, lod, mat
         self.n = (32, 16, 10)[lod]
+
+    def glass(self, pts):
+        if self.lod == 2:
+            self.face(pts, "glass")
+        else:
+            self.mb.face(pts, [(0.5, 0.5)] * len(pts), self.mat + 1)
 
     def face(self, pts, finish):
         r = R["truck_" + finish]
@@ -90,6 +140,13 @@ class Truck:
         else:
             uvs = [r.uv(0.5, 0.5)] * len(pts)
         self.mb.face(pts, uvs, self.mat)
+
+    def mark(self, origin, width, height, right, up=(0, 0, 1), region="team_wordmark"):
+        o, u, v = Vector(origin), Vector(right) * width, Vector(up) * height
+        uv = [(0, 0), (1, 0), (1, 1), (0, 1)]
+        points = [tuple(o + (x - 0.5) * u + (y - 0.5) * v) for x, y in uv]
+        r = R["truck_" + region]
+        self.mb.face(points, [r.uv(x, y) for x, y in uv], self.mat)
 
     def box(self, a, b, finish):
         self.mb.box(*a, *b, "truck_" + finish, mat=self.mat, fit=True)
@@ -128,31 +185,52 @@ class Truck:
                       if side > 0 else [point(outer, a, y0), point(outer, a, y1), point(outer, b, y1), point(outer, b, y0)], finish)
 
     def wheel(self, x, side, dual=False):
-        outer = 1.245
-        width = 0.55 if dual else 0.32
-        # Rounded shoulders and separate sidewall, bead, recessed rim and hub.
-        profile = [(outer - width, 0.37), (outer - width + 0.035, 0.485),
-                   (outer - width + 0.08, 0.535), (outer - 0.065, 0.535),
-                   (outer - 0.015, 0.49), (outer, 0.35)]
-        if self.lod == 2:
-            profile = [(outer - width, 0.49), (outer - 0.04, 0.535), (outer, 0.35)]
-        for (ya, ra), (yb, rb) in zip(profile, profile[1:]):
-            self.mb.tube((x, side * ya, 0.535), (x, side * yb, 0.535), ra, rb, self.n,
-                         "truck_rubber", mat=self.mat)
-        self.tube((x, side * (outer - 0.06), 0.535), (x, side * (outer - 0.006), 0.535), 0.344, "alloy")
-        self.tube((x, side * outer, 0.535), (x, side * (outer + 0.003), 0.535), 0.274, "seam")
-        self.tube((x, side * (outer + 0.004), 0.535), (x, side * (outer + 0.025), 0.535), 0.216, "alloy")
-        self.tube((x, side * (outer + 0.026), 0.535), (x, side * (outer + 0.065), 0.535), 0.12, "graphite" if dual else "alloy")
+        outer, width = 1.245, 0.32
+        n = (48, 24, 12)[self.lod]
+        # Distinct twin tyres on the drive axle, with round shoulders and
+        # grooves recessed into the tread instead of dark disks over it.
+        for offset in ((0.0, -0.35) if dual else (0.0,)):
+            edge = outer + offset
+            profile = [(edge - width, 0.302), (edge - width - 0.008, 0.37),
+                       (edge - width + 0.005, 0.46), (edge - width + 0.04, 0.515),
+                       (edge - width + 0.065, 0.535)]
+            if self.lod == 0:
+                for k in range(3):
+                    yy = edge - width + 0.10 + k * 0.062
+                    profile += [(yy, 0.535), (yy + 0.005, 0.522), (yy + 0.014, 0.522), (yy + 0.019, 0.535)]
+            profile += [(edge - 0.055, 0.535), (edge - 0.02, 0.515),
+                        (edge + 0.008, 0.46), (edge + 0.015, 0.37), (edge, 0.302)]
+            if self.lod == 2:
+                profile = [(edge - width, 0.302), (edge - width + 0.04, 0.535),
+                           (edge - 0.04, 0.535), (edge, 0.302)]
+            for (ya, ra), (yb, rb) in zip(profile, profile[1:]):
+                self.mb.tube((x, side * ya, 0.535), (x, side * yb, 0.535), ra, rb, n,
+                             "truck_tyreside" if max(ra, rb) < 0.52 else "truck_rubber", mat=self.mat)
+        # A dished wheel with perforated ventilation slots and a rolled lip.
+        self.tube((x, side * 1.125, 0.535), (x, side * 1.13, 0.535), 0.294, "black", n)
+        rings = [(0.298, 1.252), (0.285, 1.258), (0.269, 1.231),
+                 (0.225, 1.185), (0.165, 1.205), (0.12, 1.245)]
+        sectors = (60, 30, 12)[self.lod]
+        for j, ((ra, ya), (rb, yb)) in enumerate(zip(rings, rings[1:])):
+            for i in range(sectors):
+                if j == 2 and self.lod < 2 and i % (sectors // 10) in range(1, sectors // 10 - 1):
+                    continue
+                a, b = math.tau * i / sectors, math.tau * (i + 1) / sectors
+                pt = lambda r, y, angle: (x + r * math.cos(angle), side * y, 0.535 + r * math.sin(angle))
+                pts = [pt(ra, ya, a), pt(ra, ya, b), pt(rb, yb, b), pt(rb, yb, a)]
+                self.face(pts[::-1] if side > 0 else pts, "alloy")
+        self.tube((x, side * 1.232, 0.535), (x, side * (1.30 if dual else 1.27), 0.535), 0.113, "graphite" if dual else "alloy", 24)
         if self.lod == 0:
             for i in range(10):
                 a = math.tau * i / 10
-                for radius, hole, finish, depth in ((0.253, 0.038, "black", 0.007), (0.158, 0.018, "alloy", 0.033)):
-                    cx, cz = x + radius * math.cos(a), 0.535 + radius * math.sin(a)
-                    self.tube((cx, side * (outer + depth), cz), (cx, side * (outer + depth + 0.008), cz), hole, finish, 6)
-            # Circumferential grooves cut the tread into four ribs.
-            for frac in (0.26, 0.50, 0.74):
-                yy = outer - width + 0.07 + (width - 0.14) * frac
-                self.tube((x, side * yy, 0.535), (x, side * (yy + 0.012), 0.535), 0.536, "black")
+                cx, cz = x + 0.153 * math.cos(a), 0.535 + 0.153 * math.sin(a)
+                self.tube((cx, side * 1.217, cz), (cx, side * 1.245, cz), 0.018, "alloy", 6)
+            if x > 14:
+                from truck_cab import text
+                text(self, "ENDURANCE", (x, side * 1.262, 0.935), 0.058,
+                     (-side, 0, 0), (0, 0, 1), "seam")
+                text(self, "385 / 55  R22.5", (x, side * 1.262, 0.135), 0.045,
+                     (-side, 0, 0), (0, 0, 1), "seam")
 
 
 def truck(mb, x0, y0, lod, mat=5):
@@ -164,17 +242,17 @@ def truck(mb, x0, y0, lod, mat=5):
     t.box((0.1, -0.92, 0.89), (13.5, 0.92, 1.18), "graphite")
     for side in (-1, 1):
         yy = side * 1.274
-        t.side([(0.12, 1.22), (13.47, 1.22), (13.47, 1.46), (0.12, 1.46)], yy, "graphite")
-        t.side([(0.12, 1.46), (13.47, 1.46), (13.47, 1.52), (0.12, 1.52)], yy, "red")
-        # Restrained team stripe, continuing the existing paddock identity.
+        t.side([(0.12, 1.22), (13.47, 1.22), (13.47, 1.46), (0.12, 1.46)], yy, "plum")
+        t.side([(0.12, 1.46), (13.47, 1.46), (13.47, 1.56), (0.12, 1.56)], yy, "lavender")
+        # Monkey Racing's lavender and plum carry through the trailer livery.
         for j in range(2):
             x = 0.65 + j * 0.56
-            t.side([(x, 1.53), (x + 0.24, 1.53), (x + 1.3, 3.78), (x + 1.06, 3.78)], yy, "graphite" if j == 0 else "red")
+            t.side([(x, 1.53), (x + 0.24, 1.53), (x + 1.3, 3.78), (x + 1.06, 3.78)], yy, "plum" if j == 0 else "lavender")
         t.box((4.75, min(side * 1.23, side * 1.18), 0.43), (11.08, max(side * 1.23, side * 1.18), 1.16), "panel")
         for wx in (1.45, 2.75, 4.05, 11.95, 15.05):
             t.wheel(wx, side, dual=wx == 11.95)
-            if lod < 2:
-                t.arch(wx, side, 0.565, 0.625, 0.78, 1.27, "graphite" if wx < 14 else "paint")
+            if lod < 2 and wx < 14:
+                t.arch(wx, side, 0.565, 0.625, 0.78, 1.27, "graphite")
         if lod < 2:
             for x in (0.10, 13.46):
                 t.box((x, min(yy, yy - side * 0.025), 1.54), (x + 0.045, max(yy, yy - side * 0.025), 3.87), "alloy")
@@ -193,59 +271,15 @@ def truck(mb, x0, y0, lod, mat=5):
         t.box((11.1, y, 0.66), (15.8, y + 0.14, 0.9), "graphite")
     t.tube((12.15, 0, 0.90), (12.15, 0, 1.12), 0.47, "black", 16)
     t.box((12.65, -1.04, 0.43), (13.72, 1.04, 0.98), "alloy")
-    # Cab-over tractor: rounded corners, sloped windshield and raised aero roof.
-    t.shell([(13.83, 16.10, 1.205, 1.24, 0.17), (13.83, 16.14, 1.22, 1.72, 0.19),
-             (13.83, 16.05, 1.22, 2.26, 0.20), (13.83, 15.79, 1.19, 3.19, 0.21),
-             (13.87, 15.59, 1.14, 3.48, 0.22), (13.95, 15.28, 1.08, 3.64, 0.24)], "paint")
-    t.shell([(13.82, 15.38, 1.13, 3.46, 0.15), (13.76, 14.87, 1.14, 3.86, 0.18)], "paint")
-    t.shell([(15.71, 16.15, 1.19, 0.38, 0.15), (15.71, 16.18, 1.23, 0.73, 0.15),
-             (15.71, 16.1, 1.21, 1.24, 0.17)], "paint")
-    # Windshield laid on the raked face, with a black gasket perimeter.
-    t.face([(16.059, -0.99, 2.25), (16.059, 0.99, 2.25), (15.795, 0.96, 3.18), (15.795, -0.96, 3.18)], "black")
-    t.face([(16.043, -0.94, 2.31), (16.043, 0.94, 2.31), (15.813, 0.92, 3.12), (15.813, -0.92, 3.12)], "glass")
-    # Upper service panel, dark grille recess and lower intake.
-    t.face([(16.17, -0.79, 1.28), (16.17, 0.79, 1.28), (16.17, 0.70, 1.94), (16.17, -0.70, 1.94)], "grille")
-    t.box((16.159, -0.70, 0.46), (16.184, 0.70, 0.71), "black")
-    t.box((16.163, -0.23, 0.78), (16.185, 0.23, 0.90), "plate")
+    from truck_cab import cabin, text
+    cabin(t)
     for side in (-1, 1):
-        t.box((13.84, min(side * 1.19, side * 1.08), 0.51), (14.41, max(side * 1.19, side * 1.08), 1.24), "paint")
-        # Recessed door glass follows the slight taper of the upper cab.
-        glass = [(14.03, 2.17), (15.83, 2.28), (15.59, 3.15), (14.03, 3.15)]
-        t.side(glass, side * 1.224, "black")
-        t.side([(14.09, 2.25), (15.74, 2.34), (15.54, 3.08), (14.09, 3.08)], side * 1.228, "glass")
-        # Projector optics, a silver light guide and an outboard indicator.
-        ya, yb = sorted((side * 0.70, side * 1.12))
-        t.face([(16.164, ya, 0.88), (16.164, yb, 0.88), (16.164, yb, 1.16), (16.164, ya + 0.045, 1.16)], "graphite")
-        t.box((16.166, ya + 0.025, 0.90), (16.173, yb - 0.025, 0.925), "lens")
-        if lod < 2:
-            for cy in (ya + 0.115, ya + 0.28):
-                t.tube((16.167, cy, 1.04), (16.176, cy, 1.04), 0.075, "alloy", 16)
-                t.tube((16.177, cy, 1.04), (16.181, cy, 1.04), 0.052, "lens", 16)
-            cy = side * 1.08
-            t.box((16.174, cy - 0.018, 0.96), (16.182, cy + 0.018, 1.12), "amber")
-        if lod < 2:
-            for z in (0.56, 0.84):
-                t.box((13.97, min(side * 1.19, side * 1.24), z), (14.38, max(side * 1.19, side * 1.24), z + 0.055), "black")
-                t.box((13.98, min(side * 1.243, side * 1.255), z), (14.37, max(side * 1.243, side * 1.255), z + 0.018), "alloy")
-            t.side([(13.98, 1.28), (14.0, 1.28), (14.0, 3.18), (13.98, 3.18)], side * 1.226, "seam")
-            t.box((14.12, min(side * 1.23, side * 1.25), 2.01), (14.36, max(side * 1.23, side * 1.25), 2.06), "graphite")
-            # Upper/lower mirror supports and a two-part housing.
-            for z in (2.28, 2.91):
-                t.tube((15.62, side * 1.16, z), (15.8, side * 1.48, z), 0.023, "graphite", 6)
-            for za, zb in ((2.25, 2.43), (2.46, 2.95)):
-                t.box((15.68, min(side * 1.43, side * 1.59), za), (15.85, max(side * 1.43, side * 1.59), zb), "graphite")
-                t.box((15.672, min(side * 1.45, side * 1.57), za + 0.025), (15.678, max(side * 1.45, side * 1.57), zb - 0.025), "glass")
-            t.box((15.88, ya + 0.02, 2.12), (15.97, yb - 0.02, 2.16), "amber")
-            t.box((15.775, side * 0.92 - 0.05, 3.22), (15.79, side * 0.92 + 0.05, 3.25), "lens")
+        t.mark((8.0, side * 1.278, 2.73), 8.4, 1.05, (-side, 0, 0))
+        text(t, "MONKEY RACEWAY   /   026", (8.0, side * 1.279, 2.02), 0.105,
+             (-side, 0, 0), (0, 0, 1), "plum")
+    t.mark((-0.008, 0, 3.20), 1.00, 1.00, (0, -1, 0), region="team_logo")
+    t.mark((-0.008, 0, 2.40), 2.10, 0.2625, (0, -1, 0))
     if lod < 2:
-        for i in range(6):
-            z = 1.34 + i * 0.10
-            w = 0.755 - i * 0.013
-            t.box((16.176, -w, z), (16.194, w, z + 0.025), "graphite")
-        t.box((16.108, -0.15, 1.97), (16.12, 0.15, 2.025), "alloy")
-        for y in (-0.55, 0.36):
-            t.tube((16.068, y, 2.28), (15.98, y + 0.23, 2.57), 0.015, "black", 5)
-            t.tube((16.01, y + 0.02, 2.47), (15.95, y + 0.48, 2.67), 0.019, "black", 5)
         # Rear double doors, locking bars, hinge leaves and underrun bar.
         t.box((0.005, -1.18, 1.27), (0.025, 1.18, 3.82), "panel")
         t.box((-0.006, -0.012, 1.28), (0.001, 0.012, 3.80), "seam")
@@ -279,8 +313,11 @@ def main():
             material("env_glass", "buildings", rough=0.1),
             material("env_fence", "fence", alpha=True, two_sided=True, normal=False, blend=True, vcol=False),
             material("env_frond", "frond", alpha=True, two_sided=True, normal=False, orm=False, rough=0.8, cutoff=0.35, vcol=False),
-            truck_material()]
+            truck_material(), truck_glass_material()]
+    only = set(filter(None, os.environ.get("ENV_ASSETS", "").split(",")))
     for name, cfg in (("paddock", {}), ("paddock_m", bv.PAD_M), ("paddock_s", bv.PAD_S)):
+        if only and name not in only:
+            continue
         fam.add(name, lambda lod, c=cfg: bb.paddock(lod, **c), mats, col=bb.paddock_boxes(**cfg),
                 ao=dict(dist=2.5, samples=16, strength=0.7), bevel=0.02)
     for name, stats in fam.stats().items():
@@ -299,6 +336,9 @@ def save_sources(fam):
         library = str(Path(tmp) / "paddocks.blend")
         bpy.data.libraries.write(library, {bpy.data.collections[name] for name in fam.assets})
         for filename, names in (("buildings.blend", ["paddock"]), ("venues.blend", ["paddock_m", "paddock_s"])):
+            names = [name for name in names if name in fam.assets]
+            if not names:
+                continue
             path = str(env / filename)
             bpy.ops.wm.open_mainfile(filepath=path)
             existing_materials = {m.name: m for m in bpy.data.materials}

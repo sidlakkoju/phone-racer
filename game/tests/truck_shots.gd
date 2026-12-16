@@ -19,6 +19,7 @@ func _spots() -> Array:
 	var spots := []
 	for view: Array in [
 		["truck_front", Vector3(22.5, 3.0, -45.8), Vector3(14.0, 2.0, -40.8), 48.0],
+		["truck_cab", Vector3(20.4, 1.8, -44.2), Vector3(15.0, 2.05, -40.8), 43.0],
 		["truck_side", Vector3(12.0, 3.2, -55.0), Vector3(8.1, 2.0, -40.8), 58.0],
 		["truck_rear", Vector3(-6.0, 2.7, -45.5), Vector3(3.0, 1.9, -40.8), 48.0],
 		["truck_yard", Vector3(29.0, 5.0, -47.0), Vector3(5.0, 2.2, -41.0), 55.0],

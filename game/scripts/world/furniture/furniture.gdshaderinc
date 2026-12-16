@@ -151,6 +151,11 @@ void fragment() {
 	vec3 orm = mix(vec3(1.0, 0.8, 0.0), texture(orm_tex, UV).rgb, use_orm);
 	ROUGHNESS = clamp(orm.g * roughness_scale, 0.04, 1.0);
 	METALLIC = orm.b * metallic_scale;
+#ifdef TRUCK_PAINT
+	// Clear coat belongs to the painted panels, not tyres, lenses or alloy.
+	CLEARCOAT = 0.5 * step(0.4, a.r) * (1.0 - step(0.2, METALLIC)) * (1.0 - step(0.4, ROUGHNESS));
+	CLEARCOAT_ROUGHNESS = 0.18;
+#endif
 	AO = mix(1.0, orm.r, ao_strength * use_orm);
 	AO_LIGHT_AFFECT = 0.2;
 	if (use_normal > 0.5) {
@@ -245,6 +250,18 @@ void fragment() {
 	e += flood_light((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz), flood_albedo, ROUGHNESS, CAMERA_POSITION_WORLD) * flood_gain;
 #endif
 	EMISSION = e;
+#ifdef TRUCK_GLASS
+	// Clear automotive glazing over modelled cabin geometry. Keep it separate
+	// from the opaque architectural glass and its illuminated room treatment.
+	float grazing = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 5.0);
+	ALBEDO = vec3(0.055, 0.085, 0.09);
+	ROUGHNESS = 0.085;
+	METALLIC = 0.0;
+	SPECULAR = 0.65;
+	AO = 1.0;
+	EMISSION = vec3(0.0);
+	ALPHA = mix(0.38, 0.88, grazing);
+#endif
 	COMPAT_ENCODE_OUTPUT
 #ifdef ALPHA_FENCE
 	ALPHA = clamp(a.a * alpha_gain, 0.0, 1.0);

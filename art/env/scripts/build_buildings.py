@@ -10,7 +10,7 @@ importlib.reload(envlib)
 from envlib import MB, Family, material, render_family, trans
 from atlas_layout import R
 from bichon import BICHON
-from build_trucks import truck, truck_material
+from build_trucks import truck, truck_material, truck_glass_material
 from mathutils import Matrix, Vector
 
 X = (1, 0, 0)
@@ -1834,7 +1834,7 @@ def main(render_only=None, do_render=True):
             ao=dict(dist=1.0), bevel=0.015,
             info=dict(pivot="start end on the ground; -Y face of the wall (with the fence) faces the track, team stands on +Y (pit lane) side; decks are 12 m long with 2 m gaps centred on multiples of 14 m", tile="single 126 m piece"))
     fam.add("grandstand", grandstand, [mB, mL, mG, mE, mC], col=cols["grandstand"], info=hero, ao=dict(dist=1.2, samples=12, strength=0.45), bevel=0.02)
-    fam.add("paddock", paddock, [mB, mL, mG, mF, mFr, truck_material()], col=cols["paddock"], ao=big, bevel=0.02,
+    fam.add("paddock", paddock, [mB, mL, mG, mF, mFr, truck_material(), truck_glass_material()], col=cols["paddock"], ao=big, bevel=0.02,
             info=dict(pivot="pit_building pivot moved 12.5 m back (local Y=0 is the building's rear face); side returns extend 13 m past each end, rear fence at +Y 47.2 m", tile="single piece behind pit_building"))
     fam.add("floodlight", floodlight, [mB, mL, mC], ao=dict(dist=0.8), bevel=0.012, col=cols["floodlight"],
             info=dict(pivot="pole base centre on the ground; lamp bank aims toward -Y", tile="single prop"))

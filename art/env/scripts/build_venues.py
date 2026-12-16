@@ -702,7 +702,7 @@ def main():
                     info=wall_info(lw, "%d decks of %.0f m centred between multiples of 14 m, so the gaps stay centred on multiples of 14 m" % (decks, bb.PW_PITCH - 2 * inset)))
     for name, cfg in (("paddock_m", PAD_M), ("paddock_s", PAD_S)):
         if want(name):
-            fam.add(name, lambda lod, c=cfg: bb.paddock(lod, **c), [mB, mL, mG, mF, mFr, bb.truck_material()], col=cols[name], ao=big, bevel=0.02, info=pad_info(cfg["length"]))
+            fam.add(name, lambda lod, c=cfg: bb.paddock(lod, **c), [mB, mL, mG, mF, mFr, bb.truck_material(), bb.truck_glass_material()], col=cols[name], ao=big, bevel=0.02, info=pad_info(cfg["length"]))
     stand_mats = [mB, mL, mG, mE, mC]
     if want("grandstand_small"):
         fam.add("grandstand_small", grandstand_small, stand_mats, col=cols["grandstand_small"], info=hero, ao=stand_ao, bevel=0.02)
