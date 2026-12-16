@@ -547,7 +547,106 @@ impl IRefCounted for NativeCar {
 impl NativeCar {
     #[func]
     fn set_tuning(&mut self, tuning: Gd<Resource>) {
+        if self.car.flight.is_some() && !tuning.get("car_id").try_to::<GString>().is_ok_and(|id| id == "roadster") {
+            self.car.flight = None;
+        }
         self.car.set_tuning(read_tuning(&tuning));
+    }
+
+    #[func]
+    fn start_flight(&mut self, request: GString, mounts: PackedVector3Array, directions: PackedVector3Array) {
+        use racer_core::flight::{Maneuver, NOZZLES};
+        if mounts.len() != NOZZLES || directions.len() != NOZZLES {
+            return;
+        }
+        let mode = match request.to_string().as_str() {
+            "hover" => Maneuver::Hover,
+            "jump" => Maneuver::Jump,
+            "flip" => Maneuver::Kickflip,
+            "ramp" => Maneuver::Ramp,
+            "launch" => Maneuver::Launch,
+            _ => return,
+        };
+        self.car.start_flight(
+            mode,
+            std::array::from_fn(|i| dvec(mounts.as_slice()[i])),
+            std::array::from_fn(|i| dvec(directions.as_slice()[i]).normalize()),
+        );
+    }
+
+    #[func]
+    fn hover_active(&self) -> bool {
+        self.car.flying()
+    }
+
+    #[func]
+    fn jet_forces(&self) -> PackedFloat64Array {
+        self.car.flight.as_ref().map_or_else(PackedFloat64Array::new, |h| {
+            PackedFloat64Array::from(h.thrust.as_slice())
+        })
+    }
+
+    #[func]
+    fn nitrogen_kg(&self) -> f64 {
+        self.car.nitrogen_kg
+    }
+
+    /// Read the same sample as the displayed car, without restoring or
+    /// truncating history. Only the open flight panel requests these values.
+    #[func]
+    fn flight_telemetry(&self, frame: i64, trace_start: i64) -> VarDictionary {
+        use racer_core::flight::{self, EXHAUST_SPEED, FULL_KG, LIMITS, NOZZLES};
+        let index = if frame < 0 {
+            self.history.len()
+        } else {
+            let Some(i) = self.history.iter().rposition(|(f, _)| *f == frame) else {
+                return VarDictionary::new();
+            };
+            i
+        };
+        let c = self.history.get(index).map_or(&self.car, |(_, car)| car);
+        let h = c.flight.as_deref();
+        let jets = h.map_or([0.; NOZZLES], |h| h.thrust);
+        let (force, moments) = h.map(|h| h.output(c.center_of_mass)).unwrap_or_default();
+        let demand = h.and_then(|h| h.demand);
+        let (lift, moment) = demand.unwrap_or_default();
+        let mut data = vdict! {
+            "phase" => h.map_or("Idle", |h| h.phase_name()),
+            "kg" => c.nitrogen_kg,
+            "capacity" => FULL_KG,
+            "reserve" => flight::reserve(c.tuning.mass),
+            "flow" => jets.iter().sum::<f64>() / EXHAUST_SPEED,
+            "pressure" => c.nitrogen_kg / FULL_KG,
+            "knee" => flight::REGULATOR_KNEE,
+            "limit" => flight::thrust_limit(c.nitrogen_kg),
+            "jets" => &PackedFloat64Array::from(jets.as_slice()),
+            "ratings" => &PackedFloat64Array::from(LIMITS.as_slice()),
+            "height" => h.map_or(0., |h| h.height(c)),
+            "hover_height" => flight::HEIGHT,
+            "climb" => c.linear_velocity.y,
+            "roll_rate" => c.angular_velocity.dot(-c.forward()).to_degrees(),
+            "weight" => -racer_core::car::GRAVITY.y * c.tuning.mass,
+            "allocated" => demand.is_some(),
+            "lift_request" => lift,
+            "torque_request" => vec3(moment),
+            "force" => vec3(force),
+            "torque" => vec3(moments.iter().sum()),
+            "moments" => &PackedVector3Array::from(moments.map(vec3).as_slice()),
+        };
+        if trace_start >= 0 {
+            // One height per saved physics snapshot, oldest first. Gaps
+            // separate manoeuvres. Never read past the rewind playhead.
+            let end = (index + 1).min(self.history.len());
+            let mut heights = PackedFloat32Array::new();
+            for (saved, car) in self.history.range(end.saturating_sub(150)..end) {
+                if *saved < trace_start {
+                    continue;
+                }
+                heights.push(car.flight.as_ref().map_or(f32::NAN, |h| h.height(car) as f32));
+            }
+            data.set("heights", &heights);
+        }
+        data
     }
 
     /// How hard the ground-effect fans run, 0 (off) to 1 (normal), scaling the

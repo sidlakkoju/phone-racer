@@ -239,6 +239,18 @@ static func spawn_transform() -> Transform3D:
 	return Transform3D(basis, CENTER + SPAWN + Vector3(0, 0.7, 0))
 
 
+# Short run-up for the wall stop, on the same centreline as the spawn.
+static func ramp_start() -> Transform3D:
+	return Transform3D(Basis(), CENTER + LAYOUT[0][1] + Vector3(0, 0.7, 18))
+
+
+static func on_run_up(xf: Transform3D) -> bool:
+	var offset: Vector3 = xf.origin - CENTER - LAYOUT[0][1]
+	var aim := offset - xf.basis.z * offset.z
+	return offset.z >= 8.0 and offset.z <= 140.0 and absf(offset.x) < 3.0 \
+			and xf.basis.z.z > 0.999 and absf(aim.x) < 2.0 and absf(offset.y) < 1.0
+
+
 static func runway_start() -> Transform3D:
 	var basis := Basis(Vector3.UP, -PI * 0.5)
 	return Transform3D(basis, CENTER + Vector3(-RUNWAY_LENGTH * 0.5 + RUNWAY_START_IN, 0.7, RUNWAY_Z))

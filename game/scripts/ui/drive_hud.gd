@@ -28,6 +28,7 @@ var drive: DriveScene
 var input_source := ""
 var steer_input := 0.0
 var show_details := false
+var flight_panel: FlightPanel
 var minimap_overview := false
 var minimap_zoom := 1.1
 var watched: Competitor
@@ -54,7 +55,30 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	springs.step(delta)
 	_track_hot_lap()
+	if flight_panel != null and flight_panel.visible:
+		if not _can_inspect_flight() or drive.menu.active:
+			flight_panel.hide()
+		else:
+			flight_panel.update_sample()
 	queue_redraw()
+
+
+func _can_inspect_flight() -> bool:
+	return drive != null and not compact and watched == null and not drive.race.in_race() \
+			and not drive.solo_hot_lap and car.definition.id == "roadster" and car.definition.trim == "rocket"
+
+
+func toggle_flight_panel() -> void:
+	if not _can_inspect_flight():
+		return
+	if flight_panel == null:
+		flight_panel = FlightPanel.new()
+		flight_panel.drive = drive
+		flight_panel.position = Vector2(M, TOP)
+		flight_panel.hide()
+		add_child(flight_panel)
+	flight_panel.visible = not flight_panel.visible
+	show_details = false
 
 
 func view_car() -> Car:
@@ -92,6 +116,7 @@ func _draw() -> void:
 	if not editing and drive != null and drive.time != null and drive.time.paused and not drive.time.rewinding and not drive.time.frozen:
 		return
 	var racing := drive != null and drive.race != null and drive.race.in_race()
+	var inspecting := flight_panel != null and flight_panel.visible and not editing
 	var details := show_details and not racing and not compact
 	var speed_r := speedo_rect()
 	if compact or racing:
@@ -118,7 +143,7 @@ func _draw() -> void:
 			_widget("map", map_r)
 			_draw_minimap_compact(map_r)
 			_end_widget()
-	elif not playground and (not racing or show_details or minimap_overview):
+	elif not inspecting and not playground and (not racing or show_details or minimap_overview):
 		_widget("map", map_r)
 		_draw_minimap(map_r)
 		_end_widget()
@@ -158,6 +183,11 @@ func _draw() -> void:
 		var hint := "F1 details    M map    Esc pause" if not racing else "F1 standings    M map    P pause"
 		if watched == null and car.definition.id == "roadster":
 			hint += "    I display"
+			if _can_inspect_flight():
+				if inspecting:
+					hint = "F2 close lab    F3 next tab    Click a jet to inspect    Hold Backspace to rewind"
+				else:
+					hint += "    F2 flight lab"
 		if show_details:
 			hint = "F1 hide details   Tab tuning   R reset   C camera   V line   B mirror   [ ] watch   M map   P pause   Hold ⌫ rewind"
 		if watched != null and not drive.race.hot_lap:
@@ -243,6 +273,8 @@ func _draw_time(time: TimeControl) -> void:
 		var resume := "Press throttle to resume · P resume · hold Backspace to rewind further" if time.frozen else ""
 		if compact and time.frozen:
 			resume = "Press throttle to resume"
+		elif time.frozen and flight_panel != null and flight_panel.visible:
+			resume = "P resume  ·  Hold Backspace to rewind"
 		var w := clampf(maxf(_width(detail, 15), _width(resume, 15)) + 64.0, 480.0, max_w)
 		var r := Rect2(Vector2(cx - w * 0.5, maxf(size.y * 0.18, _ai_bottom + 16.0)), Vector2(w, 150 if time.frozen else 118))
 		_card(r, Graphite.GLASS, 30.0)

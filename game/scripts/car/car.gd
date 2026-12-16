@@ -91,6 +91,8 @@ var _last_out := PackedFloat64Array()
 var _ray := PhysicsRayQueryParameters3D.new()
 var _shape: CollisionShape3D
 var _visual_root: Node3D
+var _plumes: Array[MeshInstance3D] = []
+var _jet_forces := PackedFloat64Array()
 var _paint_materials: Array[BaseMaterial3D] = []
 var _model: CarModel
 var _fan_scale := 1.0
@@ -219,6 +221,61 @@ func downforce_kg() -> Vector2:
 	return _core.aero_load() / 9.81
 
 
+func hover_active() -> bool:
+	return _core.hover_active()
+
+
+func toggle_hover() -> void:
+	start_flight("hover")
+
+
+func start_flight(request: String) -> void:
+	if definition.id != "roadster" or definition.trim != "rocket" or _model == null or freeze or hold:
+		return
+	if request == "ramp" and _model.actuators.get_control("fans") == "off":
+		return
+	# Keep the same order as the native valve limits. Use the authored rigid
+	# mounts, excluding the visual suspension correction on the model node.
+	var mounts := PackedVector3Array()
+	var directions := PackedVector3Array()
+	var rest := Transform3D(Basis.IDENTITY, Vector3.UP * _model.rest_y)
+	var to_body := rest * _model.global_transform.affine_inverse()
+	for suffix in ["down_fl", "down_fr", "down_rl", "down_rr", "rear_1", "rear_2", "rear_3", "rear_4", "yaw_l", "yaw_r"]:
+		var jet := _model.scene.find_child("thruster_" + suffix, true, false) as Node3D
+		if jet == null or jet.get_meta("extras", {}).get("exhaust_axis_godot") != "+Z":
+			return
+		var mount := to_body * jet.global_transform
+		mounts.append(mount.origin)
+		directions.append(-mount.basis.z.normalized())
+	_core.start_flight(request, mounts, directions)
+	if visuals and _plumes.is_empty() and not _core.jet_forces().is_empty():
+		var material := ShaderMaterial.new()
+		material.shader = preload("res://scripts/car/cold_gas.gdshader")
+		var quad := QuadMesh.new()
+		quad.material = material
+		for i in mounts.size():
+			var plume := MeshInstance3D.new()
+			plume.mesh = quad
+			plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			plume.extra_cull_margin = 4.0
+			var up := Vector3.RIGHT if absf(directions[i].y) > 0.9 else Vector3.UP
+			plume.transform = Transform3D(Basis.looking_at(directions[i], up), mounts[i])
+			plume.visible = false
+			_visual_root.add_child(plume)
+			_plumes.append(plume)
+
+
+func _show_jets(forces: PackedFloat64Array) -> void:
+	if forces.is_empty() and _jet_forces.is_empty():
+		return
+	_jet_forces = forces
+	for i in _plumes.size():
+		var force := forces[i] if not forces.is_empty() else 0.0
+		_plumes[i].visible = force > 100.0
+		if _plumes[i].visible:
+			_plumes[i].scale.z = 3.6 * sqrt(force / 20000.0)
+
+
 func reset_to(xform: Transform3D) -> void:
 	global_transform = xform
 	linear_velocity = Vector3.ZERO
@@ -234,6 +291,7 @@ func reset_to(xform: Transform3D) -> void:
 	shifting = 0.0
 	hold = false
 	_core.reset()
+	_show_jets(PackedFloat64Array())
 	if _model != null and tuning.car_id == "gt3rs":
 		_model.actuators.sync_aero(CarActuators.AERO_MODES.find("low"), 1.0, 0.0)
 	reset_physics_interpolation()
@@ -264,6 +322,8 @@ func _physics_process(delta: float) -> void:
 	apply_torque(Vector3(o[3], o[4], o[5]))
 	_last_out = o
 	_mirror(o)
+	if not _plumes.is_empty():
+		_show_jets(_core.jet_forces())
 	if visuals:
 		_update_wheel_visuals(delta)
 
@@ -311,7 +371,7 @@ func _mirror(o: PackedFloat64Array) -> void:
 
 
 func capture_state() -> Array:
-	return [global_transform, linear_velocity, angular_velocity, input_steer, input_throttle, input_brake, hold, draft, _last_out.duplicate()]
+	return [global_transform, linear_velocity, angular_velocity, input_steer, input_throttle, input_brake, hold, draft, _last_out.duplicate(), _jet_forces]
 
 
 func save_state(frame: int, capacity: int) -> void:
@@ -331,6 +391,7 @@ func restore_state(frame: int, s: Array) -> void:
 	_last_out = s[8]
 	if _last_out.size() > 0:
 		_mirror(_last_out)
+	_show_jets(s[9])
 	reset_physics_interpolation()
 	_snap_shadow(true)
 	if visuals:
@@ -342,6 +403,7 @@ func show_state(xform: Transform3D, s: Array) -> void:
 	var o: PackedFloat64Array = s[8]
 	if o.size() > 0:
 		_mirror(o)
+	_show_jets(s[9])
 	reset_physics_interpolation()
 	_snap_shadow(true)
 	if visuals:
@@ -406,6 +468,8 @@ func _build_visuals() -> void:
 	_visual_root = Node3D.new()
 	_visual_root.name = "Visuals"
 	add_child(_visual_root)
+	_plumes.clear()
+	_jet_forces.clear()
 	_paint_materials.clear()
 	_model = null
 	_shadow = null

@@ -42,6 +42,15 @@ func history_seconds() -> float:
 	return maxf(head - oldest, 0.0) / TICKS
 
 
+# Match the non-interpolated sample used for the wheels and jet plumes.
+func displayed_frame() -> int:
+	return _snapshot_at(playhead).get("frame", -1) if rewinding else -1
+
+
+func history_start_frame() -> int:
+	return frame if _history.is_empty() else _history.front()["frame"]
+
+
 func rewind_offset() -> float:
 	if not (rewinding or frozen) or _history.is_empty():
 		return 0.0

@@ -1519,6 +1519,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			goto("track")
 		KEY_L:
 			goto("race")
+		KEY_J, KEY_F, KEY_K, KEY_U, KEY_Y:
+			_flight_key(key)
 		KEY_H:
 			if key.shift_pressed:
 				goto("hotlap_level")
@@ -1549,11 +1551,41 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			tuning_panel.visible = not tuning_panel.visible
 		KEY_F1:
 			hud.show_details = not hud.show_details
+			if hud.flight_panel != null:
+				hud.flight_panel.hide()
+		KEY_F2:
+			hud.toggle_flight_panel()
+		KEY_F3:
+			if hud.flight_panel != null and hud.flight_panel.visible:
+				hud.flight_panel.next_page()
 		KEY_M:
 			hud.minimap_overview = not hud.minimap_overview
 		_:
 			return
 	get_viewport().set_input_as_handled()
+
+
+func _flight_key(key: InputEventKey) -> void:
+	if get_tree().paused or watched != null or race.in_race() or solo_hot_lap:
+		return
+	if car.definition.id != "roadster" or car.definition.trim != "rocket":
+		return
+	var code := key.physical_keycode
+	if key.shift_pressed and code != KEY_J:
+		if not in_playground():
+			return
+		# A separate reset shortcut lets the driver inspect the start before
+		# pressing the same key without Shift to actually run the manoeuvre.
+		goto("runway" if code == KEY_F else "playground")
+		if code == KEY_K or code == KEY_U:
+			car.reset_to(Playground.lineup_start())
+		elif code == KEY_Y:
+			car.reset_to(Playground.ramp_start())
+		camera.snap()
+		return
+	if code == KEY_Y and (not in_playground() or not Playground.on_run_up(car.global_transform)):
+		return
+	car.start_flight({KEY_J: "hover", KEY_F: "launch", KEY_K: "flip", KEY_U: "jump", KEY_Y: "ramp"}[code])
 
 
 func _reset_car() -> void:
