@@ -160,7 +160,16 @@ func _run() -> void:
 	car.set_interior_view(true)
 	var vp := model._instruments
 	var display := vp.get_child(0) as Display
-	_check(vp.size == Display.SIZE and panel.get_active_material(0).albedo_texture == vp.get_texture(), "one texture drives all displays")
+	var surface := panel.get_active_material(0) as ShaderMaterial
+	_check(vp.size == Display.SIZE and surface != null and surface.get_shader_parameter("instruments") == vp.get_texture(), "one texture drives all displays")
+	var glow := display._spill
+	Graphics.apply_car(car, true)
+	CarLights.on = true
+	display._process(Display.REFRESH)
+	_check(glow.visible and glow.light_cull_mask == Graphics.WATCHED_LAYER, "night lights follow the watched car layer")
+	CarLights.on = false
+	display._process(Display.REFRESH)
+	_check(not glow.visible, "daylight disables instrument spill")
 	_check(display.path.size() == 4 and display.path[0] == display.path[-1], "circuit mapped and closed")
 	_check(model.readout == null and model.tach_needle != null, "one speed display and a mechanical needle")
 	for mark in [0, 5, 9]:
@@ -181,6 +190,7 @@ func _run() -> void:
 	car.set_interior_view(true)
 	await process_frame
 	_check(not is_instance_valid(vp) and model._instruments != null, "camera changes discard old viewports")
+	_check(not is_instance_valid(glow), "camera changes discard the old instrument light")
 	car.free()
 	track.free()
 	quit(int(failed))
