@@ -4,6 +4,7 @@ extends MenuDraw
 const ROWS := ["graphics", "lighting", "units", "steering_sensitivity", "tuning", "back"]
 const DESKTOP_ROWS := ["graphics", "native_resolution", "lighting", "units", "steering_sensitivity", "tuning", "back"]
 const MOBILE_ROWS := ["graphics", "frame_rate", "lighting", "units", "steering_sensitivity", "tuning", "back"]
+const FLIGHT_MODES := ["STICK · ABSOLUTE", "STICK · RELATIVE", "FULL IMU"]
 const RATES := [60, 120]
 const WIDTH := 620.0
 
@@ -20,13 +21,16 @@ func _ready() -> void:
 
 
 func rows() -> Array:
+	var list: Array = MOBILE_ROWS if Graphics.mobile() else DESKTOP_ROWS
 	if Graphics.web():
 		# The page can pace to 60 or 120 only on a fast display.
-		var list: Array = (MOBILE_ROWS if WebPage.display_hz() > 90 else ROWS).duplicate()
+		list = (MOBILE_ROWS if WebPage.display_hz() > 90 else ROWS).duplicate()
 		if MotionBlur.built():
 			list.insert(list.find("lighting") + 1, "motion_blur")
-		return list
-	return MOBILE_ROWS if Graphics.mobile() else DESKTOP_ROWS
+	if touch_ui():
+		list = list.duplicate()
+		list.insert(list.find("tuning"), "flight")
+	return list
 
 
 func open() -> void:
@@ -56,6 +60,8 @@ func _act(row: String, dir: int) -> void:
 			drive.menu.set_value("motion_blur", 1 - drive.menu.motion_blur_index())
 		"steering_sensitivity":
 			drive.menu.set_value(row, 0 if dir == 0 else drive.menu.settings().steering_sensitivity + dir)
+		"flight":
+			_set_flight(posmod(drive.touch.flight_mode + dir, FLIGHT_MODES.size()), rows().find("flight"))
 		"tuning":
 			if dir == 0:
 				close()
@@ -98,8 +104,9 @@ func _draw() -> void:
 	scrim(0.45)
 	_fade = 1.0
 	hit(Rect2(Vector2.ZERO, size), func() -> void: pass)
+	var items := rows()
 	var pitch := 64.0
-	var h := 96.0 + rows().size() * pitch + (20.0 if touch_ui() else 56.0)
+	var h := 96.0 + items.size() * pitch + (20.0 if touch_ui() else 56.0)
 	var r := Rect2(Vector2(size.x * 0.5 - WIDTH * 0.5, size.y * 0.5 - h * 0.5), Vector2(WIDTH, h))
 	layer(k, Vector2(0, (1.0 - k) * 22.0), 0.95 + 0.05 * k, r.get_center())
 	panel(r, 0.76)
@@ -108,11 +115,11 @@ func _draw() -> void:
 	var x := r.position.x + PAD
 	var w := WIDTH - PAD * 2.0
 	var fy := spring("focus", y0 + focus * pitch)
-	var on_link := String(rows()[focus]) in ["tuning", "back"]
+	var on_link := String(items[focus]) in ["tuning", "back"]
 	var link_k := spring("focus_link", 1.0 if on_link else 0.0, 18.0, 0.9)
 	pill(Rect2(Vector2(x, fy), Vector2(w, 54)), Color(1, 1, 1, lerpf(0.09, 1.0, link_k)))
-	for i in rows().size():
-		var row_key: String = rows()[i]
+	for i in items.size():
+		var row_key: String = items[i]
 		var rr := Rect2(Vector2(x, y0 + i * pitch), Vector2(w, 54))
 		var on := clampf(1.0 - absf(fy - rr.position.y) / pitch, 0.0, 1.0)
 		var focused := focus == i
@@ -148,12 +155,16 @@ func _draw() -> void:
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Steering sensitivity", DIM.lerp(TEXT, on), 15)
 				_draw_sensitivity(Rect2(rr.end.x - 360, rr.position.y, 356, rr.size.y))
+			"flight":
+				hit(rr, func() -> void: focus = i)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Flight", DIM.lerp(TEXT, on), 15)
+				segmented("flight", Rect2(rr.end.x - 464, rr.position.y + 3, 460, 48), FLIGHT_MODES, drive.touch.flight_mode, _set_flight.bind(i), [], 12)
 			"tuning":
 				_link(rr, "Advanced tuning", "Car setup, steering and race sliders", on * link_k, focused, _act.bind(row_key, 0), i)
 			"back":
 				_link(rr, "Back", "", on * link_k, focused, _act.bind(row_key, 0), i)
 	if not touch_ui():
-		var action := "reset" if rows()[focus] == "steering_sensitivity" else "open"
+		var action := "reset" if items[focus] == "steering_sensitivity" else "open"
 		caps(Vector2(r.position.x + 32, r.end.y - 26), "↑↓ select   ←→ change   ⏎ %s   esc close" % action, Color(1, 1, 1, 0.55), 13)
 	end_layer()
 
@@ -225,6 +236,11 @@ func _link(r: Rect2, title: String, detail: String, on: float, _focused: bool, a
 
 func _rate_index() -> int:
 	return 1 if roundi(drive.race.settings.frame_rate) >= 120 else 0
+
+
+func _set_flight(j: int, i: int) -> void:
+	focus = i
+	drive.touch.set_flight_mode(j as TouchControls.FlightMode)
 
 
 func _set_rate(j: int, i: int) -> void:

@@ -100,6 +100,11 @@ var best_lap := -1.0
 
 var _keyboard_steer := 0.0
 var _last_buttons := 0
+var flight_tune := preload("res://scripts/drive/flight_tune.gd").new()
+var _fly_down := false
+var _air_time := 0.0
+var _neutral := Vector3.ZERO
+var _phone_pilot := false
 var _clock := 0.0
 var _lap_start := -1.0
 var _track_index := -1
@@ -1181,6 +1186,33 @@ func show_planner(on: bool) -> void:
 		camera.set_mode(ChaseCamera.CHASE)
 
 
+func rocket_available() -> bool:
+	return car != null and car.definition != null and car.definition.id == "roadster" and watched == null
+
+
+func _pilot_target() -> Vector3:
+	# Pitch and heading are radians. The existing steering angle supplies roll.
+	var angles := Vector3(-receiver.flight_angles.x, receiver.flight_angles.y, -receiver.steer_rad)
+	if not angles.is_finite():
+		return Vector3.ZERO
+	if not _phone_pilot:
+		_neutral = angles
+		_phone_pilot = true
+	var relative := angles - _neutral
+	var use_stick := (receiver.buttons & PhoneReceiver.STICK) != 0
+	if use_stick and receiver.buttons & PhoneReceiver.ABSOLUTE_ROLL:
+		# Steering already includes the phone's trim. Preserve takeoff neutral for live switches.
+		relative.z = angles.z
+	var axes := flight_tune.phone_input(relative)
+	if use_stick:
+		var stick := receiver.flight_stick
+		var amount := clampf(inverse_lerp(0.08, 1.0, stick.length()), 0.0, 1.0)
+		var command := stick.normalized() * amount
+		axes.x = command.y # Push forward to pitch down.
+		axes.y = -command.x
+	return axes
+
+
 func _physics_process(delta: float) -> void:
 	if get_tree().paused or menu.active:
 		_last_buttons = receiver.buttons
@@ -1209,13 +1241,51 @@ func _physics_process(delta: float) -> void:
 		throttle = 1.0 if up else 0.0
 		brake = 1.0 if down else 0.0
 		hud.input_source = "Keyboard"
+	var pressed := receiver.buttons & ~_last_buttons
+	_last_buttons = receiver.buttons
+	var pilot := car.pilot_mode()
+	var fresh := receiver.connected and (receiver.local or receiver.last_packet_age_usec < 120000)
+	# A held Fly becomes a new press when the starting grid releases the car.
+	var rocket := rocket_available() and not car.hold
+	var fly := rocket and (Input.is_physical_key_pressed(KEY_J) or (fresh and (receiver.buttons & PhoneReceiver.FLY) != 0))
+	# Arm on ordinary jumps too, even without a phone or coasting controls.
+	# Leave short bumps and scripted stunts alone.
+	var auto_arm: bool = flight_tune.values.margin > 0 or (fresh and flight_tune.values.coast > 0)
+	if rocket and auto_arm and pilot == 0 and not fly and not car.hover_active() \
+			and car.wheels.all(func(w): return not w.grounded):
+		_air_time += delta
+	else:
+		_air_time = 0.0
+	if rocket:
+		# The small settling drop after a reset should leave the tanks full.
+		var airborne := _air_time >= 0.10 and car.linear_velocity.length_squared() > 4.0
+		if pilot == 0 and ((fly and not _fly_down) or (airborne and car._core.nitrogen_kg() >= 0.01)):
+			car.start_flight("pilot")
+			pilot = car.pilot_mode()
+		var boost := Input.is_physical_key_pressed(KEY_SPACE) or (fresh and (receiver.buttons & PhoneReceiver.BOOST) != 0)
+		var axes := Vector3.ZERO
+		var control := fresh or not _phone_pilot
+		if pilot != 0:
+			var yaw := float(Input.is_physical_key_pressed(KEY_Q)) - float(Input.is_physical_key_pressed(KEY_E))
+			if fresh:
+				axes = _pilot_target()
+			if keyboard_active or yaw != 0:
+				control = true
+				axes = Vector3(float(down) - float(up), yaw, -key_target)
+			steer = 0.0
+			throttle = receiver.throttle if fresh else 0.0
+			brake = receiver.brake if fresh else 0.0
+		else:
+			_phone_pilot = false
+		car.pilot_input(boost and brake <= 0.0, fly, flight_tune.rates(axes), flight_tune.values, control)
+	elif pilot != 0 or not car._jet_forces.is_empty():
+		car.pilot_input(false, false, Vector3.ZERO, flight_tune.values, false)
+	_fly_down = fly
 	car.input_steer = steer
 	car.input_throttle = throttle
 	car.input_brake = brake
 	hud.steer_input = steer
 
-	var pressed := receiver.buttons & ~_last_buttons
-	_last_buttons = receiver.buttons
 	if pressed & 1:
 		_reset_car()
 	if in_playground():
@@ -1519,6 +1589,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			goto("track")
 		KEY_L:
 			goto("race")
+		KEY_F, KEY_K, KEY_U, KEY_Y:
+			_flight_key(key)
 		KEY_H:
 			if key.shift_pressed:
 				goto("hotlap_level")
@@ -1549,11 +1621,39 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			tuning_panel.visible = not tuning_panel.visible
 		KEY_F1:
 			hud.show_details = not hud.show_details
+			if hud.flight_panel != null:
+				hud.flight_panel.hide()
+		KEY_F2:
+			hud.toggle_flight_panel()
+		KEY_F3:
+			if hud.flight_panel != null and hud.flight_panel.visible:
+				hud.flight_panel.next_page()
 		KEY_M:
 			hud.minimap_overview = not hud.minimap_overview
 		_:
 			return
 	get_viewport().set_input_as_handled()
+
+
+func _flight_key(key: InputEventKey) -> void:
+	if get_tree().paused or not rocket_available():
+		return
+	var code := key.physical_keycode
+	if key.shift_pressed:
+		if not in_playground():
+			return
+		# A separate reset shortcut lets the driver inspect the start before
+		# pressing the same key without Shift to actually run the manoeuvre.
+		goto("runway" if code == KEY_F else "playground")
+		if code == KEY_K or code == KEY_U:
+			car.reset_to(Playground.lineup_start())
+		elif code == KEY_Y:
+			car.reset_to(Playground.ramp_start())
+		camera.snap()
+		return
+	if code == KEY_Y and (not in_playground() or not Playground.on_run_up(car.global_transform)):
+		return
+	car.start_flight({KEY_F: "launch", KEY_K: "flip", KEY_U: "jump", KEY_Y: "ramp"}[code])
 
 
 func _reset_car() -> void:

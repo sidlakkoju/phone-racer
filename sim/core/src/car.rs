@@ -159,6 +159,8 @@ pub struct Car {
     /// How hard the ground-effect fans run, 0 (switched off) to 1, scaling
     /// tuning.fan_downforce. The game sets it from the car controls.
     pub fan_scale: f64,
+    pub flight: Option<Box<crate::flight::Flight>>,
+    pub nitrogen_kg: f64,
     force: DVec3,
     torque: DVec3,
 }
@@ -201,6 +203,8 @@ impl Car {
             aero_front: 0.0,
             aero_rear: 0.0,
             fan_scale: 1.0,
+            flight: None,
+            nitrogen_kg: crate::flight::FULL_KG,
             force: DVec3::ZERO,
             torque: DVec3::ZERO,
         }
@@ -248,6 +252,8 @@ impl Car {
 
     pub fn reset_to(&mut self, position: DVec3, rotation: DQuat) {
         self.aero = Gt3Aero::default();
+        self.flight = None;
+        self.nitrogen_kg = crate::flight::FULL_KG;
         self.speed = 0.0;
         self.aero_front = 0.0;
         self.aero_rear = 0.0;
@@ -312,6 +318,8 @@ impl Car {
         let right = self.right();
         let vel = self.linear_velocity;
         self.speed = vel.dot(fwd);
+        let driver = (self.input_throttle, self.input_brake, self.input_steer);
+        self.flight_inputs(delta);
         self.update_steering(delta, vel, fwd, right);
         self.update_gearbox(delta);
         self.update_suspension(delta, up, track);
@@ -338,13 +346,20 @@ impl Car {
         let drag = -vel * vel.length() * 0.5 * AIR_DENSITY * drag_area * (1.0 - self.draft);
         let tow = TOW_ACCEL * self.draft * (self.speed * self.speed / (TOW_FULL_SPEED * TOW_FULL_SPEED)).clamp(0.0, 1.0);
         let mass = t.mass;
-        let sealed = self.wheels.iter().filter(|w| w.grounded).count() as f64 / 4.0;
+        // Lift the skirts for takeoff so the fans lose their seal.
+        let sealed = if self.flying() {
+            0.0
+        } else {
+            self.wheels.iter().filter(|w| w.grounded).count() as f64 / 4.0
+        };
         let fan = up * (t.fan_downforce * self.fan_scale.clamp(0.0, 1.0) * GRAVITY.y * sealed);
         let front_at = self.to_global(DVec3::new(0.0, t.mount_height, t.axle_front()));
         let rear_at = self.to_global(DVec3::new(0.0, t.mount_height, t.axle_rear()));
         self.apply_force(-up * self.aero_front, front_at);
         self.apply_force(-up * self.aero_rear, rear_at);
         self.apply_central_force(drag + fan + fwd * mass * tow);
+        self.update_flight(delta);
+        (self.input_throttle, self.input_brake, self.input_steer) = driver;
     }
 
     pub fn ride_multipliers(&self) -> (f64, f64) {

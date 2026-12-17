@@ -1,6 +1,7 @@
 class_name Car
 extends RigidBody3D
 
+const ColdGas := preload("res://scripts/car/cold_gas.gd")
 const WHEEL_INERTIA := 1.2
 const AIR_DENSITY := 1.225
 const NOMINAL_LOAD := 3500.0
@@ -91,6 +92,8 @@ var _last_out := PackedFloat64Array()
 var _ray := PhysicsRayQueryParameters3D.new()
 var _shape: CollisionShape3D
 var _visual_root: Node3D
+var _gas: ColdGas
+var _jet_forces := PackedFloat64Array()
 var _paint_materials: Array[BaseMaterial3D] = []
 var _model: CarModel
 var _fan_scale := 1.0
@@ -219,6 +222,76 @@ func downforce_kg() -> Vector2:
 	return _core.aero_load() / 9.81
 
 
+func hover_active() -> bool:
+	return _core.hover_active()
+
+
+func pilot_mode() -> int:
+	return _core.pilot_mode()
+
+
+func fuel_percent() -> int:
+	return roundi(_core.nitrogen_kg() * 100.0 / 250.0)
+
+
+func pilot_input(boost: bool, fly: bool, rates: Vector3, tune: Dictionary, control: bool) -> void:
+	if boost and not _core.jet_active() and gear > 0 and _core.nitrogen_kg() >= 0.01:
+		start_flight("boost")
+	if not _core.jet_active():
+		return
+	var normal := Vector3.ZERO
+	var contact_d := 0.0
+	if pilot_mode() != 0:
+		var com := global_transform * center_of_mass
+		_ray.from = com + Vector3.UP * 0.5
+		_ray.to = com + Vector3.DOWN * 250.0
+		var hit := get_world_3d().direct_space_state.intersect_ray(_ray)
+		if not hit.is_empty() and hit.normal.y >= 0.5:
+			# Offset the road plane to the centre of mass at first tyre contact.
+			normal = hit.normal
+			var radius := maxf(tuning.wheel_radius_front, tuning.wheel_radius_rear)
+			contact_d = normal.dot(hit.position) + tuning.rest_length + radius - tuning.mount_height + center_of_mass.y
+	var coast: float = tune.coast * 0.01 if control else 0.0
+	_core.pilot_input(boost, fly, rates if fly or coast > 0 else Vector3.ZERO, normal, contact_d,
+		tune.lift, tune.response, coast, tune.margin, tune.braking, tune.touchdown, tune.leveling)
+
+
+func toggle_hover() -> void:
+	start_flight("hover")
+
+
+func start_flight(request: String) -> void:
+	if definition.id != "roadster" or _model == null or freeze or hold:
+		return
+	if request == "ramp" and _model.actuators.get_control("fans") == "off":
+		return
+	# Keep the same order as the native valve limits. Use the authored rigid
+	# mounts, excluding the visual suspension correction on the model node.
+	var nozzles: Array[Node3D] = []
+	var mounts := PackedVector3Array()
+	var directions := PackedVector3Array()
+	var rest := Transform3D(Basis.IDENTITY, Vector3.UP * _model.rest_y)
+	var to_body := rest * _model.global_transform.affine_inverse()
+	for suffix in ["down_fl", "down_fr", "down_rl", "down_rr", "rear_1", "rear_2", "rear_3", "rear_4", "yaw_l", "yaw_r"]:
+		var jet := _model.scene.find_child("thruster_" + suffix, true, false) as Node3D
+		if jet == null or jet.get_meta("extras", {}).get("exhaust_axis_godot") != "+Z":
+			return
+		nozzles.append(jet)
+		var mount := to_body * jet.global_transform
+		mounts.append(mount.origin)
+		directions.append(-mount.basis.z.normalized())
+	_core.start_flight(request, mounts, directions)
+	if visuals and _gas == null and not _core.jet_forces().is_empty():
+		_gas = ColdGas.new(nozzles)
+		_visual_root.add_child(_gas)
+
+
+func _show_jets(forces: PackedFloat64Array, delta := 0.0) -> void:
+	if _gas != null:
+		_gas.update_jets(forces, delta)
+	_jet_forces = forces
+
+
 func reset_to(xform: Transform3D) -> void:
 	global_transform = xform
 	linear_velocity = Vector3.ZERO
@@ -234,6 +307,7 @@ func reset_to(xform: Transform3D) -> void:
 	shifting = 0.0
 	hold = false
 	_core.reset()
+	_show_jets(PackedFloat64Array())
 	if _model != null and tuning.car_id == "gt3rs":
 		_model.actuators.sync_aero(CarActuators.AERO_MODES.find("low"), 1.0, 0.0)
 	reset_physics_interpolation()
@@ -264,6 +338,8 @@ func _physics_process(delta: float) -> void:
 	apply_torque(Vector3(o[3], o[4], o[5]))
 	_last_out = o
 	_mirror(o)
+	if _gas != null:
+		_show_jets(_core.jet_forces(), delta)
 	if visuals:
 		_update_wheel_visuals(delta)
 
@@ -311,7 +387,7 @@ func _mirror(o: PackedFloat64Array) -> void:
 
 
 func capture_state() -> Array:
-	return [global_transform, linear_velocity, angular_velocity, input_steer, input_throttle, input_brake, hold, draft, _last_out.duplicate()]
+	return [global_transform, linear_velocity, angular_velocity, input_steer, input_throttle, input_brake, hold, draft, _last_out.duplicate(), _jet_forces]
 
 
 func save_state(frame: int, capacity: int) -> void:
@@ -331,6 +407,7 @@ func restore_state(frame: int, s: Array) -> void:
 	_last_out = s[8]
 	if _last_out.size() > 0:
 		_mirror(_last_out)
+	_show_jets(s[9])
 	reset_physics_interpolation()
 	_snap_shadow(true)
 	if visuals:
@@ -342,6 +419,7 @@ func show_state(xform: Transform3D, s: Array) -> void:
 	var o: PackedFloat64Array = s[8]
 	if o.size() > 0:
 		_mirror(o)
+	_show_jets(s[9])
 	reset_physics_interpolation()
 	_snap_shadow(true)
 	if visuals:
@@ -406,6 +484,8 @@ func _build_visuals() -> void:
 	_visual_root = Node3D.new()
 	_visual_root.name = "Visuals"
 	add_child(_visual_root)
+	_gas = null
+	_jet_forces.clear()
 	_paint_materials.clear()
 	_model = null
 	_shadow = null

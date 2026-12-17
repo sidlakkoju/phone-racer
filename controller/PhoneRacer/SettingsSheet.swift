@@ -1,9 +1,22 @@
 import SwiftUI
 
+enum FlightControls: String {
+    case absolute, relative, imu
+
+    var detail: String {
+        switch self {
+        case .absolute: "Use the stick for pitch and yaw. Roll is neutral at steering center."
+        case .relative: "Use the stick for pitch and yaw. Roll is neutral at the angle you held at takeoff."
+        case .imu: "Tilt and turn the phone for pitch, roll and yaw. Your grip at takeoff sets neutral."
+        }
+    }
+}
+
 struct SettingsSheet: View {
     let tuning: TuningStore
     let menu: MenuStore
     let menuAvailable: Bool
+    @Binding var flightControls: FlightControls
     let onPair: () -> Void
     let onMainMenu: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -12,6 +25,18 @@ struct SettingsSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Picker("Flight controls", selection: $flightControls) {
+                        Text("Stick · Absolute").tag(FlightControls.absolute)
+                        Text("Stick · Relative").tag(FlightControls.relative)
+                        Text("Full IMU").tag(FlightControls.imu)
+                    }
+                    .pickerStyle(.segmented)
+                } header: {
+                    header("Roadster flight controls")
+                } footer: {
+                    footer(flightControls.detail)
+                }
                 Section {
                     NavigationLink {
                         TuningView(store: tuning, menu: menu, onDone: { dismiss() })

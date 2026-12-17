@@ -32,6 +32,7 @@ struct OrbitSurface: UIViewRepresentable {
     let pad: CGRect
     let lockTarget: CGRect
     let viewArea: CGRect
+    let stickArea: CGRect
     let onChange: (OrbitGesture) -> Void
 
     func makeUIView(context: Context) -> OrbitSurfaceView {
@@ -42,6 +43,7 @@ struct OrbitSurface: UIViewRepresentable {
         uiView.pad = pad
         uiView.lockTarget = lockTarget
         uiView.viewArea = viewArea
+        uiView.stickArea = stickArea
         uiView.onChange = onChange
     }
 }
@@ -59,6 +61,7 @@ final class OrbitSurfaceView: UIView, UIGestureRecognizerDelegate {
     var pad: CGRect = .zero
     var lockTarget: CGRect = .zero
     var viewArea: CGRect = .zero
+    var stickArea: CGRect = .null
     var onChange: (OrbitGesture) -> Void
     private var hold: UITouch?
     private var holdStart: CGPoint = .zero
@@ -105,7 +108,7 @@ final class OrbitSurfaceView: UIView, UIGestureRecognizerDelegate {
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         let p = touch.location(in: self)
-        return viewArea.contains(p) && !padHitArea.contains(p)
+        return viewArea.contains(p) && !padHitArea.contains(p) && !stickArea.contains(p)
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {

@@ -19,6 +19,11 @@ struct ContentView: View {
     @State private var scanning = false
     @State private var enteringHost = false
     @State private var manualHost = ""
+    @State private var boosting = false
+    @State private var flying = false
+    @AppStorage("flightControls") private var flightControls: FlightControls = .absolute
+    private var stickMode: Bool { flightControls != .imu }
+    @GestureState private var stickInput = SIMD2<Float>.zero
     @State private var rewindHeld = false
     @State private var look = LookUI()
     @State private var moreOpen = false
@@ -68,7 +73,7 @@ struct ContentView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { setRewinding(false) }
+            if phase != .active { releaseInputs() }
         }
         .onOpenURL { url in
             if let payload = PairingPayload(string: url.absoluteString) {
@@ -92,6 +97,7 @@ struct ContentView: View {
                 tuning: tuning,
                 menu: menu,
                 menuAvailable: game.menu != nil && !menu.visible,
+                flightControls: $flightControls,
                 onPair: {
                     showingSettings = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { scanning = true }
@@ -148,6 +154,20 @@ struct ContentView: View {
         var throttleVisual: UIEdgeInsets { UIEdgeInsets(top: stripTop, left: gap / 2, bottom: bottom, right: side) }
     }
 
+    private var showJets: Bool {
+        game.rocket >= 0 && !game.paused && !game.rewinding && !moreOpen
+    }
+
+    private var showStick: Bool {
+        showJets && game.supportsStick && stickMode && game.pilot != 0
+    }
+
+    private func stickFrame(in center: CGRect) -> CGRect {
+        // The camera and status rows use the first 218 points.
+        let size = max(1, min(144, center.height - 226, (center.width - 10) / 2))
+        return CGRect(x: center.maxX - size, y: center.maxY - size, width: size, height: size)
+    }
+
     private var controller: some View {
         GeometryReader { geo in
             let l = Layout(geo.size)
@@ -160,7 +180,7 @@ struct ContentView: View {
                 PedalStrip(kind: .throttle, visual: l.throttleVisual) { link.setThrottle($0) }
                     .frame(width: l.throttleFrame.width, height: l.throttleFrame.height)
                     .offset(x: l.throttleFrame.minX)
-                centerColumn(width: center.width, height: center.height)
+                centerColumn(stickInset: showStick ? stickFrame(in: center).width + 10 : 0)
                     .frame(width: center.width, height: center.height, alignment: .top)
                     .offset(x: center.minX, y: center.minY)
                 lookLock(l, area: lookArea)
@@ -172,21 +192,114 @@ struct ContentView: View {
                     .frame(width: l.lookAround.width, height: l.lookAround.height)
                     .offset(x: l.lookAround.minX, y: l.lookAround.minY)
                     .allowsHitTesting(false)
-                OrbitSurface(pad: l.lookAround, lockTarget: l.lockTarget, viewArea: lookArea) { setOrbit($0) }
+                if showJets {
+                    rocketControls(in: center)
+                }
+                if showStick {
+                    flightStick(in: stickFrame(in: center))
+                }
+                OrbitSurface(pad: l.lookAround, lockTarget: l.lockTarget, viewArea: lookArea,
+                             stickArea: showStick ? stickFrame(in: center) : .null) { setOrbit($0) }
             }
             .foregroundStyle(.white)
         }
         .ignoresSafeArea()
+        .onChange(of: flightControls == .absolute, initial: true) { _, absolute in
+            link.setAbsoluteRoll(absolute)
+        }
+        .onChange(of: stickMode ? (showStick ? stickInput : .zero) : nil, initial: true) { _, input in
+            link.setFlightStick(input)
+        }
     }
 
-    private func centerColumn(width: CGFloat, height: CGFloat) -> some View {
+    private func flightStick(in frame: CGRect) -> some View {
+        let size = frame.width
+        let travel = size * 0.34
+        return ZStack {
+            Circle().fill(Gr.tile)
+            Circle().strokeBorder(.white.opacity(0.26), lineWidth: 1.5)
+            ForEach(0..<4) { i in
+                Capsule().fill(.white.opacity(0.55))
+                    .frame(width: 2, height: size * 0.08)
+                    .offset(y: -size * 0.41)
+                    .rotationEffect(.degrees(Double(i) * 90))
+            }
+            Circle().fill(stickInput == .zero ? Gr.cream : Gr.amber)
+                .frame(width: size * 0.32, height: size * 0.32)
+                .offset(x: CGFloat(stickInput.x) * travel, y: CGFloat(stickInput.y) * travel)
+        }
+        .frame(width: size, height: size)
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 0).updating($stickInput) { drag, input, _ in
+            let x = drag.location.x - size / 2
+            let y = drag.location.y - size / 2
+            let scale = max(travel, hypot(x, y))
+            input = SIMD2(Float(x / scale), Float(y / scale))
+        })
+        .accessibilityElement()
+        .accessibilityLabel("Pitch and yaw")
+        .accessibilityHint("Push up to pitch down. Move sideways to turn. Tilt to roll.")
+        .offset(x: frame.minX, y: frame.minY)
+    }
+
+    private func rocketControls(in center: CGRect) -> some View {
+        let available = center.height - 226
+        let stacked = available >= 112 && !diagnostics
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        let reserve = game.supportsStick && stickMode ? stickFrame(in: center).width + 10 : 0
+        let width = stacked ? min(164, (center.width - 10) / 2) : min(320, center.width - reserve)
+        let height = stacked ? min(186, available) : min(66, max(46, available - 72))
+        let span = stacked ? height : width
+        let gap = min(30, span * 0.15)
+        let split = span * (stacked ? 0.40 : 0.45)
+
+        // The artwork has a gap, but the hold pads meet. A tap in the gap favors Fly.
+        return layout {
+            rocketButton("BOOST", icon: "chevron.right.2", held: $boosting,
+                         edge: stacked ? .bottom : .trailing, inset: gap * 0.25, send: link.setBoost)
+                .frame(width: stacked ? width : split, height: stacked ? split : height)
+            rocketButton("FLY", icon: "chevron.up.2", held: $flying,
+                         edge: stacked ? .top : .leading, inset: gap * 0.75, send: link.setFly)
+                .frame(width: stacked ? width : span - split, height: stacked ? span - split : height)
+        }
+        .frame(width: width, height: height)
+        .offset(x: center.minX, y: center.maxY - height)
+        .onDisappear { releaseJets() }
+    }
+
+    private func rocketButton(_ name: String, icon: String, held: Binding<Bool>,
+                              edge: Edge.Set, inset: CGFloat, send: @escaping (Bool) -> Void) -> some View {
+        let lift = name == "FLY"
+        return HStack(spacing: 7) {
+            Image(systemName: icon).font(.system(size: 13, weight: .black))
+            Text(name).font(Gr.title(lift ? 19 : 16)).slanted().lineLimit(1).minimumScaleFactor(0.7)
+        }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .foregroundStyle(held.wrappedValue || lift ? Gr.ink : .white)
+            .background(held.wrappedValue ? Gr.amber : (lift ? Gr.cream : Gr.tile),
+                        in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .scaleEffect(held.wrappedValue ? 0.96 : 1)
+            .animation(Gr.snap, value: held.wrappedValue)
+            .padding(edge, inset)
+            .overlay {
+                HoldPad { down in
+                    held.wrappedValue = down
+                    send(down)
+                    if down { haptics.tap() }
+                }
+            }
+            .accessibilityLabel(name)
+            .accessibilityHint("Hold to fire")
+    }
+
+    private func centerColumn(stickInset: CGFloat) -> some View {
         ZStack(alignment: .top) {
             VStack(spacing: 12) {
                 topRow
                     .frame(height: 104)
                 Spacer(minLength: 0)
             }
-            driveDeck
+            driveDeck(stickInset: stickInset)
                 .padding(.top, 116)
                 .opacity(game.paused ? 0 : (moreOpen ? 0.15 : 1))
                 .offset(y: game.paused ? 16 : 0)
@@ -259,7 +372,7 @@ struct ContentView: View {
         }
     }
 
-    private var driveDeck: some View {
+    private func driveDeck(stickInset: CGFloat) -> some View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
                 Button {
@@ -316,6 +429,7 @@ struct ContentView: View {
             statusRow
             if diagnostics {
                 diagnosticsGrid
+                    .padding(.trailing, stickInset)
                     .transition(.opacity.combined(with: .offset(y: -6)))
             }
             Spacer(minLength: 0)
@@ -730,7 +844,16 @@ struct ContentView: View {
         }
     }
 
+    private func releaseJets() {
+        boosting = false
+        flying = false
+        link.setBoost(false)
+        link.setFly(false)
+        link.setFlightStick(stickMode ? .zero : nil)
+    }
+
     private func releaseInputs() {
+        releaseJets()
         link.setThrottle(0)
         link.setBrake(0)
         setRewinding(false)

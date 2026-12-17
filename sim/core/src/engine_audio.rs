@@ -1,6 +1,9 @@
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
+pub mod cold_gas;
+use cold_gas::{GasVoice, Jets};
+
 pub const MAX_CYL: usize = 12;
 const NF: usize = 7;
 const NI: usize = 3;
@@ -847,6 +850,14 @@ impl EngineVoice {
         }
     }
 
+    /// The followed car shares engine volume, distance, reverb and pause fades.
+    pub fn render_drive(&mut self, ctl: &EngineControl, jets: Jets, out: &mut [[f32; 2]]) {
+        self.render_stereo(ctl, out);
+        if let Some(motor) = &mut self.motor {
+            motor.gas.mix(jets, ctl, out);
+        }
+    }
+
     pub fn render_stereo(&mut self, ctl: &EngineControl, out: &mut [[f32; 2]]) {
         let frames = out.len();
         self.render_block(ctl, frames, |i, l, r| out[i] = [l, r]);
@@ -989,6 +1000,7 @@ fn noise_norm(chain: &mut [Biquad], rate: f32) -> f32 {
 }
 
 struct MotorVoice {
+    gas: GasVoice,
     rate: f32,
     p: EngineProfile,
     rng: Rng,
@@ -1039,6 +1051,7 @@ impl MotorVoice {
             rush_norm[i] = noise_norm(&mut [rush[i]], rate);
         }
         let mut v = MotorVoice {
+            gas: GasVoice::new(rate),
             rate,
             p: model.profile,
             rng: Rng(seed.wrapping_mul(2246822519).max(1)),

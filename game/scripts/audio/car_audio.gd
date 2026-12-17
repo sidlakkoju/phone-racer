@@ -108,6 +108,7 @@ var _mixer: NativeSpatialMixer
 var _opponent_player: AudioStreamPlayer
 var _engine_synth: NativeEngineSynth
 var _engine_player: AudioStreamPlayer
+var _had_jets := false
 var _listener_prev := Vector3.ZERO
 var _listener_velocity := Vector3.ZERO
 var _listener_valid := false
@@ -517,6 +518,10 @@ func _physics_process(delta: float) -> void:
 	var t0 := Time.get_ticks_usec()
 	var first := director.events.size()
 	var heard := _follow_subject()
+	# Include one empty frame on cutoff, reset or a change of watched car.
+	if not offline and (_had_jets or not heard._jet_forces.is_empty()):
+		_engine_synth.set_jets(heard._jet_forces)
+		_had_jets = not heard._jet_forces.is_empty()
 	director.step(_subject_feedback if heard != car and _subject_feedback != null else feedback, heard, delta)
 	if timeline != null:
 		timeline.push(director, first)

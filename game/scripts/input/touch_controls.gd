@@ -1,6 +1,8 @@
 class_name TouchControls
 extends MenuDraw
 
+enum FlightMode { ABSOLUTE, RELATIVE, IMU }
+
 const BUTTON_RESET := 1
 const BUTTON_PAUSE := 2
 const BUTTON_REWIND := 4
@@ -31,7 +33,7 @@ const SPIN_SPEED := 6.0
 const CRASH_DECEL := 30.0
 const PAUSE_SIZE := 44.0
 const COACH_RUNS := 3
-const COACH_PATH := "user://touch_coach.cfg"
+const TOUCH_PREFS := "user://touch_coach.cfg"
 const UI_HEIGHT := 720
 const HUD_SCALE := 0.8
 const BRAKE_COL := Color(1.0, 0.231, 0.188)
@@ -91,6 +93,7 @@ var _prev_speed := 0.0
 var _countdown_seen := false
 var _toast := ""
 var _toast_until := -1.0
+var flight_mode := FlightMode.ABSOLUTE
 var _coach_left := COACH_RUNS
 var _coach_done := false
 var _brake_full := false
@@ -107,7 +110,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
-	_coach_left = _load_coach()
+	_load_preferences()
 
 
 func active() -> bool:
@@ -169,7 +172,7 @@ func coach_showing() -> bool:
 
 func _update(delta: float) -> void:
 	_clock += delta
-	_read_tilt()
+	_read_tilt(delta)
 	var on := active()
 	if on != _active:
 		_active = on
@@ -221,10 +224,16 @@ func _inset_hud(on: bool) -> void:
 	hud.size = Vector2((size.x - left - right) / HUD_SCALE + DriveHud.M * 2.0, (size.y - hud.position.y) / HUD_SCALE)
 
 
-func _read_tilt() -> void:
+func _read_tilt(delta: float) -> void:
 	var g := WebPage.gravity() if WebPage.active() else Input.get_gravity()
 	if g.length_squared() < 0.01:
 		return
+	# Integrate angular velocity around world up, independent of landscape grip.
+	var up := -g.normalized()
+	var angles := drive.receiver.flight_angles
+	angles.x = asin(clampf(up.z, -1.0, 1.0))
+	angles.y = wrapf(angles.y + Input.get_gyroscope().dot(up) * delta, -PI, PI)
+	drive.receiver.flight_angles = angles
 	_raw = atan2(g.x, -g.y)
 	if is_nan(_center):
 		_center = roundf(_raw / (PI * 0.5)) * PI * 0.5
@@ -266,6 +275,15 @@ func _watch_incidents(delta: float) -> void:
 func _feed() -> void:
 	var held := 0
 	if _active:
+		if drive.rocket_available() and not paused():
+			if flight_mode != FlightMode.IMU:
+				held |= PhoneReceiver.STICK
+				if flight_mode == FlightMode.ABSOLUTE:
+					held |= PhoneReceiver.ABSOLUTE_ROLL
+			if _owned("boost"):
+				held |= PhoneReceiver.BOOST
+			if _owned("fly"):
+				held |= PhoneReceiver.FLY
 		if _owned("rewind"):
 			held |= BUTTON_REWIND
 		if _owned("look_back"):
@@ -290,7 +308,22 @@ func _feed() -> void:
 		brake = 0.0
 	buttons = held
 	if drive != null and drive.receiver != null:
+		drive.receiver.flight_stick = _stick_input()
 		drive.receiver.feed(steer, throttle, brake, held, _yaw if _held else 0.0, _pitch if _held else 0.0, _zoom if _held else 1.0)
+
+
+func _stick_input() -> Vector2:
+	for t: Dictionary in _touches.values():
+		if t.owner != "stick":
+			continue
+		var r := _r("stick")
+		if flight_mode == FlightMode.IMU or not r.has_area():
+			# Keep this finger off the pedal until it lifts, even across a landing.
+			t.owner = "released"
+			break
+		var displacement: Vector2 = t.pos - r.get_center()
+		return (displacement / (r.size.x * 0.34)).limit_length()
+	return Vector2.ZERO
 
 
 func _pulse(bit: int) -> void:
@@ -382,6 +415,22 @@ func _layout() -> Dictionary:
 	l["rewind_pill"] = Rect2(s.x * 0.5 - pw * 0.5, speedo.position.y - 14.0 * u - 46.0 * u, pw, 46.0 * u)
 	for key: String in ["brake_track", "throttle_track", "pause", "rewind_pill"]:
 		l[key] = drive.hud_layout.place(key, l[key])
+	if drive.rocket_available():
+		var x := maxf(s.x * 0.15, left + 56.0 * u)
+		var w := minf(132.0 * u, s.x * 0.36 - x)
+		var y := minf(safe.end.y, s.y - 16.0 * u)
+		var span := minf(186.0 * u, s.y * 0.42)
+		var gap := span * 0.15
+		var split := y - span * 0.60
+		# The hit areas meet. The lower three quarters of the visual gap belong to Fly.
+		l["boost_hit"] = Rect2(x, y - span, w, span * 0.40)
+		l["fly_hit"] = Rect2(x, split, w, y - split)
+		l["boost"] = l.boost_hit.grow_individual(0, 0, 0, -gap * 0.25)
+		l["fly"] = l.fly_hit.grow_individual(0, -gap * 0.75, 0, 0)
+		var edge := s.x - maxf(s.x * 0.15, right + 56.0 * u)
+		var diameter := minf(136.0 * u, edge - s.x * 0.60)
+		if flight_mode != FlightMode.IMU and drive.car.pilot_mode() != 0 and not paused():
+			l["stick"] = Rect2(edge - diameter, y - 46.0 * u - diameter, diameter, diameter)
 	var sw := minf(540.0 * u, s.x - left - right - 24.0 * u)
 	var pad := 16.0 * u
 	var tile_h := 62.0 * u
@@ -532,6 +581,14 @@ func _down(index: int, p: Vector2) -> bool:
 		return _inspect_down(index, p)
 	if sheet_open():
 		return _sheet_down(index, p)
+	if _r("stick").has_point(p):
+		_claim(index, "released" if _owned("stick") else "stick", p)
+		return true
+	for key in ["boost", "fly"]:
+		if _r(key + "_hit").has_point(p):
+			_claim(index, key, p)
+			HapticsLink.tap()
+			return true
 	if _r("pause").grow(8.0 * _l["u"]).has_point(p):
 		_claim(index, "btn:pause", p)
 		springs.kick("press:pause", 0.9, 0.0)
@@ -574,7 +631,7 @@ func _pedal_down(index: int, owner: String, p: Vector2) -> void:
 		_coach_done = true
 		if _coach_left > 0:
 			_coach_left -= 1
-			_save_coach()
+			_save_preferences()
 
 
 func _sheet_down(index: int, p: Vector2) -> bool:
@@ -833,21 +890,28 @@ func _release_all() -> void:
 	submenu = ""
 
 
-func _load_coach() -> int:
-	if OS.get_environment("PHONE_RACER_NO_SAVE") == "1":
-		return COACH_RUNS
+func _load_preferences() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(COACH_PATH) != OK:
-		return COACH_RUNS
-	return int(cfg.get_value("coach", "fixed_pedals_left", COACH_RUNS))
+	if OS.get_environment("PHONE_RACER_NO_SAVE") == "1" or cfg.load(TOUCH_PREFS) != OK:
+		return
+	_coach_left = int(cfg.get_value("coach", "fixed_pedals_left", COACH_RUNS))
+	var saved := int(cfg.get_value("flight", "mode", FlightMode.ABSOLUTE))
+	if saved in FlightMode.values():
+		flight_mode = saved as FlightMode
 
 
-func _save_coach() -> void:
+func set_flight_mode(mode: FlightMode) -> void:
+	flight_mode = mode
+	_save_preferences()
+
+
+func _save_preferences() -> void:
 	if OS.get_environment("PHONE_RACER_NO_SAVE") == "1":
 		return
 	var cfg := ConfigFile.new()
 	cfg.set_value("coach", "fixed_pedals_left", _coach_left)
-	cfg.save(COACH_PATH)
+	cfg.set_value("flight", "mode", flight_mode)
+	cfg.save(TOUCH_PREFS)
 
 
 func _px(pt: float) -> int:
@@ -874,9 +938,41 @@ func _draw() -> void:
 		return
 	_draw_coach()
 	_draw_feedback()
+	if drive.rocket_available():
+		var u: float = _l.u
+		for key: String in ["boost", "fly"]:
+			var r := _r(key)
+			var on := _owned(key)
+			var lift := key == "fly"
+			var ink := INK if lift or on else Color.WHITE
+			var fill := Graphite.CREAM if lift else Color(INK, 0.78)
+			Graphite.pill(self, r, Graphite.AMBER if on else fill, 12.0 * u)
+			var c := r.get_center()
+			var dir := Vector2.UP if lift else Vector2.RIGHT
+			var side := dir.orthogonal()
+			for i: int in [-1, 1]:
+				var tip := c + Vector2(-23 if lift else -32, 0) * u + dir * (2.0 + i * 3.0) * u
+				var base := tip - dir * 4.0 * u
+				draw_polyline(PackedVector2Array([base + side * 5 * u, tip, base - side * 5 * u]), ink, 2.5 * u, true)
+			label_c(c + Vector2(10, 6 if lift else 5) * u, key.to_upper(), _px(18 if lift else 15), ink, 800)
+		_draw_stick(u)
 	_draw_pause_button()
 	_draw_rewind_pill()
 	_draw_toast()
+
+
+func _draw_stick(u: float) -> void:
+	var stick := _r("stick")
+	if not stick.has_area():
+		return
+	var c := stick.get_center()
+	var radius := stick.size.x * 0.5
+	draw_circle(c, radius, Color(INK, 0.55))
+	draw_circle(c, radius, Color(Color.WHITE, 0.32), false, 1.5 * u, true)
+	for dir: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+		draw_line(c + dir * radius * 0.74, c + dir * radius * 0.9, Color(Color.WHITE, 0.65), 2 * u, true)
+	var offset := drive.receiver.flight_stick
+	draw_circle(c + offset * radius * 0.68, radius * 0.32, Graphite.CREAM if offset.is_zero_approx() else Graphite.AMBER, true, -1, true)
 
 
 func _shadow_text(pos: Vector2, s: String, font: Font, size_px: int, col: Color, centered := true) -> void:
@@ -1017,7 +1113,7 @@ func _draw_toast() -> void:
 
 
 func _draw_coach() -> void:
-	var k := spring("coach", 1.0 if coach_showing() else 0.0, 8.0, 1.0)
+	var k := spring("coach", 1.0 if coach_showing() and not _r("stick").has_area() else 0.0, 8.0, 1.0)
 	# A cockpit card can sit over the throttle hint as well as the centre.
 	var card := drive.car_controls != null and drive.car_controls.open_id != ""
 	k *= 1.0 - spring("coach_card", 1.0 if card else 0.0, 20.0, 1.0)
@@ -1039,6 +1135,8 @@ func _draw_coach() -> void:
 		_shadow_text(Vector2(x, track.position.y + 3.0 * u), "100%", Graphite.mono(800), _px(11), Color.WHITE)
 		_shadow_text(Vector2(x, track.end.y + 3.0 * u), "0%", Graphite.mono(800), _px(11), Color.WHITE)
 		var c := track.get_center() + Vector2(dir * 96.0 * u, -4.0 * u)
+		if side == 0 and _r("boost").has_area():
+			c.y = minf(c.y, _r("boost").position.y - 38 * u)
 		if not _r("brake_zone" if side == 0 else "throttle_zone").has_point(c + Vector2(dir * 65.0 * u, 0)):
 			c.x = track.get_center().x - dir * 96.0 * u
 		_shadow_text(c, "Brake" if side == 0 else "Throttle", Graphite.title(), _px(22), Color.WHITE)
