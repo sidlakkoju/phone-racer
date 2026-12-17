@@ -32,6 +32,8 @@ struct GameState: Equatable {
     var camera = ""
     var rocket = -1
     var pilot = 0
+    var supportsStick = false
+    var supportsAbsoluteRoll = false
 }
 
 struct PairingPayload {
@@ -91,6 +93,8 @@ final class ControllerLink: @unchecked Sendable {
     static let buttonLookBack: UInt32 = 256
     static let buttonBoost: UInt32 = 512
     static let buttonFly: UInt32 = 1024
+    static let buttonStick: UInt32 = 2048
+    static let buttonAbsoluteRoll: UInt32 = 4096
     static let stateTimeout: UInt64 = 1_500_000
 
     private enum Wire {
@@ -155,6 +159,10 @@ final class ControllerLink: @unchecked Sendable {
     private var steer = 0.0
     private var boost = false
     private var fly = false
+    private var flightStick: SIMD2<Float>?
+    private var absoluteRoll = false
+    private var takeoffSteer = 0.0
+    private var flyPressedAt: UInt64 = 0
     private var heading = 0.0
     private var lastMotion: TimeInterval?
     private var state = "Not paired"
@@ -259,7 +267,24 @@ final class ControllerLink: @unchecked Sendable {
 
     func setFly(_ held: Bool) {
         lock.lock()
+        if held && !fly && game.pilot == 0 {
+            takeoffSteer = steer
+            flyPressedAt = Self.nowMicros()
+        }
         fly = held
+        lock.unlock()
+    }
+
+    func setAbsoluteRoll(_ absolute: Bool) {
+        lock.lock()
+        absoluteRoll = absolute
+        lock.unlock()
+    }
+
+    // nil selects full IMU. A centered stick still overrides pitch and yaw.
+    func setFlightStick(_ value: SIMD2<Float>?) {
+        lock.lock()
+        flightStick = value
         lock.unlock()
     }
 
@@ -417,7 +442,7 @@ final class ControllerLink: @unchecked Sendable {
             inclination = Float(asin(max(-1, min(1, -g.z))))
         }
         let bearing = Float(heading)
-        let steerValue = Float(steer)
+        var steerValue = Float(steer)
         let t = throttle
         let b = brake
         var buttons: UInt32 = 0
@@ -431,6 +456,18 @@ final class ControllerLink: @unchecked Sendable {
         if orbitGlance { buttons |= Self.buttonGlance }
         if rocket && boost { buttons |= Self.buttonBoost }
         if rocket && fly { buttons |= Self.buttonFly }
+        let stick = rocket && game.supportsStick ? flightStick : nil
+        if stick != nil {
+            buttons |= Self.buttonStick
+            if absoluteRoll {
+                if game.supportsAbsoluteRoll {
+                    buttons |= Self.buttonAbsoluteRoll
+                } else if game.pilot != 0 && !game.paused && !game.rewinding {
+                    // Earlier Stick hosts subtract the takeoff angle unconditionally.
+                    steerValue = Float(Self.wrap(steer + takeoffSteer))
+                }
+            }
+        }
         let yaw = orbitYaw
         let pitch = orbitPitch
         let zoom = orbitZoom
@@ -439,8 +476,8 @@ final class ControllerLink: @unchecked Sendable {
         if conn != nil || web?.isOpen == true { sentCount += 1 }
         lock.unlock()
         guard conn != nil || web != nil else { return }
-        // Only games advertising Rocket support receive the two extra angles.
-        var packet = Data(count: Wire.inputSize + (rocket ? 8 : 0))
+        // Preserve the two IMU angles in both modes for live switching.
+        var packet = Data(count: Wire.inputSize + (rocket ? 8 : 0) + (stick == nil ? 0 : 8))
         packet.withUnsafeMutableBytes { p in
             p.storeBytes(of: Wire.magic.littleEndian, toByteOffset: 0, as: UInt16.self)
             p.storeBytes(of: Wire.version, toByteOffset: 2, as: UInt8.self)
@@ -457,6 +494,10 @@ final class ControllerLink: @unchecked Sendable {
             if rocket {
                 p.storeBytes(of: inclination.bitPattern.littleEndian, toByteOffset: 44, as: UInt32.self)
                 p.storeBytes(of: bearing.bitPattern.littleEndian, toByteOffset: 48, as: UInt32.self)
+            }
+            if let stick {
+                p.storeBytes(of: stick.x.bitPattern.littleEndian, toByteOffset: 52, as: UInt32.self)
+                p.storeBytes(of: stick.y.bitPattern.littleEndian, toByteOffset: 56, as: UInt32.self)
             }
         }
         if let web {
@@ -532,11 +573,19 @@ final class ControllerLink: @unchecked Sendable {
             garage: message["garage"] as? Bool ?? false,
             camera: message["camera"] as? String ?? "",
             rocket: message["rocket"] as? Int ?? -1,
-            pilot: message["pilot"] as? Int ?? 0
+            pilot: message["pilot"] as? Int ?? 0,
+            supportsStick: message["flight_stick"] as? Bool ?? false,
+            supportsAbsoluteRoll: message["absolute_roll"] as? Bool ?? false
         )
         lock.lock()
+        let now = Self.nowMicros()
+        if next.pilot != 0 && (game.pilot == 0 || now - gameAt >= Self.stateTimeout) {
+            // Jumps and delayed launches have no matching recent Fly press.
+            if now - flyPressedAt > 150_000 { takeoffSteer = steer }
+            flyPressedAt = 0
+        }
         game = next
-        gameAt = Self.nowMicros()
+        gameAt = now
         lock.unlock()
     }
 

@@ -1198,7 +1198,19 @@ func _pilot_target() -> Vector3:
 	if not _phone_pilot:
 		_neutral = angles
 		_phone_pilot = true
-	return flight_tune.phone_input(angles - _neutral)
+	var relative := angles - _neutral
+	var use_stick := (receiver.buttons & PhoneReceiver.STICK) != 0
+	if use_stick and receiver.buttons & PhoneReceiver.ABSOLUTE_ROLL:
+		# Steering already includes the phone's trim. Preserve takeoff neutral for live switches.
+		relative.z = angles.z
+	var axes := flight_tune.phone_input(relative)
+	if use_stick:
+		var stick := receiver.flight_stick
+		var amount := clampf(inverse_lerp(0.08, 1.0, stick.length()), 0.0, 1.0)
+		var command := stick.normalized() * amount
+		axes.x = command.y # Push forward to pitch down.
+		axes.y = -command.x
+	return axes
 
 
 func _physics_process(delta: float) -> void:
