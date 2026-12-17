@@ -11,16 +11,25 @@ async function launch(guard, early) {
 	const page = await browser.newPage({
 		viewport: { width: 852, height: 336 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
 	});
+	let navigations = 0;
+	let warmups = 0;
+	page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) navigations++; });
+	page.on('crash', () => errors.push('WebKit crashed'));
 	page.on('pageerror', (err) => errors.push(err.message));
 	page.on('console', (msg) => {
-		if (/SCRIPT ERROR|Parse Error|Invalid call/.test(msg.text())) errors.push(msg.text());
+		if (msg.text().startsWith('Shader warm-up:')) warmups++;
+		if (/SCRIPT ERROR|Parse Error|Invalid call|GL_OUT_OF_MEMORY|context lost/i.test(msg.text())) errors.push(msg.text());
 	});
-	await page.goto(`${site}/?touch=1&pack=mobile&packs=hold&GFX_GUARD=${guard}`);
+	await page.goto(`${site}/?touch=1&pack=mobile&${early ? 'packs=hold&' : ''}GFX_GUARD=${guard}`);
 	// Simulate an available sensor. Permission handling needs a real phone.
 	await page.evaluate(() => { window.phoneRacer.tilt.ok = true; });
 	if (early) await page.locator('#loading #go').tap();
 	await page.waitForFunction(() => window.phoneRacer.gameReady, null, { timeout: 120000 });
 	if (!early) await page.locator('#ready #go').tap();
+	// Both Track buttons must work even during the first background warm-up.
+	if (early) await page.touchscreen.tap(441, 30);
+	else await page.touchscreen.tap(760, 300);
+	await page.waitForFunction(() => window.phoneRacer.menuScreen === 'track');
 	const result = await page.evaluate(() => {
 		const pr = window.phoneRacer;
 		const canvas = document.querySelector('#canvas');
@@ -34,16 +43,46 @@ async function launch(guard, early) {
 	console.log(`Guard ${guard}, menu at ${Math.round(result.ms)} ms, world ${result.world.join('x')}`);
 	assert.equal(result.hidden, true);
 	assert.equal(result.porsche, 'waiting');
-	assert.deepEqual(result.canvas, [2556, 1008]);
-	const scale = Math.sqrt(1920 * 1080 / (2556 * 1008)) * (guard ? 0.75 : 1);
+	assert.deepEqual(result.canvas, [1704, 672]);
+	const scale = guard ? 0.75 : 1;
 	assert.deepEqual(result.world, result.canvas.map((n) => Math.round(n * scale)));
+	if (!early) {
+		// Wait for the list to slide in. Selecting the playground requests
+		// the detailed Porsche for its parked lineup, then builds it once.
+		await page.evaluate(async () => {
+			for (let i = 0; i < 24; i++) await new Promise(requestAnimationFrame);
+		});
+		for (let i = 0; i < 12; i++) {
+			const playground = i % 2 === 0;
+			await page.touchscreen.tap(130, playground ? 125 : 98);
+			await page.waitForFunction((id) => window.phoneRacer.menuTrack === id,
+				playground ? 'playground' : 'circuit');
+			if (i === 0) {
+				// A mounted pack can still be waiting for the startup pass.
+				// The cover consumes taps until the playground pass finishes.
+				if (warmups < 2) {
+					await page.waitForEvent('console', {
+						predicate: () => warmups >= 2, timeout: 120000,
+					});
+				}
+				await page.locator('#busy').waitFor({ state: 'hidden' });
+				assert.equal(await page.evaluate(() => JSON.parse(window.phoneRacer.packState())['car-gt3rs'][2]), 'mounted');
+			}
+		}
+		assert.equal(await page.evaluate(() => JSON.parse(window.phoneRacer.packState()).extras[2]), 'waiting');
+		await page.touchscreen.tap(375, 30);
+		await page.waitForFunction(() => window.phoneRacer.menuScreen === 'car');
+		console.log('Returned to Car after 12 track switches');
+	}
+	assert.equal(navigations, 1);
+	assert.equal(await page.locator('#failed').isHidden(), true);
 	assert.deepEqual(errors, []);
 	await page.close();
 }
 
 try {
-	await launch(0, true);
-	await launch(4, false);
+	await launch(0, false);
+	await launch(4, true);
 } finally {
 	await browser.close();
 }

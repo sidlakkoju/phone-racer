@@ -563,6 +563,9 @@ func _fix_choices() -> void:
 
 
 func _bump() -> void:
+	if WebPage.active():
+		WebPage.publish("menuScreen", screen)
+		WebPage.publish("menuTrack", track_id())
 	rev += 1
 	_beat = BEAT
 	_broadcast()

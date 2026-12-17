@@ -57,7 +57,8 @@ static var warmed_key := ""
 ## The cars drawn, by id, and the state_key they were drawn for.
 static var warmed_cars := {}
 ## The warmed cars' scenes and materials, kept so their programs stay built.
-static var _kept: Array = []
+static var _kept_scenes := {}
+static var _kept_materials := {}
 ## Materials the last warm-up drew, by RID, and their shaders (see shader_key), for
 ## tests and diagnostics.
 static var planned := {}
@@ -161,7 +162,7 @@ func _run() -> void:
 		WebPage.ready()
 		# Present the menu and let the far-shadow readback finish before
 		# attaching terrain physics. Driving waits for both.
-		for i in 3:
+		while drive.far_shadow != null and drive.far_shadow.busy():
 			await get_tree().process_frame
 			if not is_inside_tree():
 				return
@@ -277,8 +278,8 @@ func _add_spares() -> void:
 	for def in _cars:
 		if not is_inside_tree():
 			return
-		if def.model_scene() != null and not _kept.has(def.model_scene()):
-			_kept.append(def.model_scene())
+		if not _kept_scenes.has(def.id) and def.model_scene() != null:
+			_kept_scenes[def.id] = def.model_scene()
 		if warmed_cars.get(def.id, "") == state_key():
 			continue
 		var c := Car.new()
@@ -303,9 +304,11 @@ func _add_spares() -> void:
 			return
 
 
-## One job per material and light context it can meet: [source, cell, material, mesh,
+## One job per material and light context it can meet: [source, cell, material,
 ## multimesh, layers, shadows].
 func _plan() -> void:
+	planned.clear()
+	planned_keys.clear()
 	var lights := _lights()
 	var seen := {}
 	var roots: Array[Node] = [drive if drive != null else get_parent()]
@@ -322,11 +325,14 @@ func _plan() -> void:
 		cell_jobs[j[1]] += 1
 	if preview:
 		return
-	# Keep the spare cars' materials (and so their shaders) for the session.
-	for n in _spares.find_children("*", "GeometryInstance3D", true, false):
-		for m in _materials(n as GeometryInstance3D):
-			if not _kept.has(m[0]):
-				_kept.append(m[0])
+	# Keep a single set per car. A new lighting pass creates fresh
+	# material instances even when the shaders are already compiled.
+	for spare: Car in _spares.get_children():
+		var materials := {}
+		for n in spare.find_children("*", "GeometryInstance3D", true, false):
+			for m in _materials(n as GeometryInstance3D):
+				materials[m.get_rid()] = m
+		_kept_materials[spare.definition.id] = materials.values()
 
 
 func _plan_instance(g: GeometryInstance3D, lights: Array, seen: Dictionary) -> void:
@@ -340,13 +346,12 @@ func _plan_instance(g: GeometryInstance3D, lights: Array, seen: Dictionary) -> v
 	var entries := _materials(g)
 	if entries.is_empty() and not (g is MeshInstance3D or g is MultiMeshInstance3D):
 		# Label3D, Sprite3D and the like make their materials internally: draw a copy.
-		entries = [[null, null, _signature(g)]]
+		entries.append(null)
 	if entries.is_empty():
 		return
 	var kinds := _kinds(g.layers, box, moving or huge, lights)
-	for e: Array in entries:
-		var mat: Material = e[0]
-		var key: Variant = _shader_key(mat) if mat != null else e[2]
+	for mat: Material in entries:
+		var key: Variant = _shader_key(mat) if mat != null else _signature(g)
 		if mat != null:
 			planned[mat.get_rid()] = true
 		planned_keys[key] = true
@@ -356,13 +361,13 @@ func _plan_instance(g: GeometryInstance3D, lights: Array, seen: Dictionary) -> v
 			if prev.has(cell):
 				continue
 			prev.append(cell)
-			_jobs.append([g, cell, mat, e[1], mm, layers, shadows])
+			_jobs.append([g, cell, mat, mm, layers, shadows])
 		seen[tag] = prev
 
 
-## [material, mesh] for each surface the instance draws, and its overlay.
-func _materials(g: GeometryInstance3D) -> Array:
-	var out := []
+## Materials for each surface the instance draws, and its overlay.
+func _materials(g: GeometryInstance3D) -> Array[Material]:
+	var out: Array[Material] = []
 	var mesh: Mesh = null
 	if g is MeshInstance3D:
 		mesh = (g as MeshInstance3D).mesh
@@ -371,7 +376,7 @@ func _materials(g: GeometryInstance3D) -> Array:
 	if mesh == null:
 		return out
 	if g.material_override != null:
-		out.append([g.material_override, mesh])
+		out.append(g.material_override)
 	else:
 		for i in mesh.get_surface_count():
 			var m: Material = null
@@ -380,14 +385,14 @@ func _materials(g: GeometryInstance3D) -> Array:
 			if m == null:
 				m = mesh.surface_get_material(i)
 			if m != null:
-				out.append([m, mesh])
+				out.append(m)
 	if g.material_overlay != null:
-		out.append([g.material_overlay, mesh])
+		out.append(g.material_overlay)
 	# A material's next pass draws with its own shader.
 	for i in out.size():
-		var m: Material = out[i][0].next_pass
+		var m: Material = out[i].next_pass
 		while m != null:
-			out.append([m, mesh])
+			out.append(m)
 			m = m.next_pass
 	return out
 
@@ -634,8 +639,7 @@ func _triangle() -> ArrayMesh:
 func _proxy(job: Array) -> GeometryInstance3D:
 	var src := job[0] as GeometryInstance3D
 	var mat := job[2] as Material
-	var mesh := job[3] as Mesh
-	var mm := job[4] as MultiMesh
+	var mm := job[3] as MultiMesh
 	var g: GeometryInstance3D
 	if mat == null:
 		if not is_instance_valid(src):
@@ -646,18 +650,12 @@ func _proxy(job: Array) -> GeometryInstance3D:
 		if g is Label3D and (g as Label3D).text == "":
 			(g as Label3D).text = "8"
 		g.transform = Transform3D(Basis().scaled(Vector3.ONE * 0.001), Vector3.ZERO)
-	elif mesh == null or mesh.get_surface_count() == 0:
-		# An empty mesh (a line not drawn yet) draws nothing: a triangle stands in.
-		mesh = _triangle()
-		var tri := MeshInstance3D.new()
-		tri.mesh = mesh
-		g = tri
 	elif mm != null:
 		var copy := MultiMesh.new()
 		copy.transform_format = mm.transform_format
 		copy.use_colors = mm.use_colors
 		copy.use_custom_data = mm.use_custom_data
-		copy.mesh = mesh
+		copy.mesh = _triangle()
 		copy.instance_count = 1
 		copy.set_instance_transform(0, Transform3D())
 		var mmi := MultiMeshInstance3D.new()
@@ -665,15 +663,16 @@ func _proxy(job: Array) -> GeometryInstance3D:
 		g = mmi
 	else:
 		var mi := MeshInstance3D.new()
-		mi.mesh = mesh
+		mi.mesh = _triangle()
 		g = mi
 	if mat != null:
 		g.material_override = mat
-		var size := maxf(mesh.get_aabb().get_longest_axis_size(), 0.001)
-		var k := PROXY_SIZE / size
-		g.transform = Transform3D(Basis().scaled(Vector3.ONE * k), -mesh.get_aabb().get_center() * k)
-	g.layers = job[5]
-	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if job[6] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# A material override draws every surface of the source mesh. Scaling
+		# it down still sends all those vertices through WebGL, on top of
+		# the flyover. Only the material and instancing mode need warming.
+		g.scale = Vector3.ONE * (0.5 * PROXY_SIZE)
+	g.layers = job[4]
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if job[5] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	g.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	g.extra_cull_margin = 0.0
 	g.visibility_range_end = 0.0

@@ -40,11 +40,13 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
 - WebGL compiles a shader for each material and kind of light the first time it is
   drawn, which used to hitch the first lap. `ShaderWarmup`
   (`game/scripts/world/shader_warmup.gd`) draws the materials of the loaded
-  cars and scenery, hidden ones included, on tiny proxies in front of its own camera,
-  in each light context it can meet (none, omni, spot, both, shadowed spot). It
+  cars and scenery, hidden ones included, in each light context they can meet
+  (none, omni, spot, both, shadowed spot). Meshes and instanced meshes share
+  a single triangle in front of the warm-up camera. The pass
   runs offscreen while the first touch menu is interactive. The stock terrain
-  collision body joins the scene during that preparation. A drive waits for
-  both. Desktop startup and track rebuilds use the loading card.
+  collision body joins the scene after the shadow bake finishes. Touch builds
+  read that map back in four 1024 × 1024 tiles to limit temporary allocations.
+  A drive waits for both. Desktop startup and track rebuilds use the loading card.
   The first switch to another sky in the menu or pause screen holds the last
   3D picture while the visible materials compile in small batches. The controls
   stay live and a new selection cancels the previous pass. The scene keeps
@@ -64,8 +66,10 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   collision shapes and shadow meshes. The export compares the saved data with
   the generated samples and hulls. Drawn tracks still build as usual, and a tune
   that changes hull geometry uses the usual car hull builder.
-- Touch screens use the web profile with 2x MSAA. Phones allow up to 3x canvas
-  density, tablets 2x. The HUD always uses the canvas resolution.
+- Touch screens use the web profile with 2x MSAA. The canvas uses at most
+  2x density and a 1080p screen area budget, down to 1x. This bounds the
+  window and swap buffers even when 3D resolution is already limited.
+  The HUD always uses the canvas resolution.
 - The export runs from a copy of `game/` in `build/web-game`, where
   `web_textures.py` imports the large 3D textures VRAM compressed (many are
   Lossless in `game/`, which the web would decode on load and keep uncompressed on
@@ -98,10 +102,9 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   The page downloads the later packs one at a time at low
   priority, writes each into the engine's file system between frames and the game
   mounts it (`WebContent`, `game/scripts/web/web_content.gd`, about 1 ms each). On a
-  touch device `car-gt3rs` and `extras` only go into the service worker's cache
-  and are mounted when something asks for them, which keeps those files out of
-  the phone's memory until then. Anything that needs a later pack asks for it
-  first: picking the GT3 RS, a sky, the playground or starting a drive waits
+  touch device `car-gt3rs` and `extras` wait for a request before downloading.
+  This avoids buffering unused packs in the service worker during startup.
+  Picking the GT3 RS, a sky, the playground or starting a drive waits
   behind a "Downloading" card with the bytes so far, and the car or sky changes
   when it is in. The menu opens on the Roadster from the core pack. A saved
   sky downloads during construction with daylight available until it arrives.
@@ -202,8 +205,9 @@ After building and serving locally, run the touch startup check in Playwright
 WebKit. It tries the steering button during and after loading, holds optional
 packs, checks the canvas and render sizes at both ends of the automatic scale,
 and reports time to the menu from the page's `phone-racer-menu` mark. The
-test simulates tilt input. Check permission prompts, frame rate and memory on
-a physical phone.
+test simulates tilt input, taps both Track buttons, alternates between the
+built-in tracks twelve times and checks that the page stays loaded.
+Check permission prompts, frame rate and memory on a physical phone.
 
 ```bash
 cd tools/web

@@ -61,12 +61,23 @@ func _go() -> void:
 	var w := d.warmup
 	var waited := 0
 	var made := 0
+	var checked_mesh := false
+	var checked_batch := false
 	while d.warmup != null and waited < 600:
 		made = d.warmup.proxies
 		await _frames(1)
 		waited += 1
 		if d.warmup != null and d.warmup._eye != null:
 			_check_once("the warm-up draws offscreen without taking the menu camera", get_root().get_camera_3d() == menu_camera and d.warmup._background_view.get_camera_3d() == d.warmup._eye)
+			for item: Array in w._up:
+				for proxy: Node in item[1]:
+					if proxy is MultiMeshInstance3D:
+						checked_batch = true
+						_check_once("instanced warm-up uses one triangle", proxy.multimesh.instance_count == 1 and proxy.multimesh.mesh == w._triangle())
+					elif proxy is MeshInstance3D:
+						checked_mesh = true
+						_check_once("mesh warm-up uses one triangle", proxy.mesh == w._triangle())
+	_check(checked_mesh and checked_batch, "checked both types of warm-up geometry")
 	_check(d.track.has_node("TerrainBody") and not d.track.defer_terrain_collision, "the ground is present before driving")
 	_check(d.warmup == null, "it finishes (%d frames, %d proxies)" % [waited, made])
 	_check(get_root().get_camera_3d() == menu_camera, "the menu camera is current again")
@@ -140,6 +151,11 @@ func _go() -> void:
 	d.menu.open("track")
 	await _frames(1)
 	d.menu.set_value("track", "playground")
+	var first_pass := d.warmup
+	var resumed := []
+	for i in 5:
+		d.menu.set_value("track", "playground")
+		d.playground_first(func() -> void: resumed.append(i))
 	await _frames(1)
 	_check(d.warmup != null and d.cover != null, "choosing the playground builds it behind a held frame")
 	waited = 0
@@ -147,6 +163,7 @@ func _go() -> void:
 		await _frames(1)
 		waited += 1
 	await _frames(1)
+	_check(resumed == [4] and not is_instance_valid(first_pass), "rapid playground choices share one pass and resume the last request once")
 	_check(d.playground.complete and d.playground.lineup.size() == Playground.LINEUP.size() and d.playground.pieces.size() == Playground.LAYOUT.size(), "then the playground has its pieces and parked cars (%d frames)" % waited)
 	var parked := true
 	for c in d.playground.lineup:
@@ -209,6 +226,7 @@ func _go() -> void:
 	d.menu.open("mode")
 	await _frames(2)
 	_check(not d.warm_up_first(func() -> void: pass), "an unchanged lighting starts straight away")
+	var old_materials := ShaderWarmup._kept_materials.duplicate()
 	d.menu.set_value("lighting", 2)
 	await _frames(2)
 	d.menu.set_value("mode", "free")
@@ -223,6 +241,8 @@ func _go() -> void:
 	_check(d.cover == null, "and the held frame is gone")
 	_check(get_root().get_camera_3d() == d.camera, "on the chase camera")
 	_check(ShaderWarmup.warmed_key == ShaderWarmup.state_key(), "the new lighting is recorded")
+
+	_check(ShaderWarmup._kept_materials.size() == old_materials.size() and not is_same(old_materials[shown.id], ShaderWarmup._kept_materials[shown.id]), "changing lighting replaces the spare materials for each car")
 
 	# The web's far shadow re-bakes when the lighting changes, also when it changes
 	# back to one already warmed up: starting then waits for the bake, behind a held

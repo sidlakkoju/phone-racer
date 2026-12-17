@@ -67,6 +67,8 @@ var warmup: ShaderWarmup
 var far_shadow: FarShadow
 var cover: CanvasLayer
 var _after_warmup := Callable()
+var _playground_queued := false
+var _after_playground := Callable()
 ## Web: what waits for content packs (WebContent), oldest first: [paths, what is coming,
 ## then, whether it still should (a Callable, or none for always), whether it's the
 ## menu's start], and the busy card shown for them.
@@ -598,8 +600,8 @@ func _hold_frame() -> CanvasLayer:
 	var still := CanvasLayer.new()
 	still.layer = 100
 	var shot := TextureRect.new()
-	var image := get_viewport().get_texture().get_image()
-	if image != null:
+	var image := get_viewport().get_texture().get_image() if DisplayServer.get_name() != "headless" else null
+	if image != null and not image.is_empty():
 		shot.texture = ImageTexture.create_from_image(image)
 	shot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shot.stretch_mode = TextureRect.STRETCH_SCALE
@@ -632,15 +634,28 @@ func _warm_up(then := Callable(), prepare := Callable(), background := false, pr
 func playground_first(then := Callable()) -> bool:
 	if playground == null or playground.complete:
 		return false
+	# A quick second tap or Start while the first menu warms must share
+	# the same build, cover and shadow bake. Keep the latest destination.
+	if then.is_valid():
+		_after_playground = then
+	if _playground_queued:
+		return true
 	# On the web its pieces may still be on their way (WebContent): the menu stays live
 	# under the download card until they're in.
 	if not WebContent.has_all(Playground.content_paths()):
 		if not _fetches.any(func(f: Array) -> bool: return f[1] == "the playground"):
 			# The menu's pick (no `then`) is dropped if the player picks another track.
-			var keep := Callable() if then.is_valid() else func() -> bool: return menu == null or menu.track_id() == "playground"
-			_fetch(Playground.content_paths(), "the playground", func() -> void: playground_first(then), keep)
+			var keep := func() -> bool: return _after_playground.is_valid() or menu == null or menu.track_id() == "playground"
+			_fetch(Playground.content_paths(), "the playground", playground_first, keep)
 		return true
-	_warm_up_behind(_build_playground, then)
+	_playground_queued = true
+	_warm_up_behind(_build_playground, func() -> void:
+		_playground_queued = false
+		var resume := _after_playground
+		_after_playground = Callable()
+		if resume.is_valid():
+			resume.call()
+	)
 	return true
 
 
