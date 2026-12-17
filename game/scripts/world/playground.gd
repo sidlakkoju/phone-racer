@@ -11,7 +11,6 @@ extends Node3D
 
 const CENTER := Vector3(0, 0, -450)
 const PAD_SIZE := Vector2(360, 360)
-const PAD_LIFT := 0.02
 const MODEL_DIR := "res://env/hd"
 const WALL_FRICTION := 0.3
 const GROUND_FRICTION := 1.0
@@ -39,6 +38,19 @@ const RUNWAY_SHOULDER := 7.5
 const RUNWAY_Z := -240.0
 const TAXIWAY_X := 60.0
 const TAXIWAY_WIDTH := 18.0
+
+# The pavement shaders draw their own meadow fringe. Tile these rectangles
+# edge to edge with ProvingGround so there's only one surface at any distance.
+const LOT := Vector2(CENTER.x, CENTER.z)
+const PAD_EXTENT := PAD_SIZE * 0.5 + Vector2(12, 12)
+# Whole 50 m segments keep PlaneMesh's accumulated end vertices on the seam.
+const RUNWAY_SEGMENTS := ceili((RUNWAY_LENGTH + 140.0) / 50.0)
+const RUNWAY_EXTENT := Vector2(RUNWAY_SEGMENTS * 25.0, RUNWAY_WIDTH * 0.5 + RUNWAY_SHOULDER + 8.0)
+const PAD_RECT := Rect2(LOT - PAD_EXTENT, PAD_EXTENT * 2.0)
+const RUNWAY_RECT := Rect2(LOT + Vector2(0, RUNWAY_Z) - RUNWAY_EXTENT, RUNWAY_EXTENT * 2.0)
+const TAXIWAY_RECT := Rect2(LOT.x + TAXIWAY_X - TAXIWAY_WIDTH * 0.5 - 8.0, RUNWAY_RECT.end.y,
+		TAXIWAY_WIDTH + 16.0, PAD_RECT.position.y - RUNWAY_RECT.end.y)
+
 const RUNWAY_LIGHT_SPACING := 60.0
 const RUNWAY_CENTRE_SPACING := 30.0
 # Airfield-style ground lights on the lot and the taxiway: blue edge lights
@@ -283,7 +295,7 @@ func _build_pad() -> void:
 	var mesh := MeshInstance3D.new()
 	mesh.name = "Pad"
 	var plane := PlaneMesh.new()
-	plane.size = PAD_SIZE + Vector2(24, 24)
+	plane.size = PAD_RECT.size
 	plane.subdivide_width = 0
 	plane.subdivide_depth = 0
 	var material := ShaderMaterial.new()
@@ -304,7 +316,7 @@ func _build_pad() -> void:
 	material.set_shader_parameter("jump_box", Vector4(box.x, box.z, 1.6, 3.0))
 	plane.material = material
 	mesh.mesh = plane
-	mesh.position = CENTER + Vector3(0, PAD_LIFT, 0)
+	mesh.position = CENTER
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mesh)
 
@@ -313,10 +325,9 @@ func _build_runway() -> void:
 	var mesh := MeshInstance3D.new()
 	mesh.name = "Runway"
 	var plane := PlaneMesh.new()
-	var half_w := RUNWAY_WIDTH * 0.5 + RUNWAY_SHOULDER
-	plane.size = Vector2(RUNWAY_LENGTH + 140.0, half_w * 2.0 + 16.0)
+	plane.size = RUNWAY_RECT.size
 	# A vertex every 50 m along, so the far end isn't one huge triangle.
-	plane.subdivide_width = int(RUNWAY_LENGTH / 50.0)
+	plane.subdivide_width = RUNWAY_SEGMENTS - 1
 	var material := ShaderMaterial.new()
 	material.shader = ground_shader("res://scripts/world/playground_runway.gdshader")
 	runway_material = material
@@ -331,18 +342,17 @@ func _build_runway() -> void:
 	material.set_shader_parameter("taxiway", Vector3(TAXIWAY_X, TAXIWAY_WIDTH, -RUNWAY_Z - PAD_SIZE.y * 0.5))
 	plane.material = material
 	mesh.mesh = plane
-	mesh.position = CENTER + Vector3(0, PAD_LIFT, RUNWAY_Z)
+	mesh.position = CENTER + Vector3(0, 0, RUNWAY_Z)
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mesh)
 	# The taxiway from the lot's north edge to the runway's shoulder.
 	var taxi := MeshInstance3D.new()
 	taxi.name = "Taxiway"
 	var tplane := PlaneMesh.new()
-	var gap := -RUNWAY_Z - half_w - PAD_SIZE.y * 0.5
-	tplane.size = Vector2(TAXIWAY_WIDTH + 16.0, gap + 8.0)
+	tplane.size = TAXIWAY_RECT.size
 	tplane.material = material
 	taxi.mesh = tplane
-	taxi.position = CENTER + Vector3(TAXIWAY_X, PAD_LIFT * 0.5, -PAD_SIZE.y * 0.5 - gap * 0.5)
+	taxi.position = Vector3(TAXIWAY_RECT.get_center().x, CENTER.y, TAXIWAY_RECT.get_center().y)
 	taxi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(taxi)
 	_build_ground_lights()
