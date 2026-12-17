@@ -456,7 +456,7 @@ impl Flight {
         grounded: bool,
     ) -> Option<[f64; NOZZLES]> {
         let input = self.input;
-        if grounded && (!input.fly || matches!(self.phase, Phase::Catch)) {
+        if grounded && !input.fly {
             return None;
         }
 
@@ -468,7 +468,10 @@ impl Flight {
         let up = car.up().dot(normal).clamp(-1., 1.);
         let braking = input.braking.max(1.);
         let gravity = G * normal.y;
-        if input.catch_margin <= 0. || normal.y < 0.5 {
+        // The game has already applied the phone and stick dead zones. Yield
+        // immediately, even mid-flare, then reassess the approach on release.
+        let manual = input.fly || boost || input.rates != DVec3::ZERO;
+        if manual || input.catch_margin <= 0. || normal.y < 0.5 {
             self.phase = Phase::Pilot;
         } else if !grounded && down > 0.5 {
             // A tilted car needs time to right itself before it can brake.
@@ -487,13 +490,10 @@ impl Flight {
         let coasting = !input.fly && !landing;
         let mut rates = input.rates;
         let mut lift = if input.fly { input.lift } else { 0. };
-        let mut forward = if boost { 4. * LIMITS[4] * pressure } else { 0. };
+        let forward = if boost { 4. * LIMITS[4] * pressure } else { 0. };
         if landing {
-            // Once committed, hold the flare through touchdown regardless of
-            // Fly or coast sensitivity. Do not spend pressure on forward boost.
             let level = DQuat::from_rotation_arc(DVec3::Y, body * normal);
             rates = (level.to_scaled_axis() * input.leveling).clamp_length_max(6.);
-            forward = 0.;
             // Begin slowing just above wheel contact to allow for response lag.
             let speed = (input.touchdown.powi(2) + 2. * braking * (height - 0.08).max(0.)).sqrt();
             let accel = (gravity + (down - speed) * 22.).max(0.);

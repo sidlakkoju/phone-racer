@@ -64,6 +64,18 @@ func _run() -> void:
 	var gas := touch._r("throttle_track").position
 	var boost := touch._r("boost").get_center()
 	var fly := touch._r("fly").get_center()
+	var panel := drive.settings_panel
+	var sticks := PhoneReceiver.STICK | PhoneReceiver.ABSOLUTE_ROLL
+	_check(touch.flight_mode == TouchControls.FlightMode.ABSOLUTE and touch.buttons & sticks == sticks, "stick with steering center roll is the default")
+	var gap := Vector2(fly.x, (touch._r("boost").end.y + touch._r("fly").position.y) * 0.5)
+	touch._down(3, gap)
+	_check(touch._owned("fly") and not touch._owned("boost") and not touch._owned("brake"), "touch between buttons favors Fly without braking")
+	touch._up(3, gap, false)
+	_check(panel.rows().has("flight"), "touch settings offer flight controls")
+	panel._act("flight", 1)
+	_check(touch.flight_mode == TouchControls.FlightMode.RELATIVE, "relative roll selectable")
+	panel._act("flight", 1)
+	_check(touch.flight_mode == TouchControls.FlightMode.IMU, "full motion selectable")
 	touch._down(1, gas)
 	touch._down(2, boost)
 	await _wait(16)
@@ -129,6 +141,24 @@ func _run() -> void:
 			break
 		await physics_frame
 	_check(car.pilot_mode() == 2 and car.linear_velocity.y < 0, "landing assist catches a fall hands-free")
+	_key(KEY_Q, true)
+	await _wait(3)
+	_check(car.pilot_mode() == 1 and car._core.flight_telemetry(-1, -1).requested_rates.y > 1, "pilot yaw overrides landing assist")
+	_key(KEY_Q, false)
+	await _wait(3)
+	_check(car.pilot_mode() == 2, "releasing yaw restores landing assist")
+	touch._down(2, fly)
+	await _wait(3)
+	_check(car.pilot_mode() == 1 and car._core.flight_telemetry(-1, -1).lift_request == 34000, "Fly overrides the flare")
+	touch._up(2, fly, false)
+	await _wait(3)
+	_check(car.pilot_mode() == 2, "release Fly to resume landing")
+	touch._down(1, boost)
+	await _wait(3)
+	_check(car.pilot_mode() == 1 and car._core.jet_forces()[4] > 0, "Boost overrides the flare")
+	touch._up(1, boost, false)
+	await _wait(3)
+	_check(car.pilot_mode() == 2, "release Boost to resume landing")
 	var vy := 0.0
 	for i in 240:
 		if car.pilot_mode() == 0:
@@ -194,10 +224,7 @@ func _run() -> void:
 	drive.flight_tune.reset()
 	drive.goto("runway")
 	await _wait(130)
-	var selector := touch._r("mode").get_center()
-	var stick_button := selector + Vector2.RIGHT
-	touch._down(3, stick_button)
-	touch._up(3, stick_button, false)
+	panel._act("flight", 1)
 	await _wait(4)
 	_check(not touch._r("stick").has_area(), "stick stays out of the throttle zone while driving")
 	touch._down(2, fly)
@@ -218,8 +245,7 @@ func _run() -> void:
 	await _wait(12)
 	rates = car._core.flight_telemetry(-1, -1).requested_rates
 	_check(touch._r("stick").has_area() and rates.x == 0 and rates.y == 0 and rates.z > 1, "cancel centers stick while motion affects only roll in coast")
-	touch._down(3, selector - Vector2.RIGHT)
-	touch._up(3, selector - Vector2.RIGHT, false)
+	panel._act("flight", -1)
 	await _wait(4)
 	rates = car._core.flight_telemetry(-1, -1).requested_rates
 	_check(not touch._r("stick").has_area() and rates.x > 1 and rates.y > 0.5 and rates.z > 1, "midair IMU switch preserves all three takeoff references")

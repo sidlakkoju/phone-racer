@@ -25,8 +25,8 @@ const JETS := ["Lift FL", "Lift FR", "Lift RL", "Lift RR", "Rear 1", "Rear 2", "
 const LESSONS := {
 	"Idle": "Hold J for lift. Release to coast. Landing assist levels the car and brakes automatically near the ground.",
 	"Flying": "W/S, A/D and Q/E command pitch, roll and yaw rates. Center the controls to stop spinning at the current angle.",
-	"Coasting": "Steer with your phone or W/S, A/D and Q/E. Landing assist takes over as you approach the ground.",
-	"Flare": "Landing assist is using the remaining pressure to level the car and slow the descent. No input needed.",
+	"Coasting": "Steer with your phone or W/S, A/D and Q/E. Release flight controls for landing assist.",
+	"Flare": "Landing assist is leveling and slowing the car. Steer, boost or apply lift to take control.",
 	"Run-up": "The motors and rear jets build forward speed. At 12.5 m/s the controller switches to vertical lift.",
 	"Boost": "Space fires the rear jets while you hold it. Braking cuts the burn. Available thrust falls below half pressure.",
 	"Launch": "All four rear jets push forward. They taper near 60 mph so the last burn stays close to the target.",

@@ -111,7 +111,7 @@ func _go() -> void:
 	var track := _rect("throttle_track")
 	var thr := Vector2(w * 0.8, track.position.y)
 	var half := Vector2(thr.x, track.get_center().y)
-	var brk := Vector2(w * 0.2, half.y)
+	var brk := _rect("brake_track").get_center()
 	var full_brake := Vector2(brk.x, thr.y)
 	var low := Vector2(thr.x, h - 5.0 * u)
 	_touch(1, low, true)

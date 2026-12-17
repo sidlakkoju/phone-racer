@@ -130,7 +130,7 @@ The simulator has no Metal support for Godot, so it renders with the OpenGL Comp
 | WASD / arrows | tilt, pedals | drive |
 | Space (hold) | Boost (hold) | fire the Roadster’s rear jets in any driving mode |
 | J (hold) | Fly (hold) | apply lift, release to coast, land automatically |
-| W / S, A / D, Q / E in flight | tilt forward/back, bank, turn | set pitch, roll and yaw rates |
+| W / S, A / D, Q / E in flight | stick and bank, or full IMU | set pitch, roll and yaw rates |
 | U / K | | Roadster Rocket, jump / kickflip |
 | Y | | Roadster Rocket, climb the Playground ramp and roll out of the overhang |
 | F | | Roadster Rocket, launch to 60 mph with four rear jets |
@@ -158,15 +158,16 @@ In the Roadster cockpit, click or tap the centre screen, then select **Open** on
 
 **Roadster Rocket** · Boost and Fly work in races, solo hot laps and Free Drive. You can hold them during the countdown to start at green. Hold **Space** or **Boost** for up to 80 kN of forward thrust, with or without throttle. Release or brake to cut the burn. Manual boost continues past 60 mph. The **F** launch stops at 60 mph.
 
-Hold **Fly** or **J** to lift off. Both mobile apps let you switch between **IMU** and **Stick** during flight and remember your choice. The phone’s position at takeoff sets neutral. Bank the phone to roll in either mode.
+Hold **Fly** or **J** to lift off. **Boost** sits above the larger **Fly** button beside the brake. Tap **Settings → Flight** in the mobile game or **More → Settings → Roadster flight controls** on the iPhone controller. Each app remembers its own choice.
 
-- **IMU** (default) · Tilt forward to lower the nose and turn the phone left or right to yaw.
-- **Stick** · A joystick appears just left of the throttle while airborne. Push up to lower the nose, pull down to raise it and move sideways to yaw. Lift your thumb to center the stick. On the iPhone controller, switch roll between **Relative** (your grip at takeoff) and **Absolute** (your steering center) under the roll gauge. Use **More → Center** to set the steering center.
+- **Stick · Absolute** (default) · Bank the phone to roll, with the same center you use to steer on the road. In the air, a stick appears just left of the throttle. Push up to lower the nose, pull down to raise it and move sideways to yaw. Lift your thumb to center the stick. On the controller, use **More → Center** to reset the steering center.
+- **Stick · Relative** · Use the same stick for pitch and yaw. Your grip at takeoff sets neutral roll for that flight.
+- **Full IMU** · Your grip at takeoff sets neutral for all three axes. Tilt forward to lower the nose, turn the phone to yaw and bank to roll.
 - **Keyboard** · Use **W/S** for pitch, **A/D** for roll and **Q/E** for yaw.
 
 Hold an input to keep rotating through a flip. Return to neutral to stop spinning at the current angle.
 
-Release **Fly** to coast. The same jets still steer the car in the air, including after a jump. Near the ground, landing assist automatically aligns the car with the surface and brakes the descent. It uses the remaining pressure, so a hard landing is possible with too little gas or too little room to recover. Release and press again after touchdown to take off. **R** resets the car and refills the tanks.
+Release **Fly** to coast. The jets still steer the car in the air, including after a jump. With the flight controls neutral, landing assist levels the car and slows the descent near the ground. **Fly**, **Boost** or any pitch, roll or yaw command immediately gives you control. Return to neutral to let the assist resume. A late release or low tank pressure can still lead to a hard landing. **R** resets the car and refills the tanks.
 
 **Playground stunts** · Choose Free Drive on the Playground. Press **Shift + U** or **Shift + K** to line up with the five parked cars, **Shift + Y** for the ramp or **Shift + F** for the runway. Let the car settle, release Shift and tap the same letter to start. Leave the fans on Auto or On for the ramp. The car stops on the wall, climbs onto the overhang, then rolls upright after the tyres leave the lip.
 

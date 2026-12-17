@@ -21,8 +21,8 @@ struct ContentView: View {
     @State private var manualHost = ""
     @State private var boosting = false
     @State private var flying = false
-    @AppStorage("flightStick") private var stickMode = false
-    @AppStorage("absoluteRoll") private var absoluteRoll = false
+    @AppStorage("flightControls") private var flightControls: FlightControls = .absolute
+    private var stickMode: Bool { flightControls != .imu }
     @GestureState private var stickInput = SIMD2<Float>.zero
     @State private var rewindHeld = false
     @State private var look = LookUI()
@@ -97,6 +97,7 @@ struct ContentView: View {
                 tuning: tuning,
                 menu: menu,
                 menuAvailable: game.menu != nil && !menu.visible,
+                flightControls: $flightControls,
                 onPair: {
                     showingSettings = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { scanning = true }
@@ -203,7 +204,7 @@ struct ContentView: View {
             .foregroundStyle(.white)
         }
         .ignoresSafeArea()
-        .onChange(of: absoluteRoll, initial: true) { _, absolute in
+        .onChange(of: flightControls == .absolute, initial: true) { _, absolute in
             link.setAbsoluteRoll(absolute)
         }
         .onChange(of: stickMode ? (showStick ? stickInput : .zero) : nil, initial: true) { _, input in
@@ -242,33 +243,44 @@ struct ContentView: View {
     }
 
     private func rocketControls(in center: CGRect) -> some View {
-        // Leave the camera pads and both original pedal strips untouched.
-        let reserveStick = game.supportsStick && stickMode
-        let stacked = center.height >= 346 && !diagnostics
-        let gap: CGFloat = 10
-        let layout = stacked ? AnyLayout(VStackLayout(spacing: gap)) : AnyLayout(HStackLayout(spacing: gap))
-        // Fit below the view controls and connection row. Align with the pedal bottoms.
-        let height = stacked ? min(62, (center.height - 218 - 2 * gap) / 2) : 46
-        let space = !stacked && reserveStick ? center.width - stickFrame(in: center).width - gap : center.width
-        let width = min(150, (space - gap) / 2)
-        let totalHeight = stacked ? 2 * height + gap : height
+        let available = center.height - 226
+        let stacked = available >= 112 && !diagnostics
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        let reserve = game.supportsStick && stickMode ? stickFrame(in: center).width + 10 : 0
+        let width = stacked ? min(164, (center.width - 10) / 2) : min(320, center.width - reserve)
+        let height = stacked ? min(186, available) : min(66, max(46, available - 72))
+        let span = stacked ? height : width
+        let gap = min(30, span * 0.15)
+        let split = span * (stacked ? 0.40 : 0.45)
+
+        // The artwork has a gap, but the hold pads meet. A tap in the gap favors Fly.
         return layout {
-            rocketButton("BOOST", held: $boosting, send: link.setBoost)
-            rocketButton("FLY", held: $flying, send: link.setFly)
+            rocketButton("BOOST", icon: "chevron.right.2", held: $boosting,
+                         edge: stacked ? .bottom : .trailing, inset: gap * 0.25, send: link.setBoost)
+                .frame(width: stacked ? width : split, height: stacked ? split : height)
+            rocketButton("FLY", icon: "chevron.up.2", held: $flying,
+                         edge: stacked ? .top : .leading, inset: gap * 0.75, send: link.setFly)
+                .frame(width: stacked ? width : span - split, height: stacked ? span - split : height)
         }
-        .frame(width: stacked ? width : 2 * width + gap, height: totalHeight)
-        .offset(x: center.minX, y: center.maxY - totalHeight)
+        .frame(width: width, height: height)
+        .offset(x: center.minX, y: center.maxY - height)
         .onDisappear { releaseJets() }
     }
 
-    private func rocketButton(_ name: String, held: Binding<Bool>, send: @escaping (Bool) -> Void) -> some View {
-        Text(name)
-            .font(Gr.title(16)).slanted()
+    private func rocketButton(_ name: String, icon: String, held: Binding<Bool>,
+                              edge: Edge.Set, inset: CGFloat, send: @escaping (Bool) -> Void) -> some View {
+        let lift = name == "FLY"
+        return HStack(spacing: 7) {
+            Image(systemName: icon).font(.system(size: 13, weight: .black))
+            Text(name).font(Gr.title(lift ? 19 : 16)).slanted().lineLimit(1).minimumScaleFactor(0.7)
+        }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .foregroundStyle(held.wrappedValue ? Gr.ink : .white)
-            .background(held.wrappedValue ? Gr.amber : Gr.tile, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .foregroundStyle(held.wrappedValue || lift ? Gr.ink : .white)
+            .background(held.wrappedValue ? Gr.amber : (lift ? Gr.cream : Gr.tile),
+                        in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             .scaleEffect(held.wrappedValue ? 0.96 : 1)
             .animation(Gr.snap, value: held.wrappedValue)
+            .padding(edge, inset)
             .overlay {
                 HoldPad { down in
                     held.wrappedValue = down
@@ -328,14 +340,8 @@ struct ContentView: View {
                 .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
             .buttonStyle(GrPress())
-            VStack(spacing: 0) {
-                let roll = game.rocket >= 0 && game.supportsStick && stickMode
-                TimelineView(.animation) { _ in
-                    TiltGauge(angle: link.currentSteer(), roll: roll)
-                }
-                if roll {
-                    rollSelector
-                }
+            TimelineView(.animation) { _ in
+                TiltGauge(angle: link.currentSteer())
             }
             .frame(maxWidth: .infinity)
             VStack(spacing: 6) {
@@ -364,34 +370,6 @@ struct ContentView: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("REWIND")
         }
-    }
-
-    private var rollSelector: some View {
-        HStack(spacing: 0) {
-            ForEach([false, true], id: \.self) { absolute in
-                Button {
-                    absoluteRoll = absolute
-                    haptics.tap()
-                } label: {
-                    Text(absolute ? "ABSOLUTE" : "RELATIVE")
-                        .font(Gr.mono(11))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 28)
-                        .foregroundStyle(absolute == absoluteRoll ? Gr.ink : .white)
-                        .background(absolute == absoluteRoll ? Gr.cream : .clear, in: Capsule())
-                        .padding(.vertical, 7)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(absolute ? "Absolute roll from steering center" : "Relative roll from takeoff")
-                .accessibilityAddTraits(absolute == absoluteRoll ? .isSelected : [])
-            }
-        }
-        .padding(.horizontal, 2)
-        .frame(maxWidth: 164)
-        .background { Capsule().fill(Gr.tile).frame(height: 32) }
     }
 
     private func driveDeck(stickInset: CGFloat) -> some View {
@@ -493,29 +471,6 @@ struct ContentView: View {
             .contentShape(Rectangle())
             .onLongPressGesture { enteringHost = true }
             Spacer(minLength: 4)
-            if game.rocket >= 0 && game.supportsStick {
-                HStack(spacing: 0) {
-                    ForEach([false, true], id: \.self) { stick in
-                        Button {
-                            stickMode = stick
-                            haptics.tap()
-                        } label: {
-                            Text(stick ? "STICK" : "IMU")
-                                .font(Gr.mono(11))
-                                .frame(width: 54, height: 26)
-                                .foregroundStyle(stick == stickMode ? Gr.ink : .white)
-                                .background(stick == stickMode ? Gr.cream : .clear, in: Capsule())
-                                .padding(.vertical, 8)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(stick ? "Stick with motion roll" : "Full motion")
-                        .accessibilityAddTraits(stick == stickMode ? .isSelected : [])
-                    }
-                }
-                .padding(.horizontal, 2)
-                .background { Capsule().fill(Gr.tile).frame(height: 30) }
-            }
             Button {
                 haptics.tap()
                 moreOpen.toggle()
@@ -945,7 +900,6 @@ struct ContentView: View {
 
 struct TiltGauge: View {
     let angle: Double
-    let roll: Bool
 
     var body: some View {
         let degrees = angle * 180 / .pi
@@ -974,13 +928,13 @@ struct TiltGauge: View {
                         .position(x: c.x + cos(a.radians) * r, y: c.y + sin(a.radians) * r)
                 }
             }
-            .frame(height: roll ? 20 : 42)
+            .frame(height: 42)
             Text(String(format: "%@%.1f°", degrees >= 0 ? "+" : "−", abs(degrees)))
-                .font(Gr.display(roll ? 26 : 40))
+                .font(Gr.display(40))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-            Text(roll ? "ROLL" : "TILT")
+            Text("TILT")
                 .font(Gr.mono(10))
                 .tracking(1.5)
                 .foregroundStyle(Color(white: 0.55))
