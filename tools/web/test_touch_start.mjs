@@ -20,6 +20,34 @@ async function launch(guard, early) {
 		if (msg.text().startsWith('Shader warm-up:')) warmups++;
 		if (/SCRIPT ERROR|Parse Error|Invalid call|GL_OUT_OF_MEMORY|context lost/i.test(msg.text())) errors.push(msg.text());
 	});
+	// The first auto-landing used to compile both exhaust shaders mid-drive.
+	// Track the actual WebGL programs so the route must exercise the jets.
+	if (!early) await page.addInitScript(() => {
+		const gl = WebGL2RenderingContext.prototype;
+		const shaders = new WeakSet();
+		const programs = new WeakSet();
+		const state = window.landingTest = { driving: false, linked: 0, late: 0, used: false };
+		const { shaderSource, attachShader, linkProgram, useProgram } = gl;
+		gl.shaderSource = function (shader, source) {
+			if (source.includes('m_turbulence')) shaders.add(shader);
+			return shaderSource.call(this, shader, source);
+		};
+		gl.attachShader = function (program, shader) {
+			if (shaders.has(shader)) programs.add(program);
+			return attachShader.call(this, program, shader);
+		};
+		gl.linkProgram = function (program) {
+			if (programs.has(program)) {
+				state.linked++;
+				if (state.driving) state.late++;
+			}
+			return linkProgram.call(this, program);
+		};
+		gl.useProgram = function (program) {
+			if (state.driving && programs.has(program)) state.used = true;
+			return useProgram.call(this, program);
+		};
+	});
 	await page.goto(`${site}/?touch=1&pack=mobile&${early ? 'packs=hold&' : ''}GFX_GUARD=${guard}`);
 	// Simulate an available sensor. Permission handling needs a real phone.
 	await page.evaluate(() => { window.phoneRacer.tilt.ok = true; });
@@ -73,6 +101,29 @@ async function launch(guard, early) {
 		await page.touchscreen.tap(375, 30);
 		await page.waitForFunction(() => window.phoneRacer.menuScreen === 'car');
 		console.log('Returned to Car after 12 track switches');
+
+		await page.touchscreen.tap(441, 30);
+		await page.waitForFunction(() => window.phoneRacer.menuScreen === 'track');
+		await page.waitForFunction(() => window.phoneRacer.menuTrack === 'circuit');
+		await page.touchscreen.tap(130, 125);
+		await page.waitForFunction(() => window.phoneRacer.menuTrack === 'playground');
+		await page.touchscreen.tap(760, 300);
+		await page.waitForFunction(() => window.phoneRacer.menuScreen === 'mode');
+		await page.touchscreen.tap(760, 300);
+		await page.waitForFunction(() => window.phoneRacer.menuScreen === '');
+		await page.evaluate(() => { window.landingTest.driving = true; });
+		// The Roadster spawns facing away from the circuit. Reverse straight
+		// across the meadow, looking back toward the approaching raceway.
+		await page.keyboard.down('q');
+		await page.keyboard.down('s');
+		await page.waitForFunction(() => window.landingTest.used, null, { timeout: 90000 });
+		await page.waitForTimeout(3000);
+		await page.keyboard.up('s');
+		await page.keyboard.up('q');
+		const landing = await page.evaluate(() => window.landingTest);
+		assert.ok(landing.linked > 0);
+		assert.equal(landing.late, 0);
+		console.log('Reached the circuit with no new exhaust programs');
 	}
 	assert.equal(navigations, 1);
 	assert.equal(await page.locator('#failed').isHidden(), true);

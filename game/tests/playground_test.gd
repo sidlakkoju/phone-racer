@@ -45,6 +45,35 @@ func _check(ok: bool, what: String) -> void:
 		failed = true
 
 
+# Check the actual rendered footprints, including the grass fringe in the
+# pavement shaders. Overlap can flash in the flyover even with a slight lift.
+func _check_ground(pg: Playground) -> void:
+	var paving: Array[Rect2] = []
+	var area := 0.0
+	for part in ["Runway", "Taxiway", "Pad"]:
+		var piece := pg.get_node(part) as MeshInstance3D
+		var box := piece.global_transform * piece.get_aabb()
+		var rect := Rect2(box.position.x, box.position.z, box.size.x, box.size.z)
+		_check(box.position.y == 0.0 and not paving.any(func(r: Rect2) -> bool: return r.intersects(rect)),
+				"%s lies flush without overlapping other pavement" % part)
+		paving.append(rect)
+		area += rect.get_area()
+	var meadow := drive.get_node("ProvingGround").find_children("*", "MeshInstance3D", true, false)
+	var overlap := false
+	for node: MeshInstance3D in meadow:
+		var faces := node.mesh.get_faces()
+		for i in range(0, faces.size(), 3):
+			var a := node.to_global(faces[i])
+			var b := node.to_global(faces[i + 1])
+			var c := node.to_global(faces[i + 2])
+			var bounds := Rect2(Vector2(a.x, a.z), Vector2.ZERO).expand(Vector2(b.x, b.z)).expand(Vector2(c.x, c.z))
+			for rect in paving:
+				overlap = overlap or rect.intersects(bounds)
+			area += (b - a).cross(c - a).length() * 0.5
+	_check(not overlap, "no meadow triangles under the playground")
+	_check(absf(area - ProvingGround.GROUND_SIZE ** 2) < 2.0, "meadow and pavement cover the entire ground")
+
+
 func _next() -> void:
 	stage += 1
 	mark = t
@@ -67,6 +96,7 @@ func _physics_process(delta: float) -> bool:
 		2:
 			if t - mark > 2.0:
 				var pg := drive.playground
+				_check_ground(pg)
 				_check(drive.place == "playground", "free drive on the playground goes there (place %s)" % drive.place)
 				_check(car.definition.id == "roadster", "driving the Roadster")
 				_check(pg.pieces.size() == Playground.LAYOUT.size(), "every piece loaded (%d of %d)" % [pg.pieces.size(), Playground.LAYOUT.size()])

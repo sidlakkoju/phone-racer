@@ -92,6 +92,9 @@ func _go() -> void:
 			if not ShaderWarmup.planned.has(m.get_rid()):
 				missing.append("%s %s" % [g.get_path(), m])
 	_check(missing.is_empty(), "every material in the scene is drawn (%d missing%s)" % [missing.size(), (": " + str(missing.slice(0, 3))) if not missing.is_empty() else ""])
+	for shader: Shader in [preload("res://scripts/car/cold_gas.gdshader"), preload("res://scripts/car/cold_gas_mist.gdshader")]:
+		_check(ShaderWarmup.planned_keys.has(shader.get_rid()), "warmed before the first landing: " + shader.resource_path)
+	_check(d.car._gas == null and d.car._jet_forces.is_empty(), "warming the jets leaves the player's car idle")
 	_check(_drawn(d.line_view), "the hidden racing line is drawn")
 	_check(_drawn(d.planner_view), "the hidden planner overlay is drawn")
 	_check(_drawn(d.track.surfaces.marks), "the tyre marks are drawn")

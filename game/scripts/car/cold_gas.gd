@@ -27,15 +27,26 @@ var _rng := RandomNumberGenerator.new()
 var _ray := PhysicsRayQueryParameters3D.new()
 
 
-func _init(nozzles: Array[Node3D]) -> void:
-	_rng.seed = 9283
-	_ray.collision_mask = Car.GROUND_LAYER
+# Share the same noise across the web warm-up and the first actual landing.
+static var _turbulence: ImageTexture
+
+
+static func _noise_texture() -> ImageTexture:
+	if _turbulence != null:
+		return _turbulence
 	var noise := FastNoiseLite.new()
 	noise.frequency = 0.065
 	noise.fractal_octaves = 4
 	var image := noise.get_seamless_image(128, 128)
 	image.generate_mipmaps()
-	var texture := ImageTexture.create_from_image(image)
+	_turbulence = ImageTexture.create_from_image(image)
+	return _turbulence
+
+
+func _init(nozzles: Array[Node3D]) -> void:
+	_rng.seed = 9283
+	_ray.collision_mask = Car.GROUND_LAYER
+	var texture := _noise_texture()
 	var core := ShaderMaterial.new()
 	core.shader = preload("res://scripts/car/cold_gas.gdshader")
 	core.set_shader_parameter("turbulence", texture)
