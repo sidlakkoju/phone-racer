@@ -5,8 +5,8 @@
     "one when it needs a file in it (scripts/web/web_content.gd). Patterns are matched against whole paths",
     "under res://; * crosses folders. A file left out stays in the core, which is always safe.",
     "tools/web/pack_check.gd fails the build when a file in the core refers to one moved here.",
-    "phones_on_demand: phones download the pack at once but only into the service worker's cache, and",
-    "load it when the game asks for it (shell.html), to keep the tab's memory down."
+    "phones_on_demand: phones wait to download this pack until the game asks for it.",
+    "This keeps optional downloads out of the first menu on memory-constrained devices."
   ],
   "packs": [
     {

@@ -246,8 +246,9 @@ window.phoneRacer = {
 // (third...) frame. Engine.max_fps would instead skip frames by the clock, which
 // beats against the display.
 //
-// Allow a Retina phone canvas up to 3x. Keep the tablet cap at 2x to
-// bound the HUD buffers. Graphics.web_density budgets the 3D separately.
+// The 3D budget alone leaves the window, swap buffers and HUD at full Retina
+// resolution. Bound those too, including on rotation and large tablets. At
+// canvas resolution View3D also skips a full-size intermediate FXAA target.
 (function () {
 	const pr = window.phoneRacer;
 	const raf = window.requestAnimationFrame.bind(window);
@@ -313,18 +314,18 @@ window.phoneRacer = {
 		const own = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
 		const proto = Object.getOwnPropertyDescriptor(Window.prototype, 'devicePixelRatio');
 		const read = (own && own.get) || (proto && proto.get);
-		if (read) {
-			try {
-				Object.defineProperty(window, 'devicePixelRatio', {
-					configurable: true,
-					get() {
-						const real = read.call(window) || 1;
-						pr.realPixelRatio = real;
-						return Math.min(real, Math.min(screen.width, screen.height) < 600 ? 3 : 2);
-					},
-				});
-			} catch (e) { /* keep the real ratio */ }
-		}
+		const initial = pr.realPixelRatio;
+		try {
+			Object.defineProperty(window, 'devicePixelRatio', {
+				configurable: true,
+				get() {
+					const real = read ? read.call(window) || 1 : initial;
+					pr.realPixelRatio = real;
+					const pixels = Math.max(1, screen.width * screen.height);
+					return Math.min(real, 2, Math.max(1, Math.sqrt(1920 * 1080 / pixels)));
+				},
+			});
+		} catch (e) { /* keep the real ratio */ }
 	}
 }());
 </script>
@@ -529,10 +530,8 @@ const engine = new Engine(GODOT_CONFIG);
 // between frames and the game mounts it (onPack, scripts/web/web_content.gd). When the
 // game needs one first it asks for it (wantPack), and waits behind its busy card.
 //
-// Phones fetch the big ones that are seldom used (phones_on_demand) at once too, but
-// only into the worker's cache: a pack in the file system takes its size in memory for
-// as long as the page is open, and iPhone Safari closes a tab past a few hundred MB.
-// When the game asks for one, it is read back from the device.
+// On phones wait for a selection before fetching large optional packs. Even
+// a cache-only fetch can buffer the entire response during the first flyover.
 // ?packs=eager or lazy forces either way; ?packs=hold fetches nothing until asked.
 (function () {
 	const pr = window.phoneRacer;
@@ -583,7 +582,7 @@ const engine = new Engine(GODOT_CONFIG);
 
 	function prefetch() {
 		if (prefetching || mode === 'hold') return;
-		const p = [...packs.values()].find((q) => q.state === 'waiting' && !q.job);
+		const p = [...packs.values()].find((q) => !q.onDemand && q.state === 'waiting' && !q.job);
 		if (!p) return;
 		prefetching = true;
 		load(p).then(() => { prefetching = false; prefetch(); });
@@ -596,12 +595,11 @@ const engine = new Engine(GODOT_CONFIG);
 
 	async function run(p) {
 		for (;;) {
-			const keep = p.wanted || !p.onDemand;
 			p.state = 'loading';
 			p.got = 0;
 			let bytes;
 			try {
-				bytes = await download(p, keep);
+				bytes = await download(p);
 			} catch (e) {
 				console.warn('Pack ' + p.name + ': ' + (e && e.message || e));
 				p.fails += 1;
@@ -612,20 +610,14 @@ const engine = new Engine(GODOT_CONFIG);
 				await new Promise((r) => setTimeout(r, Math.min(p.wanted ? 4000 : 15000, 1000 * 2 ** p.fails)));
 				continue;
 			}
-			if (bytes) {
-				await betweenFrames();
-				deliver(p, bytes);
-				return;
-			}
-			p.state = 'cached';
-			// Asked for while it downloaded only for the cache: read it back now.
-			if (!p.wanted) return;
+			await betweenFrames();
+			deliver(p, bytes);
+			return;
 		}
 	}
 
-	// The bytes, or with keep false, just the download (the worker keeps a copy). A
-	// download with no bytes for STALL_MS is dropped, to be tried again.
-	async function download(p, keep) {
+	// Drop a download with no bytes for STALL_MS and try again.
+	async function download(p) {
 		const abort = new AbortController();
 		let timer = 0;
 		const kick = () => {
@@ -636,7 +628,7 @@ const engine = new Engine(GODOT_CONFIG);
 		try {
 			const response = await fetch(p.file, { priority: p.wanted ? 'high' : 'low', signal: abort.signal });
 			if (!response.ok) throw new Error(p.file + ': HTTP ' + response.status);
-			const out = keep ? new Uint8Array(p.size) : null;
+			const out = new Uint8Array(p.size);
 			let at = 0;
 			const reader = response.body.getReader();
 			for (;;) {
@@ -644,7 +636,7 @@ const engine = new Engine(GODOT_CONFIG);
 				if (done) break;
 				kick();
 				if (at + value.length > p.size) throw new Error(p.file + ' is larger than config.js says');
-				if (out) out.set(value, at);
+				out.set(value, at);
 				at += value.length;
 				p.got = at;
 			}

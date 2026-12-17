@@ -373,7 +373,10 @@ func _bake() -> void:
 		texture = null
 		_push(true)
 		return
-	var tiles := maxi(texels / TILE, 1)
+	# A touch bake shares the GPU with the opening menu. Quarter the colour,
+	# depth and readback buffers without changing the finished map.
+	var tile_limit := 1024 if WebPage.touch() else TILE
+	var tiles := maxi(texels / tile_limit, 1)
 	var tile := texels / tiles
 	if _bake_material == null:
 		_bake_material = ShaderMaterial.new()
