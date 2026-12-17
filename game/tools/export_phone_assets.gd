@@ -217,6 +217,8 @@ func _export_built_car(def: CarDefinition) -> String:
 	car.definition = def
 	car.tuning = tuning
 	car.body_color = def.paint(0)
+	# SceneKit supplies the floor shadow. Build the same display car as the showroom.
+	car.contact_shadow = false
 	get_root().add_child(car)
 	for m: BaseMaterial3D in car._paint_materials:
 		m.resource_name = "paint"
@@ -257,7 +259,10 @@ func _export_built_car(def: CarDefinition) -> String:
 func _drop_hidden(node: Node) -> void:
 	for child in node.get_children():
 		var n3 := child as Node3D
-		if n3 != null and not n3.visible:
+		# glTF has no shadows-only flag, so these meshes would cover the real body and wheels.
+		var geometry := child as GeometryInstance3D
+		var shadow_only := geometry != null and geometry.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		if (n3 != null and not n3.visible) or shadow_only:
 			node.remove_child(child)
 			child.free()
 		else:
