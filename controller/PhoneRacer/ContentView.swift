@@ -22,6 +22,7 @@ struct ContentView: View {
     @State private var boosting = false
     @State private var flying = false
     @AppStorage("flightStick") private var stickMode = false
+    @AppStorage("absoluteRoll") private var absoluteRoll = false
     @GestureState private var stickInput = SIMD2<Float>.zero
     @State private var rewindHeld = false
     @State private var look = LookUI()
@@ -202,6 +203,9 @@ struct ContentView: View {
             .foregroundStyle(.white)
         }
         .ignoresSafeArea()
+        .onChange(of: absoluteRoll, initial: true) { _, absolute in
+            link.setAbsoluteRoll(absolute)
+        }
         .onChange(of: stickMode ? (showStick ? stickInput : .zero) : nil, initial: true) { _, input in
             link.setFlightStick(input)
         }
@@ -324,8 +328,14 @@ struct ContentView: View {
                 .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
             .buttonStyle(GrPress())
-            TimelineView(.animation) { _ in
-                TiltGauge(angle: link.currentSteer())
+            VStack(spacing: 0) {
+                let roll = game.rocket >= 0 && game.supportsStick && stickMode
+                TimelineView(.animation) { _ in
+                    TiltGauge(angle: link.currentSteer(), roll: roll)
+                }
+                if roll {
+                    rollSelector
+                }
             }
             .frame(maxWidth: .infinity)
             VStack(spacing: 6) {
@@ -354,6 +364,34 @@ struct ContentView: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("REWIND")
         }
+    }
+
+    private var rollSelector: some View {
+        HStack(spacing: 0) {
+            ForEach([false, true], id: \.self) { absolute in
+                Button {
+                    absoluteRoll = absolute
+                    haptics.tap()
+                } label: {
+                    Text(absolute ? "ABSOLUTE" : "RELATIVE")
+                        .font(Gr.mono(11))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 28)
+                        .foregroundStyle(absolute == absoluteRoll ? Gr.ink : .white)
+                        .background(absolute == absoluteRoll ? Gr.cream : .clear, in: Capsule())
+                        .padding(.vertical, 7)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(absolute ? "Absolute roll from steering center" : "Relative roll from takeoff")
+                .accessibilityAddTraits(absolute == absoluteRoll ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 2)
+        .frame(maxWidth: 164)
+        .background { Capsule().fill(Gr.tile).frame(height: 32) }
     }
 
     private func driveDeck(stickInset: CGFloat) -> some View {
@@ -907,6 +945,7 @@ struct ContentView: View {
 
 struct TiltGauge: View {
     let angle: Double
+    let roll: Bool
 
     var body: some View {
         let degrees = angle * 180 / .pi
@@ -935,13 +974,13 @@ struct TiltGauge: View {
                         .position(x: c.x + cos(a.radians) * r, y: c.y + sin(a.radians) * r)
                 }
             }
-            .frame(height: 42)
+            .frame(height: roll ? 20 : 42)
             Text(String(format: "%@%.1f°", degrees >= 0 ? "+" : "−", abs(degrees)))
-                .font(Gr.display(40))
+                .font(Gr.display(roll ? 26 : 40))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-            Text("TILT")
+            Text(roll ? "ROLL" : "TILT")
                 .font(Gr.mono(10))
                 .tracking(1.5)
                 .foregroundStyle(Color(white: 0.55))

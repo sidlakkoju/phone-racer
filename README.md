@@ -161,7 +161,7 @@ In the Roadster cockpit, click or tap the centre screen, then select **Open** on
 Hold **Fly** or **J** to lift off. Both mobile apps let you switch between **IMU** and **Stick** during flight and remember your choice. The phone’s position at takeoff sets neutral. Bank the phone to roll in either mode.
 
 - **IMU** (default) · Tilt forward to lower the nose and turn the phone left or right to yaw.
-- **Stick** · A joystick appears just left of the throttle while airborne. Push up to lower the nose, pull down to raise it and move sideways to yaw. Lift your thumb to center the stick.
+- **Stick** · A joystick appears just left of the throttle while airborne. Push up to lower the nose, pull down to raise it and move sideways to yaw. Lift your thumb to center the stick. On the iPhone controller, switch roll between **Relative** (your grip at takeoff) and **Absolute** (your steering center) under the roll gauge. Use **More → Center** to set the steering center.
 - **Keyboard** · Use **W/S** for pitch, **A/D** for roll and **Q/E** for yaw.
 
 Hold an input to keep rotating through a flip. Return to neutral to stop spinning at the current angle.

@@ -80,6 +80,17 @@ func _run() -> void:
 	touch._down(2, fly)
 	await _wait(90)
 	_check(car._core.flight_telemetry(-1, -1).requested_rates == Vector3.ZERO, "takeoff captures all three neutral axes")
+	var phone := drive.receiver
+	var grip := phone.steer_rad
+	var held := phone.buttons
+	phone.buttons |= PhoneReceiver.STICK | PhoneReceiver.ABSOLUTE_ROLL
+	_check(drive._pilot_target().z < -0.1, "absolute roll uses the centered steering angle at takeoff")
+	phone.steer_rad = 0
+	_check(drive._pilot_target().z == 0, "returning to steering center stops absolute roll")
+	phone.buttons &= ~PhoneReceiver.ABSOLUTE_ROLL
+	_check(drive._pilot_target().z > 0.1, "switching to relative restores the original takeoff reference")
+	phone.steer_rad = grip
+	phone.buttons = held
 	_check(car.pilot_mode() == 1 and car.linear_velocity.y > 5 and car.input_throttle > 0.99, "hold Fly to climb while accelerating")
 	touch._up(1, gas, false)
 	touch._down(1, boost)

@@ -15,6 +15,7 @@ const INPUT_STICK_SIZE := 60
 const BOOST := 512
 const FLY := 1024
 const STICK := 2048
+const ABSOLUTE_ROLL := 4096
 const ECHO_SIZE := 24
 const SEQ_MOD := 0x100000000
 const SEQ_HALF := 0x80000000

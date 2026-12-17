@@ -240,6 +240,7 @@ func _send_state(delta: float) -> void:
 		"rocket": drive.car.fuel_percent() if drive.rocket_available() else -1,
 		"pilot": drive.car.pilot_mode(),
 		"flight_stick": true,
+		"absolute_roll": true,
 		"paused": paused,
 		"rewinding": rewinding,
 		"history": snappedf(history_seconds(), 0.1),
