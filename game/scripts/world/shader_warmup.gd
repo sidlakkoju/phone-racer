@@ -299,6 +299,12 @@ func _add_spares() -> void:
 		if not is_inside_tree():
 			return
 		Graphics.apply_car(c, false)
+		if def.id == "roadster":
+			# A bump on the way to the circuit can arm auto-landing. Warm
+			# both exhaust draws on the spare, without starting a flight.
+			var nozzle := Node3D.new()
+			c.add_child(nozzle)
+			c.add_child(Car.ColdGas.new([nozzle]))
 		await get_tree().process_frame
 		if not is_inside_tree():
 			return

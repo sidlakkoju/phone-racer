@@ -42,7 +42,9 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   (`game/scripts/world/shader_warmup.gd`) draws the materials of the loaded
   cars and scenery, hidden ones included, in each light context they can meet
   (none, omni, spot, both, shadowed spot). Meshes and instanced meshes share
-  a single triangle in front of the warm-up camera. The pass
+  a single triangle in front of the warm-up camera. The spare Roadster also
+  prepares its exhaust and mist shaders for the first auto-landing, which
+  can happen crossing the meadow from the playground to the circuit. The pass
   runs offscreen while the first touch menu is interactive. The stock terrain
   collision body joins the scene after the shadow bake finishes. Touch builds
   read that map back in four 1024 × 1024 tiles to limit temporary allocations.
@@ -206,7 +208,9 @@ WebKit. It tries the steering button during and after loading, holds optional
 packs, checks the canvas and render sizes at both ends of the automatic scale,
 and reports time to the menu from the page's `phone-racer-menu` mark. The
 test simulates tilt input, taps both Track buttons, alternates between the
-built-in tracks twelve times and checks that the page stays loaded.
+built-in tracks twelve times, then reverses from Roadster Playground toward
+Monkey Raceway. It checks that the jets fire without linking a new exhaust
+program during the drive and that the page stays loaded.
 Check permission prompts, frame rate and memory on a physical phone.
 
 ```bash
