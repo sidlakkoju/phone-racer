@@ -43,9 +43,13 @@ body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit
 .label { font: 600 12px/1.4 "JetBrains Mono", ui-monospace, monospace; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); margin: 0; }
 .card { background: var(--glass); border: 1px solid var(--hairline); border-radius: 22px; padding: 22px 26px; width: min(440px, 100%); box-sizing: border-box; }
 .bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; margin-top: 14px; }
-.bar > div { height: 100%; width: 0; background: var(--text); border-radius: 3px; transition: width 0.2s ease-out; }
-.bar.busy > div { width: 30%; animation: busy 1.1s ease-in-out infinite alternate; }
-@keyframes busy { from { transform: translateX(-10%); } to { transform: translateX(240%); } }
+/* Keep the fill at full size and slide it under the clip. Chrome can interpolate
+   the transform between reports even while a shader link holds the game thread. */
+.bar > div, .bar.busy::after { height: 100%; background: var(--text); border-radius: inherit; will-change: transform; }
+.bar > div { transform: translateX(-100%); transition: transform 320ms cubic-bezier(0.12, 0.7, 0.3, 1); }
+.bar.busy > div { display: none; }
+.bar.busy::after { content: ""; display: block; width: 30%; animation: busy 1.1s ease-in-out infinite alternate; }
+@keyframes busy { from { transform: translateX(0); } to { transform: translateX(233.333%); } }
 .row { display: flex; justify-content: space-between; gap: 12px; }
 .hints { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; text-align: left; margin: 0; }
 .hints dt { font: 600 12px/1.6 "JetBrains Mono", ui-monospace, monospace; color: var(--text); white-space: nowrap; }
@@ -704,6 +708,13 @@ const engine = new Engine(GODOT_CONFIG);
 	}
 	document.getElementById('reload').addEventListener('click', () => location.reload());
 
+	// The download, first build and in-game cards all use the same progress track.
+	function progress(track, fraction) {
+		track.classList.toggle('busy', fraction < 0);
+		track.firstElementChild.style.transform = fraction < 0 ? '' :
+			'translateX(' + (100 * (Math.min(fraction, 1) - 1)).toFixed(2) + '%)';
+	}
+
 	// The engine is running, but the game builds its first scene before it draws;
 	// web_page.gd calls onGameReady from its first frame.
 	function started() {
@@ -714,21 +725,12 @@ const engine = new Engine(GODOT_CONFIG);
 		}
 		stage.textContent = 'Building the circuit';
 		amount.textContent = '';
-		bar.classList.add('busy');
-		bar.firstElementChild.style.width = '';
-		// The first track build reports its progress (scripts/web/boot_web.gd); below 0
-		// is a part that can't, and the bar goes back to its busy animation.
+		progress(bar, -1);
 		window.phoneRacer.buildProgress = function (text, fraction) {
-			stage.textContent = text;
-			if (fraction < 0) {
-				amount.textContent = '';
-				bar.classList.add('busy');
-				bar.firstElementChild.style.width = '';
-				return;
-			}
-			bar.classList.remove('busy');
-			bar.firstElementChild.style.width = (100 * fraction).toFixed(1) + '%';
-			amount.textContent = Math.round(100 * fraction) + '%';
+			if (stage.textContent !== text) stage.textContent = text;
+			progress(bar, fraction);
+			const value = fraction < 0 ? '' : Math.round(100 * fraction) + '%';
+			if (amount.textContent !== value) amount.textContent = value;
 		};
 		if (window.phoneRacer.gameReady) showGame();
 		else window.phoneRacer.onGameReady = function () { window.phoneRacer.gameReady = true; showGame(); };
@@ -786,8 +788,15 @@ const engine = new Engine(GODOT_CONFIG);
 	// The busy card (web_page.gd busy()): over the game's own card when it gives its
 	// place (x, y, w, h and the interface's size vw, vh in its units), else low centre.
 	const busy = document.getElementById('busy');
+	const busyBar = busy.querySelector('.bar');
+	const busyStage = document.getElementById('busy-stage');
+	window.phoneRacer.busyStage = function (text, fraction) {
+		const label = fraction < 0 ? text : text + '  ' + Math.round(100 * fraction) + '%';
+		if (busyStage.textContent !== label) busyStage.textContent = label;
+		progress(busyBar, fraction);
+	};
 	window.phoneRacer.busy = function (card) {
-		document.getElementById('busy-stage').textContent = card.stage || '';
+		window.phoneRacer.busyStage(card.stage || '', -1);
 		document.getElementById('busy-title').textContent = card.title || '';
 		const u = card.vh > 0 ? innerHeight / card.vh : innerHeight / 900;
 		busy.style.setProperty('--u', u + 'px');
@@ -908,8 +917,7 @@ const engine = new Engine(GODOT_CONFIG);
 			...(pack ? { mainPack: pack.file, fileSizes: Object.assign({}, GODOT_CONFIG.fileSizes, { [pack.file]: pack.size }) } : {}),
 			onProgress: function (current, total) {
 				if (current > 0 && total > 0) {
-					bar.classList.remove('busy');
-					bar.firstElementChild.style.width = (100 * current / total).toFixed(1) + '%';
+					progress(bar, current / total);
 					amount.textContent = Math.round(current / 1048576) + ' / ' + Math.round(total / 1048576) + ' MB';
 					if (current >= total) stage.textContent = 'Starting';
 				}
