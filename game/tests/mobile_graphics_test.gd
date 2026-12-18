@@ -22,6 +22,11 @@ func _initialize() -> void:
 	_check(Graphics.tier_count() == Graphics.TIERS.size() - 1, "phones don't offer the max tier")
 	OS.set_environment("GFX_MOBILE", "")
 	_check(Graphics.tier_count() == Graphics.TIERS.size(), "the Mac offers every tier")
+	var boot: Node = load(ProjectSettings.get_setting("application/run/main_scene.ios_metal")).instantiate()
+	var world: SubViewport = boot.get_node("World")
+	_check(world.msaa_3d == Viewport.MSAA_2X and world.msaa_3d == ProjectSettings.get_setting("rendering/anti_aliasing/quality/msaa_3d.ios_metal"), "Metal compiles for the same MSAA as the iOS viewport")
+	_check(world.scaling_3d_scale < 1.0 and world.render_target_update_mode == SubViewport.UPDATE_ONCE and world.has_node("Camera3D"), "the iOS splash renders one scaled 3D frame")
+	boot.free()
 	for t: String in Graphics.TIERS:
 		var other := Graphics.table(t).duplicate()
 		Graphics._mobile(other, t, false)
@@ -29,7 +34,7 @@ func _initialize() -> void:
 		var s := Graphics.table(t).duplicate()
 		Graphics._mobile(s, t, true)
 		var internal: float = s.scale * s.output
-		_check(s.aa == "msaa2" and s.scale_mode == "metalfx_spatial" and not s.ssao, "%s on iOS uses 2x MSAA and spatial MetalFX without SSAO" % t)
+		_check(s.aa == "msaa2" and s.scale < 1.0 and s.scale_mode == "metalfx_spatial" and not s.ssao, "%s on iOS uses 2x MSAA and spatial MetalFX without SSAO" % t)
 		_check(internal >= 0.49 and internal <= 0.76, "%s on mobile renders at %.2f of the panel" % [t, internal])
 		_check(s.output < 1.0 and s.output >= 0.6, "%s on mobile outputs 3D at %.2f of the panel" % [t, s.output])
 		_check(s.shadow_atlas <= 4096 and s.positional_atlas <= 2048 and not s.ssr and not s.ssil and not s.sdfgi, "%s on mobile caps shadows and drops SSR, SSIL and SDFGI" % t)

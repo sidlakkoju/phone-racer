@@ -1,7 +1,7 @@
 class_name RaceTrack
 extends Node3D
 
-const BAKED := "res://web_circuit.res"
+const BAKED := "res://baked_start/circuit.res"
 const CONTROL_POINTS := [
 	Vector2(-200, 0), Vector2(150, 0), Vector2(230, -15), Vector2(260, -70),
 	Vector2(255, -130), Vector2(215, -165), Vector2(150, -170), Vector2(120, -200),
@@ -82,6 +82,7 @@ var defer_terrain_collision := false
 var finished := false
 ## Keep the packed scenes in ResourceLoader's cache until finish() takes their meshes.
 var _models: Array[Resource] = []
+var _baked_models: Array = []
 
 
 func _ready() -> void:
@@ -91,7 +92,7 @@ func _ready() -> void:
 		finish()
 
 
-## The web export includes this generator's exact output for the stock circuit.
+## The web and iOS exports include this generator's exact output for the stock circuit.
 ## Return zero for a missing or stale resource so the normal build can take over.
 func restore_circuit(cps: PackedVector2Array) -> int:
 	if not ResourceLoader.exists(BAKED):
@@ -100,7 +101,10 @@ func restore_circuit(cps: PackedVector2Array) -> int:
 	if data == null or data.get_meta("points") != cps or data.get_meta("offset") != origin_offset or data.get_meta("seed") != ELEVATION_SEED:
 		return 0
 	var count := native.build(cps, origin_offset)
-	return count if native.restore_elevation(data.get_meta("elevation")) else 0
+	if not native.restore_elevation(data.get_meta("elevation")):
+		return 0
+	_baked_models = data.get_meta("models", [])
+	return count
 
 
 ## The heavy part of building the track: the native build (elevation, terrain, crossings),
@@ -118,7 +122,7 @@ func prepare(pacer: BuildPacer = null) -> void:
 	_stage(0.05, "Building terrain and elevation")
 	if pacer != null:
 		await pacer.frame()
-	var count := restore_circuit(cps) if Graphics.web() and elevated and not custom else 0
+	var count := restore_circuit(cps) if elevated and not custom and (Graphics.web() or OS.has_feature("ios_metal")) else 0
 	if count == 0 and pacer != null and elevated and native.has_method("elevate_begin"):
 		# The same track as build_elevated, a slice a frame.
 		native.elevate_begin(cps, origin_offset, ELEVATION_SEED)
@@ -131,8 +135,12 @@ func prepare(pacer: BuildPacer = null) -> void:
 	if elevated:
 		crossings = native.crossings() if native.has_method("crossings") else PackedFloat64Array()
 	var requested := PackedStringArray()
-	if custom and pacer == null and not is_inside_tree() and DisplayServer.get_name() != "headless":
-		requested = _request_models()
+	if pacer == null and DisplayServer.get_name() != "headless":
+		if custom and not is_inside_tree():
+			requested = _request_models()
+		elif not _baked_models.is_empty() and OS.get_environment("FURNITURE") != "0" and OS.get_environment("FURNITURE_HD") != "0":
+			# Load the stock venue while building the road and terrain.
+			requested = FurnitureCatalog.request_models(_baked_models)
 	_stage(0.55, "Laying the road")
 	if pacer != null:
 		await pacer.frame()
