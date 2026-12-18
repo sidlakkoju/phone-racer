@@ -23,7 +23,7 @@ log="$out/export.log"
 if [[ $preset == "iOS Simulator" ]]; then
   renderer=(--headless)
 else
-  renderer=(--rendering-driver metal --rendering-method forward_plus)
+  renderer=(--rendering-driver metal --rendering-method mobile)
   if ! xcrun metal --version >/dev/null 2>&1; then
     echo "Xcode's Metal toolchain is missing, so the shaders can't be baked. Install it with: xcodebuild -downloadComponent MetalToolchain" >&2
     exit 1

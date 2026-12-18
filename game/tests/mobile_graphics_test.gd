@@ -23,10 +23,14 @@ func _initialize() -> void:
 	OS.set_environment("GFX_MOBILE", "")
 	_check(Graphics.tier_count() == Graphics.TIERS.size(), "the Mac offers every tier")
 	for t: String in Graphics.TIERS:
+		var other := Graphics.table(t).duplicate()
+		Graphics._mobile(other, t, false)
+		_check(other.aa == "metalfx", "%s keeps the temporal upscaler outside iOS" % t)
 		var s := Graphics.table(t).duplicate()
-		Graphics._mobile(s, t)
+		Graphics._mobile(s, t, true)
 		var internal: float = s.scale * s.output
-		_check(s.aa == "metalfx" and internal >= 0.49 and internal <= 0.76, "%s on mobile uses MetalFX from %.2f of the panel" % [t, internal])
+		_check(s.aa == "msaa2" and s.scale_mode == "metalfx_spatial" and not s.ssao, "%s on iOS uses 2x MSAA and spatial MetalFX without SSAO" % t)
+		_check(internal >= 0.49 and internal <= 0.76, "%s on mobile renders at %.2f of the panel" % [t, internal])
 		_check(s.output < 1.0 and s.output >= 0.6, "%s on mobile outputs 3D at %.2f of the panel" % [t, s.output])
 		_check(s.shadow_atlas <= 4096 and s.positional_atlas <= 2048 and not s.ssr and not s.ssil and not s.sdfgi, "%s on mobile caps shadows and drops SSR, SSIL and SDFGI" % t)
 	var desktop := Graphics.table("default").duplicate()

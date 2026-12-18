@@ -528,8 +528,15 @@ static func mobile_default_frame_rate(cls := "") -> int:
 	return 120 if (cls if cls != "" else device_class()) == "high" else 60
 
 
-static func _mobile(s: Dictionary, name: String) -> void:
-	s.aa = "metalfx"
+static func _mobile(s: Dictionary, name: String, ios := OS.has_feature("ios")) -> void:
+	# The iOS Mobile renderer draws opaque geometry in a single pass. Use
+	# hardware MSAA for edges and spatial MetalFX for the final upscale.
+	if ios:
+		s.aa = "msaa2"
+		s.ssao = false
+		s.scale_mode = "metalfx_spatial"
+	else:
+		s.aa = "metalfx"
 	s.output = MOBILE_OUTPUT.get(name, 0.667)
 	s.scale = minf(MOBILE_SCALE.get(name, 0.6) / s.output, 1.0)
 	for key: String in MOBILE_CAPS:
