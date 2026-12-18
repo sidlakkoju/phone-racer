@@ -76,6 +76,31 @@ func _set_slider(fraction: float) -> void:
 	_check(is_equal_approx(d.schema.value(row), value), "slider edits " + d.schema.field(row))
 
 
+func _tap(key: String) -> void:
+	var p := _point(key)
+	_press(p, true)
+	_press(p, false)
+	await _wait(3)
+
+
+func _drawer_test() -> void:
+	_check(not panel.drawer, "tuning opens with the model unobstructed")
+	await _tap("settings")
+	_check(panel.drawer, "All settings opens the drawer")
+	await _tap("section:Suspension & body")
+	await _tap("field:spring_front")
+	_check(d.schema.field(panel.selected_row()) == "spring_front", "the drawer selects a live spring control")
+	await _tap("sections")
+	await _tap("section:Feedback")
+	for group: String in GarageSetup.FEEDBACK:
+		var present := panel._rows().any(func(i: int) -> bool: return d.schema.group(i) == group)
+		if present:
+			await _tap("sub:" + group)
+			_check(d.schema.group(panel.selected_row()) == group, "switch feedback group to " + group)
+	await _tap("settings")
+	_check(not panel.drawer, "hide settings returns the width to the car")
+
+
 func _spring_sweep() -> void:
 	panel.select_field("spring_front")
 	await _wait(8)
@@ -147,6 +172,8 @@ func _run() -> void:
 	panel.select_field("max_steer_deg")
 	await _wait(116)
 	_check(absf(gt.wheels[0].steered.rotation.y) > 0.1, "steering lock turns the actual wheel")
+	if rendered:
+		await _drawer_test()
 	await _spring_sweep()
 	panel.visible = false
 	_check(is_zero_approx(gt.wheels[0].steered.rotation.y), "closing restores the parked wheels")

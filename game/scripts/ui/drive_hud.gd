@@ -16,7 +16,7 @@ const CARD_W := 362.0
 const TOWER_W := 362.0
 const ROW := 34.0
 const MAP := Vector2(300, 210)
-const SPEED := Vector2(210, 174)
+const SPEED := Vector2(360, 204)
 const SPEED_BOTTOM := 22.0
 const R := 28.0
 const COMPACT_MAP := 132.0
@@ -198,7 +198,7 @@ func _draw() -> void:
 
 func speedo_rect() -> Rect2:
 	if compact:
-		return Rect2(roundf(size.x * 0.5) - 78, size.y - SPEED_BOTTOM - 102, 156, 102)
+		return Rect2(roundf(size.x * 0.5) - 120, size.y - SPEED_BOTTOM - 136, 240, 136)
 	return Rect2(Vector2(size.x - M - SPEED.x, size.y - SPEED_BOTTOM - SPEED.y), SPEED)
 
 
@@ -525,24 +525,26 @@ func _draw_race(race: RaceDirector, inspecting: bool) -> void:
 			var pos := "P%d" % me.position
 			var lap_text := "LAP %d / %d" % [lap, race.laps] if not me.finished else "FINISHED"
 			if not inspecting:
-				_widget("position", Rect2(M, TOP, 380, 96))
-				Graphite.slant(self, Vector2(M, TOP + 86), pos, Graphite.display(), 106, TEXT, _xf, 5)
-				var x := M + Graphite.width(Graphite.display(), pos, 106) + 40.0
-				var badge := Rect2(x, TOP + 25, 194, 46)
-				Graphite.tape(self, badge, TEXT)
-				Graphite.slant(self, badge.get_center() + Vector2(-Graphite.width(Graphite.title(900), lap_text, 27) * 0.5, 10), lap_text, Graphite.title(900), 27, Graphite.BLACK, _xf)
+				var badge := Rect2(M, TOP, 298, 80)
+				_widget("position", badge)
+				Graphite.pill(self, badge, TEXT, 8)
+				Graphite.text(self, Vector2(M + 18, TOP + 64), pos, Graphite.display(), 64, Graphite.BLACK)
+				Graphite.stripe(self, Rect2(M + 132, TOP + 16, 142, 10), view_car().definition.id)
+				Graphite.text(self, Vector2(M + 132, TOP + 60), lap_text, Graphite.title(850), 25, Graphite.BLACK)
 				_end_widget()
-			_widget("timer", Rect2(size.x - M - CARD_W, TOP, CARD_W, 100))
+			var timer := Rect2(size.x - M - 300, TOP, 300, 80)
+			_widget("timer", timer)
+			Graphite.pill(self, timer, Color(Graphite.BLACK, 0.92), 8)
 			var clock := _lap_text(current) if current >= 0.0 else "0:00.000"
-			var f := Graphite.title(850)
-			var px := 56
+			var f := Graphite.title(800)
+			var px := 52
 			var w := Graphite.tabular_width(f, clock, px)
-			_clock(Vector2(size.x - M - w - 10, TOP + 53), clock, f, px, TEXT)
+			Graphite.text_tabular(self, timer.get_center() + Vector2(-w * 0.5, 18), clock, f, px, TEXT)
 			if inspecting:
-				Graphite.text_r(self, Vector2(size.x - M, TOP + 88), pos + "  /  " + lap_text, Graphite.title(750), 19, TEXT)
+				Graphite.text_r(self, Vector2(size.x - M, TOP + 107), pos + "  /  " + lap_text, Graphite.title(750), 19, TEXT)
 			elif show_details:
 				var sub := "AI %s  /  BEST %s  /  LAST %s" % [AiSkill.level_name(race.level), _lap_text(me.best_lap), _lap_text(me.last_lap)]
-				Graphite.text_r(self, Vector2(size.x - M, TOP + 88), sub, Graphite.title(750), 19, TEXT)
+				Graphite.text_r(self, Vector2(size.x - M, TOP + 107), sub, Graphite.title(750), 19, TEXT)
 			_end_widget()
 			if show_details:
 				_draw_tower(race, Vector2(M, TOP + 114))
@@ -790,39 +792,66 @@ static func _lap_text(seconds: float) -> String:
 
 
 func rpm_rect(r: Rect2) -> Rect2:
-	return Rect2(r.position.x + 4, r.end.y - (32 if compact else 48) - 8, r.size.x, 6)
+	return Rect2(r.position, Vector2(r.size.x, r.size.x * 0.45))
+
+
+# A single, continuous sweep. The normal to the curve points into the dial.
+func _sweep(t: float) -> Vector2:
+	var b := maxf(0, 1.0 - t / 0.455)
+	return Vector2(29 + 305 * t, 49 + 108 * pow(b, 2.5))
+
+
+func _normal(t: float) -> Vector2:
+	var b := maxf(0, 1.0 - t / 0.455)
+	return Vector2(270 * pow(b, 1.5), 305 * 0.455).normalized()
 
 
 func _draw_rpm(r: Rect2) -> void:
 	var vc := view_car()
-	var rpm := clampf(vc.engine_rpm / vc.tuning.redline_rpm, 0.0, 1.0)
-	var shift := vc.engine_rpm > vc.tuning.shift_up_rpm * 0.92
-	Graphite.tape(self, r, Graphite.BLACK)
-	Graphite.tape(self, Rect2(r.position, Vector2(maxf(r.size.x * rpm, 1), r.size.y)), BAD if vc.limiter else (WARN if shift else TEXT))
+	var redline := maxf(vc.tuning.redline_rpm, 1)
+	var rpm := clampf(vc.engine_rpm / redline, 0.0, 1.0)
+	draw_set_transform_matrix(_xf * Transform2D(0, r.size / Vector2(360, 162), 0, r.position))
+	for i in 45:
+		var t := (i + 0.5) / 45.0
+		var p := _sweep(t)
+		var n := _normal(t)
+		var col := BAD if t > 0.9 else (WARN if t > 0.76 else TEXT)
+		var end := p + n * (19 if i % 5 == 4 else 14)
+		draw_line(p - n, end + n, Color(Graphite.BLACK, 0.9), 7.0, true)
+		draw_line(p, end, col if t <= rpm else Color(col, 0.49 if t > 0.76 else 0.26), 5.0, true)
+	var interval := 2000 if redline > 11000 else 1000
+	for rev in range(interval, int(redline) + 1, interval):
+		var t := rev / redline
+		var point := _sweep(t) - _normal(t) * 17 + Vector2(0, 6)
+		var number := str(rev / 1000)
+		Graphite.text_c(self, point + Vector2(1, 2), number, Graphite.title(800), 18, Graphite.BLACK)
+		Graphite.text_c(self, point, number, Graphite.title(800), 18, BAD if t >= 0.9 else TEXT)
+	draw_set_transform_matrix(_xf)
 
 
 func _draw_speedo(r: Rect2) -> void:
 	var vc := view_car()
 	var value := str(roundi(SpeedUnits.from_mps(absf(vc.speed))))
-	var px := 77 if compact else 134
-	var f := Graphite.display()
-	var cx := r.get_center().x
-	var h := 32.0 if compact else 48.0
-	var y := r.end.y - h
-	var base := Vector2(cx - Graphite.width(f, value, px) * 0.5 - px * 0.07, y - 14)
-	Graphite.slant(self, base, value, f, px, Color.WHITE, _xf, 4.0)
 	var gear := "R" if vc.gear < 0 else ("N" if vc.gear == 0 else str(vc.gear))
 	if vc.tuning.gear_ratios.size() == 1 and vc.gear > 0:
 		gear = "D"
-	var desc := "%s   /   %s" % [gear, SpeedUnits.label().to_upper()]
-	var label_size := 21 if compact else 29
-	var width := Graphite.width(Graphite.title(900), desc, label_size)
-	var shift := vc.engine_rpm > vc.tuning.shift_up_rpm * 0.92
-	var bg := BAD if vc.limiter else (WARN if shift else TEXT)
-	var tape := Rect2(r.position.x, y, r.size.x, h)
-	Graphite.tape(self, Rect2(tape.position + Vector2(0, 4), tape.size), Graphite.BLACK)
-	Graphite.tape(self, tape, bg)
-	Graphite.slant(self, Vector2(cx - width * 0.5 - 2, y + h * 0.73), desc, Graphite.title(900), label_size, Graphite.BLACK, _xf)
+	draw_set_transform_matrix(_xf * Transform2D(0, r.size / SPEED, 0, r.position))
+	# Feather the contrast under the digits, including on light concrete.
+	Graphite.soft_shadow(self, Rect2(-221, -142, 840, 492), Color(Graphite.BLACK, 0.86))
+	var font := Graphite.display()
+	var px := 71 if value.length() > 2 else 94
+	var pos := Vector2(199 - Graphite.tabular_width(font, value, px), 151)
+	Graphite.text_tabular(self, pos + Vector2(2, 3), value, font, px, Graphite.BLACK)
+	Graphite.text_tabular(self, pos, value, font, px, TEXT)
+	Graphite.text(self, Vector2(205, 150), SpeedUnits.label().to_upper(), Graphite.title(800), 17, TEXT)
+	var shift := vc.limiter or vc.engine_rpm >= vc.tuning.redline_rpm * 0.91
+	Graphite.pill(self, Rect2(265, 78, 69, 76), BAD if shift else TEXT, 6)
+	Graphite.text_c(self, Vector2(299, 139), gear, font, 65, TEXT if shift else Graphite.BLACK)
+	Graphite.stripe(self, Rect2(84, 168, 60, 14), vc.definition.id)
+	var rpm := str(roundi(vc.engine_rpm))
+	Graphite.text_tabular(self, Vector2(223 - Graphite.tabular_width(font, rpm, 25), 184), rpm, font, 25, TEXT)
+	Graphite.text(self, Vector2(232, 183), "RPM", Graphite.title(750), 17, TEXT)
+	draw_set_transform_matrix(_xf)
 	var flags := []
 	if vc.tc_active:
 		flags.append("TC")

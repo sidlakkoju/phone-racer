@@ -153,7 +153,7 @@ func heading_width(s: String, size: int) -> float:
 
 
 func panel(r: Rect2, tint := Graphite.GLASS) -> void:
-	draw_rect(r, a(Color(INK, minf(0.98, tint + 0.23))))
+	Graphite.pill(self, r, a(Color(INK, minf(0.97, tint + 0.22))), 20)
 
 
 func pill(r: Rect2, col: Color) -> void:
@@ -166,18 +166,16 @@ func italic(pos: Vector2, text: String, px: int, color := TEXT, weight := 850, s
 
 func stamp(r: Rect2, text: String, px: int, bg := TEXT, fg := INK) -> void:
 	pill(r, bg)
-	var f := Graphite.title(900)
+	var f := Graphite.title(710)
 	var fs := mini(px, floori(px * (r.size.x - 16.0) / maxf(Graphite.width(f, text, px), 1.0)))
-	var base := r.get_center() + Vector2(-Graphite.width(f, text, fs) * 0.5 - fs * 0.06, fs * 0.36)
-	Graphite.slant(self, base, text, f, fs, a(fg), _xf)
+	Graphite.text_c(self, r.get_center() + Vector2(0, fs * 0.35), text, f, fs, a(fg))
 
 
 func wordmark(at: Vector2) -> void:
-	italic(at, "PHONE RACER", 35, TEXT, 900, 2.0)
-	var start := at.x + Graphite.width(Graphite.title(900), "PHONE RACER", 35) + 17.0
-	for i in 5:
-		var p := Vector2(start + i * 19.0, at.y - 1.0)
-		draw_line(p, p + Vector2(10, -23), a(TEXT), 10.0, true)
+	var scene := DriveScene.current
+	if scene != null and scene.menu != null:
+		Graphite.stripe(self, Rect2(at + Vector2(0, -23), Vector2(51, 20)), scene.menu.car_def().id, _fade)
+	heading(at + Vector2(66, 0), "Phone Racer", 35)
 
 
 func screen_rect() -> Rect2:
@@ -198,10 +196,9 @@ func button(r: Rect2, text: String, action: Callable, primary := false, enabled 
 	var rr := _scaled(r, press(k))
 	var px := 26 if r.size.y >= 64 else (21 if r.size.y >= 50 else 17)
 	if primary:
-		pill(Rect2(rr.position + Vector2(0, 5), rr.size), INK)
-		stamp(rr, text.to_upper(), px, (Color.WHITE if over else TEXT) if enabled else DIM)
+		stamp(rr, text, px, (Color.WHITE if over else TEXT) if enabled else DIM)
 	else:
-		stamp(rr, text, px, Color("#383940") if over else Color("#24252a"), TEXT if enabled else FAINT)
+		stamp(rr, text, px, Color("#38516c") if over else Color("#1e354f"), TEXT if enabled else FAINT)
 
 
 func warn_button(r: Rect2, text: String, action: Callable, key := "") -> void:
@@ -320,7 +317,7 @@ func top_bar(step: int, sub := "", back_action := Callable()) -> void:
 		x += 70.0
 	else:
 		wordmark(Vector2(x, y + 38))
-		x += 370.0
+		x += 310.0
 	if d != null and not d.receiver.local:
 		_pair_chip(y, d.receiver.connected, x)
 	var labels := ["Car", "Track" if sub == "" else sub, "Mode"]

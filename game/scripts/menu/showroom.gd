@@ -21,6 +21,8 @@ var yaw := 0.0
 var spin := 0.0
 var zoom := 1.0
 var lineup := false
+var _letters := preload("res://scripts/menu/grid_letters.gd").new()
+var _drawer := 0.0
 var inspection := GarageInspection.new()
 var _parked := {}
 var _pan := 0.0
@@ -48,6 +50,7 @@ func _ready() -> void:
 	camera.fov = 42.0
 	camera.far = 6000.0
 	add_child(camera)
+	add_child(_letters)
 	key_light = SpotLight3D.new()
 	key_light.name = "KeyLight"
 	key_light.spot_range = 14.0
@@ -270,6 +273,7 @@ func _process(delta: float) -> void:
 	var target := camera.global_transform
 	var at_cars := screen == "car"
 	if not at_cars:
+		camera.v_offset = lerpf(camera.v_offset, 0.0, 1.0 - exp(-delta * CAMERA_EASE))
 		lineup = false
 		for c: Car in _parked.values():
 			c.visible = false
@@ -293,6 +297,8 @@ func _process(delta: float) -> void:
 		var ease := 12.0 if at_cars and _at_cars else CAMERA_EASE
 		camera.global_transform = camera.global_transform.interpolate_with(target, 1.0 - exp(-delta * ease))
 	_at_cars = at_cars
+	if display != null:
+		_letters.compose(self, screen, target, delta)
 
 
 func car_at(index: int) -> Car:
@@ -362,8 +368,10 @@ func _garage(delta: float) -> Transform3D:
 	var middle := (CarCatalog.LINEUP.size() - 1) * 0.5
 	var station := GRID_NOSE - GRID_FIRST - lerpf(_pan, middle, _wide) * GRID_STEP
 	var fr := _track_frame(station)
-	var lateral := -cos(_pan * PI) * GRID_SIDE * (1.0 - _wide)
+	var lateral := -cos(_pan * PI) * GRID_SIDE * (1.0 - _wide) * (1.0 - _rear)
 	var ground := _surface(fr[0] + fr[2] * lateral)
+	if tuning:
+		_place(display, ground, fr[1])
 	var fwd: Vector3 = fr[1]
 	var side: Vector3 = fr[2]
 	key_light.global_transform = Transform3D(Basis.looking_at(Vector3.DOWN, fwd), ground + Vector3.UP * 9.0 - side * 2.0)
@@ -385,12 +393,15 @@ func _garage(delta: float) -> Transform3D:
 	var view := get_viewport().get_visible_rect().size
 	var aspect := view.x / maxf(view.y, 1.0)
 	var fit := minf(aspect, 16.0 / 9.0)
-	var fov := lerpf(36.5 + 15.0 * _wide + 4.3 * pull, inspection.fov, _rear)
+	_drawer = lerpf(_drawer, float(tuning and drive.tuning_panel.drawer), k)
+	var fov := lerpf(41.0 + 10.5 * _wide + 4.3 * pull, inspection.fov, _rear)
 	# Keep the same horizontal space for the car and the menu on squarer screens.
 	var half := tan(deg_to_rad(fov * 0.5)) * (16.0 / 9.0) / fit
+	half *= 1.0 + 0.23 * _drawer
 	camera.fov = rad_to_deg(atan(half)) * 2.0
-	var shift := 0.137 * (1.0 - _wide) + 0.043 * _rear - 0.03 * pull
-	camera.h_offset = -shift * eye.distance_to(aim) * half * 2.0 * fit
+	var shift := lerpf(0.127 * (1.0 - _wide) - 0.03 * pull, 0.15 * _drawer, _rear)
+	camera.h_offset = -shift * eye.distance_to(aim) * half * 2.0 * aspect
+	camera.v_offset = -lerpf(0.112 * (1.0 - _wide), 0.13, _rear) * eye.distance_to(aim) * half
 	return Transform3D(Basis.looking_at(aim - eye, Vector3.UP), eye)
 
 

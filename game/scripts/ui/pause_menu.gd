@@ -18,6 +18,7 @@ func items() -> Array:
 	return [
 		["resume", "Resume"],
 		["restart", _restart_title()],
+		["tune", "Tune"],
 		["layout", "Edit layout"],
 		["settings", "Settings"],
 		["menu", "Main menu"],
@@ -54,6 +55,8 @@ func choose(id: String) -> void:
 			drive.time.resume()
 		"restart":
 			drive.goto(drive.place)
+		"tune":
+			drive.tuning_panel.visible = true
 		"layout":
 			drive.hud_layout.open()
 		"settings":
@@ -90,25 +93,26 @@ func _draw() -> void:
 	var list := items()
 	var pitch := 62.0
 	var h := 100.0 + list.size() * pitch + (16.0 if touch_ui() else 52.0)
-	var r := Rect2(Vector2(size.x * 0.5 - WIDTH * 0.5, size.y * 0.5 - h * 0.5), Vector2(WIDTH, h))
+	var r := Rect2(Vector2(MARGIN, size.y * 0.5 - h * 0.5), Vector2(WIDTH, h))
 	hit(Rect2(Vector2.ZERO, size), func() -> void: pass)
 	layer(k, Vector2(0, (1.0 - k) * 22.0), 0.95 + 0.05 * k, r.get_center())
-	panel(r, 0.74)
-	italic(r.position + Vector2(32, 64), "PAUSED", 40, TEXT, 900)
+	Graphite.pill(self, r, a(TEXT), 10)
+	Graphite.stripe(self, Rect2(r.position + Vector2(32, 36), Vector2(58, 23)), drive.menu.car_def().id, _fade)
+	heading(r.position + Vector2(108, 64), "Paused", 44, INK)
 	var y0 := r.position.y + 94.0
 	var x := r.position.x + PAD
 	var w := WIDTH - PAD * 2.0
 	var fy := spring("focus", y0 + focus * pitch)
-	pill(Rect2(Vector2(x, fy), Vector2(w, 54)), TEXT)
+	pill(Rect2(Vector2(x, fy), Vector2(w, 54)), INK)
 	for i in list.size():
 		var rr := Rect2(Vector2(x, y0 + i * pitch), Vector2(w, 54))
 		var over := hit(rr, choose.bind(list[i][0]), "pause:%s" % list[i][0])
 		if over and focus != i:
 			focus = i
 		var on := clampf(1.0 - absf(fy - rr.position.y) / pitch, 0.0, 1.0)
-		var col := Color(0.9, 0.9, 0.9).lerp(Graphite.INK, on)
+		var col := INK.lerp(TEXT, on)
 		caps(Vector2(rr.position.x + 20, rr.get_center().y + 7), list[i][1], col, 18)
 		label_c(Vector2(rr.end.x - 26, rr.get_center().y + 7), "›", 22, col, 700)
 	if not touch_ui():
-		caps(Vector2(r.position.x + 32, r.end.y - 24), "↑↓ select   ⏎ choose   P or esc resume", Color(1, 1, 1, 0.55), 13)
+		caps(Vector2(r.position.x + 32, r.end.y - 24), "↑↓ select   ⏎ choose   P or esc resume", Color(INK, 0.65), 13)
 	end_layer()

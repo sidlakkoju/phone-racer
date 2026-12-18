@@ -1156,25 +1156,26 @@ func _draw_sheet() -> void:
 	scrim(0.22)
 	var sheet := _r("sheet")
 	layer(k, Vector2(0, (1.0 - k) * 18.0 * u), 0.96 + 0.04 * k, sheet.get_center())
-	panel(sheet, 0.8)
+	Graphite.pill(self, sheet, a(TEXT), 10 * u)
 	var inner := sheet.grow(-16.0 * u)
-	heading(Vector2(inner.position.x, inner.position.y + 26.0 * u), "Paused", _px(26))
-	caps_r(Vector2(inner.end.x, inner.position.y + 24.0 * u), _sheet_detail(), DIM, _px(9))
+	Graphite.stripe(self, Rect2(inner.position + Vector2(0, 10) * u, Vector2(32, 14) * u), drive.car.definition.id, _fade)
+	heading(inner.position + Vector2(42, 26) * u, "Paused", _px(26), INK)
+	caps_r(Vector2(inner.end.x, inner.position.y + 24.0 * u), _sheet_detail(), INK, _px(9))
 	var rr := _scaled(_r("resume"), press("resume"))
-	pill(rr, Color.WHITE)
-	Graphite.text_c(self, Vector2(rr.get_center().x, rr.get_center().y + 6.5 * u), "Resume", Graphite.title(), _px(18), a(Graphite.INK))
+	pill(rr, INK)
+	Graphite.text_c(self, Vector2(rr.get_center().x, rr.get_center().y + 6.5 * u), "Resume", Graphite.title(), _px(18), a(TEXT))
 	for key: String in ["look", "layout"]:
 		var lr := _scaled(_r(key), press(key))
-		pill(lr, Color(1, 1, 1, 0.12))
+		pill(lr, Color(INK, 0.12))
 		var title := "Look around" if key == "look" else "Edit layout"
-		Graphite.text_c(self, lr.get_center() + Vector2(0, 5.0 * u), title, Graphite.title(600), _px(14), a(Color.WHITE))
+		Graphite.text_c(self, lr.get_center() + Vector2(0, 5.0 * u), title, Graphite.title(600), _px(14), a(INK))
 	if submenu == "modes":
 		for it: Array in MODE_ITEMS:
 			var key := String(it[0])
 			var r := _r("item:" + key)
 			var held := _touches.values().any(func(t: Dictionary) -> bool: return t["owner"] == "item:" + key)
-			pill(r, Color(1, 1, 1, 0.2 if held else 0.09))
-			Graphite.text(self, Vector2(r.position.x + 12.0 * u, r.get_center().y + 4.5 * u), Graphite.fit(String(it[1]), Graphite.title(600), _px(13), r.size.x - 20.0 * u), Graphite.title(600), _px(13), a(Color.WHITE))
+			pill(r, Color(INK, 0.2 if held else 0.09))
+			Graphite.text(self, Vector2(r.position.x + 12.0 * u, r.get_center().y + 4.5 * u), Graphite.fit(String(it[1]), Graphite.title(600), _px(13), r.size.x - 20.0 * u), Graphite.title(600), _px(13), a(INK))
 	else:
 		for it: Array in TILES:
 			_draw_tile(String(it[0]), String(it[1]))
@@ -1222,8 +1223,8 @@ func _draw_tile(key: String, title: String) -> void:
 	var held := _touches.values().any(func(t: Dictionary) -> bool: return t["owner"] == "tile:" + key or (key == "rewind" and t["owner"] == "rewind"))
 	var on := (key == "line" and drive.line_view != null and drive.line_view.visible) or (key == "modes" and submenu == "modes")
 	var rr := _scaled(r, 0.95 if held else 1.0)
-	pill(rr, Color.WHITE if on else Color(1, 1, 1, 0.16 if held else 0.08))
-	var fg := Graphite.INK if on else Color.WHITE
+	pill(rr, INK if on else Color(INK, 0.16 if held else 0.08))
+	var fg := TEXT if on else INK
 	_tile_icon(key, Vector2(rr.position.x + 16.0 * u, rr.position.y + 17.0 * u), 6.5 * u, fg)
 	Graphite.text(self, Vector2(rr.position.x + 10.0 * u, rr.end.y - 19.0 * u), Graphite.fit(title, Graphite.title(600), _px(12), rr.size.x - 16.0 * u), Graphite.title(600), _px(12), a(fg))
 	var sub := _tile_sub(key)

@@ -107,17 +107,18 @@ func _draw() -> void:
 	var items := rows()
 	var pitch := 64.0
 	var h := 96.0 + items.size() * pitch + (20.0 if touch_ui() else 56.0)
-	var r := Rect2(Vector2(size.x * 0.5 - WIDTH * 0.5, size.y * 0.5 - h * 0.5), Vector2(WIDTH, h))
+	var r := Rect2(Vector2(MARGIN, size.y * 0.5 - h * 0.5), Vector2(WIDTH, h))
 	layer(k, Vector2(0, (1.0 - k) * 22.0), 0.95 + 0.05 * k, r.get_center())
-	panel(r, 0.76)
-	italic(r.position + Vector2(32, 62), "SETTINGS", 39, TEXT, 900)
+	Graphite.pill(self, r, a(TEXT), 10)
+	Graphite.stripe(self, Rect2(r.position + Vector2(32, 36), Vector2(58, 23)), drive.menu.car_def().id, _fade)
+	heading(r.position + Vector2(108, 64), "Settings", 44, INK)
 	var y0 := r.position.y + 92.0
 	var x := r.position.x + PAD
 	var w := WIDTH - PAD * 2.0
 	var fy := spring("focus", y0 + focus * pitch)
 	var on_link := String(items[focus]) in ["tuning", "back"]
 	var link_k := spring("focus_link", 1.0 if on_link else 0.0, 18.0, 0.9)
-	pill(Rect2(Vector2(x, fy), Vector2(w, 54)), Color(1, 1, 1, lerpf(0.09, 1.0, link_k)))
+	pill(Rect2(Vector2(x, fy), Vector2(w, 54)), Color(INK, lerpf(0.09, 1.0, link_k)))
 	for i in items.size():
 		var row_key: String = items[i]
 		var rr := Rect2(Vector2(x, y0 + i * pitch), Vector2(w, 54))
@@ -126,38 +127,38 @@ func _draw() -> void:
 		match row_key:
 			"graphics":
 				hit(rr, func() -> void: focus = i)
-				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Graphics", DIM.lerp(TEXT, on), 16)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Graphics", Color("#415064").lerp(INK, on), 16)
 				var labels := []
 				for t: String in Graphics.TIERS.slice(0, Graphics.tier_count()):
 					labels.append(t.to_upper())
 				segmented("graphics", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), labels, drive.menu.graphics_index(), _set_row.bind("graphics", i), [], 13)
 			"native_resolution":
 				hit(rr, func() -> void: focus = i)
-				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "3D resolution", DIM.lerp(TEXT, on), 16)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "3D resolution", Color("#415064").lerp(INK, on), 16)
 				segmented("native_resolution", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), ["PRESET", "NATIVE"], int(drive.menu.settings().native_resolution), _set_row.bind("native_resolution", i), [], 13)
 			"frame_rate":
 				hit(rr, func() -> void: focus = i)
-				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Frame rate", DIM.lerp(TEXT, on), 16)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Frame rate", Color("#415064").lerp(INK, on), 16)
 				segmented("frame_rate", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), ["60 FPS", "120 FPS"], _rate_index(), _set_rate.bind(i), [], 13)
 			"lighting":
 				hit(rr, func() -> void: focus = i)
-				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Lighting", DIM.lerp(TEXT, on), 16)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Lighting", Color("#415064").lerp(INK, on), 16)
 				segmented("lighting", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), LIGHT_NAMES, drive.menu.lighting_index(), _set_row.bind("lighting", i), LIGHT_PILL, 13)
 			"units":
 				hit(rr, func() -> void: focus = i)
-				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Speed", DIM.lerp(TEXT, on), 16)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Speed", Color("#415064").lerp(INK, on), 16)
 				segmented("units", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), SpeedUnits.NAMES, drive.menu.units_index(), _set_row.bind("units", i), [], 13)
 			"motion_blur":
 				hit(rr, func() -> void: focus = i)
-				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Motion blur", DIM.lerp(TEXT, on), 16)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Motion blur", Color("#415064").lerp(INK, on), 16)
 				segmented("motion_blur", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), ["OFF", "ON"], drive.menu.motion_blur_index(), _set_row.bind("motion_blur", i), [], 13)
 			"steering_sensitivity":
 				hit(rr, func() -> void: focus = i)
-				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Steering sensitivity", DIM.lerp(TEXT, on), 15)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Steering sensitivity", Color("#415064").lerp(INK, on), 15)
 				_draw_sensitivity(Rect2(rr.end.x - 360, rr.position.y, 356, rr.size.y))
 			"flight":
 				hit(rr, func() -> void: focus = i)
-				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Flight", DIM.lerp(TEXT, on), 15)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Flight", Color("#415064").lerp(INK, on), 15)
 				segmented("flight", Rect2(rr.end.x - 464, rr.position.y + 3, 460, 48), FLIGHT_MODES, drive.touch.flight_mode, _set_flight.bind(i), [], 12)
 			"tuning":
 				_link(rr, "Advanced tuning", "Car setup, steering and race sliders", on * link_k, focused, _act.bind(row_key, 0), i)
@@ -165,7 +166,7 @@ func _draw() -> void:
 				_link(rr, "Back", "", on * link_k, focused, _act.bind(row_key, 0), i)
 	if not touch_ui():
 		var action := "reset" if items[focus] == "steering_sensitivity" else "open"
-		caps(Vector2(r.position.x + 32, r.end.y - 26), "↑↓ select   ←→ change   ⏎ %s   esc close" % action, Color(1, 1, 1, 0.55), 13)
+		caps(Vector2(r.position.x + 32, r.end.y - 26), "↑↓ select   ←→ change   ⏎ %s   esc close" % action, Color(INK, 0.65), 13)
 	end_layer()
 
 
@@ -179,13 +180,13 @@ func _draw_sensitivity(r: Rect2) -> void:
 	var end := Vector2(track.end.x, y)
 	var thumb := start.lerp(end, t)
 	var baseline := track.position.y + 16
-	caps(Vector2(start.x, baseline), "Low", Graphite.MUTED, 13)
-	caps_c(Vector2(track.get_center().x, baseline), "Default", TEXT if value == 0 else Graphite.MUTED, 13)
-	caps_r(Vector2(end.x, baseline), "High", Graphite.MUTED, 13)
+	caps(Vector2(start.x, baseline), "Low", FAINT, 13)
+	caps_c(Vector2(track.get_center().x, baseline), "Default", INK if value == 0 else FAINT, 13)
+	caps_r(Vector2(end.x, baseline), "High", FAINT, 13)
 	draw_line(start, end, a(Graphite.LEADER), 5.0)
 	draw_line(start, thumb, a(ACCENT), 5.0)
-	draw_line(Vector2(track.get_center().x, y - 6), Vector2(track.get_center().x, y + 6), a(TEXT), 2.0)
-	draw_circle(thumb, 12.0 if _sliding else 10.0, a(TEXT), true, -1.0, true)
+	draw_line(Vector2(track.get_center().x, y - 6), Vector2(track.get_center().x, y + 6), a(INK), 2.0)
+	draw_circle(thumb, 12.0 if _sliding else 10.0, a(INK), true, -1.0, true)
 
 
 func _slide(p: Vector2, pressed := false) -> void:
@@ -227,10 +228,10 @@ func _link(r: Rect2, title: String, detail: String, on: float, _focused: bool, a
 	var over := hit(r, action, "link:%s" % title)
 	if over and focus != i:
 		focus = i
-	var col := Color(0.9, 0.9, 0.9).lerp(Graphite.INK, on)
+	var col := INK.lerp(TEXT, on)
 	caps(Vector2(r.position.x + 16, r.get_center().y + 6), title, col, 16)
 	if detail != "":
-		label_r(Vector2(r.end.x - 48, r.get_center().y + 6), detail, 14, Graphite.MUTED.lerp(Color(0.25, 0.25, 0.25), on))
+		label_r(Vector2(r.end.x - 48, r.get_center().y + 6), detail, 14, Color(INK, 0.75).lerp(TEXT, on))
 	label_c(Vector2(r.end.x - 24, r.get_center().y + 7), "›", 22, col, 700)
 
 
