@@ -127,6 +127,19 @@ func _hash_node(ctx: HashingContext, n: Node, path: String) -> void:
 		ctx.update(var_to_bytes([mm.instance_count, mm.buffer if not n is TyreMarks else PackedFloat32Array()]))
 		if mm.mesh != null:
 			ctx.update(("%s:%s" % [mm.mesh.get_class(), mm.mesh.resource_path]).to_utf8_buffer())
+	# The paced build splits the terrain's collision into tiles of the same triangles
+	# (RaceTrack._add_collision_tiles): hash the triangles, whichever shapes hold them.
+	if n is StaticBody3D and n.name == &"TerrainBody":
+		var faces := PackedVector3Array()
+		for c in n.get_children():
+			if c is CollisionShape3D and (c as CollisionShape3D).shape is ConcavePolygonShape3D:
+				faces.append_array(((c as CollisionShape3D).shape as ConcavePolygonShape3D).get_faces())
+		ctx.update(var_to_bytes(faces))
+		if own != null:
+			var d := ctx.finish()
+			_lines.append("%s %s" % [tag, d.hex_encode()])
+			own.update(d)
+		return
 	if n is CollisionShape3D and (n as CollisionShape3D).shape != null:
 		var shape := (n as CollisionShape3D).shape
 		if shape is ConcavePolygonShape3D:
