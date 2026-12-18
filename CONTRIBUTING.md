@@ -73,7 +73,9 @@ When you merge a PR that changes what ships on iOS, upload the affected app usin
 
 The script stages tracked files from that commit, includes the main checkout's optional HD sky and ground, and builds a Release archive without touching a paired device. The controller also needs XcodeGen and Blender. Omit `--upload` for a local archive only. Xcode handles signing and build numbering. Archives stay in Xcode Organizer.
 
-Report the app, version and build number, or the specific blocker. Apple processes the build after accepting it. If the upload is interrupted, check Organizer and App Store Connect before retrying. Repeating the command reuses the archive and skips a recorded successful upload. Keep distribution internal and leave tester groups and App Store releases unchanged.
+Keep the Mac unlocked during upload so Xcode can read its account from the keychain. If Xcode reports `Failed to Use Accounts` with keychain error `-25308`, unlock the Mac and rerun the same command. If the upload was interrupted after it started, check Organizer and App Store Connect before retrying. Repeating the command reuses the archive and skips a recorded successful upload.
+
+Report the app, version and build number, or the specific blocker. Apple processes the build after accepting it. Keep distribution internal and leave tester groups and App Store releases unchanged.
 
 ## Visual changes need images
 
