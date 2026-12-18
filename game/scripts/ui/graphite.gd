@@ -15,6 +15,7 @@ const AMBER := Color("#ffc74b")
 const GREEN := Color(0.224, 0.851, 0.541)
 const GREEN_INK := Color(0.024, 0.149, 0.082)
 const NIGHT := Color(0.616, 0.706, 1.0)
+const ROADSTER_RED := Color("#ed092c")
 const RED := Color(1.0, 0.231, 0.188)
 const HAIRLINE := Color(1, 1, 1, 0.07)
 const GLASS := 0.7
@@ -104,7 +105,7 @@ static func stripes(id: String) -> PackedColorArray:
 		"gt3rs":
 			return PackedColorArray([Color("#4ca6ff"), Color("#ff4133")])
 		"roadster":
-			return PackedColorArray([Color("#fa293d")])
+			return PackedColorArray([ROADSTER_RED])
 		_:
 			return PackedColorArray([AMBER, Color("#ff572e"), Color("#5098ff")])
 

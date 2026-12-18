@@ -35,10 +35,14 @@ func compose(room: Showroom, shot: String, target: Transform3D, dt: float) -> vo
 	var angle: float
 	match shot:
 		"car":
-			title = {"gt3rs": "911", "roadster": "EV"}.get(id, "01")
+			title = {"gt3rs": "911", "roadster": "RDSTR"}.get(id, "01")
 			anchor += -back * 3.7 - side * 3.95
 			stretch = Vector3(2.3, 1.96, 1.4)
 			angle = -0.145
+			if id == "roadster":
+				# Fit the five-letter plate beside the car without covering the rear wheel.
+				anchor -= side * 0.85
+				stretch = Vector3(1.28, 1.61, 1.25)
 		"track":
 			var playground := menu.track_id() == "playground"
 			title = "4 MI" if playground else "%.1f" % (drive.track.length / 1000.0)

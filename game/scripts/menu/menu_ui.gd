@@ -261,6 +261,9 @@ func _gui_input(event: InputEvent) -> void:
 func _draw() -> void:
 	_begin()
 	var m := menu()
+	var roadster := m.car_def().id == "roadster"
+	surface = Color("#1c1a1e") if roadster else INK
+	tab_color = Graphite.ROADSTER_RED if roadster else TEXT
 	_vignette()
 	_under = 1.0 - 0.88 * spring("dialog_dim", 0.0 if dialog.is_empty() else 1.0, 18.0, 0.9)
 	var chrome := spring("chrome", 1.0, 10.0, 0.9) * _under
@@ -396,7 +399,7 @@ func _lineup_choices() -> void:
 			draw_line(anchor, Vector2(x, tag.end.y if near else tag.position.y), a(col), 2.0, true)
 			draw_circle(anchor, 5.0, a(col), true, -1, true)
 		var active := over or i == menu().car_index()
-		stamp(tag, _model(CarCatalog.get_car(i)), 30, TEXT if active else INK, INK if active else TEXT)
+		stamp(tag, _model(CarCatalog.get_car(i)), 30, TEXT if active else surface, surface if active else TEXT)
 	_fade = base_fade
 
 
@@ -406,7 +409,7 @@ func _car_bar(wide: bool) -> void:
 	var cell := minf(262.0, (size.x - 2.0 * MARGIN - 710.0) / CarCatalog.LINEUP.size())
 	var grid := Rect2(x, y, 178, 72)
 	var hover_grid := hit(grid, _toggle_lineup, "lineup")
-	stamp(grid, "Close" if wide else "Lineup", 26, Color("#37383c") if hover_grid else INK, TEXT)
+	stamp(grid, "Close" if wide else "Lineup", 26, Color("#37383c") if hover_grid else surface, TEXT)
 	x = grid.end.x + 14.0
 	if wide:
 		return
@@ -415,12 +418,13 @@ func _car_bar(wide: bool) -> void:
 		var on := i == menu().car_index()
 		var r := Rect2(x + cell * slot, y, cell, 72)
 		var over := hit(r, _pick.bind("car", i), "car_list:%d" % i)
-		var bg := TEXT if on else (Color("#333438") if over else INK)
+		var bg := tab_color if on else (Color("#333438") if over else surface)
+		var fg := INK if bg == TEXT else TEXT
 		var title := _model(CarCatalog.get_car(i))
-		stamp(r.grow_individual(-4, 0, -4, 0), title, 24, bg, INK if on else TEXT)
+		stamp(r.grow_individual(-4, 0, -4, 0), title, 24, bg, fg)
 	var tune := Rect2(size.x - MARGIN - 484, y, 202, 72)
 	var over_tune := hit(tune, _tune, "tune")
-	stamp(tune, "Tune", 30, Color("#37383c") if over_tune else INK, TEXT)
+	stamp(tune, "Tune", 30, Color("#37383c") if over_tune else surface, TEXT)
 
 
 func _track_step(p: float, live: bool) -> void:

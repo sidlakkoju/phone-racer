@@ -16,6 +16,8 @@ const PILL_Z := 0.62
 const LIGHT_PILL := [Color(1, 1, 1), Graphite.AMBER, Graphite.NIGHT]
 const LIGHT_NAMES := ["SUNNY", "GOLDEN", "NIGHT"]
 
+var surface := INK
+var tab_color := TEXT
 var hover := Vector2(-1, -1)
 var springs := Graphite.Springs.new()
 var glass: Graphite.Glass
@@ -153,7 +155,7 @@ func heading_width(s: String, size: int) -> float:
 
 
 func panel(r: Rect2, tint := Graphite.GLASS) -> void:
-	Graphite.pill(self, r, a(Color(INK, minf(0.97, tint + 0.22))), 20)
+	Graphite.pill(self, r, a(Color(surface, minf(0.97, tint + 0.22))), 20)
 
 
 func pill(r: Rect2, col: Color) -> void:
@@ -330,7 +332,7 @@ func top_bar(step: int, sub := "", back_action := Callable()) -> void:
 		var tx := r.get_center().x - tw * 0.5
 		italic(Vector2(tx, y + 35), labels[i], 29, TEXT if i == step or over else Graphite.SOFT, 850, 2)
 		if i == step:
-			pill(Rect2(tx, y + 48, tw, 5), TEXT)
+			pill(Rect2(tx, y + 48, tw, 5), tab_color)
 	var gear := Rect2(size.x - MARGIN - 145.0, y - 5, 145, 60)
 	var hovered := hit(gear, _open_settings, "gear")
 	italic(Vector2(gear.position.x + 18, y + 35), "Settings", 28, Color.WHITE if hovered else TEXT, 850, 2)
@@ -341,7 +343,7 @@ func _back_chevron(r: Rect2, action: Callable) -> void:
 	var over := hit(r, action, "top_back") if live else false
 	var s := press("top_back")
 	var c := r.get_center()
-	pill(_scaled(r, s), Color("#383940") if over else Color(INK, 0.88))
+	pill(_scaled(r, s), Color("#383940") if over else Color(surface, 0.88))
 	var k := 7.0 * s
 	draw_polyline(PackedVector2Array([c + Vector2(k * 0.45, -k), c + Vector2(-k * 0.55, 0), c + Vector2(k * 0.45, k)]), a(TEXT), 3.0, true)
 
