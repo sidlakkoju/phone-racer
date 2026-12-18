@@ -45,7 +45,9 @@ Several people and agents work on this repo at the same time, so every change go
    - Squash-merge and delete the branch: `gh pr merge --squash --delete-branch`.
    - If a change is risky, large, or changes behaviour the owner cares about (the car's handling, AI tuning, the phone protocol), leave the PR open for review instead of merging it.
 
-7. **Clean up your temporary worktree after the PR merges.** Run the merge by PR number from the main checkout so the temporary checkout stays on its topic branch. A squash merge can leave the original commits outside the history of `main`, so verify the exact PR head on GitHub.
+7. **Update [internal TestFlight](#internal-testflight) after merging an iOS change.** Publish each affected app from the confirmed squash commit before cleaning up.
+
+8. **Clean up your temporary worktree after the PR merges.** Run the merge by PR number from the main checkout so the temporary checkout stays on its topic branch. A squash merge can leave the original commits outside the history of `main`, so verify the exact PR head on GitHub.
 
    From the main checkout, inspect the worktree you created for this PR:
 
@@ -60,6 +62,18 @@ Several people and agents work on this repo at the same time, so every change go
    Godot may rewrite tracked `.import` files or create untracked `.uid` files during tests. Review the diff and undo only incidental changes you know your own run generated, then check status again.
 
    Remove it with `git worktree remove <path>` only if the PR is `MERGED` into `main`, the branch and commit both match, and the checkout is idle and clean. Git also deletes ignored files. Check that they are all disposable build outputs or caches. Preserve local assets, tuning, captures and other work. If anything is uncertain, locked or still in use, leave the worktree in place and report why. Never force removal or clean up someone else's checkout.
+
+## Internal TestFlight
+
+When you merge a PR that changes what ships on iOS, upload the affected app using the Mac signed into Xcode for team `P3X24UJSH2`. Use the SHA of the **squash commit on main**. Verify the PR number and changes on that commit, especially if another merge has landed since.
+
+- For Racer, run `tools/ios/testflight.sh game <merge-sha> --upload`. Include shared gameplay, rendering, native simulation, assets and iOS packaging changes.
+- For the Phone Racer controller, run `tools/ios/testflight.sh controller <merge-sha> --upload`. Include changes to its generated models and catalog.
+- Run both when both apps change. Skip web-only, desktop-only, test-only, documentation and workflow changes that leave the apps unchanged.
+
+The script stages tracked files from that commit, includes the main checkout's optional HD sky and ground, and builds a Release archive without touching a paired device. The controller also needs XcodeGen and Blender. Omit `--upload` for a local archive only. Xcode handles signing and build numbering. Archives stay in Xcode Organizer.
+
+Report the app, version and build number, or the specific blocker. Apple processes the build after accepting it. If the upload is interrupted, check Organizer and App Store Connect before retrying. Repeating the command reuses the archive and skips a recorded successful upload. Keep distribution internal and leave tester groups and App Store releases unchanged.
 
 ## Visual changes need images
 
