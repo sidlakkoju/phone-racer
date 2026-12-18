@@ -7,6 +7,8 @@ var waits: Array[int] = []
 var at := 0
 var wait := 0
 var shots := ""
+var sign_pose: Transform3D
+var flyover_eye: Vector3
 var failures: PackedStringArray = []
 
 
@@ -83,7 +85,17 @@ func _initialize() -> void:
 		)
 		for screen in ["car", "track", "mode"]:
 			_queue(1, func() -> void: drive.menu.set_screen(screen))
-			_queue(150, _shot.bind("%s_%s" % [screen, ["sunny", "golden", "night"][lighting]]))
+			if screen == "track":
+				_queue(75, func() -> void:
+					sign_pose = drive.showroom._letters.global_transform
+					flyover_eye = drive.showroom.camera.global_position
+				)
+				_queue(74, func() -> void:
+					var room := drive.showroom
+					_check(room._letters.visible and not room.camera.global_position.is_equal_approx(flyover_eye), "flyover moves past the sign")
+					_check(room._letters.global_transform.is_equal_approx(sign_pose), "track sign stays planted at full scale")
+				)
+			_queue(1 if screen == "track" else 150, _shot.bind("%s_%s" % [screen, ["sunny", "golden", "night"][lighting]]))
 	_queue(5, func() -> void:
 		drive.menu.set_value("lighting", 0)
 		_check(TrackCatalog.index_of("ground") < 0 and not drive.menu.set_value("track", "ground") and drive.menu.track_id() == "circuit", "the test ground is gone and can't be picked")

@@ -4,6 +4,7 @@ extends Node3D
 const SPIN_DECAY := 2.5
 const CAMERA_EASE := 3.2
 const FLY_SPEED := 0.05
+const FLY_ARC := 0.31
 const FLY_RADIUS := 340.0
 const FLY_HEIGHT := 210.0
 const GRID_FIRST := 8.0
@@ -285,7 +286,8 @@ func _process(delta: float) -> void:
 		"track":
 			display.visible = false
 			camera.h_offset = lerpf(camera.h_offset, 0.0, 1.0 - exp(-delta * CAMERA_EASE))
-			target = _flyover()
+			# Orbit through an arc so the fixed sign stays readable from the front.
+			target = flyover_pose(FLY_ARC * sin(_t * FLY_SPEED / FLY_ARC))
 		"mode":
 			target = _grid()
 	if screen != "mode":
@@ -341,6 +343,10 @@ func _park_row() -> void:
 		_place(c, fr[0], fr[1].rotated(Vector3.UP, angle))
 
 
+static func car_angle(slot: float) -> float:
+	return lerpf(0.21, 0.715, smoothstep(0.0, 1.0, slot))
+
+
 func _garage(delta: float) -> Transform3D:
 	var tuning := drive.tuning_panel.visible
 	if tuning or lineup:
@@ -382,7 +388,7 @@ func _garage(delta: float) -> Transform3D:
 	# At pole look down the straight to keep both following cars in view.
 	# Cross to the other side in Lineup so pole is on the left.
 	var pole := 1.0 - smoothstep(0.0, 1.0, _pan)
-	var close_angle := lerpf(0.715, 0.21, pole) + 0.37 * pull
+	var close_angle := car_angle(_pan) + 0.37 * pull
 	var angle := lerp_angle(lerpf(close_angle, -PI * 0.5, _wide), inspection.orbit.x, _rear)
 	var close_dist := 7.45 + 0.55 * pole + 1.6 * pull
 	var dist := lerpf(lerpf(close_dist, 12.45, _wide) * zoom, inspection.orbit.y, _rear)
@@ -405,15 +411,15 @@ func _garage(delta: float) -> Transform3D:
 	return Transform3D(Basis.looking_at(aim - eye, Vector3.UP), eye)
 
 
-func _flyover() -> Transform3D:
+func flyover_pose(drift: float) -> Transform3D:
 	if drive.menu.track_id() == "playground":
-		var a := _t * FLY_SPEED * 2.0 + 0.8
+		var a := 0.8 + drift
 		var eye := Playground.CENTER + Vector3(cos(a) * 150.0, 70.0, sin(a) * 150.0)
 		var look := Playground.CENTER + Vector3(0, 6.0, 20.0)
 		return Transform3D(Basis.looking_at(look - eye, Vector3.UP), eye)
 	var c2 := drive.track.bounds.get_center()
 	var centre := Vector3(c2.x, drive.track.surface_height(c2.x, c2.y), c2.y)
-	var a := _t * FLY_SPEED + 2.2
+	var a := 2.52 + drift
 	var eye := centre + Vector3(cos(a) * FLY_RADIUS, FLY_HEIGHT, sin(a) * FLY_RADIUS)
 	return Transform3D(Basis.looking_at(centre - eye, Vector3.UP), eye)
 
@@ -443,7 +449,7 @@ func _playground_start() -> Transform3D:
 	var ground := Vector3(start.origin.x, 0.0, start.origin.z)
 	_place(display, ground, -start.basis.z)
 	var eye := ground + start.basis.z * 9.0 + start.basis.x * (5.0 + sin(_t * 0.15) * 0.8) + Vector3(0, 2.4, 0)
-	var look := ground - start.basis.z * 40.0 + Vector3(0, 6.0, 0)
+	var look := ground - start.basis.z * 4.5 + Vector3(0, 1.45, 0)
 	return Transform3D(Basis.looking_at(look - eye, Vector3.UP), eye)
 
 

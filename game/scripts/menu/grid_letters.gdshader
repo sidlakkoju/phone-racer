@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode unshaded;
+render_mode unshaded, depth_prepass_alpha;
+uniform float opacity;
 uniform vec3 top_color : source_color;
 uniform vec3 base_color : source_color;
 uniform vec3 middle_color : source_color;
@@ -27,5 +28,6 @@ void fragment() {
 	if (bands == 1.0) {
 		side = base_color * mix(0.53, 0.068, depth);
 	}
+	ALPHA = opacity;
 	ALBEDO = mix(side, ink, step(0.94, face.z)) * (0.22 + 0.78 * smoothstep(0.0, 0.22, y));
 }
