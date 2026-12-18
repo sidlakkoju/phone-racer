@@ -52,14 +52,18 @@ func model_scene() -> PackedScene:
 	return model
 
 
-## Only the web export has geometry baked alongside its opening models.
+## Web ships the base model's geometry, iOS the detailed model's when available.
+func geometry_path() -> String:
+	var path := model_path()
+	return "res://baked_start/%s_%s.res" % [id, path.get_file().get_basename()] if path != "" else ""
+
+
 func baked_geometry() -> Resource:
-	if model_file == "" or model_path() != model_file:
+	var path := geometry_path()
+	if path == "":
 		return null
-	if _geometry == null:
-		var path := model_file.get_basename() + "_geometry.res"
-		if ResourceLoader.exists(path):
-			_geometry = load(path)
+	if _geometry == null or _geometry.resource_path != path:
+		_geometry = load(path) if ResourceLoader.exists(path) else null
 	return _geometry
 
 

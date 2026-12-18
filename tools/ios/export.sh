@@ -11,7 +11,9 @@ fi
 if [[ ! -d "$root/game/bin/libracer_godot.ios.xcframework" ]] || [[ -n "$(find "$root/sim" -name '*.rs' -newer "$root/game/bin/libracer_godot.ios.xcframework/Info.plist" -print -quit)" ]]; then
   "$root/tools/ios/build_native.sh"
 fi
-if [[ ! -f "$root/game/bin/libracer_godot.dylib" && ! -f "$root/game/bin/libracer_godot.so" ]]; then
+# The host library also generates the stock circuit packaged for the device.
+host_lib="$root/game/bin/libracer_godot.dylib"
+if [[ ! -f "$host_lib" || -n "$(find "$root/sim" -name '*.rs' -newer "$host_lib" -print -quit)" ]]; then
   "$root/tools/build_native.sh"
 fi
 out="$root/build/ios"
@@ -23,7 +25,7 @@ log="$out/export.log"
 if [[ $preset == "iOS Simulator" ]]; then
   renderer=(--headless)
 else
-  renderer=(--rendering-driver metal --rendering-method forward_plus)
+  renderer=(--rendering-driver metal --rendering-method mobile)
   if ! xcrun metal --version >/dev/null 2>&1; then
     echo "Xcode's Metal toolchain is missing, so the shaders can't be baked. Install it with: xcodebuild -downloadComponent MetalToolchain" >&2
     exit 1
@@ -31,7 +33,21 @@ else
 fi
 saved_settings=$(mktemp)
 cp project.godot "$saved_settings"
-trap 'cp "$saved_settings" "$root/game/project.godot"; rm -f "$saved_settings"' EXIT
+baked=""
+cleanup() {
+  cp "$saved_settings" "$root/game/project.godot"
+  rm -f "$saved_settings"
+  if [[ -n "$baked" ]]; then
+    rm -rf "$baked"
+  fi
+}
+trap cleanup EXIT
+if [[ $preset == "iOS" ]]; then
+  # A fresh directory ensures we never package geometry from an older build.
+  mkdir "$root/game/baked_start"
+  baked="$root/game/baked_start"
+  PHONE_RACER_PORT=0 godot --headless --script "$root/tools/web/bake_start.gd" -- --ios
+fi
 if ! godot $renderer --export-$mode "$preset" "$out/PhoneRacerGame.xcodeproj" >"$log" 2>&1 || grep -q "ERROR: Project export" "$log"; then
   grep -E "ERROR|error" "$log" >&2 || tail -20 "$log" >&2
   echo "export failed; full log in ${log#$root/}" >&2
