@@ -816,7 +816,7 @@ func _poll_warmup() -> void:
 		var changed := menu.lighting_index() != _lighting_index
 		if not changed and not warmup.done and (menu.active or time.paused):
 			if _content_card == "":
-				WebPage.busy_stage("Lighting  %d%%" % roundi(warmup.progress * 100.0))
+				WebPage.busy_stage("Lighting", warmup.progress)
 			return
 		if warmup.done:
 			_shown_skies[_lighting_index] = true
@@ -825,9 +825,8 @@ func _poll_warmup() -> void:
 			WebPage.idle()
 	# The far shadow bakes behind the same cover.
 	elif not warmup.done or (far_shadow != null and far_shadow.busy()):
-		var shown := "%s  %d%%" % [WARMUP_STAGE, roundi(warmup.progress * 100.0)]
 		if WebPage.is_ready():
-			WebPage.busy_stage(shown)
+			WebPage.busy_stage(WARMUP_STAGE, warmup.progress)
 		else:
 			WebPage.loading(WARMUP_STAGE, warmup.progress)
 		return
