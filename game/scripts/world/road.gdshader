@@ -318,6 +318,21 @@ void fragment() {
 	ALBEDO = albedo;
 	ROUGHNESS = rough;
 	SPECULAR = mix(0.35 - 0.1 * rubber, 0.9, sparkle);
+#ifdef WET_ROAD
+	// Low spots fill first. Wheel paths clear the film, leaving a pair
+	// of diffuse bands that follow the actual racing line around the lap.
+	vec4 pools = texture(noise_map, wp * 0.016);
+	vec4 grain = texture(noise_map, wp * 0.072);
+	float depth = 0.55 * pools.r + 0.26 * pools.g + 0.19 * grain.g;
+	depth += 0.14 * (streaks.a - 0.5) - 0.13 * tracks - 0.04 * halo;
+	float film = smoothstep(0.27, 0.55, depth);
+	float puddle = smoothstep(0.51, 0.57, depth + 0.035 * (0.5 - nh.a));
+	ALBEDO *= mix(vec3(0.42, 0.47, 0.54), vec3(0.19, 0.22, 0.25), film);
+	ROUGHNESS = mix(0.39 - 0.21 * film + 0.12 * (nh.b - 0.5), 0.085, puddle);
+	SPECULAR = mix(0.32, 0.39, film);
+	nstr *= mix(0.33, 0.035, max(film, puddle));
+	nh.rg += 0.026 * (grain.ba - 0.5);
+#endif
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.3;
 	vec3 n = nstr > 0.001 ? world_normal(normalize(world_nrm), nh.rg, nstr) : normalize(world_nrm);
