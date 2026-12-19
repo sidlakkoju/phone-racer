@@ -32,7 +32,10 @@ func start(drive: DriveScene) -> void:
 	var env := Environment.new()
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.sky = drive.lighting().env.sky
+	# Sharing the main camera's sky between differently sized viewports
+	# makes Godot rebuild its high-resolution radiance map every frame.
+	env.sky = drive.lighting().env.sky.duplicate()
+	env.sky.radiance_size = Sky.RADIANCE_SIZE_128
 	env.ambient_light_energy = 0.78
 	lens.environment = env
 	mirror.add_child(lens)

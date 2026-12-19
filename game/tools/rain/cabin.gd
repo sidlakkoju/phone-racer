@@ -95,6 +95,9 @@ func _install_feed() -> void:
 	lens.near = 0.28
 	lens.far = 105.0
 	var env := shell.get_world_3d().environment.duplicate() as Environment
+	# Keep the small display from invalidating the main sky every update.
+	env.sky = env.sky.duplicate()
+	env.sky.radiance_size = Sky.RADIANCE_SIZE_128
 	env.ssr_enabled = false
 	env.ssao_enabled = false
 	env.ssil_enabled = false

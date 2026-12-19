@@ -61,8 +61,6 @@ func _fit_player() -> void:
 	_prepare(car)
 	preload("windscreen.gd").new().fit(car)
 	preload("cabin.gd").new().fit(car)
-	if racing:
-		preload("instruments.gd").new().fit(car)
 
 
 func _grid() -> void:
