@@ -9,8 +9,8 @@ var frames := 0
 var anchor := 1.0
 var data := PackedFloat32Array()
 var bytes := PackedByteArray()
-## The web build's baked clips arrive as FLAC (BakedSfx), decoded by unpack() into
-## `bytes` the first time they're used. Empty everywhere else.
+## Baked clips (rain on all platforms and other effects on web) arrive as FLAC.
+## unpack() decodes them into `bytes` on first use.
 var flac := PackedByteArray()
 
 
