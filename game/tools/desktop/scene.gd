@@ -15,6 +15,7 @@ var trails: Trails
 var drops: Rain
 var previous := {}
 var wakes: Array[Node] = []
+var rays: Node
 
 
 func start(scene: DriveScene) -> void:
@@ -32,6 +33,10 @@ func start(scene: DriveScene) -> void:
 		camera.max_fov = 62.0
 		camera.snap()
 	drive.race.race_started.connect(_grid)
+	if Graphics.ray_traced():
+		rays = load("res://tools/desktop/rt/world.gd").new()
+		rays.start(drive)
+		add_child(rays)
 
 
 func weather(wet: bool) -> void:
@@ -78,6 +83,9 @@ func _grid() -> void:
 
 
 func restore() -> void:
+	if rays != null:
+		rays.free()
+		rays = null
 	weather(false)
 	for key in previous:
 		drive.camera.set(key, previous[key])
