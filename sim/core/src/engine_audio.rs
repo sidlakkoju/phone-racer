@@ -177,6 +177,8 @@ pub struct EngineModel {
     delta: [f32; MAX_CYL],
     two_banks: bool,
     calibrated: bool,
+    rush_norm: [f32; RUSH_N],
+    rumble_norm: f32,
     pre: [[f32; CAL_N]; CAL_L],
     noise: [[f32; CAL_N]; CAL_L],
     intake: [[f32; CAL_N]; CAL_L],
@@ -223,6 +225,8 @@ impl EngineModel {
             delta: [0.0; MAX_CYL],
             two_banks,
             calibrated: false,
+            rush_norm: [1.0; RUSH_N],
+            rumble_norm: 1.0,
             pre: [[1.0; CAL_N]; CAL_L],
             noise: [[1.0; CAL_N]; CAL_L],
             intake: [[1.0; CAL_N]; CAL_L],
@@ -261,6 +265,10 @@ impl EngineModel {
             }
         }
         if p.electric {
+            // The mixer creates audible opponents on demand. Run the three-second
+            // noise probes once per model, outside that first audio callback.
+            m.rush_norm = rush_filters(rate).map(|filter| noise_norm(&mut [filter], rate));
+            m.rumble_norm = noise_norm(&mut rumble_filters(rate), rate);
             m.calibrated = true;
             return Arc::new(m);
         }
@@ -316,6 +324,8 @@ impl EngineModel {
             delta: self.delta,
             two_banks: self.two_banks,
             calibrated: self.calibrated,
+            rush_norm: self.rush_norm,
+            rumble_norm: self.rumble_norm,
             pre: self.pre,
             noise: self.noise,
             intake: self.intake,
@@ -956,6 +966,14 @@ fn wrap(turns: f32) -> f32 {
     }
 }
 
+fn rush_filters(rate: f32) -> [Biquad; RUSH_N] {
+    RUSH.map(|(freq, q, _)| Biquad::bandpass(freq, q, rate))
+}
+
+fn rumble_filters(rate: f32) -> [Biquad; 2] {
+    [Biquad::highpass(RUMBLE_LOW_HZ, 0.7, rate), Biquad::lowpass(RUMBLE_HIGH_HZ, 0.6, rate)]
+}
+
 // The gain that brings a filter chain's output on uniform white noise to unit
 // variance.
 fn noise_norm(chain: &mut [Biquad], rate: f32) -> f32 {
@@ -1014,13 +1032,6 @@ struct MotorVoice {
 impl MotorVoice {
     fn new(model: &EngineModel, seed: u32) -> MotorVoice {
         let rate = model.rate;
-        let rumble = [Biquad::highpass(RUMBLE_LOW_HZ, 0.7, rate), Biquad::lowpass(RUMBLE_HIGH_HZ, 0.6, rate)];
-        let mut rush = [Biquad::default(); RUSH_N];
-        let mut rush_norm = [1.0; RUSH_N];
-        for i in 0..RUSH_N {
-            rush[i] = Biquad::bandpass(RUSH[i].0, RUSH[i].1, rate);
-            rush_norm[i] = noise_norm(&mut [rush[i]], rate);
-        }
         let mut v = MotorVoice {
             gas: GasVoice::new(rate),
             rate,
@@ -1048,10 +1059,10 @@ impl MotorVoice {
             fan_amp: 0.0,
             out: 0.0,
             wobble: [0.0; MOTOR_N + 1],
-            rush,
-            rush_norm,
-            rumble,
-            rumble_norm: noise_norm(&mut rumble.clone(), rate),
+            rush: rush_filters(rate),
+            rush_norm: model.rush_norm,
+            rumble: rumble_filters(rate),
+            rumble_norm: model.rumble_norm,
             fan_body: [Biquad::default(); 2],
             fan_air: [Biquad::default(); 2],
             fan_low_cut: [Biquad::highpass(FAN_LOW_CUT_HZ, 0.7, rate); 2],
@@ -1512,6 +1523,24 @@ mod tests {
             }
             assert!(band_share(x, 6000.0, 20000.0) < 0.05, "rpm {rpm}: hissy");
         }
+    }
+
+    #[test]
+    fn electric_grid_starts_within_one_audio_block() {
+        let model = EngineModel::new(roadster(), 48000.0);
+        // Exercise the cold callback independently of the sustained mix below.
+        // Take the best of three to tolerate a preempted test thread.
+        let mut buf = [0.0; 512];
+        let ctl = EngineControl { rpm: 5000.0, load: 1.0, throttle: 1.0, ..Default::default() };
+        let best = (0..3).map(|_| {
+            let start = std::time::Instant::now();
+            for seed in 1..=11 {
+                EngineVoice::new(model.clone(), seed).render_mono(&ctl, &mut buf);
+                std::hint::black_box(&buf);
+            }
+            start.elapsed()
+        }).min().unwrap();
+        assert!(best.as_secs_f32() < buf.len() as f32 / model.rate, "11 cold electric voices took {best:?}");
     }
 
     #[test]

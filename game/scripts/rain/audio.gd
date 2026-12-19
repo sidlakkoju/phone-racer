@@ -80,24 +80,35 @@ func _process(delta: float) -> void:
 	if blade == null:
 		_prepare()
 		return
-	var car := sound.subject
-	var cabin := sound.director.cabin
-	var load := Vector2.ZERO
+	_mix(sound.subject, sound.director.cabin, sound.enclosure, delta)
+
+
+func _mix(car: Car, cabin: float, enclosure: float, delta: float) -> void:
+	var pickup := Vector2.ZERO
 	var rush := 0.0
 	if is_instance_valid(car):
-		rush = sqrt(smoothstep(0.4, 58.0, car.linear_velocity.length()))
+		var speed := car.linear_velocity.length()
+		rush = sqrt(smoothstep(0.4, 58.0, speed))
 		for wheel in car.wheels:
 			if not wheel.grounded or (wheel.surface_kind != RaceTrack.Surface.ROAD and wheel.surface_kind != RaceTrack.Surface.CURB):
 				continue
 			var slide := smoothstep(0.03, 0.22, absf(wheel.slip_angle) + absf(wheel.slip_ratio))
 			var weight := sqrt(clampf(wheel.load / Car.NOMINAL_LOAD, 0.0, 2.0))
-			load[0 if wheel.left else 1] += weight * (0.23 + 0.09 * slide)
+			# Spinning tread can throw water into one wheel well before the car
+			# picks up speed. A locked wheel still displaces water at road speed.
+			var flow := rush
+			if wheel.driven:
+				var excess := absf(wheel.spin) * wheel.radius - speed
+				flow += (1.0 - rush) * 0.5 * smoothstep(1.0, 24.0, excess)
+			pickup[0 if wheel.left else 1] += flow * weight * (0.23 + 0.09 * slide)
 	for side in 2:
 		var pitch := 0.73 + 0.39 * rush + 0.018 * side
-		_level(spray[side], load[side] * rush * (0.58 - 0.16 * cabin), pitch, delta)
-	# Rain on the bodywork is also audible outside at a standstill.
-	var outside := (0.112 - 0.048 * rush) if Graphics.realistic() else 0.0
-	_level(roof, lerpf(outside, 0.12 + 0.095 * rush, cabin), 1.0 + 0.13 * rush, delta)
+		_level(spray[side], pickup[side] * (0.58 - 0.16 * cabin), pitch, delta)
+	# Hear drops on the body even when parked outside. Bridges and tunnel
+	# portals shelter the roof progressively while the pavement stays wet.
+	var exposed := 1.0 - smoothstep(0.2, 0.9, enclosure)
+	var drops := lerpf(0.112 - 0.048 * rush, 0.12 + 0.095 * rush, cabin)
+	_level(roof, exposed * drops, 1.0 + 0.13 * rush, delta)
 
 
 func _level(player: AudioStreamPlayer, value: float, pitch: float, delta: float) -> void:
