@@ -1,6 +1,6 @@
 extends SceneTree
 ## PHONE_RACER_PORT=0 godot --headless --fixed-fps 120 --path game --script res://tools/rain/grip_test.gd
-## Brake twice from the same point on Monkey Raceway, then check race isolation.
+## For each car, brake twice from the same point and check race isolation.
 
 const Grip := preload("grip.gd")
 const SPEED := 100.0 / 3.6
@@ -30,25 +30,39 @@ func _check(ok: bool, what: String) -> void:
 func _run() -> void:
 	await process_frame
 	drive.set_physics_process(false)
+	for index in CarCatalog.LINEUP:
+		drive.race.settings.car = index
+		drive._refresh_car()
+		drive.goto("track")
+		await _compare()
+	quit(1 if failed else 0)
+
+
+func _compare() -> void:
 	var original := drive.car.tuning.tire_grip
-	var controls := drive.car.model().actuators
+	var id := drive.car.definition.id
+	var controls := drive.car.model().actuators if id == "roadster" else null
+	grip.enabled = false
 	# Compare on equal footing by disabling suction on the dry run too.
-	controls.set_control("fans", "off")
+	if controls != null:
+		controls.set_control("fans", "off")
 	var dry := await _brake()
-	controls.set_control("fans", "auto")
+	if controls != null:
+		controls.set_control("fans", "auto")
 	grip.enabled = true
 	var wet := await _brake()
-	print("100 km/h to rest, dry %.2f m, wet %.2f m" % [dry, wet])
+	print("%s 100 km/h to rest, dry %.2f m, wet %.2f m" % [id, dry, wet])
 	_check(wet > dry * 1.08 and wet < dry * 1.6, "Wet braking distance is longer and bounded")
 	_check(grip._wet.source != null and drive.car.tuning.tire_grip == original, "Car setup stays unchanged")
-	_check(controls.fan_level() == 0.0, "Free drive runs without suction")
+	if controls != null:
+		_check(controls.fan_level() == 0.0, "Free drive runs without suction")
 	drive.race.settings.opponents = 0
 	drive.goto("race")
 	await physics_frame
 	await physics_frame
 	_check(grip._wet.source == null and drive.race.built_grip == original, "Race uses the stock setup")
-	_check(controls.get_control("fans") == "auto", "Automatic fans restored for the grid")
-	quit(1 if failed else 0)
+	if controls != null:
+		_check(controls.get_control("fans") == "auto", "Automatic fans restored for the grid")
 
 
 func _brake() -> float:
@@ -57,7 +71,8 @@ func _brake() -> float:
 	car.reset_to(drive.track.start_transform())
 	for tick in 300:
 		await physics_frame
-	_check(car.model().actuators.fan_level() == 0.0, "No suction at brake onset")
+	if car.definition.id == "roadster":
+		_check(car.model().actuators.fan_level() == 0.0, "No suction at brake onset")
 	var start := car.global_position
 	car.linear_velocity = -car.global_basis.z * SPEED
 	for wheel in car.wheels:
@@ -73,5 +88,5 @@ func _brake() -> float:
 		if car.linear_velocity.length() < 0.2:
 			_check(low >= 0 and high <= 1 and high - low > 0.2, "Wet patches vary along the straight")
 			return start.distance_to(car.global_position)
-	_check(false, "Roadster stopped within six seconds")
+	_check(false, "Car stopped within six seconds")
 	return INF

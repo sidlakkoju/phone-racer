@@ -3,7 +3,7 @@ extends RefCounted
 
 enum Kind { OAK, BIRCH, PINE, SCRUB }
 const TILE := 64.0
-const SPACING := 4.6
+const SPACING := 5.05
 var rng := RandomNumberGenerator.new()
 
 
@@ -51,25 +51,31 @@ func build(f: TrackFurniture) -> void:
 			if _occupied(reserved, v):
 				continue
 			var age := grove.get_noise_2dv(p)
-			if gap < 14.0 or rng.randf() < 0.25:
+			if gap < 17.0 or rng.randf() < 0.30:
 				var reach := minf((gap - 0.4) * 0.6, 2.5)
-				for i in (2 if gap < 9.0 else 1):
+				for i in (3 if gap < 11.0 else 1):
 					var q := p + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.0, reach)
-					var height := rng.randf_range(1.0, 3.5) - age
-					var base := Vector3(q.x, f.track.surface_height(q.x, q.y) - 0.32, q.y)
-					_plant(cells, Kind.SCRUB, base, minf(reach * 1.4, height * 1.7), height)
+					var height := maxf(0.6, rng.randf_range(0.69, 3.5) - age)
+					var base := Vector3(q.x, f.track.surface_height(q.x, q.y) - 0.22, q.y)
+					if _occupied(reserved, base):
+						continue
+					# Keep even the outermost twigs on the forest side of the rail.
+					var clear := gap - p.distance_to(q) - 0.1 * height
+					_plant(cells, Kind.SCRUB, base, minf(clear, minf(reach * 1.4, height * 1.7)), height)
 			if gap < 2.6 or age < rng.randf_range(-0.88, -0.32):
 				continue
 			var mix := grove.get_noise_2d(p.x + 235.0, p.y) + rng.randf_range(-0.32, 0.32)
 			var species := Kind.OAK
-			if mix > 0.35 and gap > 7.0:
+			if mix > 0.24 and gap > 5.0:
 				species = Kind.PINE
 			elif mix < -0.06:
 				species = Kind.BIRCH
 			var h := rng.randf_range(13.0, 22.0) + 8.0 * age
 			if gap < 5.0 or rng.randf() < 0.18:
 				h *= rng.randf_range(0.39, 0.72)
-			var w := h * rng.randf_range(0.8, 1.15)
+			if species == Kind.PINE:
+				h *= 1.28
+			var w := minf(h * rng.randf_range(0.81, 1.15), 2.75 * gap)
 			_plant(cells, species, v - Vector3.UP * 0.42, w, h)
 			roots.append(p)
 	_root_shade(f.track.surfaces.terrain_material, roots)
@@ -82,9 +88,9 @@ func build(f: TrackFurniture) -> void:
 		batch.instance_count = poses.size()
 		for i in poses.size():
 			batch.set_instance_transform(i, poses[i])
-			var tint := Color(0.54, 0.73, 0.88).lerp(Color(0.98, 0.91, 0.67), rng.randf())
-			tint *= rng.randf_range(0.53, 1.12)
-			tint.a = 1.0 if tile.y == Kind.BIRCH and tint.r > 0.68 else 0.0
+			var tint := Color(0.42, 0.71, 0.96).lerp(Color(1.0, 0.87, 0.43), rng.randf())
+			tint *= rng.randf_range(0.67, 1.17)
+			tint.a = 1.0 if tile.y == Kind.BIRCH and tint.r > 0.44 else 0.0
 			batch.set_instance_custom_data(i, tint)
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = batch
@@ -125,40 +131,54 @@ func _root_shade(ground: ShaderMaterial, roots: PackedVector2Array) -> void:
 	canopy.update(shade)
 
 
+# Clearance is horizontal, including on slopes below a grandstand.
 func _occupied(boxes: Array[AABB], v: Vector3) -> bool:
 	for box in boxes:
-		if box.has_point(v):
+		if box.has_point(Vector3(v.x, box.get_center().y, v.z)):
 			return true
 	return false
 
 
-# Trees are a metre high in mesh space. Put the leaves on the fork tips
-# in fixed, tilted planes so the lighting, shadows and reflections agree.
+# One-metre trees. Each limb forks again at its elbow, bearing separate
+# clusters at different depths. Nothing turns to follow the camera.
 func _hardwood(mat: Material, birch: bool) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_material(mat)
-	var foot := Vector3(0.025, 0.27, -0.015)
-	var stem := Vector3(-0.013, 0.73, 0.042)
-	var radius := 0.009 if birch else 0.015
-	var root := Vector3(0.016, 0.09, -0.011)
-	_limb(st, Vector3.ZERO, root, radius * 1.67, radius * 1.04, 7)
-	_limb(st, root, foot, radius * 1.04, radius, 7)
-	_limb(st, foot, stem, radius, radius * 0.27, 6)
-	for i in 9:
-		var t := i / 8.0
-		var axis := Vector3.RIGHT.rotated(Vector3.UP, i * 2.4 + rng.randf_range(-0.35, 0.35))
+	var root := Vector3(0.008, 0.08, -0.005)
+	var foot := Vector3(0.019, 0.23 if birch else 0.17, -0.012)
+	var stem := Vector3(-0.018, 0.87 if birch else 0.78, 0.022)
+	var r := 0.007 if birch else 0.012
+	_limb(st, Vector3.ZERO, root, r * 1.86, r * 1.07, 7)
+	_limb(st, root, foot, r * 1.07, r, 7)
+	_limb(st, foot, stem, r, r * 0.15, 6)
+	var count := 10 if birch else 12
+	for i in count:
+		var t := i / float(count - 1)
+		var axis := Vector3.RIGHT.rotated(Vector3.UP, i * 2.4 + rng.randf_range(-0.38, 0.38))
+		var side := axis.cross(Vector3.UP)
 		var fork := foot.lerp(stem, t)
-		var spread := (0.13 if birch else 0.21) * (1.0 - 0.72 * t * t)
-		var arm := fork + axis * spread * 0.42 + Vector3.UP * rng.randf_range(0.038, 0.10)
-		var elbow := fork.lerp(arm, 0.47) + axis.cross(Vector3.UP) * sin(3.7 * i) * 0.017
-		elbow.y += cos(2.17 * i) * 0.015
-		var tip := arm + axis * spread * rng.randf_range(0.24, 0.64) + Vector3.UP * 0.055
-		_limb(st, fork, elbow, radius * 0.61, radius * 0.33, 3)
-		_limb(st, elbow, arm, radius * 0.33, radius * 0.20, 3)
-		_limb(st, arm, tip, radius * 0.20, 0.001, 3)
-		var width := rng.randf_range(0.34, 0.51) * (0.72 if birch else 1.0)
-		_crown(st, tip, width, rng.randf_range(0.34, 0.47), 0.50 + 0.48 * t)
+		var spread := (0.125 if birch else 0.208) * rng.randf_range(0.72, 1.22) * (1.0 - 0.69 * t * t)
+		var bend := fork + axis * spread * 0.43 + side * rng.randf_range(-0.034, 0.034)
+		bend.y += rng.randf_range(0.015, 0.079)
+		var end := bend + axis * spread * 0.43 + Vector3.UP * rng.randf_range(0.03, 0.093)
+		var width := r * (0.63 - t * 0.48)
+		_limb(st, fork, bend, width, width * 0.59, 3)
+		_limb(st, bend, end, width * 0.59, width * 0.32, 3)
+		var light := lerpf(0.59, 1.24, t)
+		for k: float in [-1.0, 1.0]:
+			var joint := bend if k < 0 else end
+			var tip := joint + (axis + side * k) * spread * 0.42
+			tip.y += rng.randf_range(0.01, 0.085)
+			_limb(st, joint, tip, width * 0.42, 0.0004, 3)
+			var w := rng.randf_range(0.21, 0.33) * (0.73 if birch else 1.0)
+			_crown(st, tip, w, rng.randf_range(0.18, 0.305), light * rng.randf_range(0.68, 1.06))
+		if i % 3 == 1:
+			# Thin, low twigs arching out from under the leaf layer.
+			var stub := bend + (axis - side * 0.55) * spread * 0.69
+			_limb(st, bend, stub, 0.0019, 0.0005, 3)
+			_crown(st, stub, 0.145, 0.117, light * 0.82)
+	_crown(st, stem + Vector3.UP * 0.092, 0.20 if birch else 0.31, 0.24, 1.23)
 	st.generate_normals()
 	st.index()
 	return st.commit()
@@ -167,8 +187,7 @@ func _hardwood(mat: Material, birch: bool) -> ArrayMesh:
 func _limb(st: SurfaceTool, a: Vector3, b: Vector3, r0: float, r1: float, sides: int) -> void:
 	var axis := (b - a).normalized()
 	var radial := axis.cross(Vector3.FORWARD).normalized()
-	var tint := Color(0.76, 0.77, 0.74, 0.0)
-	# Overlap the tapered ends, so the bark stays closed at each bend.
+	var tint := Color(0.41, 0.47, 0.53, 0.0)
 	a -= axis * r0 * 0.42
 	b += axis * r1 * 0.45
 	for i in sides:
@@ -182,43 +201,60 @@ func _crown(st: SurfaceTool, centre: Vector3, width: float, height: float, light
 	var start := rng.randf() * PI
 	for i in 2:
 		var x := Vector3.RIGHT.rotated(Vector3.UP, start + PI * 0.5 * i) * width * 0.5
-		var y := Vector3.UP.rotated(x.normalized(), rng.randf_range(-0.38, 0.38)) * height * 0.5
-		y += x * 0.13 * sin(start * 3.0)
-		var tint := Color(0.59, 0.79, 0.9) * light
+		var y := Vector3.UP.rotated(x.normalized(), rng.randf_range(-0.87, 0.87)) * height * 0.5
+		y += x * rng.randf_range(-0.24, 0.24)
+		var tint := Color(0.79, 0.84, 0.77) * light
 		tint.a = 0.5
-		var uv := Rect2(0.25 * rng.randi_range(0, 3), 0.0, 0.25, 0.468)
-		_quad(st, centre - x - y, centre + x - y, centre + x + y, centre - x + y, uv, tint)
+		var uv := Rect2(0.25 * rng.randi_range(0, 3), 0.0, 0.25, 0.393)
+		if i == 0:
+			# Wrap the denser central spray around a raised midrib. The
+			# folded edges turn away from one another when seen in profile.
+			var ridge := centre + x.cross(y).normalized() * width * 0.19
+			uv.size.x *= 0.5
+			_quad(st, centre - x - y, ridge - y, ridge + y, centre - x + y, uv, tint)
+			uv.position.x += uv.size.x
+			_quad(st, ridge - y, centre + x - y, centre + x + y, ridge + y, uv, tint)
+		else:
+			_quad(st, centre - x - y, centre + x - y, centre + x + y, centre - x + y, uv, tint)
 
 
 func _scrub(mat: Material) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_material(mat)
-	for i in 5:
-		var base := Vector3.RIGHT.rotated(Vector3.UP, 2.4 * i) * 0.30
-		var h := rng.randf_range(0.54, 1.0)
-		_crown(st, base + Vector3.UP * h * 0.27, 0.72, h * 1.32, rng.randf_range(0.36, 0.76))
+	for i in 8:
+		var base := Vector3.RIGHT.rotated(Vector3.UP, 2.4 * i) * 0.31
+		var h := rng.randf_range(0.26, 0.96)
+		var tip := base + Vector3.UP * h * 0.62
+		_limb(st, Vector3.ZERO, tip, 0.009, 0.001, 3)
+		_crown(st, tip, rng.randf_range(0.43, 0.74), h, rng.randf_range(0.51, 1.04))
 	st.generate_normals()
 	st.index()
 	return st.commit()
 
 
+# Taper in irregular whorls. The thin, dry lower sticks give way to
+# down-swept branches and then narrower, upright shoots near the leader.
 func _pine(mat: Material) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_material(mat)
-	_limb(st, Vector3.ZERO, Vector3.UP, 0.013, 0.001, 6)
-	for i in 95:
-		var t := i / 95.0
-		var base := Vector3.UP * (0.38 + 0.59 * t)
+	_limb(st, Vector3.ZERO, Vector3.UP, 0.011, 0.001, 7)
+	for i in 13:
+		var base := Vector3.UP * (0.13 + i * 0.018)
+		var axis := Vector3.RIGHT.rotated(Vector3.UP, i * 2.4)
+		_limb(st, base, base + (axis - Vector3.UP * 0.32) * rng.randf_range(0.017, 0.085), 0.002, 0.00035, 3)
+	for i in 78:
+		var t := i / 77.0
+		var base := Vector3.UP * (0.30 + 0.69 * t)
 		var axis := Vector3.RIGHT.rotated(Vector3.UP, i * 2.4 + rng.randf_range(-0.35, 0.35))
-		var span := (0.04 + 0.15 * sin(PI * t)) * rng.randf_range(0.55, 1.18)
-		var tip := base + (axis + Vector3.UP * (t - 0.24 + rng.randf_range(-0.3, 0.25))) * span
-		var tint := Color(0.41, 0.61, 0.59) * rng.randf_range(0.65, 1.1) * (0.52 + 0.48 * t)
+		var span := (0.018 + 0.215 * (1.0 - t * t) * (1.0 - 0.30 * t)) * rng.randf_range(0.48, 1.1)
+		var tip := base + (axis + Vector3.UP * (t - 0.33 + rng.randf_range(-0.26, 0.12))) * span
+		var tint := Color(0.56, 0.79, 0.82) * rng.randf_range(0.58, 1.21) * (0.68 + 0.38 * t)
 		tint.a = 1.0
-		for angle in [-0.63, 0.63]:
+		for angle in [-0.68, 0.68]:
 			var wing := axis.cross(Vector3.UP).rotated(axis, angle) * span * 0.52
-			_quad(st, base - wing, base + wing, tip + wing, tip - wing, Rect2(0.30, 0.40, 0.34, 0.38), tint)
+			_quad(st, base - wing, base + wing, tip + wing, tip - wing, Rect2(0.30, 0.40, 0.35, 0.38), tint)
 	st.generate_normals()
 	st.index()
 	return st.commit()

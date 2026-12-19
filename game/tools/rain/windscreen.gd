@@ -8,6 +8,7 @@ const REACH := Vector2(0.206, 1.049)
 const STROKE := 0.445
 
 var car: Car
+var arc := ARC
 var blade := ShaderMaterial.new()
 var outside: ShaderMaterial
 var panes: Array[ShaderMaterial] = []
@@ -36,17 +37,29 @@ func fit(target: Car) -> void:
 		# Use the authored pane contours. No overlay on pillars or the dash.
 		var pane := ShaderMaterial.new()
 		pane.shader = preload("droplets.gdshader")
-		pane.set_shader_parameter("pivot", PIVOT)
-		pane.set_shader_parameter("arc", ARC)
-		pane.set_shader_parameter("reach", REACH)
-		pane.set_shader_parameter("stroke", STROKE)
+		_configure(pane)
 		pane.set_shader_parameter("side", part != "glass")
 		pane.render_priority = 4
-		var node := _mount(source.mesh, pane)
+		var node := _mount(_pane_mesh(source), pane)
 		node.reparent(source.get_parent(), false)
 		node.transform = source.transform
 		panes.append(pane)
 		glass.append(node)
+	_fit_blades()
+
+
+func _pane_mesh(source: MeshInstance3D) -> Mesh:
+	return source.mesh
+
+
+func _configure(pane: ShaderMaterial) -> void:
+	pane.set_shader_parameter("pivot", PIVOT)
+	pane.set_shader_parameter("arc", arc)
+	pane.set_shader_parameter("reach", REACH)
+	pane.set_shader_parameter("stroke", STROKE)
+
+
+func _fit_blades() -> void:
 	blade.shader = preload("blade.gdshader")
 	blade.set_shader_parameter("pivot", PIVOT)
 	# Each cross section follows the camber of the curved windshield.
@@ -97,7 +110,7 @@ func _process(delta: float) -> void:
 		age = 0.0
 	if age == 0.0 or (was < STROKE and age >= STROKE):
 		get_tree().call_group(&"rain_audio", &"wipe", STROKE)
-	var angle := lerpf(ARC.x, ARC.y, 0.5 - 0.5 * cos(PI * minf(2.0, age / STROKE)))
+	var angle := lerpf(arc.x, arc.y, 0.5 - 0.5 * cos(PI * minf(2.0, age / STROKE)))
 	blade.set_shader_parameter("angle", angle)
 	rain_time += delta
 	flow += delta * (air * 0.091 - 0.005)

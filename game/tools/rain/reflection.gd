@@ -1,5 +1,5 @@
 extends Node
-## Reflections in the thin sheet of water under the Roadster. The normal
+## Reflections in the thin sheet of water under the car. The normal
 ## screen-space pass misses the sill, diffuser and the underside of the tires.
 
 var car: Car
@@ -47,7 +47,7 @@ func _process(_delta: float) -> void:
 	var eye := get_viewport().get_camera_3d()
 	for road in asphalt:
 		road.set_shader_parameter("reflected_eye", Vector4.ZERO)
-	if not car.visible or eye == null or car.model() == null or car.model().interior_view:
+	if not car.visible or eye == null or (car.model() != null and car.model().interior_view):
 		return
 	if eye == chase and (chase.target != car or chase.mode != ChaseCamera.CHASE):
 		return

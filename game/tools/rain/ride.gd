@@ -32,7 +32,8 @@ func start(drive: DriveScene) -> void:
 		camera.compositor.compositor_effects = [shutter]
 		camera.snap()
 
-	_light_cabin()
+	if car.model() != null:
+		_light_cabin()
 
 
 # Broad cool sky light admitted through the front of the canopy.
@@ -70,7 +71,7 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	var onboard := camera.current and camera.target == car and camera.is_inside() and not camera.looking_back
-	if not is_instance_valid(fill) and car.model() != null and car.definition.id == "roadster":
+	if not is_instance_valid(fill) and car.model() != null:
 		_light_cabin()
 	if is_instance_valid(fill):
 		fill.visible = onboard

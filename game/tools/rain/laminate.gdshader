@@ -4,10 +4,7 @@ render_mode depth_draw_always, cull_disabled;
 // Exterior view of the laminated windshield and door glass. The roof is
 // opaque and is shaded separately. Positions follow the original GLB.
 uniform bool windscreen;
-uniform vec2 pivot;
-uniform vec2 arc;
-uniform vec2 reach;
-uniform float stroke;
+#include "sweep.gdshaderinc"
 uniform vec4 cycle = vec4(1.4, 3.0, 0.0, 0.0);
 varying vec3 pane;
 
@@ -20,21 +17,19 @@ void fragment() {
 	float age = 5.0;
 	float frit = 0.0;
 	float veil = 0.0;
-	if (windscreen) {
-		p = (pane.xz - pivot) * vec2(1.0, 1.057);
-		float angle = atan(p.y, p.x);
-		float radial = length(p);
-		if (radial > reach.x && radial < reach.y && angle > arc.x && angle < arc.y) {
-			// Match the blade passing each angle on its outbound and return strokes.
-			float t = stroke * acos(1.0 - 2.0 * (angle - arc.x) / (arc.y - arc.x)) / PI;
-			float back = 2.0 * stroke - t;
-			age = cycle.x - back;
-			if (age < 0.0) age = cycle.x < t ? age + cycle.y : cycle.x - t;
-			veil = exp(-age * 4.0) * (0.6 + 0.4 * sin(radial * 680.0));
-		}
+	if (windscreen && (!tandem || pane.z < 0.0)) {
+		p = sweep_coords(pane);
+		vec2 wiped = sweep(p, cycle.xy);
+		age = wiped.x;
+		veil = exp(-age * 4.0) * (0.6 + 0.4 * sin(wiped.y * 680.0));
 		// The laminated brow and ceramic band behind the cowl block light.
-		frit = smoothstep(1.104, 1.164, pane.y);
-		frit = max(frit, 1.0 - smoothstep(0.757, 0.776, pane.y));
+		if (tandem) {
+			frit = max(smoothstep(1.155, 1.205, pane.y), 1.0 - smoothstep(0.842, 0.857, pane.y));
+		} else {
+			frit = max(smoothstep(1.104, 1.164, pane.y), 1.0 - smoothstep(0.757, 0.776, pane.y));
+		}
+	} else if (tandem && windscreen) {
+		p = pane.xz;
 	}
 	vec2 grid = p * vec2(61.0, 55.0);
 	vec3 h = fract(floor(grid).xyx * vec3(0.1031, 0.1030, 0.0973));

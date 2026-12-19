@@ -2,10 +2,7 @@ shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
 
 uniform sampler2D scene : hint_screen_texture, filter_linear, repeat_disable;
-uniform vec2 pivot;
-uniform vec2 arc;
-uniform vec2 reach;
-uniform float stroke;
+#include "sweep.gdshaderinc"
 uniform bool side;
 uniform float air;
 uniform vec4 cycle; // seconds since sweep, last period, time, accumulated airflow
@@ -39,20 +36,10 @@ vec3 bead(vec2 metres, float density, float age, float stretch) {
 }
 
 void fragment() {
-	vec2 q = (pane.xz - pivot) * vec2(1.0, 1.057);
-	float angle = atan(q.y, q.x);
-	float radial = length(q);
-	float age = 6.0;
-	float wake = 0.0;
-	if (!side && radial > reach.x && radial < reach.y && angle > arc.x && angle < arc.y) {
-		// Invert the crank motion to get the *last* time the rubber met this
-		// point. New water lands behind the blade on both strokes.
-		float out_time = stroke * acos(1.0 - 2.0 * (angle - arc.x) / (arc.y - arc.x)) / PI;
-		float back_time = 2.0 * stroke - out_time;
-		age = cycle.x - back_time;
-		if (age < 0.0) age = cycle.x < out_time ? age + cycle.y : cycle.x - out_time;
-		wake = exp(-age * 6.0) * (0.5 + 0.5 * sin(radial * 1380.0));
-	}
+	vec2 q = sweep_coords(pane);
+	vec2 wiped = side ? vec2(6.0, 0.0) : sweep(q, cycle.xy);
+	float age = wiped.x;
+	float wake = exp(-age * 6.0) * (0.5 + 0.5 * sin(wiped.y * 1380.0));
 	vec2 glass = side ? vec2(pane.z, pane.y) : q;
 	vec2 wind = side ? vec2(1.6, 0.28) : vec2(pane.x * 0.36, 1.0);
 	vec3 fine = bead(glass, 64.0, age, 1.0);

@@ -34,15 +34,20 @@ A branch or PR is checked out in a separate `../phone-racer-play` worktree, whic
 
 Without a phone, drive with the keyboard or send fake input with `python3 tools/fake_phone.py`.
 
-### Roadster after rain (desktop experiment)
+### Monkey Raceway after rain (desktop experiment)
 
-After building and importing the project, run `tools/rain.sh onboard` to drive the green No. 07 Roadster from the cockpit at Monkey Raceway. The HUD starts hidden. The dash stays clear and the rear camera shows traffic behind you. Listen for the wiper reversing, drops hitting the roof and water thrown up on either side of the car.
+After building and importing the project, run `tools/rain.sh onboard gt3rs` for a wet drive from the cockpit. In free drive, press **1** for the Roadster, **2** for the GT3 RS or **3** for the Classic. Switching cars returns you to the start line and clears rewind history. Press **C** to switch cameras or **L** to race the selected car. Press **T** to return to free drive.
 
-- `tools/rain.sh` starts in chase view with the HUD. Press **C** to switch cameras and **L** to race.
-- `tools/rain.sh film` follows an AI driver, cutting between the cockpit, tracking shots and a trackside pass. Press **Esc** to exit.
-- `tools/rain.sh bench` runs the 12-car chase benchmark at native render scale with TAA.
+| Command | View |
+| --- | --- |
+| `tools/rain.sh drive classic` | Chase camera with the regular HUD |
+| `tools/rain.sh onboard roadster` | Driver’s seat with the HUD hidden |
+| `tools/rain.sh film gt3rs` | AI drive with tracking, passenger, cockpit and trackside shots. Press **Esc** to exit. |
+| `tools/rain.sh bench classic` | 12-car race benchmark at native render scale with TAA |
 
-The low sun breaks through cloud over the pit straight. For diffuse light, use `RAIN_SKY=overcast tools/rain.sh`. Exterior cameras pick up the underside of the Roadster in standing water. The reflection follows the slope under the tires, so it is approximate where the track curves over a crest.
+Each mode takes any of the three car IDs. Omitting the car selects the No. 07 Roadster. The Classic keeps its box body and single-spoke wheels, with a toy driver and a working wiper. The Roadster and GT3 RS drivers brace under braking and turn their heads into bends. The GT3 RS driver also moves a pair of fingers to shift. Both cars have a live view behind them.
+
+The low sun breaks through cloud over the pit straight. Use `RAIN_SKY=overcast tools/rain.sh drive classic` for diffuse light. Trees and bushes move in the wind. Standing water reflects the car in a plane fitted to the tire contacts, which approximates the surface over crests.
 
 The Roadster's new motor sound also works in the regular game after a native rebuild. Accelerate from rest, lift, then brake to hear the launch thump, rising motor and reduction gears, and the softer note on regeneration. You can still adjust motor whine, gear rush, inverter and fan volume separately.
 

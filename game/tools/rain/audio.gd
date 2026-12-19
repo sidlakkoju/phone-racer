@@ -4,6 +4,7 @@ extends Node
 
 const RATE := 24000
 const STROKE := 0.42
+const Film := preload("film.gd")
 var sound: CarAudio
 var grip: Node
 var spray: Array[AudioStreamPlayer] = []
@@ -17,6 +18,7 @@ var last_range := -1.0
 var range_rate := 0.0
 var doppler := 1.0
 var last_cabin := -1.0
+var passenger_mix := 0.0
 
 
 func start(drive: DriveScene) -> void:
@@ -124,7 +126,11 @@ func _process(delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if not sound.ready_to_play or not is_instance_valid(car) or camera == null:
 		return
-	var cabin := sound.director.cabin
+	# The passenger mount is inside the cabin too, even though it uses
+	# the tracking camera to keep the driver visible.
+	var seated: bool = camera is Film and camera.passenger
+	passenger_mix = move_toward(passenger_mix, float(seated), delta * 4.0)
+	var cabin := maxf(sound.director.cabin, passenger_mix)
 	if cabin != last_cabin:
 		last_cabin = cabin
 		# Body conduction and the sealed cabin's high frequency rolloff.
@@ -142,7 +148,7 @@ func _process(delta: float) -> void:
 			last_range = -1.0
 			doppler = 1.0
 	else:
-		_flyby(camera, car, delta)
+		_flyby(camera, car, delta, cabin)
 
 	var wet := PackedFloat32Array()
 	if grip != null and car == sound.car:
@@ -181,7 +187,7 @@ func _level(player: AudioStreamPlayer, value: float, pitch: float, delta: float)
 # CarAudio spatializes the chase views. Film uses its own Camera3D. Measure
 # range rate in the listener frame so a camera travelling with the car hears
 # a steady pitch while a fixed camera hears the pass. Reject jumps on cuts.
-func _flyby(camera: Camera3D, car: Car, delta: float) -> void:
+func _flyby(camera: Camera3D, car: Car, delta: float, cabin: float) -> void:
 	var offset := car.get_global_transform_interpolated().origin - camera.global_position
 	var distance := offset.length()
 	var rate := (distance - last_range) / maxf(delta, 0.001) if last_range >= 0.0 else 0.0
@@ -197,6 +203,6 @@ func _flyby(camera: Camera3D, car: Car, delta: float) -> void:
 	var pan := clampf(range_rate / 72.0, -0.54, 0.54) * sweep
 	sound._own_panner.pan = lerpf(sound._own_panner.pan, pan, k)
 	var d := sound.director
-	sound._engine_synth.set_control(d.rpm * doppler, d.load_mix, d.engine_throttle, d.limit, d.engine_gain, 0.0, 0.0)
+	sound._engine_synth.set_control(d.rpm * doppler, d.load_mix, d.engine_throttle, d.limit, d.engine_gain, 0.0, cabin)
 	for i in AudioDirector.COUNT:
 		sound._players[i].pitch_scale = maxf(d.pitch[i], 0.02) * doppler

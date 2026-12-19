@@ -38,7 +38,7 @@ func _physics_process(_delta: float) -> void:
 	var car := drive.car
 	for i in 4:
 		wheel_water[i] = _water(car.wheels[i])
-	if not enabled or drive.place != "track" or drive.race.in_race() or car.definition.id != "roadster" or car.model() == null:
+	if not enabled or drive.place != "track" or drive.race.in_race():
 		_restore()
 		return
 
@@ -48,8 +48,8 @@ func _physics_process(_delta: float) -> void:
 	if _wet.source != car.tuning:
 		_restore()
 		_wet.source = car.tuning
-		var controls := car.model().actuators
-		if controls.get_control("fans") == "auto":
+		var controls := car.model().actuators if car.model() != null else null
+		if car.definition.id == "roadster" and controls != null and controls.get_control("fans") == "auto":
 			_fans = controls
 			_fans.set_control("fans", "off")
 

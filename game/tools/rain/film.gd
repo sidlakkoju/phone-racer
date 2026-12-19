@@ -5,8 +5,9 @@ const SHOTS := [
 	[3.55, Vector3(2.6, 0.53, -4.23), Vector3(3.45, 0.12, -5.25), 28.0, Vector3(0.15, 0.075, -0.66)],
 	[3.35, Vector3(-3.50, 0.04, 5.76), Vector3(-2.1, 0.59, 6.4), 26.5, Vector3(0, -0.04, 0.18)],
 	[3.4, "cockpit"],
-	[4.1, Vector3(-2.55, -0.09, -6.3), Vector3(-4.4, 0.36, -5.6), 25.0, Vector3(0, -0.07, -0.35)],
-	[3.6, "cockpit"],
+	[2.65, Vector3(-2.55, -0.09, -6.3), Vector3(-4.4, 0.36, -5.6), 25.0, Vector3(0, -0.07, -0.35)],
+	[2.35, "driver"],
+	[2.7, "cockpit"],
 	[3.2, Vector3(4.28, 0.24, 3.75), Vector3(3.1, 0.47, 5.3), 30.0, Vector3(0.25, 0.12, 0.50)],
 	[2.8],
 	[3.3, Vector3(2.3, 0.37, 5.5), Vector3(-1.45, 4.37, 8.76), 30.0, Vector3(0, 0.17, -0.72)],
@@ -16,6 +17,7 @@ const SHOTS := [
 
 var elapsed := 0.0
 var index := 0
+var passenger := false
 var line: RacingLine
 var pan_position: Vector3
 var arm: Basis
@@ -77,6 +79,13 @@ func _process(delta: float) -> void:
 				pan_position = _tripod(shot[0])
 	if onboard.current:
 		return
+	var driver: bool = shot.size() == 2 and shot[1] == "driver"
+	passenger = driver and (car.definition.id == "classic" or car.model().scene.has_node("Pilot"))
+	near = 0.02 if driver else 0.05
+	lens.dof_blur_far_enabled = not driver
+	if driver:
+		_passenger()
+		return
 	shutter.exposure = 0.0 if elapsed < delta * 1.5 else minf(2.5, 0.011 / delta)
 	var xf := car.get_global_transform_interpolated()
 	var target := xf * Vector3(0, 0.16, 0)
@@ -99,6 +108,27 @@ func _process(delta: float) -> void:
 		lens.dof_blur_far_transition = 16.0
 	look_at(target)
 	lens.dof_blur_far_distance = global_position.distance_to(xf.origin) + 2.25
+
+
+# A rigid passenger-side mount lets the viewer see the wrists and
+# harness react to braking. The unoccupied red road car keeps a chase cut.
+func _passenger() -> void:
+	shutter.exposure = 0.0
+	var xf := car.get_global_transform_interpolated()
+	if car.definition.id == "classic":
+		global_position = xf * Vector3(0.409, 0.437, -0.472)
+		look_at(xf * Vector3(-0.30, 0.37, 0.124))
+		fov = 42.0
+	elif passenger:
+		var p := 0.05 if car.definition.id == "gt3rs" else 0.0
+		xf = car.model().scene.get_global_transform_interpolated()
+		global_position = xf * Vector3(0.19, 0.916 + p, -0.42)
+		look_at(xf * Vector3(-0.414 + p, 0.807 + p, 0.16), xf.basis.y)
+		fov = 58.0
+	else:
+		global_position = xf * Vector3(3.2, 0.72, 5.7)
+		look_at(xf.origin)
+		fov = 28.0
 
 
 func _input(event: InputEvent) -> void:
