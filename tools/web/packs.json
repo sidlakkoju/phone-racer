@@ -11,7 +11,7 @@
   "packs": [
     {
       "name": "drive",
-      "files": ["audio/baked/*"]
+      "files": ["audio/baked/*", "scripts/audio/rain_bank.res"]
     },
     {
       "name": "skies",

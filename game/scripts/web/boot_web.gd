@@ -38,7 +38,8 @@ func _boot() -> void:
 	var car := CarCatalog.get_car(roundi(settings.car))
 	# Fetch a saved sky alongside the build. DriveScene uses daylight
 	# until it arrives and fetch_first still waits for it before driving.
-	WebContent.want(Lighting.content_paths(roundi(settings.lighting)))
+	var sky := Lighting.content_paths(roundi(settings.lighting))
+	WebContent.want(sky)
 	_drive = load(DRIVE).instantiate()
 	_drive.open_menu = 1
 	_drive.resolve_track()
@@ -60,6 +61,12 @@ func _boot() -> void:
 	await pacer.frame()
 	await pacer.frame()
 	var tree := get_tree()
+	# A downloaded sky is delivered between browser frames. Let it mount
+	# before compiling a whole set of daylight programs for a single frame.
+	# Always fall back to daylight promptly if the connection is slow.
+	var until := Time.get_ticks_msec() + 250
+	while not WebContent.has_all(sky) and Time.get_ticks_msec() < until:
+		await tree.process_frame
 	tree.root.add_child(_drive)
 	tree.current_scene = _drive
 	queue_free()

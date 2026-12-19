@@ -489,7 +489,11 @@ func set_rain(on: bool) -> void:
 	_rain = on
 	if on:
 		_fit_rain()
-	elif _model != null:
+		return
+	var spray := get_node_or_null("TireSpray")
+	if spray != null:
+		spray.free()
+	if _model != null:
 		var screen := _model.scene.get_node_or_null("Windscreen")
 		if screen != null:
 			for pane in screen.glass:
@@ -508,6 +512,11 @@ func set_rain(on: bool) -> void:
 func _fit_rain() -> void:
 	if definition == null:
 		return
+	if not has_node("TireSpray"):
+		var spray := preload("res://scripts/rain/spray.gd").new()
+		spray.name = "TireSpray"
+		spray.portable = true
+		add_child(spray)
 	if definition.id == "classic":
 		var classic := preload("res://scripts/rain/classic.gd").new()
 		classic.portable = true
@@ -583,8 +592,6 @@ func _add_lights() -> void:
 	_lights = CarLights.new()
 	add_child(_lights)
 	_lights.setup(self, _model)
-	if _model != null and definition.id == "gt3rs":
-		preload("res://scripts/rain/gt3.gd").lamps(_model, _lights)
 	if _rain:
 		_fit_rain()
 

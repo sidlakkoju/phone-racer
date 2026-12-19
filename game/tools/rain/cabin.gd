@@ -19,7 +19,7 @@ func fit(target: Car) -> void:
 	if OS.get_environment("RAIN_PAINT") != "red":
 		_badge()
 	# Parallel to the bevelled plate in rd_cabin.py, accounting for GLB scale.
-	preload("res://scripts/rain/rear_view.gd").new().fit(car, Vector2(0.206, 0.057),
+	preload("rear_view.gd").new().fit(car, Vector2(0.206, 0.057),
 			Vector3(-0.038, 1.0352, -0.343), Vector3(7, -8, 0))
 
 

@@ -1,25 +1,17 @@
 extends "res://scripts/rain/windscreen.gd"
-## Wipers, wet paint, exposed carbon and glazing for the detailed GT3 RS.
+## Projectors and tandem blades for the detailed GT3 RS.
 ## Blade coordinates are measured along the sloped glass from its lower edge.
 
 const SPINDLES := [Vector2(-0.441, 0.022), Vector2(0.012, -0.008)]
 const SPANS := [Vector2(0.114, 0.697), Vector2(0.086, 0.627)]
 
 
-static func coat(paint: StandardMaterial3D) -> ShaderMaterial:
-	var beads := ShaderMaterial.new()
-	beads.shader = preload("beads.gdshader")
-	paint.metallic = 0.44
-	paint.roughness = 0.19
-	paint.clearcoat_enabled = true
-	paint.clearcoat = 1.0
-	paint.clearcoat_roughness = 0.055
-	paint.next_pass = beads
-	return beads
+func _init() -> void:
+	arc = Vector2(0.097, 1.719)
 
 
-# Replace the generic floating dots with the optics already in the HD
-# shell. The low-detail fallback still needs the original lamp sprites.
+# CarLights skips the generic lamp sprites on the HD shell. Hook its
+# running and low-beam controls up to the projector mesh instead.
 static func lamps(model: CarModel, lights: CarLights) -> void:
 	var cover := model.scene.get_node_or_null("glass_headlights") as MeshInstance3D
 	var face := model.scene.get_node_or_null("light_head") as MeshInstance3D
@@ -27,14 +19,14 @@ static func lamps(model: CarModel, lights: CarLights) -> void:
 		return
 	var optics := ShaderMaterial.new()
 	optics.shader = preload("gt3_lamps.gdshader")
+	if InstanceParam.compat():
+		# InstanceParam writes to a private override on WebGL. Bind that
+		# same material to the surface so its RID remains valid throughout
+		# the mesh teardown when the player switches cars.
+		face.material_override = optics
+		optics = InstanceParam.own_material(face)
 	model._set_surface(face, 0, optics)
-	for dots in lights._drl:
-		dots.queue_free()
-	lights._drl.clear()
-	# Feed the existing running and low-beam channels to the real mesh,
-	# including subsequent changes made by the headlight control.
 	lights._drl.append(face)
-	lights._apply()
 
 	var lens := StandardMaterial3D.new()
 	lens.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -46,60 +38,11 @@ static func lamps(model: CarModel, lights: CarLights) -> void:
 	for halo in lights._head_glare:
 		var quad := halo.mesh as QuadMesh
 		quad.size = Vector2.ONE * 0.29
-		var glare := quad.material as ShaderMaterial
+		var glare := halo.get_active_material(0) as ShaderMaterial
 		glare.set_shader_parameter("sharpness", 15.0)
 		glare.set_shader_parameter("core", 0.085)
 		glare.set_shader_parameter("streak", 0.1)
 		InstanceParam.put(halo, "glare_color", Color(0.265, 0.31, 0.36))
-
-
-func fit(target: Car) -> void:
-	arc = Vector2(0.097, 1.719)
-	if portable:
-		super.fit(target)
-		return
-	var model := target.model()
-	var cover := model.scene.get_node_or_null("glass_headlights") as MeshInstance3D
-	if cover != null:
-		var lens := cover.get_active_material(0)
-		lens.next_pass = ShaderMaterial.new()
-		lens.next_pass.shader = preload("beads.gdshader")
-	var beads := coat(model.paint_material)
-	for part: MeshInstance3D in model.scene.find_children("*", "MeshInstance3D", true, false):
-		if part.mesh == null:
-			continue
-		for i in part.mesh.get_surface_count():
-			var base := part.mesh.surface_get_material(i) as StandardMaterial3D
-			if base == null:
-				continue
-			match base.resource_name:
-				"carbon":
-					var carbon := base.duplicate() as StandardMaterial3D
-					carbon.clearcoat_enabled = true
-					carbon.clearcoat = 0.76
-					carbon.clearcoat_roughness = 0.095
-					carbon.next_pass = beads
-					model._set_surface(part, i, carbon)
-				"glass":
-					var layer := ShaderMaterial.new()
-					layer.shader = preload("laminate.gdshader")
-					if part.name == &"glass":
-						layer.resource_name = "LaminatedScreen"
-						layer.set_shader_parameter("windscreen", true)
-						_configure(layer)
-					model._set_surface(part, i, layer)
-	for wheel: MeshInstance3D in target.find_children("wheel_??", "MeshInstance3D", true, false):
-		for i in wheel.mesh.get_surface_count():
-			if wheel.mesh.surface_get_material(i).resource_name != "rubber":
-				continue
-			var box := wheel.get_aabb()
-			var tyre := ShaderMaterial.new()
-			tyre.shader = preload("gt3_tyre.gdshader")
-			tyre.set_shader_parameter("casing", Vector3(box.get_center().x, box.size.x * 0.5, box.size.y * 0.5))
-			model._set_surface(wheel, i, tyre)
-	super.fit(target)
-	preload("rear_view.gd").new().fit(car, Vector2(0.234, 0.051),
-			Vector3(-0.0034, 1.0952, -0.258), Vector3(5, -5, 0))
 
 
 func _configure(pane: ShaderMaterial) -> void:

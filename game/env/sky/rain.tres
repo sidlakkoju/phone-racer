@@ -52,4 +52,3 @@ grade_cube_sat = 0.62
 ambient_energy = 1.37
 glow = Color(1.2, 0.94, 0.75, 0.04)
 headlights = true
-headlight_beam = 0.22

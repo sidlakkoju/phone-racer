@@ -83,9 +83,10 @@ func _default() -> void:
 
 
 func _preview(p: SkyPreset) -> Texture2D:
-	if not _previews.has(p.texture_key()):
-		_previews[p.texture_key()] = p.fallback_texture()
-	return _previews[p.texture_key()]
+	var key := p.texture_key()
+	if not _previews.has(key):
+		_previews[key] = p.fallback_texture()
+	return _previews[key]
 
 
 static func count() -> int:
@@ -112,7 +113,16 @@ func apply(i: int) -> void:
 
 
 func apply_preset(p: SkyPreset) -> void:
+	# Golden and Rain use the same images. Keep a resident or in-flight
+	# panorama when switching grades, including the large native sky tiles.
+	var shared := preset != null and preset.texture_key() == p.texture_key()
 	preset = p
+	if not shared:
+		_load_panorama()
+	_apply_light()
+
+
+func _load_panorama() -> void:
 	var hd := preset.has_hd()
 	if not hd or _async_sky():
 		var small: Array[Texture2D] = [_preview(preset)]
@@ -121,6 +131,9 @@ func apply_preset(p: SkyPreset) -> void:
 			_load_hd()
 	else:
 		_set_bands(preset.band_textures(), true)
+
+
+func _apply_light() -> void:
 	sky_material.set_shader_parameter("band_bottom", deg_to_rad(preset.band_bottom_deg))
 	sky_material.set_shader_parameter("yaw", deg_to_rad(preset.yaw_deg))
 	sky_material.set_shader_parameter("energy", preset.sky_energy)
@@ -241,7 +254,7 @@ static func _decode_sky() -> bool:
 func _load_hd() -> void:
 	if _hd_thread.is_started():
 		return
-	_hd_key = preset.key
+	_hd_key = preset.texture_key()
 	# Keep these loads out of WorkerThreadPool. Godot 4.7 can return null
 	# when the same uncached band is loaded again inside a pool task,
 	# leaving every subsequent visit on the preview.
@@ -271,7 +284,7 @@ func _process(_delta: float) -> void:
 	var bands: Array[Texture2D] = _hd_thread.wait_to_finish()
 	if preset == null or not preset.has_hd() or not _async_sky():
 		return
-	if _hd_key != preset.key:
+	if _hd_key != preset.texture_key():
 		_load_hd()
 		return
 	if bands.size() == preset.tiles:
