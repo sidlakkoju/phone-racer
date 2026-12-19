@@ -3,19 +3,19 @@ extends RefCounted
 
 ## Orbit the parked model, never the player's physics body. Coordinates are
 ## relative to the grid box, with +Z at the rear and Y measured from the road.
-const HOME := Vector3(2.145, 6.86, 2.42) # azimuth, horizontal radius, height
-const CENTER := Vector3(0, 0.55, 0)
+const HOME := Vector3(2.199, 6.05, 1.46) # azimuth, horizontal radius, height
+const CENTER := Vector3(0, 0.59, 0)
 const STEERING := ["max_steer_deg", "high_speed_steer_deg", "rear_steer_low", "rear_steer_high"]
 
 var orbit := HOME
 var aim := CENTER
-var fov := 33.35
+var fov := 34.25
 var field := ""
 var group := ""
 var whole := true
 var _pose := HOME
 var _look := CENTER
-var _lens := 33.35
+var _lens := 34.25
 var _zoom := 1.0
 var _turn := Vector2.ZERO
 var _display: Car
@@ -46,7 +46,7 @@ func begin() -> void:
 	reset()
 	orbit = HOME
 	aim = CENTER
-	fov = 33.35
+	fov = 34.25
 	overview(false)
 
 
@@ -90,7 +90,7 @@ func focus(panel: TuningPanel) -> void:
 	_value = panel.schema.value(row)
 	_pose = HOME
 	_look = CENTER
-	_lens = 33.35
+	_lens = 34.25
 	group = ""
 	match field:
 		"downforce_front":
@@ -156,7 +156,7 @@ func step(panel: TuningPanel, car: Car, delta: float) -> void:
 	orbit.y = lerpf(orbit.y, length * cos(pitch), k)
 	orbit.z = lerpf(orbit.z, maxf(0.12, target.y + length * sin(pitch)), k)
 	aim = aim.lerp(target, k)
-	fov = lerpf(fov, lerpf(_lens, 33.35 + 5.0 * away, wide) * _zoom, k)
+	fov = lerpf(fov, lerpf(_lens, 34.25 + 5.0 * away, wide) * _zoom, k)
 	_preview(panel, row, delta)
 	_show_blades(cutaway() and not whole and wide < 0.4 and orbit.y < 4.8)
 

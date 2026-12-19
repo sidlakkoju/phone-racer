@@ -6,11 +6,9 @@ const BOTTOM := 150.0
 const LEFT_W := 500.0
 const CARD_W := 440.0
 const BAR_H := 72.0
-const LIST_BOTTOM := 42.0
 const BRIDGE := Color(0.29, 0.64, 1.0)
 const TUNNEL := Color(1.0, 0.48, 0.27)
 const MODE_TAGS := {"race": "Grid + AI", "free": "Timed laps", "hotlap": "Live delta", "topspeed": "4-mile runway"}
-const NEXT_TEXT := {"car": "Next: Track →", "track": "Next: Mode →"}
 
 static var _infos := {}
 static var _circuit_km := 0.0
@@ -215,7 +213,7 @@ func _gui_input(event: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
 				hover = mb.position
-				_scroll_drag = touch_ui() and menu().screen == "track" and mb.position.x < MARGIN + LEFT_W and dialog.is_empty()
+				_scroll_drag = touch_ui() and menu().screen == "track" and mb.position.x > size.x - MARGIN - LEFT_W and dialog.is_empty()
 				_press_at = mb.position
 				_scroll_acc = 0.0
 				_drag_moved = 0.0
@@ -235,7 +233,7 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 		elif mb.pressed and mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			var up := mb.button_index == MOUSE_BUTTON_WHEEL_UP
-			if menu().screen == "track" and mb.position.x < MARGIN + LEFT_W:
+			if menu().screen == "track" and mb.position.x > size.x - MARGIN - LEFT_W:
 				_list_top += -1 if up else 1
 			elif menu().screen == "car":
 				drive.showroom.zoom_by(0.94 if up else 1.06)
@@ -259,9 +257,30 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 
 
+# Keep the original skewed silhouettes and type on the main menu only.
+# Hit rectangles and spring transforms remain in MenuDraw.
+func pill(r: Rect2, col: Color) -> void:
+	Graphite.menu_tape(self, r, a(col))
+
+
+func italic(pos: Vector2, text: String, px: int, color := TEXT, weight := 850, shadow := 0.0) -> void:
+	Graphite.slant(self, pos, text, Graphite.title(weight), px, a(color), _xf, shadow, -0.18)
+
+
+func stamp(r: Rect2, text: String, px: int, bg := TEXT, fg := INK) -> void:
+	pill(r, bg)
+	var f := Graphite.title(900)
+	var fs := mini(px, floori(px * (r.size.x - 16.0) / maxf(Graphite.width(f, text, px), 1.0)))
+	var base := r.get_center() + Vector2(-Graphite.width(f, text, fs) * 0.5 - fs * 0.06, fs * 0.36)
+	italic(base, text, fs, fg, 900)
+
+
 func _draw() -> void:
 	_begin()
 	var m := menu()
+	var roadster := m.car_def().id == "roadster"
+	surface = Color("#1c1a1e") if roadster else INK
+	tab_color = Graphite.ROADSTER_RED if roadster else TEXT
 	_vignette()
 	_under = 1.0 - 0.88 * spring("dialog_dim", 0.0 if dialog.is_empty() else 1.0, 18.0, 0.9)
 	var chrome := spring("chrome", 1.0, 10.0, 0.9) * _under
@@ -351,42 +370,31 @@ func _car_step(p: float, live: bool) -> void:
 
 func _poster(def: CarDefinition) -> void:
 	var stats: Dictionary = _info(def).stats
-	var brand := def.name_shown().get_slice(" ", 0) if def.show_branding and " " in def.name_shown() else "Phone Racer"
-	var model := _model(def)
-	var f := Graphite.display()
-	var fs := mini(154, floori(size.x * 0.385 * 154 / Graphite.width(f, model, 154)))
-	var base := _xf
-	var sc := minf(size.y / 900.0, 1.12)
-	_xf *= Transform2D(-0.065, Vector2.ONE * sc, 0.0, Vector2(MARGIN + 10, 154.0 * sc))
-	draw_set_transform_matrix(_xf)
-	var tw := Graphite.width(Graphite.title(900), brand.to_upper(), 32) + 40.0
-	stamp(Rect2(0, 0, tw, 47), brand.to_upper(), 32)
-	Graphite.slant(self, Vector2(-10, 180), model, f, fs, a(Color.WHITE), _xf, 6.0)
-	italic(Vector2(0, 230), "%s  /  %s" % [String(stats.power).to_upper(), String(stats.top).to_upper()], 32, TEXT, 850, 3.0)
-	_xf = base
-	draw_set_transform_matrix(base)
-	var specs := "%s   /   %s  %s" % [stats.weight, CarStats.zero_label(), stats.zero_100]
-	# On wide phones keep the stats close to the swatches, below the next grid box.
-	var gap := lerpf(12.0, 38.0, smoothstep(760.0, 900.0, size.y))
-	italic(Vector2(MARGIN, size.y - 238.0 - gap), specs.to_upper(), 23, TEXT, 800, 2)
+	var y := size.y - 226.0
+	Graphite.stripe(self, Rect2(MARGIN, y - 69, 80, 14), def.id, _fade)
+	heading(Vector2(MARGIN, y), def.name_shown(), 51, TEXT, size.x * 0.46)
+	var detail := "%s   ·   %s   ·   %s   ·   %s  %s" % [stats.power, stats.top, stats.weight, CarStats.zero_label(), stats.zero_100]
+	Graphite.text(self, Vector2(MARGIN, y + 42), detail, Graphite.title(560), 25, a(TEXT))
 
 
 func _paints(def: CarDefinition) -> void:
-	var y := size.y - 238.0
-	var sw := minf(53.0, (size.x * 0.39 - MARGIN) / maxi(1, def.paints.size()))
+	var y := size.y - 226.0
+	var sw := minf(53.0, size.x * 0.45 / maxi(1, def.paints.size()))
 	var pi := menu().paint_index()
-	var r := Rect2(MARGIN, y, sw * def.paints.size(), 58)
+	var w := sw * def.paints.size()
+	var r := Rect2(size.x - MARGIN - w, y, w, 58)
 	for i in def.paints.size():
-		var cell := Rect2(MARGIN + i * sw, y, sw, r.size.y)
+		var cell := Rect2(r.position.x + i * sw, y, sw, r.size.y)
 		var over := hit(cell.grow_individual(0, 6, 0, 6), _pick.bind("paint", i), "paint:%d" % i)
 		var chip := cell.grow(-4)
 		pill(chip, TEXT if pi == i else Color(1, 1, 1, 0.7 if over else 0.34))
 		if pi == i:
-			pill(chip.grow(-3), INK)
+			pill(chip.grow(-3), surface)
 		pill(chip.grow(-6 if pi == i else -1), def.paints[i])
-	italic(Vector2(MARGIN, y + 86), def.paint_name(pi).to_upper(), 19, TEXT, 750, 2)
+	var name := def.paint_name(pi).to_upper()
+	italic(Vector2(r.end.x - Graphite.width(Graphite.title(750), name, 19), y + 81), name, 19, TEXT, 750, 2)
 	if focus == 1:
-		pill(Rect2(MARGIN, y - 10, r.size.x, 4), TEXT)
+		pill(Rect2(r.position.x, y - 10, w, 4), tab_color)
 
 
 func _lineup_choices() -> void:
@@ -417,17 +425,17 @@ func _lineup_choices() -> void:
 			draw_line(anchor, Vector2(x, tag.end.y if near else tag.position.y), a(col), 2.0, true)
 			draw_circle(anchor, 5.0, a(col), true, -1, true)
 		var active := over or i == menu().car_index()
-		stamp(tag, _model(CarCatalog.get_car(i)), 30, TEXT if active else INK, INK if active else TEXT)
+		stamp(tag, _model(CarCatalog.get_car(i)), 30, TEXT if active else surface, surface if active else TEXT)
 	_fade = base_fade
 
 
 func _car_bar(wide: bool) -> void:
 	var y := size.y - 120.0
 	var x := MARGIN
-	var cell := minf(262.0, (size.x - 2.0 * MARGIN - 710.0) / CarCatalog.LINEUP.size())
+	var cell := (size.x - 2.0 * MARGIN - 710.0) / CarCatalog.LINEUP.size()
 	var grid := Rect2(x, y, 178, 72)
 	var hover_grid := hit(grid, _toggle_lineup, "lineup")
-	stamp(grid, "CLOSE" if wide else "LINEUP", 26, Color("#37383c") if hover_grid else INK, TEXT)
+	stamp(grid, "CLOSE" if wide else "LINEUP", 26, Color("#37383c") if hover_grid else surface, TEXT)
 	x = grid.end.x + 14.0
 	if wide:
 		return
@@ -436,21 +444,22 @@ func _car_bar(wide: bool) -> void:
 		var on := i == menu().car_index()
 		var r := Rect2(x + cell * slot, y, cell, 72)
 		var over := hit(r, _pick.bind("car", i), "car_list:%d" % i)
-		var bg := TEXT if on else (Color("#333438") if over else INK)
+		var bg := tab_color if on else (Color("#333438") if over else surface)
+		var fg := INK if bg == TEXT else TEXT
 		var title := "%02d   %s" % [slot + 1, _model(CarCatalog.get_car(i))]
-		stamp(r, title, 28, bg, INK if on else TEXT)
+		stamp(r, title, 28, bg, fg)
 	var tune := Rect2(size.x - MARGIN - 484, y, 202, 72)
 	var over_tune := hit(tune, _tune, "tune")
-	stamp(tune, "TUNE ↗", 32, Color("#37383c") if over_tune else INK, TEXT)
+	stamp(tune, "TUNE ↗", 32, Color("#37383c") if over_tune else surface, TEXT)
 
 
 func _track_step(p: float, live: bool) -> void:
 	var m := menu()
 	var ids := TrackCatalog.ids()
-	var x := MARGIN
 	var w := LEFT_W
+	var x := size.x - MARGIN - w
 	var top := TOP
-	var room := _list_bottom() - top - PAD * 2.0 - 40.0 - 66.0
+	var room := size.y - BOTTOM - top - PAD * 2.0 - 40.0 - 66.0
 	var fits := maxi(int((room + ROW_PITCH - ROW_H) / ROW_PITCH), 1)
 	var sel := ids.find(m.track_id())
 	if m.track_id() != _sel_seen:
@@ -572,7 +581,7 @@ func _draw_entry(r: Rect2, focused: bool) -> void:
 	var rr := _scaled(r, press("draw"))
 	var f := clampf(spring("draw_focus", 1.0 if focused or over else 0.0, 18.0, 0.8), 0.0, 1.0)
 	var edge := Color(0.4, 0.4, 0.4).lerp(ACCENT, f)
-	Graphite.tape(self, rr, a(Color(ACCENT, 0.1 * f)), a(edge), true)
+	Graphite.menu_tape(self, rr, a(Color(ACCENT, 0.1 * f)), a(edge), true)
 	caps_c(Vector2(rr.get_center().x, rr.get_center().y + 6), "+ Draw a new track", ACCENT, 16)
 
 
@@ -593,12 +602,14 @@ func _track_card(p: float, live: bool) -> void:
 			if String(l[0]) != "Created":
 				lines.append(l)
 	var facts_h := lines.size() * 31.0 + 18.0 if drawn else 0.0
-	var map_h := clampf(size.y - BOTTOM - TOP - 128.0 - facts_h, 96.0, 170.0)
+	# Touch has no keyboard hints. Use that space to keep the flyover clear.
+	var bottom := 42.0 if touch_ui() else BOTTOM
+	var map_h := clampf(size.y - bottom - TOP - 128.0 - facts_h, 96.0, 170.0)
 	var base_h := 128.0 + map_h
 	var target_h := base_h + facts_h
 	var h := spring("track_card_h", target_h, 18.0, 0.86)
 	var extra := smoothstep(0.55, 1.0, clampf((h - base_h) / maxf(target_h - base_h, 1.0), 0.0, 1.0))
-	var r := Rect2(Vector2(size.x - MARGIN - w, maxf(size.y - BOTTOM - h, TOP)), Vector2(w, h))
+	var r := Rect2(Vector2(MARGIN, maxf(size.y - bottom - h, TOP)), Vector2(w, h))
 	_enter(p, r.position + Vector2(w, h), live)
 	panel(r)
 	var x0 := r.position.x + 30.0
@@ -712,8 +723,8 @@ func _playground_map(r: Rect2) -> void:
 func _mode_step(p: float, live: bool) -> void:
 	var m := menu()
 	var s := m.settings()
-	var x := MARGIN
 	var w := LEFT_W
+	var x := size.x - MARGIN - w
 	var top := TOP
 	var keys := rows_for("mode")
 	var steppers := keys.size() - 1
@@ -761,45 +772,18 @@ func _mode_step(p: float, live: bool) -> void:
 func _mode_card(p: float, live: bool) -> void:
 	var m := menu()
 	var s := m.settings()
-	var def := m.car_def()
-	var race := m.mode() == "race"
-	var w := CARD_W - 20.0
-	var h := (236.0 if race else 158.0) + 2.0 * 34.0 + 30.0
-	var hh := spring("mode_card_h", h, 18.0, 0.86)
-	var r := Rect2(Vector2(size.x - MARGIN - w, size.y - BOTTOM - hh), Vector2(w, hh))
-	_enter(p, r.position + Vector2(w, hh), live)
-	panel(r)
-	var x0 := r.position.x + 30.0
-	var x1 := r.end.x - 30.0
-	var y := r.position.y + 44.0
-	if race:
-		caps(Vector2(x0, y), "On the grid", DIM, 15)
-		var field := str(int(s.opponents) + 1)
-		var base := Vector2(x0, y + 120.0)
-		Graphite.hero(self, base, field, 138, _fade, 4)
-		var after := x0 + Graphite.hero_width(field, 138) + 14.0
-		caps(Vector2(after, base.y - 12.0), "Cars · %d laps" % int(s.laps), DIM, 16)
-		label(Vector2(x0, base.y + 32.0), "%s AI" % AiSkill.level_name(s.ai_level), 16, Graphite.MUTED)
-		y = base.y + 72.0
+	var y := size.y - BOTTOM - 60
+	_enter(p, Vector2(MARGIN, y), live)
+	Graphite.stripe(self, Rect2(MARGIN, y - 69, 80, 14), m.car_def().id, _fade)
+	heading(Vector2(MARGIN, y), FrontEnd.MODE_NAMES[m.mode()], 54)
+	var info := "%s   ·   %s" % [m.car_def().name_shown(), TrackCatalog.display_name(m.track_id())]
+	if m.mode() == "race":
+		info += "   ·   %d cars   ·   %d laps" % [s.opponents + 1, s.laps]
 	else:
-		caps(Vector2(x0, y), "Mode", DIM, 15)
-		heading(Vector2(x0, y + 42.0), String(FrontEnd.MODE_NAMES[m.mode()]), 34)
-		label(Vector2(x0, y + 72.0), String(FrontEnd.MODE_DETAILS[m.mode()]), 15, Graphite.MUTED, 500, x1 - x0)
-		y += 114.0
-	var lines := [
-		["CAR", def.name_shown().to_upper()],
-		["TRACK", TrackCatalog.display_name(m.track_id()).to_upper()],
-	]
-	var saved := _fade
-	for l: Array in lines:
-		_fade = saved * clampf((r.end.y - y) / 24.0, 0.0, 1.0)
-		data_row(x0, x1, y, l[0], l[1], TEXT, 15)
-		y += 34.0
-	_fade = saved
-
-
-func _list_bottom() -> float:
-	return size.y - (LIST_BOTTOM if touch_ui() else BOTTOM)
+		info += "   ·   " + FrontEnd.MODE_DETAILS[m.mode()]
+	var font := Graphite.title(600)
+	var px := 20 if touch_ui() else 24
+	Graphite.slant(self, Vector2(MARGIN, y + 40), Graphite.fit(info, font, px, size.x - LEFT_W - MARGIN * 3), font, px, a(TEXT), _xf, 2)
 
 
 func _bottom_bar() -> void:
@@ -820,12 +804,13 @@ func _bottom_bar() -> void:
 		for hstr: String in hints:
 			caps(Vector2(hx, y + 42.0), hstr, Color(1, 1, 1, 0.7), 14)
 			hx += Graphite.width(Graphite.caps(), hstr.to_upper(), 14) + 26.0
-	var text: String = NEXT_TEXT.get(m.screen, "")
+	var text := "NEXT: MODE →"
 	if m.screen == "mode":
-		text = "Start %s →" % String(FrontEnd.MODE_NAMES[m.mode()]).to_lower()
+		text = "START %s →" % String(FrontEnd.MODE_NAMES[m.mode()]).to_upper()
 	var tw := Graphite.width(Graphite.title(), text, 25) + 88.0
 	var nw := spring("next_w", maxf(tw, 240.0), 16.0, 0.7)
-	button(Rect2(Vector2(size.x - MARGIN - nw, y), Vector2(nw, BAR_H)), text, m.next, true, not m.rebuilding(), "next")
+	var x := MARGIN if touch_ui() and m.screen == "mode" else size.x - MARGIN - nw
+	button(Rect2(Vector2(x, y), Vector2(nw, BAR_H)), text, m.next, true, not m.rebuilding(), "next")
 
 
 func _building_card() -> void:

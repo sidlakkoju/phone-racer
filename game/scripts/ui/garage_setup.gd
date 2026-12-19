@@ -49,7 +49,7 @@ func section_of(row: int) -> int:
 ## Wait for release before picking. A drag starting on a pin is still an
 ## orbit, and a drag ending on the slider must never change its value.
 func pointer(panel: TuningPanel, event: InputEvent) -> bool:
-	var area := Rect2(panel.size.x * 0.34, 96, panel.size.x * 0.66, panel.size.y - 290)
+	var area := Rect2(panel.drawer_width(), 103, panel.size.x - panel.drawer_width(), panel.size.y - panel.FOOTER - 103)
 	var b := event as InputEventMouseButton
 	var m := event as InputEventMouseMotion
 	if b != null:
@@ -118,19 +118,20 @@ func parts(panel: TuningPanel) -> void:
 	var view := room.inspection
 	var size := panel.size
 	var right := size.x - panel.MARGIN
-	var x := size.x * 0.34 + 16.0
+	var x := panel.drawer_width() + 32.0
+	var controls_y := size.y - panel.FOOTER - 66
 	var title := "Drag to orbit"
 	if view.group != "":
 		var kind: String = {"wing": "Wing", "flap": "Front flap", "fans": "Fan", "aero": "Linked aero"}[view.group]
 		title = ("Front aero cutaway" if view.cutaway() else kind + " preview") + "   /   Drag to orbit"
-		panel.button(Rect2(right - 423, 99, 130, 50), "Replay", view.replay, false, true, "replay")
-	panel.italic(Vector2(x, 132), title, 20, panel.TEXT, 700, 2)
+		panel.button(Rect2(right - 423, controls_y, 130, 50), "Replay", view.replay, false, true, "replay")
+	panel.stamp(Rect2(x, controls_y, Graphite.width(Graphite.title(900), title, 18) + 40, 50), title, 18, panel.INK, panel.TEXT)
 	var focus := view.whole and view.can_focus()
 	var action := view.focus.bind(panel) if focus else view.overview
 	var label := "Focus" if focus else ("Reset view" if view.whole else "Whole car")
-	panel.button(Rect2(right - 282, 99, 148, 50), label, action, false, true, "view")
-	panel.button(Rect2(right - 124, 99, 57, 50), "−", view.zoom.bind(1.16), false, true, "zoom_out")
-	panel.button(Rect2(right - 57, 99, 57, 50), "+", view.zoom.bind(0.86), false, true, "zoom_in")
+	panel.button(Rect2(right - 282, controls_y, 148, 50), label, action, false, true, "view")
+	panel.button(Rect2(right - 124, controls_y, 57, 50), "−", view.zoom.bind(1.16), false, true, "zoom_out")
+	panel.button(Rect2(right - 57, controls_y, 57, 50), "+", view.zoom.bind(0.86), false, true, "zoom_in")
 	if car == null or car.definition != panel.schema.car.definition or cam.is_position_behind(car.global_position):
 		return
 	# Keep the actual mechanism clear in a close-up. Visible meshes remain
@@ -140,9 +141,9 @@ func parts(panel: TuningPanel) -> void:
 	var t := car.tuning
 	var eye := car.to_local(cam.get_camera_transform().origin)
 	var left := eye.x < 0
-	var far_x := 0.88 if left else 0.44
-	var near_x := 1.32 - far_x
-	var high := maxf(184.0 / size.y, 0.21)
+	var far_x := 0.86 if left else 0.14
+	var near_x := 1.0 - far_x
+	var high := maxf(152.0 / size.y, 0.18)
 	var low := minf(0.69, 1.0 - 242.0 / size.y)
 	var gt3 := car.definition.id == "gt3rs"
 	var roadster := car.definition.id == "roadster"
@@ -154,11 +155,16 @@ func parts(panel: TuningPanel) -> void:
 	if eye.z < 1.0:
 		var front := Vector3(0, 0.27 if roadster else -0.2, -t.body_length * (0.395 if roadster else 0.47))
 		_pin(panel, car.to_global(front), "Front aero", "downforce_front", Vector2(near_x, high + 0.035), 0.104)
-	_pin(panel, car.to_global(Vector3(0, t.body_center_y + t.body_height * 0.42, 0)), "Suspension", "spring_front", Vector2(0.66, high), 0.09)
+	_pin(panel, car.to_global(Vector3(0, t.body_center_y + t.body_height * 0.42, 0)), "Suspension", "spring_front", Vector2(0.5, high), 0.09)
+	if roadster and eye.z > 1.0:
+		# Keep the fan and wheel leaders in the same order as their anchors.
+		var fan_x := far_x if absf(eye.x) >= 1.35 else 0.5
+		_pin(panel, car.to_global(Vector3(0, 0.0, t.body_length * 0.46)), "Fans", "fan_downforce", Vector2(fan_x, low), 0.08)
+		far_x = lerpf(far_x, 0.5, 0.88)
 	if absf(eye.x) < 1.35:
 		return
 	if eye.z < -1.0:
-		near_x = lerpf(near_x, 0.66, 0.48)
+		near_x = lerpf(near_x, 0.5, 0.48)
 	for w in car.wheels:
 		if w.left != left:
 			continue
@@ -176,11 +182,12 @@ func _pin(panel: TuningPanel, world: Vector3, title: String, field: String, frac
 		return
 	var p := room.camera.unproject_position(world) - panel.position
 	var size := panel.size
-	var bounds := Rect2(size.x * 0.34 + 6, 152, size.x * 0.66 - 12, size.y - 356)
+	var bounds := Rect2(panel.drawer_width(), 104, size.x - panel.drawer_width(), size.y - panel.FOOTER - 104)
 	if not bounds.has_point(p):
 		return
 	var label := fraction * size
-	var fs := clampi(roundi(size.x * 0.016), 20, 28)
+	label.x = bounds.position.x + fraction.x * bounds.size.x
+	var fs := clampi(roundi(size.x * 0.013), 18, 23)
 	var box := Vector2(Graphite.width(Graphite.title(900), title, fs) + 34.0, 48.0)
 	var r := Rect2(label - box * 0.5, box)
 	var area := Vector2(size.x * width, minf(size.y * 0.14, 136.0))
@@ -189,8 +196,8 @@ func _pin(panel: TuningPanel, world: Vector3, title: String, field: String, frac
 	var over := panel.hit(bounds.intersection(Rect2(p - area * 0.5, area)), pick, "part:" + field)
 	if panel.hit(r, pick, "label:" + field):
 		over = true
-	var col := panel.TEXT if on or over else Color.WHITE
-	var radius := 21.0 if on or over else 15.0
+	var col := panel.ACCENT if on or over else panel.TEXT
+	var radius := 15.0 if on or over else 11.0
 	panel.draw_line(label, p, panel.a(Graphite.BLACK, 0.6), 5, true)
 	panel.draw_line(label, p, panel.a(col), 2.5, true)
 	panel.draw_circle(p, radius, panel.a(Graphite.BLACK), true, -1, true)

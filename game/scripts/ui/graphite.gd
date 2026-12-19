@@ -3,18 +3,19 @@ extends RefCounted
 
 const TEXT := Color(1, 1, 1)
 const CREAM := Color("#fff8e9")
-const BLACK := Color("#0c0d11")
+const BLACK := Color("#0c1d32")
 const SOFT := Color(0.9, 0.9, 0.9)
 const MUTED := Color(0.69, 0.69, 0.69)
 const DIM := Color(0.604, 0.604, 0.604)
 const FAINT := Color(0.42, 0.42, 0.42)
-const INK := Color(0.067, 0.067, 0.067)
+const INK := Color("#10233b")
 const LEADER := Color(0.353, 0.353, 0.353)
 const LEADER_ON := Color(0.604, 0.604, 0.604)
-const AMBER := Color(1.0, 0.69, 0.0)
+const AMBER := Color("#ffc74b")
 const GREEN := Color(0.224, 0.851, 0.541)
 const GREEN_INK := Color(0.024, 0.149, 0.082)
 const NIGHT := Color(0.616, 0.706, 1.0)
+const ROADSTER_RED := Color("#ed092c")
 const RED := Color(1.0, 0.231, 0.188)
 const HAIRLINE := Color(1, 1, 1, 0.07)
 const GLASS := 0.7
@@ -99,9 +100,37 @@ static func width(font: Font, s: String, size: int) -> float:
 	return w
 
 
-## The hit rectangle stays axis-aligned. Fill and border share the same
-## corners, including during press animations.
+static func stripes(id: String) -> PackedColorArray:
+	match id:
+		"gt3rs":
+			return PackedColorArray([Color("#4ca6ff"), Color("#ff4133")])
+		"roadster":
+			return PackedColorArray([ROADSTER_RED])
+		_:
+			return PackedColorArray([AMBER, Color("#ff572e"), Color("#5098ff")])
+
+
+static func stripe(ci: CanvasItem, r: Rect2, id: String, alpha := 1.0) -> void:
+	var colors := stripes(id)
+	var h := r.size.y / colors.size()
+	for i in colors.size():
+		ci.draw_rect(Rect2(r.position + Vector2(0, h * i), Vector2(r.size.x, h)), Color(colors[i], alpha))
+
+
 static func tape(ci: CanvasItem, r: Rect2, col: Color, border := Color.TRANSPARENT, dashed := false) -> void:
+	if not r.has_area():
+		return
+	var radius := minf(11, minf(r.size.y, r.size.x) * 0.18)
+	pill(ci, r, col, radius)
+	if dashed:
+		var points := [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
+		for edge in 4:
+			ci.draw_dashed_line(points[edge], points[(edge + 1) % 4], border, 1.5, 5.0, true, true)
+	elif border.a > 0:
+		outline(ci, r, border, radius, 2)
+
+
+static func menu_tape(ci: CanvasItem, r: Rect2, col: Color, border := Color.TRANSPARENT, dashed := false) -> void:
 	if not r.has_area():
 		return
 	var dx := minf(r.size.y * 0.09, r.size.x * 0.2)
@@ -122,9 +151,8 @@ static func tape(ci: CanvasItem, r: Rect2, col: Color, border := Color.TRANSPARE
 			ci.draw_polyline(corners, border, 2.0, true)
 
 
-## Shear around the baseline, preserving a caller's transition transform.
-static func slant(ci: CanvasItem, pos: Vector2, s: String, f: Font, px: int, col: Color, parent := Transform2D.IDENTITY, shadow := 0.0) -> void:
-	ci.draw_set_transform_matrix(parent * Transform2D(Vector2.RIGHT, Vector2(-0.18, 1), pos))
+static func slant(ci: CanvasItem, pos: Vector2, s: String, f: Font, px: int, col: Color, parent := Transform2D.IDENTITY, shadow := 0.0, shear := 0.0) -> void:
+	ci.draw_set_transform_matrix(parent * Transform2D(Vector2.RIGHT, Vector2(shear, 1), pos))
 	if shadow > 0.0:
 		text(ci, Vector2.ONE * shadow, s, f, px, Color(BLACK, col.a))
 	text(ci, Vector2.ZERO, s, f, px, col)
@@ -293,6 +321,11 @@ static func swatch(ci: CanvasItem, c: Vector2, radius: float, col: Color, lift: 
 	var q := Rect2(c - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
 	ci.draw_texture_rect(_shade, q, false, Color(1, 1, 1, alpha))
 	ci.draw_texture_rect(_spec, q, false, Color(1, 1, 1, alpha))
+
+
+static func soft_shadow(ci: CanvasItem, area: Rect2, color: Color) -> void:
+	_textures()
+	ci.draw_texture_rect(_soft, area, false, color)
 
 
 static func _textures() -> void:
