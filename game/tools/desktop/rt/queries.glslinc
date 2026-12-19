@@ -1,0 +1,126 @@
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std140, set=0, binding=0) uniform Frame {
+	mat4 projection, inverse_projection, eye;
+	vec4 sun, light, sky, previous;
+};
+layout(set=0, binding=1) uniform sampler2D depths;
+layout(set=0, binding=2) uniform sampler2D normals;
+layout(set=0, binding=3) uniform sampler2D scene_color;
+layout(set=0, binding=4) uniform sampler2D motion;
+layout(set=0, binding=5) uniform sampler2D history;
+layout(set=0, binding=6, rgba16f) uniform writeonly image2D result;
+layout(set=0, binding=7) uniform accelerationStructureEXT world;
+struct Material { vec4 paint; uvec2 vertices; uvec2 indices; };
+layout(set=0, binding=8, std430) readonly buffer Materials { Material surfaces[]; };
+layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer Index { uint i[]; };
+layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer Points { float p[]; };
+
+const uint SOLID = 1u, GROUND = 2u, TREES = 4u, CAR = 8u;
+const uint OCCLUDERS = SOLID | TREES | CAR;
+const float PI = 3.14159265;
+
+#ifdef PATH_TRACING
+layout(set=0, binding=12) uniform sampler2D canopy;
+
+vec2 attribute_at(Points points, uint i) {
+	return vec2(points.p[i*5+3],points.p[i*5+4]);
+}
+
+vec3 unpack_normal(vec2 oct) {
+	vec2 v = oct*2.-1.;
+	vec3 n = vec3(v,1.-abs(v.x)-abs(v.y));
+	n.xy -= sign(n.xy)*max(-n.z,0.);
+	return normalize(n);
+}
+
+// Only leaf geometry is non-opaque. Both visibility and radiance queries
+// use the same triangle, barycentric coordinates and cutout as the branch.
+vec4 leaf(uint id, uint primitive, vec2 bary, float t) {
+	Material mat = surfaces[id];
+	Index idx = Index(mat.indices);
+	Points v = Points(mat.vertices);
+	uint i = primitive*3u;
+	vec2 uv = attribute_at(v,idx.i[i])*(1.-bary.x-bary.y)+attribute_at(v,idx.i[i+1])*bary.x+attribute_at(v,idx.i[i+2])*bary.y;
+	return textureLod(canopy,uv,clamp(log2(max(.01,t)*.13),0.,3.));
+}
+
+#define ACCEPT_CANDIDATE(q) if (leaf(rayQueryGetIntersectionInstanceCustomIndexEXT(q,false), \
+	rayQueryGetIntersectionPrimitiveIndexEXT(q,false), rayQueryGetIntersectionBarycentricsEXT(q,false), \
+	rayQueryGetIntersectionTEXT(q,false)).a>.46) rayQueryConfirmIntersectionEXT(q)
+#else
+#define ACCEPT_CANDIDATE(q)
+#endif
+
+// Keep the ray origin on the receiver, outside the depth quantization error.
+bool blocked(vec3 p, vec3 direction, float length, uint mask) {
+	rayQueryEXT q;
+	rayQueryInitializeEXT(q, world, gl_RayFlagsTerminateOnFirstHitEXT,
+		mask, p, 0.015, direction, length);
+	while (rayQueryProceedEXT(q)) { ACCEPT_CANDIDATE(q); }
+	return rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+}
+
+vec3 point_at(Points points, uint i, uint stride) {
+	return vec3(points.p[i*stride], points.p[i*stride+1], points.p[i*stride+2]);
+}
+
+struct Hit { float t; vec3 normal; vec4 paint; };
+
+bool closest(vec3 origin, vec3 direction, uint mask, float reach, out Hit hit) {
+	rayQueryEXT q;
+	rayQueryInitializeEXT(q, world, gl_RayFlagsNoneEXT, mask, origin, .022, direction, reach);
+	while (rayQueryProceedEXT(q)) { ACCEPT_CANDIDATE(q); }
+	if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT)
+		return false;
+	float t = rayQueryGetIntersectionTEXT(q, true);
+	uint id = rayQueryGetIntersectionInstanceCustomIndexEXT(q,true);
+	Material mat = surfaces[id];
+	uint tri = rayQueryGetIntersectionPrimitiveIndexEXT(q, true) * 3u;
+	uvec3 ids = tri + uvec3(0,1,2);
+	if (any(notEqual(mat.indices, uvec2(0)))) {
+		Index indices = Index(mat.indices);
+		ids = uvec3(indices.i[tri], indices.i[tri+1], indices.i[tri+2]);
+	}
+	Points vertices = Points(mat.vertices);
+	uint stride = 3u;
+#ifdef PATH_TRACING
+	if (mat.paint.a==1.) {
+		mat.paint.rgb = leaf(id,tri/3u,rayQueryGetIntersectionBarycentricsEXT(q,true),t).rgb;
+		stride = 5u;
+	} else if (mat.paint.a==11.) stride = 5u;
+#endif
+	vec3 a = point_at(vertices, ids.x, stride);
+	mat3 basis = mat3(rayQueryGetIntersectionObjectToWorldEXT(q,true));
+	vec3 n = cross(basis*(point_at(vertices,ids.y,stride)-a), basis*(point_at(vertices,ids.z,stride)-a));
+#ifdef PATH_TRACING
+	if (mat.paint.a==11.) {
+		vec2 bary = rayQueryGetIntersectionBarycentricsEXT(q,true);
+		vec3 smooth_n = unpack_normal(attribute_at(vertices,ids.x))*(1.-bary.x-bary.y)
+			+unpack_normal(attribute_at(vertices,ids.y))*bary.x+unpack_normal(attribute_at(vertices,ids.z))*bary.y;
+		n = transpose(mat3(rayQueryGetIntersectionWorldToObjectEXT(q,true)))*smooth_n;
+		mat.paint.a = 7.;
+	}
+#endif
+	n *= inversesqrt(max(dot(n,n),1e-19));
+	if (dot(n,direction) > 0.) n = -n;
+	hit = Hit(t, n, mat.paint);
+	return true;
+}
+
+// Decode normals before filtering. The normal buffer uses variable-length
+// best-fit vectors. The clear coat lies above the much rougher pigment flakes.
+vec3 coat_normal(ivec2 p, ivec2 size, vec3 normal, float depth) {
+	vec3 smooth_n = normal;
+	for (int i=0; i<4; ++i) {
+		ivec2 offset = ivec2(1-2*(i&1),1-(i&2));
+		ivec2 q = clamp(p+offset,ivec2(0),size-1);
+		vec3 tap = normalize(mat3(eye)*(texelFetch(normals,q,0).xyz*2.-1.));
+		float dz = abs(texelFetch(depths,q,0).r-depth);
+		smooth_n += tap * smoothstep(.995,.9999,dot(tap,normal)) * (1.-smoothstep(.004,.02,dz/depth));
+	}
+	return normalize(smooth_n);
+}

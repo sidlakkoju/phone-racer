@@ -1,5 +1,5 @@
 extends SceneTree
-## Run at 1600x900 or 1920x1080 on Vulkan with GFX_TIER=rt. A second car
+## Run at 1600x900 or 1920x1080 on Vulkan with GFX_TIER=rt or path. A second car
 ## outside the shot must appear in the door. The color test also catches
 ## shaders that compile successfully but fail to traverse the TLAS.
 
@@ -9,14 +9,14 @@ var drive: DriveScene
 
 func _initialize() -> void:
 	if not Graphics.ray_traced():
-		push_error("Requires GFX_TIER=rt, Vulkan and hardware ray queries")
+		push_error("Requires GFX_TIER=rt or path, Vulkan and hardware ray queries")
 		quit(1)
 		return
 	drive = load("res://scenes/drive.tscn").instantiate()
 	drive.open_menu = 0
 	drive.carried_settings = RaceSettings.new()
 	drive.carried_settings.car = CarCatalog.index_of("roadster")
-	drive.carried_settings.graphics = 4
+	drive.carried_settings.graphics = Graphics.tier_index()
 	drive.carried_settings.lighting = 0
 	drive.carried_settings.opponents = 1
 	root.add_child(drive)
@@ -79,8 +79,18 @@ func _run() -> void:
 	_check(red.r > blue.r + 0.03 and blue.b > red.b + 0.03, "Off-screen paint changes the reflected color")
 	var effect = drive._desktop.rays.effect
 	_check(effect.ready and effect.frame_count >= 48, "Hardware queries ran on both camera paths")
+	if Graphics.path_traced():
+		_check(effect.path_tracing and camera.environment != null and not camera.environment.ssr_enabled, "Path uses the neutral material pass")
+		# Red encodes a camera ray hit. Green and blue require two further
+		# surface hits on a diffuse or glossy path, respectively.
+		RenderingServer.call_on_render_thread(effect.set.bind("diagnostic", 3))
+		var paths := await _door()
+		_check(paths.r > 0.4 and paths.g > 0.12 and paths.b > 0.12, "Diffuse and glossy paths both reach multiple surfaces")
+		RenderingServer.call_on_render_thread(effect.set.bind("diagnostic", 0))
 	var grid_size: int = effect.geometry.instances.size()
 	drive.camera.current = true
+	await _frames(3)
+	_check(camera.environment == null and camera.cull_mask & Graphics.SUN_LAYER != 0, "Switching cameras restores the material and sunlight settings")
 	camera.free()
 	drive.race.end_race()
 	drive.set_lighting(3)
@@ -88,6 +98,8 @@ func _run() -> void:
 	await _frames(10)
 	_check(effect.geometry.instances.size() < grid_size, "Retired competitors leave the ray scene")
 	_check(effect.light[7] == 1.0 and effect.light[10] == 1.0, "Rain and cockpit state reach the compositor")
+	if Graphics.path_traced():
+		_check(not drive.has_node("PuddleReflection") and drive.car.has_node("TireTracks"), "Rain keeps tire tracks without rendering an extra mirror")
 	for id in ["gt3rs", "classic", "roadster"]:
 		drive.race.settings.car = CarCatalog.index_of(id)
 		drive._refresh_car()
@@ -96,5 +108,6 @@ func _run() -> void:
 	drive.set_graphics(3)
 	await _frames(4)
 	_check(not effect.ready and not effect.geometry.tlas.is_valid(), "Returning to Max frees the ray scene")
+	_check(drive.camera.cull_mask & Graphics.SUN_LAYER != 0 and drive.camera.environment == null, "Max restores the camera lighting")
 	print("RT scene failures ", failures)
 	quit(1 if failures else 0)

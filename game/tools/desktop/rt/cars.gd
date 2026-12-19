@@ -18,6 +18,7 @@ const SHELL := [
 ]
 const WHEEL := ["wheel_", "disc_", "caliper_"]
 
+var smooth_glass := false
 var _cache := {}
 
 
@@ -26,12 +27,17 @@ class Batch:
 	var kind: int
 	var vertices := PackedVector3Array()
 	var indices := PackedInt32Array()
+	var normals := PackedVector2Array()
 
 	func append(mesh: Mesh, surface: int, xf: Transform3D) -> void:
 		var arrays := mesh.surface_get_arrays(surface)
 		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var start := vertices.size()
 		vertices.append_array(xf * points)
+		if kind == GLASS and arrays[Mesh.ARRAY_NORMAL] != null:
+			var transform := xf.basis.inverse().transposed()
+			for normal: Vector3 in arrays[Mesh.ARRAY_NORMAL]:
+				normals.append((transform * normal).normalized().octahedron_encode())
 		# Preserve exact paint, glass and lamp surfaces. For dense trim
 		# and wheels, the first imported LOD reuses these same vertices.
 		# Only meshes below 65,536 vertices have 16-bit index buffers.
@@ -83,7 +89,10 @@ func _emit_parts(root: Node3D, key: String, paint: Color, emit: Callable, wheel 
 	for batch: Batch in _cache[key]:
 		var frame := root.get_node(batch.path) as Node3D
 		var color: Color = paint if batch.kind == PAINT else COLORS[batch.kind]
-		emit.call(batch.vertices, batch.indices, color, batch.kind, frame, Transform3D.IDENTITY)
+		if smooth_glass and batch.kind == GLASS and batch.normals.size() == batch.vertices.size():
+			emit.call(batch.vertices, batch.indices, color, batch.kind, frame, Transform3D.IDENTITY, batch.normals)
+		else:
+			emit.call(batch.vertices, batch.indices, color, batch.kind, frame, Transform3D.IDENTITY)
 
 
 func _bake(root: Node3D, wheel: bool) -> Array[Batch]:

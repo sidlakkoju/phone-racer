@@ -2,8 +2,10 @@ class_name Graphics
 extends RefCounted
 
 # Keep the saved quality levels and phone controller's catalog stable.
-# Desktops with ray queries can select one extra entry after Max.
+# Desktops with ray queries can select two extra entries after Max.
 const TIERS := ["low", "medium", "default", "max"]
+const TRACED_TIERS := ["rt", "path"]
+const ALL_TIERS := TIERS + TRACED_TIERS
 const CAR_LAYER := 1 << 1
 const SUN_LAYER := 1 << 17
 const WEATHER_LAYER := 1 << 18
@@ -451,10 +453,10 @@ static var _fit_lens := Vector3.ZERO
 
 static var _rt_capable := _supports_ray_queries()
 static var _preset := _env_tier()
-# Ultra RT inherits all Max settings, including the rain and foliage budgets.
+# Both traced presets use Max as their base quality.
 static var tier: String:
 	get:
-		return "max" if _preset == "rt" else _preset
+		return "max" if ray_traced() else _preset
 static var settings := _load(_preset)
 static var _variants := {}
 # Native builds keep one ground shader across all three skies. flood_light()
@@ -474,10 +476,14 @@ static var guard_blur := true
 
 
 static func _env_tier() -> String:
-	var t := env("GFX_TIER")
-	if t == "rt":
+	var t := _supported_tier(env("GFX_TIER"))
+	return t if not t.is_empty() else "default"
+
+
+static func _supported_tier(name: String) -> String:
+	if name in TRACED_TIERS and not _rt_capable:
 		return tier_name(tier_count() - 1)
-	return t if t in TIERS else "default"
+	return name if name in ALL_TIERS else ""
 
 
 static func table(name: String) -> Dictionary:
@@ -486,34 +492,32 @@ static func table(name: String) -> Dictionary:
 			return LOW
 		"medium":
 			return MEDIUM
-		"max", "rt":
+		"max", "rt", "path":
 			return MAX
 	return DEFAULT
 
 
 static func tier_index() -> int:
-	return TIERS.size() if ray_traced() else TIERS.find(tier)
+	return ALL_TIERS.find(_preset)
 
 
 static func tier_name(index: int) -> String:
-	return "rt" if index == TIERS.size() else TIERS[index]
+	return ALL_TIERS[index]
 
 
 static func tier_count() -> int:
-	return TIERS.size() - 1 if mobile() else TIERS.size() + int(_rt_capable)
+	if mobile():
+		return TIERS.size() - 1
+	return ALL_TIERS.size() if _rt_capable else TIERS.size()
 
 
 static func env_tier_set() -> bool:
-	var t := env("GFX_TIER")
-	return t == "rt" or t in TIERS
+	return env("GFX_TIER") in ALL_TIERS
 
 
 static func use_tier(name: String) -> bool:
-	if name == "rt":
-		name = tier_name(tier_count() - 1)
-	elif not name in TIERS:
-		return false
-	if name == _preset:
+	name = _supported_tier(name)
+	if name.is_empty() or name == _preset:
 		return false
 	_preset = name
 	settings = _load(name)
@@ -521,7 +525,11 @@ static func use_tier(name: String) -> bool:
 
 
 static func ray_traced() -> bool:
-	return _preset == "rt"
+	return _preset in TRACED_TIERS
+
+
+static func path_traced() -> bool:
+	return _preset == "path"
 
 
 static func _supports_ray_queries() -> bool:
@@ -661,7 +669,7 @@ static func web_shadows(name: String, touch: bool) -> Dictionary:
 
 
 static func _load(name: String) -> Dictionary:
-	var rt := name == "rt"
+	var rt := name in TRACED_TIERS
 	if rt:
 		name = "max"
 	var s := table(name).duplicate()

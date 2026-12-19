@@ -1,0 +1,273 @@
+#version 460
+#define PATH_TRACING
+#include "queries.glslinc"
+
+layout(set=0, binding=9) uniform sampler2D panorama;
+layout(set=0, binding=10) uniform sampler2D reflection_history;
+layout(set=0, binding=11, rgba16f) uniform writeonly image2D reflection_result;
+
+layout(set=0, binding=13, rgba16f) uniform writeonly image2D window_light;
+
+const uint ALL = OCCLUDERS | GROUND;
+const float TAU = 2.*PI;
+const int BOUNCES = 4;
+const vec3 LUMA = vec3(.2126,.7152,.0722);
+
+uint rng;
+float random_sample() {
+	rng = rng*747796405u + 2891336453u;
+	uint x = ((rng >> ((rng >> 28u) + 4u)) ^ rng) * 277803737u;
+	return float((x >> 22u) ^ x) * (1./4294967296.);
+}
+
+mat3 frame(vec3 n) {
+	vec3 t = normalize(cross(n, abs(n.y)>.95 ? vec3(1,0,0) : vec3(0,1,0)));
+	return mat3(t, cross(n,t), n);
+}
+
+vec2 circle(float phase) {
+	return vec2(cos(TAU*phase),sin(TAU*phase));
+}
+
+vec3 cosine_sample(vec2 u) {
+	return vec3(circle(u.y)*sqrt(u.x),sqrt(max(0.,1.-u.x)));
+}
+
+float schlick(float base, float cosine) {
+	float x = clamp(1.-cosine,0.,1.);
+	return base+(1.-base)*x*x*x*x*x;
+}
+
+// Same HDR bands and rotated storm deck as the visible environment. Treat
+// the solar disc separately so a diffuse path never has to find it by chance.
+vec3 environment(vec3 dir, float footprint) {
+	float h = asin(clamp(dir.y,-1.,1.));
+	float toward = clamp(dot(dir,sun.xyz),0.,1.);
+	vec3 c;
+	if (light.w>.5) {
+		vec2 uv = vec2(fract(atan(dir.z,dir.x)/TAU+.602),clamp(.994-2.*h/PI,.002,.989));
+		vec3 cloud = textureLod(panorama,uv,footprint).rgb;
+		float y = dot(cloud,LUMA);
+		c = cloud*vec3(.62,.76,1.05)*(.41+.32*min(1.7,y));
+		c += vec3(.68,.54,.42)*pow(toward,24.);
+		c = mix(vec3(.18,.235,.31),c,smoothstep(.02,.4,y));
+	} else {
+		float yaw = sky.x>.5 ? 180.6 : (sky.y>.5 ? 114. : -100.7);
+		vec2 uv = vec2(fract(atan(dir.x,-dir.z)/TAU+yaw/360.),(.5*PI-h)/radians(100.));
+		vec3 raw = textureLod(panorama,uv,footprint).rgb;
+		c = min(raw,vec3(5.))*vec3(.76,.78,.82);
+		if (sky.y>.5) {
+			c = mix(vec3(.095,.14,.23),vec3(.5,.49,.52)+vec3(.9,.39,.11)*pow(toward,8.),exp(-max(h,0.)*3.))+.12*c + vec3(1.6,.68,.23)*pow(toward,42.);
+		}
+		if (sky.x>.5) c = vec3(.017,.026,.05)+.004*c;
+	}
+	// Aerial scattering at the horizon also reaches shaded vertical panels.
+	vec3 haze = mix(vec3(.22,.29,.39),vec3(.5,.33,.23),sky.y)*(1.-.9*sky.x);
+	c = mix(c,haze,.62*(1.-smoothstep(0.,.16,abs(h))));
+	return mix(vec3(.12,.124,.13)*(1.-.85*sky.x),min(c*1.27,vec3(6.)),smoothstep(-.1,.035,h));
+}
+
+// Next-event estimation. Integrate the finite emitter independently at
+// every vertex. Its energy already includes its solid angle.
+vec3 solar(vec3 origin, vec3 n, vec2 u) {
+	vec3 l = normalize(sun.xyz + frame(sun.xyz)*vec3(circle(u.y)*sqrt(u.x)*mix(.0057,.035,light.w),0.));
+	float cosine = dot(n,l);
+	if (cosine<=0. || sun.w<=0.) return vec3(0.);
+	if (blocked(origin,l,240.,ALL)) return vec3(0.);
+	return light.rgb * (cosine*sun.w/PI);
+}
+
+vec3 emission(int kind, vec3 c) {
+	if (kind==8) return c*4.;
+	if (kind==9) return c*mix(1.8,9.,sky.x);
+	if (kind==4) return c*mix(.04,6.,sky.x);
+	return vec3(0.);
+}
+
+// Split diffuse and glossy at the eye surface to avoid noisy wet roads.
+// Thereafter sample one lobe per vertex, dividing by its selection PDF.
+// Cosine sampling cancels the Lambertian factor. Secondary lacquer is a
+// thin, specular dielectric; every subsequent hit can reflect another car.
+vec3 walk(vec3 origin, vec3 dir, float footprint, out int vertices) {
+	vec3 energy = vec3(0.), throughput = vec3(1.);
+	vertices = 0;
+	for (int depth=1; depth<=BOUNCES; ++depth) {
+		Hit hit;
+		if (!closest(origin,dir,ALL,240.,hit)) {
+			energy += throughput*environment(dir,footprint);
+			break;
+		}
+		vertices = depth;
+		int kind = int(hit.paint.a);
+		vec3 color = hit.paint.rgb;
+		vec3 n = hit.normal;
+		float air = 1.-exp(-hit.t*mix(.003,.007,light.w));
+		energy += throughput*vec3(.21,.27,.36)*air*(1.-.95*sky.x);
+		throughput *= 1.-air;
+		// Leaf transmission and distant skylight through the crown. The
+		// atlas also covers the shaded side of each two-sided spray.
+		if (kind==1) {
+			energy += throughput*color*(.36+.48*abs(dot(n,sun.xyz)))*(1.-.94*sky.x);
+			if (random_sample()<.3) {
+				throughput *= color*1.8;
+				origin += dir*(hit.t+.018);
+				continue;
+			}
+		}
+		if (kind==7 && sky.z>.5 && depth==1 && hit.t<2.) {
+			throughput *= vec3(.70,.79,.86);
+			origin += dir*(hit.t+.014);
+			continue;
+		}
+		origin += dir*hit.t+n*.007;
+		energy += throughput*emission(kind,color);
+		if (kind==8 || kind==9) break;
+		bool wet = kind==2 && light.w>.5;
+		bool shiny = wet || kind==5 || kind==7 || kind==10 || kind==3;
+		float f = shiny ? schlick(wet ? .023 : (kind==10 ? .32 : .055),-dot(n,dir)) : 0.;
+		vec3 diffuse = color*(1.-f)*(wet ? .65 : 1.);
+		energy += throughput*diffuse*solar(origin,n,vec2(random_sample(),random_sample()));
+		if (depth==BOUNCES) break;
+		float probability = shiny ? clamp(f,.1,.92) : 0.;
+		if (random_sample()<probability) {
+			dir = reflect(dir,n);
+			throughput *= f/probability;
+			footprint = max(footprint,1.8);
+		} else {
+			dir = frame(n)*cosine_sample(vec2(random_sample(),random_sample()));
+			throughput *= diffuse/(1.-probability);
+			footprint = 5.;
+		}
+		if (depth>=2) {
+			float survival = clamp(max(throughput.x,max(throughput.y,throughput.z)),.12,.96);
+			if (random_sample()>survival) break;
+			throughput /= survival;
+		}
+	}
+	return energy;
+}
+
+vec4 glazing(Hit hit, vec3 wi) {
+	vec3 window = eye[3].xyz+wi*hit.t+hit.normal*.009;
+	float f = schlick(.043,-dot(wi,hit.normal));
+	int count;
+	vec3 light = walk(window,reflect(wi,hit.normal),1.2,count);
+	return vec4(min(light,vec3(4.))*f,f);
+}
+
+void main() {
+	ivec2 h = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(h,imageSize(result)))) return;
+	ivec2 size = textureSize(depths,0);
+	ivec2 pixel = ivec2((vec2(h)+.5)*vec2(size)/vec2(imageSize(result)));
+	vec2 uv = (vec2(pixel)+.5)/vec2(size);
+	float z = texelFetch(depths,pixel,0).r;
+	uint cycle = uint(max(0.,previous.w));
+	rng = (uint(h.x)+uint(h.y)*65537u) ^ (cycle*1597334677u);
+	if (z<=0.) {
+		// A window can have nothing but sky behind it.
+		vec3 direction = normalize(mat3(eye)*(inverse_projection*vec4(uv*2.-1.,0.,1.)).xyz);
+		Hit pane;
+		vec4 window = vec4(0.);
+		if (sky.z<.5 && closest(eye[3].xyz,direction,CAR,48.,pane) && pane.paint.a==7.)
+			window = glazing(pane,direction);
+		imageStore(window_light,h,window);
+		imageStore(result,h,vec4(0.));
+		imageStore(reflection_result,h,vec4(0.));
+		return;
+	}
+	vec4 view = inverse_projection*vec4(uv*2.-1.,z,1.);
+	vec3 v = view.xyz/view.w;
+	float d = length(v);
+	vec3 wi = mat3(eye)*v/d;
+	vec4 nr = texelFetch(normals,pixel,0);
+	vec3 n = normalize(mat3(eye)*(nr.xyz*2.-1.));
+	float rough = min(nr.a,1.-nr.a)*(255./127.);
+	// Trace the primary segment. Use the full-detail depth surface where
+	// blades, alpha-tested leaves, decals or the cabin precede the ray mesh.
+	Hit first;
+	float epsilon = .02+.001*d;
+	bool found = closest(eye[3].xyz,wi,ALL,d+epsilon,first);
+	bool match = found && abs(first.t-d)<epsilon;
+	bool pane = found && !match && first.paint.a==7. && sky.z<.5;
+	int kind = match ? int(first.paint.a) : -1;
+	vec3 p = eye[3].xyz + wi*(match ? first.t : d);
+	vec3 origin = p + (match ? first.normal : n)*(.009+.0004*d);
+	imageStore(window_light,h,pane ? glazing(first,wi) : vec4(0.));
+	vec2 phase = vec2(random_sample(),random_sample());
+	vec3 diffuse = solar(origin,n,phase);
+	int diffuse_hits, glossy_hits = 0;
+	vec3 sample_dir = cosine_sample(vec2(random_sample(),random_sample()));
+	vec3 bounce = frame(n)*sample_dir;
+	vec3 indirect = walk(origin,bounce,5.,diffuse_hits);
+	int second_hits;
+	vec3 opposed = walk(origin,frame(n)*(sample_dir*vec3(-1,-1,1)),5.,second_hits);
+	diffuse_hits = max(diffuse_hits,second_hits);
+	diffuse += .5*(min(indirect,vec3(2.6))+min(opposed,vec3(2.6)));
+	if (kind==1 || (kind<0 && rough>.44)) {
+		// Skylight transmitted from the back of thin leaves and grass.
+		diffuse += vec3(.22,.28,.17)*(.85+.72*max(-dot(n,sun.xyz),0.))*(1.-sky.x);
+	}
+	vec3 specular = vec3(0.);
+	float gloss = 1.-smoothstep(.25,.65,rough);
+	if (!pane && gloss>.001 && dot(n,wi)<0.) {
+		vec3 coat = d<15. ? coat_normal(pixel,size,n,z) : n;
+		// The enamel's narrow lacquer lobe sits above a metallic base.
+		float slope = rough*rough*(kind==5 ? .036 : .12);
+		float radius = sqrt(phase.x/max(.04,1.-phase.x));
+		vec3 m = normalize(coat+frame(coat)*vec3(circle(phase.y)*radius*slope,0.));
+		vec3 direction = reflect(wi,m);
+		float f0 = kind==2 ? .024 : (kind==10 ? .42 : (kind==5 ? .11 : .054));
+		float f = schlick(f0,-dot(m,wi))*gloss;
+		vec3 incoming = walk(origin,direction,rough*7.,glossy_hits);
+		if (rough<.32) {
+			vec3 paired = reflect(wi,normalize(2.*coat-m));
+			incoming = .5*(incoming+walk(origin,paired,rough*7.,second_hits));
+			glossy_hits = max(glossy_hits,second_hits);
+		}
+		specular = f*min(incoming,vec3(6.));
+		if (kind==5) {
+			// Metallic pigment also reflects a broader, tinted lobe.
+			vec3 pigment = first.paint.rgb;
+			vec3 tint = mix(vec3(.026),pigment,.24);
+			specular += (1.-f)*tint*min(incoming,vec3(1.5));
+		}
+		diffuse *= 1.-f;
+		float lobe = max(.00025,slope*slope+.00006+.0014*light.w);
+		float a = max(0.,1.-dot(direction,sun.xyz));
+		if (a<.18 && !blocked(origin,sun.xyz,240.,ALL)) {
+			float core = min(96.,sun.w*.018/lobe)*exp(-a/lobe);
+			float grain = kind==5 ? .0016*sun.w/pow(.015+a,2.) : 0.;
+			specular += f*light.rgb*(core+grain);
+		}
+	}
+	// Preserve emissive lamps and local lighting at night, where the track
+	// light atlas and the moving headlamps live in the material pass.
+	if (kind==8 || kind==9 || (kind==4 && sky.x>.5)) {
+		diffuse = vec3(1.);
+		specular = vec3(0.);
+	}
+	if (sky.x>.5) diffuse = max(diffuse,vec3(.6));
+	if (sky.z>.5 && d<1.45) diffuse = max(diffuse,vec3(.64,.68,.71));
+	// In-scattered aerial light already included in the material pass must
+	// not be shadowed again at the receiver. Preserve far-field haze.
+	diffuse = mix(diffuse,vec3(1.),smoothstep(20.,180.,d)*.85);
+	vec2 velocity = texelFetch(motion,pixel,0).xy;
+	vec2 old_uv = uv+velocity;
+	if (previous.w>=0. && all(lessThan(abs(old_uv-.5),vec2(.5)))) {
+		vec4 old = textureLod(history,old_uv,0.);
+		vec4 old_gloss = textureLod(reflection_history,old_uv,0.);
+		float error = abs(old.a-length(p-previous.xyz));
+		float valid = 1.-smoothstep(.025,.105,error/max(d,.5));
+		float speed = smoothstep(.0008,.036,length(velocity));
+		diffuse = mix(diffuse,old.rgb,mix(.94,.68,speed)*valid);
+		vec3 band = .06+.55*specular;
+		specular = mix(specular,clamp(old_gloss.rgb,specular-band,specular+band),mix(.84,.38,speed)*valid);
+	}
+	if (sky.w==3.) {
+		specular = vec3(float(match),float(diffuse_hits>=2),float(glossy_hits>=2));
+		diffuse = vec3(0.);
+	}
+	imageStore(result,h,vec4(diffuse,d));
+	imageStore(reflection_result,h,vec4(specular,rough));
+}
