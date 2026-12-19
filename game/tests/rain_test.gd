@@ -25,7 +25,10 @@ func _run() -> void:
 		await physics_frame
 	var car := drive.car
 	_check(Lighting.content_paths(3) == Lighting.content_paths(1), "Rain reuses the Golden sky pack")
+	preload("res://scripts/drive/boot_ios.gd").prewarm_rain()
+	var prepared := Graphics._variants.size()
 	drive.set_lighting(3)
+	_check(Graphics._variants.size() == prepared, "First Rain switch reuses the shaders prepared at startup")
 	# Headless runs may finish before CarAudio is ready. Exercise the real bank
 	# and decoder directly so an empty platform decoder can't silently pass.
 	var audio := drive.audio.get_node("RainAudio")
