@@ -11,6 +11,7 @@ func _initialize() -> void:
 	drive = load("res://scenes/drive.tscn").instantiate()
 	drive.open_menu = 0
 	drive.carried_settings = RaceSettings.new()
+	drive.carried_settings.lighting = 3.0
 	root.add_child(drive)
 	_run.call_deferred()
 
@@ -46,6 +47,7 @@ func _run() -> void:
 		await physics_frame
 	var car := drive.car
 	var grip := drive.get_node("WetGrip")
+	_check(not car._rain and not drive.audio.has_node("RainAudio"), "Desktop equipment replaces the saved Rain preset")
 	for key in [KEY_2, KEY_3, KEY_1]:
 		await _press(key)
 		var id: String = ["roadster", "gt3rs", "classic"][key - KEY_1]

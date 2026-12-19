@@ -13,6 +13,10 @@ var racing := OS.get_environment("RAIN_PAINT") != "red"
 
 func _ready() -> void:
 	drive = DriveScene.current
+	# A saved Rain selection may already have installed the portable cabin,
+	# spray and sound. Remove them before fitting the desktop versions.
+	if drive.lighting().preset.key == "rain":
+		drive.set_lighting(0)
 	var choice := OS.get_environment("RAIN_CAR")
 	if choice.is_empty():
 		choice = "roadster"
