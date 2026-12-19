@@ -1,4 +1,4 @@
-"""Bake the two moving parts of the Roadster brake assembly.
+"""Bake the shared Roadster rotor and the front and rear calipers.
 
 blender --background --factory-startup --python art/cars/roadster/scripts/build_brakes.py
 
@@ -171,50 +171,63 @@ for i in range(5):
     turn([(95, 0.1), (95, 6), (125, 6), (127, 4), (127, 0.1)], steel, 16, at)
 join("Rotor")
 
-# Pad backing plates and two halves of the fixed caliper. The bridges
-# clear the swept edge, leaving open cooling windows between them.
-body = [(-136, 203), (-130, 177), (-115, 169), (-88, 166), (-72, 155),
-        (-37, 151), (0, 153), (37, 151), (72, 155), (88, 166), (115, 169),
-        (130, 177), (136, 203), (124, 222), (76, 233), (32, 234),
-        (16, 230), (-16, 230), (-32, 234), (-76, 233), (-124, 222)]
-for x in (25, 75):
-    casting([(-103, 199), (-88, 146), (-32, 142), (32, 142), (88, 146),
-             (103, 199), (60, 210), (-60, 210)], x, x + 10, pad, 1.5)
-casting(body, 0, 26, bevel=5)
-casting(body, 84, 110, bevel=6)
-for s in (-105, -39, 39, 105):
-    casting([(s - 14, 218), (s + 14, 218), (s + 9, 235), (s - 9, 235)], 6, 106, bevel=5)
 
-# Piston housings, machined end caps, retaining pins and bleed nipples.
-for sign in (-1, 1):
-    shoulder = [(54, 204), (76, 167), (108, 166), (130, 184),
-                (124, 212), (100, 223), (78, 217)]
-    casting([(sign * s, r) for s, r in shoulder], 94, 119, bevel=5)
-    for s, r, x in [(99, 194, 119), (48, 168, 110)]:
-        at = (sign * r * sin(s / 195), r * cos(s / 195))
-        turn([(x - 2, 0.1), (x - 2, 9), (x + 2, 9), (x + 2, 0.1)], pad, 16, at)
-        turn([(x + 1, 3), (x + 1, 7), (x + 4, 7), (x + 5, 6), (x + 5, 3)], steel, 6, at)
-    at = (sign * 134, 163)
-    turn([(82, 0.1), (82, 11), (99, 11), (103, 9), (103, 0.1)], coat, 16, at)
-    turn([(102, 1), (102, 6), (108, 6), (108, 1)], steel, 6, at)
-    turn([(107, 0.1), (107, 5), (115, 5), (116, 4), (116, 0.1)], pad, 12, at)
+def caliper(name, sweep, bleeder, letter_step, letter_size):
+    # Shorten the casting along the rotor circumference. The rear keeps
+    # the same pad clearance, bridge depth and round hardware as the front.
+    def cast(outline, back, front, mat=coat, bevel=3):
+        casting([(s * sweep, r) for s, r in outline], back, front, mat, bevel)
 
-# Broad raised spine for the enamel wordmark, flanked by relief channels.
-casting([(-88, 208), (-70, 187), (-30, 182), (30, 182), (70, 187),
-         (88, 208), (58, 220), (0, 222), (-58, 220)], 101, 126, bevel=5)
-for i, char in enumerate("ROADSTER"):
-    a = (i - 3.5) * 0.075
-    font = bpy.data.curves.new("Letter", "FONT")
-    font.body, font.size = char, 0.018
-    font.align_x, font.align_y = "CENTER", "CENTER"
-    font.resolution_u = 3
-    font.materials.append(ink)
-    obj = bpy.data.objects.new("Letter", font)
-    bpy.context.collection.objects.link(obj)
-    obj.location = point(126.35, 201 * sin(a), 201 * cos(a))
-    obj.rotation_euler = Matrix(((0, 0, 1), (sin(a), -cos(a), 0), (cos(a), sin(a), 0))).to_euler()
-    obj.select_set(True)
-join("Caliper")
+    # Pad backing plates and two halves of the fixed caliper. The bridges
+    # clear the swept edge, leaving open cooling windows between them.
+    body = [(-136, 203), (-130, 177), (-115, 169), (-88, 166), (-72, 155),
+            (-37, 151), (0, 153), (37, 151), (72, 155), (88, 166), (115, 169),
+            (130, 177), (136, 203), (124, 222), (76, 233), (32, 234),
+            (16, 230), (-16, 230), (-32, 234), (-76, 233), (-124, 222)]
+    for x in (25, 75):
+        cast([(-103, 199), (-88, 146), (-32, 142), (32, 142), (88, 146),
+              (103, 199), (60, 210), (-60, 210)], x, x + 10, pad, 1.5)
+    cast(body, 0, 26, bevel=5)
+    cast(body, 84, 110, bevel=6)
+    for s in (-105, -39, 39, 105):
+        cast([(s - 14, 218), (s + 14, 218), (s + 9, 235), (s - 9, 235)], 6, 106, bevel=5)
+
+    # Piston housings, machined end caps, retaining pins and bleed nipples.
+    for sign in (-1, 1):
+        shoulder = [(54, 204), (76, 167), (108, 166), (130, 184),
+                    (124, 212), (100, 223), (78, 217)]
+        cast([(sign * s, r) for s, r in shoulder], 94, 119, bevel=5)
+        for s, r, x in [(99, 194, 119), (48, 168, 110)]:
+            a = s * sweep / 195
+            at = (sign * r * sin(a), r * cos(a))
+            turn([(x - 2, 0.1), (x - 2, 9), (x + 2, 9), (x + 2, 0.1)], pad, 16, at)
+            turn([(x + 1, 3), (x + 1, 7), (x + 4, 7), (x + 5, 6), (x + 5, 3)], steel, 6, at)
+        at = (sign * bleeder[0], bleeder[1])
+        turn([(82, 0.1), (82, 11), (99, 11), (103, 9), (103, 0.1)], coat, 16, at)
+        turn([(102, 1), (102, 6), (108, 6), (108, 1)], steel, 6, at)
+        turn([(107, 0.1), (107, 5), (115, 5), (116, 4), (116, 0.1)], pad, 12, at)
+
+    # Broad raised spine for the enamel wordmark, flanked by relief channels.
+    cast([(-88, 208), (-70, 187), (-30, 182), (30, 182), (70, 187),
+          (88, 208), (58, 220), (0, 222), (-58, 220)], 101, 126, bevel=5)
+    for i, char in enumerate("ROADSTER"):
+        a = (i - 3.5) * letter_step
+        font = bpy.data.curves.new("Letter", "FONT")
+        font.body, font.size = char, letter_size
+        font.align_x, font.align_y = "CENTER", "CENTER"
+        font.resolution_u = 3
+        font.materials.append(ink)
+        obj = bpy.data.objects.new("Letter", font)
+        bpy.context.collection.objects.link(obj)
+        obj.location = point(126.35, 201 * sin(a), 201 * cos(a))
+        obj.rotation_euler = Matrix(((0, 0, 1), (sin(a), -cos(a), 0), (cos(a), sin(a), 0))).to_euler()
+        obj.select_set(True)
+    join(name)
+
+
+# Spans including the bleed fittings are 290 mm in front and 244 mm at the rear.
+caliper("FrontCaliper", 1.0, (134, 163), 0.075, 0.018)
+caliper("RearCaliper", 0.8, (111, 179), 0.061, 0.0155)
 
 bpy.ops.export_scene.gltf(filepath=str(OUT / "brakes.glb"), export_format="GLB",
                           export_animations=False, export_extras=False)

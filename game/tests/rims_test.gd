@@ -81,8 +81,17 @@ func _brakes(car: Car, color: Color) -> bool:
 			return false
 		if (disc.basis.x.x < 0) != w.left or not caliper.basis.is_equal_approx(disc.basis):
 			return false
+		var span := 0.290 if w.front else 0.244
+		if not is_equal_approx(caliper.get_aabb().size.y, span) or not is_equal_approx(disc.get_aabb().size.y, 0.428):
+			return false
 		var enamel := _surface(caliper.mesh, "caliper_enamel")
 		if enamel < 0 or not caliper.get_active_material(enamel).albedo_color.is_equal_approx(color):
+			return false
+		var ink := _surface(caliper.mesh, "caliper_ink")
+		if ink < 0:
+			return false
+		var dark_letters: bool = caliper.get_active_material(ink).albedo_color.get_luminance() < 0.5
+		if dark_letters != (color.get_luminance() > 0.55):
 			return false
 	return true
 
@@ -102,7 +111,8 @@ func _run() -> void:
 	await _key(KEY_R)
 	_check(room.rims_open, "R opens the Roadster rim preview")
 	var rear := room.display.wheels[3].spinner.get_node("wheel_rr") as MeshInstance3D
-	_check(_brakes(room.display, Car.Brakes.COLORS[0]), "all four discs spin and the red calipers stay on the steering pivots")
+	_check(_brakes(room.display, Car.Brakes.COLORS[0]),
+			"428 mm discs with fixed red calipers spanning 290 mm in front and 244 mm at the rear")
 	await _key(KEY_B)
 	_check(room.brakes_visible() and not rear.visible, "B reveals the brake behind the stock cover")
 	await _key(KEY_C)
