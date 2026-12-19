@@ -1,6 +1,8 @@
 class_name Graphics
 extends RefCounted
 
+# Keep the saved quality levels and phone controller's catalog stable.
+# Desktops with ray queries can select one extra entry after Max.
 const TIERS := ["low", "medium", "default", "max"]
 const CAR_LAYER := 1 << 1
 const SUN_LAYER := 1 << 17
@@ -447,8 +449,13 @@ static var _fit_now := PackedFloat64Array()
 static var _fit_blend := false
 static var _fit_lens := Vector3.ZERO
 
-static var tier := _env_tier()
-static var settings := _load(tier)
+static var _rt_capable := _supports_ray_queries()
+static var _preset := _env_tier()
+# Ultra RT inherits all Max settings, including the rain and foliage budgets.
+static var tier: String:
+	get:
+		return "max" if _preset == "rt" else _preset
+static var settings := _load(_preset)
 static var _variants := {}
 # Native builds keep one ground shader across all three skies. flood_light()
 # exits before sampling when the energy is zero. Switching shader variants at
@@ -468,6 +475,8 @@ static var guard_blur := true
 
 static func _env_tier() -> String:
 	var t := env("GFX_TIER")
+	if t == "rt":
+		return tier_name(tier_count() - 1)
 	return t if t in TIERS else "default"
 
 
@@ -477,29 +486,53 @@ static func table(name: String) -> Dictionary:
 			return LOW
 		"medium":
 			return MEDIUM
-		"max":
+		"max", "rt":
 			return MAX
 	return DEFAULT
 
 
 static func tier_index() -> int:
-	return TIERS.find(tier)
+	return TIERS.size() if ray_traced() else TIERS.find(tier)
+
+
+static func tier_name(index: int) -> String:
+	return "rt" if index == TIERS.size() else TIERS[index]
 
 
 static func tier_count() -> int:
-	return TIERS.size() - 1 if mobile() else TIERS.size()
+	return TIERS.size() - 1 if mobile() else TIERS.size() + int(_rt_capable)
 
 
 static func env_tier_set() -> bool:
-	return env("GFX_TIER") in TIERS
+	var t := env("GFX_TIER")
+	return t == "rt" or t in TIERS
 
 
 static func use_tier(name: String) -> bool:
-	if not name in TIERS or name == tier:
+	if name == "rt":
+		name = tier_name(tier_count() - 1)
+	elif not name in TIERS:
 		return false
-	tier = name
+	if name == _preset:
+		return false
+	_preset = name
 	settings = _load(name)
 	return true
+
+
+static func ray_traced() -> bool:
+	return _preset == "rt"
+
+
+static func _supports_ray_queries() -> bool:
+	if Engine.get_version_info().hex < 0x040800 or not _native_detail("max"):
+		return false
+	if RenderingServer.get_current_rendering_driver_name() != "vulkan":
+		return false
+	var rd := RenderingServer.get_rendering_device()
+	return rd != null and rd.has_feature(RenderingDevice.SUPPORTS_RAY_QUERY) \
+		and rd.has_feature(RenderingDevice.SUPPORTS_BUFFER_DEVICE_ADDRESS) \
+		and ResourceLoader.exists("res://tools/desktop/rt/effect.gd")
 
 
 static func mobile() -> bool:
@@ -628,6 +661,9 @@ static func web_shadows(name: String, touch: bool) -> Dictionary:
 
 
 static func _load(name: String) -> Dictionary:
+	var rt := name == "rt"
+	if rt:
+		name = "max"
 	var s := table(name).duplicate()
 	if software_gl():
 		s.merge(SOFTWARE_GL, true)
@@ -698,6 +734,8 @@ static func _load(name: String) -> Dictionary:
 			s[kv[0]] = kv[1].to_float()
 		else:
 			s[kv[0]] = kv[1]
+	# General purpose graphics overrides cannot enable tracing on another tier.
+	s.rt = rt and _rt_capable
 	s.shadow_atlas = _atlas_size(s.shadow_atlas)
 	return s
 

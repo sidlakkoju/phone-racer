@@ -1,6 +1,6 @@
 # Max graphics tier: review and spec
 
-Status: spec only, nothing here is built. Written 2026-12-01 against `main` while the frame-rate pass was in progress (it was turning `scripts/world/graphics.gd` into a `Graphics.DEFAULT` settings dictionary; the Max table in section 3 uses those keys where they already exist).
+The original review from 2026-12-01 documents the design of Max. The separate Ultra RT tier is described under [Hardware ray tracing](#hardware-ray-tracing). The Max table in section 3 uses keys from `Graphics.DEFAULT` where available.
 
 Max is the tier from section 7 of [ENVIRONMENT_PLAN.md](ENVIRONMENT_PLAN.md): every feature at full quality regardless of cost on this Mac, for the RTX 5080 PC, newer Macs and screenshots. It is exempt from the 100/120 fps policy. The only frame-rate requirement proposed here is that it stays usable on the M1 Max (target 30 fps or better at native resolution, 60 with MetalFX at 0.67 scale).
 
@@ -14,13 +14,24 @@ Max is the tier from section 7 of [ENVIRONMENT_PLAN.md](ENVIRONMENT_PLAN.md): ev
 
 **Not measured:** GPU cost. `RenderingServer.viewport_get_measured_render_time_gpu` returns 0 on the Metal driver, and a benchmark was running on the machine, so every cost below is an estimate to be confirmed with `tests/race_fps.gd`. The second capture run overlapped another agent's `env_shots.gd` run at about 21:05; any benchmark sample from that minute should be discarded.
 
-## What Godot 4.7 offers for ray tracing
+## Hardware ray tracing
+
+The desktop Ultra RT preset extends Max on Godot 4.8+ with Vulkan, Forward+, ray queries and device buffer addresses. The original four settings keep their save indices. A device without those features clamps a saved Ultra RT selection to its own highest tier. Keep the phone catalog unchanged.
+
+The camera compositor in [tools/desktop/rt](../game/tools/desktop/rt/) runs after opaque shading and before glass and spray. It builds a bottom-level acceleration structure for each unique triangle batch. The top level references the placed scenery, moving cars and their articulated parts. The render thread receives interpolated transforms each frame. Static track meshes survive changes of car, camera and weather. Removing the tier releases the ray scene and restores the existing camera effects.
+
+- Trace glossy reflections against track geometry, simplified foliage and the current field. Sample the rendered image for visible hits. Outside the image, shade the hit triangle from its material, orientation and sun visibility. The sky, reflection probes, screen-space reflections and local car mirror remain available.
+- Sample the solar disc for visibility and trace a short diffuse bounce for contact shading and color transfer. The casts supplement the existing shadow maps and indirect lighting. Branch clusters approximate foliage. Transparent fence netting and the rain particles are outside the ray scene.
+- Trace at half width and height. Use paired samples on close surfaces, motion vectors for history and depth and normal weights to recover the full-size image. Thin highlights can still shimmer in motion.
+- Validate with `PHONE_RACER_PORT=0 PHONE_RACER_NO_SAVE=1 GFX_TIER=rt godot --path game --rendering-method forward_plus --resolution 1920x1080 --fixed-fps 30 --script res://tools/desktop/rt/scene_test.gd`. The test changes an off-camera car from red to blue and reads the reflected color back from the other door. The geometry test in the same folder runs headless, as does `res://tests/rt_tier_test.gd` for the fallback. With Vulkan, the tier test also exercises cleanup and reselection.
+
+On Linux the pipeline cache now saves after 64 MiB of growth. With the 3 MiB default, a cache write blocked a frame for about 55 ms during the first cockpit race on both Max and Ultra RT. The higher threshold reduces writes during driving. Godot still saves changes at shutdown.
+
+## Original Godot 4.7 constraints
 
 - **Hardware ray tracing is plumbing only.** 4.7 added acceleration structures and ray-tracing pipelines to `RenderingDevice` (`blas_create`, `tlas_create`, `raytracing_pipeline_create`, `raytracing_list_trace_rays`; feature flags `SUPPORTS_RAY_QUERY` and `SUPPORTS_RAYTRACING_PIPELINE`; GH-99119, refactored in GH-118044). The API is marked experimental and the coverage found describes it as Vulkan only.
 - **No built-in effect uses it.** `Environment` in 4.7.2 has no ray-traced GI, reflections, shadows or AO. The GI choices are still SDFGI, VoxelGI, LightmapGI, SSIL and reflection probes.
 - **On this Mac it is unavailable.** Queried at runtime on the Metal driver: `SUPPORTS_RAY_QUERY = false`, `SUPPORTS_RAYTRACING_PIPELINE = false`, `SUPPORTS_HDR_OUTPUT = true`.
-- **On the RTX 5080 PC** a ray-traced effect would have to be written by hand as a `CompositorEffect` (build the TLAS from the scene, write the ray-generation and hit shaders, denoise). That is a large project on an experimental API, and HDR output on Windows needs the `d3d12` driver while the ray-tracing API is Vulkan, so the two cannot currently be combined there.
-- **Decision for Max:** do not build custom ray tracing now. Reserve an `rt` key in the tier settings (off everywhere), build Max from the rasterised techniques below, and revisit when the engine ships a built-in ray-traced effect or the API reaches Metal and D3D12. The first effects worth having then are reflections on the car body and glass, then sun shadows, then GI.
 
 Other 4.7 changes that matter here: HDR output (macOS, iOS, Windows with D3D12, Linux Wayland), `AreaLight3D`, clearcoat that is now energy-conserving and picks up sky and probe reflections, and `DrawableTexture2D`. 4.6 rewrote screen-space reflections (Hi-Z tracing; `environment_set_ssr_roughness_quality` is now a no-op and warns). There is still no built-in motion blur.
 
@@ -285,7 +296,7 @@ Keys in `code` are `Graphics.DEFAULT` keys that existed when this was written; "
 | SDFGI converge, light update | n/a | 30 frames, 1 frame |
 | GI half resolution | n/a | off |
 | Car GI mode (new) | static (engine default) | dynamic |
-| Ray tracing `rt` (new) | off | off (reserved) |
+| Ray tracing `rt` | off | off (enabled in Ultra RT) |
 
 ### Reflections
 

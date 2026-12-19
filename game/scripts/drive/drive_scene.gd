@@ -1489,7 +1489,13 @@ func _apply_graphics() -> void:
 	if i == _graphics_index:
 		return
 	_graphics_index = i
-	Graphics.use_tier(Graphics.TIERS[i])
+	var was_rt := Graphics.ray_traced()
+	Graphics.use_tier(Graphics.tier_name(i))
+	# Reset the old camera and wet passes before attaching the new compositor.
+	if _desktop != null and (not Graphics.realistic() or was_rt != Graphics.ray_traced()):
+		_desktop.restore()
+		_desktop.free()
+		_desktop = null
 	if view != null:
 		view.refresh()
 	Graphics.apply(view_3d())
@@ -1508,10 +1514,6 @@ func _apply_graphics() -> void:
 			add_child(_desktop)
 			_desktop.start(self)
 		_desktop.weather(lighting().preset.key == "rain")
-	elif _desktop != null:
-		_desktop.restore()
-		_desktop.free()
-		_desktop = null
 	if far_shadow != null:
 		far_shadow.refresh()
 

@@ -1,0 +1,201 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std140, set=0, binding=0) uniform Frame {
+	mat4 projection, inverse_projection, eye;
+	vec4 sun, light, sky, previous;
+};
+layout(set=0, binding=1) uniform sampler2D depths;
+layout(set=0, binding=2) uniform sampler2D normals;
+layout(set=0, binding=3) uniform sampler2D scene_color;
+layout(set=0, binding=4) uniform sampler2D motion;
+layout(set=0, binding=5) uniform sampler2D history;
+layout(set=0, binding=6, rgba16f) uniform writeonly image2D result;
+layout(set=0, binding=7) uniform accelerationStructureEXT world;
+struct Material { vec4 paint; uvec2 vertices; uvec2 indices; };
+layout(set=0, binding=8, std430) readonly buffer Materials { Material surfaces[]; };
+layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer Index { uint i[]; };
+layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer Points { float p[]; };
+
+const uint SOLID = 1u, GROUND = 2u, TREES = 4u, CAR = 8u;
+const uint OCCLUDERS = SOLID | TREES | CAR;
+const float PI = 3.14159265;
+
+// Keep the ray origin on the receiver, outside the depth quantization error.
+bool blocked(vec3 p, vec3 direction, float length, uint mask) {
+	rayQueryEXT q;
+	rayQueryInitializeEXT(q, world, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
+		mask, p, 0.015, direction, length);
+	while (rayQueryProceedEXT(q)) {}
+	return rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+}
+
+vec3 point_at(Points points, uint i) {
+	return vec3(points.p[i*3], points.p[i*3+1], points.p[i*3+2]);
+}
+
+// Recover the actual triangle's geometric normal even on scaled instances.
+// Prefer raster radiance where the hit is visible, preserving liveries and decals.
+vec3 radiance(vec3 pos, vec3 normal, vec3 outgoing, vec4 paint) {
+	vec3 view = transpose(mat3(eye)) * (pos-eye[3].xyz);
+	vec4 clip = projection * vec4(view, 1.);
+	vec2 uv = clip.xy / max(clip.w, .001) * .5 + .5;
+	int kind = int(paint.a);
+	if (kind == 8) return paint.rgb * 3.2;
+	if (kind == 9) return paint.rgb * (sky.x > .5 ? 8. : 1.6);
+	if (kind == 4 && sky.x > .5) return paint.rgb * 4.;
+	if (clip.w > 0.0 && all(lessThan(abs(uv-.5),vec2(.499)))) {
+		float z = textureLod(depths, uv, 0.).r;
+		vec4 back = inverse_projection * vec4(uv*2.-1.,z,1.);
+		if (abs(back.z / back.w - view.z) < .055 + clip.w * .003)
+			return min(textureLod(scene_color, uv, 0.).rgb, vec3(3.5));
+	}
+	float day = 1.-sky.x;
+	vec3 ambient = mix(vec3(.49,.57,.72), vec3(.62,.69,.78), light.w);
+	ambient *= (.46 + .44 * normal.y) * (.11 + .89 * day);
+	float facing = max(dot(normal,sun.xyz),0.);
+	if (kind == 1) facing = .22 + .46 * facing;
+	if (facing > .02 && day > .5 && blocked(pos+normal*.05, sun.xyz, 42., OCCLUDERS)) facing *= .09;
+	vec3 direct = light.rgb * min(sun.w, 4.) * facing * .32;
+	vec3 c = paint.rgb * (ambient + direct);
+	if (kind == 3 || kind == 7 || kind == 10 || kind == 5) {
+		float f = pow(max(0., 1.-abs(dot(normal, outgoing))), 4.);
+		c += (kind == 7 ? .30 : .12) * (.10+.90*f) * ambient;
+	}
+	return c;
+}
+
+vec4 trace(vec3 origin, vec3 direction, uint mask, float reach) {
+	rayQueryEXT q;
+	rayQueryInitializeEXT(q, world, gl_RayFlagsOpaqueEXT, mask, origin, .022, direction, reach);
+	while (rayQueryProceedEXT(q)) {}
+	if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT)
+		return vec4(0.);
+	float t = rayQueryGetIntersectionTEXT(q, true);
+	uint id = rayQueryGetIntersectionInstanceCustomIndexEXT(q,true);
+	Material mat = surfaces[id];
+	uint tri = rayQueryGetIntersectionPrimitiveIndexEXT(q, true) * 3u;
+	uvec3 ids = tri + uvec3(0,1,2);
+	if (any(notEqual(mat.indices, uvec2(0)))) {
+		Index indices = Index(mat.indices);
+		ids = uvec3(indices.i[tri], indices.i[tri+1], indices.i[tri+2]);
+	}
+	Points vertices = Points(mat.vertices);
+	vec3 a = point_at(vertices, ids.x);
+	mat3 basis = mat3(rayQueryGetIntersectionObjectToWorldEXT(q,true));
+	vec3 n = cross(basis*(point_at(vertices,ids.y)-a), basis*(point_at(vertices,ids.z)-a));
+	n *= inversesqrt(max(dot(n,n),1e-19));
+	if (dot(n,direction) > 0.) n = -n;
+	vec3 p = origin+direction*t;
+	vec3 lit = radiance(p, n, -direction, mat.paint);
+	float strength = 1.-smoothstep(.42*reach,reach,t);
+	if (mat.paint.a == 1.) strength *= .65;
+	return vec4(lit,strength);
+}
+
+// Decode normals before filtering. The normal buffer uses variable-length
+// best-fit vectors. The clear coat lies above the much rougher pigment flakes.
+vec3 coat_normal(ivec2 p, ivec2 size, vec3 normal, float depth) {
+	vec3 smooth_n = normal;
+	for (int i=0; i<4; ++i) {
+		ivec2 offset = ivec2(1-2*(i&1),1-(i&2));
+		ivec2 q = clamp(p+offset,ivec2(0),size-1);
+		vec3 tap = normalize(mat3(eye)*(texelFetch(normals,q,0).xyz*2.-1.));
+		float dz = abs(texelFetch(depths,q,0).r-depth);
+		smooth_n += tap * smoothstep(.995,.9999,dot(tap,normal)) * (1.-smoothstep(.004,.02,dz/depth));
+	}
+	return normalize(smooth_n);
+}
+
+void main() {
+	ivec2 h = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 extent = imageSize(result);
+	if (any(greaterThanEqual(h, extent))) return;
+	ivec2 size = textureSize(depths,0);
+	ivec2 pixel = min(h*2+ivec2(1),size-1);
+	vec2 uv = (vec2(pixel)+.5)/vec2(size);
+	float z = texelFetch(depths,pixel,0).r;
+	vec4 v = inverse_projection * vec4(uv*2.-1.,z,1.);
+	vec3 view = v.xyz/v.w;
+	float distance = length(view);
+	if (z<=0. || distance>105.) {
+		imageStore(result,h,vec4(0.));
+		return;
+	}
+	vec4 nr = texelFetch(normals,pixel,0);
+	vec3 normal = normalize(mat3(eye)*(nr.xyz*2.-1.));
+	float rough = min(nr.a,1.-nr.a)*(255./127.);
+	vec3 incident = mat3(eye)*view/distance;
+	vec3 pos = eye[3].xyz + incident*distance;
+	float facing = clamp(-dot(normal,incident),0.,1.);
+	vec3 origin = pos + normal * (.014+.0006*distance);
+	vec3 original = texelFetch(scene_color,pixel,0).rgb;
+	vec3 change = vec3(0.);
+	float gloss = 1.-smoothstep(.15,.50,rough);
+	float near = 1.-smoothstep(42.,105.,distance);
+	// A low-discrepancy rotation drives rough reflections, the finite solar disc
+	// and one short cosine-weighted bounce. Reproject before TAA and shutter.
+	float cycle = max(0.,previous.w);
+	float xi = fract(52.982 * fract(dot(vec2(pixel),vec2(.06711056,.00583715))) + .618034*cycle);
+	float eta = fract(52.982 * fract(dot(vec2(pixel.yx),vec2(.06711056,.00583715))) + .414214*cycle);
+	vec3 tangent = normalize(cross(normal,abs(normal.y)>.95?vec3(1,0,0):vec3(0,1,0)));
+	vec3 bitangent = cross(normal,tangent);
+	vec3 disk = sqrt(xi)*(cos(2.*PI*eta)*tangent + sin(2.*PI*eta)*bitangent);
+	float visibility = 1.;
+	vec4 reflected = vec4(0.);
+	if (gloss>.01 && facing>.002) {
+		bool close = distance < 12. && rough < .35;
+		vec3 coat = close ? coat_normal(pixel,size,normal,z) : normal;
+		vec3 slope = disk*(.0015+.09*rough*rough);
+		vec3 direction = reflect(incident,normalize(coat+slope));
+		reflected = trace(origin,direction,OCCLUDERS|GROUND,100.);
+		// Paired samples bound the variance of fine highlights at close range.
+		if (close) {
+			vec3 second = reflect(incident,normalize(coat-slope));
+			vec4 other = trace(origin,second,OCCLUDERS|GROUND,100.);
+			float mass = reflected.a + other.a;
+			reflected.rgb = (reflected.rgb*reflected.a + other.rgb*other.a) / max(.001,mass);
+			reflected.a = .5*mass;
+		}
+		float fresnel = .045+.955*pow(1.-facing,5.);
+		float weight = gloss * near * reflected.a;
+		// Retain the diffuse paint lobe and the normal-mapped road texture.
+		change += (reflected.rgb*min(.76, .085+fresnel) - min(original,vec3(1.3))*(.22+.56*fresnel))*weight;
+	}
+	float contact = 1.-smoothstep(10.,34.,distance);
+	if (contact>.0 && facing>.02) {
+		vec3 bounce = disk + normal*sqrt(1.-xi);
+		vec4 incoming = trace(origin,bounce,OCCLUDERS|GROUND,1.55);
+		if (distance < 10.) {
+			vec4 opposing = trace(origin,bounce-2.*disk,OCCLUDERS|GROUND,1.55);
+			incoming.rgb = (incoming.rgb*incoming.a + opposing.rgb*opposing.a) / max(.001,incoming.a+opposing.a);
+			incoming.a = .5*(incoming.a+opposing.a);
+		}
+		visibility -= .29 * incoming.a * contact;
+		change += min(incoming.rgb,vec3(1.5)) * (.026+.10*original) * incoming.a * contact;
+	}
+	if (sky.x<.5 && dot(normal,sun.xyz)>.02 && distance<60.) {
+		vec3 direction = normalize(sun.xyz + disk*mix(.009,.038,light.w));
+		if (blocked(origin,direction,52.,OCCLUDERS))
+			visibility -= mix(.19,.105,light.w) * near;
+	}
+	change -= min(original,vec3(1.6)) * (1.-visibility);
+	if (sky.w==1.) change = vec3(reflected.a,1.-visibility,gloss*.25)-original;
+	if (sky.w==2.) change = reflected.rgb*reflected.a-original;
+	if (previous.w >= 0.) {
+		vec2 velocity = texelFetch(motion,pixel,0).xy;
+		vec2 old_uv = uv+velocity;
+		if (all(lessThan(abs(old_uv-.5),vec2(.5)))) {
+			vec4 old = textureLod(history,old_uv,0.);
+			float error = abs(old.a-length(pos-previous.xyz));
+			float valid = 1.-smoothstep(.035,.17,error/max(distance,.5));
+			float trust = mix(.75,.27,smoothstep(.0008,.028,length(velocity)));
+			vec3 limit = .072 + .32*abs(change);
+			change = mix(change,clamp(old.rgb,change-limit,change+limit),trust*valid);
+		}
+	}
+	imageStore(result,h,vec4(change,distance));
+}

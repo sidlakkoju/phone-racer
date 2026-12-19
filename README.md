@@ -42,6 +42,12 @@ Rain keeps regular handling. Web, iPhone and lighter graphics settings reuse the
 
 On desktop with **Forward+**, **Default** and **Max** add individual grass blades, layered woodland, detailed paint and a moving rear camera. Rain adds a storm sky, falling water, streaks on glass and paint, rippling puddles, reflected bodywork and spray from other cars. These effects run in regular Free Drive and races. To try the full set, run `GFX_TIER=max RAIN=1 tools/play.sh` from this checkout. For a side-by-side comparison with the lighter rendering path, add `GFX_REALISM=0`. The desktop experiment below also changes tire grip.
 
+### Ultra RT on desktop
+
+On a Vulkan desktop running Godot 4.8 or newer, select **Settings → Graphics → Ultra RT** or run `GFX_TIER=rt RAIN=1 tools/play.sh`. Try a dark Roadster beside a bright car. Its neighbor stays reflected in the door as it leaves the camera frame. Wet pavement also picks up passing wheels and tail lamps. The setting applies to the regular game, including the garage, Free Drive and races.
+
+Ultra RT adds hardware ray queries to Max. It requires Forward+, ray query support and buffer device addresses. Unsupported devices keep their existing graphics options. The phone shows Max when the desktop uses Ultra RT. Web, iPhone and the standalone experiment use their existing renderers.
+
 ### Monkey Raceway after rain (desktop experiment)
 
 After building and importing the project, run `tools/rain.sh onboard gt3rs` for a wet drive from the cockpit. In free drive, press **1** for the Roadster, **2** for the GT3 RS or **3** for the Classic. Switching cars returns you to the start line and clears rewind history. Press **C** to switch cameras or **L** to race the selected car. Press **T** to return to free drive.

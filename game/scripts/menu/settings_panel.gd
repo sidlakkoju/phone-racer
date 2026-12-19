@@ -128,9 +128,11 @@ func _draw() -> void:
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Graphics", DIM.lerp(TEXT, on), 16)
 				var labels := []
-				for t: String in Graphics.TIERS.slice(0, Graphics.tier_count()):
-					labels.append(t.to_upper())
-				segmented("graphics", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), labels, drive.menu.graphics_index(), _set_row.bind("graphics", i), [], 13)
+				for index in Graphics.tier_count():
+					var tier := Graphics.tier_name(index)
+					labels.append("ULTRA RT" if tier == "rt" else tier.to_upper())
+				var width := 440.0 if labels.size() > Graphics.TIERS.size() else 356.0
+				segmented("graphics", Rect2(rr.end.x - width - 4, rr.position.y + 3, width, 48), labels, drive.menu.graphics_index(), _set_row.bind("graphics", i), [], 13)
 			"native_resolution":
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "3D resolution", DIM.lerp(TEXT, on), 16)
