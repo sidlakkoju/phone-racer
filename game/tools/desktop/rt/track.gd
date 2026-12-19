@@ -15,6 +15,8 @@ const WHITE := Color(0.57, 0.56, 0.51)
 const CROWN := Color(0.048, 0.11, 0.038)
 const MAX_TREES := 3900
 
+var trace_leaves := false
+
 
 func collect(drive: DriveScene, emit: Callable) -> void:
 	var track := drive.track
@@ -270,6 +272,7 @@ func _crown(mesh: Mesh, poses: Array[Transform3D], emit: Callable) -> void:
 	var colors: PackedColorArray = a[Mesh.ARRAY_COLOR]
 	var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
 	var limbs := PackedInt32Array()
+	var leaves := PackedInt32Array()
 	var clusters := {}
 	var evergreen := false
 	for i in range(0, idx.size(), 3):
@@ -286,12 +289,19 @@ func _crown(mesh: Mesh, poses: Array[Transform3D], emit: Callable) -> void:
 		if row >= 0.25 and row < 0.5:
 			continue
 		evergreen = evergreen or row >= 0.75
+		if trace_leaves:
+			leaves.append_array(idx.slice(i, i + 3))
+			continue
 		var c := (p + q + r) / 3.0
 		var cell := Vector2i(floori(c.y * 6.0), floori(atan2(c.x, c.z) * 3.0 / PI))
 		var box: AABB = clusters.get(cell, AABB(c, Vector3.ZERO))
 		clusters[cell] = box.expand(p).expand(q).expand(r)
 	if not limbs.is_empty():
 		emit.call(v, limbs, Color(0.065, 0.048, 0.034), DIFFUSE, poses)
+	if trace_leaves:
+		if not leaves.is_empty():
+			emit.call(v, leaves, Color.WHITE, FOLIAGE, poses, uv)
+		return
 	var vertices := PackedVector3Array()
 	var faces := PackedInt32Array()
 	for box: AABB in clusters.values():

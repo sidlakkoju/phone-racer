@@ -1491,8 +1491,8 @@ func _apply_graphics() -> void:
 	_graphics_index = i
 	var was_rt := Graphics.ray_traced()
 	Graphics.use_tier(Graphics.tier_name(i))
-	# Reset the old camera and wet passes before attaching the new compositor.
-	if _desktop != null and (not Graphics.realistic() or was_rt != Graphics.ray_traced()):
+	# Rebuild on every transition involving tracing, including Ultra RT ↔ Path.
+	if _desktop != null and (not Graphics.realistic() or was_rt or Graphics.ray_traced()):
 		_desktop.restore()
 		_desktop.free()
 		_desktop = null

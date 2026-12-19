@@ -11,6 +11,7 @@ var layer := Node3D.new()
 var leaves := ShaderMaterial.new()
 var soil: ShaderMaterial
 var horizon: ShaderMaterial
+var basic_horizon: Shader
 var distant_shade: ImageTexture
 var full_shade: ImageTexture
 
@@ -19,11 +20,16 @@ func plant(f: TrackFurniture, shade: Image) -> void:
 	layer.name = "Groves"
 	f.add_child(layer)
 	rng.seed = 15763
-	var meshes := [_deciduous(false), _deciduous(true), _spruce(), _understory()]
+	# Two growth habits in each species. Choose one per tile so a
+	# forest region still costs at most one draw per species and pass.
+	var meshes := []
+	for variety in 2:
+		meshes.append([_deciduous(false, variety), _deciduous(true, variety), _spruce(variety), _understory()])
 	var cells := {}
 	var roots := _layout(f, cells)
 	soil = f.track.surfaces.terrain_material
 	horizon = f.woodland_material
+	basic_horizon = horizon.shader
 	distant_shade = soil.get_shader_parameter("canopy_shade")
 	# Cache both sets of shadows. Reuse the CPU image at startup, with
 	# a readback only if the player raises the graphics tier mid-lap.
@@ -34,7 +40,7 @@ func plant(f: TrackFurniture, shade: Image) -> void:
 	shade.convert(Image.FORMAT_R8)
 	full_shade = ImageTexture.create_from_image(shade)
 	for tile: Vector3i in cells:
-		_batch(tile.y, meshes[tile.y], cells[tile])
+		_batch(tile.y, meshes[hash(tile) & 1][tile.y], cells[tile])
 	_backdrop(f)
 
 
@@ -72,14 +78,14 @@ func _backdrop(f: TrackFurniture) -> void:
 		var sapling := rng.randf() < 0.37 - 0.34 * edge
 		var fir := noise.get_noise_2d(p.y + 200.0, p.x) > rng.randf_range(-0.22, 0.12)
 		var h := maxf(6.0, rng.randf_range(10.0, 19.0) + 13.0 * edge)
-		var w := h * rng.randf_range(0.90, 1.19)
+		var w := h * rng.randf_range(0.77, 1.19)
 		var species := 0.75 if fir else 0.0
 		if sapling:
 			h = rng.randf_range(4.8, 10.0)
 			w = h * rng.randf_range(1.1, 1.6)
 			species = -1.0
 		elif fir:
-			w *= 0.64
+			w *= 0.57
 			h *= 1.22
 		var base := Vector3(p.x, heights[i] - 0.41, p.y)
 		batch.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(w, h, w)), base))
@@ -121,16 +127,16 @@ func _layout(f: TrackFurniture, cells: Dictionary) -> PackedVector2Array:
 		# Let dry ground show between the patches, never a row of bushes.
 		var meadow := density.get_noise_2d(p.x - 235.0, p.y * 1.6)
 		if meadow > rng.randf_range(-0.66, -0.08) and (edge > 0.0 or rng.randf() < 0.34):
-			var span := rng.randf_range(2.8, 5.8)
-			var height := rng.randf_range(0.72, 2.8) + meadow * 0.7
+			var span := rng.randf_range(2.8, 6.4)
+			var height := rng.randf_range(0.62, 3.24) + meadow * 0.76
 			for j in rng.randi_range(4, 12):
 				var r := rng.randf()
 				var q := p + Vector2.from_angle(rng.randf() * TAU) * span * r
 				if not area.has_point(q) or mask.get_pixelv(Vector2i(q - area.position)).r > 0.9:
 					continue
-				var h := maxf(0.43, height * (1.0 - r * 0.67) * rng.randf_range(0.71, 1.18))
+				var h := maxf(0.43, height * (1.0 - r * 0.64) * rng.randf_range(0.67, 1.27))
 				var v := Vector3(q.x, f.track.surface_height(q.x, q.y) - 0.11, q.y)
-				_place(cells, Kind.SCRUB, v, minf(1.0 + h * 0.86, 2.8), h)
+				_place(cells, Kind.SCRUB, v, minf(1.0 + h * 1.11, 2.9), h)
 		if edge > 0.5 or age < rng.randf_range(-0.38, -0.002):
 			continue
 		var size := rng.randf_range(11.5, 19.0) + 7.0 * age
@@ -142,14 +148,14 @@ func _layout(f: TrackFurniture, cells: Dictionary) -> PackedVector2Array:
 			kind = Kind.BIRCH
 		if edge > 0.0 or rng.randf() < 0.16:
 			size *= rng.randf_range(0.44, 0.81)
-		var width := minf(size * rng.randf_range(0.77, 1.35), 11.0 if edge > 0.0 else 20.0)
+		var width := minf(size * rng.randf_range(0.74, 1.34), 11.0 if edge > 0.0 else 20.0)
 		_place(cells, kind, base - Vector3.UP * 0.43, width, size)
 		roots.append(p)
 	return roots
 
 
 func set_wet(wet: bool) -> void:
-	leaves.shader = Graphics.shader("res://tools/woodland/grove.gdshader", false, "" if wet else "DRY_CROWN")
+	leaves.shader = preload("grove.gdshader")
 	leaves.set_shader_parameter("canopy", ATLAS)
 	leaves.set_shader_parameter("bark", preload("res://tools/rain/assets/bark_diff.jpg"))
 	leaves.set_shader_parameter("wet", 1.0 if wet else 0.0)
@@ -158,8 +164,10 @@ func set_wet(wet: bool) -> void:
 func activate(enabled: bool) -> void:
 	layer.visible = enabled
 	soil.set_shader_parameter("canopy_shade", full_shade if enabled else distant_shade)
+	var sun: Variant = horizon.get_shader_parameter("rain_sun")
+	horizon.shader = preload("horizon.gdshader") if enabled else basic_horizon
 	horizon.set_shader_parameter("canopy", ATLAS if enabled else load(Woodland.ATLAS))
-	horizon.set_shader_parameter("detailed", enabled)
+	horizon.set_shader_parameter("rain_sun", sun)
 
 
 ## Rasterize the barrier setbacks in three bands at one metre per texel.
@@ -219,9 +227,13 @@ func _batch(kind: Kind, mesh: Mesh, poses: Array) -> void:
 	batch.instance_count = poses.size()
 	for i in poses.size():
 		batch.set_instance_transform(i, poses[i])
-		var tint := Color(0.55, 0.77, 0.98).lerp(Color(1.18, 0.91, 0.48), rng.randf())
+		var tint := Color(0.58, 0.72, 0.91).lerp(Color(1.07, 0.83, 0.64), rng.randf())
 		if kind == Kind.PINE:
-			tint = tint.lerp(Color(0.59, 0.88, 1.06), 0.58)
+			tint = tint.lerp(Color(0.52, 0.69, 0.95), 0.72)
+		elif kind == Kind.SCRUB:
+			tint *= Color(0.68, 0.83, 0.74)
+		elif kind == Kind.BIRCH:
+			tint *= Color(1.05, 1.12, 1.1)
 		tint *= rng.randf_range(0.72, 1.2)
 		tint.a = 1.0 if kind == Kind.BIRCH else 0.0
 		batch.set_instance_custom_data(i, tint)
@@ -240,58 +252,81 @@ func _batch(kind: Kind, mesh: Mesh, poses: Array) -> void:
 ## shrubs and fern, then fir shoots and a flowering plant. Each spray
 ## curves around its own axis, independent of the camera or the sun.
 func _spray(st: SurfaceTool, cell: int, foot: Vector3, top: Vector3, width: Vector3, light: float) -> void:
-	var uv := Rect2((cell % 4) * 0.25, (cell >> 2) * 0.25, 0.125, 0.25)
-	var tint := Color(0.96, 1.0, 0.93) * light
-	tint.a = 1.0
-	var lift := width.normalized().cross(top - foot) * rng.randf_range(-0.23, 0.23)
-	var left := top - width + lift
-	var right := top + width + lift
-	_quad(st, foot - width, foot, top, left, uv, tint)
-	uv.position.x += 0.125
-	_quad(st, foot, foot + width, right, top, uv, tint)
+	# Fold the outer corners so that the branch has both depth and
+	# a drooping silhouette. Alpha above 0.25 separates leaves from
+	# solid wood in the raster shader and RT canopy proxy.
+	var forward := (top - foot).normalized()
+	var across := width.normalized()
+	var tip := (top - foot).length()
+	var fold := across.cross(forward) * tip * rng.randf_range(-0.34, 0.34)
+	var centre := foot.lerp(top, 0.25) - Vector3.UP * tip * 0.14
+	var arch := Vector3.UP * tip * 0.21
+	var points := [foot - width * 0.8, foot, foot + width * 0.8,
+			top - width + fold - arch, top, top + width + fold - arch]
+	var corner := Vector2(cell % 4, cell >> 2) * 0.25
+	var colors := PackedColorArray()
+	for i in points.size():
+		var p: Vector3 = points[i]
+		var encoded := (p - centre).normalized() * 0.5 + Vector3.ONE * 0.5
+		var gain := light * (0.85 if i < 3 else 1.10)
+		colors.append(Color(encoded.x, encoded.y, encoded.z, 0.27 + 0.5 * gain))
+	for i in [0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4]:
+		st.set_color(colors[i])
+		st.set_uv(corner + Vector2((i % 3) * 0.125, 0.25 if i < 3 else 0.0))
+		st.add_vertex(points[i])
 
 
 ## Young birches are slender, with drooping lateral shoots. Older trees
 ## divide just above the trunk and reach upwards around several leaders.
-func _deciduous(birch: bool) -> ArrayMesh:
+func _deciduous(birch: bool, variety := 0) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_material(leaves)
 	var foot := Vector3(0.009, 0.22 if birch else 0.165, -0.014)
-	var r := 0.007 if birch else 0.014
-	_limb(st, Vector3.ZERO, foot, r * 1.55, r, 7)
+	foot.y += 0.045 * variety
+	var r := 0.008 if birch else 0.014
+	var dogleg := foot * 0.56 + Vector3.RIGHT * rng.randf_range(-0.012, 0.012)
+	_limb(st, Vector3.ZERO, dogleg, r * 1.55, r * 1.17, 6)
+	_limb(st, dogleg, foot, r * 1.17, r, 6)
 	var forks := 2 if birch else 4
 	for j in forks:
 		var out := Vector3.RIGHT.rotated(Vector3.UP, j * 2.4)
-		var extent := 0.072 if birch else rng.randf_range(0.13, 0.24)
-		var elbow := foot + Vector3.UP * 0.215 + out * extent * 0.51
-		var leader := foot + out * extent + Vector3.UP * (0.61 - j * 0.045)
+		var extent := 0.072 if birch else rng.randf_range(0.15, 0.235)
+		var elbow := foot + Vector3.UP * rng.randf_range(0.135, 0.21) + out * extent * 0.51
+		var rise := (0.83 - 0.046 * j) if birch else (0.82 - j * 0.045)
+		var leader := Vector3.UP * rise + out * extent
 		_limb(st, foot, elbow, r * 0.73, r * 0.46, 5)
 		_limb(st, elbow, leader, r * 0.46, 0.0012, 4)
 		for k in 9:
 			var t := (k + 1) / 9.0
 			var base := elbow.lerp(leader, t) if k > 0 else foot.lerp(elbow, 0.72)
 			var axis := out.rotated(Vector3.UP, k * 2.39 + rng.randf_range(-0.5, 0.5))
-			var span := rng.randf_range(0.084, 0.195) * (0.75 if birch else 1.0)
-			var tip := base + axis * span + Vector3.UP * rng.randf_range(0.01, 0.087)
+			var span := rng.randf_range(0.087, 0.178) * (0.76 if birch else 1.0)
+			span *= 1.0 - 0.53 * t * t
+			var tip := base + axis * span + Vector3.UP * rng.randf_range(0.01, 0.078)
 			_limb(st, base, tip, 0.0034, 0.0006, 3)
-			var reach := 0.133 if birch else 0.182
-			var height := rng.randf_range(0.115, 0.21)
-			var light := 0.60 + t * 0.53
+			var reach := 0.114 if birch else 0.162
+			var height := rng.randf_range(0.106, 0.192)
+			var light := 0.64 + t * 0.44
 			for angle: float in [0.0, 1.32]:
 				var wing := axis.cross(Vector3.UP).rotated(Vector3.UP, angle)
 				wing *= reach * rng.randf_range(0.66, 1.12)
-				var delta := axis * 0.051 + Vector3.UP * height
-				if birch and t < 0.79 and angle > 0.0:
-					delta.y *= -0.84
-				_spray(st, rng.randi_range(0, 3), tip - delta * 0.24, tip + delta * 0.84, wing, light)
+				# Birch twigs bow down on one side. Oak leaves form
+				# broad, flattish sprays which turn up at the tip.
+				var delta := axis * (0.064 + variety * 0.031) + Vector3.UP * height
+				if birch and t < 0.75 and angle > 0.0:
+					delta.y *= -0.71
+				elif angle > 0.0:
+					delta.y *= 0.69
+				var start := tip - delta * 0.25 - axis * span * 0.43
+				_spray(st, rng.randi_range(0, 3), start, tip + delta * 0.82, wing, light)
 	st.generate_normals()
 	st.index()
 	return st.commit()
 
 
 ## Bare limbs below the canopy, then long sweeping tiers of needles.
-func _spruce() -> ArrayMesh:
+func _spruce(variety := 0) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_material(leaves)
@@ -307,13 +342,13 @@ func _spruce() -> ArrayMesh:
 		_spray(st, 6 + i, Vector3.ZERO, Vector3.UP, wing, 0.73)
 	for i in 63:
 		var t := i / 62.0
-		var base := Vector3.UP * (0.22 + 0.78 * t)
+		var base := Vector3.UP * (0.19 + variety * 0.09 + (0.81 - variety * 0.09) * t)
 		var axis := Vector3.RIGHT.rotated(Vector3.UP, i * 2.4 + rng.randf_range(-0.39, 0.39))
-		var span := (0.022 + 0.214 * (1.0 - t * t) * (1.0 - 0.30 * t)) * rng.randf_range(0.55, 1.21)
-		var tip := base + (axis + Vector3.UP * (t - 0.56 + rng.randf_range(-0.27, 0.21))) * span
+		var span := (0.014 + (0.244 + variety * 0.055) * (1.0 - t * t) * (1.0 - 0.36 * t)) * rng.randf_range(0.55, 1.21)
+		var tip := base + (axis + Vector3.UP * (t - 0.65 + variety * 0.22 + rng.randf_range(-0.36, 0.23))) * span
 		var light := rng.randf_range(0.57, 1.07) * (0.71 + 0.35 * t)
-		for angle: float in [-0.66, 0.66]:
-			var wing := axis.cross(Vector3.UP).rotated(axis, angle) * span * 0.52
+		for angle: float in [-0.64, 0.53]:
+			var wing := axis.cross(Vector3.UP).rotated(axis, angle) * span * 0.5
 			_spray(st, rng.randi_range(12, 14), base, tip, wing, light)
 	st.generate_normals()
 	st.index()
@@ -326,12 +361,14 @@ func _understory() -> ArrayMesh:
 	st.set_material(leaves)
 	for i in 14:
 		var axis := Vector3.RIGHT.rotated(Vector3.UP, i * 2.4)
-		var shoot := i < 4
-		var base := axis * (0.08 if shoot else 0.36)
-		var top := base + axis * 0.18 + Vector3.UP * rng.randf_range(0.46, 1.0) * (1.0 if shoot else 0.41)
-		var wing := axis.cross(Vector3.UP) * rng.randf_range(0.22, 0.4)
+		var shoot := i < 6
+		var base := axis * (0.16 if shoot else 0.35)
+		var top := base + axis * rng.randf_range(0.08, 0.19) + Vector3.UP * rng.randf_range(0.43, 1.0) * (1.0 if shoot else 0.49)
+		var wing := axis.cross(Vector3.UP) * rng.randf_range(0.27, 0.46)
 		var cell := rng.randi_range(8, 10) if shoot else 11
-		if i % 5 == 4:
+		if i < 3:
+			cell = i
+		if i == 9:
 			cell = 15
 		_spray(st, cell, base, top, wing, rng.randf_range(0.54, 1.0))
 	st.generate_normals()

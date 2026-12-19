@@ -204,8 +204,32 @@ func _patch() -> ArrayMesh:
 	return st.commit()
 
 
-# Each crown sends up a central shoot and a fan of leaves. Each leaf is
-# a bent ribbon with a tapered tip. Only one patch is built per course.
+# A blade, a broad leaf with a pinched base, or a grass stem with
+# alternating spikelets. Layout is in blade widths across and fraction of
+# length up. All vertices share a root so the per-instance wrap is seamless.
+const BLADE := [Vector2(-1, 0), Vector2(1, 0), Vector2(-0.62, 0.56), Vector2(0.62, 0.56), Vector2(0, 1)]
+const LEAF := [Vector2(-0.1, 0), Vector2(0.1, 0), Vector2(-0.43, 0.41), Vector2(0.43, 0.41),
+		Vector2(-1, 0.72), Vector2(1, 0.72), Vector2(0, 1)]
+const BLOOM := [Vector2(0, 0.915), Vector2(-0.8, 0.95), Vector2(0.74, 0.95),
+		Vector2(-1, 0.97), Vector2(0.95, 0.98), Vector2(0, 1.015)]
+const STEM := [Vector2(-0.32, 0), Vector2(0.32, 0), Vector2(-0.23, 0.63), Vector2(0.23, 0.63), Vector2(0, 1)]
+
+
+func _ribbon(st: SurfaceTool, start: int, layout: Array, root: Vector3, direction: Vector2, traits: Color) -> int:
+	st.set_color(traits)
+	st.set_uv2(direction)
+	for point: Vector2 in layout:
+		st.set_uv(point)
+		st.add_vertex(root)
+	for j in layout.size() - 2:
+		st.add_index(start + j)
+		st.add_index(start + j + 1 + (j & 1))
+		st.add_index(start + j + 2 - (j & 1))
+	return start + layout.size()
+
+
+# The red channel stores grass lean (0..0.84), clover (0.88), broad leaves
+# (0.93) or ryegrass (1). All species share the existing instanced draw.
 func _blade_patch() -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 8735
@@ -213,25 +237,42 @@ func _blade_patch() -> ArrayMesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_material(blade_material)
 	var start := 0
-	for i in 116:
-		var root := Vector2(rng.randf(), rng.randf())
-		var height := rng.randf_range(0.122, 0.221)
+	# Last twelve grass crowns carry pale seed heads above their main fan.
+	for i in 99:
+		var root := Vector3(rng.randf(), rng.randf_range(0.143, 0.226), rng.randf())
 		var angle := rng.randf() * TAU
 		var colour := rng.randf()
-		var count := rng.randi_range(4, 7)
+		var count := rng.randi_range(4, 6)
+		var broad := i < 9
 		for k in count:
 			var direction := Vector2.from_angle(angle + k * 2.4 + rng.randf_range(-0.3, 0.3))
 			var lean := k / float(count)
-			var length := height * rng.randf_range(0.8, 1.22) * (1.2 - 0.45 * lean)
-			var offset := direction * (0.018 * lean)
-			var blade := Vector3(root.x + offset.x / RaceTrack.SAMPLE_SPACING, length, root.y + offset.y)
-			var traits := Color(lean, rng.randf(), colour, rng.randf())
-			for corner: Vector2 in [Vector2(-1, 0), Vector2(1, 0), Vector2(-1, 0.57), Vector2(1, 0.57), Vector2(0, 1)]:
-				st.set_color(traits)
-				st.set_uv(corner)
-				st.set_uv2(direction)
-				st.add_vertex(blade)
-			for j: int in [0, 1, 2, 2, 1, 3, 2, 3, 4]:
-				st.add_index(start + j)
-			start += 5
+			var blade := root
+			blade.y *= rng.randf_range(0.81, 1.20) * (1.15 - 0.39 * lean)
+			var traits := Color(0.93 if broad else lean, rng.randf(), colour, rng.randf())
+			start = _ribbon(st, start, LEAF if broad else BLADE, blade, direction, traits)
+		if i >= 87:
+			var traits := Color(1.0, rng.randf(), colour, rng.randf())
+			var direction := Vector2.from_angle(angle)
+			root.y *= 1.58
+			start = _ribbon(st, start, STEM, root, direction, traits)
+			for k in 8:
+				var y := 0.63 + k * 0.04
+				var reach := (1.0 - k * 0.05) * (1.0 if k % 2 == 0 else -1.0)
+				var head := [Vector2(0, y), Vector2(reach, y + 0.045),
+						Vector2(0, y + 0.055), Vector2(reach * 1.3, y + 0.09)]
+				start = _ribbon(st, start, head, root, direction, traits)
+	# White clover opens in small drifts. Three petal fans meet on the
+	# stem, each turned a third of the way around the flower.
+	for i in 2:
+		var root := Vector3(rng.randf(), 0, rng.randf())
+		var colour := rng.randf()
+		for j in 3:
+			root.y = rng.randf_range(0.171, 0.249)
+			var traits := Color(0.88, rng.randf(), colour, rng.randf())
+			var angle := rng.randf() * TAU
+			start = _ribbon(st, start, STEM, root, Vector2.from_angle(angle), traits)
+			for k in 3:
+				var axis := Vector2.from_angle(angle + k * TAU / 3.0)
+				start = _ribbon(st, start, BLOOM, root, axis, traits)
 	return st.commit()

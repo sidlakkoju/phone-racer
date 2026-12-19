@@ -107,13 +107,16 @@ func _draw() -> void:
 	var items := rows()
 	var pitch := 64.0
 	var h := 96.0 + items.size() * pitch + (20.0 if touch_ui() else 56.0)
-	var r := Rect2(Vector2(size.x * 0.5 - WIDTH * 0.5, size.y * 0.5 - h * 0.5), Vector2(WIDTH, h))
+	# Keep the segment widths readable when both traced presets are available.
+	var extended := Graphics.tier_count() > Graphics.TIERS.size()
+	var panel_width := WIDTH + 84.0 if extended else WIDTH
+	var r := Rect2(Vector2(size.x * 0.5 - panel_width * 0.5, size.y * 0.5 - h * 0.5), Vector2(panel_width, h))
 	layer(k, Vector2(0, (1.0 - k) * 22.0), 0.95 + 0.05 * k, r.get_center())
 	panel(r, 0.76)
 	italic(r.position + Vector2(32, 62), "SETTINGS", 39, TEXT, 900)
 	var y0 := r.position.y + 92.0
 	var x := r.position.x + PAD
-	var w := WIDTH - PAD * 2.0
+	var w := panel_width - PAD * 2.0
 	var fy := spring("focus", y0 + focus * pitch)
 	var on_link := String(items[focus]) in ["tuning", "back"]
 	var link_k := spring("focus_link", 1.0 if on_link else 0.0, 18.0, 0.9)
@@ -131,7 +134,7 @@ func _draw() -> void:
 				for index in Graphics.tier_count():
 					var tier := Graphics.tier_name(index)
 					labels.append("ULTRA RT" if tier == "rt" else tier.to_upper())
-				var width := 440.0 if labels.size() > Graphics.TIERS.size() else 356.0
+				var width := 524.0 if extended else 356.0
 				segmented("graphics", Rect2(rr.end.x - width - 4, rr.position.y + 3, width, 48), labels, drive.menu.graphics_index(), _set_row.bind("graphics", i), [], 13)
 			"native_resolution":
 				hit(rr, func() -> void: focus = i)

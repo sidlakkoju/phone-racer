@@ -338,7 +338,7 @@ func state() -> Dictionary:
 		"ai_level": snappedf(s.ai_level, 0.01),
 		"opponents": int(s.opponents),
 		"laps": int(s.laps),
-		# The phone catalog ends at Max, the base quality of Ultra RT.
+		# The phone catalog ends at Max, the base quality of both traced presets.
 		"graphics": mini(graphics_index(), Graphics.TIERS.size() - 1),
 		"rev": rev,
 		"tracks_rev": tracks_rev(),

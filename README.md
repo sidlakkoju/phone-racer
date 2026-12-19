@@ -42,11 +42,13 @@ Rain keeps regular handling. Web, iPhone and lighter graphics settings reuse the
 
 On desktop with **Forward+**, **Default** and **Max** add individual grass blades, layered woodland, detailed paint and a moving rear camera. Rain adds a storm sky, falling water, streaks on glass and paint, rippling puddles, reflected bodywork and spray from other cars. These effects run in regular Free Drive and races. To try the full set, run `GFX_TIER=max RAIN=1 tools/play.sh` from this checkout. For a side-by-side comparison with the lighter rendering path, add `GFX_REALISM=0`. The desktop experiment below also changes tire grip.
 
-### Ultra RT on desktop
+### Ultra RT and Path on desktop
 
 On a Vulkan desktop running Godot 4.8 or newer, select **Settings → Graphics → Ultra RT** or run `GFX_TIER=rt RAIN=1 tools/play.sh`. Try a dark Roadster beside a bright car. Its neighbor stays reflected in the door as it leaves the camera frame. Wet pavement also picks up passing wheels and tail lamps. The setting applies to the regular game, including the garage, Free Drive and races.
 
-Ultra RT adds hardware ray queries to Max. It requires Forward+, ray query support and buffer device addresses. Unsupported devices keep their existing graphics options. The phone shows Max when the desktop uses Ultra RT. Web, iPhone and the standalone experiment use their existing renderers.
+For multi-bounce lighting, choose **Settings → Graphics → Path** or run `GFX_TIER=path RAIN=1 tools/play.sh`. Look for sky between branches, light filtering through the canopy and reflections across the windshield. Path traces light at 60% of the output width and height and reconstructs it at display resolution. Thin highlights can shimmer in motion. For more detail on which effects still use rasterization, see [Path lighting](docs/GRAPHICS_MAX_SPEC.md#path-lighting).
+
+Both presets require Forward+, ray query support and buffer device addresses. Unsupported devices keep their existing graphics options. The phone shows Max when the desktop uses either traced preset. Web, iPhone and the standalone experiment use their existing renderers.
 
 ### Monkey Raceway after rain (desktop experiment)
 

@@ -18,13 +18,30 @@ var fixed_handles: Array[RID] = []
 var car_handles: Array[RID] = []
 
 
-func _build(vertices: PackedVector3Array, indices: PackedInt32Array, handles: Array[RID]) -> Array:
+func _build(vertices: PackedVector3Array, indices: PackedInt32Array, handles: Array[RID], attributes: PackedVector2Array, leaves: bool) -> Array:
 	var g := RDAccelerationStructureGeometry.new()
 	g.flags = RenderingDevice.ACCELERATION_STRUCTURE_GEOMETRY_OPAQUE_BIT
 	g.vertex_count = vertices.size()
 	g.vertex_stride = 12
 	g.vertex_format = RenderingDevice.DATA_FORMAT_R32G32B32_SFLOAT
-	g.vertex_buffer = rd.vertex_buffer_create(vertices.size() * 12, vertices.to_byte_array(), INPUT)
+	var data := vertices.to_byte_array()
+	if not attributes.is_empty():
+		# The last two floats are UVs on branches or octahedral normals
+		# on glass. Only branches require an any-hit transparency test.
+		if attributes.size() != vertices.size() or (leaves and indices.is_empty()):
+			return []
+		if leaves:
+			g.flags = 0
+		g.vertex_stride = 20
+		data.resize(vertices.size() * 20)
+		for i in vertices.size():
+			var p := vertices[i]
+			data.encode_float(i * 20, p.x)
+			data.encode_float(i * 20 + 4, p.y)
+			data.encode_float(i * 20 + 8, p.z)
+			data.encode_float(i * 20 + 12, attributes[i].x)
+			data.encode_float(i * 20 + 16, attributes[i].y)
+	g.vertex_buffer = rd.vertex_buffer_create(data.size(), data, INPUT)
 	if not g.vertex_buffer.is_valid():
 		return []
 	handles.append(g.vertex_buffer)
@@ -57,19 +74,22 @@ func _add(groups: Array, moving: bool, table: PackedByteArray) -> bool:
 	table.resize(start + STRIDE * groups.size())
 	for i in groups.size():
 		var group: Array = groups[i]
-		var key := [group[0], group[1]]
+		var attributes: PackedVector2Array = group[5]
+		var kind: int = group[3]
+		var leaves := kind == 1 and not attributes.is_empty()
+		var key := [group[0], group[1], attributes, leaves]
 		if not meshes.has(key):
-			meshes[key] = _build(group[0], group[1], handles)
+			meshes[key] = _build(group[0], group[1], handles, attributes, leaves)
 		var surface: Array = meshes[key]
 		if surface.is_empty():
 			return false
 		var base: Color = group[2]
-		var kind: int = group[3]
 		var row := start + i * STRIDE
 		table.encode_float(row, base.r)
 		table.encode_float(row + 4, base.g)
 		table.encode_float(row + 8, base.b)
-		table.encode_float(row + 12, kind)
+		# Material 11 is the interpolated variant of glass (7).
+		table.encode_float(row + 12, 11 if moving and not attributes.is_empty() else kind)
 		table.encode_s64(row + 16, surface[1])
 		table.encode_s64(row + 24, surface[2])
 		for pose: Transform3D in ([Transform3D.IDENTITY] if moving else group[4]):

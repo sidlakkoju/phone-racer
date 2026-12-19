@@ -8,6 +8,7 @@ var failures := 0
 var triangles := 0
 var instances := 0
 var by_kind := {}
+var leaves := 0
 
 
 func _initialize() -> void:
@@ -41,6 +42,20 @@ func _accept(vertices: PackedVector3Array, indices: PackedInt32Array, _base: Col
 	by_kind[kind] = by_kind.get(kind, 0) + poses.size()
 
 
+func _branches(v: PackedVector3Array, idx: PackedInt32Array, _base: Color,
+		kind: int, _poses: Array[Transform3D], uv := PackedVector2Array()) -> void:
+	if kind != Track.FOLIAGE:
+		_check(uv.is_empty(), "Bark should be opaque")
+		return
+	leaves += 1
+	_check(idx.size() >= 3 and idx.size() % 3 == 0, "Missing branch triangles")
+	_check(v.size() == uv.size(), "Alpha-tested leaves need one UV per vertex")
+	for i in idx:
+		if i < 0 or i >= uv.size() or not uv[i].is_finite():
+			_check(false, "Invalid ray query leaf UV")
+			return
+
+
 func _run() -> void:
 	var drive := DriveScene.new()
 	drive.track = RaceTrack.new()
@@ -68,6 +83,11 @@ func _run() -> void:
 	_check(instances < 12000 and triangles < 2000000, "Stock track ray geometry exceeds budget")
 	print("Static circuit instances ", instances, " expanded triangles ", triangles)
 
+	scene.trace_leaves = true
+	for mesh in meshes:
+		var poses: Array[Transform3D] = [Transform3D.IDENTITY]
+		scene._crown(mesh, poses, _branches)
+	_check(leaves == meshes.size(), "All tree species have ray-traced leaves")
 	var fence := FurnitureCatalog.lod("concrete_fence", 1)
 	var solid := 0
 	for i in fence.get_surface_count():

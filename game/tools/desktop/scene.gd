@@ -44,18 +44,20 @@ func weather(wet: bool) -> void:
 		trails = Trails.new()
 		trails.name = "TireTracks"
 		drive.car.add_child(trails)
-		reflection = Reflection.new()
-		reflection.start(drive)
+		if not Graphics.path_traced():
+			reflection = Reflection.new()
+			reflection.start(drive)
 		drops = Rain.new()
 		drops.name = "Drizzle"
 		add_child(drops)
 		_grid()
 	elif not wet and trails != null:
-		for asphalt in reflection.asphalt:
+		for asphalt in [drive.track.surfaces.road_material, drive.track.surfaces.road_far_material]:
 			asphalt.set_shader_parameter("reflection", null)
 			asphalt.set_shader_parameter("reflected_eye", null)
 			asphalt.set_shader_parameter("wheel_paths", null)
-		reflection.free()
+		if reflection != null:
+			reflection.free()
 		trails.free()
 		drops.free()
 		trails = null

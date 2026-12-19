@@ -1,41 +1,5 @@
 #version 460
-#extension GL_EXT_ray_query : require
-#extension GL_EXT_buffer_reference2 : require
-#extension GL_EXT_buffer_reference_uvec2 : require
-
-layout(local_size_x = 8, local_size_y = 8) in;
-layout(std140, set=0, binding=0) uniform Frame {
-	mat4 projection, inverse_projection, eye;
-	vec4 sun, light, sky, previous;
-};
-layout(set=0, binding=1) uniform sampler2D depths;
-layout(set=0, binding=2) uniform sampler2D normals;
-layout(set=0, binding=3) uniform sampler2D scene_color;
-layout(set=0, binding=4) uniform sampler2D motion;
-layout(set=0, binding=5) uniform sampler2D history;
-layout(set=0, binding=6, rgba16f) uniform writeonly image2D result;
-layout(set=0, binding=7) uniform accelerationStructureEXT world;
-struct Material { vec4 paint; uvec2 vertices; uvec2 indices; };
-layout(set=0, binding=8, std430) readonly buffer Materials { Material surfaces[]; };
-layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer Index { uint i[]; };
-layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer Points { float p[]; };
-
-const uint SOLID = 1u, GROUND = 2u, TREES = 4u, CAR = 8u;
-const uint OCCLUDERS = SOLID | TREES | CAR;
-const float PI = 3.14159265;
-
-// Keep the ray origin on the receiver, outside the depth quantization error.
-bool blocked(vec3 p, vec3 direction, float length, uint mask) {
-	rayQueryEXT q;
-	rayQueryInitializeEXT(q, world, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
-		mask, p, 0.015, direction, length);
-	while (rayQueryProceedEXT(q)) {}
-	return rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
-}
-
-vec3 point_at(Points points, uint i) {
-	return vec3(points.p[i*3], points.p[i*3+1], points.p[i*3+2]);
-}
+#include "queries.glslinc"
 
 // Recover the actual triangle's geometric normal even on scaled instances.
 // Prefer raster radiance where the hit is visible, preserving liveries and decals.
@@ -69,45 +33,12 @@ vec3 radiance(vec3 pos, vec3 normal, vec3 outgoing, vec4 paint) {
 }
 
 vec4 trace(vec3 origin, vec3 direction, uint mask, float reach) {
-	rayQueryEXT q;
-	rayQueryInitializeEXT(q, world, gl_RayFlagsOpaqueEXT, mask, origin, .022, direction, reach);
-	while (rayQueryProceedEXT(q)) {}
-	if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT)
-		return vec4(0.);
-	float t = rayQueryGetIntersectionTEXT(q, true);
-	uint id = rayQueryGetIntersectionInstanceCustomIndexEXT(q,true);
-	Material mat = surfaces[id];
-	uint tri = rayQueryGetIntersectionPrimitiveIndexEXT(q, true) * 3u;
-	uvec3 ids = tri + uvec3(0,1,2);
-	if (any(notEqual(mat.indices, uvec2(0)))) {
-		Index indices = Index(mat.indices);
-		ids = uvec3(indices.i[tri], indices.i[tri+1], indices.i[tri+2]);
-	}
-	Points vertices = Points(mat.vertices);
-	vec3 a = point_at(vertices, ids.x);
-	mat3 basis = mat3(rayQueryGetIntersectionObjectToWorldEXT(q,true));
-	vec3 n = cross(basis*(point_at(vertices,ids.y)-a), basis*(point_at(vertices,ids.z)-a));
-	n *= inversesqrt(max(dot(n,n),1e-19));
-	if (dot(n,direction) > 0.) n = -n;
-	vec3 p = origin+direction*t;
-	vec3 lit = radiance(p, n, -direction, mat.paint);
-	float strength = 1.-smoothstep(.42*reach,reach,t);
-	if (mat.paint.a == 1.) strength *= .65;
+	Hit hit;
+	if (!closest(origin,direction,mask,reach,hit)) return vec4(0.);
+	vec3 lit = radiance(origin+direction*hit.t, hit.normal, -direction, hit.paint);
+	float strength = 1.-smoothstep(.42*reach,reach,hit.t);
+	if (hit.paint.a == 1.) strength *= .65;
 	return vec4(lit,strength);
-}
-
-// Decode normals before filtering. The normal buffer uses variable-length
-// best-fit vectors. The clear coat lies above the much rougher pigment flakes.
-vec3 coat_normal(ivec2 p, ivec2 size, vec3 normal, float depth) {
-	vec3 smooth_n = normal;
-	for (int i=0; i<4; ++i) {
-		ivec2 offset = ivec2(1-2*(i&1),1-(i&2));
-		ivec2 q = clamp(p+offset,ivec2(0),size-1);
-		vec3 tap = normalize(mat3(eye)*(texelFetch(normals,q,0).xyz*2.-1.));
-		float dz = abs(texelFetch(depths,q,0).r-depth);
-		smooth_n += tap * smoothstep(.995,.9999,dot(tap,normal)) * (1.-smoothstep(.004,.02,dz/depth));
-	}
-	return normalize(smooth_n);
 }
 
 void main() {

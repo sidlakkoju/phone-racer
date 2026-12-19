@@ -1,0 +1,14 @@
+#version 450
+layout(local_size_x=8, local_size_y=8) in;
+layout(set=0, binding=0) uniform sampler2D window_light;
+layout(set=0, binding=1, rgba16f) uniform image2D color;
+
+void main() {
+	ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 size = imageSize(color);
+	if (any(greaterThanEqual(p,size))) return;
+	vec4 pane = textureLod(window_light,(vec2(p)+.5)/vec2(size),0.);
+	if (pane.a<=0.) return;
+	vec4 scene = imageLoad(color,p);
+	imageStore(color,p,vec4(scene.rgb*(1.-pane.a)+pane.rgb,scene.a));
+}

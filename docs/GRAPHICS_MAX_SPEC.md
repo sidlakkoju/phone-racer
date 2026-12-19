@@ -1,6 +1,6 @@
 # Max graphics tier: review and spec
 
-The original review from 2026-12-01 documents the design of Max. The separate Ultra RT tier is described under [Hardware ray tracing](#hardware-ray-tracing). The Max table in section 3 uses keys from `Graphics.DEFAULT` where available.
+The original review from 2026-12-01 documents the design of Max. The Ultra RT and Path tiers are described under [Hardware ray tracing](#hardware-ray-tracing). The Max table in section 3 uses keys from `Graphics.DEFAULT` where available.
 
 Max is the tier from section 7 of [ENVIRONMENT_PLAN.md](ENVIRONMENT_PLAN.md): every feature at full quality regardless of cost on this Mac, for the RTX 5080 PC, newer Macs and screenshots. It is exempt from the 100/120 fps policy. The only frame-rate requirement proposed here is that it stays usable on the M1 Max (target 30 fps or better at native resolution, 60 with MetalFX at 0.67 scale).
 
@@ -26,6 +26,16 @@ The camera compositor in [tools/desktop/rt](../game/tools/desktop/rt/) runs afte
 - Validate with `PHONE_RACER_PORT=0 PHONE_RACER_NO_SAVE=1 GFX_TIER=rt godot --path game --rendering-method forward_plus --resolution 1920x1080 --fixed-fps 30 --script res://tools/desktop/rt/scene_test.gd`. The test changes an off-camera car from red to blue and reads the reflected color back from the other door. The geometry test in the same folder runs headless, as does `res://tests/rt_tier_test.gd` for the fallback. With Vulkan, the tier test also exercises cleanup and reselection.
 
 On Linux the pipeline cache now saves after 64 MiB of growth. With the 3 MiB default, a cache write blocked a frame for about 55 ms during the first cockpit race on both Max and Ultra RT. The higher threshold reduces writes during driving. Godot still saves changes at shutdown.
+
+### Path lighting
+
+Choose **Path** after Ultra RT or use `GFX_TIER=path`. It uses the same hardware feature checks and appends one save index. Switching between traced presets rebuilds the compositor. Changing the camera restores its environment and cull mask and invalidates the light history.
+
+- The active camera uses a neutral Forward+ material pass. It excludes the sun and disables SSAO, SSIL, SSR and the local road mirror. The path integrator supplies direct sun, diffuse bounce light and glossy reflections. The primary depth and normals retain fine surfaces such as grass and cabin trim. Decals, lamps, local light textures, atmospheric effects, transparent rain, spray and HUD still use Godot's renderer.
+- Trace from the eye, sample the solar disc for visibility, and follow paired diffuse directions and a separate glossy branch. Each walk can hit up to four more surfaces. Use Fresnel sampling for secondary reflections, Russian roulette after two hits and the current sky for misses. Secondary materials are approximations. Energy clamps, extra foliage transmission and a minimum cabin exposure trade physical accuracy for stability and readability.
+- The canopy uses the branch geometry and interpolated UVs for alpha tests in ray queries. Holes admit light and let rays reach geometry behind the leaves. Individual verge blades and far tree silhouettes remain raster details. Glass uses a separate reflected path, blended after transparency so the cabin cannot darken the reflected sky.
+- Trace at three fifths of each output dimension (2064 × 864 for 3440 × 1440). Reproject diffuse and glossy history separately, reject depth discontinuities and reconstruct against full-size depth and normals. This saves work in traffic at the cost of noise and some shimmer on narrow highlights.
+- Run the Vulkan scene test above with `GFX_TIER=path`. Alongside the off-camera paint check, it reads back diagnostic pixels for primary hits and diffuse and glossy paths reaching at least two more surfaces. The tier test exercises both directions of a live switch. Use a real-time race with VSync disabled for performance checks. Fixed-step movie capture measures image quality only.
 
 ## Original Godot 4.7 constraints
 
@@ -296,7 +306,7 @@ Keys in `code` are `Graphics.DEFAULT` keys that existed when this was written; "
 | SDFGI converge, light update | n/a | 30 frames, 1 frame |
 | GI half resolution | n/a | off |
 | Car GI mode (new) | static (engine default) | dynamic |
-| Ray tracing `rt` | off | off (enabled in Ultra RT) |
+| Ray tracing `rt` | off | off (enabled in Ultra RT and Path) |
 
 ### Reflections
 

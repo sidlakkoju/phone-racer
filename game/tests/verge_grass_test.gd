@@ -75,7 +75,23 @@ func _check_blades(grass: VergeGrass) -> bool:
 	var positions: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
 	var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
 	var indices: PackedInt32Array = mesh[Mesh.ARRAY_INDEX]
-	if indices.is_empty():
+	var traits: PackedColorArray = mesh[Mesh.ARRAY_COLOR]
+	# The new species must fit in the previous single patch's mesh budget.
+	if indices.is_empty() or indices.size() > 1965 * 3 or positions.size() > 3275:
+		return false
+	var stems := {}
+	var kinds := 0
+	for i in positions.size():
+		# Seedlets and petals share their stem's origin, height and traits.
+		# Their local fan directions can differ as the bloom opens.
+		var key := [positions[i], traits[i]]
+		if uv[i].y == 0.0:
+			stems[key] = true
+		elif not stems.has(key):
+			return false
+		var r := traits[i].r
+		kinds |= 8 if r > 0.97 else (4 if r > 0.9 else (2 if r > 0.86 else 1))
+	if kinds != 15:
 		return false
 	for i in range(0, indices.size(), 3):
 		var a := indices[i]
