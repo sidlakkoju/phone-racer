@@ -1359,6 +1359,8 @@ func _apply_car_choice() -> bool:
 	if changed or pi != _paint_index:
 		_paint_index = pi
 		car.set_paint(car.definition.paint(pi))
+	car.set_roadster_rims(race.settings.roadster_rims)
+	car.set_roadster_calipers(race.settings.roadster_calipers)
 	return changed
 
 

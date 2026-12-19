@@ -186,6 +186,10 @@ On the GT3 RS, select either door to open or close it independently. Select the 
 
 On the car screen, choose **Lineup** (G) to see the starting grid and click a car. The arrow keys also change the selection. Drag to rotate the selected car.
 
+With the Roadster selected, choose **Rims + Brakes** (R) beside the paint colours. Tap **Stock**, **Apex** (graphite with a polished lip) or **Forge** (satin bronze), or use the arrow keys. Pick a **Calipers** swatch or press C to cycle colours. **Brakes** (B) takes the rear wheel off for a close look at the caliper and carbon-ceramic disc. Press B again to refit it.
+
+Drag to orbit and scroll to zoom. **Whole car** or Space switches between the wheel and the full car. **Done**, Enter or Esc returns to the garage with all four wheels fitted. The rim and caliper choices are saved independently on this device and change only the appearance of your Roadster.
+
 **Tune** (T) and **Settings → Advanced tuning** open the same 3D inspector. Drag to orbit and scroll or use +/− to zoom. Click a part or select a setting on the left to bring it into view. Try **Front downforce** for the Roadster hood flap or a cutaway of the GT3 RS front ducts. Choose **Whole car** to pick another part. Click the rear wheels for rear steering and torque vectoring.
 
 The aero preview illustrates the selected load using the model’s available travel. **Replay** shows the movement again. During driving, speed, braking and the active aero controls determine the actual position. Opening tuning during a drive pauses the session. **Done** or Esc restores the previous view and pause state with adjustments applied. **Save** keeps the tune for future sessions.

@@ -978,6 +978,8 @@ static func apply_car(car: Node, watched: bool) -> void:
 		g.gi_mode = gi
 		var mi := g as MeshInstance3D
 		if mi != null and mi.mesh != null:
+			if mi.name == "FittedWheel":
+				Car.Rims.sync_tyres(mi)
 			for i in mi.mesh.get_surface_count():
 				var m := mi.get_active_material(i) as BaseMaterial3D
 				if m == null:

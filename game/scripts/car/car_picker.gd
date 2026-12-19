@@ -91,8 +91,7 @@ func _build(c: Car, m: CarModel) -> void:
 	car = c
 	model = m
 	var offered := m.actuators.controls()
-	var bake := c.definition.baked_geometry() if c.definition != null else null
-	var shapes: Dictionary = bake.get_meta("pick_shapes", {}) if bake != null else {}
+	var shapes := _baked_shapes(c.definition)
 	var to_car := c.global_transform.affine_inverse()
 	# The wheels hang from the car's visual root rather than the model's scene.
 	var root := m.get_parent()
@@ -139,12 +138,27 @@ func _build(c: Car, m: CarModel) -> void:
 	_query.hit_back_faces = false
 
 
+## Parts can change while the garage picker is already attached.
+static func refresh_mesh(previous: MeshInstance3D, node: MeshInstance3D, def: CarDefinition) -> void:
+	var body := previous.get_node_or_null("Pick") as StaticBody3D
+	if body != null:
+		if previous != node:
+			body.reparent(node, false)
+		var shape := body.get_child(0) as CollisionShape3D
+		shape.shape = _shape(node.mesh, _baked_shapes(def))
+
+
+static func _baked_shapes(def: CarDefinition) -> Dictionary:
+	var bake := def.baked_geometry() if def != null else null
+	return bake.get_meta("pick_shapes", {}) if bake != null else {}
+
+
 static func _shape(mesh: Mesh, shapes: Dictionary) -> Shape3D:
 	var key := mesh.get_instance_id()
 	if not _shapes.has(key):
 		# iOS exports the exact triangles of each imported mesh. Runtime
 		# meshes without a resource path still build their own pick shape.
-		var baked: Shape3D = shapes.get(mesh.resource_path)
+		var baked: Shape3D = mesh.get_meta("pick_shape") if mesh.has_meta("pick_shape") else shapes.get(mesh.resource_path)
 		_shapes[key] = baked if baked != null else mesh.create_trimesh_shape()
 	return _shapes[key]
 

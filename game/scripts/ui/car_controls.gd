@@ -99,7 +99,7 @@ func target() -> Car:
 		return null
 	if drive.menu.active:
 		var ui := drive.menu_ui
-		if drive.showroom.lineup or drive.menu.screen != "car" or not ui.dialog.is_empty() or ui.pair_open or drive.menu.rebuilding():
+		if drive.showroom.lineup or drive.showroom.rims_open or drive.menu.screen != "car" or not ui.dialog.is_empty() or ui.pair_open or drive.menu.rebuilding():
 			return null
 		return drive.showroom.display
 	if not drive.car.visible or drive.watched_car() != drive.car:
