@@ -184,7 +184,12 @@ func set_line(line: RacingLine) -> void:
 		data_image.set_pixel(i, 0, c)
 	_smooth_row(0, 2, 6)
 	_smooth_row(0, 3, 4)
-	data_texture.update(data_image)
+	if OS.has_feature("ios") and InstanceParam.compat():
+		# The simulator's OpenGL driver may choose a different texture
+		# format for RGBAF. Replace its storage when the line changes.
+		data_texture.set_image(data_image)
+	else:
+		data_texture.update(data_image)
 
 
 func _smooth_row(row: int, channel: int, radius: int, peak_weight := 0.6) -> void:

@@ -45,8 +45,20 @@ func fit(pilot: Node3D, target: Car) -> void:
 	last_gear = car.gear
 	wheel = car.model().steering_wheel
 	seat = pilot.position
-	rs = car.definition.id == "gt3rs"
 	pilot.add_child(self)
+	build_meshes(car.definition.id == "gt3rs")
+	for i in 2:
+		var palm := _part(self, _hand)
+		palms.append(palm)
+		fingers.append(_part(palm, _digits))
+		paddling.append(_part(palm, _pair))
+		thumbs.append(_part(palm, _thumb_mesh))
+		lower.append(_part(self, _forearms[rs]))
+		upper.append(_part(self, _bicep))
+
+
+func build_meshes(porsche: bool) -> void:
+	rs = porsche
 	if not _forearms.has(rs):
 		surface = SurfaceTool.new()
 		if fabric == null:
@@ -60,14 +72,6 @@ func fit(pilot: Node3D, target: Car) -> void:
 			_bicep = _sleeve(false)
 		_forearms[rs] = _sleeve(true)
 		surface = null
-	for i in 2:
-		var palm := _part(self, _hand)
-		palms.append(palm)
-		fingers.append(_part(palm, _digits))
-		paddling.append(_part(palm, _pair))
-		thumbs.append(_part(palm, _thumb_mesh))
-		lower.append(_part(self, _forearms[rs]))
-		upper.append(_part(self, _bicep))
 
 
 func _part(parent: Node3D, mesh: ArrayMesh) -> MeshInstance3D:
