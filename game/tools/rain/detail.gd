@@ -20,7 +20,6 @@ func apply(car: Car, race_trim := false) -> void:
 		_tow_eye()
 		preload("driver.gd").new().fit(shell)
 	_finish(shell, "IntakeAndOptics")
-	_badge(shell)
 	for side in [-1.0, 1.0]:
 		var suffix := "l" if side < 0 else "r"
 		var door := shell.find_child("door_" + suffix, true, false) as MeshInstance3D
@@ -221,23 +220,3 @@ func _seal(glass: MeshInstance3D, shell: Node3D) -> void:
 		var r := Vector3(signf(a.x), 0.8, 0.0).normalized() * 0.002
 		var w := (b - a).cross(r).normalized() * 0.006
 		_quad(a + r - w, a + r + w, b + r + w, b + r - w, BLACK)
-
-
-func _badge(shell: Node3D) -> void:
-	var metal := StandardMaterial3D.new()
-	metal.albedo_color = BRIGHT
-	metal.roughness = 0.23
-	metal.metallic = 0.48
-	var letters := TextMesh.new()
-	letters.font = preload("res://ui/fonts/InterTight.ttf")
-	letters.font_size = 96
-	letters.pixel_size = 0.00035
-	letters.depth = 0.0015
-	letters.material = metal
-	letters.text = "R   O   A   D   S   T   E   R"
-	var badge := MeshInstance3D.new()
-	badge.name = "TailScript"
-	badge.mesh = letters
-	badge.rotation.x = -0.095
-	badge.position = Vector3(0.0, 0.819, 2.226) - badge.basis * letters.get_aabb().get_center()
-	_mount(shell, badge)

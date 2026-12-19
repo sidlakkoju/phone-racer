@@ -36,7 +36,7 @@ Without a phone, drive with the keyboard or send fake input with `python3 tools/
 
 ### Roadster after rain (desktop experiment)
 
-After building and importing the project, run `tools/rain.sh onboard` to drive the green No. 07 Roadster from the cockpit at Monkey Raceway. The HUD starts hidden. The dash shows speed, drive direction, throttle, braking and ABS or traction control activity. The screen above the dash shows a live view behind the car. Listen for the wiper reversing, drops hitting the roof and water thrown up on either side of the car.
+After building and importing the project, run `tools/rain.sh onboard` to drive the green No. 07 Roadster from the cockpit at Monkey Raceway. The HUD starts hidden. The dash stays clear and the rear camera shows traffic behind you. Listen for the wiper reversing, drops hitting the roof and water thrown up on either side of the car.
 
 - `tools/rain.sh` starts in chase view with the HUD. Press **C** to switch cameras and **L** to race.
 - `tools/rain.sh film` follows an AI driver, cutting between the cockpit, tracking shots and a trackside pass. Press **Esc** to exit.
@@ -48,7 +48,7 @@ The Roadster's new motor sound also works in the regular game after a native reb
 
 In free drive, the tires lose grip with speed and water depth. The simulation combines the two contact patches on each axle according to wheel load. The Roadster starts with its suction fans off, so leave more room to brake. Races, hot laps and the film keep the standard handling. The tires leave visible trails that refill over 3.5 seconds. Those trails do not change grip for following cars.
 
-Use `RAIN_GRIP=dry tools/rain.sh onboard` for the standard grip and fan settings on the same wet track. Use `RAIN_STEADY=1 tools/rain.sh onboard` for the standard camera motion, or `RAIN_PAINT=red tools/rain.sh` for the red road car with aero wheels and no racing driver or extra dash. The experiment uses desktop Forward+ and disables settings saves. Close it and use the regular launcher to return to the usual game.
+Use `RAIN_GRIP=dry tools/rain.sh onboard` for the standard grip and fan settings on the same wet track. Use `RAIN_STEADY=1 tools/rain.sh onboard` for the standard camera motion, or `RAIN_PAINT=red tools/rain.sh` for the red road car with aero wheels and no racing driver. The experiment uses desktop Forward+ and disables settings saves. Close it and use the regular launcher to return to the usual game.
 
 ### Linux
 
