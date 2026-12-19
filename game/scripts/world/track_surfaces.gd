@@ -60,6 +60,7 @@ var grass: VergeGrass
 var pit := PackedFloat32Array()
 var pad := PackedFloat64Array()
 var kerbs := PackedByteArray()
+var _after_rain := false
 
 
 func _init() -> void:
@@ -72,9 +73,13 @@ func _init() -> void:
 			m.set_shader_parameter(key + "_nh", texture(key + "_nh"))
 
 
-## The ground's colours for a sky preset: on the web, its calmer daylight ones by
-## day (WEB_DAY), and the shaders' own at night, when the floodlights are on.
+## The sky controls the wet finish on all platforms. On the web, use the
+## calmer WEB_DAY colours by day and the shaders' own under the floodlights.
 func set_lighting(preset: SkyPreset) -> void:
+	var wet := preset.key == "rain"
+	if wet != _after_rain:
+		_after_rain = wet
+		_apply_pavement(Graphics.far_shadow_define(not Graphics.flood))
 	if Graphics.web_palette():
 		use_palette(WEB_DAY if preset.flood_energy <= 0.0 else {})
 
@@ -93,12 +98,17 @@ func use_palette(palette: Dictionary) -> void:
 func apply_graphics() -> void:
 	# The baked far shadow comes with the daylight variants on the web (FarShadow).
 	var far := Graphics.far_shadow_define(not Graphics.flood)
-	road_material.shader = Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, far)
-	road_far_material.shader = Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, ("NO_PIT " + far).strip_edges())
-	curb_material.shader = Graphics.ground_shader("res://scripts/world/curb.gdshader", not Graphics.flood, far)
+	_apply_pavement(far)
 	terrain_material.shader = Graphics.ground_shader("res://scripts/world/terrain.gdshader", not Graphics.flood, far)
 	if grass != null:
 		grass.apply_graphics()
+
+
+func _apply_pavement(far: String) -> void:
+	var flags := ("AFTER_RAIN " + far).strip_edges() if _after_rain else far
+	road_material.shader = Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, flags)
+	road_far_material.shader = Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, ("NO_PIT " + flags).strip_edges())
+	curb_material.shader = Graphics.ground_shader("res://scripts/world/curb.gdshader", not Graphics.flood, flags)
 
 
 static func texture(key: String) -> Texture2D:

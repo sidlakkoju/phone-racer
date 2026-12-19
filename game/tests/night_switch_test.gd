@@ -60,7 +60,7 @@ func _run() -> void:
 		await process_frame
 	_check(lights._mapped and lights._grid_tex != null and lights._origin.w == 0.0, "a late flood map leaves a daylight preset unlit")
 	_check(not rig._hd_thread.is_started() and (not rig.preset.has_hd() or rig._hd_key == rig.preset.key), "the latest sky wins after rapid toggles")
-	_check(rig._previews.size() == Lighting.count(), "all three phone previews are resident")
+	_check(rig._previews.size() == 3 and rig._preview(load("res://env/sky/rain.tres")) == rig._previews["golden"], "Rain reuses Golden and keeps the phone at three previews")
 	var preview := rig._previews["night"]
 	var grid := lights._grid_tex
 	rig.apply(2)

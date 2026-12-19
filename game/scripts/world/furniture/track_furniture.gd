@@ -108,6 +108,7 @@ var panel_spills: Array[OmniLight3D] = []
 var probe_boxes: Array = []
 var lit_count := -1
 var garages: PitGarages
+var woodland_material: ShaderMaterial
 var pit_half := BUILDING_LENGTH * 0.5
 var venue: Dictionary = _venue("L")
 
@@ -176,6 +177,8 @@ func set_line(line: RacingLine) -> void:
 func set_lighting(preset: SkyPreset) -> void:
 	FurnitureMaterials.set_lamps(preset.lamp_energy, preset.panel_scale)
 	FurnitureMaterials.set_windows(preset.lamp_energy)
+	if woodland_material != null:
+		woodland_material.set_shader_parameter("rain_sun", preset.sun_direction() if preset.key == "rain" else Vector3.ZERO)
 	if _lights == null and DisplayServer.get_name() != "headless":
 		_lights = TrackLights.new()
 		add_child(_lights)

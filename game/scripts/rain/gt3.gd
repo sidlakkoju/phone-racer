@@ -1,4 +1,4 @@
-extends "res://tools/rain/windscreen.gd"
+extends "res://scripts/rain/windscreen.gd"
 ## Wipers, wet paint, exposed carbon and glazing for the detailed GT3 RS.
 ## Blade coordinates are measured along the sloped glass from its lower edge.
 
@@ -41,8 +41,6 @@ static func lamps(model: CarModel, lights: CarLights) -> void:
 	lens.albedo_color = Color(0.07, 0.11, 0.16, 0.205)
 	lens.roughness = 0.042
 	lens.metallic_specular = 0.69
-	lens.next_pass = ShaderMaterial.new()
-	lens.next_pass.shader = preload("beads.gdshader")
 	model._set_surface(cover, 0, lens)
 
 	for halo in lights._head_glare:
@@ -56,9 +54,17 @@ static func lamps(model: CarModel, lights: CarLights) -> void:
 
 
 func fit(target: Car) -> void:
-	var model := target.model()
-	var beads := coat(model.paint_material)
 	arc = Vector2(0.097, 1.719)
+	if portable:
+		super.fit(target)
+		return
+	var model := target.model()
+	var cover := model.scene.get_node_or_null("glass_headlights") as MeshInstance3D
+	if cover != null:
+		var lens := cover.get_active_material(0)
+		lens.next_pass = ShaderMaterial.new()
+		lens.next_pass.shader = preload("beads.gdshader")
+	var beads := coat(model.paint_material)
 	for part: MeshInstance3D in model.scene.find_children("*", "MeshInstance3D", true, false):
 		if part.mesh == null:
 			continue

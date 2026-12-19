@@ -92,16 +92,16 @@ func _fit_player() -> void:
 	_lighting(car)
 	match car.definition.id:
 		"classic":
-			preload("classic.gd").new().fit(car)
+			preload("res://scripts/rain/classic.gd").new().fit(car)
 		"roadster":
 			_roadster(car)
-			preload("windscreen.gd").new().fit(car)
+			preload("res://scripts/rain/windscreen.gd").new().fit(car)
 			preload("cabin.gd").new().fit(car)
 		"gt3rs":
-			preload("gt3.gd").new().fit(car)
+			preload("res://scripts/rain/gt3.gd").new().fit(car)
 	var suited := car.definition.id == "gt3rs" or (car.definition.id == "roadster" and racing)
 	if suited and OS.get_environment("RAIN_DRIVER") != "0":
-		preload("driver.gd").new().fit(car)
+		preload("res://scripts/rain/driver.gd").new().fit(car)
 	Graphics.apply_car(car, true)
 
 
@@ -114,11 +114,11 @@ func _grid() -> void:
 		_lighting(car)
 		match car.definition.id:
 			"classic":
-				preload("classic.gd").new().fit(car, false)
+				preload("res://scripts/rain/classic.gd").new().fit(car, false)
 			"roadster":
 				_roadster(car)
 			"gt3rs":
-				preload("gt3.gd").coat(car.model().paint_material)
+				preload("res://scripts/rain/gt3.gd").coat(car.model().paint_material)
 		_spray(car)
 
 
@@ -143,7 +143,7 @@ func _roadster(car: Car) -> void:
 				if part.get_active_material(i) == paint:
 					car.model()._set_surface(part, i, enamel)
 		var beads := ShaderMaterial.new()
-		beads.shader = preload("beads.gdshader")
+		beads.shader = preload("res://scripts/rain/beads.gdshader")
 		enamel.next_pass = beads
 	for mesh: MeshInstance3D in car.find_children("*", "MeshInstance3D", true, false):
 		if mesh.mesh == null:
@@ -182,8 +182,6 @@ func _lighting(car: Car) -> void:
 	for flare: MeshInstance3D in lights._head_glare + lights._tail_glare:
 		var material := (flare.mesh as QuadMesh).material as ShaderMaterial
 		material.shader = Graphics.shader("res://scripts/car/car_glare.gdshader", false, "WET_ROAD")
-	if car.definition.id == "gt3rs":
-		preload("gt3.gd").lamps(car.model(), lights)
 	for beam in lights.beams:
 		beam.light_specular = 0.012
 		beam.light_volumetric_fog_energy = 0.0

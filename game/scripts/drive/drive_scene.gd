@@ -207,6 +207,8 @@ func _ready() -> void:
 		race.settings = carried_settings
 	elif _wants_menu():
 		race.settings = RaceDirector.load_settings(true)
+	if Graphics.env("RAIN") == "1":
+		race.settings.lighting = Lighting.PRESETS.find("res://env/sky/rain.tres")
 	add_child(race)
 	playground = Playground.new()
 	playground.name = "Playground"
@@ -1417,6 +1419,7 @@ func _apply_lighting() -> void:
 			return
 		_lighting_index = i
 		lighting().apply(i)
+		car.set_rain(lighting().preset.key == "rain")
 		if view != null:
 			view.set_day(lighting().preset.flood_energy <= 0.0)
 		if track.surfaces != null:

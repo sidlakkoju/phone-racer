@@ -325,15 +325,25 @@ void fragment() {
 	ALBEDO = albedo;
 	ROUGHNESS = rough;
 	SPECULAR = mix(0.35 - 0.1 * rubber, 0.9, sparkle);
-#ifdef WET_ROAD
+#if defined(WET_ROAD) || defined(AFTER_RAIN)
 	// Low spots fill first. Wheel paths clear the film, leaving a pair
 	// of diffuse bands that follow the actual racing line around the lap.
+#ifdef WET_ROAD
 	vec4 pools = texture(noise_map, wp * 0.016);
 	vec4 grain = texture(noise_map, wp * 0.072);
 	vec4 hairlines = texture(noise_map, vec2(s * 0.017, d * 0.62));
 	float grooves = hairlines.g - 0.5 + 0.55 * (hairlines.a - 0.5);
 	float depth = 0.43 * pools.r + 0.28 * pools.g + 0.21 * grain.g + 0.08 * grain.a;
 	depth += 0.076 * grooves;
+	vec2 water_slope = grain.ga;
+#else
+	// After rain uses the existing paving samples and the sky reflection.
+	// Green and alpha vary over roughly 18 m and 5 m in world space. The
+	// much narrower paving streaks break up the pools along the circuit.
+	float grooves = streaks.g - 0.5;
+	float depth = 0.43 * n_big.g + 0.34 * n_big.a + 0.23 * streaks.g;
+	vec2 water_slope = vec2(n_big.a, streaks.a);
+#endif
 	depth += 0.14 * (streaks.a - 0.5) - 0.13 * tracks - 0.04 * halo;
 	float film = smoothstep(0.28, 0.57, depth);
 	float puddle = smoothstep(0.51, 0.545, depth + 0.035 * (0.5 - nh.a));
@@ -341,8 +351,9 @@ void fragment() {
 	ROUGHNESS = mix(0.42 - 0.20 * film + 0.16 * (nh.b - 0.5) - 0.09 * grooves, 0.065, puddle);
 	SPECULAR = mix(0.32, 0.39, film);
 	nstr *= mix(0.37, 0.012, max(film, puddle));
-	nh.rg += 0.04 * (grain.ga - 0.5);
-
+	nh.rg += 0.04 * (water_slope - 0.5);
+#endif
+#ifdef WET_ROAD
 	// Tire paths have a ragged dry core and a low ridge of displaced water.
 	// Interpolate in the same longitudinal coordinate as the road triangles.
 	vec4 paths = textureLod(wheel_paths, vec2(fi / point_count + 0.5 / float(textureSize(wheel_paths, 0).x), 0.5), 0.0);

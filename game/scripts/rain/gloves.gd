@@ -27,8 +27,16 @@ var paddling: Array[MeshInstance3D] = []
 var thumbs: Array[MeshInstance3D] = []
 var lower: Array[MeshInstance3D] = []
 var upper: Array[MeshInstance3D] = []
-var fabric := ShaderMaterial.new()
-var surface := SurfaceTool.new()
+# Only the cuff colour varies by car. Keep a single set of the other
+# meshes, including the two pairs of independently animated fingers.
+static var fabric: ShaderMaterial
+static var _hand: ArrayMesh
+static var _digits: ArrayMesh
+static var _pair: ArrayMesh
+static var _thumb_mesh: ArrayMesh
+static var _bicep: ArrayMesh
+static var _forearms: Dictionary[bool, ArrayMesh] = {}
+var surface: SurfaceTool
 
 
 func fit(pilot: Node3D, target: Car) -> void:
@@ -39,22 +47,27 @@ func fit(pilot: Node3D, target: Car) -> void:
 	seat = pilot.position
 	rs = car.definition.id == "gt3rs"
 	pilot.add_child(self)
-	fabric.shader = preload("gloves.gdshader")
-	fabric.set_shader_parameter("nap", preload("res://env/surfaces/noise.webp"))
-	var hand := _glove()
-	var digits := _fingers(2)
-	var pair := _fingers(0)
-	var thumb := _thumb()
-	var forearm := _sleeve(true)
-	var bicep := _sleeve(false)
+	if not _forearms.has(rs):
+		surface = SurfaceTool.new()
+		if fabric == null:
+			fabric = ShaderMaterial.new()
+			fabric.shader = preload("gloves.gdshader")
+			fabric.set_shader_parameter("nap", preload("res://env/surfaces/noise.webp"))
+			_hand = _glove()
+			_digits = _fingers(2)
+			_pair = _fingers(0)
+			_thumb_mesh = _thumb()
+			_bicep = _sleeve(false)
+		_forearms[rs] = _sleeve(true)
+		surface = null
 	for i in 2:
-		var palm := _part(self, hand)
+		var palm := _part(self, _hand)
 		palms.append(palm)
-		fingers.append(_part(palm, digits))
-		paddling.append(_part(palm, pair))
-		thumbs.append(_part(palm, thumb))
-		lower.append(_part(self, forearm))
-		upper.append(_part(self, bicep))
+		fingers.append(_part(palm, _digits))
+		paddling.append(_part(palm, _pair))
+		thumbs.append(_part(palm, _thumb_mesh))
+		lower.append(_part(self, _forearms[rs]))
+		upper.append(_part(self, _bicep))
 
 
 func _part(parent: Node3D, mesh: ArrayMesh) -> MeshInstance3D:
@@ -239,6 +252,9 @@ func _sleeve(forearm: bool) -> ArrayMesh:
 func _loft(path: Array, widths: Array, tints: Array, panel := PanelType.DIGIT) -> void:
 	surface.set_uv(Vector2(panel, 0.0))
 	var forearm := panel == PanelType.FOREARM
+	var segments := SEGMENTS
+	if panel == PanelType.DIGIT and (Graphics.web() or Graphics.mobile()):
+		segments = 14
 	var previous: Array[Vector3] = []
 	for k in path.size():
 		var at: Vector3 = path[k]
@@ -251,16 +267,16 @@ func _loft(path: Array, widths: Array, tints: Array, panel := PanelType.DIGIT) -
 		var folds := 0.0
 		if k < tints.size() and tints[k] == CLOTH:
 			folds = smoothstep(0.0, 0.05, d) * smoothstep(0.0, 0.05, (LOWER if forearm else UPPER) - d)
-		for i in SEGMENTS:
-			var t := TAU * i / SEGMENTS
+		for i in segments:
+			var t := TAU * i / segments
 			var offset: Vector3 = right * cos(t) * widths[k].x + up * sin(t) * widths[k].y
 			if folds > 0.0:
 				offset *= 1.0 + folds * (0.066 * sin(t * 4.0 - 30.0 * d) + 0.043 * cos(t * 2.0 + 57.0 * d))
 				offset.z += folds * sin(t * 2.0 + 24.0 * d) * 0.014
 			ring.append(at + offset)
 		if k > 0:
-			for i in SEGMENTS:
-				var j := (i + 1) % SEGMENTS
+			for i in segments:
+				var j := (i + 1) % segments
 				var col: Color = tints[k - 1]
 				if panel == PanelType.PALM and k < 6:
 					if i in [2, 3, 20, 21]:

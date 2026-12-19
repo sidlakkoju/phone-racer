@@ -74,6 +74,7 @@ static func build(f: TrackFurniture, pacer: BuildPacer = null) -> void:
 	var material := ShaderMaterial.new()
 	material.shader = load("res://scripts/world/woodland.gdshader")
 	material.set_shader_parameter("canopy", load(ATLAS))
+	f.woodland_material = material
 	var quad := QuadMesh.new()
 	quad.material = material
 	# The shader turns each upright quad about its foot. Bound every azimuth.

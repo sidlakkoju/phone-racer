@@ -34,6 +34,12 @@ A branch or PR is checked out in a separate `../phone-racer-play` worktree, whic
 
 Without a phone, drive with the keyboard or send fake input with `python3 tools/fake_phone.py`.
 
+### Rain on web, iPhone and desktop
+
+Pick **Rain** under **Lighting** in Settings. You can also open the web game with `?RAIN=1` or launch Godot with `RAIN=1`. Switch to the cockpit to see drops gather and the wiper clear the glass. The Roadster and GT3 RS use their detailed interiors when loaded. The Classic gets a toy driver and a single wiper.
+
+This setting keeps regular handling. It reuses the Golden sky download, shades the puddles from the existing road textures, and animates the trackside trees. Only your car gets the extra cabin geometry. The desktop experiment below adds live reflections, a rear camera and experimental tire grip.
+
 ### Monkey Raceway after rain (desktop experiment)
 
 After building and importing the project, run `tools/rain.sh onboard gt3rs` for a wet drive from the cockpit. In free drive, press **1** for the Roadster, **2** for the GT3 RS or **3** for the Classic. Switching cars returns you to the start line and clears rewind history. Press **C** to switch cameras or **L** to race the selected car. Press **T** to return to free drive.

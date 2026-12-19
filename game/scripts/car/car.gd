@@ -95,6 +95,8 @@ var _visual_root: Node3D
 var _gas: ColdGas
 var _jet_forces := PackedFloat64Array()
 var _paint_materials: Array[BaseMaterial3D] = []
+var cockpit_override: CarDefinition
+var _rain := false
 var _model: CarModel
 var _fan_scale := 1.0
 var _lights: CarLights
@@ -475,7 +477,50 @@ static func torque_at(t: CarTuning, rpm: float) -> float:
 	return t.peak_torque * f
 
 
+func cockpit() -> CarDefinition:
+	return cockpit_override if cockpit_override != null else definition
+
+
+## Only the player's car needs a working cabin. Attach the wet parts to the
+## existing model so light switches preserve suspension, paint and actuators.
+func set_rain(on: bool) -> void:
+	if on == _rain:
+		return
+	_rain = on
+	if on:
+		_fit_rain()
+	elif _model != null:
+		var screen := _model.scene.get_node_or_null("Windscreen")
+		if screen != null:
+			for pane in screen.glass:
+				pane.free()
+			screen.free()
+		var pilot := _model.scene.get_node_or_null("Pilot")
+		if pilot != null:
+			pilot.free()
+	else:
+		var classic := _visual_root.get_node_or_null("Classic")
+		if classic != null:
+			classic.remove_trim()
+			classic.free()
+
+
+func _fit_rain() -> void:
+	if definition == null:
+		return
+	if definition.id == "classic":
+		var classic := preload("res://scripts/rain/classic.gd").new()
+		classic.portable = true
+		classic.fit(self)
+	elif _model != null and _model.steering_wheel != null and definition.id in ["gt3rs", "roadster"]:
+		var pane := preload("res://scripts/rain/gt3.gd").new() if definition.id == "gt3rs" else preload("res://scripts/rain/windscreen.gd").new()
+		pane.portable = true
+		pane.fit(self)
+		preload("res://scripts/rain/driver.gd").new().fit(self)
+
+
 func _build_visuals() -> void:
+	cockpit_override = null
 	if _visual_root != null:
 		_visual_root.free()
 	if _lights != null:
@@ -538,6 +583,10 @@ func _add_lights() -> void:
 	_lights = CarLights.new()
 	add_child(_lights)
 	_lights.setup(self, _model)
+	if _model != null and definition.id == "gt3rs":
+		preload("res://scripts/rain/gt3.gd").lamps(_model, _lights)
+	if _rain:
+		_fit_rain()
 
 
 func _add_contact_shadow() -> void:

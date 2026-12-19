@@ -7,6 +7,7 @@ const ARC := Vector2(0.104, 1.805)
 const REACH := Vector2(0.206, 1.049)
 const STROKE := 0.445
 
+var portable := false
 var car: Car
 var arc := ARC
 var blade := ShaderMaterial.new()
@@ -25,6 +26,9 @@ func fit(target: Car) -> void:
 	name = "Windscreen"
 	body.add_child(self)
 	process_priority = 80
+	var drops := preload("droplets.gdshader")
+	if portable:
+		drops = Graphics.shader("res://scripts/rain/droplets.gdshader", false, "PORTABLE_RAIN")
 	for part in ["glass", "glass_door_l", "glass_door_r"]:
 		var source := body.find_child(part, true, false) as MeshInstance3D
 		if source == null:
@@ -36,16 +40,18 @@ func fit(target: Car) -> void:
 					outside = layer
 		# Use the authored pane contours. No overlay on pillars or the dash.
 		var pane := ShaderMaterial.new()
-		pane.shader = preload("droplets.gdshader")
+		pane.shader = drops
 		_configure(pane)
 		pane.set_shader_parameter("side", part != "glass")
 		pane.render_priority = 4
 		var node := _mount(_pane_mesh(source), pane)
 		node.reparent(source.get_parent(), false)
 		node.transform = source.transform
+		node.visible = car.model().interior_view
 		panes.append(pane)
 		glass.append(node)
 	_fit_blades()
+	blade.set_shader_parameter("angle", arc.x)
 
 
 func _pane_mesh(source: MeshInstance3D) -> Mesh:
@@ -110,15 +116,18 @@ func _process(delta: float) -> void:
 		age = 0.0
 	if age == 0.0 or (was < STROKE and age >= STROKE):
 		get_tree().call_group(&"rain_audio", &"wipe", STROKE)
-	var angle := lerpf(arc.x, arc.y, 0.5 - 0.5 * cos(PI * minf(2.0, age / STROKE)))
-	blade.set_shader_parameter("angle", angle)
+	if age < 2.0 * STROKE or was < 2.0 * STROKE:
+		var angle := lerpf(arc.x, arc.y, 0.5 - 0.5 * cos(PI * minf(2.0, age / STROKE)))
+		blade.set_shader_parameter("angle", angle)
 	rain_time += delta
 	flow += delta * (air * 0.091 - 0.005)
 	var cycle := Vector4(age, previous, rain_time, flow)
-	if outside != null and not car.model().interior_view:
+	var inside := car.model().interior_view
+	if outside != null and not inside:
 		outside.set_shader_parameter("cycle", cycle)
 	for i in panes.size():
-		glass[i].visible = car.model().interior_view
-		if glass[i].visible:
+		if glass[i].visible != inside:
+			glass[i].visible = inside
+		if inside:
 			panes[i].set_shader_parameter("cycle", cycle)
 			panes[i].set_shader_parameter("air", air)
