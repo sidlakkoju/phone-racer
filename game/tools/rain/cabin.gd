@@ -23,7 +23,7 @@ func fit(target: Car) -> void:
 	process_priority = 80
 	shell.add_child(self)
 	_trim()
-	_vents()
+	preload("cockpit_trim.gd").new().fit(car)
 	if OS.get_environment("RAIN_PAINT") != "red":
 		_badge()
 	_install_feed()
@@ -166,35 +166,3 @@ func _badge() -> void:
 	badge.material = metal
 	var center := Vector3(0, 0.0014, 0.05525)
 	_mount(car.model().steering_wheel, badge, center - badge.get_aabb().get_center(), "CarNumber")
-
-
-# Demister grilles inset in the shelf. Lowered fins give each opening a
-# highlight on the forward edge and a dark backing behind the louvres.
-func _vents() -> void:
-	var trim := StandardMaterial3D.new()
-	trim.vertex_color_use_as_albedo = true
-	trim.vertex_color_is_srgb = true
-	trim.metallic_specular = 0.095
-	trim.roughness = 0.76
-	trim.metallic = 0.08
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_material(trim)
-	for x in [-0.67, 0.0, 0.67]:
-		var center := Vector3(x, 0.754, -0.846)
-		var w := 0.147 if x == 0.0 else 0.084
-		_slat(st, center, w, 0.043, 0.0, Color("#141619"))
-		for j in [-1, 1]:
-			_slat(st, center + Vector3(0, 0.003, 0.041 * j), w, 0.0022, 0.001, Color("#62656a"))
-		for j in range(-2, 3):
-			_slat(st, center + Vector3(0, 0.003, 0.014 * j), w - 0.005, 0.0038, 0.00075, Color("#393f47"))
-	st.generate_normals()
-	_mount(shell, st.commit(), Vector3.ZERO, "Demisters")
-
-
-func _slat(st: SurfaceTool, center: Vector3, w: float, d: float, slope: float, color: Color) -> void:
-	var x := Vector3.RIGHT * w
-	var z := Vector3(0, slope, d)
-	st.set_color(color)
-	for p: Vector3 in [-x - z, x - z, x + z, -x - z, x + z, -x + z]:
-		st.add_vertex(center + p)

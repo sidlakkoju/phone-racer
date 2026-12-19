@@ -10,6 +10,7 @@ var surface := SurfaceTool.new()
 
 func apply(car: Car, race_trim := false) -> void:
 	var shell := car.model().scene
+	preload("body_trim.gd").new().fit(car)
 	_finish_glass(car, shell)
 	_finish_wheels(car)
 	_finish_carbon(car, shell)
