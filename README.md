@@ -34,6 +34,15 @@ A branch or PR is checked out in a separate `../phone-racer-play` worktree, whic
 
 Without a phone, drive with the keyboard or send fake input with `python3 tools/fake_phone.py`.
 
+### Roadster after rain (desktop experiment)
+
+After building and importing the project, run `tools/rain.sh` for a free drive on Monkey Raceway. The experiment starts directly on track in the red Roadster. Use **C** to switch cameras and **L** to race. Close the game to return to the regular build.
+
+- `tools/rain.sh film` runs an AI-driven Roadster with six moving camera angles, depth of field and motion blur. Press **Esc** to exit.
+- `tools/rain.sh bench` runs the 12-car race benchmark with the same wet track and ordinary chase camera.
+
+This experiment targets desktop Forward+ at native render scale. It uses the existing track and dry grip model. The wet finish, mist and tire spray are visual effects. The launcher disables settings saves and starts in the default graphics tier. Use the regular launcher for other tracks, weather and graphics settings.
+
 ### Linux
 
 Install Godot 4.7 from your distribution (on Arch: `pacman -S godot`), then build and run as above; the script installs `game/bin/libracer_godot.so`. The game renders with Vulkan, and the MetalFX upscaler setting falls back to FSR2. The phone reaches the game on UDP port 47800, so allow that through the firewall from your LAN, for example `ufw allow from 192.168.0.0/24 to any port 47800 proto udp`. The Blender export scripts look for `blender` on `PATH`, or set `BLENDER`.

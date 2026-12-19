@@ -146,6 +146,11 @@ void fragment() {
 	ALBEDO = base;
 	ROUGHNESS = mix(mix(0.62, 0.66, red), 0.7, clamp(rub * 1.5 + grit * 0.7, 0.0, 1.0));
 	SPECULAR = 0.1;
+#ifdef WET_ROAD
+	ALBEDO *= 0.56;
+	ROUGHNESS = 0.24 + 0.12 * groove + 0.06 * grit;
+	SPECULAR = 0.38;
+#endif
 	AO = 1.0 - 0.5 * groove * rib_vis;
 	n = world_normal(n, gnh.rg, 0.3 + 0.2 * rub);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
