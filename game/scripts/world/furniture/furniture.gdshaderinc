@@ -24,6 +24,10 @@ uniform float base_dark = 0.2;
 // 0 for surfaces the circuit's floodlights cannot reach, such as tunnel linings.
 uniform float flood_gain = 1.0;
 uniform float tone_var = 0.03;
+#ifdef RAIN_RUNOFF
+uniform sampler2D runoff : filter_linear_mipmap, repeat_enable;
+uniform bool wet;
+#endif
 #ifdef FLAG_WAVE
 uniform float wave_amp = 0.42;
 uniform float wave_speed = 6.5;
@@ -155,6 +159,25 @@ void fragment() {
 	// Clear coat belongs to the painted panels, not tyres, lenses or alloy.
 	CLEARCOAT = 0.5 * step(0.4, a.r) * (1.0 - step(0.2, METALLIC)) * (1.0 - step(0.4, ROUGHNESS));
 	CLEARCOAT_ROUGHNESS = 0.18;
+#endif
+#ifdef RAIN_RUNOFF
+	// Broken films of water on horizontal ledges, narrow runoff on walls,
+	// road spray along the bottom. Exclude sheltered tunnel linings.
+	if (wet && flood_gain > 0.0) {
+		vec3 n = mat3(INV_VIEW_MATRIX) * NORMAL;
+		vec2 plane = vec2(abs(n.z) > abs(n.x) ? model_pos.x : model_pos.z, model_pos.y);
+		vec4 grain = texture(runoff, model_pos.xz * 0.053);
+		vec4 runs = texture(runoff, plane * vec2(0.153, 0.008));
+		float film = smoothstep(0.28, 0.74, runs.g + (runs.a - 0.5) * 0.32);
+		float ledge = smoothstep(0.35, 0.85, n.y);
+		float splash = 1.0 - smoothstep(0.0, 0.65, model_pos.w + 0.36 * (grain.g - 0.5));
+		float cover = mix(0.37 + 0.31 * film + 0.19 * splash, 0.63 + 0.35 * grain.r, ledge);
+		cover *= smoothstep(-0.8, -0.05, n.y);
+		ALBEDO *= 1.0 - vec3(0.54, 0.52, 0.47) * cover * (1.0 - 0.8 * METALLIC);
+		ROUGHNESS = mix(ROUGHNESS, min(ROUGHNESS, 0.13), cover);
+		CLEARCOAT = 0.55 * cover;
+		CLEARCOAT_ROUGHNESS = 0.27 - 0.17 * cover;
+	}
 #endif
 	AO = mix(1.0, orm.r, ao_strength * use_orm);
 	AO_LIGHT_AFFECT = 0.2;

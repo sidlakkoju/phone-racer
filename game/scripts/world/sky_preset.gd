@@ -3,6 +3,8 @@ extends Resource
 
 @export var title := ""
 @export var key := ""
+## A different light and grade can reuse the same panorama and web pack.
+@export var panorama := ""
 @export var tiles := 1
 @export var tile_core := 4096
 @export var tile_pad := 0
@@ -87,8 +89,12 @@ func sun_direction() -> Vector3:
 	return Vector3(cos(y) * r.x + sin(y) * r.z, r.y, -sin(y) * r.x + cos(y) * r.z).normalized()
 
 
+func texture_key() -> String:
+	return key if panorama.is_empty() else panorama
+
+
 func has_hd() -> bool:
-	return ResourceLoader.exists("%s/%s_band_0.res" % [HD_DIR, key])
+	return ResourceLoader.exists("%s/%s_band_0.res" % [HD_DIR, texture_key()])
 
 
 func band_textures() -> Array[Texture2D]:
@@ -104,19 +110,19 @@ func band_textures() -> Array[Texture2D]:
 func hd_paths() -> PackedStringArray:
 	var out := PackedStringArray()
 	for t in tiles:
-		out.append("%s/%s_band_%d.res" % [HD_DIR, key, t])
+		out.append("%s/%s_band_%d.res" % [HD_DIR, texture_key(), t])
 	return out
 
 
 ## The files this sky loads, for WebContent.
 func content_paths() -> PackedStringArray:
 	var out := hd_paths()
-	out.append("%s/%s_fallback.res" % [LIGHT_DIR, key])
+	out.append("%s/%s_fallback.res" % [LIGHT_DIR, texture_key()])
 	return out
 
 
 func fallback_texture() -> Texture2D:
-	return ImageTexture.create_from_image(load("%s/%s_fallback.res" % [LIGHT_DIR, key]))
+	return ImageTexture.create_from_image(load("%s/%s_fallback.res" % [LIGHT_DIR, texture_key()]))
 
 
 static func decode_band(img: Image) -> void:

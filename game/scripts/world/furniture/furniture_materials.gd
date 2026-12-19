@@ -1,6 +1,7 @@
 class_name FurnitureMaterials
 extends RefCounted
 
+const RUNOFF := ["furniture.gdshader", "furniture_fence.gdshader", "furniture_truck.gdshader"]
 const DIR := "res://scripts/world/furniture/"
 
 const WINDOW_DAY := 0.45
@@ -17,16 +18,32 @@ static var _panel: ShaderMaterial
 static var _panel_scale := 1.0
 static var _lamp_energy := 0.0
 static var _fixed := {}
+static var _wet := false
 
 
 static func shader(file: String) -> Shader:
+	if Graphics.realistic() and file in RUNOFF:
+		return Graphics.shader(DIR + file, false, "RAIN_RUNOFF")
 	var flag_time := file == "furniture_flag.gdshader" and not Graphics.mobile()
 	return Graphics.shader(DIR + file, false, "FLAG_TIME" if flag_time else "")
+
+
+static func set_wet(value: bool) -> void:
+	_wet = value
+	for m: ShaderMaterial in _materials.values():
+		_runoff(m)
+
+
+static func _runoff(m: ShaderMaterial) -> void:
+	if m.get_meta("gfx_shader") in RUNOFF and Graphics.realistic():
+		m.set_shader_parameter("wet", _wet)
+		m.set_shader_parameter("runoff", preload("res://env/surfaces/noise.webp"))
 
 
 static func apply_graphics() -> void:
 	for m: ShaderMaterial in _materials.values():
 		m.shader = shader(m.get_meta("gfx_shader"))
+		_runoff(m)
 
 
 static func fix_mesh(mesh: Mesh) -> void:
@@ -60,6 +77,7 @@ static func material_for(src: StandardMaterial3D) -> Material:
 			file = "furniture_truck.gdshader"
 	m.shader = shader(file)
 	m.set_meta("gfx_shader", file)
+	_runoff(m)
 	_materials[m.get_instance_id()] = m
 	_copy_textures(src, m)
 	match key:

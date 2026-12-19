@@ -93,7 +93,7 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   without either.
 - Each reblocked pack is then split (`split_pck.py`, by the rules in `packs.json`) into
   a core that the page boots with (about half the bytes) and later packs: `drive`
-  (the baked sounds), `skies` (the golden and night skies), `car-gt3rs`,
+  (the baked sounds), `skies` (the Golden and Night panoramas, with Rain sharing Golden), `car-gt3rs`,
   `playground` and `extras` (the small and medium venues' buildings and the drawn
   tracks' structures). Only resources move; scripts, shaders and settings stay in
   the core. `pack_check.gd` fails the build if a resource in one pack refers to
@@ -220,7 +220,7 @@ npx playwright install webkit
 node test_touch_start.mjs http://localhost:8060
 ```
 
-`test_texture_units.mjs` drives by day and by night with WebGL limited to what
+`test_texture_units.mjs` drives by day, at night and in Rain with WebGL limited to what
 Apple devices allow (16 textures per shader, 32 in all). Linux and Windows browsers
 allow 32 per shader, so a shader over the limit, or Godot's own textures sharing a
 unit with a material's (which turned the grass white on Macs and iPhones), only

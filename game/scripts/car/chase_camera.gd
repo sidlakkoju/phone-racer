@@ -144,7 +144,7 @@ func mode_name() -> String:
 
 
 func has_cockpit() -> bool:
-	return target != null and target.definition != null and target.definition.driver_eye != Vector3.ZERO
+	return target != null and target.definition != null and target.cockpit().driver_eye != Vector3.ZERO
 
 
 func set_target(next: Car) -> void:
@@ -490,7 +490,7 @@ func _head_turn() -> Basis:
 
 func _neck_offset(turn: Basis) -> Vector3:
 	var back := smoothstep(1.6, 2.6, absf(_head_yaw_s))
-	var lean := LOOK_BACK_LEAN * Vector3(-signf(target.definition.driver_eye.x), 1.0, 1.0) * back
+	var lean := LOOK_BACK_LEAN * Vector3(-signf(target.cockpit().driver_eye.x), 1.0, 1.0) * back
 	return turn * NECK_EYE - NECK_EYE + lean
 
 
@@ -508,8 +508,8 @@ func _desired(xf: Transform3D, follow: float) -> Transform3D:
 		HOOD:
 			return Transform3D(xf.basis * _head_turn(), xf * Vector3(0, 0.78 - target.visual_ground_offset(), -0.2))
 		COCKPIT:
-			var eye := target.definition.driver_eye + _head + _neck_offset(_head_turn())
-			var look := Basis(Vector3.UP, _look_yaw - _head_yaw_s) * Basis(Vector3.RIGHT, target.definition.cockpit_pitch - _head_pitch_s)
+			var eye := target.cockpit().driver_eye + _head + _neck_offset(_head_turn())
+			var look := Basis(Vector3.UP, _look_yaw - _head_yaw_s) * Basis(Vector3.RIGHT, target.cockpit().cockpit_pitch - _head_pitch_s)
 			return Transform3D(_mounted_basis(xf) * look, xf * eye)
 		BUMPER:
 			var nose := Vector3(0, BUMPER_HEIGHT, -target.tuning.body_length * 0.5 - 0.03)
@@ -631,7 +631,7 @@ func _update_lens(spd: float, k: float) -> void:
 	near = COCKPIT_NEAR if mode == COCKPIT else DEFAULT_NEAR
 	var want := lerpf(base_fov, max_fov, clampf(spd / 70.0, 0.0, 1.0))
 	if mode == COCKPIT:
-		want = target.definition.cockpit_fov
+		want = target.cockpit().cockpit_fov
 	elif mode == BUMPER:
 		want = lerpf(BUMPER_FOV, BUMPER_FOV + 10.0, clampf(spd / 70.0, 0.0, 1.0))
 	_lens_fov = lerpf(_lens_fov, want, k)

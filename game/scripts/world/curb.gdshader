@@ -31,7 +31,7 @@ float square_cum(float x) {
 	return f + clamp(x - 2.0 * f - 1.0, 0.0, 1.0);
 }
 
-#ifdef GROUND_AA
+#if defined(GROUND_AA) || defined(PAVEMENT_DETAIL)
 // How much of a dark edge strip lies on the kerb (in units of the kerb's width), when
 // it fades out with a smoothstep centred c from the edge and h either side: c while
 // the ramp stays clear of the edge, more once it is widened past it.
@@ -60,7 +60,7 @@ void fragment() {
 	float g = dot(grain.rgb, vec3(0.333));
 	float grit = (1.0 - smoothstep(0.004, 0.02, g)) * (1.0 - smoothstep(0.05, 0.2, uw * bl));
 	float block_tone = 0.93 + 0.14 * hash12(vec2(floor(u), side * 7.0 + floor(UV2.x * 0.01)));
-#ifdef GROUND_AA
+#if defined(GROUND_AA) || defined(PAVEMENT_DETAIL)
 	// Blocks a pixel or more across are one tone each; smaller, they'd be noise.
 	block_tone = mix(block_tone, 1.0, smoothstep(0.3, 1.0, uw));
 #endif
@@ -81,7 +81,7 @@ void fragment() {
 	base = mix(base, rubber_color, clamp(rub, 0.0, 0.75));
 	float dn = textureGrad(noise_map, vec2(s * 0.11 + 0.2, a * 1.3), dFdx(vec2(s * 0.11, a * 1.3)), dFdy(vec2(s * 0.11, a * 1.3))).g;
 	base = mix(base, base * vec3(0.9, 0.86, 0.78), (1.0 - red) * smoothstep(0.4, 0.75, dn) * (0.3 + 0.5 * a));
-#ifdef GROUND_AA
+#if defined(GROUND_AA) || defined(PAVEMENT_DETAIL)
 	// The rubber at each block's leading edge starts with a jump: ramp it in over a
 	// pixel, and use its average once blocks get small.
 	float fu = fract(u);
@@ -94,7 +94,7 @@ void fragment() {
 	float apex = clamp(abs(meta.a) * 1.4, 0.0, 1.0) * (0.35 + 0.65 * inside);
 	float wear_n = 0.75 + 0.5 * texture(noise_map, vec2(s * 0.08 + side, a * 0.6)).g;
 	base *= 1.0 - (1.0 - smoothstep(0.26, 0.36, a)) * (0.09 + 0.08 * apex) * mix(1.0, wear_n, 0.4);
-#ifdef GROUND_AA
+#if defined(GROUND_AA) || defined(PAVEMENT_DETAIL)
 	// The dark strips along both edges are 2-4 cm. Once that is under a pixel they
 	// are spread over the pixel, at a strength that keeps their total darkness,
 	// rather than broken into dashes in the distance.
@@ -112,7 +112,7 @@ void fragment() {
 	float period = bl / ribs_per_block;
 	float p = fract(s / period);
 	float pw = max(fwidth(s) / period, 1e-4);
-#ifdef GROUND_AA
+#if defined(GROUND_AA) || defined(PAVEMENT_DETAIL)
 	// Each rib rises at 0.28 and drops at 0.97, with bevels 3% of a rib wide. Once a
 	// pixel is wider, the bevels widen to the pixel, keeping the same rise, and their
 	// edges are filtered, so their light and shade average out instead of flashing.
@@ -143,11 +143,46 @@ void fragment() {
 	float groove = (1.0 - top) * band;
 	float far_groove = (1.0 - rib_vis) * band * 0.3;
 	base *= 1.0 - 0.35 * groove * rib_vis - 0.12 * far_groove;
+#ifdef PAVEMENT_DETAIL
+	// Rubbing strips are cast concrete under a thin paint layer. The rib
+	// crowns polish first. Chips at the leading edges expose pale stone.
+	vec4 damage = texture(noise_map, wp * 0.48);
+	float contact = (1.0 - smoothstep(0.13, 0.55, a)) * (0.3 + 0.7 * apex);
+	float pressure = clamp(0.6 * contact + 0.44 * rub + 0.85 * lead, 0.0, 1.0);
+	float chipped = smoothstep(0.63, 0.74, 0.49 * damage.g + 0.34 * damage.a + 0.17 * dn + 0.19 * pressure + 0.08 * joint);
+	chipped *= 1.0 - smoothstep(0.045, 0.25, uw);
+	vec3 stone = vec3(0.185, 0.166, 0.144) * clamp(g * 65.0, 0.45, 1.32);
+	base = mix(base, stone, chipped);
+	base *= 0.79 + 0.33 * damage.r - 0.26 * pressure - 0.22 * joint;
+	float damp = clamp(0.25 + 0.46 * damage.r + 0.28 * damage.g + 0.3 * joint + 0.18 * far_groove - 0.14 * pressure, 0.0, 1.0);
+#endif
 	ALBEDO = base;
 	ROUGHNESS = mix(mix(0.62, 0.66, red), 0.7, clamp(rub * 1.5 + grit * 0.7, 0.0, 1.0));
 	SPECULAR = 0.1;
+#if defined(WET_ROAD) || defined(AFTER_RAIN)
+#ifdef PAVEMENT_DETAIL
+	ALBEDO *= 0.74 - damp * 0.33;
+	ROUGHNESS = 0.39 - 0.25 * damp + 0.21 * chipped + 0.075 * grit;
+#else
+	ALBEDO *= 0.56;
+#ifdef AFTER_RAIN
+	// Match the rib shading once several grooves share a pixel.
+	groove = groove * rib_vis + far_groove;
+#endif
+	ROUGHNESS = 0.24 + 0.12 * groove + 0.06 * grit;
+#endif
+	SPECULAR = 0.38;
+#endif
 	AO = 1.0 - 0.5 * groove * rib_vis;
+#ifdef PAVEMENT_DETAIL
+	float relief = 0.48 - 0.24 * pressure + 0.57 * chipped;
+#ifdef WET_ROAD
+	relief *= 1.0 - 0.62 * damp;
+#endif
+	n = world_normal(n, gnh.rg, relief);
+#else
 	n = world_normal(n, gnh.rg, 0.3 + 0.2 * rub);
+#endif
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	EMISSION += flood_light(world_pos, n, ALBEDO, ROUGHNESS, CAMERA_POSITION_WORLD);
 	FAR_SHADOW_APPLY(world_pos, n)

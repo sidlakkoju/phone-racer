@@ -62,7 +62,7 @@ static func build(f: TrackFurniture, pacer: BuildPacer = null) -> void:
 			var density := noise.get_noise_2dv(p)
 			if density > rng.randf_range(-0.08, 0.32) and not Playground.contains(Vector3(p.x, 0.0, p.y), 30.0):
 				flat.append(p)
-	await _shade(f.track.surfaces.terrain_material, area, flat, pacer)
+	var shade := await _shade(f.track.surfaces.terrain_material, area, flat, pacer)
 	var heights := f.ground(flat)
 	var cells := {}
 	for i in flat.size():
@@ -74,6 +74,7 @@ static func build(f: TrackFurniture, pacer: BuildPacer = null) -> void:
 	var material := ShaderMaterial.new()
 	material.shader = load("res://scripts/world/woodland.gdshader")
 	material.set_shader_parameter("canopy", load(ATLAS))
+	f.woodland_material = material
 	var quad := QuadMesh.new()
 	quad.material = material
 	# The shader turns each upright quad about its foot. Bound every azimuth.
@@ -109,25 +110,37 @@ static func build(f: TrackFurniture, pacer: BuildPacer = null) -> void:
 		if light:
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(node)
+	f.apply_groves(shade)
 
 
 ## Root contact remains visible beyond the cascades and on devices without
 ## foliage shadows. A single R8 texel per two metres, sampled at terrain
 ## vertices. Overlapping crowns leave some skylight at the forest floor.
-static func _shade(ground: ShaderMaterial, area: Rect2, trees: PackedVector2Array, pacer: BuildPacer) -> void:
+static func _shade(ground: ShaderMaterial, area: Rect2, trees: PackedVector2Array, pacer: BuildPacer) -> Image:
 	var size := Vector2i((area.size * 0.5).ceil())
 	var shade := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
 	shade.fill(Color.WHITE)
-	var stamp := Image.create(9, 9, false, Image.FORMAT_RGBA8)
-	for y in 9:
-		for x in 9:
-			var r := Vector2(x - 4, y - 4).length()
-			stamp.set_pixel(x, y, Color(0.28, 0.28, 0.28, (1.0 - smoothstep(0.0, 4.0, r)) * 0.72))
-	for i in trees.size():
-		if pacer != null and i % 256 == 0 and pacer.due():
-			await pacer.frame()
-		var p := Vector2i((trees[i] - area.position) * 0.5)
-		shade.blend_rect(stamp, Rect2i(0, 0, 9, 9), p - Vector2i(4, 4))
+	await shade_roots(shade, area.position, trees, pacer)
 	shade.convert(Image.FORMAT_R8)
 	ground.set_shader_parameter("canopy_shade", ImageTexture.create_from_image(shade))
 	ground.set_shader_parameter("woodland_rect", Vector4(area.position.x, area.position.y, 2 * size.x, 2 * size.y))
+	return shade
+
+
+static func shade_roots(shade: Image, origin: Vector2, trees: PackedVector2Array, pacer: BuildPacer, near := false) -> void:
+	var centre := 3 if near else 4
+	var width := 2 * centre + 1
+	var radius := 3.5 if near else 4.0
+	var floor_light := 0.15 if near else 0.28
+	var strength := 0.94 if near else 0.72
+	var stamp := Image.create(width, width, false, Image.FORMAT_RGBA8)
+	for y in width:
+		for x in width:
+			var r := Vector2(x - centre, y - centre).length()
+			var alpha := (1.0 - smoothstep(0.0, radius, r)) * strength
+			stamp.set_pixel(x, y, Color(floor_light, floor_light, floor_light, alpha))
+	for i in trees.size():
+		if pacer != null and i % 256 == 0 and pacer.due():
+			await pacer.frame()
+		var p := Vector2i((trees[i] - origin) * 0.5)
+		shade.blend_rect(stamp, Rect2i(0, 0, width, width), p - Vector2i(centre, centre))

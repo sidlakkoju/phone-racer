@@ -2,8 +2,11 @@ class_name Lighting
 extends Node3D
 
 const FILL_SKY := 0.3
-const PRESETS := ["res://env/sky/sunny.tres", "res://env/sky/golden.tres", "res://env/sky/night.tres"]
+const PRESETS := ["res://env/sky/sunny.tres", "res://env/sky/golden.tres", "res://env/sky/night.tres",
+	"res://env/sky/rain.tres"]
 
+var world_env: WorldEnvironment
+var _atmosphere: RefCounted
 var env: Environment
 var sun: DirectionalLight3D
 var sky_material: ShaderMaterial
@@ -53,7 +56,7 @@ func _init() -> void:
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true
-	var world_env := WorldEnvironment.new()
+	world_env = WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
 	sun = DirectionalLight3D.new()
@@ -82,9 +85,10 @@ func _default() -> void:
 
 
 func _preview(p: SkyPreset) -> Texture2D:
-	if not _previews.has(p.key):
-		_previews[p.key] = p.fallback_texture()
-	return _previews[p.key]
+	var key := p.texture_key()
+	if not _previews.has(key):
+		_previews[key] = p.fallback_texture()
+	return _previews[key]
 
 
 static func count() -> int:
@@ -111,7 +115,16 @@ func apply(i: int) -> void:
 
 
 func apply_preset(p: SkyPreset) -> void:
+	# Golden and Rain use the same images. Keep a resident or in-flight
+	# panorama when switching grades, including the large native sky tiles.
+	var shared := preset != null and preset.texture_key() == p.texture_key()
 	preset = p
+	if not shared:
+		_load_panorama()
+	_apply_light()
+
+
+func _load_panorama() -> void:
 	var hd := preset.has_hd()
 	if not hd or _async_sky():
 		var small: Array[Texture2D] = [_preview(preset)]
@@ -120,6 +133,9 @@ func apply_preset(p: SkyPreset) -> void:
 			_load_hd()
 	else:
 		_set_bands(preset.band_textures(), true)
+
+
+func _apply_light() -> void:
 	sky_material.set_shader_parameter("band_bottom", deg_to_rad(preset.band_bottom_deg))
 	sky_material.set_shader_parameter("yaw", deg_to_rad(preset.yaw_deg))
 	sky_material.set_shader_parameter("energy", preset.sky_energy)
@@ -181,17 +197,18 @@ func apply_preset(p: SkyPreset) -> void:
 	env.fog_aerial_perspective = preset.fog_aerial
 	env.adjustment_saturation = preset.saturation
 	env.adjustment_contrast = preset.contrast
-	var d := preset.sun_direction()
-	sun.basis = Basis.looking_at(-d, Vector3.UP if absf(d.y) < 0.99 else Vector3.FORWARD)
-	sun.light_color = preset.sun_color
-	sun.light_energy = preset.sun_energy
-	sun.light_specular = preset.sun_specular
 	CarLights.set_on(preset.headlights)
-	CarLights.set_beam(preset.headlight_beam)
 	refresh_graphics()
 
 
 func refresh_graphics() -> void:
+	if preset != null:
+		var d := preset.sun_direction()
+		sun.basis = Basis.looking_at(-d, Vector3.UP if absf(d.y) < 0.99 else Vector3.FORWARD)
+		sun.light_color = preset.sun_color
+		sun.light_energy = preset.sun_energy
+		sun.light_specular = preset.sun_specular
+		CarLights.set_beam(preset.headlight_beam)
 	Graphics.tweak(env, sun, preset.sun_angular_deg if preset != null else 0.0)
 	if preset != null and not preset.sun_shadows:
 		sun.shadow_enabled = false
@@ -204,6 +221,14 @@ func refresh_graphics() -> void:
 	# Last, once every setting has decided whether the sun casts a shadow.
 	if preset != null and Graphics.web():
 		_web_tone()
+	if preset != null and Graphics.realistic():
+		if _atmosphere == null:
+			_atmosphere = load("res://tools/desktop/atmosphere.gd").new()
+		world_env.environment = _atmosphere.apply(self)
+	elif _atmosphere != null:
+		sun.layers = _atmosphere.original_sun_layers
+		world_env.environment = env
+		_atmosphere = null
 
 
 ## The web's corrections, keyed on the sun's final shadow state, so a preset, a
@@ -240,7 +265,7 @@ static func _decode_sky() -> bool:
 func _load_hd() -> void:
 	if _hd_thread.is_started():
 		return
-	_hd_key = preset.key
+	_hd_key = preset.texture_key()
 	# Keep these loads out of WorkerThreadPool. Godot 4.7 can return null
 	# when the same uncached band is loaded again inside a pool task,
 	# leaving every subsequent visit on the preview.
@@ -270,7 +295,7 @@ func _process(_delta: float) -> void:
 	var bands: Array[Texture2D] = _hd_thread.wait_to_finish()
 	if preset == null or not preset.has_hd() or not _async_sky():
 		return
-	if _hd_key != preset.key:
+	if _hd_key != preset.texture_key():
 		_load_hd()
 		return
 	if bands.size() == preset.tiles:

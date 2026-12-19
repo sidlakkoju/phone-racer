@@ -44,6 +44,7 @@ var _queued := {}
 var _finishing := false
 var watched: Competitor
 var rig: GraphicsRig
+var _desktop: Node
 var view: View3D
 var menu: FrontEnd
 var showroom: Showroom
@@ -1417,6 +1418,9 @@ func _apply_lighting() -> void:
 			return
 		_lighting_index = i
 		lighting().apply(i)
+		var rain := lighting().preset.key == "rain"
+		car.set_rain(rain)
+		preload("res://scripts/rain/audio.gd").set_active(audio, rain)
 		if view != null:
 			view.set_day(lighting().preset.flood_energy <= 0.0)
 		if track.surfaces != null:
@@ -1429,6 +1433,8 @@ func _apply_lighting() -> void:
 			track.structures.set_lighting(lighting().preset)
 		if rig != null:
 			rig.relight()
+		if _desktop != null:
+			_desktop.weather(rain)
 		if far_shadow != null:
 			far_shadow.sky = lighting().preset.key
 			far_shadow.refresh()
@@ -1483,7 +1489,13 @@ func _apply_graphics() -> void:
 	if i == _graphics_index:
 		return
 	_graphics_index = i
-	Graphics.use_tier(Graphics.TIERS[i])
+	var was_rt := Graphics.ray_traced()
+	Graphics.use_tier(Graphics.tier_name(i))
+	# Rebuild on every transition involving tracing, including Ultra RT ↔ Path.
+	if _desktop != null and (not Graphics.realistic() or was_rt or Graphics.ray_traced()):
+		_desktop.restore()
+		_desktop.free()
+		_desktop = null
 	if view != null:
 		view.refresh()
 	Graphics.apply(view_3d())
@@ -1496,6 +1508,12 @@ func _apply_graphics() -> void:
 	if track.structures != null:
 		track.structures.apply_graphics()
 	rig.apply_graphics()
+	if Graphics.realistic():
+		if _desktop == null:
+			_desktop = load("res://tools/desktop/scene.gd").new()
+			add_child(_desktop)
+			_desktop.start(self)
+		_desktop.weather(lighting().preset.key == "rain")
 	if far_shadow != null:
 		far_shadow.refresh()
 

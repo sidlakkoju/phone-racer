@@ -2,8 +2,8 @@ extends SceneTree
 ## The web's baked far shadow (FarShadow, far_shadow.gdshaderinc).
 ##
 ## Everywhere, headless too: natively the ground's shaders never get the
-## FAR_SHADOW define, so they are the code they always were, the fit and the
-## map's depth packing are sound, and the bake leaves out casters the far ground
+## FAR_SHADOW define, even with the wet or detailed pavement variants.
+## The fit and depth packing are sound. The bake leaves out casters the far ground
 ## wouldn't show (hidden by their visibility range, or thinner than THIN texels).
 ##
 ## With a window and the Compatibility renderer (the web's), it also draws:
@@ -67,7 +67,26 @@ func _native() -> void:
 	var surfaces := TrackSurfaces.new()
 	for m: ShaderMaterial in [surfaces.road_material, surfaces.road_far_material, surfaces.curb_material, surfaces.terrain_material]:
 		_check(not m.shader.code.contains("#define FAR_SHADOW"), "native %s shader has no FAR_SHADOW" % m.shader.resource_name)
-	_check(surfaces.road_material.shader == Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood), "native road shader is the one it always was")
+	var detailed := Graphics.realistic()
+	var dry := Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, "PAVEMENT_DETAIL" if detailed else "")
+	_check(surfaces.road_material.shader == dry, "native pavement uses only the selected detail tier")
+	var terrain := surfaces.terrain_material.shader
+	_check(terrain.code.contains("#define WIND_IN_GRASS") == detailed, "only the detailed terrain receives the grass and rain pass")
+	surfaces.set_lighting(load("res://env/sky/rain.tres"))
+	if detailed:
+		_check(surfaces.terrain_material.get_shader_parameter("rainfall") == 1.0, "the runoff and verge receive rain")
+	for m: ShaderMaterial in [surfaces.road_material, surfaces.road_far_material]:
+		var code := m.shader.code
+		_check(not code.contains("#define FAR_SHADOW"), "native wet pavement has no baked far shadow")
+		_check(code.contains("#define WET_ROAD") == detailed and code.contains("#define AFTER_RAIN") != detailed, "rain picks the right water pass")
+		if DisplayServer.get_name() != "headless":
+			var uniforms := m.shader.get_shader_uniform_list().map(func(u: Dictionary) -> String: return u.name)
+			_check(uniforms.has("asphalt_ar") and uniforms.has("reflection") == detailed and uniforms.has("wheel_paths") == detailed, "only detailed wet roads bind the two extra samplers")
+	surfaces.set_lighting(load("res://env/sky/sunny.tres"))
+	_check(surfaces.road_material.shader == dry, "dry pavement shader is reused after rain")
+	_check(surfaces.terrain_material.shader == terrain, "terrain keeps one shader through weather changes")
+	if detailed:
+		_check(surfaces.terrain_material.get_shader_parameter("rainfall") == 0.0, "the runoff and verge dry again")
 	surfaces.free()
 	# At every tier: the top one adds DETAIL_FILTER to Graphics.shader()'s variants.
 	var aniso: bool = Graphics.settings.aniso_detail

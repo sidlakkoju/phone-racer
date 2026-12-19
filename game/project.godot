@@ -36,6 +36,7 @@ common/physics_interpolation=true
 
 [rendering]
 
+rendering_device/pipeline_cache/save_chunk_size_mb.linux=64.0
 driver/depth_prepass/enable.web=false
 limits/global_shader_variables/buffer_size=131072
 limits/global_shader_variables/buffer_size.web=65536
