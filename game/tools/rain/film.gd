@@ -83,6 +83,8 @@ func _process(delta: float) -> void:
 	passenger = driver and (car.definition.id == "classic" or car.model().scene.has_node("Pilot"))
 	near = 0.02 if driver else 0.05
 	lens.dof_blur_far_enabled = not driver
+	lens.dof_blur_near_enabled = false
+	lens.dof_blur_amount = 0.115
 	if driver:
 		_passenger()
 		return
@@ -120,11 +122,23 @@ func _passenger() -> void:
 		look_at(xf * Vector3(-0.30, 0.37, 0.124))
 		fov = 42.0
 	elif passenger:
-		var p := 0.05 if car.definition.id == "gt3rs" else 0.0
+		var rs := car.definition.id == "gt3rs"
 		xf = car.model().scene.get_global_transform_interpolated()
-		global_position = xf * Vector3(0.19, 0.916 + p, -0.42)
-		look_at(xf * Vector3(-0.414 + p, 0.807 + p, 0.16), xf.basis.y)
-		fov = 58.0
+		# The Roadster's passenger side houses the pressure vessels.
+		# Place the mount just ahead of the tank and by the A pillar.
+		var mount := Vector3(0.472, 0.95, -0.328) if rs else Vector3(0.209, 0.928, -0.345)
+		var focus := Vector3(-0.334, 0.856, 0.097) if rs else Vector3(-0.382, 0.805, 0.129)
+		near = 0.03
+		global_position = xf * mount
+		look_at(xf * focus, xf.basis.y)
+		fov = 44.0 if rs else 49.0
+		lens.dof_blur_far_enabled = true
+		lens.dof_blur_far_distance = 1.06
+		lens.dof_blur_far_transition = 0.88
+		lens.dof_blur_near_enabled = true
+		lens.dof_blur_near_distance = 0.61
+		lens.dof_blur_near_transition = 0.35
+		lens.dof_blur_amount = 0.089
 	else:
 		global_position = xf * Vector3(3.2, 0.72, 5.7)
 		look_at(xf.origin)
