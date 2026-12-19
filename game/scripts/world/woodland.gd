@@ -63,13 +63,30 @@ static func build(f: TrackFurniture, pacer: BuildPacer = null) -> void:
 			if density > rng.randf_range(-0.08, 0.32) and not Playground.contains(Vector3(p.x, 0.0, p.y), 30.0):
 				flat.append(p)
 	var shade := await _shade(f.track.surfaces.terrain_material, area, flat, pacer)
+	# The desktop forest has its own 3D undergrowth. On the portable
+	# renderer, put low shrubs in the shade of the existing trees. Keep
+	# one height query and one MultiMesh per tile for both canopy layers.
+	var mature := flat.size()
+	var scrub := RandomNumberGenerator.new()
+	if light:
+		scrub.seed = noise.seed
+		for i in mature:
+			if pacer != null and i % 128 == 0 and pacer.due():
+				await pacer.frame()
+			if scrub.randf() > 0.65:
+				continue
+			var centre := flat[i] + Vector2.from_angle(scrub.randf() * TAU) * scrub.randf_range(1.0, 4.2)
+			for j in scrub.randi_range(1, 3):
+				var pt := centre + Vector2.from_angle(scrub.randf() * TAU) * scrub.randf_range(0.3, 2.8)
+				if (pt / TILE).floor() == (flat[i] / TILE).floor() and mask.get_pixelv(Vector2i(pt - area.position)).r == 0.0:
+					flat.append(pt)
 	var heights := f.ground(flat)
 	var cells := {}
 	for i in flat.size():
 		var key := Vector2i((flat[i] / TILE).floor())
 		if not cells.has(key):
 			cells[key] = []
-		cells[key].append(Vector3(flat[i].x, heights[i] - 0.55, flat[i].y))
+		cells[key].append(i)
 
 	var material := ShaderMaterial.new()
 	material.shader = load("res://scripts/world/woodland.gdshader")
@@ -92,7 +109,17 @@ static func build(f: TrackFurniture, pacer: BuildPacer = null) -> void:
 		batch.mesh = quad
 		batch.instance_count = trees.size()
 		for i in trees.size():
-			var p: Vector3 = trees[i]
+			var index: int = trees[i]
+			var p := Vector3(flat[index].x, heights[index], flat[index].y)
+			if index >= mature:
+				# Bury the bare stems so only broad spreading crowns show.
+				var height := scrub.randf_range(1.6, 4.9)
+				var width := height * scrub.randf_range(1.05, 1.9)
+				p.y -= height * 0.38
+				batch.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(width, height, width)), p))
+				batch.set_instance_custom_data(i, Color(scrub.randi_range(0, 3) * 0.25, 0.0, scrub.randf(), scrub.randf()))
+				continue
+			p.y -= 0.55
 			# Each copse has a dominant species, with younger trees interspersed.
 			var grove := noise.get_noise_2d(p.x + 300.0, p.z) + rng.randf_range(-0.12, 0.12)
 			var species := rng.randi_range(0, 3)

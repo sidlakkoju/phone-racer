@@ -7,6 +7,9 @@ extends Node3D
 # The first two pairs of strips line up with the kerb and the 1.5 m
 # of synthetic turf (terrain.gdshader).
 const STRIPS := [0.0, 0.7, RaceTrack.CURB_WIDTH, 2.15, 2.95, 3.95, 4.95, 5.95]
+const SHORT_STRIPS := [0.0, RaceTrack.CURB_WIDTH, 2.95, 4.45]
+const SHORT_RANGE := 14.0
+const SHORT_TUFTS := 60
 const BATCH := 12
 const TUFTS := 64
 const MARGIN := 0.09
@@ -20,13 +23,17 @@ var blade_material: ShaderMaterial
 
 var material := ShaderMaterial.new()
 var tuft_range := RANGE
+var _strips := STRIPS
 
 
-func build(s: TrackSurfaces, field: Image, origin: Vector4) -> void:
+func build(s: TrackSurfaces, field: Image, origin: Vector4, pacer: BuildPacer = null) -> void:
 	name = "VergeGrass"
-	# Prepare both levels on Forward+ so a tier change can reveal the
-	# blades without reading back transforms from the rendering thread.
-	if RenderingServer.get_current_rendering_method() == "forward_plus" and DisplayServer.get_name() != "headless":
+	if Graphics.web() or Graphics.mobile():
+		_strips = SHORT_STRIPS
+		tuft_range = SHORT_RANGE
+	elif RenderingServer.get_current_rendering_method() == "forward_plus" and DisplayServer.get_name() != "headless":
+		# Prepare both levels on Forward+ so a tier change can reveal the
+		# blades without reading back transforms from the rendering thread.
 		blades = Node3D.new()
 		blades.name = "Blades"
 		add_child(blades)
@@ -35,8 +42,8 @@ func build(s: TrackSurfaces, field: Image, origin: Vector4) -> void:
 		blade_material.set_shader_parameter("fade_end", BLADE_RANGE)
 		blade_patch = _blade_patch()
 	apply_graphics()
-	material.set_shader_parameter("blades", load("res://env/hd/textures/grass_albedo.png"))
 	material.set_shader_parameter("noise_map", s.terrain_material.get_shader_parameter("noise_map"))
+	material.set_shader_parameter("blades", load("res://env/hd/textures/grass_albedo.png"))
 	var patch := _patch()
 	var t := s.track
 	var n := t.points.size()
@@ -47,8 +54,10 @@ func build(s: TrackSurfaces, field: Image, origin: Vector4) -> void:
 		planted.resize(n)
 		var prev := _row(s, 0, side, field, origin)
 		for i in n:
+			if pacer != null and i % 32 == 0 and pacer.due():
+				await pacer.frame()
 			var next := _row(s, (i + 1) % n, side, field, origin)
-			for k in STRIPS.size() - 1:
+			for k in _strips.size() - 1:
 				var a := prev[k]
 				var b := next[k]
 				var c := prev[k + 1]
@@ -70,17 +79,17 @@ func build(s: TrackSurfaces, field: Image, origin: Vector4) -> void:
 				var seed_offset := (hash(Vector3i(i, side, k)) & 127) / 128.0
 				warps.append(Color(warp.x, warp.y, warp.z, seed_offset))
 			prev = next
-		_place_batches(patch, tiles, warps, planted)
+		await _place_batches(patch, tiles, warps, planted, pacer)
 
 
 # Fade only along missing neighbours. Check the whole loop before batching
 # so a culling boundary or the start line doesn't cut a seam in the verge.
-func _place_batches(patch: Mesh, tiles: Array[Transform3D], warps: Array[Color], planted: PackedInt32Array) -> void:
+func _place_batches(patch: Mesh, tiles: Array[Transform3D], warps: Array[Color], planted: PackedInt32Array, pacer: BuildPacer = null) -> void:
 	var first := 0
 	var idx := 0
 	var n := planted.size()
 	for i in n:
-		for k in STRIPS.size() - 1:
+		for k in _strips.size() - 1:
 			var bit := 1 << k
 			if (planted[i] & bit) == 0:
 				continue
@@ -99,10 +108,16 @@ func _place_batches(patch: Mesh, tiles: Array[Transform3D], warps: Array[Color],
 			if idx > first:
 				_batch(patch, tiles.slice(first, idx), warps.slice(first, idx))
 				first = idx
+			if pacer != null and pacer.due():
+				await pacer.frame()
 
 
 func apply_graphics() -> void:
 	visible = Graphics.tier != "low"
+	if _strips == SHORT_STRIPS:
+		material.set_shader_parameter("fade_end", SHORT_RANGE)
+		material.shader = Graphics.shader("res://scripts/world/verge_grass.gdshader", not Graphics.flood, "WIND_IN_GRASS SHORT_GRASS NO_FLOOD_CARS")
+		return
 	var detailed := Graphics.realistic()
 	if blades:
 		blades.visible = detailed
@@ -128,7 +143,7 @@ func set_rain(wet: bool) -> void:
 func _row(s: TrackSurfaces, i: int, side: int, field: Image, origin: Vector4) -> PackedVector3Array:
 	var t := s.track
 	var row := PackedVector3Array()
-	row.resize(STRIPS.size())
+	row.resize(_strips.size())
 	row.fill(Vector3.INF)
 	if t.on_deck(i):
 		return row
@@ -136,9 +151,10 @@ func _row(s: TrackSurfaces, i: int, side: int, field: Image, origin: Vector4) ->
 	# As in terrain.gdshader, synthetic turf is omitted next to paved runoff.
 	var first := 0
 	if s.kerbs[i]:
-		first = 2 if absf(s.data_image.get_pixel(i, 2).b) > RaceTrack.HALF_WIDTH + 0.3 else 4
-	for k in range(first, STRIPS.size()):
-		var lateral: float = RaceTrack.HALF_WIDTH + MARGIN + STRIPS[k]
+		var paved := absf(s.data_image.get_pixel(i, 2).b) > RaceTrack.HALF_WIDTH + 0.3
+		first = _strips.find(RaceTrack.CURB_WIDTH if paved else 2.95)
+	for k in range(first, _strips.size()):
+		var lateral: float = RaceTrack.HALF_WIDTH + MARGIN + _strips[k]
 		if t.native.surface_kind_at(side * lateral, i, true) != RaceTrack.Surface.GRASS:
 			continue
 		var p := t.points[i] + across * lateral
@@ -187,16 +203,20 @@ func _patch() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_material(material)
-	for i in TUFTS:
+	var short := _strips == SHORT_STRIPS
+	for i in (SHORT_TUFTS if short else TUFTS):
 		var x := rng.randf()
 		var z := rng.randf()
 		var h := rng.randf_range(0.125, 0.22)
 		var half_span := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.11, 0.165)
 		half_span.x /= RaceTrack.SAMPLE_SPACING
-		var u := rng.randf_range(0.0, 0.75)
+		# Use whole panels for the short grass. Compatibility can derive
+		# the edge mask from UV alone, ignoring instance colour.
+		var u := rng.randi_range(0, 3) * 0.25 if short else rng.randf_range(0.0, 0.75)
 		for corner: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]:
 			st.set_uv(Vector2(u + 0.25 * corner.x, 1.0 - corner.y))
-			st.set_color(Color(corner.x, 0.0, 0.0))
+			if not short:
+				st.set_color(Color(corner.x, 0.0, 0.0))
 			st.set_uv2(half_span * (2.0 * corner.x - 1.0))
 			st.add_vertex(Vector3(x, h * corner.y, z))
 		for j: int in [0, 1, 2, 0, 2, 3]:

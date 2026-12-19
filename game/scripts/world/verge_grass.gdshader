@@ -109,10 +109,18 @@ void vertex() {
 #else
 	// Broad cutouts fill the thatch below the ribbons, then carry
 	// the silhouette once individual blades are smaller than pixels.
+#ifdef SHORT_GRASS
+	// The portable strips span a wider patch. Keep a narrow profile
+	// and taper the width with the height as the roots recede.
+	h *= 0.89 + 0.34 * growth;
+	UV2 *= vec2(0.85, 0.65) * (0.4 + 0.6 * fade);
+	tone *= mix(vec3(1.17, 1.09, 1.12), vec3(0.90, 1.0, 1.10), straw);
+#else
 	h *= 1.16 + 0.25 * growth + 0.45 * smoothstep(6.0, 16.0, dist);
+	UV2 *= 1.0 + 0.27 * (1.0 - smoothstep(8.0, 14.0, dist));
+#endif
 	UV.x = mix(UV.x, 1.0 - UV.x, step(0.5, fract(INSTANCE_CUSTOM.w)));
 	tone *= vec3(0.77, 0.86, 0.97) * (1.13 - 0.23 * growth);
-	UV2 *= 1.0 + 0.27 * (1.0 - smoothstep(8.0, 14.0, dist));
 	vec2 bend = flow * h;
 	base.xz += UV2;
 	ground_normal.xz += UV2 * 1.6 + flow * (1.0 - UV.y);
@@ -143,12 +151,20 @@ void fragment() {
 	}
 #else
 	vec4 tuft = lin4(texture(blades, UV));
+#ifdef SHORT_GRASS
+	// Tuck the corners into the soil so the profile follows the grass.
+	float side = abs(fract(UV.x * 4.0) * 2.0 - 1.0);
+	if (tuft.a * (1.0 - smoothstep(0.37, 0.96, side)) < 0.33) {
+		discard;
+	}
+#else
 	float side = abs(COLOR.r * 2.0 - 1.0);
 	ALPHA = tuft.a * (1.0 - smoothstep(0.68, 1.0, side));
 #ifdef WIND_IN_GRASS
 	ALPHA_SCISSOR_THRESHOLD = 0.29;
 #else
 	ALPHA_SCISSOR_THRESHOLD = 0.36;
+#endif
 #endif
 	// Grade each blade from its shaded root to a pale tip. Both sides
 	// take the light of the ground rather than the card's plane.

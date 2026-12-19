@@ -113,10 +113,9 @@ func apply_graphics() -> void:
 
 # Keep one terrain program when changing skies, including the runoff.
 func _ground_weather() -> void:
-	if Graphics.realistic():
-		terrain_material.set_shader_parameter("rainfall", float(_after_rain))
-		if grass != null:
-			grass.set_rain(_after_rain)
+	terrain_material.set_shader_parameter("rainfall", float(_after_rain))
+	if grass != null:
+		grass.set_rain(_after_rain)
 
 
 ## Select the ray sampler only once a native pass is available. Materials
@@ -302,12 +301,11 @@ func _build_field(pacer: BuildPacer = null) -> void:
 	terrain_material.set_shader_parameter("field_origin", Vector2(origin.x, origin.y))
 	terrain_material.set_shader_parameter("field_size", Vector2((dims.x - 1) * origin.z, (dims.y - 1) * origin.z))
 	terrain_material.set_shader_parameter("field_texel", Vector2(1.0 / dims.x, 1.0 / dims.y))
-	# Cutout overdraw is costly on tile GPUs and WebGL. Those render the
-	# textured grass alone, as does the low desktop tier.
-	if not Graphics.mobile() and not Graphics.web() and not Graphics.software_gl() and DisplayServer.get_name() != "headless":
+	# Phones and WebGL cull a shorter, narrower strip to limit overdraw.
+	if not Graphics.software_gl() and DisplayServer.get_name() != "headless":
 		grass = VergeGrass.new()
 		add_child(grass)
-		grass.build(self, img, origin)
+		await grass.build(self, img, origin, pacer)
 		_ground_weather()
 
 

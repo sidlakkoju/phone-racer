@@ -192,6 +192,9 @@ void fragment() {
 	vec3 albedo = vec3(0.0);
 	vec4 nh = vec4(0.5, 0.5, 0.9, 0.5);
 	float ao = 1.0;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	float growth = 0.0;
+#endif
 
 	// Broad, broken swaths in the cut grass. Filter even on mobile where
 	// a regular unfiltered pattern beats against the road at grazing angles.
@@ -205,7 +208,9 @@ void fragment() {
 		// Use the packed height and AO to separate light tips from thatch.
 		vec3 lc = la.rgb * lin3(lawn_tint);
 		float contrast = 0.6 * (la.a - 0.81);
-#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		growth += near * la.a;
+#else
 		contrast += 0.76 * (ln.a - 0.34);
 #endif
 		lc *= 1.0 + detail * contrast;
@@ -218,10 +223,24 @@ void fragment() {
 		vec4 ma = layer(meadow_ar, NHT(meadow_nh, meadow_ar), wp / meadow_size, wx / meadow_size, wy / meadow_size, detail, mn);
 		vec3 meadow = ma.rgb * lin3(meadow_tint);
 		float far = 1.0 - near;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		growth += far * ma.a;
+#endif
 		albedo += meadow * far;
 		nh += (mn - vec4(0.5, 0.5, 0.9, 0.5)) * far;
 		ao *= mix(1.0, ma.a, 0.5 * far * detail);
 	}
+
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// Recover shallow grass relief from the existing occlusion channel.
+	// Solve in ground coordinates so the light stays put as the view
+	// turns. Mip filtering flattens the gradient in the distance.
+	vec2 dh = vec2(dFdx(growth), dFdy(growth)) * 0.007;
+	float area = wx.x * wy.y - wx.y * wy.x;
+	vec2 slope_xz = vec2(wy.y * dh.x - wx.y * dh.y, wx.x * dh.y - wy.x * dh.x);
+	slope_xz *= sign(area) / max(abs(area), 0.000001);
+	nh.rg += vec2(-0.5, 0.5) * clamp(slope_xz, vec2(-0.22), vec2(0.22));
+#endif
 
 	// A worn fringe where the mower and tyres track the edge. Its width
 	// follows the clumps rather than a straight band of paint.
@@ -248,6 +267,11 @@ void fragment() {
 	float thatch = (0.32 + 0.68 * tall) * near * (1.0 - 0.72 * worn);
 	albedo *= (0.93 + 0.24 * (clumps.r - 0.5) - 0.29 * thatch);
 	ao *= 1.0 - 0.42 * thatch;
+#else
+	// Keep a trace of the shaded roots beyond the short blade draw.
+	float thatch = sward_height(clumps) * (1.0 - 0.72 * worn);
+	albedo *= 0.95 + 0.19 * (clumps.r - 0.5) - 0.23 * thatch;
+	ao *= 1.0 - 0.22 * thatch;
 #endif
 	float slope = 1.0 - nrm.y;
 	float rock = smoothstep(0.34, 0.48, slope + (n_mid - 0.5) * 0.1);
@@ -256,7 +280,11 @@ void fragment() {
 	float verge = (1.0 - smoothstep(half_width + curb_width + 0.5, half_width + curb_width + 4.0 + 2.0 * n_hi, ad)) * step(half_width, ad);
 	float cut = verge * corner * inside * smoothstep(0.55, 0.8, n_hi + n_mid * 0.3);
 	float dirt = smoothstep(0.86, 0.94, n_lo * 0.5 + n_cell * 0.15 + n_mid * 0.45) * (1.0 - near) * 0.05 + smoothstep(0.36, 0.46, slope + (n_hi - 0.5) * 0.1) * (1.0 - rock) * 0.25 * (1.0 - near) + cut * 0.15;
-	dirt = clamp(dirt, 0.0, 1.0);
+	// Worn shoulders expose earth where the grass thins out. Follow
+	// the tuft mask and leave a soft contact line at the tarmac.
+	float scuff = worn * smoothstep(0.25, 0.77, 0.64 * clumps.g + 0.36 * (1.0 - n_hi) + 0.12 * corner);
+	albedo *= 1.0 - 0.25 * worn * worn;
+	dirt = clamp(dirt + 0.77 * scuff, 0.0, 1.0);
 	if (dirt > 0.001) {
 		vec4 da = lin4(textureGrad(dirt_ar, wp / 3.0, wx / 3.0, wy / 3.0));
 		vec4 dn = NH(dirt_nh, wp / 3.0, wx / 3.0, wy / 3.0);
@@ -519,7 +547,6 @@ void fragment() {
 	float grassy = 1.0 - max(max(max(gravel, stones), runoff), rock);
 	ROUGHNESS = clamp(max(nh.b, 0.97 * grassy * (1.0 - turf)) * mix(1.0, turf_rough, turf), 0.3, 1.0);
 	SPECULAR = mix(mix(mix(0.4, 0.0, grassy), 0.13, turf), mix(0.3, 0.14, runoff_paint_k), runoff);
-#ifdef WIND_IN_GRASS
 	// Gravel drains quickly. Paved runoff, packed mud and the short
 	// turf next to kerbs hold continuous water in their depressions.
 	if (rainfall > 0.0) {
@@ -533,7 +560,6 @@ void fragment() {
 		SPECULAR = mix(SPECULAR, 0.34 - 0.15 * short_grass + 0.05 * film, saturation);
 		nh.rg = mix(nh.rg, vec2(0.5), 0.92 * film);
 	}
-#endif
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.25;
 	float und = grassy * smoothstep(20.0, 60.0, ad);

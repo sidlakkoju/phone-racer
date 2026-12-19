@@ -9,6 +9,7 @@ uniform sampler2D canopy : source_color, filter_linear_mipmap, repeat_disable;
 uniform bool detailed = false;
 uniform vec3 rain_sun = vec3(0.0);
 varying vec3 tint;
+varying float crown;
 
 void vertex() {
 	// A cylindrical billboard, so trunks stay planted through camera roll
@@ -19,9 +20,14 @@ void vertex() {
 	float height = VERTEX.y + 0.5;
 	float lean = (fract(INSTANCE_CUSTOM.w * 13.0) - 0.5) * 0.2;
 	tint = mix(vec3(0.39, 0.54, 0.66), vec3(0.94, 0.85, 0.72), INSTANCE_CUSTOM.z);
-	tint *= mix(0.53, 1.0, height);
-	// Present a rounded crown to the sun instead of lighting a flat plane.
-	vec3 n = vec3(0.0, 1.0, 0.0) + right * (UV.x - 0.5) * 1.35 + facing * 0.32;
+	crown = height;
+	// The lower branches turn outwards, the tips reach for the sky.
+	// Understory grows in cooler filtered light below the main canopy.
+	vec3 n = right * (UV.x - 0.5) * 1.58 + facing * 0.58;
+	n.y = height * 1.12 + 0.01;
+	if (MODEL_MATRIX[1].y < 5.0) {
+		tint *= vec3(0.73, 0.84, 0.81);
+	}
 	vec2 sway = vec2(0.0);
 	if (dot(rain_sun, rain_sun) > 0.0) {
 		// Gusts travel with the flags. Each crown springs back a little
@@ -62,7 +68,18 @@ void fragment() {
 	// At mip 6 the cell borders start to merge into the adjacent crowns.
 	vec2 limit = detailed ? vec2(11.0 / 2048.0) : vec2(22.0 / 2048.0, 22.0 / 1024.0);
 	vec4 leaf = textureGrad(canopy, UV, clamp(dFdx(UV), -limit, limit), clamp(dFdy(UV), -limit, limit));
-	ALBEDO = leaf.rgb * tint;
+	// Preserve the bright tips in the baked crown while letting light
+	// fall off towards the trunk and beneath overlapping branches.
+	float exposed = smoothstep(0.23, 0.94, crown);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	float tip = smoothstep(0.21, 0.45, leaf.g);
+	float shade = 0.64 + 0.21 * exposed + 0.19 * tip;
+#else
+	float tip = smoothstep(0.036, 0.17, leaf.g);
+	float shade = 0.38 + 0.32 * exposed + 0.34 * tip;
+#endif
+	ALBEDO = leaf.rgb * tint * shade;
+	BACKLIGHT = ALBEDO * vec3(0.87, 1.0, 0.67) * exposed * (0.21 + 0.5 * tip);
 	ROUGHNESS = 1.0;
 	ALPHA = leaf.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.38;
