@@ -151,6 +151,9 @@ func _open_wheel(wheel: MeshInstance3D) -> void:
 	for i in wheel.mesh.get_surface_count():
 		if wheel.mesh.surface_get_material(i).resource_name == "rim_disc":
 			var open := wheel.mesh.duplicate() as ArrayMesh
+			# The imported shadow mesh still includes the disc. Its surface
+			# and LOD indices no longer match the open rim.
+			open.shadow_mesh = null
 			open.surface_remove(i)
 			wheel.mesh = open
 			return
