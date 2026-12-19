@@ -170,8 +170,10 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 		if _pop_timer <= 0.0 and _pop_gain > 0.02:
 			_event("pop_%d" % (_rng.randi() % 6), _pop_gain, _rng.randf_range(0.9, 1.15), "Engine")
 
+	var electric := engine != null and engine.electric > 0.5
 	var raw := clampf(f.engine_load, 0.0, 1.0)
-	if f.tc_active:
+	# The electric motor follows delivered torque without an ignition cut.
+	if f.tc_active and not electric:
 		raw *= 0.6 + 0.4 * float(sin(TAU * 21.0 * _time) > 0.0)
 	raw = maxf(raw, _blip)
 	_blip *= exp(-dt / 0.1)
@@ -330,6 +332,10 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 	_air += (float(f.airborne) - _air) * (1.0 - exp(-dt / 0.06))
 	slide += (clampf(maxf(maxf(s_l, s_r) / SCRUB_LEVEL, maxf(maxf(q_l, q_r) / SQUEAL_LEVEL, maxf(skid_g / SKID_LEVEL, spin_g / SPIN_LEVEL * 0.8))), 0.0, 1.0) - slide) * (1.0 - exp(-dt / 0.06))
 	var ambience_duck := 1.0 - 0.5 * ducking * slide
+	if electric:
+		# Leave room for the motor under power. The normal wind and road
+		# balance returns on lift through each layer's existing gain ramp.
+		ambience_duck *= 1.0 - 0.22 * maxf(load_mix, f.throttle)
 	_follow(WIND_LOW, pow(sn, 1.4) * (1.0 + 0.25 * hood) * (1.0 - 0.45 * cabin) * WIND_LOW_LEVEL * ambience_duck, dt, 0.1, 0.1)
 	pitch[WIND_LOW] = 0.8 + 0.55 * sn
 	_follow(WIND_HIGH, pow(sn, 2.1) * (1.0 + 0.25 * hood) * (1.0 - 0.6 * cabin) * WIND_HIGH_LEVEL * ambience_duck, dt, 0.1, 0.1)
