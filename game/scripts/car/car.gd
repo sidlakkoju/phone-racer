@@ -2,6 +2,7 @@ class_name Car
 extends RigidBody3D
 
 const ColdGas := preload("res://scripts/car/cold_gas.gd")
+const Rims := preload("res://scripts/car/roadster_rims.gd")
 const WHEEL_INERTIA := 1.2
 const AIR_DENSITY := 1.225
 const NOMINAL_LOAD := 3500.0
@@ -64,6 +65,7 @@ var wall_hits := 0
 var wall_speed := 0.0
 
 var wheels: Array[Wheel] = []
+var roadster_rims := "stock"
 var gear := 1
 var engine_rpm := 900.0
 var speed := 0.0
@@ -216,6 +218,16 @@ func set_paint(color: Color) -> void:
 		m.albedo_color = color
 	if _model != null:
 		_model.set_paint(color)
+
+
+func set_roadster_rims(style: String) -> void:
+	if not style in Rims.IDS:
+		style = "stock"
+	if style == roadster_rims:
+		return
+	roadster_rims = style
+	if _model != null and definition.id == "roadster":
+		Rims.fit(self)
 
 
 func downforce_kg() -> Vector2:
@@ -509,6 +521,8 @@ func _build_visuals() -> void:
 		# The web also uses the simpler caster for its display cars.
 		var solid_shadow: bool = Graphics.settings.get("car_shadow_stand_in", contact_shadow)
 		_model.build(definition, tuning, wheels, body_color, solid_shadow)
+		if definition.id == "roadster" and roadster_rims != "stock":
+			Rims.fit(self)
 		if _lights_later:
 			return
 		_add_lights()

@@ -156,6 +156,28 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if menu().screen == "car":
+		if drive.showroom.rims_open:
+			match key.physical_keycode:
+				KEY_LEFT, KEY_UP, KEY_A:
+					_change("rims", -1)
+				KEY_RIGHT, KEY_DOWN, KEY_D:
+					_change("rims", 1)
+				KEY_ESCAPE, KEY_BACKSPACE, KEY_ENTER, KEY_KP_ENTER, KEY_R:
+					if not key.is_echo():
+						_close_rims()
+				KEY_SPACE:
+					if not key.is_echo():
+						_toggle_rim_view()
+				KEY_L:
+					if not key.is_echo():
+						_change("lighting", 1)
+			get_viewport().set_input_as_handled()
+			return
+		if key.physical_keycode == KEY_R and not drive.showroom.lineup and menu().car_def().id == "roadster":
+			if not key.is_echo():
+				_open_rims()
+			get_viewport().set_input_as_handled()
+			return
 		if key.physical_keycode == KEY_G:
 			_toggle_lineup()
 			get_viewport().set_input_as_handled()
@@ -263,6 +285,9 @@ func _draw() -> void:
 	_begin()
 	var m := menu()
 	_vignette()
+	if drive.showroom.rims_open:
+		_rim_picker()
+		return
 	_under = 1.0 - 0.88 * spring("dialog_dim", 0.0 if dialog.is_empty() else 1.0, 18.0, 0.9)
 	var chrome := spring("chrome", 1.0, 10.0, 0.9) * _under
 	layer(chrome, Vector2(0, (1.0 - chrome) * -14.0))
@@ -346,7 +371,81 @@ func _car_step(p: float, live: bool) -> void:
 	else:
 		_poster(def)
 		_paints(def)
+		if def.id == "roadster":
+			_rim_button()
 	_car_bar(wide)
+
+
+func _open_rims() -> void:
+	pair_open = false
+	drive.showroom.show_rims(true)
+
+
+func _close_rims() -> void:
+	drive.showroom.rims_open = false
+
+
+func _toggle_rim_view() -> void:
+	drive.showroom.show_rims(not drive.showroom.rim_detail)
+
+
+func _rim_button() -> void:
+	var i := menu().rim_index()
+	var r := Rect2(MARGIN + 350, size.y - 238, 178, 58)
+	var over := hit(r, _open_rims, "rims")
+	pill(r, Color("#37383c") if over else INK)
+	_rim_icon(r.position + Vector2(33, 29), 21, i)
+	italic(r.position + Vector2(64, 39), "RIMS ↗", 26, TEXT, 900)
+	italic(r.position + Vector2(0, 86), Car.Rims.NAMES[i].to_upper(), 19, TEXT, 750, 2)
+
+
+func _rim_icon(c: Vector2, radius: float, i: int) -> void:
+	var bronze := i == 2
+	var edge := Color("#edb579") if bronze else Color("#d7d9df")
+	draw_circle(c, radius, a(INK), true, -1, true)
+	draw_circle(c, radius * 0.85, a(edge), false, radius * 0.057, true)
+	if i == 0:
+		draw_circle(c, radius * 0.76, a(TEXT), true, -1, true)
+	var count := 10 if bronze else 6
+	for spoke in count:
+		var dir := Vector2.UP.rotated(TAU * spoke / count)
+		var side := dir.orthogonal()
+		if bronze:
+			draw_line(c, c + (dir * 0.82 + side * 0.11) * radius, a(edge), radius * 0.10, true)
+		else:
+			draw_line(c, c + dir * radius * 0.82, a(INK), radius * 0.22, true)
+			for s in [-1, 1]:
+				draw_line(c, c + (dir * 0.81 + side * s * 0.09) * radius, a(Color("#898d99")), radius * 0.066, true)
+	draw_circle(c, radius * 0.18, a(edge), true, -1, true)
+	draw_circle(c, radius * 0.11, a(INK), true, -1, true)
+
+
+func _rim_picker() -> void:
+	var i := menu().rim_index()
+	var compact := size.y < 800
+	var top := 205.0 if compact else 266.0
+	var w := minf(438.0, size.x * 0.34)
+	var pitch := 94.0 if compact else 108.0
+	stamp(Rect2(MARGIN + 10, 54, 172, 39), "ROADSTER", 25)
+	Graphite.slant(self, Vector2(MARGIN, top - 32), "RIMS", Graphite.display(), 88 if compact else 136, a(TEXT), _xf, 5)
+	for j in Car.Rims.IDS.size():
+		var r := Rect2(MARGIN, top + pitch * j, w, pitch - 8)
+		var over := hit(r, _pick.bind("rims", j), "rims:%d" % j)
+		var on := j == i
+		pill(r, TEXT if on else (Color("#37383c") if over else Color(INK, 0.94)))
+		var at := Vector2(r.position.x, r.get_center().y)
+		_rim_icon(at + Vector2(56, 0), 35, j)
+		italic(at + Vector2(111, -2), Car.Rims.NAMES[j].to_upper(), 34, INK if on else TEXT, 900)
+		label(at + Vector2(111, 24), Car.Rims.FINISHES[j], 18, INK if on else Graphite.SOFT)
+		if on:
+			var check := at + Vector2(w - 34, -13)
+			draw_polyline(PackedVector2Array([check + Vector2(-9, 0), check + Vector2(-3, 6), check + Vector2(10, -8)]), INK, 4, true)
+	var y := size.y - 120.0
+	button(Rect2(MARGIN, y, 207, 72), "Done", _close_rims, true)
+	var view := "WHOLE CAR" if drive.showroom.rim_detail else "CLOSE-UP"
+	button(Rect2(size.x - MARGIN - 246, y, 246, 72), view, _toggle_rim_view, false, true, "rim_view")
+	if not touch_ui():
+		caps(Vector2(MARGIN + 247, y + 44), "↑↓ Rims     Space View     L Lighting", TEXT, 16)
 
 
 func _poster(def: CarDefinition) -> void:

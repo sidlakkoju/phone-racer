@@ -21,6 +21,10 @@ var yaw := 0.0
 var spin := 0.0
 var zoom := 1.0
 var lineup := false
+var rims_open := false
+var rim_detail := true
+var _rim_angle := 0.0
+var _rim_zoom := 1.0
 var inspection := GarageInspection.new()
 var _parked := {}
 var _pan := 0.0
@@ -72,16 +76,33 @@ func deactivate() -> void:
 	inspection.reset()
 	active = false
 	lineup = false
+	rims_open = false
 	visible = false
 	key_light.visible = false
 
 
+func show_rims(detail: bool) -> void:
+	lineup = false
+	rims_open = true
+	rim_detail = detail
+	_rim_angle = 0.32 if detail else 0.58
+	_rim_zoom = 1.0
+
+
 func spin_by(dx: float) -> void:
+	if rims_open:
+		_rim_angle += dx * 0.005
+		if rim_detail:
+			_rim_angle = clampf(_rim_angle, -1.0, 1.0)
+		return
 	spin = clampf(dx * 0.35, -8.0, 8.0)
 	yaw += dx * 0.006
 
 
 func zoom_by(k: float) -> void:
+	if rims_open:
+		_rim_zoom = clampf(_rim_zoom * k, 0.72, 1.4)
+		return
 	zoom = clampf(zoom * k, 0.7, 1.6)
 
 
@@ -264,11 +285,15 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	_sync_display()
+	if display != null:
+		display.set_roadster_rims(drive.menu.settings().roadster_rims if drive.menu.active else drive.car.roadster_rims)
 	if display != null and display.visible:
 		display.animate_parked(delta)
 	var screen := "car" if drive.tuning_panel.visible else drive.menu.screen
 	var target := camera.global_transform
 	var at_cars := screen == "car"
+	if not at_cars or drive.tuning_panel.visible or drive.menu.car_def().id != "roadster":
+		rims_open = false
 	if not at_cars:
 		lineup = false
 		for c: Car in _parked.values():
@@ -309,6 +334,7 @@ func _add_parked(index: int) -> void:
 		def = def.duplicate()
 		def.detailed_model_path = ""
 	var c := _make_car(def, def.paint(0))
+	c.set_roadster_rims(drive.menu.settings().roadster_rims)
 	Graphics.apply_car(c, true)
 	c.visible = false
 	_parked[index] = c
@@ -335,9 +361,26 @@ func _park_row() -> void:
 		_place(c, fr[0], fr[1].rotated(Vector3.UP, angle))
 
 
+## Use the garage's existing orbit blend to approach the right rear wheel
+## from outside the car. Keep the hub in frame when dragging around it.
+func _rim_view(delta: float) -> void:
+	var t := display.tuning
+	var aim := Vector3(t.track_rear * 0.5 + t.wheel_width_rear * 0.5, t.wheel_radius_rear, t.wheelbase * 0.5)
+	if not rim_detail:
+		aim = GarageInspection.CENTER
+	var eye := Vector2(aim.x, aim.z) + Vector2.from_angle(_rim_angle) * (2.04 if rim_detail else 7.05)
+	var orbit := Vector3(PI * 0.5 + eye.angle(), eye.length(), 0.59 if rim_detail else 1.21)
+	var k := 1.0 - exp(-delta * 12.0)
+	inspection.orbit.x = lerp_angle(inspection.orbit.x, orbit.x, k)
+	inspection.orbit.y = lerpf(inspection.orbit.y, orbit.y, k)
+	inspection.orbit.z = lerpf(inspection.orbit.z, orbit.z, k)
+	inspection.aim = inspection.aim.lerp(aim, k)
+	inspection.fov = lerpf(inspection.fov, 32.0 * _rim_zoom, k)
+
+
 func _garage(delta: float) -> Transform3D:
 	var tuning := drive.tuning_panel.visible
-	if tuning or lineup:
+	if tuning or lineup or rims_open:
 		yaw = 0.0
 		spin = 0.0
 		zoom = 1.0
@@ -347,7 +390,7 @@ func _garage(delta: float) -> Transform3D:
 	_park_row()
 	var slot := float(CarCatalog.LINEUP.find(_car_index))
 	var wide := 1.0 if lineup and not tuning else 0.0
-	var rear := 1.0 if tuning else 0.0
+	var rear := 1.0 if tuning or rims_open else 0.0
 	if _snap or not _at_cars:
 		_pan = slot
 		_wide = wide
@@ -369,6 +412,13 @@ func _garage(delta: float) -> Transform3D:
 	key_light.global_transform = Transform3D(Basis.looking_at(Vector3.DOWN, fwd), ground + Vector3.UP * 9.0 - side * 2.0)
 	if tuning:
 		inspection.step(drive.tuning_panel, display, delta)
+	elif rims_open:
+		_rim_view(delta)
+		if rim_detail:
+			# Rake the garage light across the bevels, even on the shaded side.
+			var hub := display.wheels[3].spinner.global_position
+			key_light.visible = true
+			key_light.look_at_from_position(hub + side * 2.3 + Vector3.UP * 1.5 - fwd * 1.4, hub)
 	# Blend in polar coordinates so even a change between opposite ends of
 	# the car travels around the body instead of cutting through it.
 	# At pole look down the straight to keep both following cars in view.

@@ -201,6 +201,10 @@ func paint_index() -> int:
 	return roundi(settings().paint)
 
 
+func rim_index() -> int:
+	return maxi(Car.Rims.IDS.find(settings().roadster_rims), 0)
+
+
 func track_id() -> String:
 	return settings().track if TrackCatalog.index_of(settings().track) >= 0 else TrackCatalog.id_at(0)
 
@@ -246,6 +250,10 @@ func set_value(key: String, value: Variant) -> bool:
 		"paint":
 			var n := maxi(car_def().paints.size(), 1)
 			s.paint = float(clampi(int(value), 0, n - 1))
+		"rims":
+			if car_def().id != "roadster" or int(value) < 0 or int(value) >= Car.Rims.IDS.size():
+				return false
+			s.roadster_rims = Car.Rims.IDS[int(value)]
 		"track":
 			var id := String(value) if value is String else TrackCatalog.id_at(int(value))
 			if TrackCatalog.index_of(id) < 0:
@@ -307,6 +315,8 @@ func step(key: String, dir: int) -> void:
 					break
 		"paint":
 			set_value("paint", posmod(paint_index() + dir, maxi(car_def().paints.size(), 1)))
+		"rims":
+			set_value("rims", posmod(rim_index() + dir, Car.Rims.IDS.size()))
 		"track":
 			set_value("track", TrackCatalog.id_at(posmod(TrackCatalog.index_of(track_id()) + dir, TrackCatalog.count())))
 		"lighting":

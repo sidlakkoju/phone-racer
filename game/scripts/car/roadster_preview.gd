@@ -32,6 +32,13 @@ func build(car: Car) -> void:
 	model = car.definition.model_scene().instantiate()
 	add_child(model)
 	CarModel.apply_trim(model, car.definition.trim)
+	# Show the same wheel faces on the console's studio model.
+	for w in car.wheels:
+		var wheel := w.spinner.find_child("wheel_*", false, false) as MeshInstance3D
+		if wheel != null:
+			var copy := model.find_child(wheel.name, true, false) as MeshInstance3D
+			copy.mesh = wheel.mesh
+			copy.basis = wheel.basis
 	# Follow the real model, including any in-flight animation. Avoid
 	# stepping the fan, hinges or aero a second time in the preview.
 	for node in model.find_children("*", "Node3D", true, false):
@@ -75,7 +82,7 @@ func _finish(key: String) -> ShaderMaterial:
 			shine = 1.0
 		"glass", "glass_ws":
 			shine = 0.27
-		"rim", "aluminium", "titanium", "wheel_frame", "wheel_gold", "silver_dark":
+		"rim", "rim_face", "rim_edge", "aluminium", "titanium", "wheel_frame", "wheel_gold", "silver_dark":
 			shine = 0.72
 		"carbon", "gloss_black", "rim_disc", "metal_dark":
 			shine = 0.27
