@@ -105,10 +105,20 @@ func apply_graphics() -> void:
 
 
 func _apply_pavement(far: String) -> void:
-	var flags := ("AFTER_RAIN " + far).strip_edges() if _after_rain else far
-	road_material.shader = Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, flags)
-	road_far_material.shader = Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, ("NO_PIT " + flags).strip_edges())
-	curb_material.shader = Graphics.ground_shader("res://scripts/world/curb.gdshader", not Graphics.flood, flags)
+	var shaders := pavement_shaders(_after_rain, far)
+	road_material.shader = shaders[0]
+	road_far_material.shader = shaders[1]
+	curb_material.shader = shaders[2]
+
+
+## The iOS splash prepares exactly the variants the course will use.
+static func pavement_shaders(wet: bool, far: String) -> Array[Shader]:
+	var flags := ("AFTER_RAIN " + far).strip_edges() if wet else far
+	return [
+		Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, flags),
+		Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, ("NO_PIT " + flags).strip_edges()),
+		Graphics.ground_shader("res://scripts/world/curb.gdshader", not Graphics.flood, flags),
+	]
 
 
 static func texture(key: String) -> Texture2D:
