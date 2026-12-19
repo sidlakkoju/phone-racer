@@ -28,7 +28,17 @@ func _ready() -> void:
 	CarLights.set_on(true)
 	CarLights.set_beam(0.14)
 	CarLights.set_floodlit(false)
-	_prepare(drive.car)
+	preload("grip.gd").new().start(drive)
+	_fit_player()
+	drive.car.add_child(preload("water.gd").new())
+	_spray(drive.car)
+	drive.car.child_entered_tree.connect(_part_added)
+	preload("audio.gd").new().start(drive)
+	drive.add_child(preload("drizzle.gd").new())
+	preload("ride.gd").new().start(drive)
+	if OS.get_environment("RAIN_ONBOARD") == "1":
+		drive.camera.set_mode(ChaseCamera.COCKPIT)
+		drive.hud.hide()
 	drive.race.race_started.connect(_grid)
 	if drive.race.in_race():
 		_grid()
@@ -36,16 +46,32 @@ func _ready() -> void:
 		preload("film.gd").new().start(drive)
 
 
+# The garage rebuilds the visual model and lights on the same Car. Wait
+# until CarLights.setup has finished before fitting the new body.
+func _part_added(part: Node) -> void:
+	if part is CarLights:
+		_fit_player.call_deferred()
+
+
+func _fit_player() -> void:
+	var car := drive.car
+	if car.definition.id != "roadster" or car.model() == null or car.model().scene.has_node("Windscreen"):
+		return
+	_prepare(car)
+	preload("windscreen.gd").new().fit(car)
+	if racing:
+		preload("instruments.gd").new().fit(car)
+
+
 func _grid() -> void:
 	CarLights.set_floodlit(false)
 	for competitor: Competitor in drive.race.competitors:
-		if competitor.car != drive.car:
+		if competitor.car != drive.car and competitor.car.definition.id == "roadster" and competitor.car.model() != null:
 			_prepare(competitor.car)
+			_spray(competitor.car)
 
 
 func _prepare(car: Car) -> void:
-	if car.model() == null or car.definition.id != "roadster":
-		return
 	var paint := car.model().paint_material
 	paint.metallic = 0.44
 	paint.roughness = 0.19
@@ -69,7 +95,6 @@ func _prepare(car: Car) -> void:
 		beads.shader = preload("beads.gdshader")
 		enamel.next_pass = beads
 		preload("detail.gd").new().apply(car, racing)
-		car.add_child(preload("water.gd").new())
 	for mesh: MeshInstance3D in car.find_children("*", "MeshInstance3D", true, false):
 		if mesh.mesh == null:
 			continue
@@ -110,7 +135,13 @@ func _prepare(car: Car) -> void:
 	rear.light_volumetric_fog_energy = 0.3
 	rear.omni_range = 2.0
 	rear.light_specular = 0.12
-	car.add_child(preload("spray.gd").new())
+
+
+func _spray(car: Car) -> void:
+	var spray := preload("spray.gd").new()
+	if car == drive.car:
+		spray.grip = drive.get_node("WetGrip")
+	car.add_child(spray)
 
 
 # Remove only the aero inserts, retaining the split spokes, hubs,

@@ -1,6 +1,6 @@
 extends RefCounted
-## The exterior-view driver is in the rest pose of the Roadster's left seat.
-## All parts share one mesh. The visor and shell use a glossier finish.
+## The fixed helmet, harness and suit follow the exterior body visibility.
+## Arms and hands track the steering wheel in both camera modes.
 
 const CENTER := Vector3(-0.409, 0.0, 0.428)
 const IVORY := Color("#f7f4ea")
@@ -30,6 +30,9 @@ func fit(shell: Node3D) -> void:
 	driver.mesh = _finish(0.64, 0.0, mesh)
 	glass.add_child(driver)
 	driver.transform = glass.global_transform.affine_inverse() * shell.global_transform
+	var wheel := shell.find_child("steering_wheel", true, false) as Node3D
+	if wheel != null:
+		preload("gloves.gd").new().fit(shell, wheel, CENTER)
 
 
 func _finish(roughness: float, metal: float, mesh: ArrayMesh = null) -> ArrayMesh:
@@ -109,13 +112,6 @@ func _suit() -> void:
 	_oval(Vector3(0, 0.737, -0.043), Vector3(0.245, 0.075, 0.109), CLOTH)
 	_oval(Vector3(0, 0.796, 0), Vector3(0.087, 0.087, 0.103), INK)
 	for side in [-1.0, 1.0]:
-		var shoulder := Vector3(0.184 * side, 0.735, -0.052)
-		var elbow := Vector3(0.225 * side, 0.581, -0.285)
-		var hand := Vector3(0.172 * side, 0.708, -0.609)
-		_sleeve(shoulder, elbow, 0.070)
-		_sleeve(elbow, hand, 0.053)
-		_oval(hand, Vector3(0.043, 0.060, 0.047), INK)
-		_oval(hand + Vector3(-side * 0.024, 0.025, 0.004), Vector3(0.024, 0.037, 0.029), INK)
 		_harness(side)
 
 
@@ -132,11 +128,6 @@ func _harness(side: float) -> void:
 		_quad(a - width, a + width, b + width, b - width, TEAL)
 		_quad(a + width, a + width * 1.14, b + width * 1.14, b + width, GOLD)
 		_quad(a - width * 1.14, a - width, b - width, b - width * 1.14, GOLD)
-
-
-func _sleeve(a: Vector3, b: Vector3, radius: float) -> void:
-	var rotation := Basis(Quaternion(Vector3.UP, (b - a).normalized()))
-	_oval((a + b) * 0.5, Vector3(radius, a.distance_to(b) * 0.5 + 0.044, radius), CLOTH, rotation)
 
 
 func _oval(center: Vector3, radii: Vector3, color: Color, rotation := Basis.IDENTITY) -> void:

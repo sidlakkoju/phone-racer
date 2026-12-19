@@ -361,6 +361,20 @@ void fragment() {
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.3;
 	vec3 n = nstr > 0.001 ? world_normal(normalize(world_nrm), nh.rg, nstr) : normalize(world_nrm);
+#ifdef WET_ROAD
+	// Short-lived capillary waves at drop impacts. Fade them out once
+	// the projected footprint can no longer resolve the crest.
+	float still = puddle * (1.0 - trail) * (1.0 - smoothstep(0.012, 0.045, max(sdw.x, sdw.y)));
+	if (still > 0.001) {
+		vec2 cell = wp * 1.65;
+		vec3 seed = textureLod(noise_map, floor(cell) * 0.035, 0.0).rgb;
+		float age = fract(wet_time * (1.32 + seed.x) + 17.0 * seed.y);
+		vec2 q = fract(cell) - (0.25 + 0.5 * seed.yz);
+		float wave = (length(q) - age * 0.24) * 36.0;
+		float slope = wave * exp(-wave * wave) * (1.0 - age);
+		n.xz += still * 0.028 * slope * q / max(length(q), 0.001);
+	}
+#endif
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	EMISSION += flood_light(world_pos, n, ALBEDO, ROUGHNESS, CAMERA_POSITION_WORLD);
 	FAR_SHADOW_APPLY(world_pos, n)
