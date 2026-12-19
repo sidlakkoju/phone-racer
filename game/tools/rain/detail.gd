@@ -10,6 +10,9 @@ var surface := SurfaceTool.new()
 
 func apply(car: Car, race_trim := false) -> void:
 	var shell := car.model().scene
+	_finish_glass(car, shell)
+	_finish_wheels(car)
+	_finish_carbon(car, shell)
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_intake()
 	_lenses()
@@ -28,6 +31,66 @@ func apply(car: Car, race_trim := false) -> void:
 			_seal(glass, shell)
 			var trim := _finish(door, "WindowRubberAndRelease")
 			trim.transform = door.global_transform.affine_inverse() * shell.global_transform
+
+
+# Door, roof and windshield are surfaces of the original moving body.
+# Preserve those nodes so the existing cockpit camera can still hide them.
+func _finish_glass(car: Car, shell: Node3D) -> void:
+	const Screen := preload("windscreen.gd")
+	for pane: MeshInstance3D in shell.find_children("glass*", "MeshInstance3D", true, false):
+		for i in pane.mesh.get_surface_count():
+			var glass := pane.get_active_material(i) as StandardMaterial3D
+			if glass == null or glass.resource_name not in ["glass", "glass_ws"]:
+				continue
+			if glass.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
+				# The roof is opaque. Keep its depth and the existing reflection probe.
+				var roof := glass.duplicate() as StandardMaterial3D
+				roof.albedo_color = Color("#1c2c30")
+				roof.roughness = 0.075
+				roof.metallic = 0.48
+				var rain := ShaderMaterial.new()
+				rain.shader = preload("beads.gdshader")
+				roof.next_pass = rain
+				car.model()._set_surface(pane, i, roof)
+				continue
+			var layer := ShaderMaterial.new()
+			layer.shader = preload("laminate.gdshader")
+			if glass.resource_name == "glass_ws":
+				layer.resource_name = "LaminatedScreen"
+				layer.set_shader_parameter("windscreen", true)
+				layer.set_shader_parameter("pivot", Screen.PIVOT)
+				layer.set_shader_parameter("arc", Screen.ARC)
+				layer.set_shader_parameter("reach", Screen.REACH)
+				layer.set_shader_parameter("stroke", Screen.STROKE)
+			car.model()._set_surface(pane, i, layer)
+
+
+func _finish_wheels(car: Car) -> void:
+	for wheel: MeshInstance3D in car.find_children("wheel_??", "MeshInstance3D", true, false):
+		for i in wheel.mesh.get_surface_count():
+			var source := wheel.get_active_material(i) as StandardMaterial3D
+			if source == null or source.resource_name != "tyre_wall":
+				continue
+			var tyre := ShaderMaterial.new()
+			tyre.shader = preload("tyre.gdshader")
+			tyre.set_shader_parameter("markings", source.albedo_texture)
+			tyre.set_shader_parameter("relief", source.normal_texture)
+			tyre.set_shader_parameter("radius", wheel.get_aabb().size.y * 0.5)
+			car.model()._set_surface(wheel, i, tyre)
+
+
+# Road grit takes the sheen off the low-mounted splitter and sill.
+func _finish_carbon(car: Car, shell: Node3D) -> void:
+	for part: MeshInstance3D in shell.find_children("body*", "MeshInstance3D", true, false):
+		for i in part.mesh.get_surface_count():
+			var material := part.get_active_material(i) as StandardMaterial3D
+			if material == null or material.resource_name != "carbon":
+				continue
+			var satin := material.duplicate() as StandardMaterial3D
+			satin.roughness = 0.45
+			satin.clearcoat = 0.23
+			satin.clearcoat_roughness = 0.29
+			car.model()._set_surface(part, i, satin)
 
 
 func _finish(parent: Node3D, label: String) -> MeshInstance3D:

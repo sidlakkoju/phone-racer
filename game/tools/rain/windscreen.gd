@@ -9,6 +9,7 @@ const STROKE := 0.445
 
 var car: Car
 var blade := ShaderMaterial.new()
+var outside: ShaderMaterial
 var panes: Array[ShaderMaterial] = []
 var glass: Array[MeshInstance3D] = []
 var age := 1.4
@@ -27,6 +28,11 @@ func fit(target: Car) -> void:
 		var source := body.find_child(part, true, false) as MeshInstance3D
 		if source == null:
 			continue
+		if part == "glass":
+			for i in source.mesh.get_surface_count():
+				var layer := source.get_active_material(i)
+				if layer is ShaderMaterial and layer.resource_name == "LaminatedScreen":
+					outside = layer
 		# Use the authored pane contours. No overlay on pillars or the dash.
 		var pane := ShaderMaterial.new()
 		pane.shader = preload("droplets.gdshader")
@@ -95,8 +101,11 @@ func _process(delta: float) -> void:
 	blade.set_shader_parameter("angle", angle)
 	rain_time += delta
 	flow += delta * (air * 0.091 - 0.005)
+	var cycle := Vector4(age, previous, rain_time, flow)
+	if outside != null and not car.model().interior_view:
+		outside.set_shader_parameter("cycle", cycle)
 	for i in panes.size():
 		glass[i].visible = car.model().interior_view
 		if glass[i].visible:
-			panes[i].set_shader_parameter("cycle", Vector4(age, previous, rain_time, flow))
+			panes[i].set_shader_parameter("cycle", cycle)
 			panes[i].set_shader_parameter("air", air)

@@ -36,11 +36,15 @@ Without a phone, drive with the keyboard or send fake input with `python3 tools/
 
 ### Roadster after rain (desktop experiment)
 
-After building and importing the project, run `tools/rain.sh onboard` to drive the green No. 07 Roadster from the cockpit at Monkey Raceway. The HUD starts hidden. The dash shows speed, drive direction, throttle, braking and ABS or traction control activity. Listen for the wiper reversing, drops hitting the roof and water thrown up on either side of the car.
+After building and importing the project, run `tools/rain.sh onboard` to drive the green No. 07 Roadster from the cockpit at Monkey Raceway. The HUD starts hidden. The dash shows speed, drive direction, throttle, braking and ABS or traction control activity. The screen above the dash shows a live view behind the car. Listen for the wiper reversing, drops hitting the roof and water thrown up on either side of the car.
 
 - `tools/rain.sh` starts in chase view with the HUD. Press **C** to switch cameras and **L** to race.
 - `tools/rain.sh film` follows an AI driver, cutting between the cockpit, tracking shots and a trackside pass. Press **Esc** to exit.
 - `tools/rain.sh bench` runs the 12-car chase benchmark at native render scale with TAA.
+
+The low sun breaks through cloud over the pit straight. For diffuse light, use `RAIN_SKY=overcast tools/rain.sh`. Exterior cameras pick up the underside of the Roadster in standing water. The reflection follows the slope under the tires, so it is approximate where the track curves over a crest.
+
+The Roadster's new motor sound also works in the regular game after a native rebuild. Accelerate from rest, lift, then brake to hear the launch thump, rising motor and reduction gears, and the softer note on regeneration. You can still adjust motor whine, gear rush, inverter and fan volume separately.
 
 In free drive, the tires lose grip with speed and water depth. The simulation combines the two contact patches on each axle according to wheel load. The Roadster starts with its suction fans off, so leave more room to brake. Races, hot laps and the film keep the standard handling. The tires leave visible trails that refill over 3.5 seconds. Those trails do not change grip for following cars.
 
