@@ -56,13 +56,26 @@ void fragment() {
 		pigment = mix(pigment, pearl, ring);
 		vinyl = max(vinyl, max(disc, ring));
 	}
-	// Diffuse spray residue low on the flanks, under the clear water film.
-	vec2 st = vec2(p.z + 0.53 * p.x, p.y + 0.11 * p.z);
-	vec4 dirt = texture(grain, st * vec2(0.39, 0.94));
-	float salt = (1.0 - smoothstep(0.23, 0.52, p.y)) * smoothstep(0.32, 0.76, dirt.g);
-	ALBEDO = mix(pigment, vec3(0.135, 0.129, 0.115), 0.25 * salt);
-	METALLIC = mix(0.57, 0.08, vinyl);
-	ROUGHNESS = 0.217 + 0.06 * dirt.b + 0.09 * salt;
-	CLEARCOAT = 1.0;
-	CLEARCOAT_ROUGHNESS = 0.026 + 0.043 * salt;
+	// Spray leaving the front shoulder streaks up and aft. Use both a
+	// broad damp stain and smaller deposits picked up behind each wheel.
+	vec2 st = vec2(p.z + 0.53 * p.x, p.y - 0.115 * p.z);
+	vec4 dust = texture(grain, st * vec2(0.61, 2.4));
+	vec4 flecks = texture(grain, st * vec2(4.6, 7.0));
+	float wake = smoothstep(-1.24, -0.96, p.z) * (1.0 - smoothstep(-0.91, 0.5, p.z));
+	wake += smoothstep(1.70, 1.95, p.z);
+	float limit = 0.39 + 0.23 * wake + 0.24 * (dust.g - 0.5);
+	float grime = (1.0 - smoothstep(0.17, limit, p.y))
+		* smoothstep(0.29, 0.8, 0.42 * dust.r + 0.58 * flecks.g);
+	// Fine flakes and clearcoat texture are filtered with the surface
+	// footprint, so the flanks keep a stable reflection from chase distance.
+	vec2 uv = vec2(p.x + p.z, p.y + p.z * 0.28);
+	vec4 peel = texture(grain, uv * 5.3);
+	vec3 flake = texture(grain, uv * 31.7).rgb - 0.5;
+	float metal = (1.0 - vinyl) * (1.0 - grime);
+	pigment *= 1.0 + metal * 0.11 * flake.r;
+	ALBEDO = mix(pigment, vec3(0.129, 0.109, 0.083), 0.29 * grime);
+	METALLIC = 0.08 + 0.56 * metal;
+	ROUGHNESS = 0.207 + 0.045 * peel.b + 0.12 * grime + 0.011 * flake.g;
+	CLEARCOAT = 1.0 - 0.25 * grime;
+	CLEARCOAT_ROUGHNESS = 0.05 + 0.018 * peel.g + 0.08 * grime;
 }

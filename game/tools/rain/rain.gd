@@ -36,6 +36,7 @@ func _ready() -> void:
 	preload("audio.gd").new().start(drive)
 	drive.add_child(preload("drizzle.gd").new())
 	preload("ride.gd").new().start(drive)
+	preload("reflection.gd").new().start(drive)
 	if OS.get_environment("RAIN_ONBOARD") == "1":
 		drive.camera.set_mode(ChaseCamera.COCKPIT)
 		drive.hud.hide()
@@ -59,6 +60,7 @@ func _fit_player() -> void:
 		return
 	_prepare(car)
 	preload("windscreen.gd").new().fit(car)
+	preload("cabin.gd").new().fit(car)
 	if racing:
 		preload("instruments.gd").new().fit(car)
 
@@ -94,7 +96,6 @@ func _prepare(car: Car) -> void:
 		var beads := ShaderMaterial.new()
 		beads.shader = preload("beads.gdshader")
 		enamel.next_pass = beads
-		preload("detail.gd").new().apply(car, racing)
 	for mesh: MeshInstance3D in car.find_children("*", "MeshInstance3D", true, false):
 		if mesh.mesh == null:
 			continue
@@ -119,6 +120,8 @@ func _prepare(car: Car) -> void:
 			glass.roughness = 0.015
 			glass.clearcoat_enabled = false
 			car.model()._set_surface(mesh, i, glass)
+	if car == drive.car:
+		preload("detail.gd").new().apply(car, racing)
 	# The low-beam projector compensates for grazing incidence on the road.
 	# Applying that gain to a vertical bumper blows it out in close traffic.
 	var lights := car.get_node("Lights") as CarLights
@@ -196,3 +199,34 @@ func _overcast(lighting: Lighting) -> void:
 	lighting.sun.light_energy = 0.78
 	lighting.sun.light_angular_distance = 12.0
 	lighting.sun.light_specular = 0.0
+	if OS.get_environment("RAIN_SKY") != "overcast":
+		_sunbreak(lighting, sky)
+
+
+# Light through the thinning cloud in the direction of the pit straight.
+func _sunbreak(lighting: Lighting, sky: ShaderMaterial) -> void:
+	var to_sun := Vector3(1.0, 0.178, 0.078).normalized()
+	sky.set_shader_parameter("sunbreak", true)
+	sky.set_shader_parameter("horizon", preload("res://tools/rain/assets/kloppenheim_01_puresky.hdr"))
+	sky.set_shader_parameter("to_sun", to_sun)
+	var env := lighting.env
+	env.tonemap_exposure = 0.91
+	env.tonemap_agx_contrast = 1.39
+	env.adjustment_contrast = 1.105
+	env.adjustment_saturation = 1.04
+	env.fog_density = 0.00195
+	env.fog_light_color = Color("#97abc5")
+	env.fog_sun_scatter = 0.12
+	env.fog_aerial_perspective = 0.14
+	env.volumetric_fog_density = 0.00071
+	env.volumetric_fog_albedo = Color("#e1e7f0")
+	env.volumetric_fog_anisotropy = 0.53
+	env.volumetric_fog_temporal_reprojection_amount = 0.71
+	env.glow_intensity = 0.36
+	env.glow_hdr_threshold = 1.6
+	var sun := lighting.sun
+	sun.basis = Basis.looking_at(-to_sun)
+	sun.light_color = Color("#ffca8f")
+	sun.light_energy = 2.68
+	sun.light_angular_distance = 1.6
+	sun.light_specular = 0.093

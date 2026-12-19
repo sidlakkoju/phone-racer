@@ -2,15 +2,15 @@ extends Camera3D
 ## Times are shot lengths in seconds. Tracking offsets and focus targets are
 ## in the Roadster's local frame. A duration alone selects a trackside pan.
 const SHOTS := [
-	[3.55, Vector3(2.1, 0.82, -3.90), Vector3(3.4, 0.34, -5.3), 26.5, Vector3(0.18, 0.15, -0.75)],
-	[3.35, Vector3(-3.50, 0.54, 5.76), Vector3(-2.1, 0.78, 6.4), 25.0, Vector3(0, 0.16, 0.18)],
+	[3.55, Vector3(2.6, 0.53, -4.23), Vector3(3.45, 0.12, -5.25), 28.0, Vector3(0.15, 0.075, -0.66)],
+	[3.35, Vector3(-3.50, 0.04, 5.76), Vector3(-2.1, 0.59, 6.4), 26.5, Vector3(0, -0.04, 0.18)],
 	[3.4, "cockpit"],
-	[4.1, Vector3(-2.55, 0.22, -5.8), Vector3(-4.4, 0.64, -5.6), 24.0, Vector3(0, 0.13, -0.28)],
+	[4.1, Vector3(-2.55, -0.09, -6.3), Vector3(-4.4, 0.36, -5.6), 25.0, Vector3(0, -0.07, -0.35)],
 	[3.6, "cockpit"],
-	[3.2, Vector3(3.85, 0.36, 3.08), Vector3(3.1, 0.63, 5.3), 29.0, Vector3(0.40, 0.21, 0.72)],
+	[3.2, Vector3(4.28, 0.24, 3.75), Vector3(3.1, 0.47, 5.3), 30.0, Vector3(0.25, 0.12, 0.50)],
 	[2.8],
-	[3.3, Vector3(1.4, 1.04, 6.7), Vector3(-1.85, 5.7, 10.2), 32.0, Vector3(0, 0.17, -0.72)],
-	[3.8, Vector3(3.78, 0.48, -5.84), Vector3(1.15, 0.12, -5.4), 26.0, Vector3(0, 0.12, -0.25)],
+	[3.3, Vector3(2.3, 0.37, 5.5), Vector3(-1.45, 4.37, 8.76), 30.0, Vector3(0, 0.17, -0.72)],
+	[3.8, Vector3(3.92, 0.46, -5.84), Vector3(1.15, -0.06, -5.4), 26.0, Vector3(0, 0.02, -0.25)],
 	[4.2, Vector3(-3.68, 0.5, 5.45), Vector3(-1.15, 1.18, 7.8), 25.0, Vector3(0, 0.14, 0.1)],
 ]
 

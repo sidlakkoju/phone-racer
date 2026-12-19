@@ -40,6 +40,8 @@ uniform sampler2D pit_profile : filter_linear, repeat_disable;
 #ifdef WET_ROAD
 uniform sampler2D wheel_paths : filter_linear, repeat_enable;
 uniform float wet_time;
+uniform sampler2D reflection : source_color, filter_linear, repeat_disable;
+uniform vec4 reflected_eye;
 #endif
 
 varying vec3 world_pos;
@@ -373,6 +375,23 @@ void fragment() {
 		float wave = (length(q) - age * 0.24) * 36.0;
 		float slope = wave * exp(-wave * wave) * (1.0 - age);
 		n.xz += still * 0.028 * slope * q / max(length(q), 0.001);
+	}
+	// Restrict this pass to the matching camera. The rear-view display and
+	// the environment probes see the same asphalt from other viewpoints.
+	if (reflected_eye.w > 0.0 && distance(CAMERA_POSITION_WORLD, reflected_eye.xyz) < 0.03) {
+		vec2 uv = vec2(SCREEN_UV.x, 1.0 - SCREEN_UV.y);
+		// The broken film between pools scatters the reflection along the
+		// sightline. Only standing water resolves the spokes and lettering.
+		float polish = mix(film * film, 1.0, puddle) * (1.0 - trail);
+		uv += (nh.rg - 0.5) * vec2(0.031, 0.085) * (1.0 - 0.83 * polish);
+		uv.y += (hairlines.r - 0.5) * 0.011;
+		vec4 bottom = textureLod(reflection, uv, 0.0);
+		float cover = bottom.a * (0.17 + 0.69 * polish) * (1.0 - 0.66 * trail);
+		float grazing = 1.0 - clamp(dot(normalize(CAMERA_POSITION_WORLD - world_pos), n), 0.0, 1.0);
+		float fresnel = 0.026 + 0.974 * pow(grazing, 5.0);
+		ROUGHNESS = mix(ROUGHNESS, 0.93, cover);
+		SPECULAR *= 1.0 - cover;
+		EMISSION += bottom.rgb * fresnel * cover * 1.18;
 	}
 #endif
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);

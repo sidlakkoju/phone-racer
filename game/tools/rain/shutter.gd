@@ -24,10 +24,13 @@ void main() {
 	vec4 color = texelFetch(color_in, p, 0);
 	float weight = 1.0;
 	if (length(span * params.size) > 1.0) {
+		// Interleave shutter times across neighbouring pixels so fast
+		// spokes and track paint don't break into equally spaced copies.
+		float jitter = fract(52.982 * fract(dot(vec2(p), vec2(0.06711056, 0.00583715)))) - 0.5;
 		// Exclude slower foreground pixels from streaks crossing the silhouette.
 		for (int i = -8; i <= 8; ++i) {
 			if (i == 0) continue;
-			vec2 q = uv + span * (float(i) / 16.0);
+			vec2 q = uv + span * ((float(i) + jitter) / 16.0);
 			float tap = length(textureLod(velocity, q, 0).rg * params.size);
 			float w = smoothstep(0.05, 0.48, tap / max(speed, 0.01));
 			color += textureLod(color_in, q, 0) * w;

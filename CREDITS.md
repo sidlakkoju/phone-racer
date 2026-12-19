@@ -37,6 +37,7 @@ Bridge and tunnel kit (ambientCG, 2K JPG zips from the same address, unpacked in
 
 The desktop experiment uses these [CC0 assets from Poly Haven](https://polyhaven.com/license) in `game/tools/rain/assets/`.
 
+- [Kloppenheim 01 (Pure Sky)](https://polyhaven.com/a/kloppenheim_01_puresky) by Greg Zaal and Jarod Guest, 2K HDR sky for the low sun after rain.
 - [Misty Pines](https://polyhaven.com/a/misty_pines) by Greg Zaal, 2K HDR panorama for ambient lighting and reflections.
 - [Fir Tree 01](https://polyhaven.com/a/fir_tree_01) by Rob Tuytel and Rico Cilliers, 1K bark and twig diffuse maps and twig alpha mask for the procedural fir trees.
 
