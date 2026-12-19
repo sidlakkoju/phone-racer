@@ -26,6 +26,14 @@ func _run() -> void:
 	var car := drive.car
 	_check(Lighting.content_paths(3) == Lighting.content_paths(1), "Rain reuses the Golden sky pack")
 	drive.set_lighting(3)
+	# Headless runs may finish before CarAudio is ready. Exercise the real bank
+	# and decoder directly so an empty platform decoder can't silently pass.
+	var audio := drive.audio.get_node("RainAudio")
+	for i in 3:
+		audio._prepare()
+	_check(audio.spray.size() == 2 and audio.spray[0].stream.get_length() > 0.0, "Spray decodes for both sides")
+	_check(audio.roof != null and audio.roof.stream.get_length() > 0.0, "Roof rain decodes")
+	_check(audio.blade != null and audio.blade.stream.get_length() > 0.0, "Wiper decodes")
 	var helmet: Mesh
 	for id: String in ["gt3rs", "classic", "roadster"]:
 		drive.race.settings.car = CarCatalog.index_of(id)

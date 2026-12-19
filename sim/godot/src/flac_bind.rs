@@ -1,9 +1,5 @@
-//! FLAC for the web build's baked sound effects (BakedSfx in game/scripts/audio): the
-//! bake compresses each clip's 16-bit PCM losslessly, and the web build decodes a clip
-//! the first time it is needed. Native builds render their clips and never call this.
-//!
-//! The encoder is only on desktop, where the bake runs; the decoder is on desktop (for
-//! the test that checks a round trip is bit-exact) and the web. iOS has neither.
+//! BakedSfx compresses 16-bit PCM losslessly on desktop. All platforms decode
+//! the rain bank, and web builds also decode the main sound effects bank.
 
 use godot::prelude::*;
 
@@ -35,37 +31,28 @@ impl NativeFlac {
     }
 
     /// Decodes a 16-bit FLAC stream back to the interleaved 16-bit little-endian PCM
-    /// it was made from. Empty if it fails, or on iOS.
+    /// it was made from. Empty if decoding fails.
     #[func]
     fn decode(flac: PackedByteArray) -> PackedByteArray {
-        #[cfg(not(target_os = "ios"))]
-        {
-            match codec::decode(flac.as_slice()) {
-                Ok(bytes) => PackedByteArray::from(bytes.as_slice()),
-                Err(e) => {
-                    godot_error!("NativeFlac.decode: {e}");
-                    PackedByteArray::new()
-                }
+        match codec::decode(flac.as_slice()) {
+            Ok(bytes) => PackedByteArray::from(bytes.as_slice()),
+            Err(e) => {
+                godot_error!("NativeFlac.decode: {e}");
+                PackedByteArray::new()
             }
-        }
-        #[cfg(target_os = "ios")]
-        {
-            let _ = flac;
-            PackedByteArray::new()
         }
     }
 }
 
-#[cfg(not(target_os = "ios"))]
 mod codec {
     /// FLAC's usual block size. With LPC up to order 12 it comes within 0.3% of the
     /// reference encoder's best setting on these clips (`flac --best -e -p`).
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(not(any(target_os = "ios", target_family = "wasm")))]
     const BLOCK: usize = 4096;
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(not(any(target_os = "ios", target_family = "wasm")))]
     const LPC_ORDER: usize = 12;
 
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(not(any(target_os = "ios", target_family = "wasm")))]
     pub fn encode(pcm: &[u8], channels: usize, rate: usize) -> Result<Vec<u8>, String> {
         use flacenc::component::BitRepr;
         use flacenc::error::Verify;
@@ -116,7 +103,7 @@ mod codec {
         Ok(out)
     }
 
-    #[cfg(all(test, not(target_family = "wasm")))]
+    #[cfg(all(test, not(any(target_os = "ios", target_family = "wasm"))))]
     mod tests {
         /// Noise with some tone and silence in it, mono and stereo, of lengths that
         /// do and don't fill the last block: each comes back exactly.

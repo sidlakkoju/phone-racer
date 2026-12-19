@@ -10,6 +10,8 @@ crate-type = ["cdylib"]
 racer_core = { path = "../core" }
 racer_tune = { path = "../tune" }
 glam = { workspace = true }
+# Every platform plays the baked rain clips. Only desktop builds bake them.
+claxon = "0.4"
 godot-core = { version = "=0.5.6", default-features = false }
 
 # The audio streams are mixed on Godot's audio thread natively; the web build is
@@ -19,11 +21,6 @@ godot = { version = "0.5.6", features = ["api-4-7", "experimental-threads"] }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 godot = { version = "0.5.6", features = ["api-4-7", "experimental-wasm", "experimental-wasm-nothreads"] }
-
-# FLAC for the web build's baked sound effects (flac_bind.rs): the bake encodes on
-# desktop, the web decodes. iOS uses neither.
-[target.'cfg(not(target_os = "ios"))'.dependencies]
-claxon = "0.4"
 
 [target.'cfg(not(any(target_os = "ios", target_family = "wasm")))'.dependencies]
 flacenc = { version = "0.5", default-features = false }
