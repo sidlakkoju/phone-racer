@@ -36,7 +36,7 @@ async function drive(label) {
 			if (p === this.MAX_COMBINED_TEXTURE_IMAGE_UNITS) return combined;
 			return getParameter.call(this, p);
 		};
-		window.__units = { programs: 0, over: [], unused: [], drops: false, spray: false };
+		window.__units = { programs: 0, over: [], unused: [], drops: false, spray: false, falling: false, cockpitLinks: 0 };
 		const wet = new WeakMap();
 		const counts = new WeakMap();
 		const drawn = new WeakSet();
@@ -59,10 +59,12 @@ async function drive(label) {
 		const link = P.linkProgram;
 		P.linkProgram = function (program) {
 			const result = link.call(this, program);
+			if (window.__switching) window.__units.cockpitLinks++;
 			const n = this.getProgramParameter(program, this.ACTIVE_UNIFORMS) || 0;
 			const names = [];
 			for (let i = 0; i < n; i++) {
 				const u = this.getActiveUniform(program, i);
+				if (u?.name.endsWith('m_eye_speed')) wet.set(program, 'falling');
 				if (u?.name.endsWith('m_cycle')) wet.set(program, 'drops');
 				if (u?.name.includes('m_contacts[')) wet.set(program, 'spray');
 				if (u && SAMPLERS.has(u.type)) for (let k = 0; k < u.size; k++) names.push(u.name);
@@ -101,14 +103,17 @@ async function drive(label) {
 	await sleep(3000);
 	if (rain) {
 		// Chase → far chase → hood → cockpit.
+		await page.evaluate(() => { window.__switching = true; });
 		for (let i = 0; i < 3; i++) { await page.keyboard.press('c'); await sleep(400); }
+		await page.evaluate(() => { window.__switching = false; });
 	}
 	await sleep(3000);
 	await page.keyboard.up('ArrowUp');
 	await sleep(1000);
 	const units = await page.evaluate(() => window.__units);
 	if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}_${label}.png` });
-	if (rain) check(units.drops && units.spray, 'rain: drew the wet windshield and tire spray while driving');
+	if (rain) check(units.drops && units.spray && units.falling, 'rain: drew falling water, wet windshield and tire spray while driving');
+	if (rain) check(units.cockpitLinks === 0, 'rain: no new shader links on the first cockpit switch');
 	check(units.programs > 50, `${label}: ${units.programs} shaders built`);
 	check(refused.length === 0, `${label}: no draws refused for sharing a texture unit` + (refused.length ? ` (${refused[0]})` : ''));
 	check(broken.length === 0, `${label}: every shader compiles` + (broken.length ? ` (${broken[0]})` : ''));

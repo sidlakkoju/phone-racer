@@ -45,7 +45,9 @@ func _boot() -> void:
 	_drive.resolve_track()
 	_track = _drive.get_node("RaceTrack")
 	await pacer.frame()
-	_track.defer_terrain_collision = WebPage.touch() and _track.elevated
+	# Show the interactive garage while the far shadow, collision body
+	# and driving programs finish. warm_up_first gates an immediate start.
+	_track.defer_terrain_collision = _track.elevated
 	await _track.prepare(pacer)
 	_line = RacingLine.new(_track, CarLimits.new(car.load_tuning()))
 	_phase = 1
@@ -55,8 +57,7 @@ func _boot() -> void:
 	await _track.finish(pacer)
 	_phase = 3
 	_drive.prebuilt_line = _line
-	# The tree entry (terrain collision, the scene's own setup) is one block: let the
-	# card say so, and draw it, before it starts.
+	# Draw the card before the scene enters the tree and draws the garage.
 	WebPage.loading("Finishing up", -1.0)
 	await pacer.frame()
 	await pacer.frame()

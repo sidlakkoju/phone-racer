@@ -20,7 +20,7 @@ const SURFACES := ["wing", "flap", "bargeboards", "fans"]
 var _grid := PackedVector2Array()
 var _route := PackedVector2Array()
 var _risers := PackedVector2Array()
-var spill: SpotLight3D
+var spill: Light3D
 var acceleration := Vector2.ZERO
 var _velocity := Vector3.ZERO
 var _pane := Rect2()
@@ -42,13 +42,23 @@ func attach(target: Car, screen: MeshInstance3D) -> SubViewport:
 		var vp := _attach(target, screen, SIZE, MAP_CENTER, MAP_SIZE)
 		# Backlight spill onto the adjacent grip, console and overwrap at night.
 		# The panel is in model space. Aim aft so the screen cannot light itself.
-		spill = SpotLight3D.new()
+		# Tail lamps already prepare a local point light on WebGL. Match
+		# that path so entering the cabin doesn't link spot programs for
+		# every surface the backlight touches, including the moving wiper.
+		if Graphics.web():
+			var lamp := OmniLight3D.new()
+			lamp.omni_range = 0.54
+			lamp.position = Vector3(0.0, 0.685, -0.27)
+			spill = lamp
+		else:
+			var lamp := SpotLight3D.new()
+			lamp.position = Vector3(0.0, 0.685, -0.35)
+			lamp.rotation.y = PI
+			lamp.spot_range = 0.64
+			lamp.spot_angle = 82.0
+			lamp.spot_angle_attenuation = 0.55
+			spill = lamp
 		spill.name = "PanelGlow"
-		spill.position = Vector3(0.0, 0.685, -0.35)
-		spill.rotation.y = PI
-		spill.spot_range = 0.64
-		spill.spot_angle = 82.0
-		spill.spot_angle_attenuation = 0.55
 		spill.light_color = Color("ff3930")
 		spill.light_energy = 0.055
 		spill.light_size = 0.022

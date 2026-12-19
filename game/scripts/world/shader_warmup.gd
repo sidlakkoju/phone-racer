@@ -15,7 +15,7 @@ extends Node3D
 ## spot, both, and a spot with shadows, each light black and 0.2 m across, in front of
 ## a camera of its own high above the world, out of reach of the scene's lights.
 ## Proxies go up in batches sized to keep frames short and come down two frames later,
-## offscreen during the first touch menu or behind the loading card otherwise.
+## offscreen during the first menu or behind the loading card otherwise.
 ## The materials come from every GeometryInstance3D in the scene, hidden ones too,
 ## plus a spare of each racing car drawn as a car nobody watches (the grid and AI).
 ## Showroom warms a parked preview's detailed model when it is first selected.
@@ -86,7 +86,7 @@ var _batch := FIRST_BATCH
 var _up: Array = []
 var _cells: Array[Node3D] = []
 var _rig: Node3D
-## On the first touch-web load the menu keeps its camera and can accept
+## On the first web load the menu keeps its camera and can accept
 ## input as soon as it has drawn. Only the tiny proxies use this viewport.
 var background := false
 ## First look at a new sky. Only prepare the visible scene, without spawning
@@ -135,6 +135,9 @@ func _run() -> void:
 	if not is_inside_tree():
 		return
 	if background:
+		# A visible menu must not start by linking FIRST_BATCH * 2
+		# programs on one frame, before we know this GPU's link time.
+		_batch = 1
 		_background_view = SubViewport.new()
 		_background_view.size = Vector2i(128, 64)
 		_background_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -150,7 +153,6 @@ func _run() -> void:
 			if camera == null:
 				_finish()
 				return
-			_batch = 1
 			var start := Time.get_ticks_usec()
 			_plan()
 			plan_usec = Time.get_ticks_usec() - start
@@ -206,7 +208,7 @@ func _process(_delta: float) -> void:
 		if _up.is_empty():
 			_finish()
 		return
-	if preview:
+	if background:
 		# A single cold WebGL link can already take a whole frame.
 		_batch = mini(_batch + 1, 4) if took < 20000 else 1
 	elif took < FAST_USEC:
@@ -303,6 +305,9 @@ func _add_spares() -> void:
 		if drive != null and drive.lighting().preset.key == "rain":
 			c.set_rain(true)
 		Graphics.apply_car(c, false)
+		# The dashboard casts shadows only inside the car. Capture those
+		# variants and the live instrument surface on the hidden spare.
+		c.set_interior_view(true)
 		if def.id == "roadster":
 			# A bump on the way to the circuit can arm auto-landing. Warm
 			# both exhaust draws on the spare, without starting a flight.
