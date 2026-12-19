@@ -114,9 +114,32 @@ func _road() -> void:
 	track.free()
 
 
+func _camera() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(1600, 760)
+	root.add_child(viewport)
+	var eye := Camera3D.new()
+	viewport.add_child(eye)
+	eye.position = Vector3(4.0, 1.5, 2.0)
+	eye.look_at(Vector3(-2.0, 1.0, -3.0))
+	for keep in [Camera3D.KEEP_HEIGHT, Camera3D.KEEP_WIDTH]:
+		eye.keep_aspect = keep
+		var frame := preload("res://scripts/rain/metal_rays.gd").camera_packet(eye, true)
+		_check(frame.size() == 16 and frame[3] == 1.0, "Wet camera packet layout")
+		var right := Vector3(frame[4], frame[5], frame[6])
+		var up := Vector3(frame[8], frame[9], frame[10])
+		var forward := Vector3(frame[12], frame[13], frame[14])
+		for uv: Vector2 in [Vector2(0.07, 0.92), Vector2(0.85, 0.22), Vector2(0.5, 0.5)]:
+			# Metal's top row corresponds to the top of the game viewport.
+			var ray := (forward + right * (2.0 * uv.x - 1.0) + up * (1.0 - 2.0 * uv.y)).normalized()
+			_check(ray.distance_to(eye.project_ray_normal(uv * Vector2(viewport.size))) < 0.0001, "Ray matches viewport projection")
+	viewport.free()
+
+
 func _run() -> void:
 	for id in ["roadster", "gt3rs", "classic"]:
 		_car(id)
 	_road()
+	_camera()
 	print("Metal geometry failures ", failures)
 	quit(1 if failures else 0)

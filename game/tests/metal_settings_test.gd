@@ -51,6 +51,18 @@ func _initialize() -> void:
 		_check(false, "Save temporary race settings")
 	panel._act("metal_rays", -1)
 	_check(not drive.menu.settings().metal_rays, "Keyboard navigation turns ray tracing off")
+	var rays := preload("res://scripts/rain/metal_rays.gd").new()
+	drive._metal_rays = rays
+	rays.drive = drive
+	rays.suspended = true
+	_check(panel._metal_label().contains("paused"), "Power suspension is visible")
+	rays.failed = true
+	rays.active = true
+	rays._release()
+	rays._release()
+	_check(panel._metal_label().contains("failed") and not rays.active and rays.worker == null and rays.geometry == null,
+			"Failed tracing releases resources and reports the failure")
+	rays.free()
 	panel.free()
 	drive.menu.free()
 	drive.race.free()

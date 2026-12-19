@@ -1,7 +1,7 @@
 extends SceneTree
 ## GFX_MOBILE=1 GFX_METAL_RAYS_TEST=1 PHONE_RACER_PORT=0 PHONE_RACER_NO_SAVE=1
 ## godot --path game --rendering-driver metal --rendering-method mobile
-##       --fixed-fps 30 --script res://tests/metal_scene_test.gd
+##       --script res://tests/metal_scene_test.gd
 ## Optional METAL_SHOTS points to an existing directory for paired frames.
 
 var drive: DriveScene

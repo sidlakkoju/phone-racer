@@ -152,7 +152,7 @@ func _draw() -> void:
 				segmented("frame_rate", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), ["60 FPS", "120 FPS"], _rate_index(), _set_rate.bind(i), [], 13)
 			"metal_rays":
 				hit(rr, func() -> void: focus = i)
-				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Ray tracing", DIM.lerp(TEXT, on), 16)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), _metal_label(), DIM.lerp(TEXT, on), 15)
 				segmented("metal_rays", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), ["OFF", "ON"], int(drive.menu.settings().metal_rays), _set_metal_rays.bind(i), [], 13)
 			"lighting":
 				hit(rr, func() -> void: focus = i)
@@ -261,6 +261,16 @@ func _set_flight(j: int, i: int) -> void:
 func _set_rate(j: int, i: int) -> void:
 	focus = i
 	drive.menu.set_value("frame_rate", RATES[j])
+
+
+func _metal_label() -> String:
+	var rays := drive._metal_rays
+	if rays != null:
+		if rays.failed:
+			return "Ray tracing · failed"
+		if rays.suspended:
+			return "Ray tracing · paused"
+	return "Ray tracing"
 
 
 func _set_metal_rays(j: int, i: int) -> void:

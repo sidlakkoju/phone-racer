@@ -10,6 +10,7 @@ enum { MaxCars = 12, MaxMeshes = 16 };
 
 static bool capable(id<MTLDevice> device) {
 #if TARGET_OS_SIMULATOR
+    (void)device;
     return false;
 #elif TARGET_OS_OSX
     // Explicit development coverage on Apple silicon, including M1/M2.
@@ -171,7 +172,7 @@ int32_t pr_rays_frame(void *context, const float *data, size_t cars) {
             if (item) item[0].w = (float)r->offsets[(uint32_t)slot];
             for (int k = 0; k < 4; ++k) {
                 simd_float4 c = item ? item[k] : matrix_identity_float4x4.columns[k];
-                instances[i].transformationMatrix.columns[k] = (MTLPackedFloat3){c.x, c.y, c.z};
+                instances[i].transformationMatrix.columns[k] = MTLPackedFloat3Make(c.x, c.y, c.z);
             }
         }
         MTLInstanceAccelerationStructureDescriptor *desc = [MTLInstanceAccelerationStructureDescriptor descriptor];

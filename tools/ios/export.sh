@@ -8,12 +8,19 @@ templates="$HOME/Library/Application Support/Godot/export_templates/$version"
 if [[ ! -f "$templates/ios.zip" ]]; then
   "$root/tools/ios/install_templates.sh"
 fi
-if [[ ! -d "$root/game/bin/libracer_godot.ios.xcframework" ]] || [[ -n "$(find "$root/sim" -type f \( -name '*.rs' -o -name '*.m' -o -name '*.metal' -o -name 'Cargo.toml' -o -name 'Cargo.lock' \) -newer "$root/game/bin/libracer_godot.ios.xcframework/Info.plist" -print -quit)" ]]; then
+# Both libraries embed the Metal source. Ignore Cargo's generated files
+# when checking whether the user changed the inputs to either build.
+native_build_stale() {
+  local stamp=$1
+  [[ ! -f "$stamp" ]] || [[ -n "$(find "$root/sim" -path "$root/sim/target" -prune -o -type f \
+    \( -name '*.rs' -o -name '*.m' -o -name '*.metal' -o -name Cargo.toml -o -name Cargo.lock \) \
+    -newer "$stamp" -print -quit)" ]]
+}
+if native_build_stale "$root/game/bin/libracer_godot.ios.xcframework/Info.plist"; then
   "$root/tools/ios/build_native.sh"
 fi
 # The host library also generates the stock circuit packaged for the device.
-host_lib="$root/game/bin/libracer_godot.dylib"
-if [[ ! -f "$host_lib" || -n "$(find "$root/sim" -type f \( -name '*.rs' -o -name '*.m' -o -name '*.metal' -o -name 'Cargo.toml' -o -name 'Cargo.lock' \) -newer "$host_lib" -print -quit)" ]]; then
+if native_build_stale "$root/game/bin/libracer_godot.dylib"; then
   "$root/tools/build_native.sh"
 fi
 out="$root/build/ios"
@@ -54,6 +61,12 @@ if ! godot $renderer --export-$mode "$preset" "$out/PhoneRacerGame.xcodeproj" >"
   exit 1
 fi
 [[ -d "$out/PhoneRacerGame.xcodeproj" ]] || { echo "export failed; full log in ${log#$root/}" >&2; exit 1; }
+# Godot 4.7 writes its iOS 15 default into both generated plists, even
+# though the app and the two native slices target iOS 17.
+xcframework="$out/PhoneRacerGame/dylibs/bin/libracer_godot.ios.xcframework"
+for plist in "$xcframework"/ios-arm64*/libracer_godot.framework/Info.plist; do
+  plutil -replace MinimumOSVersion -string 17.0 "$plist"
+done
 if grep -q "Metal shader baking limited to SPIR-V\|disabling shader baking" "$log"; then
   echo "warning: Metal shaders were not fully baked (is Xcode's metal toolchain installed?); see ${log#$root/}" >&2
 fi

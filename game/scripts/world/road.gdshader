@@ -551,14 +551,21 @@ void fragment() {
 	if (metal_eye.w > 0.0 && distance(CAMERA_POSITION_WORLD, metal_eye.xyz) < 0.03) {
 #ifdef AFTER_RAIN
 		float polish = mix(film * film, 1.0, puddle);
-		vec2 ripple = (nh.rg - 0.5) * vec2(0.028, 0.072) * ROUGHNESS;
-		vec4 hit = textureLod(metal_rays, SCREEN_UV + ripple, 0.0);
-		float weight = 0.16 + 0.78 * polish;
+		// Filter along the reflection and keep the distortion attached to
+		// the paving. At grazing angles a thin film still scatters sky light.
+		vec4 wave = textureGrad(noise_map, wp * 0.19, wx * 0.19, wy * 0.19);
+		vec2 ripple = (wave.ga - 0.5) * vec2(0.016, 0.043) * (1.0 - 0.55 * polish);
+		ripple += (nh.rg - 0.5) * vec2(0.019, 0.057) * ROUGHNESS;
+		vec2 uv = SCREEN_UV + ripple;
+		vec2 blur = vec2(0.0, mix(2.5, 0.72, polish) / float(textureSize(metal_rays, 0).y));
+		vec4 hit = 0.50 * textureLod(metal_rays, uv, 0.0)
+				+ 0.25 * (textureLod(metal_rays, uv - blur, 0.0) + textureLod(metal_rays, uv + blur, 0.0));
+		float weight = (0.20 + 0.68 * polish) * mix(0.76, 1.0, wave.r);
 		float cover = hit.a * weight;
 		float grazing = 1.0 - clamp(dot(normalize(CAMERA_POSITION_WORLD - world_pos), n), 0.0, 1.0);
 		float fresnel = 0.021 + 0.979 * pow(grazing, 5.0);
-		ROUGHNESS = mix(ROUGHNESS, 0.92, cover);
-		SPECULAR *= 1.0 - cover;
+		ROUGHNESS = mix(ROUGHNESS, 0.40, 0.66 * cover);
+		SPECULAR *= 1.0 - 0.68 * cover;
 		// Linear RGB is already premultiplied by the reflected silhouette.
 		EMISSION += hit.rgb * fresnel * weight;
 #else

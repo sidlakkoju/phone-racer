@@ -65,18 +65,18 @@ kernel void trace_road(instance_acceleration_structure scene [[buffer(0)]],
         } else {
             // Sample skylight blocked by nearby bodywork. Deterministic
             // directions keep stationary cars stable without a history pass.
-            tracer.accept_any_intersection(true);
+            // Keep the nearest hit because the falloff depends on distance.
             float3 tangent = normalize(cross(n, float3(0, 0, 1)));
             float3 bitangent = cross(n, tangent);
-            float visibility = 0.0f;
+            float occlusion = 0.0f;
             for (int i = 0; i < 4; ++i) {
                 float3 offset = i < 2 ? tangent : bitangent;
                 float3 dir = normalize(n + (i & 1 ? 0.63f : -0.63f) * offset);
                 auto hit = tracer.intersect(ray(p, dir, 0.002f, 1.6f), scene, 2u);
                 if (hit.type != intersection_type::none)
-                    visibility += 0.25f * (1.0f - smoothstep(0.05f, 1.6f, hit.distance));
+                    occlusion += 0.25f * (1.0f - smoothstep(0.05f, 1.6f, hit.distance));
             }
-            result.a = half(visibility * (1.0f - smoothstep(17.0f, 26.0f, road.distance)));
+            result.a = half(occlusion * (1.0f - smoothstep(17.0f, 26.0f, road.distance)));
         }
     }
     output.write(result, tid);

@@ -14,7 +14,9 @@ var worker := Worker.new()
 var texture := Texture2DRD.new()
 var active := false
 var _started := false
-var _suspended := false
+var _empty_frame := false
+var suspended := false
+var failed := false
 var _poll_at := 0
 
 
@@ -61,7 +63,6 @@ class Worker:
 			_announced = true
 			notify.call_deferred(output)
 
-
 	func _fail(notify: Callable) -> void:
 		failed = true
 		if notify.is_valid():
@@ -86,8 +87,9 @@ func _result(rid: RID) -> void:
 		return
 	if not rid.is_valid():
 		push_warning("Metal rays could not start or stopped. Using the regular road material.")
-		_disconnect_road()
+		failed = true
 		set_process(false)
+		_release()
 		return
 	texture.texture_rd_rid = rid
 	active = true
@@ -98,10 +100,26 @@ func _disconnect_road() -> void:
 		drive.track.surfaces.set_metal_rays(false)
 
 
-func _exit_tree() -> void:
+# A method Callable alone does not retain its target. Bind the worker as
+# an argument so queued draws and the final RID release can finish after exit.
+static func _release_worker(w: Worker) -> void:
+	w.release()
+
+
+func _release() -> void:
+	active = false
+	if worker == null:
+		return
 	_disconnect_road()
 	texture.texture_rd_rid = RID()
-	RenderingServer.call_on_render_thread(worker.release)
+	RenderingServer.call_on_render_thread(_release_worker.bind(worker))
+	worker = null
+	geometry = null
+	slots.clear()
+
+
+func _exit_tree() -> void:
+	_release()
 
 
 static func _append(frame: PackedFloat32Array, v: Vector3, w := 0.0) -> void:
@@ -130,9 +148,9 @@ func _process(_delta: float) -> void:
 	if now >= _poll_at:
 		_poll_at = now + 1000
 		# iOS reports serious and critical thermal pressure as 2 and 3.
-		_suspended = NativeDevice.low_power() or NativeDevice.thermal_state() >= 2
+		suspended = NativeDevice.low_power() or NativeDevice.thermal_state() >= 2
 	var eye := drive.view_3d().get_camera_3d()
-	if _suspended or eye == null or eye.projection != Camera3D.PROJECTION_PERSPECTIVE:
+	if suspended or eye == null or eye.projection != Camera3D.PROJECTION_PERSPECTIVE:
 		_disconnect_road()
 		return
 	var uploads := []
@@ -167,6 +185,11 @@ func _process(_delta: float) -> void:
 		count += 1
 		if count == MAX_CARS:
 			break
+	# Clear the previous silhouette once. Leave the texture empty while
+	# the camera looks down an empty stretch or the player is in a menu.
+	if count == 0 and _empty_frame:
+		return
+	_empty_frame = count == 0 and active
 	RenderingServer.call_on_render_thread(worker.draw.bind(uploads, frame, _result))
 	if not active:
 		return

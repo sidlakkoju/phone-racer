@@ -105,6 +105,10 @@ The whole game also runs on the iPhone as its own app, **Racer** (`com.phonerace
 
 Settings has the graphics tier and a 60 / 120 fps choice. Both start from defaults for the phone's model and are saved on the phone.
 
+On iPhones with hardware ray tracing, **Settings → Ray tracing** turns on reflections of nearby cars on wet asphalt and contact shading on dry pavement. Try **Rain** in chase view with another car alongside. The switch starts off, works with every mobile graphics tier and saves on the phone. Low Power Mode or serious thermal pressure pauses tracing until conditions improve. The simulator and unsupported devices keep their regular road materials.
+
+This uses [native Metal ray queries](docs/GRAPHICS_MAX_SPEC.md#iphone-metal-ray-tracing). The desktop Path preset remains exclusive to Vulkan.
+
 #### Installing on your iPhone
 
 You need:
