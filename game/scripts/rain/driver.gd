@@ -10,7 +10,13 @@ const WEBBING := Color("#35393c")
 const EDGE := Color("#181a1c")
 const CLOTH := Color("#202329")
 const BUCKLE := Color("#747878")
-var surface := SurfaceTool.new()
+
+# The body meshes never deform. Reuse them across races and car swaps,
+# while the animated nodes and IK remain local to each car.
+static var _harness_mesh: ArrayMesh
+static var _lap_mesh: ArrayMesh
+var surface: SurfaceTool
+var compact := Graphics.web() or Graphics.mobile()
 var model: CarModel
 var car: Car
 var helmet: MeshInstance3D
@@ -35,14 +41,19 @@ func fit(target: Car) -> void:
 	helmet.name = "Helmet"
 	arms = Gloves.new()
 	arms.fit(self, car)
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	surface.set_uv(Vector2(Gloves.PanelType.JACKET, 0))
-	_suit()
-	torso = _finish()
+	if _harness_mesh == null:
+		surface = SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		surface.set_uv(Vector2(Gloves.PanelType.JACKET, 0))
+		_suit()
+		_harness_mesh = _finish()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_seated()
+		_lap_mesh = _finish()
+		surface = null
+	torso = _part(_harness_mesh)
 	torso.name = "Harness"
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_seated()
-	_finish().name = "Lap"
+	_part(_lap_mesh).name = "Lap"
 	process_physics_priority = 90
 	process_priority = 90
 	last_velocity = car.linear_velocity
@@ -101,11 +112,11 @@ func _look_ahead() -> float:
 	return lerpf(lead, bend * 0.89, smoothstep(0.65, 0.97, alignment) * 0.58)
 
 
-func _finish() -> MeshInstance3D:
-	surface.set_material(arms.fabric)
+func _finish() -> ArrayMesh:
+	surface.set_material(Gloves.fabric)
 	surface.generate_normals()
 	surface.index()
-	return _part(surface.commit())
+	return surface.commit()
 
 
 func _part(mesh: ArrayMesh) -> MeshInstance3D:
@@ -201,14 +212,16 @@ func _harness(side: float) -> void:
 
 func _oval(center: Vector3, radii: Vector3, color: Color, rotation := Basis.IDENTITY) -> void:
 	var previous: Array[Vector3] = []
-	for row in 11:
-		var angle := PI * (row / 10.0 - 0.5)
+	var rows := 6 if compact else 10
+	var segments := 12 if compact else 16
+	for row in rows + 1:
+		var angle := PI * (float(row) / rows - 0.5)
 		var ring: Array[Vector3] = []
-		for i in 16:
-			var p := Vector3(0, sin(angle), -cos(angle)).rotated(Vector3.DOWN, TAU * i / 16.0)
+		for i in segments:
+			var p := Vector3(0, sin(angle), -cos(angle)).rotated(Vector3.DOWN, TAU * i / segments)
 			ring.append(center + rotation * (p * radii))
 		if row > 0:
-			for i in 16:
-				var j := (i + 1) % 16
+			for i in segments:
+				var j := (i + 1) % segments
 				_quad(previous[i], previous[j], ring[j], ring[i], color)
 		previous = ring

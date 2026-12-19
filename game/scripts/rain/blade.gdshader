@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled;
 
+#include "res://scripts/world/compat_color.gdshaderinc"
+
 uniform vec2 pivot;
 uniform float angle;
 
@@ -17,7 +19,7 @@ void vertex() {
 void fragment() {
 	NORMAL = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
 	if (dot(NORMAL, VIEW) < 0.0) NORMAL = -NORMAL;
-	ALBEDO = vec3(0.014, 0.017, 0.022);
+	ALBEDO = srgb_out(vec3(0.014, 0.017, 0.022));
 	ROUGHNESS = 0.39;
 	METALLIC = 0.38;
 }

@@ -1,8 +1,10 @@
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
 
+#ifndef PORTABLE_RAIN
 uniform sampler2D scene : hint_screen_texture, filter_linear, repeat_disable;
-#include "sweep.gdshaderinc"
+#endif
+#include "res://scripts/rain/sweep.gdshaderinc"
 uniform bool side;
 uniform float air;
 uniform vec4 cycle; // seconds since sweep, last period, time, accumulated airflow
@@ -18,6 +20,40 @@ vec3 hash(vec2 p) {
 	return fract((v.xxy + v.yzz) * v.zyx);
 }
 
+#ifdef PORTABLE_RAIN
+// A single layer of moving beads. Blending a dark rim and sky highlight
+// over the scene keeps the tile buffer local on mobile and avoids a screen
+// copy on WebGL. Only fragments within a bead need the exact blade timing.
+vec4 portable_glass(vec2 q) {
+	vec2 glass = side ? pane.zy : q;
+	vec2 wind = side ? vec2(1.6, 0.28) : vec2(pane.x * 0.36, 1.0);
+	vec2 grid = (glass - wind * cycle.w) * vec2(46.0, 45.0 - 12.0 * air);
+	vec3 seed = hash(floor(grid));
+	float stamp = cycle.z * 0.48 + seed.x;
+	vec2 centre = fract(seed.xy + floor(stamp) * vec2(0.37, 0.61));
+	vec2 p = fract(grid) - (0.24 + 0.52 * centre);
+	float radius = 0.065 + 0.154 * seed.z * seed.z;
+	float aa = max(0.015, 0.48 * length(fwidth(grid)));
+	float mask = 1.0 - smoothstep(radius - aa, radius + aa, length(p));
+	if (mask <= 0.0) return vec4(0.0);
+
+	float age = side ? 6.0 : sweep(q, cycle.xy).x;
+	float wet = smoothstep(0.0, 0.16, age - seed.y * (2.6 - 1.3 * air));
+	float life = smoothstep(0.0, 0.032, fract(stamp)) * (1.0 - smoothstep(0.78, 1.0, fract(stamp)));
+	vec2 slope = p / radius;
+	vec2 sun = slope + vec2(0.21, -0.56);
+	float glint = max(0.0, 1.0 - 4.0 * dot(sun, sun));
+	float light = 0.035 + 1.32 * glint * glint + 0.36 * max(-slope.y, 0.0);
+	vec3 tint = vec3(0.68, 0.76, 0.83) * light;
+	return vec4(OUTPUT_IS_SRGB ? sqrt(tint) : tint, 0.64 * mask * wet * life * min(1.0, radius / aa));
+}
+
+void fragment() {
+	vec4 bead = portable_glass(sweep_coords(pane));
+	ALBEDO = bead.rgb;
+	ALPHA = bead.a;
+}
+#else
 // Return lens slope and coverage. Offset the birth time within each cell
 // so individual impacts come and go instead of the whole sheet fading.
 vec3 bead(vec2 metres, float density, float age, float stretch) {
@@ -55,3 +91,4 @@ void fragment() {
 	ALBEDO = (sky * haze * 0.38 + refracted * cover) / (haze + cover);
 	ALPHA = min(haze + cover, 1.0);
 }
+#endif

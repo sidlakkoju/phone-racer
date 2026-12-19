@@ -2,7 +2,8 @@ class_name Lighting
 extends Node3D
 
 const FILL_SKY := 0.3
-const PRESETS := ["res://env/sky/sunny.tres", "res://env/sky/golden.tres", "res://env/sky/night.tres"]
+const PRESETS := ["res://env/sky/sunny.tres", "res://env/sky/golden.tres", "res://env/sky/night.tres",
+	"res://env/sky/rain.tres"]
 
 var env: Environment
 var sun: DirectionalLight3D
@@ -82,9 +83,9 @@ func _default() -> void:
 
 
 func _preview(p: SkyPreset) -> Texture2D:
-	if not _previews.has(p.key):
-		_previews[p.key] = p.fallback_texture()
-	return _previews[p.key]
+	if not _previews.has(p.texture_key()):
+		_previews[p.texture_key()] = p.fallback_texture()
+	return _previews[p.texture_key()]
 
 
 static func count() -> int:

@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode specular_schlick_ggx;
 
+#include "res://scripts/world/compat_color.gdshaderinc"
+
 uniform sampler2D nap : repeat_enable, filter_linear_mipmap;
 varying vec3 local;
 
@@ -65,7 +67,7 @@ void fragment() {
 		occlusion = 0.58 + 0.42 * smoothstep(0.0, 0.018, abs(local.z - 0.084));
 	}
 	float fuzz = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	ALBEDO = occlusion * (cloth + vec3(0.009 * fuzz)) * (0.91 + 0.47 * grain);
+	ALBEDO = srgb_out(occlusion * (cloth + vec3(0.009 * fuzz)) * (0.91 + 0.47 * grain));
 	METALLIC = UV.x < -3.5 ? 0.83 : 0.0;
 	ROUGHNESS = METALLIC > 0.5 ? 0.29 : (sleeve ? 0.84 : 0.62) + 0.13 * grain;
 	SPECULAR = sleeve ? 0.23 : 0.34;

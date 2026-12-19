@@ -7,6 +7,8 @@ const PIVOT := Vector2(-0.13, -0.192)
 const ARC := Vector2(0.085, PI - 0.085)
 const STROKE := 0.46
 
+var portable := false
+var trim: Array[MeshInstance3D] = []
 var car: Car
 var paint: StandardMaterial3D
 var cream := _finish(Color("#ffe9bb"), 0.12)
@@ -44,10 +46,11 @@ func fit(target: Car, player := true) -> void:
 	shell.add_child(self)
 	# Supply a driver eye only for this car, never on the cached catalog entry.
 	if player:
-		car.definition = car.definition.duplicate()
-		car.definition.driver_eye = DRIVER - Vector3.UP * car.visual_ground_offset()
-		car.definition.cockpit_pitch = -0.103
-		car.definition.cockpit_fov = 59.0
+		var view := car.definition.duplicate() as CarDefinition
+		view.driver_eye = DRIVER - Vector3.UP * car.visual_ground_offset()
+		view.cockpit_pitch = -0.103
+		view.cockpit_fov = 59.0
+		car.cockpit_override = view
 	paint = _finish(car.body_color, 0.19)
 	paint.clearcoat_enabled = true
 	paint.clearcoat = 1.0
@@ -59,6 +62,15 @@ func fit(target: Car, player := true) -> void:
 	_windshield()
 	if not player:
 		age = fmod(absf(car.position.z), 2.0)
+
+
+func remove_trim() -> void:
+	for node in trim:
+		node.free()
+	for child in get_parent().get_children():
+		if child is MeshInstance3D and child.mesh is BoxMesh:
+			child.show()
+	car.cockpit_override = null
 
 
 func _finish(color: Color, metal: float) -> StandardMaterial3D:
@@ -149,8 +161,10 @@ func _shell() -> void:
 		lip.outer_radius = 0.252
 		lip.rings = 28
 		lip.ring_segments = 8
-		_part(tire.spinner, lip, Vector3(offset, 0, 0), cream).rotation.z = PI / 2.0
-		_ball(tire.spinner, Vector3(offset + side * 0.012, 0, 0), Vector3(0.042, 0.131, 0.131), gold)
+		var rim := _part(tire.spinner, lip, Vector3(offset, 0, 0), cream)
+		rim.rotation.z = PI / 2.0
+		trim.append(rim)
+		trim.append(_ball(tire.spinner, Vector3(offset + side * 0.012, 0, 0), Vector3(0.042, 0.131, 0.131), gold))
 
 
 func _cockpit() -> void:
@@ -195,7 +209,7 @@ func _windshield() -> void:
 	# in-plane coordinates as the pivot on the outside of the glass.
 	var pane := PlaneMesh.new()
 	pane.size = Vector2(1.37, 0.4)
-	windshield.shader = preload("droplets.gdshader")
+	windshield.shader = Graphics.shader("res://scripts/rain/droplets.gdshader", false, "PORTABLE_RAIN") if portable else preload("droplets.gdshader")
 	windshield.set_shader_parameter("pivot", PIVOT)
 	windshield.set_shader_parameter("arc", ARC)
 	windshield.set_shader_parameter("stroke", STROKE)

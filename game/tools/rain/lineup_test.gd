@@ -38,7 +38,7 @@ func _lamps(car: Car) -> void:
 	_check(face != null and lights._drl == [face], "GT3 uses the model optics without duplicate sprites")
 	if face != null:
 		var material := face.get_active_material(0) as ShaderMaterial
-		_check(material != null and material.shader == preload("gt3_lamps.gdshader"), "GT3 optic shader installed")
+		_check(material != null and material.shader == preload("res://scripts/rain/gt3_lamps.gdshader"), "GT3 optic shader installed")
 
 
 func _run() -> void:

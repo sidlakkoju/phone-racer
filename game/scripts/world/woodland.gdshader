@@ -6,6 +6,7 @@ render_mode cull_disabled, specular_disabled, shadows_disabled, skip_vertex_tran
 // Albedo with baked skylight occlusion. RGB operations below are simple
 // multipliers; the engine handles the sRGB conversion on Compatibility.
 uniform sampler2D canopy : source_color, filter_linear_mipmap, repeat_disable;
+uniform vec3 rain_sun = vec3(0.0);
 varying vec3 tint;
 
 void vertex() {
@@ -16,16 +17,34 @@ void vertex() {
 	vec3 right = cross(vec3(0.0, 1.0, 0.0), facing);
 	float height = VERTEX.y + 0.5;
 	float lean = (fract(INSTANCE_CUSTOM.w * 13.0) - 0.5) * 0.2;
-	vec3 pos = MODEL_MATRIX[3].xyz + right * (VERTEX.x + lean * height) * MODEL_MATRIX[0].x;
-	pos.y += height * MODEL_MATRIX[1].y;
-	VERTEX = (VIEW_MATRIX * vec4(pos, 1.0)).xyz;
+	tint = mix(vec3(0.39, 0.54, 0.66), vec3(0.94, 0.85, 0.72), INSTANCE_CUSTOM.z);
+	tint *= mix(0.53, 1.0, height);
 	// Present a rounded crown to the sun instead of lighting a flat plane.
 	vec3 n = vec3(0.0, 1.0, 0.0) + right * (UV.x - 0.5) * 1.35 + facing * 0.32;
+	vec2 sway = vec2(0.0);
+	if (dot(rain_sun, rain_sun) > 0.0) {
+		// Gusts travel with the flags. Each crown springs back a little
+		// differently. Share the card's lean allowance with the wind.
+		vec2 wind = vec2(0.62, -0.78);
+		float phase = dot(MODEL_MATRIX[3].xz, wind) * 0.24 - TIME * 1.8;
+		float bend = 0.008 * sin(phase) + 0.0025 * sin(phase * 2.19 + INSTANCE_CUSTOM.w * 6.28);
+		lean *= 0.65;
+		sway = wind * (bend * height * MODEL_MATRIX[1].y);
+		n.xz += wind * (bend * height * 8.0);
+		// Dark, damp understory and a cooler sheen on exposed leaves.
+		// Light transmitted through the tips lifts backlit silhouettes.
+		float lit = clamp(dot(n, rain_sun), 0.0, 1.0);
+		float back = max(-dot(facing, rain_sun), 0.0);
+		tint *= mix(vec3(0.70, 0.79, 0.84), vec3(0.92, 0.97, 0.96), height);
+		tint += height * (vec3(0.11, 0.13, 0.15) * lit + vec3(0.13, 0.16, 0.09) * back * back);
+	}
+	vec3 pos = MODEL_MATRIX[3].xyz + right * (VERTEX.x + lean * height) * MODEL_MATRIX[0].x;
+	pos.xz += sway;
+	pos.y += height * MODEL_MATRIX[1].y;
+	VERTEX = (VIEW_MATRIX * vec4(pos, 1.0)).xyz;
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	UV.x = INSTANCE_CUSTOM.w < 0.5 ? 1.0 - UV.x : UV.x;
 	UV = INSTANCE_CUSTOM.xy + UV * vec2(INSTANCE_CUSTOM.y < 0.25 ? 0.25 : 0.125, 0.5);
-	tint = mix(vec3(0.39, 0.54, 0.66), vec3(0.94, 0.85, 0.72), INSTANCE_CUSTOM.z);
-	tint *= mix(0.53, 1.0, height);
 }
 
 void fragment() {

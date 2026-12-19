@@ -1,9 +1,10 @@
 shader_type spatial;
+#include "res://scripts/world/compat_color.gdshaderinc"
 
 // The RS has one surface for the bumper light guides, four DRL cups and
 // the convex projector in each wing. Dimensions in the HD model's metres.
-instance uniform float drl_energy = 0.0;
-instance uniform float beam_energy = 0.0;
+PER_OBJECT float drl_energy = 0.0;
+PER_OBJECT float beam_energy = 0.0;
 varying vec3 local;
 varying vec3 forward;
 
@@ -53,4 +54,5 @@ void fragment() {
 		float energy = drl_energy * (0.087 + centre * (0.35 + 0.28 * pow(axis, 7.0)));
 		EMISSION = white * energy;
 	}
+	COMPAT_ENCODE_OUTPUT
 }

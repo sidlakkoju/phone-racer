@@ -35,7 +35,7 @@ func apply(car: Car, race_trim := false) -> void:
 # Door, roof and windshield are surfaces of the original moving body.
 # Preserve those nodes so the existing cockpit camera can still hide them.
 func _finish_glass(car: Car, shell: Node3D) -> void:
-	const Screen := preload("windscreen.gd")
+	const Screen := preload("res://scripts/rain/windscreen.gd")
 	for pane: MeshInstance3D in shell.find_children("glass*", "MeshInstance3D", true, false):
 		for i in pane.mesh.get_surface_count():
 			var glass := pane.get_active_material(i) as StandardMaterial3D
@@ -48,12 +48,12 @@ func _finish_glass(car: Car, shell: Node3D) -> void:
 				roof.roughness = 0.075
 				roof.metallic = 0.48
 				var rain := ShaderMaterial.new()
-				rain.shader = preload("beads.gdshader")
+				rain.shader = preload("res://scripts/rain/beads.gdshader")
 				roof.next_pass = rain
 				car.model()._set_surface(pane, i, roof)
 				continue
 			var layer := ShaderMaterial.new()
-			layer.shader = preload("laminate.gdshader")
+			layer.shader = preload("res://scripts/rain/laminate.gdshader")
 			if glass.resource_name == "glass_ws":
 				layer.resource_name = "LaminatedScreen"
 				layer.set_shader_parameter("windscreen", true)

@@ -146,8 +146,12 @@ void fragment() {
 	ALBEDO = base;
 	ROUGHNESS = mix(mix(0.62, 0.66, red), 0.7, clamp(rub * 1.5 + grit * 0.7, 0.0, 1.0));
 	SPECULAR = 0.1;
-#ifdef WET_ROAD
+#if defined(WET_ROAD) || defined(AFTER_RAIN)
 	ALBEDO *= 0.56;
+#ifdef AFTER_RAIN
+	// Match the rib shading once several grooves share a pixel.
+	groove = groove * rib_vis + far_groove;
+#endif
 	ROUGHNESS = 0.24 + 0.12 * groove + 0.06 * grit;
 	SPECULAR = 0.38;
 #endif

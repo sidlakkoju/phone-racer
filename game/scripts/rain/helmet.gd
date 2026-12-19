@@ -3,7 +3,6 @@ extends RefCounted
 ## One indexed surface shares the same shell, visor and fasteners on every view.
 
 enum Finish { SHELL, TRIM, VISOR, ALLOY, RECESS }
-const STEPS := 96
 const PROFILE := [
 	# Height, half-width, reach towards chin and reach towards headrest.
 	Vector4(-124, 80, 125, 82), Vector4(-124, 96, 164, 92),
@@ -24,10 +23,14 @@ const PROFILE := [
 	Vector4(142, 9, 6, 12), Vector4(142.3, 0, -3, 3)]
 const CENTER := Vector3(0, 0.949, -0.044)
 const PITCH := -0.087
+static var _meshes: Dictionary[bool, ArrayMesh] = {}
 var surface := SurfaceTool.new()
+var compact := Graphics.web() or Graphics.mobile()
 
 
 func build(rs: bool) -> ArrayMesh:
+	if _meshes.has(rs):
+		return _meshes[rs]
 	var material := ShaderMaterial.new()
 	material.shader = preload("helmet.gdshader")
 	if not rs:
@@ -43,16 +46,18 @@ func build(rs: bool) -> ArrayMesh:
 		_fastener(Vector3(104 * side, -43, 52), Vector3(side, -0.3, 0.49), 11.7)
 	surface.generate_normals()
 	surface.index()
-	return surface.commit()
+	_meshes[rs] = surface.commit()
+	return _meshes[rs]
 
 
 func _shell() -> void:
+	var steps := 64 if compact else 96
 	var previous := PackedVector3Array()
 	for row in PROFILE.size():
 		var s: Vector4 = PROFILE[row]
 		var ring := PackedVector3Array()
-		for i in STEPS:
-			var a := TAU * i / STEPS
+		for i in steps:
+			var a := TAU * i / steps
 			# Rake the lower rim up behind the jaw. Flatten the cheek panels
 			# and recess them below the lip of the shield.
 			var jaw := 1.0 - smoothstep(-118.0, -40.0, s.x)
@@ -100,6 +105,7 @@ func _shield() -> void:
 
 
 func _fastener(center: Vector3, axis: Vector3, radius: float) -> void:
+	var steps := 12 if compact else 24
 	axis = axis.normalized()
 	var across := Vector3.UP.cross(axis).normalized()
 	var up := axis.cross(across)
@@ -107,8 +113,8 @@ func _fastener(center: Vector3, axis: Vector3, radius: float) -> void:
 	for profile: Vector2 in [Vector2(1, -0.45), Vector2(1, 0.15), Vector2(0.86, 0.28),
 			Vector2(0.61, 0.3), Vector2(0.52, 0.39), Vector2(0.28, 0.39), Vector2.ZERO]:
 		var ring := PackedVector3Array()
-		for i in 24:
-			var a := TAU * i / 24.0
+		for i in steps:
+			var a := TAU * i / steps
 			var r := cos(a) * up + sin(a) * across
 			ring.append(center + radius * (r * profile.x + axis * profile.y))
 		if not previous.is_empty():

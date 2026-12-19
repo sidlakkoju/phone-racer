@@ -1,5 +1,7 @@
 shader_type spatial;
 
+#include "res://scripts/world/compat_color.gdshaderinc"
+
 uniform vec3 accent : source_color = vec3(0.16, 0.38, 0.64);
 
 float cover(float d, float aa) {
@@ -34,7 +36,7 @@ void fragment() {
 		// Swept metallic pinline follows the cheekbone towards the rear.
 		float sweep = h + 80.0 - 55.0 * smoothstep(0.9, 2.65, a);
 		float band = smoothstep(0.64, 1.4, a);
-		paint = mix(paint, accent, band * cover(abs(sweep) - 4.0, aa));
+		paint = mix(paint, lin3(accent), band * cover(abs(sweep) - 4.0, aa));
 		paint = mix(paint, vec3(0.5), band * cover(abs(sweep + 7.0) - 0.9, aa));
 		float flash = h - 8.0 - 108.0 * smoothstep(1.46, 2.45, a);
 		paint = mix(paint, vec3(0.19, 0.21, 0.24), smoothstep(1.6, 1.95, a) * cover(abs(flash) - 2.1, aa));
@@ -70,7 +72,7 @@ void fragment() {
 		rough = mix(0.24, 0.097, lens);
 		coat = 0.41;
 		paint += vec3(0.083 * cover(abs(lip + 2.9) - 0.72, aa));
-		paint = mix(paint, accent, cover(abs(h - 37.0 + 14.0 * taper) - 1.3, aa));
+		paint = mix(paint, lin3(accent), cover(abs(h - 37.0 + 14.0 * taper) - 1.3, aa));
 	} else if (abs(finish - 3.0) < 0.5) {
 		paint = vec3(0.49, 0.46, 0.42);
 		metal = 0.9;
@@ -82,8 +84,13 @@ void fragment() {
 	float aperture = smoothstep(-0.28, -0.13, r.y) * (1.0 - smoothstep(0.24, 0.30, r.y));
 	aperture *= 1.0 - smoothstep(0.08, 0.21, r.z);
 	aperture *= smoothstep(0.03, 0.09, abs(r.z + 0.55 + r.y * 0.27));
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// The GL renderer cannot override environment radiance per pixel.
+	SPECULAR = 0.13 + 0.37 * aperture;
+#else
 	RADIANCE = vec4(vec3(0.018), 0.91 - aperture * 0.89);
-	ALBEDO = paint;
+#endif
+	ALBEDO = srgb_out(paint);
 	METALLIC = metal;
 	ROUGHNESS = rough;
 	CLEARCOAT = coat;
