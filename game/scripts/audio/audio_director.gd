@@ -333,9 +333,9 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 	slide += (clampf(maxf(maxf(s_l, s_r) / SCRUB_LEVEL, maxf(maxf(q_l, q_r) / SQUEAL_LEVEL, maxf(skid_g / SKID_LEVEL, spin_g / SPIN_LEVEL * 0.8))), 0.0, 1.0) - slide) * (1.0 - exp(-dt / 0.06))
 	var ambience_duck := 1.0 - 0.5 * ducking * slide
 	if electric:
-		# Leave room for the motor under power. The normal wind and road
-		# balance returns on lift through each layer's existing gain ramp.
-		ambience_duck *= 1.0 - 0.22 * maxf(load_mix, f.throttle)
+		# At speed, keep the wind from swelling over the falling motor
+		# note the instant the driver comes off the pedal.
+		ambience_duck *= 1.0 - maxf(0.22 * maxf(load_mix, f.throttle), 0.38 * sn)
 	_follow(WIND_LOW, pow(sn, 1.4) * (1.0 + 0.25 * hood) * (1.0 - 0.45 * cabin) * WIND_LOW_LEVEL * ambience_duck, dt, 0.1, 0.1)
 	pitch[WIND_LOW] = 0.8 + 0.55 * sn
 	_follow(WIND_HIGH, pow(sn, 2.1) * (1.0 + 0.25 * hood) * (1.0 - 0.6 * cabin) * WIND_HIGH_LEVEL * ambience_duck, dt, 0.1, 0.1)

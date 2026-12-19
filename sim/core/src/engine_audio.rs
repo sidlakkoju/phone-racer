@@ -878,7 +878,7 @@ const MESH_2: f32 = 25.0 / 2.905;
 const EM: usize = 0;
 const M1: usize = 1;
 const M2: usize = 2;
-const MOTOR_N: usize = 11;
+const MOTOR_N: usize = 13;
 // (family, order as a multiple of the family's base, gain)
 // The shaft and its second harmonic carry the launch through the mounts.
 // The electrical orders and two reduction meshes take over higher up.
@@ -889,7 +889,9 @@ const PARTIALS: [(usize, f32, f32); MOTOR_N] = [
     (EM, 6.0, 0.52),
     (EM, 12.0, 0.42),
     (EM, 18.0, 0.17),
-    (EM, 24.0, 0.11),
+    (EM, 24.0, 0.20),
+    (EM, 36.0, 0.30),
+    (EM, 48.0, 0.24),
     (M1, MESH_1, 0.71),
     (M1, MESH_1 * 2.0, 0.53),
     (M2, 1.0, 0.61),
@@ -905,11 +907,11 @@ const BODY_TOP_HZ: f32 = 3250.0;
 const BODY_TOP_CABIN_HZ: f32 = 2000.0;
 const MOTOR_LEVEL: f32 = 0.12;
 const MOTOR_COAST: f32 = 0.10;
-const MOTOR_REGEN: f32 = 0.39;
+const MOTOR_REGEN: f32 = 0.46;
 // Broadband mechanical noise and low, structure-borne vibration.
 const RUSH_N: usize = 4;
 const RUSH: [(f32, f32, f32); RUSH_N] = [(420.0, 1.35, 0.93), (850.0, 1.3, 0.73), (1740.0, 1.8, 0.67), (3170.0, 1.8, 0.75)];
-const RUSH_LEVEL: f32 = 0.59;
+const RUSH_LEVEL: f32 = 0.54;
 const RUMBLE_LOW_HZ: f32 = 40.0;
 const RUMBLE_HIGH_HZ: f32 = 140.0;
 const RUMBLE_LEVEL: f32 = 0.66;
@@ -1085,7 +1087,7 @@ impl MotorVoice {
             self.rpm = want_rpm;
             self.rpm_lag = want_rpm;
             self.drive = load;
-            self.mount_load = load;
+            self.mount_load = load * smooth(0.006, 0.014, want_rpm / p.redline);
             self.gain = ctl.gain;
             self.cabin = ctl.cabin.clamp(0.0, 1.0);
             self.fans = ctl.fans.clamp(0.0, 1.0);
@@ -1095,10 +1097,11 @@ impl MotorVoice {
         // which a whine shows as vibrato. Two short lags smooth that out while
         // the pitch still tracks the car.
         let k = 1.0 - (-dt / 0.008).exp();
-        let kp = 1.0 - (-dt / 0.07).exp();
+        let lag = lerp(0.035, 0.07, smooth(0.025, 0.13, self.rpm / p.redline));
+        let kp = 1.0 - (-dt / lag).exp();
         self.rpm_lag += (want_rpm - self.rpm_lag) * kp;
         self.rpm += (self.rpm_lag - self.rpm) * kp;
-        self.drive += (load - self.drive) * (1.0 - (-dt / if load > self.drive { 0.03 } else { 0.12 }).exp());
+        self.drive += (load - self.drive) * (1.0 - (-dt / if load > self.drive { 0.022 } else { 0.075 }).exp());
         self.gain += (ctl.gain - self.gain) * (1.0 - (-dt / 0.012).exp());
         self.cabin += (ctl.cabin.clamp(0.0, 1.0) - self.cabin) * k;
         let lin = (self.rpm / p.redline).clamp(0.0, 1.0);
@@ -1120,23 +1123,41 @@ impl MotorVoice {
         let torque = self.drive;
         let w_regen = self.regen * (1.0 - torque);
         let pull = MOTOR_COAST + (1.0 - MOTOR_COAST) * torque.powf(0.8);
-        let moving = smooth(0.006, 0.04, lin);
+        let moving = smooth(0.006, 0.027, lin);
+        // On the grid the pedal may already be down. Let the mounts take
+        // up the load when the shaft starts turning, then again on tip-in.
+        let transmitted = torque * smooth(0.006, 0.014, self.rpm_lag / p.redline);
+        self.mount_load += (transmitted - self.mount_load) * (1.0 - (-dt / 0.18).exp());
+        let take_up = (transmitted - self.mount_load).max(0.0);
         let level = lerp(pull, MOTOR_REGEN, w_regen) * moving * p.whine * MOTOR_LEVEL;
-        let dull = 1.0 + 0.75 * (1.0 - torque.max(0.6 * w_regen));
+        let dull = 1.0 + 0.75 * (1.0 - torque.max(0.85 * w_regen));
         let current = 0.3 + 0.7 * torque.max(w_regen);
         // Current is strongest low in the speed range. In the cabin the
         // structural tones come through while airborne whine falls away.
         let low_speed = 1.0 - smooth(0.08, 0.49, lin);
-        let mesh = level * (1.0 - 0.36 * low_speed) * (1.0 - 0.26 * cabin);
-        let family = [level * FAMILY_LEVEL[EM] * current, mesh * FAMILY_LEVEL[M1], mesh * FAMILY_LEVEL[M2]];
+        // Let the fast pinion sing as the car pulls away. As its pitch
+        // climbs, hand the lead to the motor. On lift the slower reduction
+        // mesh carries a distinct falling note through the road noise.
+        let attack = 1.0 + 0.65 * take_up;
+        let mesh = level * (1.0 - 0.26 * cabin) * attack;
+        // The difference between the two pitch filters gives the smoothed
+        // rate of deceleration as a fraction of redline per second.
+        let braking = smooth(0.04, 0.16, (self.rpm - self.rpm_lag) / (lag * p.redline));
+        let family = [
+            level * FAMILY_LEVEL[EM] * current,
+            mesh * FAMILY_LEVEL[M1] * (1.0 + 0.16 * low_speed * torque),
+            mesh * FAMILY_LEVEL[M2] * (1.0 + (0.45 + 0.36 * braking) * w_regen),
+        ];
         let mut amp = [0.0; MOTOR_N];
         for i in 0..MOTOR_N {
             let (fam, order, gain) = PARTIALS[i];
             let f = rot_hz * order * if fam == M2 { MESH_2 } else { 1.0 };
             let through_mounts = if fam == EM && order <= 3.0 {
                 (0.82 + 0.30 * low_speed + 0.23 * cabin) * (1.0 - 0.46 * w_regen)
+            } else if fam == EM {
+                (1.0 + torque * (0.17 + 0.50 * low_speed)) * attack
             } else {
-                1.0 - 0.20 * low_speed
+                1.0
             };
             amp[i] = family[fam] * gain.powf(dull) * body(f, cabin) * through_mounts * (1.0 + 0.025 * self.wobble[i]);
         }
@@ -1146,16 +1167,13 @@ impl MotorVoice {
         let mut rush_amp = [0.0; RUSH_N];
         for i in 0..RUSH_N {
             let top = RUSH[i].0 / lerp(BODY_TOP_HZ, BODY_TOP_CABIN_HZ, cabin);
-            // Hard tooth contact under launch torque is most audible outside.
-            let teeth = 1.0 + smooth(1600.0, 3300.0, RUSH[i].0) * low_speed * (1.0 - cabin);
+            // A short burst of tooth noise carries pedal changes on small
+            // speakers. A steady pull leaves room for the rising harmonics.
+            let teeth = if i < 2 { 1.0 + 1.8 * take_up } else { 1.0 + 0.45 * (low_speed + take_up) };
             rush_amp[i] = teeth * rush * RUSH[i].2 * self.rush_norm[i] / (1.0 + top * top * top * top).sqrt();
         }
-        // The mounts take up a sudden torque step with a short, low thump.
-        // A slow pedal ramp barely excites them. A constant load adds none.
-        self.mount_load += (torque - self.mount_load) * (1.0 - (-dt / 0.125).exp());
-        let take_up = (torque - self.mount_load).max(0.0).powi(2);
         let vibration = moving * (0.80 + 0.26 * low_speed) * work;
-        let rumble_amp = p.rush * RUMBLE_LEVEL * MOTOR_LEVEL * (vibration + 3.4 * take_up) * self.rumble_norm;
+        let rumble_amp = p.rush * RUMBLE_LEVEL * MOTOR_LEVEL * (vibration + 2.8 * take_up.powi(2)) * self.rumble_norm;
 
         let sweep = PWM_ORDER * rot_hz;
         let launch = smooth(0.01, 0.03, lin) * (1.0 - smooth(0.1, 0.4, lin));
@@ -1404,6 +1422,43 @@ mod tests {
         assert!(pull_rms > 0.05 && pull_rms < 0.2, "pull {pull_rms}");
         assert!(pull_rms > cruise_rms * 1.8, "pull {pull_rms} cruise {cruise_rms}");
         assert!(regen_rms > cruise_rms && regen_rms < pull_rms, "regen {regen_rms}");
+    }
+
+    #[test]
+    fn electric_launch_waits_for_motion_even_with_the_pedal_down() {
+        let p = EngineProfile { fan: 0.0, ..roadster() };
+        let mut voice = EngineVoice::new(EngineModel::new(p, 48000.0), 1);
+        let stopped = EngineControl { rpm: p.idle, ..Default::default() };
+        let mut grid = [0.0; 12000];
+        voice.render_mono(&stopped, &mut grid);
+        voice.render_mono(&EngineControl { throttle: 1.0, ..stopped }, &mut grid);
+        assert!(rms(&grid) < 1e-4, "motor sounded on the grid");
+
+        let mut launch = [0.0; 9600];
+        for (i, block) in launch.chunks_mut(400).enumerate() {
+            let rpm = p.idle + 25.0 * (i + 1) as f32;
+            voice.render_mono(&EngineControl { rpm, load: 1.0, throttle: 1.0, ..stopped }, block);
+        }
+        assert!(rms(&launch[4800..]) > 0.05, "missing launch with preloaded pedal");
+    }
+
+    #[test]
+    fn electric_tip_in_carries_through_small_speakers() {
+        let p = EngineProfile { fan: 0.0, ..roadster() };
+        let mut voice = EngineVoice::new(EngineModel::new(p, 48000.0), 1);
+        let coast = EngineControl { rpm: 8000.0, ..Default::default() };
+        let mut x = vec![0.0; 48000];
+        voice.render_mono(&coast, &mut x);
+        voice.render_mono(&EngineControl { load: 1.0, throttle: 1.0, ..coast }, &mut x);
+        // Isolate the pedal response from any change in pitch or bass.
+        let mut high = Biquad::highpass(350.0, 0.7, 48000.0);
+        let mut low = Biquad::lowpass(3200.0, 0.7, 48000.0);
+        for v in &mut x {
+            *v = low.run(high.run(*v));
+        }
+        let attack = rms(&x[2400..7200]);
+        let steady = rms(&x[24000..]);
+        assert!(attack > steady * 1.10, "weak tip-in {attack} vs sustained {steady}");
     }
 
     #[test]
