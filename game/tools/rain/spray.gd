@@ -7,6 +7,8 @@ const SAMPLES := 48
 const STEP := 0.02
 const RANGE := 140.0
 
+const WetGrip := preload("grip.gd")
+var grip: WetGrip
 var car: Car
 var mist := ShaderMaterial.new()
 var history := PackedVector4Array()
@@ -64,8 +66,8 @@ func _process(delta: float) -> void:
 		return
 	var speed := car.linear_velocity.length()
 	var strength := smoothstep(4.0, 34.0, speed)
-	var left := _point(car.wheels[2], strength)
-	var right := _point(car.wheels[3], strength)
+	var left := _point(car.wheels[2], strength * (0.57 + 0.78 * grip.wheel_water[2] if grip else 1.0))
+	var right := _point(car.wheels[3], strength * (0.57 + 0.78 * grip.wheel_water[3] if grip else 1.0))
 	dry_time = dry_time + delta if left.w + right.w < 0.001 else 0.0
 	if dry_time > STEP * SAMPLES or delta > 0.2:
 		_clear()

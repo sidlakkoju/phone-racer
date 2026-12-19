@@ -36,12 +36,15 @@ Without a phone, drive with the keyboard or send fake input with `python3 tools/
 
 ### Roadster after rain (desktop experiment)
 
-After building and importing the project, run `tools/rain.sh` for a free drive on Monkey Raceway. The experiment starts on track in the green No. 07 Roadster. For red paint and the original aero wheels, run `RAIN_PAINT=red tools/rain.sh`. Use **C** to switch cameras and **L** to race. Close the game to return to the regular build.
+After building and importing the project, run `tools/rain.sh onboard` to drive the green No. 07 Roadster from the cockpit at Monkey Raceway. The HUD starts hidden. The dash shows speed, drive direction, throttle, braking and ABS or traction control activity. Listen for the wiper reversing, drops hitting the roof and water thrown up on either side of the car.
 
-- `tools/rain.sh film` runs an AI-driven Roadster with tracking shots, trackside pans, depth of field and motion blur. Press **Esc** to exit.
-- `tools/rain.sh bench` runs the 12-car race benchmark with the same wet track and ordinary chase camera.
+- `tools/rain.sh` starts in chase view with the HUD. Press **C** to switch cameras and **L** to race.
+- `tools/rain.sh film` follows an AI driver, cutting between the cockpit, tracking shots and a trackside pass. Press **Esc** to exit.
+- `tools/rain.sh bench` runs the 12-car chase benchmark at native render scale with TAA.
 
-This experiment targets desktop Forward+ at native render scale. It uses the existing track and dry grip model. Tire spray follows the rear contact patches. The player’s tires clear paths through the water that fill back in over 3.5 seconds. Both effects are visual. The launcher disables settings saves and starts in the default graphics tier. Use the regular launcher for other tracks, weather and graphics settings.
+In free drive, the tires lose grip with speed and water depth. The simulation combines the two contact patches on each axle according to wheel load. The Roadster starts with its suction fans off, so leave more room to brake. Races, hot laps and the film keep the standard handling. The tires leave visible trails that refill over 3.5 seconds. Those trails do not change grip for following cars.
+
+Use `RAIN_GRIP=dry tools/rain.sh onboard` for the standard grip and fan settings on the same wet track. Use `RAIN_STEADY=1 tools/rain.sh onboard` for the standard camera motion, or `RAIN_PAINT=red tools/rain.sh` for the red road car with aero wheels and no racing driver or extra dash. The experiment uses desktop Forward+ and disables settings saves. Close it and use the regular launcher to return to the usual game.
 
 ### Linux
 
