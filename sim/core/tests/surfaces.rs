@@ -1,5 +1,65 @@
-use glam::DVec3;
-use racer_core::track::{grip_of, Surface, Track, Zone, CURB_WIDTH, GRAVEL_GAP, GRAVEL_GRIP, HALF_WIDTH, RUNOFF_DEPTH};
+use glam::{DQuat, DVec3};
+use racer_core::car::{looking_at, Car};
+use racer_core::track::{grip_of, Surface, Track, Zone, CURB_GRIP, CURB_WIDTH, GRASS_GRIP, GRAVEL_GAP, GRAVEL_GRIP, HALF_WIDTH, ROAD_GRIP, RUNOFF_DEPTH};
+use racer_core::tuning::CarTuning;
+
+// One free-rolling front tyre at peak lateral slip. At fixed load the force
+// divided by its dry peak measures the grip the solver actually used.
+fn lateral_grip(track: &Track, lat: f64, width: f64, yaw: f64) -> f64 {
+    let p = track.points[0] + track.sides[0].normalize() * lat;
+    let t = CarTuning { wheel_width_front: width, countersteer_assist: 0.0, rolling_resistance: 0.0, load_sensitivity: 1.0, ..CarTuning::default() };
+    let mut car = Car::new(t);
+    car.rotation = DQuat::from_rotation_y(yaw) * looking_at(track.tangents[0], DVec3::Y);
+    car.position = p + DVec3::Y * (car.tuning.rest_length + car.wheels[0].radius - 0.06) - car.rotation * car.wheels[0].mount;
+    car.wheels[0].compression = 0.06;
+    car.linear_velocity = 30.0 * (car.forward() + car.right() * car.tuning.peak_slip_angle_deg.to_radians().tan());
+    car.wheels[0].spin = 30.0 / car.wheels[0].radius;
+    car.ground_hits = Some([Some((p, DVec3::Y)), None, None, None]);
+    car.physics_process(1.0 / 120.0, Some(track));
+    let w = &car.wheels[0];
+    let centre = track.surface_kind(p, w.track_hint as usize);
+    assert_eq!(w.surface_kind, centre);
+    assert_eq!(w.surface, grip_of(centre));
+    -w.fy / (w.load * car.tuning.tire_grip)
+}
+
+#[test]
+fn tire_force_follows_the_fraction_of_tread_on_each_surface() {
+    let mut track = Track::default();
+    track.paddock = None;
+    track.runoff_out.fill(HALF_WIDTH);
+    for (curb, edge, inner, outer) in [
+        (0, HALF_WIDTH, ROAD_GRIP, GRASS_GRIP),
+        (1, HALF_WIDTH, ROAD_GRIP, CURB_GRIP),
+        (1, HALF_WIDTH + CURB_WIDTH, CURB_GRIP, GRASS_GRIP),
+    ] {
+        track.kerb.fill(curb);
+        for side in [-1.0, 1.0] {
+            for (width, yaw) in [(0.24, 0.0_f64), (0.35, std::f64::consts::FRAC_PI_3)] {
+                for step in 0..=20 {
+                    let fraction = step as f64 / 20.0;
+                    let lat = side * (edge + width * yaw.cos() * (fraction - 0.5));
+                    let grip = lateral_grip(&track, lat, width, yaw);
+                    let expected = inner + (outer - inner) * fraction;
+                    assert!((grip - expected).abs() < 1e-5, "lat {lat}, grip {grip}, expected {expected}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn tire_can_span_kerb_runoff_and_grass() {
+    let mut track = Track::default();
+    track.paddock = None;
+    track.kerb.fill(1);
+    let edge = HALF_WIDTH + CURB_WIDTH;
+    track.runoff_out.fill(edge + 0.1);
+    let grip = lateral_grip(&track, edge + 0.05, 0.3, 0.0);
+    assert!((grip - (CURB_GRIP + ROAD_GRIP + GRASS_GRIP) / 3.0).abs() < 1e-5);
+    let sideways = lateral_grip(&track, edge + 0.05, 0.3, std::f64::consts::FRAC_PI_2);
+    assert!((sideways - ROAD_GRIP).abs() < 1e-5);
+}
 
 #[test]
 fn fast_corners_have_gravel_on_the_outside() {

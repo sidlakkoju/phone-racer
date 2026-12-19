@@ -1187,6 +1187,11 @@ impl Track {
     }
 
     pub fn locate(&self, p: DVec3, index: usize) -> (f64, f64) {
+        let (lat, fi, _) = self.cross_section(p, index);
+        (lat, fi)
+    }
+
+    fn cross_section(&self, p: DVec3, index: usize) -> (f64, f64, glam::DVec2) {
         let n = self.points.len();
         let q = glam::DVec2::new(p.x, p.z);
         let at = |i: usize| glam::DVec2::new(self.points[i].x, self.points[i].z);
@@ -1230,7 +1235,7 @@ impl Track {
         let lat = (q - pt).dot(sd);
         let fi = a as f64 + t;
         let fi = if (fi - index as f64).abs() > n as f64 * 0.5 { fi - n as f64 * (fi - index as f64).signum() } else { fi };
-        (lat, fi)
+        (lat, fi, sd)
     }
 
     fn lerp_at(&self, v: &[f64], fi: f64) -> f64 {
@@ -1352,6 +1357,39 @@ impl Track {
 
     pub fn surface_grip(&self, p: DVec3, index: usize) -> f64 {
         grip_of(self.surface_kind(p, index))
+    }
+
+    /// Keep the centre sample for track limits, feedback and AI. For tyre forces,
+    /// share the normal load uniformly across the tread projected onto this section.
+    /// A wheel crossing a kerb thus gains or loses grip one shoulder at a time.
+    pub(crate) fn tire_surface(&self, p: DVec3, index: usize, axle: DVec3, width: f64) -> (Surface, f64) {
+        if self.in_paddock(p) {
+            return (Surface::Road, ROAD_GRIP);
+        }
+        let (lat, fi, side) = self.cross_section(p, index);
+        let inside = self.bounds.has_point(p.x, p.z);
+        let kind = self.surface_at_fi(lat, fi, inside);
+        let centre = (kind, grip_of(kind));
+        let off = lat.abs();
+        let half = 0.5 * width * side.dot(glam::DVec2::new(axle.x, axle.z)).abs();
+        if off + half <= HALF_WIDTH || half < 1e-6 || !inside || kind == Surface::Gravel {
+            return centre;
+        }
+        let kerb_end = HALF_WIDTH + if self.curbed_at(fi) { CURB_WIDTH } else { 0.0 };
+        let paved_end = kerb_end.max(lat.signum() * self.lerp_at(&self.runoff_out, fi));
+        if off - half >= paved_end {
+            return centre;
+        }
+        // The pit lane can be a separate strip of pavement beyond a grass gap.
+        if self.paddock.is_some_and(|pd| pd.side * lat > 0.0 && pd.band(self.s_rel_at(fi)).is_some()) {
+            return centre;
+        }
+        // Fraction of the tread beyond each boundary. A narrow tarmac run-off
+        // can put the kerb, asphalt and grass under one tyre at once.
+        let beyond = |edge: f64| ((off + half - edge) / (2.0 * half)).clamp(0.0, 1.0);
+        let kerb = beyond(HALF_WIDTH) - beyond(kerb_end);
+        let grass = beyond(paved_end);
+        (kind, ROAD_GRIP + kerb * (CURB_GRIP - ROAD_GRIP) + grass * (GRASS_GRIP - ROAD_GRIP))
     }
 
     fn nearest_field(&self, cell: f64) -> (usize, usize, Vec<(f64, usize)>) {
