@@ -7,45 +7,52 @@ const FINISHES := ["Pearl aero", "Graphite / polished lip", "Satin bronze"]
 static var _sets := {}
 
 
+## The factory mesh may be opened or restored by a graphics preset. Keep
+## its surface order intact and put the alternative on the same spinner.
+static func prepare(w: Car.Wheel) -> void:
+	var fitted := MeshInstance3D.new()
+	fitted.name = "FittedWheel"
+	fitted.visible = false
+	w.spinner.add_child(fitted)
+
+
+static func active(w: Car.Wheel) -> MeshInstance3D:
+	var fitted := w.spinner.get_node_or_null("FittedWheel") as MeshInstance3D
+	if fitted != null and fitted.mesh != null:
+		return fitted
+	return w.spinner.find_child("wheel_*", false, false) as MeshInstance3D
+
+
 static func fit(car: Car) -> void:
 	var style := car.roadster_rims
 	for w in car.wheels:
-		var node := w.spinner.find_child("wheel_*", false, false) as MeshInstance3D
-		if node == null:
-			continue
-		if not node.has_meta("stock_mesh"):
-			if style == "stock":
-				continue
-			node.set_meta("stock_mesh", node.mesh)
-			node.set_meta("stock_basis", node.basis)
-		var stock := node.get_meta("stock_mesh") as Mesh
-		node.basis = node.get_meta("stock_basis")
-		var mesh := stock
-		if style != "stock":
+		var stock := w.spinner.find_child("wheel_*", false, false) as MeshInstance3D
+		var fitted := w.spinner.get_node("FittedWheel") as MeshInstance3D
+		var previous := active(w)
+		stock.visible = style == "stock"
+		fitted.visible = not stock.visible
+		if stock.visible:
+			fitted.mesh = null
+		else:
 			if not _sets.has(style):
-				_sets[style] = _load_set(style, stock)
-			mesh = _sets[style].get_meta("front" if w.front else "rear")
-			# The two wheels on each axle share a mesh. Turn the left one
-			# outwards without mirroring the lettering on the sidewall.
+				_sets[style] = _load_set(style, stock.mesh)
+			fitted.mesh = _sets[style].get_meta("front" if w.front else "rear")
+			# Rotate the left face out without mirroring the lettering.
+			fitted.transform = stock.transform
 			if w.left:
-				node.rotate_y(PI)
-		_swap(node, mesh)
-		CarPicker.refresh_mesh(node, car.definition)
+				fitted.rotate_y(PI)
+			sync_tyres(fitted)
+		CarPicker.refresh_mesh(previous, active(w), car.definition)
 
 
-## The order of the surfaces changes. Follow overrides such as wet rubber
-## by material name, and put the stock finishes back with the stock mesh.
-static func _swap(node: MeshInstance3D, mesh: Mesh) -> void:
-	var overrides: Dictionary = node.get_meta("wheel_overrides", {})
-	for i in node.mesh.get_surface_count():
-		var mat := node.get_surface_override_material(i)
-		if mat != null:
-			overrides[node.mesh.surface_get_material(i).resource_name] = mat
-	node.mesh = mesh
-	if not overrides.is_empty():
-		node.set_meta("wheel_overrides", overrides)
-		for i in mesh.get_surface_count():
-			node.set_surface_override_material(i, overrides.get(mesh.surface_get_material(i).resource_name))
+## A change of graphics tier or watched car can replace the tyre shaders.
+## Follow just the two rubber surfaces, whose indices vary by wheel design.
+static func sync_tyres(fitted: MeshInstance3D) -> void:
+	var stock := fitted.get_parent().find_child("wheel_*", false, false) as MeshInstance3D
+	for i in stock.mesh.get_surface_count():
+		var index := (fitted.mesh as ArrayMesh).surface_find_by_name(stock.mesh.surface_get_material(i).resource_name)
+		if index >= 0:
+			fitted.set_surface_override_material(index, stock.get_surface_override_material(i))
 
 
 ## The bake contains geometry only for the two tyre surfaces. Share the

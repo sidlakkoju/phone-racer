@@ -139,9 +139,11 @@ func _build(c: Car, m: CarModel) -> void:
 
 
 ## Parts can change while the garage picker is already attached.
-static func refresh_mesh(node: MeshInstance3D, def: CarDefinition) -> void:
-	var body := node.get_node_or_null("Pick") as StaticBody3D
+static func refresh_mesh(previous: MeshInstance3D, node: MeshInstance3D, def: CarDefinition) -> void:
+	var body := previous.get_node_or_null("Pick") as StaticBody3D
 	if body != null:
+		if previous != node:
+			body.reparent(node, false)
 		var shape := body.get_child(0) as CollisionShape3D
 		shape.shape = _shape(node.mesh, _baked_shapes(def))
 

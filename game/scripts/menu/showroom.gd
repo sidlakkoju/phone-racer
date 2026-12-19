@@ -21,7 +21,12 @@ var yaw := 0.0
 var spin := 0.0
 var zoom := 1.0
 var lineup := false
-var rims_open := false
+var rims_open := false:
+	set(value):
+		rims_open = value
+		if not value and brakes_visible():
+			show_brakes(false)
+var _hidden_rim: MeshInstance3D
 var rim_detail := true
 var _rim_angle := 0.0
 var _rim_zoom := 1.0
@@ -81,7 +86,22 @@ func deactivate() -> void:
 	key_light.visible = false
 
 
+func brakes_visible() -> bool:
+	return is_instance_valid(_hidden_rim)
+
+
+func show_brakes(on: bool) -> void:
+	if is_instance_valid(_hidden_rim):
+		_hidden_rim.visible = true
+	_hidden_rim = null
+	if on and display != null and display.definition.id == "roadster":
+		_hidden_rim = Car.Rims.active(display.wheels[3])
+		if _hidden_rim != null:
+			_hidden_rim.visible = false
+
+
 func show_rims(detail: bool) -> void:
+	show_brakes(false)
 	lineup = false
 	rims_open = true
 	rim_detail = detail
@@ -286,6 +306,7 @@ func _process(delta: float) -> void:
 	_t += delta
 	_sync_display()
 	if display != null:
+		display.set_roadster_calipers(drive.menu.settings().roadster_calipers if drive.menu.active else drive.car.roadster_calipers)
 		display.set_roadster_rims(drive.menu.settings().roadster_rims if drive.menu.active else drive.car.roadster_rims)
 	if display != null and display.visible:
 		display.animate_parked(delta)
@@ -335,6 +356,7 @@ func _add_parked(index: int) -> void:
 		def.detailed_model_path = ""
 	var c := _make_car(def, def.paint(0))
 	c.set_roadster_rims(drive.menu.settings().roadster_rims)
+	c.set_roadster_calipers(drive.menu.settings().roadster_calipers)
 	Graphics.apply_car(c, true)
 	c.visible = false
 	_parked[index] = c
@@ -366,9 +388,14 @@ func _park_row() -> void:
 func _rim_view(delta: float) -> void:
 	var t := display.tuning
 	var aim := Vector3(t.track_rear * 0.5 + t.wheel_width_rear * 0.5, t.wheel_radius_rear, t.wheelbase * 0.5)
-	if not rim_detail:
+	var distance := 2.04
+	if brakes_visible():
+		aim.x = t.track_rear * 0.5
+		distance = 1.21
+	elif not rim_detail:
 		aim = GarageInspection.CENTER
-	var eye := Vector2(aim.x, aim.z) + Vector2.from_angle(_rim_angle) * (2.04 if rim_detail else 7.05)
+		distance = 7.05
+	var eye := Vector2(aim.x, aim.z) + Vector2.from_angle(_rim_angle) * distance
 	var orbit := Vector3(PI * 0.5 + eye.angle(), eye.length(), 0.59 if rim_detail else 1.21)
 	var k := 1.0 - exp(-delta * 12.0)
 	inspection.orbit.x = lerp_angle(inspection.orbit.x, orbit.x, k)

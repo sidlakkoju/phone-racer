@@ -7,6 +7,7 @@ extends Resource
 @export var car := 0.0
 @export var paint := 0.0
 @export var roadster_rims := "stock"
+@export var roadster_calipers := "red"
 @export var lighting := 0.0
 @export var graphics := 2.0
 @export var native_resolution := false

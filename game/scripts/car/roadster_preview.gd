@@ -32,13 +32,17 @@ func build(car: Car) -> void:
 	model = car.definition.model_scene().instantiate()
 	add_child(model)
 	CarModel.apply_trim(model, car.definition.trim)
-	# Show the same wheel faces on the console's studio model.
+	# Match the fitted wheel and brake geometry in the studio.
 	for w in car.wheels:
-		var wheel := w.spinner.find_child("wheel_*", false, false) as MeshInstance3D
-		if wheel != null:
-			var copy := model.find_child(wheel.name, true, false) as MeshInstance3D
-			copy.mesh = wheel.mesh
-			copy.basis = wheel.basis
+		var wheel := w.spinner.find_child("wheel_*", false, false)
+		for part in [wheel, w.spinner.find_child("disc_*", false, false), w.steered.find_child("caliper_*", false, false)]:
+			if part == null:
+				continue
+			var copy := model.find_child(part.name, true, false) as MeshInstance3D
+			if part == wheel:
+				part = Car.Rims.active(w)
+			copy.mesh = part.mesh
+			copy.basis = part.basis
 	# Follow the real model, including any in-flight animation. Avoid
 	# stepping the fan, hinges or aero a second time in the preview.
 	for node in model.find_children("*", "Node3D", true, false):

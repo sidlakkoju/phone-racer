@@ -201,6 +201,10 @@ func paint_index() -> int:
 	return roundi(settings().paint)
 
 
+func caliper_index() -> int:
+	return maxi(Car.Brakes.IDS.find(settings().roadster_calipers), 0)
+
+
 func rim_index() -> int:
 	return maxi(Car.Rims.IDS.find(settings().roadster_rims), 0)
 
@@ -250,9 +254,14 @@ func set_value(key: String, value: Variant) -> bool:
 		"paint":
 			var n := maxi(car_def().paints.size(), 1)
 			s.paint = float(clampi(int(value), 0, n - 1))
+		"calipers":
+			if car_def().id != "roadster" or int(value) < 0 or int(value) >= Car.Brakes.IDS.size():
+				return false
+			s.roadster_calipers = Car.Brakes.IDS[int(value)]
 		"rims":
 			if car_def().id != "roadster" or int(value) < 0 or int(value) >= Car.Rims.IDS.size():
 				return false
+			drive.showroom.show_brakes(false)
 			s.roadster_rims = Car.Rims.IDS[int(value)]
 		"track":
 			var id := String(value) if value is String else TrackCatalog.id_at(int(value))
@@ -315,6 +324,8 @@ func step(key: String, dir: int) -> void:
 					break
 		"paint":
 			set_value("paint", posmod(paint_index() + dir, maxi(car_def().paints.size(), 1)))
+		"calipers":
+			set_value("calipers", posmod(caliper_index() + dir, Car.Brakes.IDS.size()))
 		"rims":
 			set_value("rims", posmod(rim_index() + dir, Car.Rims.IDS.size()))
 		"track":

@@ -38,7 +38,7 @@ func _key(code: Key) -> void:
 func _wheels(car: Car) -> Array[Mesh]:
 	var out: Array[Mesh] = []
 	for w in car.wheels:
-		var wheel := w.spinner.find_child("wheel_*", true, false) as MeshInstance3D
+		var wheel := Car.Rims.active(w)
 		if wheel == null or w.spinner.get_parent() != w.steered or w.steered.get_parent() != w.pivot:
 			return []
 		out.append(wheel.mesh)
@@ -73,6 +73,20 @@ func _surface(mesh: Mesh, key: String) -> int:
 	return -1
 
 
+func _brakes(car: Car, color: Color) -> bool:
+	for w in car.wheels:
+		var disc := w.spinner.find_child("disc_*", false, false) as MeshInstance3D
+		var caliper := w.steered.find_child("caliper_*", false, false) as MeshInstance3D
+		if disc == null or caliper == null or _surface(disc.mesh, "ceramic_track") < 0:
+			return false
+		if (disc.basis.x.x < 0) != w.left or not caliper.basis.is_equal_approx(disc.basis):
+			return false
+		var enamel := _surface(caliper.mesh, "caliper_enamel")
+		if enamel < 0 or not caliper.get_active_material(enamel).albedo_color.is_equal_approx(color):
+			return false
+	return true
+
+
 func _run() -> void:
 	await _wait(15)
 	var m := drive.menu
@@ -81,52 +95,96 @@ func _run() -> void:
 	_check(m.rim_index() == 0 and m.settings().roadster_rims == "stock" and stock.size() == 4, "factory wheels by default")
 	var wheel := room.display.wheels[2].spinner.get_node("wheel_rl") as MeshInstance3D
 	var basis := wheel.basis
+	CarPicker.for_car(room.display)
+	var pick := wheel.get_node("Pick") as StaticBody3D
 	var wet := StandardMaterial3D.new()
 	wheel.set_surface_override_material(_surface(wheel.mesh, "tyre_wall"), wet)
 	await _key(KEY_R)
 	_check(room.rims_open, "R opens the Roadster rim preview")
+	var rear := room.display.wheels[3].spinner.get_node("wheel_rr") as MeshInstance3D
+	_check(_brakes(room.display, Car.Brakes.COLORS[0]), "all four discs spin and the red calipers stay on the steering pivots")
+	await _key(KEY_B)
+	_check(room.brakes_visible() and not rear.visible, "B reveals the brake behind the stock cover")
+	await _key(KEY_C)
+	_check(m.caliper_index() == 1 and _brakes(room.display, Car.Brakes.COLORS[1]), "C changes the calipers")
 	await _key(KEY_RIGHT)
+	_check(not rear.visible and Car.Rims.active(room.display.wheels[3]).visible and not room.brakes_visible(), "picking a rim refits the wheel")
 	var apex := _wheels(room.display)
 	_check(room.display.roadster_rims == "apex" and _custom(apex, stock), "Apex keeps the tyres and suspension on all four wheels")
-	_check(wheel.basis.x.x < -0.99 and wheel.get_active_material(_surface(wheel.mesh, "tyre_wall")) == wet, "left face points out and keeps the sidewall override")
+	var fitted := Car.Rims.active(room.display.wheels[2])
+	_check(pick.get_parent() == fitted and pick.get_child(0).shape == fitted.mesh.get_meta("pick_shape"),
+			"the picker follows the visible rim and uses its baked shape")
+	_check(not wheel.visible and fitted.visible and fitted.basis.x.x < -0.99 and fitted.get_active_material(_surface(fitted.mesh, "tyre_wall")) == wet, "left face points out and keeps the sidewall override")
+	wheel.set_surface_override_material(_surface(wheel.mesh, "tyre_wall"), null)
+	Graphics.apply_car(room.display, true)
+	_check(fitted.get_surface_override_material(_surface(fitted.mesh, "tyre_wall")) == null, "graphics refresh clears the old sidewall override")
+	wheel.set_surface_override_material(_surface(wheel.mesh, "tyre_wall"), wet)
+	Graphics.apply_car(room.display, true)
+	_check(fitted.get_active_material(_surface(fitted.mesh, "tyre_wall")) == wet, "graphics refresh follows the factory sidewall")
 	await _key(KEY_SPACE)
 	_check(room.rims_open and not room.rim_detail and _wheels(room.display) == apex, "whole-car view keeps the same wheels")
+	await _key(KEY_B)
+	_check(room.brakes_visible() and room.rim_detail, "brake detail opens from the full car")
+	await _key(KEY_B)
+	_check(Car.Rims.active(room.display.wheels[3]).visible and not room.brakes_visible(), "B refits the wheel")
+	for i in Car.Brakes.IDS.size():
+		m.set_value("calipers", i)
+		await _wait()
+		_check(_brakes(room.display, Car.Brakes.COLORS[i]) and _wheels(room.display) == apex,
+				"%s changes only the calipers" % Car.Brakes.IDS[i])
+	await _key(KEY_C)
+	_check(m.caliper_index() == 0, "caliper colours wrap")
 	await _key(KEY_RIGHT)
 	var forge := _wheels(room.display)
 	var distinct := not apex.is_empty() and not forge.is_empty() and forge[0].get_faces() != apex[0].get_faces()
 	_check(room.display.roadster_rims == "forge" and _custom(forge, stock) and distinct, "Forge has distinct spoke geometry")
 	await _key(KEY_RIGHT)
 	_check(m.rim_index() == 0 and _wheels(room.display) == stock, "cycling restores the original GLB meshes")
+	_check(pick.get_parent() == wheel and wheel.visible and not fitted.visible, "the picker returns to the visible factory wheel")
 	_check(wheel.basis == basis and wheel.get_active_material(_surface(wheel.mesh, "tyre_wall")) == wet, "restores the original orientation and finish")
 	await _key(KEY_LEFT)
+	await _key(KEY_B)
 	await _key(KEY_ESCAPE)
+	_check(Car.Rims.active(room.display.wheels[3]).visible and not room.brakes_visible(), "closing brake detail restores the wheel")
 	_check(not room.rims_open and m.screen == "car" and m.settings().roadster_rims == "forge", "Left wraps and Esc keeps the choice")
+	m.settings().roadster_calipers = "retired"
 	m.settings().roadster_rims = "retired"
 	await _wait()
 	_check(m.rim_index() == 0 and _wheels(room.display) == stock, "an unknown saved style falls back to factory wheels")
+	_check(m.caliper_index() == 0 and _brakes(room.display, Car.Brakes.COLORS[0]), "unknown caliper paint falls back to red")
+	m.set_value("calipers", 4)
 	m.set_value("rims", 1)
 	await _key(KEY_R)
 	await _key(KEY_ENTER)
 	_check(not room.rims_open and m.screen == "car", "Enter exits the preview without advancing")
+	await _key(KEY_R)
+	await _key(KEY_B)
+	var parked := Car.Rims.active(room.display.wheels[3])
 	m.set_value("car", "gt3rs")
 	await _wait()
+	_check(parked.visible and not room.brakes_visible(), "switching cars closes brake detail")
 	await _key(KEY_R)
 	_check(not room.rims_open and room.display.definition.id == "gt3rs", "other cars have no Roadster rim selector")
-	_check(not m.set_value("rims", 2), "other cars cannot overwrite the Roadster choice")
+	_check(not m.set_value("rims", 2) and not m.set_value("calipers", 5), "other cars cannot overwrite the Roadster choice")
 	var path := "user://rims_test_%d.tres" % OS.get_process_id()
 	_check(ResourceSaver.save(m.settings(), path) == OK, "save while a different car is selected")
 	var saved := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as RaceSettings
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
-	_check(saved != null and saved.roadster_rims == "apex", "the Roadster style survives a settings round trip")
+	_check(saved != null and saved.roadster_rims == "apex" and saved.roadster_calipers == "blue", "the Roadster style survives a settings round trip")
 	m.set_value("car", "roadster")
 	await _wait()
 	_check(m.rim_index() == 1 and _custom(_wheels(room.display), stock), "returning to the Roadster restores Apex")
+	_check(_brakes(room.display, Car.Brakes.COLORS[4]), "returning to the Roadster restores the calipers")
+	await _key(KEY_R)
+	await _key(KEY_B)
 	m.set_value("opponents", 1)
 	m.start()
 	await _wait()
 	_check(drive.car.roadster_rims == "apex" and _custom(_wheels(drive.car), stock), "the player races on the selected rims")
+	_check(parked.visible and _brakes(drive.car, Car.Brakes.COLORS[4]), "starting from brake detail keeps the paint and refits the wheel")
 	var ai := drive.race.ai_cars()
-	_check(ai.size() == 1 and _wheels(ai[0]) == stock, "a newly spawned opponent still uses the unmodified GLB")
+	_check(ai.size() == 1 and _wheels(ai[0]) == stock, "a newly spawned opponent still has stock rims")
+	_check(ai.size() == 1 and _brakes(ai[0], Car.Brakes.COLORS[0]), "the player paint never reaches opponents")
 	for c in drive.race.competitors:
 		c.driver = null
 	drive.race.end_race()

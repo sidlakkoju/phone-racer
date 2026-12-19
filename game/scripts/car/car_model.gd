@@ -93,6 +93,8 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color, s
 			var n := _find(scene, prefix + key)
 			if n != null:
 				_attach(n, w.spinner, centre)
+		if def.id == "roadster":
+			Car.Rims.prepare(w)
 		var caliper := _find(scene, "caliper_" + key)
 		if caliper != null:
 			_attach(caliper, w.steered, centre)

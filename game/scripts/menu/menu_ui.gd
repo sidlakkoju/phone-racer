@@ -168,6 +168,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				KEY_SPACE:
 					if not key.is_echo():
 						_toggle_rim_view()
+				KEY_B:
+					if not key.is_echo():
+						_toggle_brakes()
+				KEY_C:
+					_change("calipers", -1 if key.shift_pressed else 1)
 				KEY_L:
 					if not key.is_echo():
 						_change("lighting", 1)
@@ -389,14 +394,22 @@ func _toggle_rim_view() -> void:
 	drive.showroom.show_rims(not drive.showroom.rim_detail)
 
 
+func _toggle_brakes() -> void:
+	var room := drive.showroom
+	if not room.rim_detail:
+		room.show_rims(true)
+	room.show_brakes(not room.brakes_visible())
+
+
 func _rim_button() -> void:
 	var i := menu().rim_index()
-	var r := Rect2(MARGIN + 350, size.y - 238, 178, 58)
+	var r := Rect2(MARGIN + 350, size.y - 238, 284, 58)
 	var over := hit(r, _open_rims, "rims")
 	pill(r, Color("#37383c") if over else INK)
 	_rim_icon(r.position + Vector2(33, 29), 21, i)
-	italic(r.position + Vector2(64, 39), "RIMS ↗", 26, TEXT, 900)
-	italic(r.position + Vector2(0, 86), Car.Rims.NAMES[i].to_upper(), 19, TEXT, 750, 2)
+	italic(r.position + Vector2(64, 39), "RIMS + BRAKES ↗", 24, TEXT, 900)
+	var finish := "%s / %s" % [Car.Rims.NAMES[i], Car.Brakes.IDS[menu().caliper_index()]]
+	italic(r.position + Vector2(0, 86), finish.to_upper(), 19, TEXT, 750, 2)
 
 
 func _rim_icon(c: Vector2, radius: float, i: int) -> void:
@@ -423,11 +436,11 @@ func _rim_icon(c: Vector2, radius: float, i: int) -> void:
 func _rim_picker() -> void:
 	var i := menu().rim_index()
 	var compact := size.y < 800
-	var top := 205.0 if compact else 266.0
+	var top := 178.0 if compact else 226.0
 	var w := minf(438.0, size.x * 0.34)
-	var pitch := 94.0 if compact else 108.0
-	stamp(Rect2(MARGIN + 10, 54, 172, 39), "ROADSTER", 25)
-	Graphite.slant(self, Vector2(MARGIN, top - 32), "RIMS", Graphite.display(), 88 if compact else 136, a(TEXT), _xf, 5)
+	var pitch := 89.0 if compact else 104.0
+	stamp(Rect2(MARGIN + 10, 36, 172, 39), "ROADSTER", 25)
+	Graphite.slant(self, Vector2(MARGIN, top - 21), "WHEELS", Graphite.display(), 84 if compact else 116, a(TEXT), _xf, 5)
 	for j in Car.Rims.IDS.size():
 		var r := Rect2(MARGIN, top + pitch * j, w, pitch - 8)
 		var over := hit(r, _pick.bind("rims", j), "rims:%d" % j)
@@ -440,12 +453,32 @@ func _rim_picker() -> void:
 		if on:
 			var check := at + Vector2(w - 34, -13)
 			draw_polyline(PackedVector2Array([check + Vector2(-9, 0), check + Vector2(-3, 6), check + Vector2(10, -8)]), INK, 4, true)
+	_caliper_swatches(top + 3 * pitch + 8, w)
 	var y := size.y - 120.0
 	button(Rect2(MARGIN, y, 207, 72), "Done", _close_rims, true)
+	var brakes := "FIT WHEEL" if drive.showroom.brakes_visible() else "BRAKES"
+	button(Rect2(size.x - MARGIN - 472, y, 214, 72), brakes, _toggle_brakes, false, true, "brakes")
 	var view := "WHOLE CAR" if drive.showroom.rim_detail else "CLOSE-UP"
 	button(Rect2(size.x - MARGIN - 246, y, 246, 72), view, _toggle_rim_view, false, true, "rim_view")
-	if not touch_ui():
-		caps(Vector2(MARGIN + 247, y + 44), "↑↓ Rims     Space View     L Lighting", TEXT, 16)
+	if not touch_ui() and size.x >= 1260:
+		caps(Vector2(MARGIN + 247, y + 44), "↑↓ Rims    C Color    B Brakes    Space View    L Light", TEXT, 16)
+
+
+func _caliper_swatches(y: float, w: float) -> void:
+	var selected := menu().caliper_index()
+	var sw := w / Car.Brakes.IDS.size()
+	pill(Rect2(MARGIN, y, w, 110), Color(INK, 0.92))
+	italic(Vector2(MARGIN + 23, y + 34), "CALIPERS", 24, TEXT, 850)
+	caps_r(Vector2(MARGIN + w - 18, y + 33), Car.Brakes.IDS[selected].to_upper(), TEXT, 17)
+	for i in Car.Brakes.IDS.size():
+		var cell := Rect2(MARGIN + i * sw, y + 43, sw, 65)
+		var over := hit(cell, _pick.bind("calipers", i), "calipers:%d" % i)
+		var chip := cell.grow_individual(-7, -6, -7, -9)
+		var on := i == selected
+		pill(chip, TEXT if on or over else Color(1, 1, 1, 0.34))
+		if on:
+			pill(chip.grow(-3), INK)
+		pill(chip.grow(-6 if on else -1), Car.Brakes.COLORS[i])
 
 
 func _poster(def: CarDefinition) -> void:
