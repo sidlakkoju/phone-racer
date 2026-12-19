@@ -36,12 +36,12 @@ Without a phone, drive with the keyboard or send fake input with `python3 tools/
 
 ### Roadster after rain (desktop experiment)
 
-After building and importing the project, run `tools/rain.sh` for a free drive on Monkey Raceway. The experiment starts directly on track in the red Roadster. Use **C** to switch cameras and **L** to race. Close the game to return to the regular build.
+After building and importing the project, run `tools/rain.sh` for a free drive on Monkey Raceway. The experiment starts on track in the green No. 07 Roadster. For red paint and the original aero wheels, run `RAIN_PAINT=red tools/rain.sh`. Use **C** to switch cameras and **L** to race. Close the game to return to the regular build.
 
-- `tools/rain.sh film` runs an AI-driven Roadster with six moving camera angles, depth of field and motion blur. Press **Esc** to exit.
+- `tools/rain.sh film` runs an AI-driven Roadster with tracking shots, trackside pans, depth of field and motion blur. Press **Esc** to exit.
 - `tools/rain.sh bench` runs the 12-car race benchmark with the same wet track and ordinary chase camera.
 
-This experiment targets desktop Forward+ at native render scale. It uses the existing track and dry grip model. The wet finish, mist and tire spray are visual effects. The launcher disables settings saves and starts in the default graphics tier. Use the regular launcher for other tracks, weather and graphics settings.
+This experiment targets desktop Forward+ at native render scale. It uses the existing track and dry grip model. Tire spray follows the rear contact patches. The player’s tires clear paths through the water that fill back in over 3.5 seconds. Both effects are visual. The launcher disables settings saves and starts in the default graphics tier. Use the regular launcher for other tracks, weather and graphics settings.
 
 ### Linux
 
