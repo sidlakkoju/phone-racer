@@ -43,7 +43,8 @@ func car_key(car: Car) -> String:
 	# of checking the filesystem for the optional HD asset.
 	var model := car.model()
 	var file := model.scene.scene_file_path if model != null else ""
-	return def.id + "|" + file + "|" + def.trim
+	var key := def.id + "|" + file + "|" + def.trim
+	return key + "|" + car.roadster_rims if def.id == "roadster" else key
 
 
 func car_mesh(car: Car) -> Array:

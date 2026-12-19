@@ -86,6 +86,50 @@ func _car(id: String) -> void:
 	copy.free()
 
 
+func _roadster_parts() -> void:
+	var car := Car.new()
+	car.definition = CarCatalog.find("roadster")
+	car.freeze = true
+	root.add_child(car)
+	car.set_physics_process(false)
+	var wheel := car.wheels[3]
+	var desktop := Cars.new()
+	var colors := {}
+	var receive := func(_v, _i, color, kind, frame, _xf):
+		if frame == wheel.spinner and kind == Cars.METAL and color != Cars.COLORS[Cars.METAL]:
+			colors.rim = color
+		if frame == wheel.steered and kind == Cars.PAINT:
+			colors.brake = color
+	var stock := geometry.car_mesh(car)
+	var previous := stock
+	for style in ["apex", "forge"]:
+		car.set_roadster_rims(style)
+		var mesh := geometry.car_mesh(car)
+		var bounds := _validate(mesh, "Roadster " + style)
+		_check(bounds.size() == 6 and mesh[2].size() < 60000, style + " stays within the compact palette and triangle budget")
+		_check(not is_same(previous, mesh) and not is_same(stock, mesh), style + " has its own wheel geometry")
+		previous = mesh
+		var fitted := Car.Rims.active(wheel).mesh
+		var face := Color.TRANSPARENT
+		for i in fitted.get_surface_count():
+			var mat := fitted.surface_get_material(i) as StandardMaterial3D
+			if mat != null and mat.resource_name == "rim_face":
+				face = mat.albedo_color.srgb_to_linear()
+		for paint in ["blue", "yellow"]:
+			car.set_roadster_calipers(paint)
+			colors.clear()
+			desktop.collect(car, receive)
+			var coat: Color = Car.Brakes.COLORS[Car.Brakes.IDS.find(paint)]
+			_check(colors.get("rim") == face and face.a > 0.0, style + " rotating face reflects its finish")
+			_check(colors.get("brake") == coat.srgb_to_linear(), paint + " caliper follows the steering frame")
+			_check(is_same(mesh, geometry.car_mesh(car)), "Caliper colors share the Metal geometry")
+	car.set_roadster_rims("stock")
+	colors.clear()
+	desktop.collect(car, receive)
+	_check(not colors.has("rim") and is_same(stock, geometry.car_mesh(car)), "Restoring stock removes the fitted rim")
+	car.free()
+
+
 func _road() -> void:
 	var track := RaceTrack.new()
 	_check(geometry.road_mesh(track).is_empty(), "Track without surfaces should have no geometry")
@@ -139,6 +183,7 @@ func _camera() -> void:
 func _run() -> void:
 	for id in ["roadster", "gt3rs", "classic"]:
 		_car(id)
+	_roadster_parts()
 	_road()
 	_camera()
 	print("Metal geometry failures ", failures)

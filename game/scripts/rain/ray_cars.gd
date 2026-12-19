@@ -16,7 +16,7 @@ const SHELL := [
 	"door_l", "door_r", "glass", "trunk", "headlight_", "light_",
 	"branding_plate", "thruster_fairing", "thruster_rear",
 ]
-const WHEEL := ["wheel_", "disc_", "caliper_"]
+const BRAKES := ["disc_", "caliper_"]
 
 var smooth_glass := false
 var compact := false
@@ -26,6 +26,8 @@ var _cache := {}
 class Batch:
 	var path: NodePath
 	var kind: int
+	var tint := Color.TRANSPARENT
+	var enamel := false
 	var vertices := PackedVector3Array()
 	var indices := PackedInt32Array()
 	var normals := PackedVector2Array()
@@ -77,38 +79,48 @@ func collect(car: Car, emit: Callable) -> void:
 	var key := car.definition.model_path() + "|" + car.definition.trim
 	var paint := car.body_color.srgb_to_linear()
 	_emit_parts(model.scene, key, paint, emit)
+	var roadster := car.definition.id == "roadster"
+	var caliper := Color.TRANSPARENT
+	if roadster and not compact:
+		caliper = Car.Brakes.COLORS[Car.Brakes.IDS.find(car.roadster_calipers)].srgb_to_linear()
 	for i in car.wheels.size():
 		var wheel := car.wheels[i]
 		var name := "wheel_" + String(CarModel.WHEEL_KEYS[i])
-		var rim := wheel.spinner.get_node_or_null(name) as MeshInstance3D
+		var rim := Car.Rims.active(wheel) if roadster else wheel.spinner.get_node_or_null(name) as MeshInstance3D
 		if rim == null or rim.mesh == null:
 			continue
 		# The watched Roadster removes the aero cover from the same GLB.
 		var variant := key + "|" + name + str(rim.mesh.get_surface_count())
-		_emit_parts(wheel.spinner, variant, paint, emit, true)
+		if roadster:
+			variant += "|" + car.roadster_rims
+		_emit_parts(wheel.spinner, variant, paint, emit, rim, caliper)
 
 
-func _emit_parts(root: Node3D, key: String, paint: Color, emit: Callable, wheel := false) -> void:
+func _emit_parts(root: Node3D, key: String, paint: Color, emit: Callable, rim: MeshInstance3D = null, caliper := Color.TRANSPARENT) -> void:
 	if not _cache.has(key):
-		_cache[key] = _bake(root, wheel)
+		_cache[key] = _bake(root, rim)
 	for batch: Batch in _cache[key]:
 		var frame := root.get_node(batch.path) as Node3D
 		var color: Color = paint if batch.kind == PAINT else COLORS[batch.kind]
+		if batch.enamel:
+			color = caliper
+		elif batch.tint.a > 0.0:
+			color = batch.tint
 		if smooth_glass and batch.kind == GLASS and batch.normals.size() == batch.vertices.size():
 			emit.call(batch.vertices, batch.indices, color, batch.kind, frame, Transform3D.IDENTITY, batch.normals)
 		else:
-			emit.call(batch.vertices, batch.indices, color, batch.kind, frame, Transform3D.IDENTITY)
+			emit.call(batch.vertices, batch.indices, color, PAINT if batch.enamel else batch.kind, frame, Transform3D.IDENTITY)
 
 
-func _bake(root: Node3D, wheel: bool) -> Array[Batch]:
+func _bake(root: Node3D, rim: MeshInstance3D) -> Array[Batch]:
 	var out: Array[Batch] = []
 	var groups := {}
 	# Bind wheel parts relative to the spinner. The caliper frame is its
 	# parent, while the tire, spokes and rotor all rotate with the spinner.
-	var source := root.get_parent() if wheel else root
+	var source := root.get_parent() if rim != null else root
 	for mi: MeshInstance3D in source.find_children("*", "MeshInstance3D", true, false):
 		var name := String(mi.name)
-		if not mi.mesh is ArrayMesh or not CarModel._named(name, WHEEL if wheel else SHELL):
+		if not mi.mesh is ArrayMesh or (mi != rim and not CarModel._named(name, BRAKES if rim != null else SHELL)):
 			continue
 		# Most panels ride on their parent's hinge. Skirts and pushrods
 		# move on their own axis, so keep their transforms live too.
@@ -126,13 +138,21 @@ func _bake(root: Node3D, wheel: bool) -> Array[Batch]:
 			var kind := _kind(name, mat.resource_name)
 			if kind < 0:
 				continue
-			if not by_kind.has(kind):
+			# Separate the coated surfaces on desktop. Repainting can reuse
+			# the same geometry. Metal has a fixed six-material palette.
+			var enamel := not compact and mat.resource_name == "caliper_enamel"
+			var face := not compact and name == "FittedWheel" and mat.resource_name == "rim_face"
+			var group := mat.resource_name if enamel or face else str(kind)
+			if not by_kind.has(group):
 				var batch := Batch.new()
 				batch.path = root.get_path_to(frame)
 				batch.kind = kind
-				by_kind[kind] = batch
+				batch.enamel = enamel
+				if face and mat is StandardMaterial3D:
+					batch.tint = mat.albedo_color.srgb_to_linear()
+				by_kind[group] = batch
 				out.append(batch)
-			by_kind[kind].append(mi.mesh, i, Transform3D.IDENTITY if frame == mi else mi.transform, compact)
+			by_kind[group].append(mi.mesh, i, Transform3D.IDENTITY if frame == mi else mi.transform, compact)
 	return out
 
 
@@ -150,6 +170,8 @@ func _kind(name: String, material: String) -> int:
 	if material == "lens":
 		# Do not occlude the GT3 projectors with the clear lens cover.
 		return -1
+	if name == "FittedWheel" and material in ["aluminium", "rim_face", "rim_edge"]:
+		return METAL
 	if name.begins_with("caliper_") or material in [
 			"rim", "rim_disc", "wheel_frame", "wheel_hub", "wheel_gold", "chrome", "disc", "titanium"]:
 		return METAL
