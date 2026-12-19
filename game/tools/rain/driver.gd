@@ -1,8 +1,10 @@
-extends RefCounted
-## The fixed helmet, harness and suit follow the exterior body visibility.
-## Arms and hands track the steering wheel in both camera modes.
+extends Node3D
+## Motion in shell space, independent of the driving camera. Keep the neck
+## and shoulder joints together when the harness takes load under braking.
 
-const CENTER := Vector3(-0.409, 0.0, 0.428)
+const Gloves := preload("gloves.gd")
+const WAIST := Vector3(0.0, 0.475, -0.055)
+const NECK := Vector3(0.0, 0.808, -0.012)
 const IVORY := Color("#f7f4ea")
 const INK := Color("#0c1119")
 const TEAL := Color("#095162")
@@ -10,32 +12,76 @@ const GOLD := Color("#df8834")
 const CLOTH := Color("#1d2630")
 const STEPS := 64
 var surface := SurfaceTool.new()
+var model: CarModel
+var car: Car
+var helmet: MeshInstance3D
+var torso: MeshInstance3D
+var arms: Gloves
+var last_velocity := Vector3.ZERO
+var load_g := Vector3.ZERO
+var glance := 0.0
+var breath := 0.0
+var rs := false
 
 
-func fit(shell: Node3D) -> void:
-	# The fixed glass follows CarModel.set_interior_view(), including replays.
-	var glass := shell.find_child("glass", true, false) as MeshInstance3D
-	if glass == null:
-		return
-	var driver := MeshInstance3D.new()
-	driver.name = "Pilot"
-	driver.layers = Graphics.WATCHED_LAYER
-	driver.visibility_range_end = 24.0
-	driver.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+func fit(target: Car) -> void:
+	name = "Pilot"
+	car = target
+	model = car.model()
+	rs = car.definition.id == "gt3rs"
+	model.scene.add_child(self)
+	# Seat position relative to each GLB's origin, including model offset.
+	position = Vector3(-0.344, 0.058, 0.344) if rs else Vector3(-0.409, 0.0, 0.428)
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_helmet()
-	var mesh := _finish(0.19, 0.28)
+	helmet = _finish(0.19, 0.28)
+	helmet.name = "Helmet"
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_suit()
-	driver.mesh = _finish(0.64, 0.0, mesh)
-	glass.add_child(driver)
-	driver.transform = glass.global_transform.affine_inverse() * shell.global_transform
-	var wheel := shell.find_child("steering_wheel", true, false) as Node3D
-	if wheel != null:
-		preload("gloves.gd").new().fit(shell, wheel, CENTER)
+	torso = _finish(0.64, 0.0)
+	torso.name = "Harness"
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_seated()
+	_finish(0.71, 0.0).name = "Lap"
+	arms = Gloves.new()
+	arms.fit(self, car)
+	process_physics_priority = 90
+	process_priority = 90
+	last_velocity = car.linear_velocity
+	_process(0.0)
+	_physics_process(0.0)
 
 
-func _finish(roughness: float, metal: float, mesh: ArrayMesh = null) -> ArrayMesh:
+func _process(_delta: float) -> void:
+	# The cockpit camera is inside the helmet. Hide it before each cut,
+	# including frames that render without a physics tick.
+	helmet.visible = not model.interior_view
+	torso.visible = helmet.visible
+
+
+func _physics_process(delta: float) -> void:
+	var dv := car.linear_velocity - last_velocity
+	last_velocity = car.linear_velocity
+	# Reset the pose on teleport or rewind, skipping discontinuous impulses.
+	if delta <= 0.0 or dv.length() > 5.0:
+		load_g = Vector3.ZERO
+		glance = 0.0
+	else:
+		var g := (car.global_basis.inverse() * dv / (delta * 9.81)).limit_length(2.0)
+		load_g = load_g.lerp(g, 1.0 - exp(-delta * 11.0))
+		var lead := car.angular_velocity.y * 0.31 - car.steer_angle * 0.82
+		lead *= smoothstep(0.5, 7.0, car.speed)
+		glance = lerpf(glance, clampf(lead, -0.4, 0.4), 1.0 - exp(-delta * 7.0))
+	breath = fmod(breath + 1.65 * delta, TAU)
+	var lift := sin(breath) * 0.0028 - load_g.y * 0.007
+	var spine := Basis.from_euler(Vector3(-0.053 * load_g.z, glance * 0.21, load_g.x * 0.043))
+	torso.transform = Transform3D(spine, WAIST - spine * WAIST + Vector3.UP * lift)
+	var head := Basis.from_euler(Vector3(-load_g.z * 0.055, glance, load_g.x * 0.023))
+	helmet.transform = torso.transform * Transform3D(head, NECK - head * NECK)
+	arms.pose(torso.transform, load_g, delta)
+
+
+func _finish(roughness: float, metal: float) -> MeshInstance3D:
 	var material := StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo = true
 	material.vertex_color_is_srgb = true
@@ -44,13 +90,23 @@ func _finish(roughness: float, metal: float, mesh: ArrayMesh = null) -> ArrayMes
 	surface.set_material(material)
 	surface.generate_normals()
 	surface.index()
-	return surface.commit(mesh)
+	var part := MeshInstance3D.new()
+	part.layers = Graphics.WATCHED_LAYER
+	part.visibility_range_end = 24.0
+	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	part.mesh = surface.commit()
+	add_child(part)
+	return part
 
 
 func _quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, tint: Color) -> void:
+	if rs and tint == TEAL:
+		tint = Color("#2158af")
+	elif rs and tint == GOLD:
+		tint = Color("#b5d2ec")
 	surface.set_color(tint)
 	for p: Vector3 in [a, b, c, a, c, d]:
-		surface.add_vertex(CENTER + p)
+		surface.add_vertex(p)
 
 
 func _helmet() -> void:
@@ -107,6 +163,22 @@ func _finish_color(row: int, col: int) -> Color:
 	return IVORY
 
 
+# Keep the pelvis and knees fixed against the seat even while the
+# harness allows the upper body to move under lateral load.
+func _seated() -> void:
+	_oval(Vector3(0, 0.423, -0.068), Vector3(0.192, 0.109, 0.134), CLOTH)
+	for side: float in [-1.0, 1.0]:
+		var hip := Vector3(0.094 * side, 0.421, -0.064)
+		var knee := Vector3(0.128 * side, 0.446, -0.454)
+		var foot := Vector3(0.084 * side, 0.155, -0.708)
+		_oval(hip.lerp(knee, 0.46), Vector3(0.092, 0.098, 0.244), CLOTH, Basis.looking_at(knee - hip))
+		_oval(knee, Vector3(0.079, 0.084, 0.086), INK)
+		_oval(knee.lerp(foot, 0.5), Vector3(0.070, 0.070, 0.235), CLOTH, Basis.looking_at(foot - knee))
+		_oval(Vector3(0.137 * side, 0.516, -0.142), Vector3(0.042, 0.017, 0.114), TEAL, Basis(Vector3.UP, side * 0.95))
+	_oval(Vector3(0, 0.526, -0.203), Vector3(0.061, 0.039, 0.016), INK)
+	_oval(Vector3(0, 0.529, -0.217), Vector3(0.025, 0.025, 0.009), Color("#ac2517"))
+
+
 func _suit() -> void:
 	_oval(Vector3(0, 0.58, -0.066), Vector3(0.178, 0.237, 0.119), CLOTH)
 	_oval(Vector3(0, 0.737, -0.043), Vector3(0.245, 0.075, 0.109), CLOTH)
@@ -128,6 +200,18 @@ func _harness(side: float) -> void:
 		_quad(a - width, a + width, b + width, b - width, TEAL)
 		_quad(a + width, a + width * 1.14, b + width * 1.14, b + width, GOLD)
 		_quad(a - width * 1.14, a - width, b - width, b - width * 1.14, GOLD)
+
+	# Slotted adjuster against the chest webbing.
+	var center := Vector3(0.084 * side, 0.685, -0.177)
+	var edge := Vector3.RIGHT * 0.0325
+	var up := Vector3.UP * 0.019
+	for k: float in [-1.0, 1.0]:
+		var a := center + k * up
+		var b := a + Vector3.UP * 0.005
+		_quad(a - edge, a + edge, b + edge, b - edge, IVORY)
+		a = center + k * edge
+		b = a + Vector3.RIGHT * 0.005
+		_quad(a - up, b - up, b + up, a + up, IVORY)
 
 
 func _oval(center: Vector3, radii: Vector3, color: Color, rotation := Basis.IDENTITY) -> void:

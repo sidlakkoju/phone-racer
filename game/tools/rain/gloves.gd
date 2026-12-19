@@ -13,31 +13,46 @@ const TEAL := Color("#0d5050")
 const CLOTH := Color("#242b33")
 const SEGMENTS := 24
 
+var car: Car
 var wheel: Node3D
 var seat: Vector3
+var rs := false
+var last_gear := 0
+var paddle := Vector2.ZERO
+var palms: Array[Node3D] = []
+var fingers: Array[MeshInstance3D] = []
+var paddling: Array[MeshInstance3D] = []
+var thumbs: Array[MeshInstance3D] = []
 var lower: Array[MeshInstance3D] = []
 var upper: Array[MeshInstance3D] = []
 var fabric := ShaderMaterial.new()
 var surface := SurfaceTool.new()
 
 
-func fit(shell: Node3D, yoke: Node3D, center: Vector3) -> void:
+func fit(pilot: Node3D, target: Car) -> void:
 	name = "Arms"
-	wheel = yoke
-	seat = center
-	process_physics_priority = 90
-	shell.add_child(self)
+	car = target
+	last_gear = car.gear
+	wheel = car.model().steering_wheel
+	seat = pilot.position
+	rs = car.definition.id == "gt3rs"
+	pilot.add_child(self)
 	fabric.shader = preload("gloves.gdshader")
 	fabric.set_shader_parameter("nap", preload("res://env/surfaces/noise.webp"))
 	var hand := _glove()
+	var digits := _fingers(2)
+	var pair := _fingers(0)
+	var thumb := _thumb()
 	var forearm := _sleeve(true)
 	var bicep := _sleeve(false)
-	for side in [-1.0, 1.0]:
-		var glove := _part(wheel, hand)
-		glove.scale = Vector3(side, 1, 1)
+	for i in 2:
+		var palm := _part(self, hand)
+		palms.append(palm)
+		fingers.append(_part(palm, digits))
+		paddling.append(_part(palm, pair))
+		thumbs.append(_part(palm, thumb))
 		lower.append(_part(self, forearm))
 		upper.append(_part(self, bicep))
-	_physics_process(0.0)
 
 
 func _part(parent: Node3D, mesh: ArrayMesh) -> MeshInstance3D:
@@ -50,22 +65,76 @@ func _part(parent: Node3D, mesh: ArrayMesh) -> MeshInstance3D:
 	return node
 
 
-func _physics_process(_delta: float) -> void:
-	# The elbow is on the circle where spheres around shoulder and wrist
-	# intersect. Bias the solution down and out to clear the rib cage.
-	var yoke := wheel.transform
+# The GT3's round wheel can rotate several turns. When a hand reaches
+# the limit of its travel, ease it to the next grip while the other hand
+# stays planted. Offset the two release windows to avoid crossing arms.
+func _shuffle(angle: float, side: float) -> Vector2:
+	const STEP := deg_to_rad(124.0)
+	const WINDOW := deg_to_rad(32.0)
+	var start := deg_to_rad(30.0 if side * angle < 0.0 else 62.0)
+	var turn := maxf(absf(angle) - start, 0.0)
+	var phase := smoothstep(0.0, WINDOW, fmod(turn, STEP))
+	var advance := floorf(turn / STEP) + phase
+	return Vector2(angle - signf(angle) * STEP * advance, 4.0 * phase * (1.0 - phase))
+
+
+func pose(body: Transform3D, g: Vector3, delta: float) -> void:
+	if rs and car.gear != last_gear:
+		if car.gear > 0 and last_gear > 0:
+			paddle[1 if car.gear > last_gear else 0] = 1.0
+		last_gear = car.gear
+	var rim := wheel.transform
+	rim.origin -= seat
+	# The GT3 wheel is drawn in its local XZ plane. The Roadster yoke
+	# uses XY and its lock is limited to one quarter turn either way.
+	if rs:
+		rim.basis *= Basis(Vector3.RIGHT, -PI * 0.5)
+	var rotation := -car.steer_angle * CarModel.STEERING_RATIO if rs else atan2(rim.basis.x.y, rim.basis.x.x)
 	for i in 2:
 		var side := 2.0 * i - 1.0
-		var shoulder := seat + Vector3(0.184 * side, 0.735, -0.052)
-		var wrist := yoke * (WRIST * Vector3(side, 1, 1))
-		var axis := wrist - shoulder
-		var d := axis.length()
-		axis /= d
-		var reach := (UPPER * UPPER - LOWER * LOWER + d * d) / (2.0 * d)
-		var pole := Vector3(0.44 * side, -1, 0).slide(axis).normalized()
-		var elbow := shoulder + axis * reach + pole * sqrt(maxf(0.0, UPPER * UPPER - reach * reach))
-		lower[i].transform = Transform3D(Basis.looking_at(wrist - elbow), wrist)
-		upper[i].transform = Transform3D(Basis.looking_at(elbow - shoulder), elbow)
+		var grip := _shuffle(rotation, side) if rs else Vector2(rotation, 0.0)
+		var released := grip.y
+		var brace := clampf(absf(g.x) * 0.35 + maxf(g.z, 0.0) * 0.46 + absf(grip.x) * 0.31, 0.0, 1.0)
+		var pivot := Vector3(0.171, 0.0, 0.003)
+		var at := Vector3(0.160, 0.0, 0.018) if rs else pivot
+		at += Vector3(0.023, 0.0, 0.057) * released
+		var base := rim.basis * Basis(Vector3.BACK, grip.x - rotation)
+		base *= Basis.from_scale(Vector3(side, 1.0, 1.0))
+		# Let the wrist flex around the contact patch, not the wheel hub.
+		var roll := -grip.x * side * 0.18 + g.z * 0.067
+		var bend := Basis.from_euler(Vector3(roll, 0.08 - brace * 0.14, roll * 0.22))
+		var palm := Transform3D(base * bend, rim.origin + base * (at - bend * pivot))
+		palms[i].transform = palm
+		var shift := sin(PI * paddle[i])
+		paddle[i] = maxf(0.0, paddle[i] - delta * 5.5)
+		var flex := -released * 0.87 + brace * 0.08
+		var curl := Basis(Vector3.UP, flex)
+		var hinge := Vector3(0.211, 0.0, 0.024)
+		fingers[i].transform = Transform3D(curl, hinge - curl * hinge)
+		# Let the index and middle fingers reach the paddle while the
+		# little and ring fingers stay around the rim.
+		curl = Basis(Vector3.UP, flex - shift * 0.38)
+		paddling[i].transform = Transform3D(curl, hinge - curl * hinge)
+		var thumb := Basis.from_euler(Vector3(0.18 * brace - 0.48 * released, -0.16 * shift, 0.11 * brace))
+		var root := Vector3(0.198, -0.008, 0.069)
+		thumbs[i].transform = Transform3D(thumb, root - thumb * root)
+		_solve_arm(i, body, palm * WRIST, grip.x, side, released)
+
+
+func _solve_arm(i: int, body: Transform3D, wrist: Vector3, twist: float, side: float, released: float) -> void:
+	# The elbow is on the circle where spheres around shoulder and wrist
+	# intersect. Extend the shoulder girdle when reaching across the rim.
+	var shoulder := body * Vector3(0.184 * side, 0.735, -0.052)
+	var axis := (wrist - shoulder).normalized()
+	var reach := shoulder.distance_to(wrist)
+	shoulder += axis * maxf(0.0, reach - UPPER - LOWER + 0.008)
+	var d := shoulder.distance_to(wrist)
+	var along := (UPPER * UPPER - LOWER * LOWER + d * d) / (2.0 * d)
+	var pole := Vector3((0.44 + 0.27 * released) * side, -1, 0).slide(axis).normalized()
+	var elbow := shoulder + axis * along + pole * sqrt(maxf(0.0, UPPER * UPPER - along * along))
+	var cuff := Basis.looking_at(wrist - elbow) * Basis(Vector3.BACK, twist * 0.62)
+	lower[i].transform = Transform3D(cuff, wrist)
+	upper[i].transform = Transform3D(Basis.looking_at(elbow - shoulder), elbow)
 
 
 func _glove() -> ArrayMesh:
@@ -79,9 +148,14 @@ func _glove() -> ArrayMesh:
 		[Vector2(0.009, 0.035), Vector2(0.016, 0.046), Vector2(0.022, 0.049), Vector2(0.031, 0.048),
 		Vector2(0.035, 0.046), Vector2(0.033, 0.041), Vector2(0.032, 0.037), Vector2(0.024, 0.030)],
 		[INK, TEAL, TEAL, TEAL, TEAL, INK, INK], true)
+	return _finish()
+
+
+func _fingers(start: int) -> ArrayMesh:
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# Each finger wraps across the front of the suede grip and hooks
 	# behind the switch pad. Use a shorter reach for the little finger.
-	for i in 4:
+	for i in range(start, start + 2):
 		var y := 0.044 - 0.023 * i
 		var tip := 0.146 if i < 3 else 0.158
 		var r := 0.0128 - i * 0.00065
@@ -89,6 +163,11 @@ func _glove() -> ArrayMesh:
 			Vector3(0.202, y, -0.017), Vector3(0.190, y, -0.032),
 			Vector3(0.166, y, -0.035), Vector3(tip, y, -0.023),
 			Vector3(tip - 0.004, y, -0.011)], r, [TEAL, TEAL, INK, PAD, PAD, INK])
+	return _finish()
+
+
+func _thumb() -> ArrayMesh:
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# Opposed thumb rests across the top of the switch pod.
 	_tube([Vector3(0.198, -0.008, 0.069), Vector3(0.178, 0.006, 0.053),
 		Vector3(0.163, 0.019, 0.039), Vector3(0.152, 0.030, 0.032),
@@ -168,6 +247,10 @@ func _loft(path: Array, widths: Array, tints: Array, palm := false) -> void:
 						col = GOLD
 					elif i in [10, 11, 12, 13, 14]:
 						col = PAD
+				if rs and col == TEAL:
+					col = Color("#17469c")
+				elif rs and col == GOLD:
+					col = Color("#87c0e8")
 				surface.set_color(col)
 				for p: Vector3 in [previous[i], ring[i], ring[j], previous[i], ring[j], previous[j]]:
 					surface.add_vertex(p)

@@ -19,7 +19,6 @@ func apply(car: Car, race_trim := false) -> void:
 	_lenses()
 	if race_trim:
 		_tow_eye()
-		preload("driver.gd").new().fit(shell)
 	_finish(shell, "IntakeAndOptics")
 	for side in [-1.0, 1.0]:
 		var suffix := "l" if side < 0 else "r"

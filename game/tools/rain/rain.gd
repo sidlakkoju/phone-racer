@@ -13,10 +13,10 @@ var racing := OS.get_environment("RAIN_PAINT") != "red"
 
 func _ready() -> void:
 	drive = DriveScene.current
-	var roadster := CarCatalog.index_of("roadster")
-	drive.race.settings.car = roadster
-	drive.race.settings.paint = 4 if racing else 1
-	drive._refresh_car()
+	var choice := OS.get_environment("RAIN_CAR")
+	if choice.is_empty():
+		choice = "roadster"
+	_select(choice)
 	drive.line_view.hide()
 	_overcast(drive.lighting())
 	var s := drive.track.surfaces
@@ -47,6 +47,35 @@ func _ready() -> void:
 		preload("film.gd").new().start(drive)
 
 
+func _select(choice: String) -> void:
+	drive.race.settings.car = CarCatalog.index_of(choice)
+	match choice:
+		"roadster": drive.race.settings.paint = 4 if racing else 1
+		"gt3rs": drive.race.settings.paint = 5
+		"classic": drive.race.settings.paint = 0
+	drive._refresh_car()
+
+
+# Use the normal garage path to change tuning, engine, HUD and racing line.
+# A fresh start also clears the rewind history from the previous vehicle.
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event.is_pressed() or event.is_echo() or drive.place != "track" or drive.race.in_race():
+		return
+	if drive.menu.active or drive.settings_panel.visible or drive.tuning_panel.visible or drive.time.paused or drive.time.rewinding:
+		return
+	var key := event as InputEventKey
+	if key.physical_keycode < KEY_1 or key.physical_keycode > KEY_3:
+		return
+	var id := CarCatalog.get_car(CarCatalog.LINEUP[key.physical_keycode - KEY_1]).id
+	if id == drive.car.definition.id:
+		return
+	get_viewport().set_input_as_handled()
+	_select(id)
+	_fit_player()
+	drive.goto("track")
+	CarLights.set_floodlit(false)
+
+
 # The garage rebuilds the visual model and lights on the same Car. Wait
 # until CarLights.setup has finished before fitting the new body.
 func _part_added(part: Node) -> void:
@@ -56,22 +85,43 @@ func _part_added(part: Node) -> void:
 
 func _fit_player() -> void:
 	var car := drive.car
-	if car.definition.id != "roadster" or car.model() == null or car.model().scene.has_node("Windscreen"):
+	var visuals := car.get_node("Visuals")
+	if visuals.has_meta("wet_trim"):
 		return
-	_prepare(car)
-	preload("windscreen.gd").new().fit(car)
-	preload("cabin.gd").new().fit(car)
+	visuals.set_meta("wet_trim", true)
+	_lighting(car)
+	match car.definition.id:
+		"classic":
+			preload("classic.gd").new().fit(car)
+		"roadster":
+			_roadster(car)
+			preload("windscreen.gd").new().fit(car)
+			preload("cabin.gd").new().fit(car)
+		"gt3rs":
+			preload("gt3.gd").new().fit(car)
+	if car.definition.id == "gt3rs" or (car.definition.id == "roadster" and racing):
+		preload("driver.gd").new().fit(car)
+	Graphics.apply_car(car, true)
 
 
 func _grid() -> void:
 	CarLights.set_floodlit(false)
 	for competitor: Competitor in drive.race.competitors:
-		if competitor.car != drive.car and competitor.car.definition.id == "roadster" and competitor.car.model() != null:
-			_prepare(competitor.car)
-			_spray(competitor.car)
+		var car := competitor.car
+		if car == drive.car or car.has_node("TireSpray"):
+			continue
+		_lighting(car)
+		match car.definition.id:
+			"classic":
+				preload("classic.gd").new().fit(car, false)
+			"roadster":
+				_roadster(car)
+			"gt3rs":
+				preload("gt3.gd").coat(car.model().paint_material)
+		_spray(car)
 
 
-func _prepare(car: Car) -> void:
+func _roadster(car: Car) -> void:
 	var paint := car.model().paint_material
 	paint.metallic = 0.44
 	paint.roughness = 0.19
@@ -120,6 +170,9 @@ func _prepare(car: Car) -> void:
 			car.model()._set_surface(mesh, i, glass)
 	if car == drive.car:
 		preload("detail.gd").new().apply(car, racing)
+
+
+func _lighting(car: Car) -> void:
 	# The low-beam projector compensates for grazing incidence on the road.
 	# Applying that gain to a vertical bumper blows it out in close traffic.
 	var lights := car.get_node("Lights") as CarLights
@@ -132,6 +185,12 @@ func _prepare(car: Car) -> void:
 		beam.light_specular = 0.012
 		beam.light_volumetric_fog_energy = 0.0
 		beam.light_cull_mask = Graphics.ALL_LAYERS & ~Graphics.CAR_LAYER & ~Graphics.WATCHED_LAYER
+	if car.definition.id == "classic":
+		# Small sealed beams on the original box car.
+		for material in lights.head:
+			material.emission = Color("#ae9d85")
+		for halo: MeshInstance3D in lights._head_glare:
+			halo.scale *= 0.48
 	var rear := lights.rear
 	rear.light_volumetric_fog_energy = 0.3
 	rear.omni_range = 2.0
@@ -140,6 +199,7 @@ func _prepare(car: Car) -> void:
 
 func _spray(car: Car) -> void:
 	var spray := preload("spray.gd").new()
+	spray.name = "TireSpray"
 	if car == drive.car:
 		spray.grip = drive.get_node("WetGrip")
 	car.add_child(spray)
