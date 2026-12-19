@@ -241,6 +241,14 @@ void fragment() {
 	}
 #endif
 
+#ifdef WIND_IN_GRASS
+	// Where the blades fade below pixel size, the cut and uncut
+	// swaths still read through their shadows and changes in grain.
+	float tall = sward_height(clumps);
+	float thatch = (0.32 + 0.68 * tall) * near * (1.0 - 0.72 * worn);
+	albedo *= (0.93 + 0.24 * (clumps.r - 0.5) - 0.29 * thatch);
+	ao *= 1.0 - 0.42 * thatch;
+#endif
 	float slope = 1.0 - nrm.y;
 	float rock = smoothstep(0.34, 0.48, slope + (n_mid - 0.5) * 0.1);
 	float corner = abs(meta.a);
@@ -440,6 +448,14 @@ void fragment() {
 		vec3 bare = tg.rgb * lin3(asphalt_tint) * 4.7;
 		tc = mix(tc, mix(tc, bare, 0.55), smoothstep(0.55, 0.8, fade_n) * 0.7);
 		tc = mix(tc, tc * vec3(0.9, 0.86, 0.8), wear);
+#ifdef WIND_IN_GRASS
+		// The mat at a kerb is clipped short. Fibres wear through to
+		// black granules and dirt along the inner wheel path.
+		float thread = 0.6 * n_scuff + 0.4 * fade_n;
+		float scuffed = smoothstep(0.52, 0.77, thread + 0.23 * wear) * detail;
+		tc *= 0.78 + 0.32 * fib + 0.25 * (clumps.g - 0.5);
+		tc = mix(tc, bare * vec3(1.28, 0.97, 0.63), scuffed * 0.72);
+#endif
 		albedo = mix(albedo, tc, turf);
 		vec4 tgn = NH(asphalt_nh, wp / 0.9, wx / 0.9, wy / 0.9);
 		nh = mix(nh, vec4(mix(vec2(0.5), mix(tn.rg, tgn.rg, 0.6), 0.6), 0.82, tgn.a), turf * mix(1.0, 0.7, wear));
@@ -503,6 +519,21 @@ void fragment() {
 	float grassy = 1.0 - max(max(max(gravel, stones), runoff), rock);
 	ROUGHNESS = clamp(max(nh.b, 0.97 * grassy * (1.0 - turf)) * mix(1.0, turf_rough, turf), 0.3, 1.0);
 	SPECULAR = mix(mix(mix(0.4, 0.0, grassy), 0.13, turf), mix(0.3, 0.14, runoff_paint_k), runoff);
+#ifdef WIND_IN_GRASS
+	// Gravel drains quickly. Paved runoff, packed mud and the short
+	// turf next to kerbs hold continuous water in their depressions.
+	if (rainfall > 0.0) {
+		float cover = smoothstep(0.22, 0.76, 0.41 * clumps.r + 0.36 * clumps.g + 0.23 * n_mid + 0.12 * (0.5 - nh.a));
+		float short_grass = grassy * (1.0 - turf) * (1.0 - max(dirt, rdirt));
+		float saturation = rainfall * (0.7 + 0.3 * cover);
+		float film = saturation * max(runoff, 0.57 * max(turf, max(dirt, rdirt)));
+		albedo *= 1.0 - saturation * mix(0.57, 0.23, short_grass) - 0.17 * film;
+		ROUGHNESS = mix(ROUGHNESS, 0.53 + 0.21 * short_grass - 0.16 * cover, saturation);
+		ROUGHNESS = mix(ROUGHNESS, 0.12, film);
+		SPECULAR = mix(SPECULAR, 0.34 - 0.15 * short_grass + 0.05 * film, saturation);
+		nh.rg = mix(nh.rg, vec2(0.5), 0.92 * film);
+	}
+#endif
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.25;
 	float und = grassy * smoothstep(20.0, 60.0, ad);

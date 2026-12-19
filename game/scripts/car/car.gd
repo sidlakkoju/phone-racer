@@ -24,6 +24,7 @@ class Wheel:
 	var driven: bool
 	var grounded := false
 	var compression := 0.0
+	var visual_lift := 0.0
 	var prev_compression := 0.0
 	var contact := Vector3.ZERO
 	var normal := Vector3.UP
@@ -101,6 +102,9 @@ var _jet_forces := PackedFloat64Array()
 var _paint_materials: Array[BaseMaterial3D] = []
 var cockpit_override: CarDefinition
 var _rain := false
+var _rich_rain := false
+var _finish_watched := false
+var _finish: RefCounted
 var _model: CarModel
 var _fan_scale := 1.0
 var _lights: CarLights
@@ -222,6 +226,8 @@ func set_paint(color: Color) -> void:
 		m.albedo_color = color
 	if _model != null:
 		_model.set_paint(color)
+	if _finish != null:
+		_finish.set_paint(color)
 
 
 func set_roadster_calipers(id: String) -> void:
@@ -326,6 +332,7 @@ func reset_to(xform: Transform3D) -> void:
 		w.spin = 0.0
 		w.compression = 0.0
 		w.prev_compression = 0.0
+		w.visual_lift = 0.0
 		w.tc_cut = 0.0
 		w.abs_cut = 0.0
 	gear = 1
@@ -505,6 +512,28 @@ func cockpit() -> CarDefinition:
 	return cockpit_override if cockpit_override != null else definition
 
 
+## The desktop finish lives with the visual shell. A parked car in the menu
+## and a car the spectator camera follows can each become the hero model.
+func apply_finish(watched: bool) -> void:
+	_finish_watched = watched
+	var detailed := Graphics.realistic()
+	var refit := _rain and _rich_rain != detailed
+	if refit:
+		_remove_rain()
+	if _finish != null and not detailed:
+		_finish.restore()
+		_finish = null
+	if detailed and _model != null and _lights != null and definition.id in ["roadster", "gt3rs"]:
+		if _finish == null:
+			_finish = load("res://tools/rain/finish.gd").new()
+			_finish.fit(self)
+		var drive := DriveScene.current
+		var wet := _rain or (is_instance_valid(drive) and drive.car != null and drive.car._rain)
+		_finish.update(watched, wet)
+	if refit:
+		_fit_rain()
+
+
 ## Only the player's car needs a working cabin. Attach the wet parts to the
 ## existing model so light switches preserve suspension, paint and actuators.
 func set_rain(on: bool) -> void:
@@ -513,7 +542,11 @@ func set_rain(on: bool) -> void:
 	_rain = on
 	if on:
 		_fit_rain()
-		return
+	else:
+		_remove_rain()
+
+
+func _remove_rain() -> void:
 	var spray := get_node_or_null("TireSpray")
 	if spray != null:
 		spray.free()
@@ -536,23 +569,28 @@ func set_rain(on: bool) -> void:
 func _fit_rain() -> void:
 	if definition == null:
 		return
+	_rich_rain = Graphics.realistic()
 	if not has_node("TireSpray"):
 		var spray := preload("res://scripts/rain/spray.gd").new()
 		spray.name = "TireSpray"
-		spray.portable = true
+		spray.portable = not _rich_rain
 		add_child(spray)
 	if definition.id == "classic":
 		var classic := preload("res://scripts/rain/classic.gd").new()
-		classic.portable = true
+		classic.portable = not _rich_rain
 		classic.fit(self)
 	elif _model != null and _model.steering_wheel != null and definition.id in ["gt3rs", "roadster"]:
 		var pane := preload("res://scripts/rain/gt3.gd").new() if definition.id == "gt3rs" else preload("res://scripts/rain/windscreen.gd").new()
-		pane.portable = true
+		pane.portable = not _rich_rain
 		pane.fit(self)
-		preload("res://scripts/rain/driver.gd").new().fit(self)
+		if _finish != null:
+			_finish.bind_screen(pane)
+		if not _model.scene.has_node("Pilot"):
+			preload("res://scripts/rain/driver.gd").new().fit(self)
 
 
 func _build_visuals() -> void:
+	_finish = null
 	cockpit_override = null
 	if _visual_root != null:
 		_visual_root.free()
@@ -622,6 +660,11 @@ func _add_lights() -> void:
 	_lights.setup(self, _model)
 	if _rain:
 		_fit_rain()
+	# Swapping a model keeps the Car instance, so the rig's identity
+	# cache may not see a change. Give the fresh shell the same layers
+	# immediately, before it enters the car probe or its own tail glow.
+	if _finish_watched and Graphics.realistic():
+		Graphics.apply_car(self, true)
 
 
 func _add_contact_shadow() -> void:
@@ -707,18 +750,20 @@ func set_parked_suspension(t: CarTuning, weight := 1.0) -> void:
 	var front := t.static_compression(true) - base.static_compression(true)
 	var rear := t.static_compression(false) - base.static_compression(false)
 	for w in wheels:
+		w.visual_lift = 0.0
 		w.compression = _model.rest_y + w.radius - w.mount.y + tuning.rest_length
 	_pose_body(-clampf(front, -CarModel.DROOP, _model.bump.x), -clampf(rear, -CarModel.DROOP, _model.bump.y), weight)
 
 
 func _axle_lift(first: int, bump: float) -> float:
 	var w := wheels[first]
-	var compression := maxf(w.compression, wheels[first + 1].compression)
+	var other := wheels[first + 1]
+	var compression := maxf(w.compression + w.visual_lift, other.compression + other.visual_lift)
 	var hub_y := w.mount.y - tuning.rest_length + compression
 	return maxf(0.0, hub_y - w.radius - _model.rest_y - bump)
 
 
-# Keep the tyre contact heights supplied by the simulation. When a wheel
+# Keep each tyre on its visible contact patch. When a wheel
 # reaches the arch, lift that end of the visible shell to absorb excess
 # travel. Pitch around hub height to keep the wheels centred in the arches.
 func _pose_body(front: float, rear: float, weight := 1.0) -> void:
@@ -735,18 +780,35 @@ func _pose_body(front: float, rear: float, weight := 1.0) -> void:
 			_lights.transform = pose.translated_local(Vector3.DOWN * _model.rest_y)
 	for w in wheels:
 		var hub := Vector3(w.mount.x, w.radius, w.mount.z)
-		var hub_y := w.mount.y - tuning.rest_length + w.compression
+		var hub_y := w.mount.y - tuning.rest_length + w.compression + w.visual_lift
 		var travel := (hub_y - (pose * hub).y) / pose.basis.y.y
 		hub.y += clampf(travel, -CarModel.DROOP, _model.bump.x if w.front else _model.bump.y)
 		w.pivot.transform = pose.translated_local(hub)
 
 
+# A few millimetres of tread flatten against the road. The extra height
+# belongs to the visible wheel and arch only. Leave native spring travel,
+# contact, forces and the state used by rewind untouched.
+func _wheel_lift(w: Wheel) -> float:
+	if not w.grounded or track == null or track.surfaces == null:
+		return 0.0
+	var shoulder := global_basis * w.steered.basis.x * (0.40 * w.width)
+	var lift := track.surfaces.wheel_lift(w.contact, w.track_hint, shoulder)
+	if lift <= 0.0:
+		return 0.0
+	var up := global_basis.y
+	var contact_depth := (global_transform * w.mount - w.contact).dot(up)
+	var unclamped := tuning.rest_length + w.radius - contact_depth
+	return maxf(0.0, unclamped - w.compression + (lift - 0.004) * up.y)
+
+
 func _update_wheel_visuals(delta: float) -> void:
 	for w in wheels:
 		w.spin_angle = wrapf(w.spin_angle + w.spin * delta, -PI, PI)
-		if _model == null:
-			w.pivot.position = w.mount - Vector3(0, tuning.rest_length - w.compression, 0)
 		w.steered.rotation.y = -steer_angle if w.front else -tuning.rear_steer(steer_angle, speed)
+		w.visual_lift = _wheel_lift(w)
+		if _model == null:
+			w.pivot.position = w.mount - Vector3(0, tuning.rest_length - w.compression - w.visual_lift, 0)
 		w.spinner.rotation.x = -w.spin_angle
 	if _model != null:
 		_pose_body(_axle_lift(0, _model.bump.x), _axle_lift(2, _model.bump.y))

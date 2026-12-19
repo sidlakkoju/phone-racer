@@ -5,6 +5,7 @@ render_mode cull_disabled;
 // active wing and hood flap. Local decals therefore stay on the moving parts.
 uniform vec3 base : source_color = vec3(0.035, 0.394, 0.352);
 uniform bool racing = true;
+uniform bool wet = true;
 uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
 varying vec3 panel;
 
@@ -36,7 +37,11 @@ void fragment() {
 	float view = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	// Metallic flakes reflect the lightest hue face on, with a deeper
 	// edge colour below the grazing reflection of the clear layer.
-	vec3 pigment = base * (0.63 + 1.07 * view);
+	float pearl_coat = smoothstep(0.28, 0.75, min(base.r, min(base.g, base.b)));
+	vec3 pigment = base * (0.58 + 1.10 * view);
+	// Pearlescent whites pick up a cooler grazing tint without washing
+	// out the silhouette in backlight.
+	pigment *= mix(vec3(1.0), mix(vec3(0.68, 0.79, 0.91), vec3(0.93, 0.91, 0.87), view), pearl_coat);
 	float vinyl = 0.0;
 	if (racing) {
 		float band = edge(abs(p.x + 0.315) - 0.106, px);
@@ -71,11 +76,16 @@ void fragment() {
 	vec2 uv = vec2(p.x + p.z, p.y + p.z * 0.28);
 	vec4 peel = texture(grain, uv * 5.3);
 	vec3 flake = texture(grain, uv * 31.7).rgb - 0.5;
+	if (!wet) grime *= 0.32;
 	float metal = (1.0 - vinyl) * (1.0 - grime);
-	pigment *= 1.0 + metal * 0.11 * flake.r;
+	pigment *= 1.0 + metal * 0.16 * flake.r;
+	// Subtle waviness beneath the lacquer. Limit micro-normal variation
+	// as the footprint grows so reflected trees stay stable at speed.
+	vec3 micro = (peel.rgb - 0.5) * 0.018 + flake * 0.028;
+	NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX * MODEL_MATRIX) * micro * (1.0 - smoothstep(0.0008, 0.0045, px)));
 	ALBEDO = mix(pigment, vec3(0.129, 0.109, 0.083), 0.29 * grime);
-	METALLIC = 0.08 + 0.56 * metal;
-	ROUGHNESS = 0.207 + 0.045 * peel.b + 0.12 * grime + 0.011 * flake.g;
+	METALLIC = 0.08 + (0.5 + 0.08 * pearl_coat) * metal;
+	ROUGHNESS = (wet ? 0.152 : 0.188) + 0.057 * peel.b + 0.12 * grime + 0.011 * flake.g;
 	CLEARCOAT = 1.0 - 0.25 * grime;
-	CLEARCOAT_ROUGHNESS = 0.05 + 0.018 * peel.g + 0.08 * grime;
+	CLEARCOAT_ROUGHNESS = (wet ? 0.023 : 0.048) + 0.02 * peel.g + 0.08 * grime;
 }

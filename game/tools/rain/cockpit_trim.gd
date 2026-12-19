@@ -14,7 +14,7 @@ var body := SurfaceTool.new()
 var metal := SurfaceTool.new()
 
 
-func fit(car: Car) -> void:
+func fit(car: Car) -> MeshInstance3D:
 	for tool in [body, metal]:
 		var finish := StandardMaterial3D.new()
 		finish.vertex_color_use_as_albedo = true
@@ -41,6 +41,7 @@ func fit(car: Car) -> void:
 	node.visibility_range_end = 8.0
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	car.model().scene.add_child(node)
+	return node
 
 
 func _quad(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:

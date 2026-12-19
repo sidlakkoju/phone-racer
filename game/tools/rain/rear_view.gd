@@ -26,21 +26,13 @@ func fit(target: Car, size: Vector2, offset: Vector3, angles: Vector3) -> void:
 	add_child(feed)
 	lens = Camera3D.new()
 	lens.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	lens.cull_mask = Graphics.ALL_LAYERS & ~Graphics.WATCHED_LAYER
+	# The rear lens sits inside the player’s own wake. At monitor
+	# resolution the near droplets merge into a solid white curtain.
+	lens.cull_mask = Graphics.ALL_LAYERS & ~Graphics.WATCHED_LAYER & ~Graphics.WEATHER_LAYER & ~Graphics.SUN_LAYER
 	lens.fov = 20.0
 	lens.near = 0.28
-	lens.far = 105.0
-	var env := shell.get_world_3d().environment.duplicate() as Environment
-	# Keep the small display from invalidating the main sky every update.
-	env.sky = env.sky.duplicate()
-	env.sky.radiance_size = Sky.RADIANCE_SIZE_128
-	env.ssr_enabled = false
-	env.ssao_enabled = false
-	env.ssil_enabled = false
-	env.glow_enabled = false
-	env.volumetric_fog_enabled = false
-	env.fog_density = 0.0075
-	lens.environment = env
+	lens.far = 84.0
+	relight()
 	feed.add_child(lens)
 	var face := QuadMesh.new()
 	face.size = size
@@ -57,6 +49,25 @@ func fit(target: Car, size: Vector2, offset: Vector3, angles: Vector3) -> void:
 	monitor.rotation_degrees = angles
 	monitor.visible = false
 	shell.add_child(monitor)
+
+
+func relight() -> void:
+	var world := shell.get_world_3d().environment
+	if world == null or world.sky == null:
+		return
+	var env := world.duplicate() as Environment
+	# Keep the small display from invalidating the main sky every update.
+	env.sky = env.sky.duplicate()
+	env.sky.radiance_size = Sky.RADIANCE_SIZE_128
+	env.ssr_enabled = false
+	env.ssao_enabled = false
+	env.ssil_enabled = false
+	env.glow_enabled = false
+	env.volumetric_fog_enabled = false
+	env.fog_density = 0.0075
+	if Graphics.realistic():
+		env.ambient_light_energy *= 1.40
+	lens.environment = env
 
 
 func _process(delta: float) -> void:

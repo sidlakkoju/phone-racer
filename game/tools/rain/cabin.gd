@@ -40,7 +40,7 @@ func _trim() -> void:
 				car.model()._set_surface(mesh, i, finishes[key])
 
 
-func _finish(base: StandardMaterial3D) -> Material:
+static func _finish(base: StandardMaterial3D) -> Material:
 	var key := base.resource_name
 	if key in UPHOLSTERY:
 		var mat := ShaderMaterial.new()

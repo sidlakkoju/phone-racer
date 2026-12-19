@@ -3,6 +3,8 @@ extends RefCounted
 
 const TIERS := ["low", "medium", "default", "max"]
 const CAR_LAYER := 1 << 1
+const SUN_LAYER := 1 << 17
+const WEATHER_LAYER := 1 << 18
 const WATCHED_LAYER := 1 << 19
 const ALL_LAYERS := 0xFFFFF
 
@@ -504,6 +506,21 @@ static func mobile() -> bool:
 	return (OS.has_feature("mobile") or WebPage.touch() or env("GFX_MOBILE") == "1") and not software_gl()
 
 
+## Native desktop detail is loaded dynamically. Mobile and web exports omit
+## tools/, and the standalone film sets up its own lighting and cameras.
+static func realistic() -> bool:
+	return _native_detail(tier)
+
+
+static func _native_detail(name: String) -> bool:
+	return name in ["default", "max"] and not web() and not mobile() \
+		and RenderingServer.get_current_rendering_method() == "forward_plus" \
+		and DisplayServer.get_name() != "headless" \
+		and OS.get_environment("PHONE_RACER_BENCH") != "res://tools/rain/rain.gd" \
+		and OS.get_environment("GFX_REALISM") != "0" \
+		and ResourceLoader.exists("res://tools/rain/reflection.gd")
+
+
 static func device_class() -> String:
 	if not OS.has_feature("mobile"):
 		return "desktop"
@@ -623,6 +640,29 @@ static func _load(name: String) -> Dictionary:
 		# The desktop's 3D size follows the window: see view_output().
 	elif OS.has_feature("mobile") or env("GFX_MOBILE") == "1":
 		_mobile(s, name)
+	elif _native_detail(name):
+		# Reserve detail for the car, nearby foliage and road.
+		# Spend the shadow budget near the player and let the fog and
+		# canopy shading take over in the distance.
+		if name == "max":
+			s.aa = "taa"
+			s.shadow_atlas = 8192
+			s.shadow_distance = 160.0
+			s.shadow_soft_quality = 3
+			s.shadow_split_1 = 0.064
+			s.shadow_split_2 = 0.19
+			s.shadow_split_3 = 0.46
+			s.ssr_steps = 96
+			s.ssr_half = true
+			s.ssao_quality = 3
+			s.ssil_quality = 3
+			s.ssil_half = true
+			s.ssao_half = true
+			s.sky_radiance = 1024
+		else:
+			s.ssr = true
+			s.aniso_detail = true
+			s.shadow_distance = 150.0
 	if env("GFX_AA") != "":
 		s.aa = env("GFX_AA")
 	# On the web a scale below 1 adds a second upscale; GFX_OUTPUT sizes View3D.
@@ -970,11 +1010,26 @@ static func scaled_range(v: float, cap: float) -> float:
 
 
 static func apply_car(car: Node, watched: bool) -> void:
+	if car is Car:
+		(car as Car).apply_finish(watched)
 	var layer := WATCHED_LAYER if watched else CAR_LAYER
+	var forward := RenderingServer.get_current_rendering_method() == "forward_plus"
 	var gi := GeometryInstance3D.GI_MODE_DYNAMIC if settings.car_gi_dynamic else GeometryInstance3D.GI_MODE_STATIC
 	for n in car.find_children("*", "GeometryInstance3D", true, false):
 		var g := n as GeometryInstance3D
-		g.layers = layer
+		# The reflected car must not include the spray behind it.
+		if g.layers == WEATHER_LAYER:
+			continue
+		if g.layers != layer:
+			# Godot 4.7 Forward+ can retain links to lights that exclude
+			# the destination layer. Unpair with the old mask still live,
+			# then reindex before drawing, without changing scene visibility.
+			var reindex := forward and g.is_visible_in_tree()
+			if reindex:
+				RenderingServer.instance_set_visible(g.get_instance(), false)
+			g.layers = layer
+			if reindex:
+				RenderingServer.instance_set_visible(g.get_instance(), true)
 		g.gi_mode = gi
 		var mi := g as MeshInstance3D
 		if mi != null and mi.mesh != null:

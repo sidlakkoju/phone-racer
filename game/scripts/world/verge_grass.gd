@@ -11,16 +11,32 @@ const BATCH := 12
 const TUFTS := 64
 const MARGIN := 0.09
 const RANGE := 26.0
+const MEADOW_RANGE := 64.0
+const BLADE_RANGE := 19.0
+
+var blades: Node3D
+var blade_patch: ArrayMesh
+var blade_material: ShaderMaterial
 
 var material := ShaderMaterial.new()
+var tuft_range := RANGE
 
 
 func build(s: TrackSurfaces, field: Image, origin: Vector4) -> void:
 	name = "VergeGrass"
+	# Prepare both levels on Forward+ so a tier change can reveal the
+	# blades without reading back transforms from the rendering thread.
+	if RenderingServer.get_current_rendering_method() == "forward_plus" and DisplayServer.get_name() != "headless":
+		blades = Node3D.new()
+		blades.name = "Blades"
+		add_child(blades)
+		blade_material = ShaderMaterial.new()
+		blade_material.set_shader_parameter("noise_map", s.terrain_material.get_shader_parameter("noise_map"))
+		blade_material.set_shader_parameter("fade_end", BLADE_RANGE)
+		blade_patch = _blade_patch()
 	apply_graphics()
 	material.set_shader_parameter("blades", load("res://env/hd/textures/grass_albedo.png"))
 	material.set_shader_parameter("noise_map", s.terrain_material.get_shader_parameter("noise_map"))
-	material.set_shader_parameter("fade_end", RANGE)
 	var patch := _patch()
 	var t := s.track
 	var n := t.points.size()
@@ -87,7 +103,26 @@ func _place_batches(patch: Mesh, tiles: Array[Transform3D], warps: Array[Color],
 
 func apply_graphics() -> void:
 	visible = Graphics.tier != "low"
-	material.shader = Graphics.shader("res://scripts/world/verge_grass.gdshader", not Graphics.flood)
+	var detailed := Graphics.realistic()
+	if blades:
+		blades.visible = detailed
+		if detailed:
+			blade_material.shader = Graphics.shader("res://scripts/world/verge_grass.gdshader", not Graphics.flood, "WIND_IN_GRASS GRASS_BLADES")
+	var detail := "WIND_IN_GRASS" if detailed else ""
+	var reach := MEADOW_RANGE if detailed else RANGE
+	if reach != tuft_range:
+		tuft_range = reach
+		for child in get_children():
+			if child is MultiMeshInstance3D:
+				child.visibility_range_end = reach + child.multimesh.custom_aabb.size.length() * 0.5
+	material.set_shader_parameter("fade_end", tuft_range)
+	material.shader = Graphics.shader("res://scripts/world/verge_grass.gdshader", not Graphics.flood, detail)
+
+
+func set_rain(wet: bool) -> void:
+	material.set_shader_parameter("rainfall", float(wet))
+	if blade_material:
+		blade_material.set_shader_parameter("rainfall", float(wet))
 
 
 func _row(s: TrackSurfaces, i: int, side: int, field: Image, origin: Vector4) -> PackedVector3Array:
@@ -119,6 +154,12 @@ func _row(s: TrackSurfaces, i: int, side: int, field: Image, origin: Vector4) ->
 
 
 func _batch(patch: Mesh, tiles: Array[Transform3D], warps: Array[Color]) -> void:
+	_instances(self, patch, tiles, warps, tuft_range)
+	if blades:
+		_instances(blades, blade_patch, tiles, warps, BLADE_RANGE)
+
+
+func _instances(parent: Node3D, patch: Mesh, tiles: Array[Transform3D], warps: Array[Color], reach: float) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
@@ -135,9 +176,9 @@ func _batch(patch: Mesh, tiles: Array[Transform3D], warps: Array[Color]) -> void
 	mm.custom_aabb = bounds.grow(3.0)
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
-	mi.visibility_range_end = RANGE + mm.custom_aabb.size.length() * 0.5
+	mi.visibility_range_end = reach + mm.custom_aabb.size.length() * 0.5
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
+	parent.add_child(mi)
 
 
 func _patch() -> ArrayMesh:
@@ -160,4 +201,37 @@ func _patch() -> ArrayMesh:
 			st.add_vertex(Vector3(x, h * corner.y, z))
 		for j: int in [0, 1, 2, 0, 2, 3]:
 			st.add_index(4 * i + j)
+	return st.commit()
+
+
+# Each crown sends up a central shoot and a fan of leaves. Each leaf is
+# a bent ribbon with a tapered tip. Only one patch is built per course.
+func _blade_patch() -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8735
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(blade_material)
+	var start := 0
+	for i in 116:
+		var root := Vector2(rng.randf(), rng.randf())
+		var height := rng.randf_range(0.122, 0.221)
+		var angle := rng.randf() * TAU
+		var colour := rng.randf()
+		var count := rng.randi_range(4, 7)
+		for k in count:
+			var direction := Vector2.from_angle(angle + k * 2.4 + rng.randf_range(-0.3, 0.3))
+			var lean := k / float(count)
+			var length := height * rng.randf_range(0.8, 1.22) * (1.2 - 0.45 * lean)
+			var offset := direction * (0.018 * lean)
+			var blade := Vector3(root.x + offset.x / RaceTrack.SAMPLE_SPACING, length, root.y + offset.y)
+			var traits := Color(lean, rng.randf(), colour, rng.randf())
+			for corner: Vector2 in [Vector2(-1, 0), Vector2(1, 0), Vector2(-1, 0.57), Vector2(1, 0.57), Vector2(0, 1)]:
+				st.set_color(traits)
+				st.set_uv(corner)
+				st.set_uv2(direction)
+				st.add_vertex(blade)
+			for j: int in [0, 1, 2, 2, 1, 3, 2, 3, 4]:
+				st.add_index(start + j)
+			start += 5
 	return st.commit()

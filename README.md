@@ -38,7 +38,9 @@ Without a phone, drive with the keyboard or send fake input with `python3 tools/
 
 Pick **Rain** under **Lighting** in Settings. You can also open the web game with `?RAIN=1` or launch Godot with `RAIN=1`. Switch to the cockpit to see drops gather and the wiper clear the glass. The Roadster and GT3 RS use their detailed interiors when loaded. The Classic gets a toy driver and a single wiper.
 
-This setting keeps regular handling. It reuses the Golden sky download, shades the puddles from the existing road textures, and animates the trackside trees. Only your car gets the extra cabin geometry and a short trail of tire spray. Listen for water on the roof, the wiper and the tires cutting through puddles. The desktop experiment below adds live reflections, a rear camera and experimental tire grip.
+Rain keeps regular handling. Web, iPhone and lighter graphics settings reuse the Golden sky, animate the trackside trees and give your car a short trail of tire spray. Listen for water on the roof, the wiper and the tires cutting through puddles.
+
+On desktop with **Forward+**, **Default** and **Max** add individual grass blades, layered woodland, detailed paint and a moving rear camera. Rain adds a storm sky, falling water, streaks on glass and paint, rippling puddles, reflected bodywork and spray from other cars. These effects run in regular Free Drive and races. To try the full set, run `GFX_TIER=max RAIN=1 tools/play.sh` from this checkout. For a side-by-side comparison with the lighter rendering path, add `GFX_REALISM=0`. The desktop experiment below also changes tire grip.
 
 ### Monkey Raceway after rain (desktop experiment)
 

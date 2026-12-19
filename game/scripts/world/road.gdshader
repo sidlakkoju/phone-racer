@@ -39,7 +39,7 @@ uniform sampler2D pit_profile : filter_linear, repeat_disable;
 
 #ifdef WET_ROAD
 uniform sampler2D wheel_paths : filter_linear, repeat_enable;
-uniform float wet_time;
+uniform float wet_time = 10.0;
 uniform sampler2D reflection : source_color, filter_linear, repeat_disable;
 uniform vec4 reflected_eye;
 #endif
@@ -63,6 +63,34 @@ float grid_paint(float s, float d, vec2 w) {
 	paint = max(paint, aa_box_w(p, vec2(-2.75, 1.1), vec2(-1.6, 1.25), w));
 	return paint;
 }
+
+#if defined(PAVEMENT_DETAIL) && defined(WET_ROAD)
+// One impact per cell and cycle. Reseed after the last crest dies so a
+// fixed point never keeps dripping in the same place. The two slopes
+// break up the reflected sky. The third component catches the bright rim.
+vec3 rain_impact(vec2 p, vec2 dx, vec2 dy, float density) {
+	vec2 cell = p * density;
+	cell.x += 0.47 * floor(cell.y);
+	vec2 id = floor(cell);
+	vec4 h = hash42(id);
+	float clock = wet_time * (1.15 + 0.76 * h.z) + h.w;
+	float t = fract(clock);
+	vec2 q = fract(cell) - (0.31 + 0.38 * hash42(id + floor(clock) * vec2(2.0, 7.0)).xy);
+	float radius = length(q);
+	vec2 radial = q / max(radius, 0.001);
+	float footprint = density * (abs(dot(dx, radial)) + abs(dot(dy, radial)));
+	float width = 0.017 + 0.54 * footprint;
+	float wave = (radius - 0.017 - (0.148 + 0.083 * h.x) * t) / width;
+	float crest = exp(-wave * wave);
+	float crown = (1.0 - smoothstep(0.05, 0.23, t)) * crest;
+	float visibility = (0.017 / width) * smoothstep(0.0, 0.04, t) * (1.0 - smoothstep(0.25, 0.94, t));
+	// Only crests facing the brighter sky light up, never an even
+	// white circle. The short secondary ring trails the first one.
+	float arc = 0.14 + 0.86 * pow(abs(dot(radial, vec2(0.56, 0.828))), 3.0);
+	float echo = exp(-pow(abs(wave + 2.8), 2.0)) * smoothstep(0.38, 0.64, t);
+	return vec3(radial * wave * crest * 0.13, arc * (crest * 0.082 + echo * 0.043 + crown * 0.23)) * visibility;
+}
+#endif
 
 void fragment() {
 	float s = UV.x;
@@ -102,9 +130,38 @@ void fragment() {
 	float meso = n_big.g;
 	// The three paving passes run with the circuit. Vary their grain
 	// along the lap, feather the darker joins and filter them at distance.
+#ifdef PAVEMENT_DETAIL
+	// Weathered binder between paving passes and pale, crushed stone.
+	// The fine layer uses an independent scan, with grains a few mm wide.
+	vec4 pores = texture(noise_map, wp * 0.39);
+	vec4 pebbles = texture(patch_ar, wp * 0.86);
+	vec4 relief = texture(patch_nh, wp * 0.86);
+	float grit = clamp((dot(pebbles.rgb, vec3(0.333)) - 0.045) * 17.0, -0.46, 0.88);
+	nh.rg += (relief.rg - vec2(0.497)) * (0.74 * detail);
+	// Repeat a whole number of paving runs over a lap, including the
+	// transverse joints at the start of each replacement strip.
+	float lap = s / track_length;
+	float lane_id = floor((d + half_width) * (1.5 / half_width));
+	float across = abs(d) - half_width / 3.0;
+	float weave = 0.074 * (meso - 0.5) + 0.032 * (pores.g - 0.5) + 0.016 * (pores.a - 0.5);
+	float joint = abs(across + weave);
+	float panels = max(1.0, round(track_length / 58.0));
+	float panel = lap * panels + 0.31 * lane_id + 0.16;
+	vec4 repair = hash42(vec2(mod(floor(panel), panels), lane_id * 7.3));
+	vec2 panel_size = vec2(1.7 + 6.5 * repair.x, half_width / 3.0);
+	vec2 gap = vec2(abs((fract(panel) - 0.5) * (track_length / panels)), abs(d - (lane_id - 1.0) * 2.0 * half_width / 3.0));
+	vec2 address = smoothstep(-0.015 - sdw, 0.015 + sdw, panel_size - gap + weave);
+	float repaved = address.x * address.y * step(0.73, repair.y) * on_track;
+	float tar = aa_band_w(gap.x - weave, panel_size.x - 0.024, panel_size.x + 0.024, sdw.x) * address.y * step(0.73, repair.y) * on_track;
+#else
 	float joint = abs(abs(d) - half_width / 3.0 + 0.055 * (meso - 0.5));
+#endif
 	float seal = aa_band_w(joint, -0.034, 0.034, sdw.y) * on_track;
+#ifdef PAVEMENT_DETAIL
+	vec4 streaks = texture(noise_map, vec2(lap * round(track_length / 140.0), d * 0.078));
+#else
 	vec4 streaks = texture(noise_map, vec2(s * 0.003, d * 0.082));
+#endif
 	float lay = (streaks.g - 0.5) * 0.19 + (streaks.a - 0.5) * 0.115;
 	float tone = 1.0 + 0.32 * (macro - 0.5) + 0.22 * (meso - 0.5) + lay;
 	vec3 stone = ar.rgb * lin3(asphalt_tint);
@@ -120,6 +177,15 @@ void fragment() {
 #endif
 	float nstr = detail;
 	float ao = mix(1.0, ar.a, 0.6 * detail);
+#ifdef PAVEMENT_DETAIL
+	float seam = max(seal * (0.46 + 0.40 * pores.r), tar);
+	float weathering = (streaks.r - 0.5) * 0.36 + (pores.r - 0.5) * 0.18;
+	float chips_exposed = 1.0 + weathering + (0.68 * grit + 0.18 * (pores.a - 0.5)) * detail;
+	albedo *= chips_exposed * (1.0 - 0.31 * repaved - 0.45 * seam);
+	rough = clamp(rough - 0.16 * repaved - 0.24 * seam + 0.18 * grit + weathering * 0.52, 0.36, 0.94);
+	ao *= mix(1.0, pebbles.a, 0.85 * detail);
+	sparkle *= 1.0 - smoothstep(0.004, 0.022, length(wx) + length(wy));
+#endif
 
 	float dl = d - line.r;
 	float core = exp(-dl * dl / (2.0 * 0.5 * 0.5));
@@ -129,6 +195,16 @@ void fragment() {
 	float streaky = 0.64 + 0.72 * streaks.a;
 	float use = 0.5 + 0.3 * abs(meta.a) + 0.45 * line.b + 0.3 * line.a;
 	float rubber = clamp((0.39 * core + 0.71 * tracks + 0.21 * halo) * use * streaky, 0.0, 1.0) * on_track;
+#ifdef PAVEMENT_DETAIL
+	// A collection of narrower rubber deposits inside the broad driving
+	// line. The edges wander with each pass, especially under braking.
+	vec4 scuff = texture(noise_map, vec2(lap * round(track_length / 93.0), dl * 0.43));
+	float dark = smoothstep(0.37, 0.72, scuff.r * 0.56 + scuff.g * 0.29 + scuff.a * 0.15);
+	float stroke = abs(track_edge + (scuff.r - 0.5) * 0.32);
+	float locked = 1.0 - smoothstep(0.065, 0.18 + sdw.y, stroke);
+	float pickup = (0.19 + 0.63 * line.b + 0.27 * line.a) * locked * on_track;
+	rubber = clamp(rubber * (0.55 + dark) + pickup * dark, 0.0, 1.0);
+#endif
 	albedo *= 1.04;
 	albedo = mix(albedo, lin3(rubber_color), rubber * 0.75);
 	rough = mix(rough, 0.68, clamp(rubber * 1.2, 0.0, 1.0));
@@ -154,7 +230,11 @@ void fragment() {
 	}
 
 	float ad = abs(d);
+#ifdef PAVEMENT_DETAIL
+	float edge = aa_band_w(ad + 0.17 * weave, half_width - 0.3, half_width - 0.05, sdw.y);
+#else
 	float edge = aa_band(ad, half_width - 0.3, half_width - 0.05);
+#endif
 	if (pit_side != 0.0 && d * pit_side > 0.0) {
 		float sr0 = s < track_length * 0.5 ? s : s - track_length;
 		float mouth = step(pit_ends.x, sr0) * step(sr0, pit_marks.z);
@@ -312,6 +392,15 @@ void fragment() {
 	// averages it away before the pits can turn into sparkling dots.
 	float agg = smoothstep(0.005, 0.023, dot(ar.rgb, vec3(0.333)));
 	float chips = (1.0 - agg) * detail * (0.1 + 0.22 * n_big.a);
+#ifdef PAVEMENT_DETAIL
+	// White and yellow hot-applied markings break away in flakes. Keep
+	// wear correlated with exposed aggregate and tyre traffic at apexes.
+	float erosion = smoothstep(0.56, 0.74, pores.g * 0.53 + pores.a * 0.47 - 0.18 * grit);
+	float worn = detail * erosion * (0.64 + 0.27 * corner);
+	chips = min(chips + worn + 0.17 * rubber, 0.96);
+	agg *= (1.0 - 0.26 * pores.r + 0.36 * grit * detail);
+	finish_black *= 1.0 - worn;
+#endif
 	paint *= 1.0 - chips;
 	pit_yellow *= 1.0 - chips;
 	albedo = mix(albedo, lin3(paint_white) * (0.74 + 0.19 * agg) * (0.97 + 0.03 * meso), paint);
@@ -328,6 +417,27 @@ void fragment() {
 #if defined(WET_ROAD) || defined(AFTER_RAIN)
 	// Low spots fill first. Wheel paths clear the film, leaving a pair
 	// of diffuse bands that follow the actual racing line around the lap.
+#ifdef PAVEMENT_DETAIL
+	// Water collects in shallow hollows across the lane. Near their
+	// margins individual stones protrude through the film. Both contours
+	// and waves stay in world metres on curved and cambered sections.
+	vec4 pools = texture(noise_map, wp * 0.021);
+	vec4 grain = texture(noise_map, wp * 0.075);
+	vec4 hairlines = texture(noise_map, vec2(lap * round(track_length / 52.0), d * 0.45));
+	float grooves = hairlines.g - 0.5 + 0.43 * (hairlines.a - 0.5);
+	float depth = 0.36 * pools.r + 0.36 * pools.g + 0.21 * grain.g + 0.07 * grain.a;
+	depth += 0.046 * (pores.g - 0.5) + 0.027 * (pores.a - 0.5) + 0.041 * grooves;
+	depth += 0.047 * seam + 0.082 * (streaks.g - 0.5) - 0.024 * repaved;
+	depth -= 0.082 * tracks + 0.02 * halo + 0.044 * dark * halo;
+	float marking = max(max(paint, finish_black), pit_yellow);
+	float film = smoothstep(0.285, 0.575, depth);
+	float puddle = smoothstep(0.518, 0.555, depth - 0.041 * grit * detail - 0.035 * marking);
+	float slick = mix(film, 1.0, puddle);
+	ALBEDO *= mix(vec3(0.53, 0.55, 0.58), vec3(0.15, 0.17, 0.19), slick) + vec3(0.12 * marking);
+	ROUGHNESS = mix(0.53 - 0.32 * film + 0.097 * grit - 0.075 * grooves - 0.055 * marking - 0.045 * seam, 0.08, puddle);
+	SPECULAR = mix(0.29, 0.385, slick);
+	nstr *= mix(0.53 - 0.44 * film, 0.015, puddle);
+#else
 #ifdef WET_ROAD
 	vec4 pools = texture(noise_map, wp * 0.016);
 	vec4 grain = texture(noise_map, wp * 0.072);
@@ -353,12 +463,13 @@ void fragment() {
 	nstr *= mix(0.37, 0.012, max(film, puddle));
 	nh.rg += 0.04 * (water_slope - 0.5);
 #endif
+#endif
 #ifdef WET_ROAD
 	// Tire paths have a ragged dry core and a low ridge of displaced water.
 	// Interpolate in the same longitudinal coordinate as the road triangles.
 	vec4 paths = textureLod(wheel_paths, vec2(fi / point_count + 0.5 / float(textureSize(wheel_paths, 0).x), 0.5), 0.0);
 	vec2 elapsed = wet_time - paths.yw;
-	vec2 life = 1.0 - smoothstep(vec2(0.0), vec2(3.5), elapsed);
+	vec2 life = (1.0 - smoothstep(vec2(0.0), vec2(3.5), elapsed)) * step(vec2(0.001), paths.yw);
 	vec2 lane = abs(paths.xz - d) + 0.022 * grooves;
 	float antialias = 0.019 + min(0.1, 0.45 * sdw.y);
 	vec2 cleared = life * (1.0 - smoothstep(vec2(0.134 - antialias), vec2(0.134 + antialias), lane));
@@ -375,6 +486,21 @@ void fragment() {
 	AO_LIGHT_AFFECT = 0.3;
 	vec3 n = nstr > 0.001 ? world_normal(normalize(world_nrm), nh.rg, nstr) : normalize(world_nrm);
 #ifdef WET_ROAD
+#ifdef PAVEMENT_DETAIL
+	// Wind corrugates the surface independently of the pavement normal.
+	n.xz += ((grain.ga - 0.5) * 0.019 + (pores.ga - 0.5) * 0.013) * slick;
+	// When a footprint grows wider than the ripple diameter, leave
+	// only the wind texture. Two cell sizes avoid a grid of impacts.
+	float water = (0.21 * film + 0.79 * puddle) * (1.0 - trail);
+	water *= 1.0 - smoothstep(0.065, 0.21, max(length(wx), length(wy)));
+	vec3 impacts = vec3(0.0);
+	if (water > 0.015) {
+		impacts = rain_impact(wp, wx, wy, 1.48) + rain_impact(wp + 13.8, wx, wy, 2.37);
+		impacts *= water;
+		n = normalize(n + vec3(impacts.x, 0.0, impacts.y));
+		EMISSION += vec3(0.64, 0.77, 0.94) * impacts.z;
+	}
+#else
 	// Short-lived capillary waves at drop impacts. Fade them out once
 	// the projected footprint can no longer resolve the crest.
 	float still = puddle * (1.0 - trail) * (1.0 - smoothstep(0.012, 0.045, max(sdw.x, sdw.y)));
@@ -387,6 +513,7 @@ void fragment() {
 		float slope = wave * exp(-wave * wave) * (1.0 - age);
 		n.xz += still * 0.028 * slope * q / max(length(q), 0.001);
 	}
+#endif
 	// Restrict this pass to the matching camera. The rear-view display and
 	// the environment probes see the same asphalt from other viewpoints.
 	if (reflected_eye.w > 0.0 && distance(CAMERA_POSITION_WORLD, reflected_eye.xyz) < 0.03) {
@@ -396,7 +523,16 @@ void fragment() {
 		float polish = mix(film * film, 1.0, puddle) * (1.0 - trail);
 		uv += (nh.rg - 0.5) * vec2(0.031, 0.085) * (1.0 - 0.83 * polish);
 		uv.y += (hairlines.r - 0.5) * 0.011;
+#ifdef PAVEMENT_DETAIL
+		uv += impacts.xy * 0.42;
+		// Filter the low-resolution mirror in its own texels. As the
+		// water thins, highlights stretch along the view direction.
+		vec2 spread = mix(vec2(0.88, 1.34), vec2(0.48, 0.54), polish) / vec2(textureSize(reflection, 0));
+		vec4 bottom = 0.25 * (textureLod(reflection, uv + spread, 0.0) + textureLod(reflection, uv - spread, 0.0)
+				+ textureLod(reflection, uv + vec2(spread.x, -spread.y), 0.0) + textureLod(reflection, uv + vec2(-spread.x, spread.y), 0.0));
+#else
 		vec4 bottom = textureLod(reflection, uv, 0.0);
+#endif
 		float cover = bottom.a * (0.17 + 0.69 * polish) * (1.0 - 0.66 * trail);
 		float grazing = 1.0 - clamp(dot(normalize(CAMERA_POSITION_WORLD - world_pos), n), 0.0, 1.0);
 		float fresnel = 0.026 + 0.974 * pow(grazing, 5.0);

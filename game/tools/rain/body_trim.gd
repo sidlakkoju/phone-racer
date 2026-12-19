@@ -7,10 +7,12 @@ const MACHINED := Color("#bfc3c5")
 var surface := SurfaceTool.new()
 
 
-func fit(car: Car) -> void:
+func fit(car: Car) -> MeshInstance3D:
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for side in [-1.0, 1.0]:
 		_optics(side)
+		_extractors(side)
+		_plate_hardware(side)
 		for x in [0.14619, 0.45319]:
 			_guard(Vector3(side * x, 0.32649, 2.04473))
 		for x in [0.11988, 0.36060]:
@@ -31,6 +33,7 @@ func fit(car: Car) -> void:
 	trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	trim.visibility_range_end = 24.0
 	car.model().scene.add_child(trim)
+	return trim
 
 
 func _quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
@@ -91,9 +94,42 @@ func _bell(center: Vector3) -> void:
 	_ring(center + Vector3.BACK * 0.002, Vector3.BACK, 0.040, 0.034, -0.015, GRAPHITE)
 
 
-func _ring(origin: Vector3, axis: Vector3, inner: float, outer: float, depth: float, color: Color) -> void:
+func _ring(origin: Vector3, axis: Vector3, inner: float, outer: float, depth: float, color: Color, segments := 32) -> void:
 	var end := origin + axis * depth
-	for i in 32:
-		var a := Vector3.RIGHT.rotated(axis, TAU * i / 32.0)
-		var b := a.rotated(axis, TAU / 32.0)
+	for i in segments:
+		var a := Vector3.RIGHT.rotated(axis, TAU * i / segments)
+		var b := a.rotated(axis, TAU / segments)
 		_quad(origin + a * inner, origin + b * inner, end + b * outer, end + a * outer, color)
+
+
+func _plate_hardware(side: float) -> void:
+	# Screws normal to the 13 degree rake of the stamped plate. The dark
+	# centre of the driver recess sits 1.2 mm below the bevelled head.
+	var axis := Vector3(0.0, 0.22495, 0.97437)
+	for y: float in [-0.048, 0.048]:
+		var base := Vector3(0.12 * side, 0.6651, 2.22469) + axis.cross(Vector3.RIGHT) * y
+		_ring(base, axis, 0.0062, 0.0055, 0.001, GRAPHITE, 12)
+		_ring(base + axis * 0.001, axis, 0.0055, 0.0044, 0.0018, ANODIZED, 12)
+		_ring(base + axis * 0.0028, axis, 0.0044, 0.0020, 0.0, MACHINED, 12)
+		_ring(base + axis * 0.0028, axis, 0.002, 0.0, -0.0012, GRAPHITE, 12)
+
+
+func _extractors(side: float) -> void:
+	# Deep louvres in the quarter-panel outlets. Keep the blades back
+	# from the lip of the wing and clear of the brake lamp in the shelf.
+	for row in 6:
+		var y := 0.595 + row * 0.025
+		var a := Vector3(side * (0.525 + 0.062 * smoothstep(0.665, 0.73, y)), y, 2.125)
+		var b := Vector3(side * 0.817, y, 2.069)
+		var fold := Vector3(0.0, 0.009, -0.018)
+		var edge := Vector3(0.0, -0.003, -0.001)
+		_quad(a, b, b + fold, a + fold, Color("#35393b"))
+		_quad(a, b, b + edge, a + edge, ANODIZED)
+		var under := Vector3(0, -0.008, -0.038)
+		_quad(a + edge, b + edge, b + under, a + under, GRAPHITE)
+		_quad(a, a + fold, a + under, a + edge, GRAPHITE)
+	for u: float in [0.44, 0.82]:
+		var p := Vector3(side * lerpf(0.545, 0.817, u), 0.576, lerpf(2.125, 2.069, u) + 0.001)
+		var q := p + Vector3.UP * 0.168
+		var w := Vector3.RIGHT * 0.002
+		_quad(p - w, q - w, q + w, p + w, GRAPHITE)
