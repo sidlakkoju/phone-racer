@@ -153,7 +153,7 @@ func _roadster(car: Car) -> void:
 		if mesh.mesh == null:
 			continue
 		if racing and car == drive.car and mesh.name.begins_with("wheel_"):
-			_open_wheel(mesh)
+			preload("detail.gd").open_wheel(mesh)
 		for i in mesh.mesh.get_surface_count():
 			var base := mesh.get_active_material(i) as StandardMaterial3D
 			if base == null:
@@ -208,20 +208,6 @@ func _spray(car: Car) -> void:
 	if car == drive.car:
 		spray.wheel_water = drive.get_node("WetGrip").wheel_water
 	car.add_child(spray)
-
-
-# Remove only the aero inserts, retaining the split spokes, hubs,
-# ventilated brake rotors and stationary calipers of the Roadster.
-func _open_wheel(wheel: MeshInstance3D) -> void:
-	for i in wheel.mesh.get_surface_count():
-		if wheel.mesh.surface_get_material(i).resource_name == "rim_disc":
-			var open := wheel.mesh.duplicate() as ArrayMesh
-			# The imported shadow mesh still includes the disc. Its surface
-			# and LOD indices no longer match the open rim.
-			open.shadow_mesh = null
-			open.surface_remove(i)
-			wheel.mesh = open
-			return
 
 
 func _overcast(lighting: Lighting) -> void:

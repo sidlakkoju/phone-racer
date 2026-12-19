@@ -6,7 +6,7 @@ extends MultiMeshInstance3D
 const RANGE := 140.0
 var samples := 48
 var step := 0.02
-var layers_per_sample := 4
+var layers_per_sample := 32 # 2 × per_tire in spray.gdshader
 
 # The experiment supplies its live wheel depths. The normal game keeps
 # its tire model and emits mist only from rubber touching road or curb.
@@ -36,6 +36,7 @@ func _ready() -> void:
 		layers_per_sample = 2
 		mist.shader = Graphics.shader("res://scripts/rain/spray.gdshader", false, "PORTABLE_RAIN")
 	else:
+		layers = Graphics.WEATHER_LAYER
 		mist.shader = preload("spray.gdshader")
 	history.resize(2 * (samples + 1))
 	mist.set_shader_parameter("noise_map", preload("res://env/surfaces/noise.webp"))
@@ -44,7 +45,7 @@ func _ready() -> void:
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.mesh = quad
-	# A low jet and a suspended cloud per contact, batched across both tires.
+	# All sheets, mist and ballistic droplets share a draw call.
 	multimesh.instance_count = layers_per_sample * samples
 	multimesh.visible_instance_count = 0
 	for i in multimesh.instance_count:

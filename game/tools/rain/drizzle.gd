@@ -9,7 +9,7 @@ func _ready() -> void:
 	process_priority = 96
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	layers = Graphics.WATCHED_LAYER
+	layers = Graphics.WEATHER_LAYER
 	gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	custom_aabb = AABB(Vector3.ONE * -24.0, Vector3.ONE * 48.0)
 	rain.shader = preload("drizzle.gdshader")
@@ -18,7 +18,7 @@ func _ready() -> void:
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.mesh = quad
-	multimesh.instance_count = 7200
+	multimesh.instance_count = 51000 if Graphics.tier == "max" else 27000
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 8271
 	for i in multimesh.instance_count:

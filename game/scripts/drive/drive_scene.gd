@@ -44,6 +44,7 @@ var _queued := {}
 var _finishing := false
 var watched: Competitor
 var rig: GraphicsRig
+var _desktop: Node
 var view: View3D
 var menu: FrontEnd
 var showroom: Showroom
@@ -1432,6 +1433,8 @@ func _apply_lighting() -> void:
 			track.structures.set_lighting(lighting().preset)
 		if rig != null:
 			rig.relight()
+		if _desktop != null:
+			_desktop.weather(rain)
 		if far_shadow != null:
 			far_shadow.sky = lighting().preset.key
 			far_shadow.refresh()
@@ -1499,6 +1502,16 @@ func _apply_graphics() -> void:
 	if track.structures != null:
 		track.structures.apply_graphics()
 	rig.apply_graphics()
+	if Graphics.realistic():
+		if _desktop == null:
+			_desktop = load("res://tools/desktop/scene.gd").new()
+			add_child(_desktop)
+			_desktop.start(self)
+		_desktop.weather(lighting().preset.key == "rain")
+	elif _desktop != null:
+		_desktop.restore()
+		_desktop.free()
+		_desktop = null
 	if far_shadow != null:
 		far_shadow.refresh()
 

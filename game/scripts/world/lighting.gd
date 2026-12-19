@@ -5,6 +5,8 @@ const FILL_SKY := 0.3
 const PRESETS := ["res://env/sky/sunny.tres", "res://env/sky/golden.tres", "res://env/sky/night.tres",
 	"res://env/sky/rain.tres"]
 
+var world_env: WorldEnvironment
+var _atmosphere: RefCounted
 var env: Environment
 var sun: DirectionalLight3D
 var sky_material: ShaderMaterial
@@ -54,7 +56,7 @@ func _init() -> void:
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true
-	var world_env := WorldEnvironment.new()
+	world_env = WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
 	sun = DirectionalLight3D.new()
@@ -195,17 +197,18 @@ func _apply_light() -> void:
 	env.fog_aerial_perspective = preset.fog_aerial
 	env.adjustment_saturation = preset.saturation
 	env.adjustment_contrast = preset.contrast
-	var d := preset.sun_direction()
-	sun.basis = Basis.looking_at(-d, Vector3.UP if absf(d.y) < 0.99 else Vector3.FORWARD)
-	sun.light_color = preset.sun_color
-	sun.light_energy = preset.sun_energy
-	sun.light_specular = preset.sun_specular
 	CarLights.set_on(preset.headlights)
-	CarLights.set_beam(preset.headlight_beam)
 	refresh_graphics()
 
 
 func refresh_graphics() -> void:
+	if preset != null:
+		var d := preset.sun_direction()
+		sun.basis = Basis.looking_at(-d, Vector3.UP if absf(d.y) < 0.99 else Vector3.FORWARD)
+		sun.light_color = preset.sun_color
+		sun.light_energy = preset.sun_energy
+		sun.light_specular = preset.sun_specular
+		CarLights.set_beam(preset.headlight_beam)
 	Graphics.tweak(env, sun, preset.sun_angular_deg if preset != null else 0.0)
 	if preset != null and not preset.sun_shadows:
 		sun.shadow_enabled = false
@@ -218,6 +221,14 @@ func refresh_graphics() -> void:
 	# Last, once every setting has decided whether the sun casts a shadow.
 	if preset != null and Graphics.web():
 		_web_tone()
+	if preset != null and Graphics.realistic():
+		if _atmosphere == null:
+			_atmosphere = load("res://tools/desktop/atmosphere.gd").new()
+		world_env.environment = _atmosphere.apply(self)
+	elif _atmosphere != null:
+		sun.layers = _atmosphere.original_sun_layers
+		world_env.environment = env
+		_atmosphere = null
 
 
 ## The web's corrections, keyed on the sun's final shadow state, so a preset, a

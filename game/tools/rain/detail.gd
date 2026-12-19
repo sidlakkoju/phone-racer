@@ -10,16 +10,21 @@ var surface := SurfaceTool.new()
 
 func apply(car: Car, race_trim := false) -> void:
 	var shell := car.model().scene
-	preload("body_trim.gd").new().fit(car)
+	hardware(car, race_trim)
 	_finish_glass(car, shell)
 	_finish_wheels(car)
 	_finish_carbon(car, shell)
+
+
+func hardware(car: Car, race_trim := false) -> Array[Node]:
+	var shell := car.model().scene
+	var parts: Array[Node] = [preload("body_trim.gd").new().fit(car)]
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_intake()
 	_lenses()
 	if race_trim:
 		_tow_eye()
-	_finish(shell, "IntakeAndOptics")
+	parts.append(_finish(shell, "IntakeAndOptics"))
 	for side in [-1.0, 1.0]:
 		var suffix := "l" if side < 0 else "r"
 		var door := shell.find_child("door_" + suffix, true, false) as MeshInstance3D
@@ -27,9 +32,26 @@ func apply(car: Car, race_trim := false) -> void:
 		if door != null and glass != null:
 			surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 			_handle(side)
-			_seal(glass, shell)
+			_seal(glass, shell, true)
+			_seal(door, shell, false)
 			var trim := _finish(door, "WindowRubberAndRelease")
 			trim.transform = door.global_transform.affine_inverse() * shell.global_transform
+			parts.append(trim)
+	return parts
+
+
+# Remove only the aero inserts, retaining the split spokes, hubs,
+# ventilated brake rotors and stationary calipers of the Roadster.
+static func open_wheel(wheel: MeshInstance3D) -> void:
+	for i in wheel.mesh.get_surface_count():
+		if wheel.mesh.surface_get_material(i).resource_name == "rim_disc":
+			var open := wheel.mesh.duplicate() as ArrayMesh
+			# The imported shadow mesh still includes the disc. Its surface
+			# and LOD indices no longer match the open rim.
+			open.shadow_mesh = null
+			open.surface_remove(i)
+			wheel.mesh = open
+			return
 
 
 # Door, roof and windshield are surfaces of the original moving body.
@@ -195,9 +217,9 @@ func _handle(side: float) -> void:
 	_quad(a + h, a + h * 1.24, b + h * 1.24, b + h, BRIGHT)
 
 
-func _seal(glass: MeshInstance3D, shell: Node3D) -> void:
-	# Isolate the boundary edges of the single-skin side window.
-	var arrays := glass.mesh.surface_get_arrays(0)
+func _seal(panel: MeshInstance3D, shell: Node3D, window: bool) -> void:
+	# Isolate the boundary edges of the single-skin window and outer door skin.
+	var arrays := panel.mesh.surface_get_arrays(0)
 	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	# The importer splits vertices at UV seams. Join equal positions
@@ -213,10 +235,14 @@ func _seal(glass: MeshInstance3D, shell: Node3D) -> void:
 			var key := Vector2i(mini(a, b), maxi(a, b))
 			if not open.erase(key):
 				open[key] = true
-	var xf := shell.global_transform.affine_inverse() * glass.global_transform
+	var xf := shell.global_transform.affine_inverse() * panel.global_transform
 	for edge: Vector2i in open:
 		var a := xf * points[edge.x]
 		var b := xf * points[edge.y]
-		var r := Vector3(signf(a.x), 0.8, 0.0).normalized() * 0.002
-		var w := (b - a).cross(r).normalized() * 0.006
+		# The skin bends inboard above the beltline. Follow that change of
+		# slope so the 4 mm shut line is flush at the shoulder and rocker.
+		var rise := 0.8 if window else smoothstep(0.715, 0.845, (a.y + b.y) * 0.5) * 1.6
+		var normal := Vector3(signf(a.x), rise, 0.0).normalized()
+		var r := normal * (0.002 if window else 0.0013)
+		var w := (b - a).cross(normal).normalized() * (0.006 if window else 0.0021)
 		_quad(a + r - w, a + r + w, b + r + w, b + r - w, BLACK)

@@ -9,3 +9,12 @@ vec3 grass_tone(vec4 field_noise, vec4 clumps, float wild) {
 	float grain = (clumps.a - 0.5) * 0.39;
 	return tint * (1.0 + shade + grain);
 }
+
+#ifdef WIND_IN_GRASS
+uniform float rainfall = 0.0;
+
+// Tall tufts shade their roots and retain more rain in the thatch.
+float sward_height(vec4 clumps) {
+	return smoothstep(0.30, 0.77, clumps.a * 0.68 + clumps.r * 0.32);
+}
+#endif

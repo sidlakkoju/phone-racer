@@ -1,6 +1,8 @@
 class_name CarLights
 extends Node3D
 
+signal lamps_changed
+
 const HEAD_DAY := 2.5
 const HEAD_NIGHT := 30.0
 const TAIL_DAY := 1.6
@@ -272,6 +274,7 @@ func _apply() -> void:
 	for mi in _tail_glare:
 		InstanceParam.put(mi, "glare_energy", TAIL_GLARE if on else 0.0)
 		mi.visible = on
+	lamps_changed.emit()
 
 
 # The beam sits between the headlamps, just ahead of the lenses, pitched

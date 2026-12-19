@@ -65,6 +65,29 @@ func _check_taper(s: TrackSurfaces) -> bool:
 	return blended
 
 
+# The shader expands a blade around one common position. Splitting that
+# origin would tear it apart after the per-patch wrap in the vertex shader.
+func _check_blades(grass: VergeGrass) -> bool:
+	var patch := grass._blade_patch()
+	if patch.get_surface_count() != 1:
+		return false
+	var mesh := patch.surface_get_arrays(0)
+	var positions: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
+	var indices: PackedInt32Array = mesh[Mesh.ARRAY_INDEX]
+	if indices.is_empty():
+		return false
+	for i in range(0, indices.size(), 3):
+		var a := indices[i]
+		var b := indices[i + 1]
+		var c := indices[i + 2]
+		if positions[a] != positions[b] or positions[b] != positions[c]:
+			return false
+		if positions[a].y <= 0.0 or is_zero_approx((uv[b] - uv[a]).cross(uv[c] - uv[a])):
+			return false
+	return true
+
+
 func _initialize() -> void:
 	var track := RaceTrack.new()
 	track.track_id = "circuit"
@@ -79,7 +102,9 @@ func _initialize() -> void:
 	var edges := _check_edges()
 	var taper := _check_taper(track.surfaces)
 	print("Exposed edges: %s, turf taper: %s" % [edges, taper])
-	var ok := edges and taper and grass.count > 0 and grass.misplaced == 0 and grass.floating == 0
+	var blades := _check_blades(grass)
+	print("Intact grass blades: %s" % blades)
+	var ok := edges and taper and blades and grass.count > 0 and grass.misplaced == 0 and grass.floating == 0
 	print("Verge grass: %d patches, %d misplaced, %d floating" % [grass.count, grass.misplaced, grass.floating])
 	grass.free()
 	track.free()

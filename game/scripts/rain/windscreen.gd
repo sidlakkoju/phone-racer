@@ -12,6 +12,7 @@ var car: Car
 var arc := ARC
 var blade := ShaderMaterial.new()
 var outside: ShaderMaterial
+var runoff: Array[ShaderMaterial] = []
 var panes: Array[ShaderMaterial] = []
 var glass: Array[MeshInstance3D] = []
 var age := 1.4
@@ -108,7 +109,7 @@ func _strip(st: SurfaceTool, start: float, end: float, low: float, high: float, 
 
 func _process(delta: float) -> void:
 	var air := smoothstep(0.0, 50.0, car.speed)
-	var rest := lerpf(3.4, 1.25, air)
+	var rest := lerpf(3.4, 1.25, air) if portable else lerpf(1.32, 0.26, air)
 	var was := age
 	age += delta
 	if age >= 2.0 * STROKE + rest:
@@ -123,8 +124,13 @@ func _process(delta: float) -> void:
 	flow += delta * (air * 0.091 - 0.005)
 	var cycle := Vector4(age, previous, rain_time, flow)
 	var inside := car.model().interior_view
-	if outside != null and not inside:
-		outside.set_shader_parameter("cycle", cycle)
+	if not inside:
+		if outside != null:
+			outside.set_shader_parameter("cycle", cycle)
+			outside.set_shader_parameter("air", air)
+		for material in runoff:
+			material.set_shader_parameter("cycle", cycle)
+			material.set_shader_parameter("air", air)
 	for i in panes.size():
 		if glass[i].visible != inside:
 			glass[i].visible = inside

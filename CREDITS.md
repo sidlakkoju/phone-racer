@@ -35,11 +35,23 @@ Bridge and tunnel kit (ambientCG, 2K JPG zips from the same address, unpacked in
 
 ## Roadster after rain
 
-The desktop experiment uses these [CC0 assets from Poly Haven](https://polyhaven.com/license) in `game/tools/rain/assets/`.
+The desktop game and experiment use these [CC0 assets from Poly Haven](https://polyhaven.com/license) in `game/tools/rain/assets/` and `game/tools/desktop/`.
+
+- [Shudu Lake](https://polyhaven.com/a/shudu_lake) by Alex Radosnov. The upper hemisphere of the 4K HDR panorama was filtered down to 2048 × 512 and packed as `shudu.res` for the storm sky.
 
 - [Kloppenheim 01 (Pure Sky)](https://polyhaven.com/a/kloppenheim_01_puresky) by Greg Zaal and Jarod Guest, 2K HDR sky for the low sun after rain.
 - [Misty Pines](https://polyhaven.com/a/misty_pines) by Greg Zaal, 2K HDR panorama for ambient lighting and reflections.
 - [Fir Tree 01](https://polyhaven.com/a/fir_tree_01) by Rob Tuytel and Rico Cilliers, 1K bark and twig diffuse maps and twig alpha mask for the procedural fir trees.
+
+## Desktop woodland
+
+The branch and ground cover atlas in `game/tools/woodland/branches.webp` contains new renders of these [CC0 models from Poly Haven](https://polyhaven.com/license). The close-up trunks use the Fir Tree 01 bark texture listed above.
+
+- [Tree Small 02](https://polyhaven.com/a/tree_small_02) by Rico Cilliers
+- [Fir Tree 01](https://polyhaven.com/a/fir_tree_01) by Rob Tuytel and Rico Cilliers
+- [Searsia Lucida](https://polyhaven.com/a/searsia_lucida) by James Ray Cock and Jenelle van Heerden
+- [Fern 02](https://polyhaven.com/a/fern_02) by Rob Tuytel and Rico Cilliers
+- [Shrub 03](https://polyhaven.com/a/shrub_03) by Rico Cilliers
 
 ## Fonts
 

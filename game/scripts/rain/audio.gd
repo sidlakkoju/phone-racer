@@ -95,7 +95,9 @@ func _process(delta: float) -> void:
 	for side in 2:
 		var pitch := 0.73 + 0.39 * rush + 0.018 * side
 		_level(spray[side], load[side] * rush * (0.58 - 0.16 * cabin), pitch, delta)
-	_level(roof, (0.12 + 0.095 * rush) * cabin, 1.0 + 0.13 * rush, delta)
+	# Rain on the bodywork is also audible outside at a standstill.
+	var outside := (0.112 - 0.048 * rush) if Graphics.realistic() else 0.0
+	_level(roof, lerpf(outside, 0.12 + 0.095 * rush, cabin), 1.0 + 0.13 * rush, delta)
 
 
 func _level(player: AudioStreamPlayer, value: float, pitch: float, delta: float) -> void:

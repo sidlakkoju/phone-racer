@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
 
 #ifndef PORTABLE_RAIN
+#include "res://scripts/rain/runoff.gdshaderinc"
 uniform sampler2D scene : hint_screen_texture, filter_linear, repeat_disable;
 #endif
 #include "res://scripts/rain/sweep.gdshaderinc"
@@ -63,10 +64,10 @@ vec3 bead(vec2 metres, float density, float age, float stretch) {
 	float stamp = cycle.z * 0.48 + seed.x;
 	vec3 drop = hash(cell + floor(stamp) * 31.0);
 	vec2 q = fract(grid) - (0.25 + 0.5 * drop.xy);
-	float r = 0.047 + 0.153 * drop.z * drop.z;
+	float r = 0.056 + 0.167 * drop.z * drop.z;
 	float aa = max(0.015, 0.48 * length(fwidth(grid)));
 	float life = smoothstep(0.0, 0.032, fract(stamp)) * (1.0 - smoothstep(0.78, 1.0, fract(stamp)));
-	float wet = smoothstep(0.0, 0.16, age - seed.z * (2.6 - 1.3 * air));
+	float wet = smoothstep(0.0, 0.16, age - seed.z * (1.32 - 0.69 * air));
 	float mask = 1.0 - smoothstep(r - aa, r + aa, length(q));
 	return vec3(q / r, mask * wet * life * r / max(r, aa));
 }
@@ -80,13 +81,16 @@ void fragment() {
 	vec2 wind = side ? vec2(1.6, 0.28) : vec2(pane.x * 0.36, 1.0);
 	vec3 fine = bead(glass, 64.0, age, 1.0);
 	vec3 heavy = bead(glass - wind * cycle.w, 33.0, age, 0.93 - 0.33 * air);
+	vec3 stream = glass_runoff(glass, side, air, cycle);
+	stream.z *= smoothstep(0.18, 1.08, age) * (side ? 1.0 : 0.67);
 	vec3 drop = heavy.z > fine.z ? heavy : fine;
+	if (stream.z > drop.z) drop = stream;
 	vec2 slope = vec2(drop.x, -drop.y);
 	vec3 lens = textureLod(scene, SCREEN_UV - slope * vec2(0.012, 0.021), 0.0).rgb;
 	float glint = exp(-12.0 * dot(slope + vec2(0.21, 0.56), slope + vec2(0.21, 0.56)));
 	vec3 sky = vec3(0.68, 0.76, 0.83);
 	vec3 refracted = lens * 0.59 + sky * (glint * 1.48 + 0.2 * max(slope.y, 0.0));
-	float haze = 0.013 + 0.095 * wake + (side ? 0.024 : 0.0);
+	float haze = 0.013 + 0.16 * wake + (side ? 0.024 : 0.0);
 	float cover = drop.z * (0.91 - 0.32 * smoothstep(1.10, 1.17, pane.y));
 	ALBEDO = (sky * haze * 0.38 + refracted * cover) / (haze + cover);
 	ALPHA = min(haze + cover, 1.0);

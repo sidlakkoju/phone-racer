@@ -34,7 +34,7 @@ func start(drive: DriveScene) -> void:
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	# Sharing the main camera's sky between differently sized viewports
 	# makes Godot rebuild its high-resolution radiance map every frame.
-	env.sky = drive.lighting().env.sky.duplicate()
+	env.sky = drive.lighting().world_env.environment.sky.duplicate()
 	env.sky.radiance_size = Sky.RADIANCE_SIZE_128
 	env.ambient_light_energy = 0.78
 	lens.environment = env
@@ -77,7 +77,8 @@ func _process(_delta: float) -> void:
 	lens.keep_aspect = eye.keep_aspect
 	lens.far = distance + 4.0
 	var window := get_viewport().get_visible_rect().size
-	mirror.size = Vector2i(roundi(288.0 * window.aspect()), 288)
+	var rows := 432 if Graphics.tier == "max" else 288
+	mirror.size = Vector2i(roundi(rows * window.aspect()), rows)
 	mirror.render_target_update_mode = SubViewport.UPDATE_ONCE
 	for road in asphalt:
 		road.set_shader_parameter("reflected_eye", Vector4(xf.origin.x, xf.origin.y, xf.origin.z, 1.0))

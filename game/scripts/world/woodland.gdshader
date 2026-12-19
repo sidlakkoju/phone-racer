@@ -6,6 +6,7 @@ render_mode cull_disabled, specular_disabled, shadows_disabled, skip_vertex_tran
 // Albedo with baked skylight occlusion. RGB operations below are simple
 // multipliers; the engine handles the sRGB conversion on Compatibility.
 uniform sampler2D canopy : source_color, filter_linear_mipmap, repeat_disable;
+uniform bool detailed = false;
 uniform vec3 rain_sun = vec3(0.0);
 varying vec3 tint;
 
@@ -44,13 +45,22 @@ void vertex() {
 	VERTEX = (VIEW_MATRIX * vec4(pos, 1.0)).xyz;
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	UV.x = INSTANCE_CUSTOM.w < 0.5 ? 1.0 - UV.x : UV.x;
-	UV = INSTANCE_CUSTOM.xy + UV * vec2(INSTANCE_CUSTOM.y < 0.25 ? 0.25 : 0.125, 0.5);
+	if (detailed) {
+		// Two broadleaf and two fir crowns from the close-up tree atlas.
+		float fir = step(0.25, INSTANCE_CUSTOM.y) * step(0.50, INSTANCE_CUSTOM.x);
+		float cell = step(0.5, INSTANCE_CUSTOM.w) + 2.0 * fir;
+		vec2 panel = INSTANCE_CUSTOM.x < 0.0 ? vec2(floor(2.99 * INSTANCE_CUSTOM.w), 2.0) : vec2(cell, 1.0);
+		UV = (panel + UV) * 0.25;
+		tint *= mix(vec3(1.05, 1.06, 1.0), vec3(0.77, 0.88, 1.1), fir);
+	} else {
+		UV = INSTANCE_CUSTOM.xy + UV * vec2(INSTANCE_CUSTOM.y < 0.25 ? 0.25 : 0.125, 0.5);
+	}
 }
 
 void fragment() {
 	// Limit the footprint to mip 5 (32 texels, including the diagonal).
 	// At mip 6 the cell borders start to merge into the adjacent crowns.
-	vec2 limit = vec2(22.0 / 2048.0, 22.0 / 1024.0);
+	vec2 limit = detailed ? vec2(11.0 / 2048.0) : vec2(22.0 / 2048.0, 22.0 / 1024.0);
 	vec4 leaf = textureGrad(canopy, UV, clamp(dFdx(UV), -limit, limit), clamp(dFdy(UV), -limit, limit));
 	ALBEDO = leaf.rgb * tint;
 	ROUGHNESS = 1.0;

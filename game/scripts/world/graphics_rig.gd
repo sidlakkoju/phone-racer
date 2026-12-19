@@ -26,7 +26,7 @@ func apply_graphics() -> void:
 		_car_probe.name = "CarProbe"
 		_car_probe.box_projection = false
 		_car_probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
-		_car_probe.cull_mask = Graphics.ALL_LAYERS & ~Graphics.WATCHED_LAYER
+		_car_probe.cull_mask = Graphics.ALL_LAYERS & ~Graphics.WATCHED_LAYER & ~Graphics.WEATHER_LAYER
 		_car_probe.reflection_mask = Graphics.CAR_LAYER | Graphics.WATCHED_LAYER
 		add_child(_car_probe)
 	elif not s.car_probe and _car_probe != null:
@@ -38,11 +38,11 @@ func apply_graphics() -> void:
 		_car_probe.enable_shadows = s.car_probe_shadows
 		_car_probe.update_mode = ReflectionProbe.UPDATE_ONCE if int(s.car_probe_interval) > 0 else ReflectionProbe.UPDATE_ALWAYS
 	relight()
-	_cars.clear()
 	_marked = null
 
 
 func relight() -> void:
+	_cars.clear()
 	for p in _static:
 		p.queue_free()
 	_static.clear()
@@ -56,7 +56,7 @@ func relight() -> void:
 		p.enable_shadows = true
 		p.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
 		p.blend_distance = 2.0
-		p.cull_mask = Graphics.ALL_LAYERS & ~Graphics.CAR_LAYER & ~Graphics.WATCHED_LAYER
+		p.cull_mask = Graphics.ALL_LAYERS & ~Graphics.CAR_LAYER & ~Graphics.WATCHED_LAYER & ~Graphics.WEATHER_LAYER
 		p.size = box[1]
 		p.transform = box[0]
 		add_child(p)
