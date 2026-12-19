@@ -99,7 +99,8 @@ func _fit_player() -> void:
 			preload("cabin.gd").new().fit(car)
 		"gt3rs":
 			preload("gt3.gd").new().fit(car)
-	if car.definition.id == "gt3rs" or (car.definition.id == "roadster" and racing):
+	var suited := car.definition.id == "gt3rs" or (car.definition.id == "roadster" and racing)
+	if suited and OS.get_environment("RAIN_DRIVER") != "0":
 		preload("driver.gd").new().fit(car)
 	Graphics.apply_car(car, true)
 
@@ -181,6 +182,8 @@ func _lighting(car: Car) -> void:
 	for flare: MeshInstance3D in lights._head_glare + lights._tail_glare:
 		var material := (flare.mesh as QuadMesh).material as ShaderMaterial
 		material.shader = Graphics.shader("res://scripts/car/car_glare.gdshader", false, "WET_ROAD")
+	if car.definition.id == "gt3rs":
+		preload("gt3.gd").lamps(car.model(), lights)
 	for beam in lights.beams:
 		beam.light_specular = 0.012
 		beam.light_volumetric_fog_energy = 0.0

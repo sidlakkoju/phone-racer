@@ -47,6 +47,8 @@ After building and importing the project, run `tools/rain.sh onboard gt3rs` for 
 
 Each mode takes any of the three car IDs. Omitting the car selects the No. 07 Roadster. The Classic keeps its box body and single-spoke wheels, with a toy driver and a working wiper. The Roadster and GT3 RS drivers brace under braking and turn their heads into bends. The GT3 RS driver also moves a pair of fingers to shift. Both cars have a live view behind them.
 
+The GT3 RS has four running lights around each projector. Use the car's headlight control to switch the low beams off and leave the running lights on. For an unobstructed view of the wheel, run `RAIN_DRIVER=0 tools/rain.sh onboard gt3rs`. This also hides the Roadster driver. The Classic keeps its toy driver.
+
 The low sun breaks through cloud over the pit straight. Use `RAIN_SKY=overcast tools/rain.sh drive classic` for diffuse light. Trees and bushes move in the wind. Standing water reflects the car in a plane fitted to the tire contacts, which approximates the surface over crests.
 
 The Roadster's new motor sound also works in the regular game after a native rebuild. Accelerate from rest, lift, then brake to hear the launch thump, rising motor and reduction gears, and the softer note on regeneration. You can still adjust motor whine, gear rush, inverter and fan volume separately.

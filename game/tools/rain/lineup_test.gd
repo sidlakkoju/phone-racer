@@ -31,6 +31,16 @@ func _press(key: Key) -> void:
 		await physics_frame
 
 
+func _lamps(car: Car) -> void:
+	var model := car.model()
+	var face := model.scene.get_node_or_null("light_head") as MeshInstance3D
+	var lights := car.get_node("Lights") as CarLights
+	_check(face != null and lights._drl == [face], "GT3 uses the model optics without duplicate sprites")
+	if face != null:
+		var material := face.get_active_material(0) as ShaderMaterial
+		_check(material != null and material.shader == preload("gt3_lamps.gdshader"), "GT3 optic shader installed")
+
+
 func _run() -> void:
 	for tick in 10:
 		await physics_frame
@@ -47,7 +57,19 @@ func _run() -> void:
 			_check(car.has_node("Visuals/Classic") and CarCatalog.find(id).driver_eye == Vector3.ZERO, "Classic cabin isolated")
 		elif car.model() != null:
 			var shell := car.model().scene
-			_check(shell.has_node("Windscreen") and shell.has_node("Pilot") and shell.has_node("RearMonitor"), id + " driver and glass")
+			_check(shell.has_node("Windscreen") and shell.has_node("RearMonitor"), id + " glass and monitor")
+			var pilot := shell.get_node_or_null("Pilot")
+			var suited := OS.get_environment("RAIN_DRIVER") != "0" and (id == "gt3rs" or OS.get_environment("RAIN_PAINT") != "red")
+			_check((pilot != null) == suited, id + " driver selection")
+			if pilot != null:
+				_check(not pilot.helmet.visible and pilot.arms.visible, id + " clear view from inside helmet")
+			if id == "gt3rs":
+				_lamps(car)
+				for state in ["off", "on", "auto"]:
+					car.model().actuators.set_control("headlights", state)
+					await process_frame
+					await process_frame
+					_check(car._lights._shown == int(state != "off") and car._lights._drl[0].visible, "GT3 running lights with headlights " + state)
 			_check(not shell.has_node("Instruments") and not shell.has_node("TailScript"), "Clean dash and rear light")
 		else:
 			_check(false, id + " missing model")
@@ -58,6 +80,8 @@ func _run() -> void:
 		_check(grip._wet.source == null, id + " race restores normal grip")
 		for competitor: Competitor in drive.race.competitors:
 			_check(competitor.car.has_node("TireSpray"), id + " grid car has spray")
+			if id == "gt3rs":
+				_lamps(competitor.car)
 			if id == "classic":
 				_check(competitor.car.has_node("Visuals/Classic"), "Classic trim on grid")
 		drive.goto("track")

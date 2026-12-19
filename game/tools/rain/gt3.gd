@@ -18,6 +18,43 @@ static func coat(paint: StandardMaterial3D) -> ShaderMaterial:
 	return beads
 
 
+# Replace the generic floating dots with the optics already in the HD
+# shell. The low-detail fallback still needs the original lamp sprites.
+static func lamps(model: CarModel, lights: CarLights) -> void:
+	var cover := model.scene.get_node_or_null("glass_headlights") as MeshInstance3D
+	var face := model.scene.get_node_or_null("light_head") as MeshInstance3D
+	if cover == null or face == null or face in lights._drl:
+		return
+	var optics := ShaderMaterial.new()
+	optics.shader = preload("gt3_lamps.gdshader")
+	model._set_surface(face, 0, optics)
+	for dots in lights._drl:
+		dots.queue_free()
+	lights._drl.clear()
+	# Feed the existing running and low-beam channels to the real mesh,
+	# including subsequent changes made by the headlight control.
+	lights._drl.append(face)
+	lights._apply()
+
+	var lens := StandardMaterial3D.new()
+	lens.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	lens.albedo_color = Color(0.07, 0.11, 0.16, 0.205)
+	lens.roughness = 0.042
+	lens.metallic_specular = 0.69
+	lens.next_pass = ShaderMaterial.new()
+	lens.next_pass.shader = preload("beads.gdshader")
+	model._set_surface(cover, 0, lens)
+
+	for halo in lights._head_glare:
+		var quad := halo.mesh as QuadMesh
+		quad.size = Vector2.ONE * 0.29
+		var glare := quad.material as ShaderMaterial
+		glare.set_shader_parameter("sharpness", 15.0)
+		glare.set_shader_parameter("core", 0.085)
+		glare.set_shader_parameter("streak", 0.1)
+		InstanceParam.put(halo, "glare_color", Color(0.265, 0.31, 0.36))
+
+
 func fit(target: Car) -> void:
 	var model := target.model()
 	var beads := coat(model.paint_material)

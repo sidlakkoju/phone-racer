@@ -7,6 +7,7 @@ var camera: ChaseCamera
 var car: Car
 var fill: OmniLight3D
 const Shutter := preload("shutter.gd")
+const Film := preload("film.gd")
 var shutter: Shutter
 var cuts := -1
 var bank := Vector2.ZERO
@@ -74,7 +75,9 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(fill) and car.model() != null:
 		_light_cabin()
 	if is_instance_valid(fill):
-		fill.visible = onboard
+		var film := get_viewport().get_camera_3d() as Film
+		fill.visible = onboard or (film != null and film.passenger and car.definition.id != "classic")
+		fill.light_energy = 0.13 if onboard else 0.050
 	if steady or not camera.current:
 		return
 	var speed := smoothstep(9.0, 58.0, absf(car.speed))
