@@ -17,6 +17,8 @@ mod haptics_bind;
 mod line_search_bind;
 mod line_view_bind;
 mod mesh_tiles_bind;
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+mod metal;
 mod race_bind;
 mod spatial_bind;
 mod tuner_bind;

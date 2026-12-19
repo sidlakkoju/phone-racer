@@ -27,6 +27,9 @@ func rows() -> Array:
 		list = (MOBILE_ROWS if WebPage.display_hz() > 90 else ROWS).duplicate()
 		if MotionBlur.built():
 			list.insert(list.find("lighting") + 1, "motion_blur")
+	elif drive != null and drive.metal_rays_available():
+		list = list.duplicate()
+		list.insert(list.find("lighting"), "metal_rays")
 	if touch_ui():
 		list = list.duplicate()
 		list.insert(list.find("tuning"), "flight")
@@ -54,6 +57,8 @@ func _act(row: String, dir: int) -> void:
 			drive.menu.set_value("native_resolution", not drive.menu.settings().native_resolution)
 		"frame_rate":
 			drive.menu.set_value("frame_rate", RATES[posmod(_rate_index() + dir, RATES.size())])
+		"metal_rays":
+			drive.menu.set_metal_rays(not drive.menu.settings().metal_rays)
 		"units":
 			drive.menu.step("units", dir)
 		"motion_blur":
@@ -105,7 +110,8 @@ func _draw() -> void:
 	_fade = 1.0
 	hit(Rect2(Vector2.ZERO, size), func() -> void: pass)
 	var items := rows()
-	var pitch := 64.0
+	# Leave room for the home indicator with nine rows on the 720-high touch canvas.
+	var pitch := 60.0 if touch_ui() and "metal_rays" in items else 64.0
 	var h := 96.0 + items.size() * pitch + (20.0 if touch_ui() else 56.0)
 	# Keep the segment widths readable when both traced presets are available.
 	var extended := Graphics.tier_count() > Graphics.TIERS.size()
@@ -144,6 +150,10 @@ func _draw() -> void:
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Frame rate", DIM.lerp(TEXT, on), 16)
 				segmented("frame_rate", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), ["60 FPS", "120 FPS"], _rate_index(), _set_rate.bind(i), [], 13)
+			"metal_rays":
+				hit(rr, func() -> void: focus = i)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Ray tracing", DIM.lerp(TEXT, on), 16)
+				segmented("metal_rays", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), ["OFF", "ON"], int(drive.menu.settings().metal_rays), _set_metal_rays.bind(i), [], 13)
 			"lighting":
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Lighting", DIM.lerp(TEXT, on), 16)
@@ -251,3 +261,8 @@ func _set_flight(j: int, i: int) -> void:
 func _set_rate(j: int, i: int) -> void:
 	focus = i
 	drive.menu.set_value("frame_rate", RATES[j])
+
+
+func _set_metal_rays(j: int, i: int) -> void:
+	focus = i
+	drive.menu.set_metal_rays(j == 1)

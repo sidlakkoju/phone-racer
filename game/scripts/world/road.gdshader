@@ -43,6 +43,10 @@ uniform float wet_time = 10.0;
 uniform sampler2D reflection : source_color, filter_linear, repeat_disable;
 uniform vec4 reflected_eye;
 #endif
+#ifdef METAL_RAYS
+uniform sampler2D metal_rays : filter_linear, repeat_disable;
+uniform vec4 metal_eye;
+#endif
 
 varying vec3 world_pos;
 varying vec3 world_nrm;
@@ -539,6 +543,28 @@ void fragment() {
 		ROUGHNESS = mix(ROUGHNESS, 0.93, cover);
 		SPECULAR *= 1.0 - cover;
 		EMISSION += bottom.rgb * fresnel * cover * 1.18;
+	}
+#endif
+#ifdef METAL_RAYS
+	// The native pass casts from the main eye in screen order. Other
+	// cameras sharing these materials must keep the ordinary sky light.
+	if (metal_eye.w > 0.0 && distance(CAMERA_POSITION_WORLD, metal_eye.xyz) < 0.03) {
+#ifdef AFTER_RAIN
+		float polish = mix(film * film, 1.0, puddle);
+		vec2 ripple = (nh.rg - 0.5) * vec2(0.028, 0.072) * ROUGHNESS;
+		vec4 hit = textureLod(metal_rays, SCREEN_UV + ripple, 0.0);
+		float weight = 0.16 + 0.78 * polish;
+		float cover = hit.a * weight;
+		float grazing = 1.0 - clamp(dot(normalize(CAMERA_POSITION_WORLD - world_pos), n), 0.0, 1.0);
+		float fresnel = 0.021 + 0.979 * pow(grazing, 5.0);
+		ROUGHNESS = mix(ROUGHNESS, 0.92, cover);
+		SPECULAR *= 1.0 - cover;
+		// Linear RGB is already premultiplied by the reflected silhouette.
+		EMISSION += hit.rgb * fresnel * weight;
+#else
+		// Supplement the existing sun and tire shadows with sky occlusion.
+		AO *= 1.0 - 0.25 * textureLod(metal_rays, SCREEN_UV, 0.0).a;
+#endif
 	}
 #endif
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);

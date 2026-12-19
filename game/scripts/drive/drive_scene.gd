@@ -45,6 +45,8 @@ var _finishing := false
 var watched: Competitor
 var rig: GraphicsRig
 var _desktop: Node
+var _metal_rays: Node
+var _metal_support := -1
 var view: View3D
 var menu: FrontEnd
 var showroom: Showroom
@@ -312,6 +314,8 @@ func _ready() -> void:
 		add_child(far_shadow)
 	_apply_lighting()
 	_apply_graphics()
+	if race.settings.metal_rays:
+		set_metal_rays(true)
 	_build_menu()
 	if _wants_menu():
 		menu.open(menu_screen)
@@ -1450,6 +1454,29 @@ func _apply_lighting() -> void:
 
 func view_3d() -> Viewport:
 	return view.viewport if view != null else get_viewport()
+
+
+## Native Metal is separate from the desktop Vulkan ray presets. The Mac
+## opt-in exercises this exact code with the Mobile renderer during testing.
+func metal_rays_available() -> bool:
+	if _metal_support < 0:
+		var target := OS.has_feature("ios_metal") or (OS.has_feature("macos") and OS.get_environment("GFX_METAL_RAYS_TEST") == "1")
+		_metal_support = int(target and Graphics.mobile() and RenderingServer.get_current_rendering_method() == "mobile" \
+			and RenderingServer.get_current_rendering_driver_name() == "metal" and ClassDB.class_exists("NativeMetalRays") \
+			and ClassDB.class_call_static("NativeMetalRays", "supported"))
+	return _metal_support == 1
+
+
+func set_metal_rays(enabled: bool) -> void:
+	if enabled and not metal_rays_available():
+		return
+	race.settings.metal_rays = enabled
+	if enabled and _metal_rays == null:
+		_metal_rays = load("res://scripts/rain/metal_rays.gd").new()
+		add_child(_metal_rays)
+	elif not enabled and _metal_rays != null:
+		_metal_rays.free()
+		_metal_rays = null
 
 
 func set_graphics(i: int) -> void:

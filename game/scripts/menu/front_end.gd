@@ -239,6 +239,14 @@ func motion_blur_index() -> int:
 	return 1 if MotionBlur.wanted(settings().motion_blur, MotionBlur.reduced_motion()) else 0
 
 
+## Keep this device preference local. The controller can send any set_value key.
+func set_metal_rays(enabled: bool) -> void:
+	if not drive.metal_rays_available() or settings().metal_rays == enabled:
+		return
+	drive.set_metal_rays(enabled)
+	_save_in = SAVE_DELAY
+
+
 func set_value(key: String, value: Variant) -> bool:
 	var s := settings()
 	match key:

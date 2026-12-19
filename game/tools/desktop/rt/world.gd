@@ -4,7 +4,7 @@ extends Node
 
 const Effect := preload("effect.gd")
 const Track := preload("track.gd")
-const Cars := preload("cars.gd")
+const Cars := preload("res://scripts/rain/ray_cars.gd")
 
 var drive: DriveScene
 var effect := Effect.new()

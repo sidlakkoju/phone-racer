@@ -19,6 +19,7 @@ const SHELL := [
 const WHEEL := ["wheel_", "disc_", "caliper_"]
 
 var smooth_glass := false
+var compact := false
 var _cache := {}
 
 
@@ -29,22 +30,26 @@ class Batch:
 	var indices := PackedInt32Array()
 	var normals := PackedVector2Array()
 
-	func append(mesh: Mesh, surface: int, xf: Transform3D) -> void:
+	func append(mesh: Mesh, surface: int, xf: Transform3D, compact: bool) -> void:
 		var arrays := mesh.surface_get_arrays(surface)
 		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var start := vertices.size()
 		vertices.append_array(xf * points)
-		if kind == GLASS and arrays[Mesh.ARRAY_NORMAL] != null:
+		if not compact and kind == GLASS and arrays[Mesh.ARRAY_NORMAL] != null:
 			var transform := xf.basis.inverse().transposed()
 			for normal: Vector3 in arrays[Mesh.ARRAY_NORMAL]:
 				normals.append((transform * normal).normalized().octahedron_encode())
-		# Preserve exact paint, glass and lamp surfaces. For dense trim
-		# and wheels, the first imported LOD reuses these same vertices.
+		# Desktop simplifies only dense trim and wheels. On the phone use
+		# the second imported LOD where available, keeping the full lamps.
 		# Only meshes below 65,536 vertices have 16-bit index buffers.
-		if kind in [TRIM, METAL] and points.size() > 1200 and points.size() < 65536:
+		var reduce := kind in [TRIM, METAL] and points.size() > 1200
+		if compact:
+			reduce = kind not in [HEAD, TAIL] and points.size() > 256
+		if reduce and points.size() < 65536:
 			var lods: Array = RenderingServer.mesh_get_surface(mesh.get_rid(), surface).get("lods", [])
 			if not lods.is_empty():
-				var data: PackedByteArray = lods[0].index_data
+				var level := 1 if compact and lods.size() > 1 else 0
+				var data: PackedByteArray = lods[level].index_data
 				var reduced := PackedInt32Array()
 				reduced.resize(data.size() / 2)
 				for i in reduced.size():
@@ -127,7 +132,7 @@ func _bake(root: Node3D, wheel: bool) -> Array[Batch]:
 				batch.kind = kind
 				by_kind[kind] = batch
 				out.append(batch)
-			by_kind[kind].append(mi.mesh, i, Transform3D.IDENTITY if frame == mi else mi.transform)
+			by_kind[kind].append(mi.mesh, i, Transform3D.IDENTITY if frame == mi else mi.transform, compact)
 	return out
 
 

@@ -11,6 +11,7 @@ extends Resource
 @export var lighting := 0.0
 @export var graphics := 2.0
 @export var native_resolution := false
+@export var metal_rays := false
 @export var frame_rate := 0.0
 @export var track := "circuit"
 @export var mode := "race"

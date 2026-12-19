@@ -8,12 +8,12 @@ templates="$HOME/Library/Application Support/Godot/export_templates/$version"
 if [[ ! -f "$templates/ios.zip" ]]; then
   "$root/tools/ios/install_templates.sh"
 fi
-if [[ ! -d "$root/game/bin/libracer_godot.ios.xcframework" ]] || [[ -n "$(find "$root/sim" -name '*.rs' -newer "$root/game/bin/libracer_godot.ios.xcframework/Info.plist" -print -quit)" ]]; then
+if [[ ! -d "$root/game/bin/libracer_godot.ios.xcframework" ]] || [[ -n "$(find "$root/sim" -type f \( -name '*.rs' -o -name '*.m' -o -name '*.metal' -o -name 'Cargo.toml' -o -name 'Cargo.lock' \) -newer "$root/game/bin/libracer_godot.ios.xcframework/Info.plist" -print -quit)" ]]; then
   "$root/tools/ios/build_native.sh"
 fi
 # The host library also generates the stock circuit packaged for the device.
 host_lib="$root/game/bin/libracer_godot.dylib"
-if [[ ! -f "$host_lib" || -n "$(find "$root/sim" -name '*.rs' -newer "$host_lib" -print -quit)" ]]; then
+if [[ ! -f "$host_lib" || -n "$(find "$root/sim" -type f \( -name '*.rs' -o -name '*.m' -o -name '*.metal' -o -name 'Cargo.toml' -o -name 'Cargo.lock' \) -newer "$host_lib" -print -quit)" ]]; then
   "$root/tools/build_native.sh"
 fi
 out="$root/build/ios"

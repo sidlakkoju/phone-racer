@@ -64,6 +64,7 @@ var kerbs := PackedByteArray()
 var _kerb_span := PackedVector3Array()
 var _kerb_profile := PackedFloat32Array()
 var _after_rain := false
+var _metal_rays := false
 
 
 func _init() -> void:
@@ -118,23 +119,42 @@ func _ground_weather() -> void:
 			grass.set_rain(_after_rain)
 
 
+## Select the ray sampler only once a native pass is available. Materials
+## retain their parameters across shader changes, including texture references.
+func set_metal_rays(enabled: bool) -> void:
+	if enabled == _metal_rays:
+		return
+	if not enabled:
+		for road: ShaderMaterial in [road_material, road_far_material]:
+			road.set_shader_parameter("metal_eye", null)
+			road.set_shader_parameter("metal_rays", null)
+	_metal_rays = enabled
+	_apply_pavement(Graphics.far_shadow_define(not Graphics.flood))
+
+
 func _apply_pavement(far: String) -> void:
-	var shaders := pavement_shaders(_after_rain, far)
+	var shaders := pavement_shaders(_after_rain, far, _metal_rays)
 	road_material.shader = shaders[0]
 	road_far_material.shader = shaders[1]
 	curb_material.shader = shaders[2]
+	if _metal_rays:
+		# Wet and dry frames encode different quantities. Wait for a new binding.
+		for road: ShaderMaterial in [road_material, road_far_material]:
+			road.set_shader_parameter("metal_eye", Vector4.ZERO)
 
 
-## The iOS splash prepares exactly the variants the course will use.
-static func pavement_shaders(wet: bool, far: String) -> Array[Shader]:
-	var flags := ("AFTER_RAIN " + far).strip_edges() if wet else far
+## The iOS splash prepares the ordinary variants even without a ray device.
+static func pavement_shaders(wet: bool, far: String, metal_rays := false) -> Array[Shader]:
+	var portable := ("AFTER_RAIN " + far).strip_edges() if wet else far
+	var flags := portable
 	if Graphics.realistic():
 		# The desktop water pass binds the reflected car and recent tire
 		# contacts. Keep the portable shader within WebGL's sampler limit.
 		flags = "PAVEMENT_DETAIL WET_ROAD" if wet else "PAVEMENT_DETAIL"
+	var road := ("METAL_RAYS " + portable).strip_edges() if metal_rays else flags
 	return [
-		Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, flags),
-		Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, ("NO_PIT " + flags).strip_edges()),
+		Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, road),
+		Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, ("NO_PIT " + road).strip_edges()),
 		Graphics.ground_shader("res://scripts/world/curb.gdshader", not Graphics.flood, flags),
 	]
 
