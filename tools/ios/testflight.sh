@@ -35,6 +35,26 @@ work=$(mktemp -d "$cache/phone-racer-testflight.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 export PHONE_RACER_PORT=0
 
+# With no local configuration, keep Xcode's interactive account workflow.
+# Use the same team API key for provisioning and App Store Connect.
+auth=()
+key_dir="$HOME/.config/phone-racer/testflight"
+if [[ -d "$key_dir" ]]; then
+  keys=("$key_dir"/AuthKey_*.p8(N))
+  if (( ${#keys} != 1 )) || [[ ! -r "$key_dir/issuer-id" || ! -r "${keys[1]}" ]]; then
+    echo "Expected one readable AuthKey_<ID>.p8 and issuer-id in $key_dir" >&2
+    exit 1
+  fi
+  issuer=$(<"$key_dir/issuer-id")
+  key_id=${keys[1]:t:r}
+  key_id=${key_id#AuthKey_}
+  if [[ -z "$issuer" || -z "$key_id" ]]; then
+    echo "Missing App Store Connect issuer ID or key ID in $key_dir" >&2
+    exit 1
+  fi
+  auth=(-authenticationKeyPath "${keys[1]}" -authenticationKeyID "$key_id" -authenticationKeyIssuerID "$issuer")
+fi
+
 if [[ ! -d "$archive" ]]; then
   # Never ship local tuning, test captures or an unmerged checkout. Only the
   # optional, untracked HD environment assets come from the main checkout.
@@ -57,7 +77,7 @@ if [[ ! -d "$archive" ]]; then
     xcodegen generate -q
   fi
   xcodebuild -project "$scheme.xcodeproj" -scheme "$scheme" -configuration Release \
-    -destination 'generic/platform=iOS' -derivedDataPath "$work/dd" -allowProvisioningUpdates \
+    -destination 'generic/platform=iOS' -derivedDataPath "$work/dd" -allowProvisioningUpdates "${auth[@]}" \
     -archivePath "$work/$scheme.xcarchive" -quiet archive
   mv "$work/$scheme.xcarchive" "$archive"
 fi
@@ -101,7 +121,7 @@ if [[ -z "$build" ]]; then
   plutil -insert manageAppVersionAndBuildNumber -bool true "$upload_plist"
   plutil -insert testFlightInternalTestingOnly -bool true "$upload_plist"
   xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$upload_plist" \
-    -exportPath "$work/export" -allowProvisioningUpdates
+    -exportPath "$work/export" -allowProvisioningUpdates "${auth[@]}"
   build=$(uploaded_build)
   if [[ -z "$build" ]]; then
     echo "Xcode finished without recording an upload. Check App Store Connect before retrying." >&2
