@@ -441,6 +441,11 @@ impl TunnelReverb {
                 };
                 let pos = delay * self.rate + 1.0;
                 let ip = pos as usize;
+                // A receding portal can move beyond the recorded history.
+                // Both interpolation samples must still be in the ring.
+                if ip >= RING - 1 {
+                    continue;
+                }
                 let f = pos - ip as f32;
                 let i0 = (self.write + RING - ip) & MASK;
                 let i1 = (i0 + RING - 1) & MASK;
@@ -524,6 +529,20 @@ mod tests {
         let mut io = input.clone();
         run(&mut fx, &mut io);
         assert!(io.iter().zip(&input).all(|(a, b)| a == b));
+    }
+
+    #[test]
+    fn distant_portal_cannot_replay_recent_engine_audio() {
+        let mut fx = TunnelReverb::new(48000.0);
+        // Isolate a portal whose round trip is longer than the delay line.
+        fx.set_space(TunnelSpace {
+            amount: 1.0, front: 130.0, front_gain: 1.0,
+            roof: 0.0, walls: 0.0, late: 0.0, ..Default::default()
+        });
+        let input = noise(RING, 3);
+        let mut io = input.clone();
+        run(&mut fx, &mut io);
+        assert!(io == input);
     }
 
     #[test]
