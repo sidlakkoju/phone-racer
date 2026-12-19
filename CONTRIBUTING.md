@@ -65,7 +65,7 @@ Several people and agents work on this repo at the same time, so every change go
 
 ## Internal TestFlight
 
-When you merge a PR that changes what ships on iOS, upload the affected app using the Mac signed into Xcode for team `P3X24UJSH2`. Use the SHA of the **squash commit on main**. Verify the PR number and changes on that commit, especially if another merge has landed since.
+When you merge a PR that changes what ships on iOS, upload the affected app using the Mac configured for team `P3X24UJSH2`. Use the SHA of the **squash commit on main**. Verify the PR number and changes on that commit, especially if another merge has landed since.
 
 - For Racer, run `tools/ios/testflight.sh game <merge-sha> --upload`. Include shared gameplay, rendering, native simulation, assets and iOS packaging changes.
 - For the Phone Racer controller, run `tools/ios/testflight.sh controller <merge-sha> --upload`. Include changes to its generated models and catalog.
@@ -73,7 +73,9 @@ When you merge a PR that changes what ships on iOS, upload the affected app usin
 
 The script stages tracked files from that commit, includes the main checkout's optional HD sky and ground, and builds a Release archive without touching a paired device. The controller also needs XcodeGen and Blender. Omit `--upload` for a local archive only. Xcode handles signing and build numbering. Archives stay in Xcode Organizer.
 
-Keep the Mac unlocked during upload so Xcode can read its account from the keychain. If Xcode reports `Failed to Use Accounts` with keychain error `-25308`, unlock the Mac and rerun the same command. If the upload was interrupted after it started, check Organizer and App Store Connect before retrying. Repeating the command reuses the archive and skips a recorded successful upload.
+For unattended uploads, keep the Mac awake with the user logged in. The script uses an App Store Connect team key for both Xcode steps when `~/.config/phone-racer/testflight/` exists. Keep exactly one `AuthKey_<ID>.p8` file and a plain text `issuer-id` containing the issuer UUID there. Restrict the directory to mode 700 and files to 600. Keep the key out of Git, logs and build artifacts. Local code signing still needs access to the signing identity.
+
+Without that directory, the script uses the signed-in Xcode account. If this fallback reports keychain error `-25308`, unlock the Mac. If the upload was interrupted after it started, check Organizer and App Store Connect before retrying. Repeating the command reuses the archive and skips a recorded successful upload.
 
 Report the app, version and build number, or the specific blocker. Apple processes the build after accepting it. Keep distribution internal and leave tester groups and App Store releases unchanged.
 
