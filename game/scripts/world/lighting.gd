@@ -115,7 +115,7 @@ func apply(i: int) -> void:
 
 
 func apply_preset(p: SkyPreset) -> void:
-	# Golden and Rain use the same images. Keep a resident or in-flight
+	# Keep a resident or in-flight
 	# panorama when switching grades, including the large native sky tiles.
 	var shared := preset != null and preset.texture_key() == p.texture_key()
 	preset = p
@@ -136,6 +136,7 @@ func _load_panorama() -> void:
 
 
 func _apply_light() -> void:
+	sky_material.set_shader_parameter("storm", preset.key == "rain")
 	sky_material.set_shader_parameter("band_bottom", deg_to_rad(preset.band_bottom_deg))
 	sky_material.set_shader_parameter("yaw", deg_to_rad(preset.yaw_deg))
 	sky_material.set_shader_parameter("energy", preset.sky_energy)

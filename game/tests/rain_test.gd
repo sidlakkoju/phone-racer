@@ -20,14 +20,52 @@ func _check(ok: bool, what: String) -> void:
 		failures += 1
 
 
+func _check_rain_mix(audio: Node) -> void:
+	# Let the gain envelopes settle without advancing the real car's physics.
+	var probe := Car.new()
+	var tire := Car.Wheel.new()
+	tire.grounded = true
+	tire.load = Car.NOMINAL_LOAD
+	tire.left = true
+	probe.wheels.append(tire)
+	var left: AudioStreamPlayer = audio.spray[0]
+	var right: AudioStreamPlayer = audio.spray[1]
+	audio._mix(probe, 0.0, 0.0, 2.0)
+	_check(audio.roof.volume_linear > 0.10 and left.volume_linear < 0.001, "Parked chase hears rain without tire spray")
+	tire.spin = 25.0 / tire.radius
+	tire.slip_ratio = 1.0
+	audio._mix(probe, 0.0, 0.0, 2.0)
+	_check(left.volume_linear < 0.001, "Unpowered wheel slip cannot trigger a launch splash")
+	tire.driven = true
+	audio._mix(probe, 0.0, 0.0, 2.0)
+	_check(left.volume_linear > 0.05 and right.volume_linear < 0.001, "Driven wheelspin throws water on its own side")
+	tire.grounded = false
+	audio._mix(probe, 0.0, 0.0, 2.0)
+	_check(left.volume_linear < 0.001, "An airborne spinning tire throws no water")
+	tire.grounded = true
+	tire.spin = 0.0
+	probe.linear_velocity = Vector3.FORWARD * 30.0
+	audio._mix(probe, 1.0, 0.0, 2.0)
+	var open: float = audio.roof.volume_linear
+	var spray := left.volume_linear
+	_check(spray > 0.05, "A locked tire still displaces water at speed")
+	audio._mix(probe, 1.0, 0.55, 2.0)
+	_check(audio.roof.volume_linear > 0.0 and audio.roof.volume_linear < open, "A bridge partially shelters the roof")
+	audio._mix(probe, 1.0, 1.0, 2.0)
+	_check(audio.roof.volume_linear < 0.001 and is_equal_approx(left.volume_linear, spray), "Tunnel stops roof impacts but keeps wet-road spray")
+	probe.free()
+
+
 func _run() -> void:
 	for i in 5:
 		await physics_frame
 	var car := drive.car
-	_check(Lighting.content_paths(3) == Lighting.content_paths(1), "Rain reuses the Golden sky pack")
+	_check(Lighting.content_paths(3).has("res://env/sky/rain_fallback.res"), "Rain can request its storm panorama separately")
 	preload("res://scripts/drive/boot_ios.gd").prewarm_rain()
 	var prepared := Graphics._variants.size()
 	drive.set_lighting(3)
+	_check(drive.drizzle.portable and drive.drizzle.multimesh.instance_count <= 9216, "One bounded rain batch on portable renderers")
+	_check(drive.drizzle.layers == Graphics.WEATHER_LAYER, "Raindrops stay out of reflection probes")
 	_check(Graphics._variants.size() == prepared, "First Rain switch reuses the shaders prepared at startup")
 	# Headless runs may finish before CarAudio is ready. Exercise the real bank
 	# and decoder directly so an empty platform decoder can't silently pass.
@@ -37,6 +75,7 @@ func _run() -> void:
 	_check(audio.spray.size() == 2 and audio.spray[0].stream.get_length() > 0.0, "Spray decodes for both sides")
 	_check(audio.roof != null and audio.roof.stream.get_length() > 0.0, "Roof rain decodes")
 	_check(audio.blade != null and audio.blade.stream.get_length() > 0.0, "Wiper decodes")
+	_check_rain_mix(audio)
 	var helmet: Mesh
 	for id: String in ["gt3rs", "classic", "roadster"]:
 		drive.race.settings.car = CarCatalog.index_of(id)
@@ -68,7 +107,7 @@ func _run() -> void:
 		drive.set_lighting(0)
 		await process_frame
 		_check(car.tuning == tuning and car.model() == original, "Dry switch preserves tuning and model")
-		_check(not car.has_node("TireSpray") and not drive.audio.has_node("RainAudio"), "Dry switch clears the wake and audio")
+		_check(not car.has_node("TireSpray") and not drive.audio.has_node("RainAudio") and drive.drizzle == null, "Dry switch clears rain, wake and audio")
 		if id == "classic":
 			_check(not drive.camera.has_cockpit() and not car.has_node("Visuals/Classic"), "Classic restores original body")
 		else:

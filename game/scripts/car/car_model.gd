@@ -439,7 +439,7 @@ func apply_graphics(watched := true) -> void:
 ## Switches the web's coat and glass as the lighting changes. Runs every frame,
 ## from update() or, for a parked car, from Car.animate_parked().
 func sync_finish() -> void:
-	if Finish.active() and (_web_night != CarLights.on or _coated != (_coat_watched and not CarLights.on)):
+	if Finish.active() and (_web_night != Graphics.flood or _coated != (_coat_watched and not Graphics.flood)):
 		_update_finish()
 
 
@@ -447,7 +447,8 @@ func sync_finish() -> void:
 # floodlights the coat only darkens the paint against the desktop's, and the
 # paint's own clearcoat matches it there.
 func _update_finish() -> void:
-	_web_night = CarLights.on
+	# Rain also switches the headlights on. Keep reflecting its bright sky.
+	_web_night = Graphics.flood
 	_coated = _coat_watched and not _web_night
 	if paint_material != null:
 		Finish.set_coat(paint_material, _coated)

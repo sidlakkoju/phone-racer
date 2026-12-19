@@ -5,16 +5,12 @@ extends Node
 const Ride := preload("../rain/ride.gd")
 const Reflection := preload("../rain/reflection.gd")
 const Trails := preload("../rain/water.gd")
-const Rain := preload("../rain/drizzle.gd")
-const Spray := preload("res://scripts/rain/spray.gd")
 
 var drive: DriveScene
 var ride: Ride
 var reflection: Reflection
 var trails: Trails
-var drops: Rain
 var previous := {}
-var wakes: Array[Node] = []
 var rays: Node
 
 
@@ -32,7 +28,6 @@ func start(scene: DriveScene) -> void:
 		camera.base_fov = 50.0
 		camera.max_fov = 62.0
 		camera.snap()
-	drive.race.race_started.connect(_grid)
 	if Graphics.ray_traced():
 		rays = load("res://tools/desktop/rt/world.gd").new()
 		rays.start(drive)
@@ -47,10 +42,6 @@ func weather(wet: bool) -> void:
 		if not Graphics.path_traced():
 			reflection = Reflection.new()
 			reflection.start(drive)
-		drops = Rain.new()
-		drops.name = "Drizzle"
-		add_child(drops)
-		_grid()
 	elif not wet and trails != null:
 		for asphalt in [drive.track.surfaces.road_material, drive.track.surfaces.road_far_material]:
 			asphalt.set_shader_parameter("reflection", null)
@@ -59,29 +50,8 @@ func weather(wet: bool) -> void:
 		if reflection != null:
 			reflection.free()
 		trails.free()
-		drops.free()
 		trails = null
 		reflection = null
-		drops = null
-		for wake in wakes:
-			if is_instance_valid(wake):
-				wake.free()
-		wakes.clear()
-
-
-func _grid() -> void:
-	if trails == null:
-		return
-	wakes.clear()
-	for c: Competitor in drive.race.competitors:
-		if c.car == null or c.car == drive.car:
-			continue
-		var wake := c.car.get_node_or_null("TireSpray")
-		if wake == null:
-			wake = Spray.new()
-			wake.name = "TireSpray"
-			c.car.add_child(wake)
-		wakes.append(wake)
 
 
 func restore() -> void:

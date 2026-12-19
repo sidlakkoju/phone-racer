@@ -27,6 +27,7 @@ func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	layers = Graphics.WEATHER_LAYER
 	# The wake can bend around a hairpin or trail a sliding car sideways.
 	custom_aabb = AABB(Vector3(-90, -30, -90), Vector3(180, 60, 180))
 	if portable:
@@ -36,7 +37,6 @@ func _ready() -> void:
 		layers_per_sample = 2
 		mist.shader = Graphics.shader("res://scripts/rain/spray.gdshader", false, "PORTABLE_RAIN")
 	else:
-		layers = Graphics.WEATHER_LAYER
 		mist.shader = preload("spray.gdshader")
 	history.resize(2 * (samples + 1))
 	mist.set_shader_parameter("noise_map", preload("res://env/surfaces/noise.webp"))

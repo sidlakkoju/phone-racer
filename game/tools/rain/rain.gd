@@ -38,7 +38,7 @@ func _ready() -> void:
 	_spray(drive.car)
 	drive.car.child_entered_tree.connect(_part_added)
 	preload("audio.gd").new().start(drive)
-	drive.add_child(preload("drizzle.gd").new())
+	drive.add_child(preload("res://scripts/rain/drizzle.gd").new())
 	preload("ride.gd").new().start(drive)
 	preload("reflection.gd").new().start(drive)
 	if OS.get_environment("RAIN_ONBOARD") == "1":

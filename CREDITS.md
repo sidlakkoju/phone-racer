@@ -37,7 +37,7 @@ Bridge and tunnel kit (ambientCG, 2K JPG zips from the same address, unpacked in
 
 The desktop game and experiment use these [CC0 assets from Poly Haven](https://polyhaven.com/license) in `game/tools/rain/assets/` and `game/tools/desktop/`.
 
-- [Shudu Lake](https://polyhaven.com/a/shudu_lake) by Alex Radosnov. The upper hemisphere of the 4K HDR panorama was filtered down to 2048 × 512 and packed as `shudu.res` for the storm sky.
+- [Shudu Lake](https://polyhaven.com/a/shudu_lake) by Alex Radosnov. The upper hemisphere of the 4K HDR panorama was filtered down to 2048 × 512 and packed as `rain_fallback.res` for the storm sky.
 
 - [Kloppenheim 01 (Pure Sky)](https://polyhaven.com/a/kloppenheim_01_puresky) by Greg Zaal and Jarod Guest, 2K HDR sky for the low sun after rain.
 - [Misty Pines](https://polyhaven.com/a/misty_pines) by Greg Zaal, 2K HDR panorama for ambient lighting and reflections.

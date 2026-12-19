@@ -7,6 +7,7 @@ const HOT_LAP_LEVEL := 5.0
 ## What the loading card says while the web build warms its shaders up.
 const WARMUP_STAGE := "Preparing the graphics"
 const SOLO_RUN_UP := 60
+const Drizzle := preload("res://scripts/rain/drizzle.gd")
 
 @onready var car: Car = $Car
 @onready var track: RaceTrack = $RaceTrack
@@ -45,6 +46,7 @@ var _finishing := false
 var watched: Competitor
 var rig: GraphicsRig
 var _desktop: Node
+var drizzle: Drizzle
 var _metal_rays: Node
 var _metal_support := -1
 var view: View3D
@@ -1426,6 +1428,7 @@ func _apply_lighting() -> void:
 		lighting().apply(i)
 		var rain := lighting().preset.key == "rain"
 		car.set_rain(rain)
+		_set_drizzle(rain)
 		preload("res://scripts/rain/audio.gd").set_active(audio, rain)
 		if view != null:
 			view.set_day(lighting().preset.flood_energy <= 0.0)
@@ -1450,6 +1453,19 @@ func _apply_lighting() -> void:
 			_warm_up(Callable(), Callable(), true, true)
 		else:
 			_shown_skies[i] = true
+
+
+func _set_drizzle(wet: bool) -> void:
+	var portable := not Graphics.realistic()
+	if drizzle != null and (not wet or drizzle.portable != portable):
+		drizzle.stop()
+		drizzle.free()
+		drizzle = null
+	if wet and drizzle == null:
+		drizzle = Drizzle.new()
+		drizzle.portable = portable
+		drizzle.drive = self
+		add_child(drizzle)
 
 
 func view_3d() -> Viewport:
@@ -1543,6 +1559,7 @@ func _apply_graphics() -> void:
 			add_child(_desktop)
 			_desktop.start(self)
 		_desktop.weather(lighting().preset.key == "rain")
+	_set_drizzle(lighting().preset.key == "rain")
 	if far_shadow != null:
 		far_shadow.refresh()
 

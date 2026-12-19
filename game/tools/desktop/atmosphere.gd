@@ -6,15 +6,11 @@ var storm: Sky
 var original_sun_layers := -1
 
 
-func _storm(direction: Vector3) -> Sky:
+func _storm(direction: Vector3, clouds: Texture2D) -> Sky:
 	if storm == null:
 		var m := ShaderMaterial.new()
 		m.shader = preload("storm.gdshader")
-		var clouds := preload("shudu.res") as Image
-		if clouds.is_compressed() and not RenderingServer.has_os_feature("bptc"):
-			clouds = clouds.duplicate()
-			clouds.decompress()
-		m.set_shader_parameter("storm", ImageTexture.create_from_image(clouds))
+		m.set_shader_parameter("storm", clouds)
 		m.set_shader_parameter("woods", preload("../rain/assets/misty_pines.hdr"))
 		m.set_shader_parameter("clearing", preload("../rain/assets/kloppenheim_01_puresky.hdr"))
 		m.set_shader_parameter("to_sun", direction)
@@ -53,7 +49,7 @@ func apply(light: Lighting) -> Environment:
 	env.volumetric_fog_temporal_reprojection_amount = 0.65
 	if wet:
 		var direction := Vector3(1.0, 0.245, 0.108).normalized()
-		env.sky = _storm(direction)
+		env.sky = _storm(direction, light.sky_material.get_shader_parameter("band_0"))
 		env.ambient_light_sky_contribution = 1.0
 		env.ambient_light_energy = 1.16
 		env.tonemap_exposure = 0.99

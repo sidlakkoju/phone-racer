@@ -68,16 +68,16 @@ float grid_paint(float s, float d, vec2 w) {
 	return paint;
 }
 
-#if defined(PAVEMENT_DETAIL) && defined(WET_ROAD)
+#if (defined(PAVEMENT_DETAIL) && defined(WET_ROAD)) || defined(AFTER_RAIN)
 // One impact per cell and cycle. Reseed after the last crest dies so a
 // fixed point never keeps dripping in the same place. The two slopes
 // break up the reflected sky. The third component catches the bright rim.
-vec3 rain_impact(vec2 p, vec2 dx, vec2 dy, float density) {
+vec3 rain_impact(vec2 p, vec2 dx, vec2 dy, float density, float seconds) {
 	vec2 cell = p * density;
 	cell.x += 0.47 * floor(cell.y);
 	vec2 id = floor(cell);
 	vec4 h = hash42(id);
-	float clock = wet_time * (1.15 + 0.76 * h.z) + h.w;
+	float clock = seconds * (1.15 + 0.76 * h.z) + h.w;
 	float t = fract(clock);
 	vec2 q = fract(cell) - (0.31 + 0.38 * hash42(id + floor(clock) * vec2(2.0, 7.0)).xy);
 	float radius = length(q);
@@ -489,6 +489,15 @@ void fragment() {
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.3;
 	vec3 n = nstr > 0.001 ? world_normal(normalize(world_nrm), nh.rg, nstr) : normalize(world_nrm);
+#ifdef AFTER_RAIN
+	// One layer of ripples on portable renderers. No extra texture reads.
+	float water = (0.16 * film + 0.84 * puddle) * (1.0 - smoothstep(0.05, 0.14, max(length(wx), length(wy))));
+	if (water > 0.015) {
+		vec3 ripple = rain_impact(wp, wx, wy, 1.89, TIME) * water;
+		n = normalize(n + vec3(ripple.x, 0.0, ripple.y));
+		EMISSION += vec3(0.64, 0.77, 0.94) * ripple.z;
+	}
+#endif
 #ifdef WET_ROAD
 #ifdef PAVEMENT_DETAIL
 	// Wind corrugates the surface independently of the pavement normal.
@@ -499,7 +508,7 @@ void fragment() {
 	water *= 1.0 - smoothstep(0.065, 0.21, max(length(wx), length(wy)));
 	vec3 impacts = vec3(0.0);
 	if (water > 0.015) {
-		impacts = rain_impact(wp, wx, wy, 1.48) + rain_impact(wp + 13.8, wx, wy, 2.37);
+		impacts = rain_impact(wp, wx, wy, 1.48, wet_time) + rain_impact(wp + 13.8, wx, wy, 2.37, wet_time);
 		impacts *= water;
 		n = normalize(n + vec3(impacts.x, 0.0, impacts.y));
 		EMISSION += vec3(0.64, 0.77, 0.94) * impacts.z;
