@@ -23,20 +23,15 @@ const PROFILE := [
 	Vector4(142, 9, 6, 12), Vector4(142.3, 0, -3, 3)]
 const CENTER := Vector3(0, 0.949, -0.044)
 const PITCH := -0.087
-static var _meshes: Dictionary[bool, ArrayMesh] = {}
+static var _mesh: ArrayMesh
 var surface := SurfaceTool.new()
 var compact := Graphics.web() or Graphics.mobile()
 
 
-func build(rs: bool) -> ArrayMesh:
-	if _meshes.has(rs):
-		return _meshes[rs]
-	var material := ShaderMaterial.new()
-	material.shader = preload("helmet.gdshader")
-	if not rs:
-		material.set_shader_parameter("accent", Color("#ac661e"))
+func build() -> ArrayMesh:
+	if _mesh != null:
+		return _mesh
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	surface.set_material(material)
 	_shell()
 	_shield()
 	for side: float in [-1.0, 1.0]:
@@ -46,8 +41,8 @@ func build(rs: bool) -> ArrayMesh:
 		_fastener(Vector3(104 * side, -43, 52), Vector3(side, -0.3, 0.49), 11.7)
 	surface.generate_normals()
 	surface.index()
-	_meshes[rs] = surface.commit()
-	return _meshes[rs]
+	_mesh = surface.commit()
+	return _mesh
 
 
 func _shell() -> void:

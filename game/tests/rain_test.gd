@@ -6,6 +6,7 @@ var failures := 0
 
 
 func _initialize() -> void:
+	preload("res://scripts/rain/driver.gd").prewarm()
 	drive = load("res://scenes/drive.tscn").instantiate()
 	drive.open_menu = 0
 	drive.carried_settings = RaceSettings.new()
@@ -25,6 +26,7 @@ func _run() -> void:
 	var car := drive.car
 	_check(Lighting.content_paths(3) == Lighting.content_paths(1), "Rain reuses the Golden sky pack")
 	drive.set_lighting(3)
+	var helmet: Mesh
 	for id: String in ["gt3rs", "classic", "roadster"]:
 		drive.race.settings.car = CarCatalog.index_of(id)
 		drive._refresh_car()
@@ -43,6 +45,11 @@ func _run() -> void:
 		else:
 			var shell := original.scene
 			_check(shell.has_node("Pilot") and shell.has_node("Windscreen") and not shell.has_node("RearMonitor"), id + " single-view cabin")
+			var pilot := shell.get_node("Pilot")
+			if helmet == null:
+				helmet = pilot.helmet.mesh
+			else:
+				_check(helmet == pilot.helmet.mesh, "Both drivers share helmet geometry")
 			if id == "gt3rs" and shell.has_node("glass_headlights"):
 				_check(car._lights._drl == [shell.get_node("light_head")], "GT3 uses the model's projectors")
 		drive.camera.set_mode(ChaseCamera.COCKPIT)

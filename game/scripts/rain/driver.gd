@@ -2,6 +2,7 @@ extends Node3D
 ## Motion in shell space, independent of the driving camera. Keep the neck
 ## and shoulder joints together when the harness takes load under braking.
 
+const Helmet := preload("helmet.gd")
 const Gloves := preload("gloves.gd")
 const WAIST := Vector3(0.0, 0.475, -0.055)
 const NECK := Vector3(0.0, 0.803, -0.043)
@@ -29,18 +30,20 @@ var breath := 0.0
 var head_g := Vector3.ZERO
 
 
-func fit(target: Car) -> void:
-	name = "Pilot"
-	car = target
-	model = car.model()
-	var rs := car.definition.id == "gt3rs"
-	model.scene.add_child(self)
-	# Seat position relative to each GLB's origin, including model offset.
-	position = Vector3(-0.344, 0.058, 0.344) if rs else Vector3(-0.409, 0.0, 0.428)
-	helmet = _part(preload("helmet.gd").new().build(rs))
-	helmet.name = "Helmet"
-	arms = Gloves.new()
-	arms.fit(self, car)
+## Build each piece once behind the iOS launch screen. No dummy car,
+## lights or animation nodes need to enter the scene tree.
+static func prewarm() -> void:
+	Helmet.new().build()
+	var hands := Gloves.new()
+	hands.build_meshes(false)
+	hands.build_meshes(true)
+	hands.free()
+	var suit := new()
+	suit._build_suit()
+	suit.free()
+
+
+func _build_suit() -> void:
 	if _harness_mesh == null:
 		surface = SurfaceTool.new()
 		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -51,6 +54,27 @@ func fit(target: Car) -> void:
 		_seated()
 		_lap_mesh = _finish()
 		surface = null
+
+
+func fit(target: Car) -> void:
+	name = "Pilot"
+	car = target
+	model = car.model()
+	var rs := car.definition.id == "gt3rs"
+	model.scene.add_child(self)
+	# Seat position relative to each GLB's origin, including model offset.
+	position = Vector3(-0.344, 0.058, 0.344) if rs else Vector3(-0.409, 0.0, 0.428)
+	# Only the paint is different between the two helmets.
+	helmet = _part(Helmet.new().build())
+	var paint := ShaderMaterial.new()
+	paint.shader = preload("helmet.gdshader")
+	if not rs:
+		paint.set_shader_parameter("accent", Color("#ac661e"))
+	helmet.material_override = paint
+	helmet.name = "Helmet"
+	arms = Gloves.new()
+	arms.fit(self, car)
+	_build_suit()
 	torso = _part(_harness_mesh)
 	torso.name = "Harness"
 	_part(_lap_mesh).name = "Lap"
