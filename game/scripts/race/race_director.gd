@@ -62,6 +62,11 @@ static func load_settings(start_menu := false) -> RaceSettings:
 		s = s.duplicate()
 		s.car = CarCatalog.LINEUP[0]
 		s.paint = 0.0
+	# The web boot scene reads this before building the track. Request the
+	# right panorama then, so Rain doesn't first compile the Sunny shaders.
+	if Graphics.env("RAIN") == "1":
+		s = s.duplicate()
+		s.lighting = Lighting.PRESETS.find("res://env/sky/rain.tres")
 	return s
 
 

@@ -4,7 +4,7 @@ render_mode depth_draw_always, cull_disabled;
 // Exterior view of the laminated windshield and door glass. The roof is
 // opaque and is shaded separately. Positions follow the original GLB.
 uniform bool windscreen;
-#include "sweep.gdshaderinc"
+#include "res://scripts/rain/sweep.gdshaderinc"
 uniform vec4 cycle = vec4(1.4, 3.0, 0.0, 0.0);
 varying vec3 pane;
 

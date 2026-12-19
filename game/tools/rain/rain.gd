@@ -98,7 +98,7 @@ func _fit_player() -> void:
 			preload("res://scripts/rain/windscreen.gd").new().fit(car)
 			preload("cabin.gd").new().fit(car)
 		"gt3rs":
-			preload("res://scripts/rain/gt3.gd").new().fit(car)
+			preload("gt3.gd").new().fit(car)
 	var suited := car.definition.id == "gt3rs" or (car.definition.id == "roadster" and racing)
 	if suited and OS.get_environment("RAIN_DRIVER") != "0":
 		preload("res://scripts/rain/driver.gd").new().fit(car)
@@ -118,7 +118,7 @@ func _grid() -> void:
 			"roadster":
 				_roadster(car)
 			"gt3rs":
-				preload("res://scripts/rain/gt3.gd").coat(car.model().paint_material)
+				preload("gt3.gd").coat(car.model().paint_material)
 		_spray(car)
 
 
@@ -143,7 +143,7 @@ func _roadster(car: Car) -> void:
 				if part.get_active_material(i) == paint:
 					car.model()._set_surface(part, i, enamel)
 		var beads := ShaderMaterial.new()
-		beads.shader = preload("res://scripts/rain/beads.gdshader")
+		beads.shader = preload("beads.gdshader")
 		enamel.next_pass = beads
 	for mesh: MeshInstance3D in car.find_children("*", "MeshInstance3D", true, false):
 		if mesh.mesh == null:
@@ -199,10 +199,10 @@ func _lighting(car: Car) -> void:
 
 
 func _spray(car: Car) -> void:
-	var spray := preload("spray.gd").new()
+	var spray := preload("res://scripts/rain/spray.gd").new()
 	spray.name = "TireSpray"
 	if car == drive.car:
-		spray.grip = drive.get_node("WetGrip")
+		spray.wheel_water = drive.get_node("WetGrip").wheel_water
 	car.add_child(spray)
 
 

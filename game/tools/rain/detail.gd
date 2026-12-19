@@ -48,12 +48,12 @@ func _finish_glass(car: Car, shell: Node3D) -> void:
 				roof.roughness = 0.075
 				roof.metallic = 0.48
 				var rain := ShaderMaterial.new()
-				rain.shader = preload("res://scripts/rain/beads.gdshader")
+				rain.shader = preload("beads.gdshader")
 				roof.next_pass = rain
 				car.model()._set_surface(pane, i, roof)
 				continue
 			var layer := ShaderMaterial.new()
-			layer.shader = preload("res://scripts/rain/laminate.gdshader")
+			layer.shader = preload("laminate.gdshader")
 			if glass.resource_name == "glass_ws":
 				layer.resource_name = "LaminatedScreen"
 				layer.set_shader_parameter("windscreen", true)

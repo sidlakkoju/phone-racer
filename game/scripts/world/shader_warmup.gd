@@ -298,6 +298,10 @@ func _add_spares() -> void:
 		await get_tree().process_frame
 		if not is_inside_tree():
 			return
+		# The car on the turntable has no driver. Prepare the hidden cockpit
+		# and glass here too so the first camera cut doesn't link shaders.
+		if drive != null and drive.lighting().preset.key == "rain":
+			c.set_rain(true)
 		Graphics.apply_car(c, false)
 		if def.id == "roadster":
 			# A bump on the way to the circuit can arm auto-landing. Warm
