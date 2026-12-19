@@ -1,14 +1,21 @@
 extends Node
 ## Opt-in desktop experiment. Also works as a PHONE_RACER_BENCH scene hook.
 
+const WHEEL_COLORS := {
+	"rim_disc": Color("#56524e"), "rim": Color("#453933"),
+	"wheel_frame": Color("#f7c079"), "wheel_hub": Color("#8d5935"),
+	"caliper_bronze": Color("#f36922")
+}
+
 var drive: DriveScene
+var racing := OS.get_environment("RAIN_PAINT") != "red"
 
 
 func _ready() -> void:
 	drive = DriveScene.current
 	var roadster := CarCatalog.index_of("roadster")
 	drive.race.settings.car = roadster
-	drive.race.settings.paint = 1
+	drive.race.settings.paint = 4 if racing else 1
 	drive._refresh_car()
 	drive.line_view.hide()
 	_overcast(drive.lighting())
@@ -19,10 +26,12 @@ func _ready() -> void:
 	if drive.track.furniture != null:
 		preload("forest.gd").new().build(drive.track.furniture)
 	CarLights.set_on(true)
-	CarLights.set_beam(0.32)
+	CarLights.set_beam(0.14)
 	CarLights.set_floodlit(false)
 	_prepare(drive.car)
 	drive.race.race_started.connect(_grid)
+	if drive.race.in_race():
+		_grid()
 	if OS.get_environment("RAIN_FILM") == "1":
 		preload("film.gd").new().start(drive)
 
@@ -44,40 +53,75 @@ func _prepare(car: Car) -> void:
 	paint.clearcoat = 1.0
 	paint.clearcoat_roughness = 0.05
 	if car == drive.car:
+		var enamel := ShaderMaterial.new()
+		enamel.shader = preload("enamel.gdshader")
+		enamel.set_shader_parameter("racing", racing)
+		enamel.set_shader_parameter("grain", preload("res://env/surfaces/noise.webp"))
+		if not racing:
+			enamel.set_shader_parameter("base", Color("#ad1021"))
+		for part: MeshInstance3D in car.model().find_children("*", "MeshInstance3D", true, false):
+			if part.mesh == null:
+				continue
+			for i in part.mesh.get_surface_count():
+				if part.get_active_material(i) == paint:
+					car.model()._set_surface(part, i, enamel)
 		var beads := ShaderMaterial.new()
 		beads.shader = preload("beads.gdshader")
-		paint.next_pass = beads
+		enamel.next_pass = beads
+		preload("detail.gd").new().apply(car, racing)
+		car.add_child(preload("water.gd").new())
 	for mesh: MeshInstance3D in car.find_children("*", "MeshInstance3D", true, false):
 		if mesh.mesh == null:
 			continue
+		if racing and car == drive.car and mesh.name.begins_with("wheel_"):
+			_open_wheel(mesh)
 		for i in mesh.mesh.get_surface_count():
 			var base := mesh.get_active_material(i) as StandardMaterial3D
 			if base == null:
 				continue
 			var key := base.resource_name.to_lower()
-			if key == "rim_disc":
+			if key in WHEEL_COLORS and (key == "rim_disc" or (racing and car == drive.car)):
 				var rim := base.duplicate() as StandardMaterial3D
-				rim.albedo_color = Color("#56524e")
-				rim.metallic = 0.84
-				rim.roughness = 0.29
-				mesh.set_surface_override_material(i, rim)
+				rim.albedo_color = WHEEL_COLORS[key]
+				rim.metallic = 0.82
+				rim.roughness = 0.26
+				car.model()._set_surface(mesh, i, rim)
 			if key not in ["glass", "glass_ws"]:
 				continue
 			var glass := base.duplicate() as StandardMaterial3D
-			glass.metallic = 0.05
-			glass.albedo_color = Color(0.045, 0.071, 0.09, 0.92)
-			glass.roughness = 0.043
+			glass.metallic = 0.24
+			glass.albedo_color = Color(0.025, 0.045, 0.052, 0.85)
+			glass.roughness = 0.015
 			glass.clearcoat_enabled = false
-			mesh.set_surface_override_material(i, glass)
+			car.model()._set_surface(mesh, i, glass)
 	# The low-beam projector compensates for grazing incidence on the road.
 	# Applying that gain to a vertical bumper blows it out in close traffic.
 	var lights := car.get_node("Lights") as CarLights
+	# Additive halos represent scattering at the lens. Fogging their quads
+	# adds a rectangle of extra light around each emitter.
+	for flare: MeshInstance3D in lights._head_glare + lights._tail_glare:
+		var material := (flare.mesh as QuadMesh).material as ShaderMaterial
+		material.shader = Graphics.shader("res://scripts/car/car_glare.gdshader", false, "WET_ROAD")
 	for beam in lights.beams:
+		beam.light_specular = 0.012
+		beam.light_volumetric_fog_energy = 0.0
 		beam.light_cull_mask = Graphics.ALL_LAYERS & ~Graphics.CAR_LAYER & ~Graphics.WATCHED_LAYER
 	var rear := lights.rear
+	rear.light_volumetric_fog_energy = 0.3
 	rear.omni_range = 2.0
 	rear.light_specular = 0.12
 	car.add_child(preload("spray.gd").new())
+
+
+# Remove only the aero inserts, retaining the split spokes, hubs,
+# ventilated brake rotors and stationary calipers of the Roadster.
+func _open_wheel(wheel: MeshInstance3D) -> void:
+	for i in wheel.mesh.get_surface_count():
+		if wheel.mesh.surface_get_material(i).resource_name == "rim_disc":
+			var open := wheel.mesh.duplicate() as ArrayMesh
+			open.surface_remove(i)
+			wheel.mesh = open
+			return
 
 
 func _overcast(lighting: Lighting) -> void:
@@ -90,27 +134,34 @@ func _overcast(lighting: Lighting) -> void:
 	env.ambient_light_sky_contribution = 1.0
 	env.ambient_light_energy = 1.0
 	env.background_energy_multiplier = 1.0
-	env.tonemap_exposure = 1.0
+	env.tonemap_exposure = 0.85
 	env.tonemap_agx_contrast = 1.30
-	env.adjustment_contrast = 1.12
+	env.adjustment_contrast = 1.145
 	env.adjustment_saturation = 0.94
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-	env.glow_intensity = 0.32
+	env.glow_intensity = 0.43
 	env.glow_bloom = 0.0
 	env.glow_hdr_threshold = 1.25
 	env.ssao_radius = 1.6
-	env.ssao_intensity = 2.6
+	env.ssao_intensity = 2.95
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	env.fog_light_color = Color("#adbac1")
 	env.fog_light_energy = 0.54
 	env.fog_height_density = 0.0
-	env.fog_density = 0.0041
+	env.fog_density = 0.00245
+	env.volumetric_fog_enabled = true
+	env.volumetric_fog_density = 0.00056
+	env.volumetric_fog_length = 175.0
+	env.volumetric_fog_albedo = Color("#a7b0ab")
+	env.volumetric_fog_ambient_inject = 0.12
+	env.volumetric_fog_temporal_reprojection_amount = 0.55
+	env.volumetric_fog_sky_affect = 0.35
 	env.fog_sun_scatter = 0.0
 	env.fog_aerial_perspective = 0.0
 	env.fog_sky_affect = 0.3
-	lighting.sun.basis = Basis.looking_at(Vector3(-0.38, -1.0, -0.32))
-	lighting.sun.light_color = Color("#e3efff")
-	lighting.sun.light_energy = 0.54
+	lighting.sun.basis = Basis.looking_at(Vector3(-0.82, -0.82, 0.41))
+	lighting.sun.light_color = Color("#f3f5ff")
+	lighting.sun.light_energy = 0.78
 	lighting.sun.light_angular_distance = 12.0
 	lighting.sun.light_specular = 0.0

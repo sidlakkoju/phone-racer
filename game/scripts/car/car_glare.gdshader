@@ -1,4 +1,7 @@
 shader_type spatial;
+#ifdef WET_ROAD
+render_mode fog_disabled;
+#endif
 render_mode blend_add, unshaded, depth_draw_never, cull_disabled, shadows_disabled;
 
 #include "res://scripts/world/compat_color.gdshaderinc"

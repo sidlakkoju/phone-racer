@@ -37,6 +37,11 @@ uniform vec2 pit_ends = vec2(-170.0, 170.0);
 uniform vec3 pit_span = vec3(-170.0, 0.5, 1.0);
 uniform sampler2D pit_profile : filter_linear, repeat_disable;
 
+#ifdef WET_ROAD
+uniform sampler2D wheel_paths : filter_linear, repeat_enable;
+uniform float wet_time;
+#endif
+
 varying vec3 world_pos;
 varying vec3 world_nrm;
 
@@ -323,15 +328,35 @@ void fragment() {
 	// of diffuse bands that follow the actual racing line around the lap.
 	vec4 pools = texture(noise_map, wp * 0.016);
 	vec4 grain = texture(noise_map, wp * 0.072);
-	float depth = 0.55 * pools.r + 0.26 * pools.g + 0.19 * grain.g;
+	vec4 hairlines = texture(noise_map, vec2(s * 0.017, d * 0.62));
+	float grooves = hairlines.g - 0.5 + 0.55 * (hairlines.a - 0.5);
+	float depth = 0.43 * pools.r + 0.28 * pools.g + 0.21 * grain.g + 0.08 * grain.a;
+	depth += 0.076 * grooves;
 	depth += 0.14 * (streaks.a - 0.5) - 0.13 * tracks - 0.04 * halo;
-	float film = smoothstep(0.27, 0.55, depth);
-	float puddle = smoothstep(0.51, 0.57, depth + 0.035 * (0.5 - nh.a));
-	ALBEDO *= mix(vec3(0.42, 0.47, 0.54), vec3(0.19, 0.22, 0.25), film);
-	ROUGHNESS = mix(0.39 - 0.21 * film + 0.12 * (nh.b - 0.5), 0.085, puddle);
+	float film = smoothstep(0.28, 0.57, depth);
+	float puddle = smoothstep(0.51, 0.545, depth + 0.035 * (0.5 - nh.a));
+	ALBEDO *= mix(vec3(0.41, 0.44, 0.47), vec3(0.12, 0.14, 0.16), film);
+	ROUGHNESS = mix(0.42 - 0.20 * film + 0.16 * (nh.b - 0.5) - 0.09 * grooves, 0.065, puddle);
 	SPECULAR = mix(0.32, 0.39, film);
-	nstr *= mix(0.33, 0.035, max(film, puddle));
-	nh.rg += 0.026 * (grain.ba - 0.5);
+	nstr *= mix(0.37, 0.012, max(film, puddle));
+	nh.rg += 0.04 * (grain.ga - 0.5);
+
+	// Tire paths have a ragged dry core and a low ridge of displaced water.
+	// Interpolate in the same longitudinal coordinate as the road triangles.
+	vec4 paths = textureLod(wheel_paths, vec2(fi / point_count + 0.5 / float(textureSize(wheel_paths, 0).x), 0.5), 0.0);
+	vec2 elapsed = wet_time - paths.yw;
+	vec2 life = 1.0 - smoothstep(vec2(0.0), vec2(3.5), elapsed);
+	vec2 lane = abs(paths.xz - d) + 0.022 * grooves;
+	float antialias = 0.019 + min(0.1, 0.45 * sdw.y);
+	vec2 cleared = life * (1.0 - smoothstep(vec2(0.134 - antialias), vec2(0.134 + antialias), lane));
+	vec2 rim = life * (1.0 - smoothstep(vec2(0.0), vec2(antialias + 0.023), abs(lane - 0.158)));
+	float trail = max(cleared.x, cleared.y) * (0.25 + 0.5 * film);
+	float ridge = max(rim.x, rim.y);
+	ROUGHNESS = mix(ROUGHNESS, 0.52 + 0.11 * grooves, trail);
+	SPECULAR *= 1.0 - trail * 0.33;
+	ALBEDO *= 1.0 - 0.24 * trail;
+	nstr += detail * (0.22 * trail + 0.48 * ridge);
+	EMISSION += vec3(0.022, 0.025, 0.027) * film * ridge * (0.68 + grooves);
 #endif
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.3;
