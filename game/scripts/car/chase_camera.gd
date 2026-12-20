@@ -79,6 +79,7 @@ const FLIP_CLEARANCE := 0.4
 var mode := 0
 var overhead_allowed := false
 var receiver: PhoneReceiver
+var device_roll := 0.0
 var orbiting := false
 var orbit_yaw := 0.0
 var orbit_pitch := 0.0
@@ -113,6 +114,7 @@ var _last_buttons := 0
 var _mouse_button := 0
 var _blend := 1.0
 var _blend_from := Transform3D()
+var _unrolled_view := Transform3D()
 var _vel_lag := Vector3.ZERO
 var _head := Vector3.ZERO
 var _tilt := Quaternion.IDENTITY
@@ -272,7 +274,7 @@ func snap() -> void:
 	_tilt = _body_tilt(xf)
 	_look_yaw = 0.0
 	_chase_pos = _chase_target(xf.origin)
-	global_transform = _desired(xf, 1.0)
+	_set_view(_desired(xf, 1.0))
 	_update_lens(target.linear_velocity.length(), 1.0)
 
 
@@ -307,12 +309,19 @@ func _process(delta: float) -> void:
 		_blend = minf(_blend + delta / BLEND_TIME, 1.0)
 		var from := _car_frame(xf) * _blend_from
 		desired = from.interpolate_with(desired, smoothstep(0.0, 1.0, _blend))
-	global_transform = desired
+	_set_view(desired)
 	_update_lens(spd, 1.0 - exp(-delta * 3.0))
 	if looking_back and _in_place(mode):
 		fov = BACKUP_FOV
 		near = DEFAULT_NEAR
 	_set_cabin(mode == COCKPIT and not looking_back)
+
+
+# Roll about the lens after aiming and blending. A clockwise phone turn
+# rotates the scene counterclockwise, leaving the HUD fixed to the glass.
+func _set_view(view: Transform3D) -> void:
+	_unrolled_view = view
+	global_transform = view.rotated_local(Vector3.FORWARD, device_roll) if device_roll != 0.0 else view
 
 
 func _set_cabin(on: bool) -> void:
@@ -444,7 +453,7 @@ func _change(next_mode: int, next_orbit: bool) -> void:
 	var blend := target != null and _external(mode) and _external(next_mode)
 	if blend:
 		var xf := target.get_global_transform_interpolated()
-		_blend_from = _car_frame(xf).affine_inverse() * global_transform
+		_blend_from = _car_frame(xf).affine_inverse() * _unrolled_view
 	mode = next_mode
 	orbiting = next_orbit
 	if not _in_place(mode):

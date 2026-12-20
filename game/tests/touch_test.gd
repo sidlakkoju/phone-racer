@@ -66,6 +66,12 @@ func _tilt(deg: float) -> void:
 	Input.set_gravity(Vector3(sin(a), -cos(a), 0.0) * 9.8)
 
 
+# World up in screen coordinates tilts right when the image rotates clockwise.
+func _horizon_degrees() -> float:
+	var view := drive().camera.global_basis
+	return rad_to_deg(atan2(-view.x.y, view.y.y))
+
+
 func _hold_frames(n: int) -> void:
 	await _wait(n)
 
@@ -97,12 +103,23 @@ func _go() -> void:
 	await _wait(10)
 	_check(absf(t.tilt_degrees() - 12.0) < 0.5, "tilting 12 degrees reads %.1f degrees" % t.tilt_degrees())
 	_check(d.car.input_steer > 0.05, "tilting right steers right (input %.3f)" % d.car.input_steer)
+	_check(absf(_horizon_degrees() - 12.0) < 0.6, "right tilt rolls the scene counterclockwise")
 	_tilt(-12.0)
 	await _wait(10)
 	_check(d.car.input_steer < -0.05, "tilting left steers left (input %.3f)" % d.car.input_steer)
+	_check(absf(_horizon_degrees() + 12.0) < 1.0, "left tilt rolls the scene clockwise")
+	d.camera.orbit_by(0.1, 0.0)
+	await _wait(2)
+	_check(absf(_horizon_degrees() + 12.0) < 0.5, "orbit blend applies device roll only once")
+	d.camera.set_mode(ChaseCamera.CHASE)
+	_check(absf(_horizon_degrees() + 12.0) < 0.5, "camera cut preserves device roll")
 	t.recenter()
-	await _wait(5)
+	await _wait(12)
+	_check(absf(_horizon_degrees()) < 0.25, "recentring resets the horizon")
 	_check(absf(t.tilt_degrees()) < 0.1, "center makes the current tilt straight ahead")
+	Input.set_gravity(Vector3(0.05, 0.0, -9.8))
+	await _wait(10)
+	_check(absf(_horizon_degrees()) < 0.25, "nearly flat phone ignores unreliable roll")
 	_tilt(0.0)
 	await _wait(5)
 	t.recenter()
@@ -191,10 +208,12 @@ func _go() -> void:
 	await _wait(5)
 	await create_timer(0.4).timeout
 	_check(d.camera.mode != mode, "tapping the middle picks the next camera (%s)" % d.camera.mode_name())
+	_tilt(18.0)
 	_touch(4, mid, true)
 	await create_timer(0.4).timeout
 	await _wait(3)
 	_check((t.buttons & TouchControls.BUTTON_LOOK_BACK) != 0 and d.camera._phone_back, "holding the middle looks back")
+	_check(absf(_horizon_degrees() - 18.0) < 0.25, "looking back keeps the horizon level")
 	_touch(4, mid, false)
 	await _wait(5)
 	_check(not d.camera._phone_back, "letting go looks ahead again")
@@ -203,6 +222,8 @@ func _go() -> void:
 	await _wait(10)
 	_check(d.time.paused and t.sheet_open(), "Pause pauses and opens the pause sheet")
 	_check(not d.pause_menu.visible, "the desktop pause menu stays hidden on the phone")
+	_check(absf(_horizon_degrees()) < 0.5, "pause sheet returns to an upright view")
+	_tilt(0.0)
 	var look := Vector2(w * 0.5, h * 0.06)
 	if t._r("sheet").has_point(look):
 		look = Vector2(w * 0.1, h * 0.5)
