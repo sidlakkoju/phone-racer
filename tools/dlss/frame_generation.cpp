@@ -11,6 +11,7 @@
 
 namespace {
 using Image = NgxBridge::Image;
+VkExtent2D screen{};
 struct History {
 	FgNgx ngx;
 	NVSDK_NGX_Parameter *caps = nullptr;
@@ -98,6 +99,12 @@ void evaluate(RDD *, RDD::CommandBufferID id, void *) {
 } // namespace
 
 void FrameGeneration::begin(NVSDK_NGX_Parameter *caps, const RendererRD::FSR2Effect::Parameters &params, Size2i target, uint64_t frame, bool reset) {
+	// Avoid running NGX and the overlay when the surface cannot accept
+	// a second image. Recheck on the next resize or fullscreen switch.
+	if (screen.width != uint32_t(target.x) || screen.height != uint32_t(target.y)) {
+		h.caps = nullptr;
+		return;
+	}
 	if (h.size != target || h.internal != params.internal_size) {
 		// The SR bridge waited for the queue before changing dimensions.
 		release(RD::get_singleton());
@@ -210,6 +217,10 @@ VkImage pending = VK_NULL_HANDLE;
 VkExtent2D dimensions{};
 VkDevice wait_device = VK_NULL_HANDLE;
 PFN_vkWaitForPresentKHR wait_present = nullptr;
+}
+
+void FgPresent::configure(VkExtent2D extent) {
+	screen = extent;
 }
 
 void FgPresent::ready(VkImage image, VkExtent2D extent) {

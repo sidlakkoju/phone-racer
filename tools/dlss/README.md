@@ -22,7 +22,7 @@ tools/dlss/build.sh
 RAIN=1 tools/dlss/run.sh dlss --fullscreen
 ```
 
-The script builds a release player from 4.8-stable with three source patches,
+The script builds a release player from 4.8-stable with four source patches,
 using four compile jobs by default. Set `PHONE_RACER_DLSS_JOBS` to change that.
 Both scripts use `PHONE_RACER_DLSS_CACHE` or `~/.cache/phone-racer/dlss` under
 the XDG cache directory. If the local checkout has a different engine revision
@@ -72,8 +72,13 @@ second while driving. The counter defaults off each launch. It updates every
 half second and shows **AVG** and **1% LOW** over the last ten seconds of play.
 The average is the frame count divided by elapsed time. The low uses the
 reciprocal of the 99th-percentile frame time, matching `race_fps.gd`, and
-shows a dash until 100 frames are available. A green **2× FG** badge marks
-active interpolation. Generated images are excluded from all three numbers.
+shows a dash until 100 frames are available. All three readings measure
+rendered frames.
+
+With interpolation active, **FG OUT** shows the number of images submitted
+per second, including both rendered and generated images. The counter reads
+successful Vulkan presents over the same interval. A skipped midpoint adds
+nothing. A compositor can still drop or replace images before display.
 
 Pausing, leaving gameplay, resizing the window or switching away clears the
 sample history. Resume and allow ten seconds for a full comparison window.
@@ -100,10 +105,15 @@ Fine rain and disoccluded edges can soften in the interpolated image.
 
 ```sh
 tools/dlss/test.sh
-for mode in native dlss fsr2; do
+for mode in native dlss fsr2 2x; do
   env PHONE_RACER_PORT=0 CAR=2 LIGHTING=3 SECONDS=40 tools/dlss/run.sh "$mode" --audio-driver Dummy --script res://tests/race_fps.gd
 done
 ```
+
+The race benchmark turns off VSync to measure throughput. Its FPS and 1% low
+include the cost of generating extra frames. The viewport GPU timer excludes
+the final compositor and presentation. Use the steering test below for
+VSync, input timing and submission counts.
 
 The first command requires room for a windowed 1920×1080 viewport. It writes
 paired PNGs and logs to a temporary directory or the output directory passed
@@ -172,8 +182,16 @@ the process and resumes FSR2 on the next frame.
 Frame generation runs after tone mapping on a single full-window SDR view.
 The player saves the scene before the HUD, interpolates that image using
 the corresponding depth, motion and camera history, then restores pixels
-changed by the canvas. Cuts and resize frames display only the real image.
-The graphics queue saves the finished render, presents the midpoint, then
-acquires the next swapchain image for the saved render. A second fence
-protects each reusable staging buffer. Unsupported devices and incompatible
-swapchains retain normal presentation. The two modes share the NGX session.
+changed by the canvas. The standard NGX blend preserves detail on moving
+cars and line markers. Cuts and resize frames display only the real image.
+
+The graphics queue submits the finished render first. It keeps that image
+intact while acquiring a second image for a single midpoint blit. The queue
+presents the midpoint followed by the original. Each blit has its own fence
+and acquire semaphore. The destination image owns its presentation semaphore.
+This avoids two full-resolution copies and two staging buffers.
+
+The swapchain requests one image above the surface minimum when supported.
+If the blit slot is busy or acquisition exceeds one 60 Hz interval, the
+original still goes to the display. Incompatible surfaces skip interpolation.
+The two modes share the NGX session.

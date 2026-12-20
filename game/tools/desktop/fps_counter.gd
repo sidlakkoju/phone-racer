@@ -8,11 +8,25 @@ class Samples:
 	var fps := 0.0
 	var average := 0.0
 	var low := 0.0
+	var output := 0.0
+	var _last_presents := -1
+	var _last_midpoints := 0
+	var _output_start := 0
 	var _last := -1
 	var _refresh_start := 0
 	var _frames := 0
 	var _total := 0
 	var _durations := PackedInt64Array()
+
+	# Only read renderer counters at the interval boundaries. A cut or a
+	# busy swapchain can leave a real frame without an interpolated partner.
+	func record_output(now: int, presents: int, midpoints: int) -> void:
+		output = 0.0
+		if _last_presents >= 0 and midpoints > _last_midpoints and presents > _last_presents and now > _output_start:
+			output = 1e6 * (presents - _last_presents) / (now - _output_start)
+		_last_midpoints = midpoints
+		_last_presents = presents
+		_output_start = now
 
 	# Returns true when the displayed values change. Keep individual intervals
 	# so a long frame has its full weight even if it straddles a refresh.
@@ -53,9 +67,8 @@ class Samples:
 
 
 var drive: DriveScene
-var generation_active: Callable
+var presentation_status: Callable
 var samples: Samples
-var _generated := false
 
 
 func _ready() -> void:
@@ -67,7 +80,6 @@ func _ready() -> void:
 
 func _reset() -> void:
 	samples = null
-	_generated = false
 	hide()
 
 
@@ -83,11 +95,14 @@ func _process(_delta: float) -> void:
 		if samples != null:
 			_reset()
 		return
-	if samples == null:
+	var now := Time.get_ticks_usec()
+	var first := samples == null
+	if first:
 		samples = Samples.new()
 		show()
-	if samples.record(Time.get_ticks_usec()):
-		_generated = generation_active.call()
+	if samples.record(now) or first:
+		var state: Dictionary = presentation_status.call()
+		samples.record_output(now, state.get("presents", 0), state.get("midpoints", 0))
 		queue_redraw()
 
 
@@ -107,6 +122,7 @@ func _draw() -> void:
 	_metric(102, 104, "AVG", samples.average)
 	draw_line(Vector2(206, 6), Vector2(206, 22), Graphite.LEADER)
 	_metric(206, 138, "1% LOW", samples.low)
-	if _generated:
-		Graphite.tape(self, Rect2(348, 0, 76, 28), Color(Graphite.BLACK, 0.88))
-		Graphite.text_c(self, Vector2(386, 19), "2× FG", Graphite.caps(), 14, Graphite.GREEN)
+	if samples.output > 0:
+		Graphite.tape(self, Rect2(348, 0, 130, 28), Color(Graphite.BLACK, 0.88))
+		Graphite.text(self, Vector2(360, 19), "FG OUT", Graphite.caps(), 13, Graphite.GREEN)
+		Graphite.text_r(self, Vector2(466, 21), str(roundi(samples.output)), Graphite.mono(800), 19, Graphite.GREEN)

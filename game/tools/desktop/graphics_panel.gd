@@ -31,7 +31,7 @@ func _ready() -> void:
 	hide()
 	counter.name = "FpsCounter"
 	counter.drive = drive
-	counter.generation_active = func() -> bool: return _player and bool(_status().active & FG)
+	counter.presentation_status = _status
 	drive.hud.add_child(counter)
 	counter.set_enabled(_show_counter)
 	# Keep custom --max-fps values selectable throughout an A/B comparison.
@@ -240,7 +240,7 @@ func _hint() -> Array:
 		LIMIT:
 			return ["Caps rendered frames per", "second. Extra frames from", "2× are outside this limit."]
 		COUNTER:
-			return ["Shows rendered FPS while", "driving. Average and 1% low", "cover the last 10 seconds."]
+			return ["FPS, AVG and 1% low count", "renders. FG OUT counts all", "frames sent per second."]
 		PRESET:
 			return ["Controls lighting, shadows", "and scene detail. Higher", "quality costs more GPU time."]
 		UPSCALING:
@@ -248,7 +248,7 @@ func _hint() -> Array:
 				return ["FSR 2 and DLSS Quality use", "the same input size. Native", "TAA uses every output pixel."]
 			return ["Native renders the world at", "full size. Preset follows", "the selected quality level."]
 		GENERATION:
-			return ["2× adds an image between", "renders. It can increase", "steering latency."]
+			return ["With VSync, 2× limits FPS", "to half the refresh rate.", "Steering may feel slower."]
 	return ["Changes apply immediately.", "Esc returns to Settings."]
 
 

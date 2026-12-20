@@ -184,6 +184,7 @@ func _run() -> void:
 	drive.menu.start()
 	await _frames(60)
 	_check(counter_drawn and panel.counter.is_visible_in_tree(), "FPS counter draws in Free Drive")
+	_check(panel.counter.samples != null and panel.counter.samples.output == 0, "No FG OUT with generation off")
 	await _pause_for_graphics()
 	_step(GraphicsPanel.GENERATION, KEY_RIGHT)
 	await _frames()
@@ -195,6 +196,9 @@ func _run() -> void:
 	await _resume()
 	_mode("Driving after resume", BOTH)
 	await _frames(120, "fps-driving")
+	var rates = panel.counter.samples
+	_check(rates != null and rates.output > rates.fps * 1.75 and rates.output < rates.fps * 2.25,
+			"Vulkan counts both images of each pair during steady driving")
 	_check(panel.counter.is_visible_in_tree(), "FPS counter returns after fullscreen and 2×")
 	await _pause_for_graphics()
 	_step(GraphicsPanel.COUNTER, KEY_LEFT)

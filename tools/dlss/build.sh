@@ -45,18 +45,17 @@ for name in dlss dlssg; do
 done
 
 # Preserve object files between invocations and refuse a conflicting engine patch.
-patch="$here/godot-4.8.patch"
-fg="$here/frame-generation.patch"
-live="$here/live-settings.patch"
-if ! git -C "$engine" apply --reverse --check "$live" 2>/dev/null; then
-  if ! git -C "$engine" apply --reverse --check "$fg" 2>/dev/null; then
-    if ! git -C "$engine" apply --reverse --check "$patch" 2>/dev/null; then
-      git -C "$engine" apply "$patch"
-    fi
-    git -C "$engine" apply "$fg"
+patches=(godot-4.8 frame-generation live-settings direct-present)
+# Find the most recent applied stage. Later stages can change context lines
+# of earlier ones, so checking the earlier stages first is unreliable.
+for ((i=${#patches}; i>0; --i)); do
+  if git -C "$engine" apply --reverse --check "$here/$patches[i].patch" 2>/dev/null; then
+    break
   fi
-  git -C "$engine" apply "$live"
-fi
+done
+for ((i=i+1; i<=${#patches}; ++i)); do
+  git -C "$engine" apply "$here/$patches[i].patch"
+done
 for src in "$here"/{ngx_bridge,racer_dlss,fg_ngx,fg_present,frame_generation}.{cpp,h}; do
   dest="$engine/drivers/vulkan/${src:t}"
   cmp -s "$src" "$dest" || cp "$src" "$dest"

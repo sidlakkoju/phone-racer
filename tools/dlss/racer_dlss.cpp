@@ -23,9 +23,10 @@ NgxBridge bridge;
 bool initialized = false;
 constexpr int SR = 1;
 constexpr int FG = 2;
-// Only the three script-facing masks cross threads. Take one snapshot at
+// Only the script-facing counters and masks cross threads. Take one snapshot at
 // frame start so a menu change cannot split motion, resolve and presentation.
 std::atomic_int supported{0}, wanted{0}, active{0};
+std::atomic_uint64_t presents{0}, midpoints{0};
 bool resolved = false;
 int mode = 0, last_mode = 0;
 Size2i last_size, last_target;
@@ -63,6 +64,8 @@ Dictionary RacerDLSS::status() {
 	result["available"] = available();
 	result["requested"] = wanted.load();
 	result["active"] = active.load();
+	result["presents"] = presents.load(std::memory_order_relaxed);
+	result["midpoints"] = midpoints.load(std::memory_order_relaxed);
 	return result;
 }
 
@@ -98,8 +101,14 @@ void RacerDLSS::begin_frame() {
 	FgPresent::ready(VK_NULL_HANDLE, {});
 }
 
-void RacerDLSS::presented(bool generated) {
-	active = (resolved ? SR : 0) | (generated ? FG : 0);
+void RacerDLSS::presented(bool real, bool generated) {
+	// Count successful WSI submissions, including real-only frames on
+	// camera cuts and resizes. This cannot measure physical scanout.
+	presents.fetch_add(int(real) + int(generated), std::memory_order_relaxed);
+	if (generated) {
+		midpoints.fetch_add(1, std::memory_order_relaxed);
+	}
+	active = (real && resolved ? SR : 0) | (generated ? FG : 0);
 }
 
 bool RacerDLSS::requested() {
