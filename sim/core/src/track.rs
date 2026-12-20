@@ -10,6 +10,10 @@ pub const VERGE_WIDTH: f64 = 45.0;
 pub const CURB_CURVATURE: f64 = 1.0 / 90.0;
 pub const ROAD_GRIP: f64 = 1.0;
 pub const CURB_GRIP: f64 = 0.92;
+// Gameplay tuning for a uniformly wet circuit on treaded tires. Painted
+// kerbs lose a little more bite, but stay grippier than unpaved grass.
+pub const WET_ROAD_GRIP: f64 = 0.82;
+pub const WET_CURB_GRIP: f64 = 0.70;
 pub const GRASS_GRIP: f64 = 0.62;
 pub const GRAVEL_GRIP: f64 = 0.5;
 /// Extra rolling resistance (fraction of wheel load) on loose gravel: the tyre climbs out of its own rut.
@@ -1362,14 +1366,20 @@ impl Track {
     /// Keep the centre sample for track limits, feedback and AI. For tyre forces,
     /// share the normal load uniformly across the tread projected onto this section.
     /// A wheel crossing a kerb thus gains or loses grip one shoulder at a time.
-    pub(crate) fn tire_surface(&self, p: DVec3, index: usize, axle: DVec3, width: f64) -> (Surface, f64) {
+    pub(crate) fn tire_surface(&self, p: DVec3, index: usize, axle: DVec3, width: f64, wet: bool) -> (Surface, f64) {
+        let (road, curb) = if wet { (WET_ROAD_GRIP, WET_CURB_GRIP) } else { (ROAD_GRIP, CURB_GRIP) };
         if self.in_paddock(p) {
-            return (Surface::Road, ROAD_GRIP);
+            return (Surface::Road, road);
         }
         let (lat, fi, side) = self.cross_section(p, index);
         let inside = self.bounds.has_point(p.x, p.z);
         let kind = self.surface_at_fi(lat, fi, inside);
-        let centre = (kind, grip_of(kind));
+        let grip = match kind {
+            Surface::Road => road,
+            Surface::Curb => curb,
+            _ => grip_of(kind),
+        };
+        let centre = (kind, grip);
         let off = lat.abs();
         let half = 0.5 * width * side.dot(glam::DVec2::new(axle.x, axle.z)).abs();
         if off + half <= HALF_WIDTH || half < 1e-6 || !inside || kind == Surface::Gravel {
@@ -1389,7 +1399,7 @@ impl Track {
         let beyond = |edge: f64| ((off + half - edge) / (2.0 * half)).clamp(0.0, 1.0);
         let kerb = beyond(HALF_WIDTH) - beyond(kerb_end);
         let grass = beyond(paved_end);
-        (kind, ROAD_GRIP + kerb * (CURB_GRIP - ROAD_GRIP) + grass * (GRASS_GRIP - ROAD_GRIP))
+        (kind, road + kerb * (curb - road) + grass * (GRASS_GRIP - road))
     }
 
     fn nearest_field(&self, cell: f64) -> (usize, usize, Vec<(f64, usize)>) {

@@ -38,7 +38,8 @@ func _physics_process(_delta: float) -> void:
 	var car := drive.car
 	for i in 4:
 		wheel_water[i] = _water(car.wheels[i])
-	if not enabled or drive.place != "track" or drive.race.in_race():
+	# The regular Rain preset already applies water at the contact patch.
+	if not enabled or drive.track.wet or drive.place != "track" or drive.race.in_race():
 		_restore()
 		return
 

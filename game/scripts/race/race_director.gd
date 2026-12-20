@@ -78,10 +78,42 @@ func _ready() -> void:
 	SpeedUnits.apply(settings.units)
 
 
+## Give the planner the same asphalt limit as the contact solver. Keep the
+## actual setup dry so every wheel can mix kerb, asphalt and grass separately.
+func _planning_tuning(tuning: CarTuning) -> CarTuning:
+	if not track.wet:
+		return tuning
+	var wet := tuning.duplicate() as CarTuning
+	wet.tire_grip *= NativeTrack.wet_grip(false)
+	return wet
+
+
+## AI-only tuning. Reserve up to 10% of wet grip for simultaneous braking
+## and steering corrections. Easier levels already leave more margin.
+func _ai_grip_scale() -> float:
+	return lerpf(0.94, 0.90, clampf((level - 1.0) * 0.5, 0.0, 1.0)) if track.wet else 1.0
+
+
+func set_wet(wet: bool, tuning: CarTuning) -> void:
+	if wet == track.wet:
+		return
+	track.wet = wet
+	if line == null:
+		return
+	if not in_race():
+		build_line(tuning)
+		return
+	var plan := _planning_tuning(tuning)
+	line.limits = CarLimits.new(plan)
+	native.set_planning_grip(plan.tire_grip, _ai_grip_scale())
+	_sync_speeds()
+
+
 ## `prebuilt` is a line already loaded or solved for this track (by the scene that built
 ## it in the background); it is used in place of building another.
 func build_line(tuning: CarTuning, prebuilt: RacingLine = null) -> void:
-	var limits := CarLimits.new(tuning)
+	var plan := _planning_tuning(tuning)
+	var limits := CarLimits.new(plan)
 	var fresh := line == null
 	if fresh and prebuilt != null and prebuilt.track == track and prebuilt.line_d.size() == prebuilt.n:
 		line = prebuilt
@@ -92,17 +124,25 @@ func build_line(tuning: CarTuning, prebuilt: RacingLine = null) -> void:
 		line.build(true, false)
 	else:
 		line.limits = limits
-	tune = AiTuner.cached_tune(line, tuning)
+	tune = AiTuner.cached_tune(line, plan)
 	if tune == null:
-		tune = TrackTune.load_for_grip(line, tuning.tire_grip, tuning.car_id)
+		tune = TrackTune.load_for_grip(line, plan.tire_grip, plan.car_id)
+	if tune == null and track.wet:
+		# A drawn track may only have a custom dry line. Reuse its offsets
+		# and recompute speeds at the reduced limit.
+		tune = AiTuner.cached_tune(line, tuning)
 	if tune != null:
 		line.set_margins(tune.edge_margin, tune.curb_reach)
 		line.line_d = tune.line_offsets
 	if fresh:
 		line.refresh()
 	built_grip = tuning.tire_grip
-	if not native.build(track.native, tuning, line.line_d, line.edge_margin, line.curb_reach, tune):
+	if not native.build(track.native, plan, line.line_d, line.edge_margin, line.curb_reach, tune):
 		push_error("NativeRace.build failed")
+	_sync_speeds()
+
+
+func _sync_speeds() -> void:
 	line.line_v = PackedFloat32Array(Array(native.line_speeds(1.0, 1.0)))
 	line.lap_time = native.model_lap()
 	line_built.emit()
@@ -143,6 +183,8 @@ func start_hot_lap(tuning: CarTuning, hot_level: float) -> Competitor:
 
 
 func _spawn(base_tuning: CarTuning, ghost: bool) -> void:
+	if track.wet:
+		native.set_planning_grip(base_tuning.tire_grip * NativeTrack.wet_grip(false), _ai_grip_scale())
 	competitors.clear()
 	finish_order.clear()
 	player = null

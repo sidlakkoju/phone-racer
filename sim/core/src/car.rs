@@ -135,6 +135,8 @@ pub struct Car {
     pub input_throttle: f64,
     pub input_brake: f64,
     pub hold: bool,
+    /// Session weather, independent of the driver's tire setup.
+    pub wet: bool,
     pub draft: f64,
     pub wheels: [Wheel; 4],
     pub gear: i32,
@@ -181,6 +183,7 @@ impl Car {
             input_throttle: 0.0,
             input_brake: 0.0,
             hold: false,
+            wet: false,
             draft: 0.0,
             wheels,
             gear: 1,
@@ -686,8 +689,10 @@ impl Car {
             let tread_grip = if let Some(tr) = track {
                 w.track_hint = tr.nearest(w.contact, w.track_hint);
                 let width = if w.front { t.wheel_width_front } else { t.wheel_width_rear };
-                let (kind, grip) = tr.tire_surface(w.contact, w.track_hint as usize, right, width);
+                let (kind, grip) = tr.tire_surface(w.contact, w.track_hint as usize, right, width, self.wet);
                 w.surface_kind = kind;
+                // Surface telemetry identifies excursions. The planner already
+                // accounts for weather in its braking and cornering limits.
                 w.surface = grip_of(kind);
                 grip
             } else {

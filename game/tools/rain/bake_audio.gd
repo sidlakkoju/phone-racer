@@ -8,7 +8,7 @@ func _initialize() -> void:
 	synth.rng.seed = 712
 	var bank := BakedSfx.new()
 	_add(bank, "spray", synth._wash())
-	_add(bank, "roof", synth._drops(4.17, 117, 810.0))
+	_add(bank, "roof", synth._roof())
 	_add(bank, "blade", synth._wiper())
 	synth.free()
 	var err := ResourceSaver.save(bank, "res://scripts/audio/rain_bank.res")

@@ -44,7 +44,7 @@ func _run() -> void:
 	_check(light.sun.layers == Graphics.SUN_LAYER, "The main sun can be culled from the rear feed")
 	_check(car.get_node("TireSpray").layers == Graphics.WEATHER_LAYER, "The reflected body excludes the wake")
 	_check(road.get_shader_parameter("reflection") != null and road.get_shader_parameter("wheel_paths") != null, "Reflections and water paths are bound")
-	_check(not drive.has_node("WetGrip"), "Regular driving keeps regular grip")
+	_check(drive.track.wet and not drive.has_node("WetGrip"), "Desktop uses the shared wet track")
 	drive.goto("race")
 	await _settle()
 	_check(drive.drizzle.wakes.size() == 3, "Opponents get independent spray histories")

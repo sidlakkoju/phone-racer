@@ -134,7 +134,7 @@ func _ready() -> void:
 	contact_monitor = true
 	max_contacts_reported = 4
 	body_entered.connect(_on_body_entered)
-	_inputs.resize(11)
+	_inputs.resize(12)
 	_hits.resize(28)
 	_ray.collision_mask = GROUND_LAYER
 	_shape = CollisionShape3D.new()
@@ -361,6 +361,7 @@ func _physics_process(delta: float) -> void:
 	for i in 4:
 		_inputs[6 + i] = wheels[i].spin
 	_inputs[10] = _model.actuators.aero_setting if _model != null else 0
+	_inputs[11] = 1.0 if track != null and track.wet else 0.0
 	# Fans switched off from the car controls spin down, and their suction with them.
 	var fans := _model.actuators.fan_level() if _model != null else 1.0
 	if fans != _fan_scale:

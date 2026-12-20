@@ -58,6 +58,8 @@ var length := 0.0
 var bounds := Rect2()
 var bank := PackedFloat64Array()
 var elevated := true
+## Shared by the player, opponents and ghosts even without any rendered rain effects.
+var wet := false
 var native: NativeTrack
 var control_points := PackedVector2Array()
 var custom := false
@@ -413,12 +415,12 @@ func surface_kind(p: Vector3, index: int) -> Surface:
 func surface_grip(p: Vector3, index: int) -> float:
 	match surface_kind(p, index):
 		Surface.CURB:
-			return CURB_GRIP
+			return NativeTrack.wet_grip(true) if wet else CURB_GRIP
 		Surface.GRASS:
 			return GRASS_GRIP
 		Surface.GRAVEL:
 			return GRAVEL_GRIP
-	return ROAD_GRIP
+	return NativeTrack.wet_grip(false) if wet else ROAD_GRIP
 
 
 func progress(index: int) -> float:

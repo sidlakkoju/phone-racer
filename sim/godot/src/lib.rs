@@ -56,6 +56,12 @@ struct Elevating {
 
 #[godot_api]
 impl NativeTrack {
+    /// Use the tire solver's coefficients for the racing line too.
+    #[func]
+    fn wet_grip(curb: bool) -> f64 {
+        if curb { racer_core::track::WET_CURB_GRIP } else { racer_core::track::WET_ROAD_GRIP }
+    }
+
     #[func]
     fn build(&mut self, control_points: PackedVector2Array, origin_offset: Vector3) -> i64 {
         let cps: Vec<(f64, f64)> = control_points.as_slice().iter().map(|p| (p.x as f64, p.y as f64)).collect();
@@ -775,6 +781,7 @@ impl NativeCar {
         c.draft = i[4];
         c.gear = i[5] as i32;
         c.aero_setting = aero_mode(i[10] as i64);
+        c.wet = i.get(11).is_some_and(|&v| v > 0.5);
         for k in 0..4 {
             c.wheels[k].spin = i[6 + k];
         }

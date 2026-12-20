@@ -11,6 +11,10 @@ var failed := false
 
 func _initialize() -> void:
 	OS.set_environment("PHONE_RACER_NO_SAVE", "1")
+	# This harness installs the puddle experiment itself. Do not install a
+	# second copy if launched from the rain demo shell.
+	OS.unset_environment("PHONE_RACER_BENCH")
+	OS.unset_environment("RAIN_GRIP")
 	drive = load("res://scenes/drive.tscn").instantiate()
 	drive.open_menu = 0
 	drive.carried_settings = RaceSettings.new()
@@ -35,6 +39,14 @@ func _run() -> void:
 		drive._refresh_car()
 		drive.goto("track")
 		await _compare()
+	drive.goto("track")
+	await physics_frame
+	await physics_frame
+	_check(grip._wet.source != null, "Puddle experiment active in free drive")
+	drive.set_lighting(3)
+	await physics_frame
+	await physics_frame
+	_check(drive.track.wet and grip._wet.source == null, "Rain replaces the puddle modifier without stacking")
 	quit(1 if failed else 0)
 
 

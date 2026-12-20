@@ -40,7 +40,7 @@ func start(drive: DriveScene) -> void:
 		var bus := "TiresL" if side == 0 else "TiresR"
 		spray.append(_player(wash, bus, side * 1.17))
 		wells.append(_player(spatter, bus, side * 0.83))
-	roof = _player(_drops(4.17, 117, 810.0), "Ambience")
+	roof = _player(_roof(), "Ambience")
 	air = _player(_buffet(), "Ambience")
 	blade = _player(_wiper(), "Ambience")
 
@@ -79,8 +79,7 @@ func _wash() -> AudioStreamWAV:
 	return _clip(body, 0.12)
 
 
-# Scattered impacts excite panel resonances. Many tiny drops and a few big
-# ones underneath the arches, much sparser and brighter on the glass roof.
+# The tires kick up a dense spatter of impacts under the wheel arches.
 func _drops(seconds: float, frequency: int, modal: float) -> AudioStreamWAV:
 	var hits := PackedFloat32Array()
 	hits.resize(roundi(seconds * RATE))
@@ -90,6 +89,45 @@ func _drops(seconds: float, frequency: int, modal: float) -> AudioStreamWAV:
 	var ring := AudioDsp.filter(hits, AudioDsp.bandpass(modal * 2.71, 5.0, RATE), 1024)
 	AudioDsp.add_scaled(body, ring, 0.22)
 	return _clip(body, 0.067)
+
+
+# Rain stays audible between individual drops, even with the car parked.
+# Warm each filter from the end of the loop and wrap the tails of drops.
+func _roof() -> AudioStreamWAV:
+	const SECONDS := 4.17
+	var frames := roundi(SECONDS * RATE)
+	var rain := RandomNumberGenerator.new()
+	rain.seed = 12046
+	var raw := AudioDsp.noise(frames, rain)
+	var bed := AudioDsp.filter(raw, AudioDsp.bandpass(230.0, 0.70, RATE), 1024)
+	var wash := AudioDsp.filter(raw, AudioDsp.bandpass(1150.0, 0.68, RATE), 1024)
+	var mist := AudioDsp.filter(raw, AudioDsp.bandpass(4500.0, 0.78, RATE), 1024)
+	var gust := AudioDsp.smooth_random(frames, 2.4, RATE, rain)
+	var ripple := AudioDsp.smooth_random(frames, 57.0, RATE, rain)
+	for i in frames:
+		bed[i] += 0.31 * wash[i] + mist[i] * (0.19 + 0.03 * ripple[i])
+		bed[i] *= 1.0 + 0.095 * gust[i]
+	AudioDsp.normalize_rms(bed, 0.067)
+
+	# Keep the original drop timings. Each impact has a rounded attack and
+	# a short, damped resonance. Larger drops sound lower and decay slower.
+	var drops := PackedFloat32Array()
+	drops.resize(frames)
+	for i in roundi(SECONDS * 117):
+		var start := rng.randi_range(0, frames - 1)
+		var amp := rng.randf_range(-1.0, 1.0)
+		var size := rng.randf()
+		var hz := lerpf(1840.0, 290.0, size) * rain.randf_range(0.75, 1.3)
+		var decay := lerpf(0.002, 0.006, size) * RATE
+		var phase := rain.randf_range(-PI, PI)
+		for j in roundi(4.0 * decay):
+			var k := (start + j) % frames
+			var t := j / decay
+			var panel := sin(phase + TAU * j * hz / RATE)
+			drops[k] += amp * t * exp(-1.85 * t) * (0.56 * panel + wash[k] + 0.15 * mist[k])
+	AudioDsp.normalize_rms(drops, 0.023)
+	AudioDsp.add_scaled(bed, drops, 1.0)
+	return _clip(AudioDsp.filter(bed, AudioDsp.lowpass(5620.0, 0.63, RATE), 1024), 0.067)
 
 
 func _buffet() -> AudioStreamWAV:
@@ -107,10 +145,11 @@ func _wiper() -> AudioStreamWAV:
 	var sweep := AudioDsp.filter(raw, AudioDsp.bandpass(1640.0, 0.65, RATE))
 	for i in raw.size():
 		var t := float(i) / raw.size()
-		var stop := exp(-absf(t - 0.948) * 68.0)
+		# A cushioned change of direction that reaches silence at the seam.
+		var stop := 1.0 - smoothstep(0.0, 0.052, absf(t - 0.948))
 		var pressure := sin(PI * t)
-		raw[i] = rubber[i] * (0.62 * pressure + 3.2 * stop) + sweep[i] * pressure * pressure * 0.14
-	return _clip(raw, 0.11, false)
+		raw[i] = rubber[i] * (0.62 * pressure + 0.23 * stop) + sweep[i] * pressure * pressure * 0.14
+	return _clip(raw, 0.069, false)
 
 
 func wipe(duration := STROKE) -> void:

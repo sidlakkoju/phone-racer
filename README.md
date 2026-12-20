@@ -38,9 +38,11 @@ Without a phone, drive with the keyboard or send fake input with `python3 tools/
 
 Pick **Rain** under **Lighting** in Settings. You can also open the web game with `?RAIN=1` or launch Godot with `RAIN=1`. Switch to the cockpit to see drops gather and the wiper clear the glass. The Roadster and GT3 RS use their detailed interiors when loaded. The Classic gets a toy driver and a single wiper.
 
-Rain keeps regular handling. Web, iPhone and lighter graphics settings reuse the Golden sky, animate the trackside trees and give your car a short trail of tire spray. Listen for water on the roof, the wiper and the tires cutting through puddles.
+In **Rain**, allow more room to brake and roll on the throttle more gently out of a corner. Each tire uses the wet grip of the surfaces under its tread. The game uses 82% of dry asphalt grip on wet asphalt and 70% on wet painted kerbs (down from 92%). These are tuning values for a uniformly wet circuit. Grass and gravel retain their original grip. Changing the weather also updates the racing line's speed targets and the opponents' braking points without editing your setup.
 
-On desktop with **Forward+**, **Default** and **Max** add individual grass blades, layered woodland, detailed paint and a moving rear camera. Rain adds a storm sky, falling water, streaks on glass and paint, rippling puddles, reflected bodywork and spray from other cars. These effects run in regular Free Drive and races. To try the full set, run `GFX_TIER=max RAIN=1 tools/play.sh` from this checkout. For a side-by-side comparison with the lighter rendering path, add `GFX_REALISM=0`. The desktop experiment below also changes tire grip.
+Web, iPhone and lighter graphics settings use a storm sky, falling rain and tire spray. At a standstill you can hear rain on the roof. The sound fades under cover.
+
+On desktop with **Forward+**, **Default** and **Max** add individual grass blades, layered woodland, detailed paint and a moving rear camera. Rain adds a storm sky, falling water, streaks on glass and paint, rippling puddles, reflected bodywork and spray from other cars. These effects run in regular Free Drive and races. To try the full set, run `GFX_TIER=max RAIN=1 tools/play.sh` from this checkout. For a side-by-side comparison with the lighter rendering path, add `GFX_REALISM=0`. The standalone desktop experiment below has its own water-depth model.
 
 ### Ultra RT and Path on desktop
 

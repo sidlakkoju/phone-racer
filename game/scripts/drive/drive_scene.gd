@@ -224,6 +224,7 @@ func _ready() -> void:
 	add_child(playground)
 	audio.race = race
 	_apply_car_choice()
+	race.set_wet(_wet_pavement(roundi(race.settings.lighting)), car.tuning)
 	race.build_line(car.tuning, prebuilt_line)
 	prebuilt_line = null
 	recorder = LapRecorder.new()
@@ -1409,6 +1410,12 @@ func set_lighting(i: int) -> void:
 	_apply_lighting()
 
 
+func _wet_pavement(i: int) -> bool:
+	# The standalone film uses its own puddle-sensitive grip experiment.
+	return i == Lighting.PRESETS.find("res://env/sky/rain.tres") and Graphics.env("RAIN_GRIP") != "dry" \
+		and OS.get_environment("PHONE_RACER_BENCH") != "res://tools/rain/rain.gd"
+
+
 func _apply_lighting() -> void:
 	var i := clampi(int(roundf(race.settings.lighting)), 0, Lighting.count() - 1)
 	if i != _lighting_index:
@@ -1427,6 +1434,7 @@ func _apply_lighting() -> void:
 		_lighting_index = i
 		lighting().apply(i)
 		var rain := lighting().preset.key == "rain"
+		race.set_wet(_wet_pavement(i), car.tuning)
 		car.set_rain(rain)
 		_set_drizzle(rain)
 		preload("res://scripts/rain/audio.gd").set_active(audio, rain)

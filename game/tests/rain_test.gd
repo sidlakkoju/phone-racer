@@ -20,6 +20,31 @@ func _check(ok: bool, what: String) -> void:
 		failures += 1
 
 
+func _samples(stream: AudioStreamWAV) -> PackedFloat32Array:
+	var pcm := stream.data
+	var data := PackedFloat32Array()
+	data.resize(pcm.size() >> 1)
+	for i in data.size():
+		data[i] = pcm.decode_s16(i * 2) / 32768.0
+	return data
+
+
+func _check_parked_audio(roof: AudioStreamWAV, blade: AudioStreamWAV) -> void:
+	# The old roof clip had the right overall level but long quiet gaps and
+	# isolated clicks. Check 20 ms windows in the actual decoded rain bank.
+	var bed := _samples(roof)
+	var rms := AudioDsp.rms(bed)
+	var window := roundi(roof.mix_rate * 0.02)
+	var lowest := INF
+	for i in range(0, bed.size() - window + 1, window):
+		lowest = minf(lowest, AudioDsp.rms(bed.slice(i, i + window)))
+	_check(roof.loop_mode == AudioStreamWAV.LOOP_FORWARD and lowest > 0.5 * rms and rms > 0.045, "Parked rain has a continuous bed")
+	_check(AudioDsp.peak(bed) < 6.0 * rms, "Individual drops stay below six times the roof RMS")
+	var sweep := _samples(blade)
+	var reversal := sweep.slice(-roundi(blade.mix_rate * 0.045))
+	_check(AudioDsp.peak(reversal) < 0.18 and AudioDsp.rms(reversal) < AudioDsp.rms(sweep), "Wiper settles quietly at the end of each stroke")
+
+
 func _check_rain_mix(audio: Node) -> void:
 	# Let the gain envelopes settle without advancing the real car's physics.
 	var probe := Car.new()
@@ -75,6 +100,7 @@ func _run() -> void:
 	_check(audio.spray.size() == 2 and audio.spray[0].stream.get_length() > 0.0, "Spray decodes for both sides")
 	_check(audio.roof != null and audio.roof.stream.get_length() > 0.0, "Roof rain decodes")
 	_check(audio.blade != null and audio.blade.stream.get_length() > 0.0, "Wiper decodes")
+	_check_parked_audio(audio.roof.stream, audio.blade.stream)
 	_check_rain_mix(audio)
 	var helmet: Mesh
 	for id: String in ["gt3rs", "classic", "roadster"]:
@@ -86,7 +112,7 @@ func _run() -> void:
 		var original := car.model()
 		var wheels := car.wheels[0].spinner.get_child_count()
 		_check(car.definition == def and drive.camera.has_cockpit(), id + " keeps the catalog definition")
-		_check(drive.lighting().preset.key == "rain" and not drive.has_node("WetGrip"), "Rain is cosmetic")
+		_check(drive.lighting().preset.key == "rain" and drive.track.wet and not drive.has_node("WetGrip"), "Rain uses the shared wet track")
 		var spray := car.get_node("TireSpray") as MultiMeshInstance3D
 		_check(drive.audio.has_node("RainAudio"), "Wet audio follows the lighting")
 		_check(spray.multimesh.instance_count == 24, "Portable tire spray stays in one small batch")
