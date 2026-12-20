@@ -42,6 +42,28 @@ func _lamps(car: Car) -> void:
 		_check(material != null and material.shader == preload("res://scripts/rain/gt3_lamps.gdshader"), "GT3 optic shader installed")
 
 
+func _runoff(car: Car) -> void:
+	drive.camera.set_mode(ChaseCamera.CHASE)
+	await process_frame
+	await process_frame
+	var id := car.definition.id
+	var shell := car.model().scene
+	var blade := shell.get_node("Windscreen")
+	var body := shell.get_node("body") as MeshInstance3D
+	var beads: ShaderMaterial
+	for i in body.mesh.get_surface_count():
+		if body.mesh.surface_get_material(i).resource_name.begins_with("paint"):
+			beads = body.get_active_material(i).next_pass
+	var cover := shell.get_node("glass" if id == "roadster" else "glass_headlights") as MeshInstance3D
+	var side := shell.find_child("glass_door_l", true, false) as MeshInstance3D
+	var pane := side.get_active_material(0) as ShaderMaterial
+	_check(beads != null and cover.get_active_material(0).next_pass == beads and blade.runoff.has(beads), id + " paint and cover share the rain pass")
+	var cycle := Vector4(blade.age, blade.previous, blade.rain_time, blade.flow)
+	_check(cycle.z > 0.0 and beads != null and pane != null and beads.get_shader_parameter("cycle") == cycle \
+			and pane.get_shader_parameter("cycle") == cycle, id + " film paint and glass share the wiper clock")
+	drive.camera.set_mode(ChaseCamera.COCKPIT)
+
+
 func _run() -> void:
 	for tick in 10:
 		await physics_frame
@@ -73,6 +95,7 @@ func _run() -> void:
 					await process_frame
 					_check(car._lights._shown == int(state != "off") and car._lights._drl[0].visible, "GT3 running lights with headlights " + state)
 			_check(not shell.has_node("Instruments") and not shell.has_node("TailScript"), "Clean dash and rear light")
+			await _runoff(car)
 		else:
 			_check(false, id + " missing model")
 		drive.race.settings.opponents = 2
@@ -84,7 +107,12 @@ func _run() -> void:
 			_check(competitor.car.has_node("TireSpray"), id + " grid car has spray")
 			if id == "gt3rs":
 				_lamps(competitor.car)
+				if competitor.car != car:
+					var rain := competitor.car.model().paint_material.next_pass as ShaderMaterial
+					_check(rain != null and rain.get_shader_parameter("cycle").z > 0.0, "GT3 grid paint runs without a wiper")
 			if id == "classic":
 				_check(competitor.car.has_node("Visuals/Classic"), "Classic trim on grid")
 		drive.goto("track")
+	drive.queue_free()
+	await process_frame
 	quit(1 if failed else 0)

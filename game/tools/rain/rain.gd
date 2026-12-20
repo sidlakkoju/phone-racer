@@ -98,8 +98,13 @@ func _fit_player() -> void:
 		"classic":
 			preload("res://scripts/rain/classic.gd").new().fit(car)
 		"roadster":
-			_roadster(car)
-			preload("res://scripts/rain/windscreen.gd").new().fit(car)
+			var blade := preload("res://scripts/rain/windscreen.gd").new()
+			var beads := ShaderMaterial.new()
+			beads.shader = preload("beads.gdshader")
+			blade.runoff.append(beads)
+			_roadster(car, beads)
+			preload("detail.gd").new().apply(car, beads, blade.runoff, racing)
+			blade.fit(car)
 			preload("cabin.gd").new().fit(car)
 		"gt3rs":
 			preload("gt3.gd").new().fit(car)
@@ -122,11 +127,12 @@ func _grid() -> void:
 			"roadster":
 				_roadster(car)
 			"gt3rs":
-				preload("gt3.gd").coat(car.model().paint_material)
+				var beads := preload("gt3.gd").coat(car.model().paint_material)
+				car.model().scene.add_child(preload("finish.gd").ExteriorRain.new(car, beads))
 		_spray(car)
 
 
-func _roadster(car: Car) -> void:
+func _roadster(car: Car, beads: ShaderMaterial = null) -> void:
 	var paint := car.model().paint_material
 	if not car.model().matte_paint:
 		paint.metallic = 0.44
@@ -134,7 +140,7 @@ func _roadster(car: Car) -> void:
 		paint.clearcoat_enabled = true
 		paint.clearcoat = 1.0
 		paint.clearcoat_roughness = 0.05
-	if car == drive.car:
+	if beads != null:
 		var enamel := ShaderMaterial.new()
 		enamel.shader = preload("enamel.gdshader")
 		enamel.set_shader_parameter("racing", racing)
@@ -147,8 +153,6 @@ func _roadster(car: Car) -> void:
 			for i in part.mesh.get_surface_count():
 				if part.get_active_material(i) == paint:
 					car.model()._set_surface(part, i, enamel)
-		var beads := ShaderMaterial.new()
-		beads.shader = preload("beads.gdshader")
 		enamel.next_pass = beads
 	for mesh: MeshInstance3D in car.find_children("*", "MeshInstance3D", true, false):
 		if mesh.mesh == null:
@@ -172,8 +176,6 @@ func _roadster(car: Car) -> void:
 			glass.roughness = 0.015
 			glass.clearcoat_enabled = false
 			car.model()._set_surface(mesh, i, glass)
-	if car == drive.car:
-		preload("detail.gd").new().apply(car, racing)
 
 
 func _lighting(car: Car) -> void:

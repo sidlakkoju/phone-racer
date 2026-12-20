@@ -25,6 +25,30 @@ var tinted: Array[ShaderMaterial] = []
 var beaded: Array[Material] = []
 var rain := ShaderMaterial.new()
 var wet := false
+var exterior: ExteriorRain
+
+
+# Spectators and showroom cars have no Windscreen node. Match its accumulated
+# airflow, leaving the sweep age high so a missing blade never clears glass.
+class ExteriorRain extends Node:
+	var car: Car
+	var layers: Array[ShaderMaterial] = []
+	var cycle := Vector4(5.0, 3.0, 0.0, 0.0)
+
+	func _init(target: Car, beads: ShaderMaterial) -> void:
+		car = target
+		layers.append(beads)
+		process_mode = Node.PROCESS_MODE_PAUSABLE
+
+	func _process(delta: float) -> void:
+		if not car.is_visible_in_tree():
+			return
+		var air := smoothstep(0.0, 50.0, car.speed)
+		cycle.z += delta
+		cycle.w += delta * (air * 0.091 - 0.005)
+		for layer in layers:
+			layer.set_shader_parameter("cycle", cycle)
+			layer.set_shader_parameter("air", air)
 
 
 func fit(target: Car) -> void:
@@ -79,9 +103,7 @@ func update(watched: bool, raining: bool) -> void:
 			glass.set_shader_parameter("wet", wet)
 		for layer in beaded:
 			layer.next_pass = rain if wet else null
-		var blade := model.scene.get_node_or_null("Windscreen")
-		if blade != null:
-			bind_screen(blade)
+		bind_screen(model.scene.get_node_or_null("Windscreen"))
 
 
 func set_paint(color: Color) -> void:
@@ -91,14 +113,25 @@ func set_paint(color: Color) -> void:
 
 
 func bind_screen(blade: Node) -> void:
-	blade.outside = screen
+	if exterior != null:
+		exterior.free()
+		exterior = null
+	if blade == null:
+		if wet:
+			exterior = ExteriorRain.new(car, rain)
+			exterior.layers.append_array(tinted)
+			model.scene.add_child(exterior)
+		return
+	blade.outside = screen if wet else null
 	blade.runoff.clear()
+	if not wet:
+		return
 	if screen != null:
 		blade._configure(screen)
-		blade.runoff.append(rain)
-		for glass in tinted:
-			if glass != screen:
-				blade.runoff.append(glass)
+	blade.runoff.append(rain)
+	for glass in tinted:
+		if glass != screen:
+			blade.runoff.append(glass)
 
 
 func _detail() -> void:
@@ -229,10 +262,8 @@ func _remove_detail() -> void:
 	var pilot := model.scene.get_node_or_null("Pilot")
 	if pilot != null and not car._rain:
 		pilot.free()
-	var blade := model.scene.get_node_or_null("Windscreen")
-	if blade != null:
-		blade.outside = null
-		blade.runoff.clear()
+	wet = false
+	bind_screen(model.scene.get_node_or_null("Windscreen"))
 	for part in parts:
 		part.free()
 	for s in surfaces:
