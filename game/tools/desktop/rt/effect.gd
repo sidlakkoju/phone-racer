@@ -159,6 +159,15 @@ func _write_frame(scene: RenderSceneData) -> void:
 	previous_eye = cam.origin
 
 
+static func _path_size(size: Vector2i) -> Vector2i:
+	# Spend spare rays on thin spokes and distant bodywork in smaller
+	# windows. Keep the existing 3/5 scale at ultrawide and 4K.
+	var scale := clampf(sqrt(1440000.0 / size.x / size.y), 0.6, 1.0)
+	# Multiply as scalars. Rounding a Vector2 to float32 first can add
+	# a spurious row and an extra workgroup at 1440p.
+	return Vector2i(ceili(size.x * scale), ceili(size.y * scale))
+
+
 func _render_callback(_type: int, data: RenderData) -> void:
 	pane_radiance = RID()
 	if not ready:
@@ -172,12 +181,7 @@ func _render_callback(_type: int, data: RenderData) -> void:
 	if size != last_size:
 		last_size = size
 		sequence = 0
-	var small := (size + Vector2i.ONE) / 2
-	if path_tracing:
-		# Spend spare rays on thin spokes and distant bodywork in smaller
-		# windows. Keep the existing 3/5 scale at ultrawide and 4K.
-		var scale := clampf(sqrt(1440000.0 / size.x / size.y), 0.6, 1.0)
-		small = Vector2i((Vector2(size) * scale).ceil())
+	var small := _path_size(size) if path_tracing else (size + Vector2i.ONE) / 2
 	var context := &"road_path" if path_tracing else &"road_rt"
 	var flags := RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_STORAGE_BIT
 	var textures: Array[RID] = []

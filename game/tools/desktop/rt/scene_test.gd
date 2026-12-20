@@ -80,6 +80,10 @@ func _run() -> void:
 	var effect = drive._desktop.rays.effect
 	_check(effect.ready and effect.frame_count >= 48, "Hardware queries ran on both camera paths")
 	if Graphics.path_traced():
+		const Effect := preload("effect.gd")
+		_check(Effect._path_size(Vector2i(1280, 720)) == Vector2i(1280, 720), "Small windows trace every pixel")
+		_check(Effect._path_size(Vector2i(1920, 1080)) == Vector2i(1600, 900), "HD lighting uses the sample budget")
+		_check(Effect._path_size(Vector2i(3440, 1440)) == Vector2i(2064, 864), "Ultrawide uses exactly three fifths")
 		_check(effect.path_tracing and camera.environment != null and not camera.environment.ssr_enabled, "Path uses the neutral material pass")
 		# Red encodes a camera ray hit. Green and blue require two further
 		# surface hits on a diffuse or glossy path, respectively.
