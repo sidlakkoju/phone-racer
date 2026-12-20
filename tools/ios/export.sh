@@ -50,7 +50,17 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
-if [[ $preset == "iOS" ]]; then
+trap 'exit 1' HUP INT TERM
+if [[ $preset == "iOS Simulator" ]]; then
+  # The iOS view selects its framebuffer from the packed project setting,
+  # independently of the renderer selected by godot_cmdline in Info.plist.
+  # Only the simulator pack needs GLES. The exit trap restores the project.
+  awk '
+    /^renderer\/rendering_method\.mobile=/ { next }
+    { print }
+    /^\[rendering\]$/ { print "renderer/rendering_method.mobile=\"gl_compatibility\"" }
+  ' "$saved_settings" > project.godot
+elif [[ $preset == "iOS" ]]; then
   # A fresh directory ensures we never package geometry from an older build.
   mkdir "$root/game/baked_start"
   baked="$root/game/baked_start"
@@ -61,6 +71,10 @@ if ! "$editor" $renderer --export-$mode "$preset" "$out/PhoneRacerGame.xcodeproj
   echo "export failed; full log in ${log#$root/}" >&2
   exit 1
 fi
+# Restore the editor settings before inspecting generated files. A missing
+# framework can raise a zsh glob error that bypasses the EXIT trap.
+cleanup
+trap - EXIT HUP INT TERM
 [[ -d "$out/PhoneRacerGame.xcodeproj" ]] || { echo "export failed; full log in ${log#$root/}" >&2; exit 1; }
 if [[ $preset == iOS ]]; then
   # Godot generates this translation unit for app-specific C++ code.
