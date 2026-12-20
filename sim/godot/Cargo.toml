@@ -14,13 +14,16 @@ glam = { workspace = true }
 claxon = "0.4"
 godot-core = { version = "=0.5.6", default-features = false }
 
+# gdext 0.5.6 generates bindings through API 4.7 for our 4.8 runtime.
 # The audio streams are mixed on Godot's audio thread natively; the web build is
 # single-threaded, where gdext forbids experimental-threads.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 godot = { version = "0.5.6", features = ["api-4-7", "experimental-threads"] }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
-godot = { version = "0.5.6", features = ["api-4-7", "experimental-wasm", "experimental-wasm-nothreads"] }
+# The 4.8 WebGL template omits RenderingDevice methods. Resolve only the
+# methods the single-threaded web extension uses instead of binding all at boot.
+godot = { version = "0.5.6", features = ["api-4-7", "experimental-wasm", "experimental-wasm-nothreads", "lazy-function-tables"] }
 
 [target.'cfg(not(any(target_os = "ios", target_family = "wasm")))'.dependencies]
 flacenc = { version = "0.5", default-features = false }

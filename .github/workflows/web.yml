@@ -11,6 +11,7 @@ on:
       - "game/**"
       - "sim/**"
       - "tools/build_web.sh"
+      - "tools/godot.sh"
       - "art/env/brand/roadster_side.png"
       - "tools/web/**"
       - ".github/workflows/web.yml"
@@ -19,6 +20,7 @@ on:
       - "game/**"
       - "sim/**"
       - "tools/build_web.sh"
+      - "tools/godot.sh"
       - "art/env/brand/roadster_side.png"
       - "tools/web/**"
       - ".github/workflows/web.yml"
@@ -33,10 +35,6 @@ concurrency:
   group: web-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  GODOT_VERSION: 4.7.2
-  EM_VERSION: 4.0.20
-
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -45,7 +43,11 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Tools
-        run: sudo apt-get update -q && sudo apt-get install -yq zsh unzip
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq zsh unzip
+          source tools/godot.sh
+          echo "GODOT_VERSION=$RACER_GODOT_VERSION" >> "$GITHUB_ENV"
+          echo "EM_VERSION=$RACER_EM_VERSION" >> "$GITHUB_ENV"
 
       - name: Godot
         run: |
@@ -63,7 +65,7 @@ jobs:
       - name: Emscripten
         uses: actions/cache@v4
         with:
-          path: ~/.local/emsdk
+          path: ~/.local/emsdk-${{ env.EM_VERSION }}
           key: emsdk-${{ env.EM_VERSION }}
 
       - name: Rust
@@ -78,8 +80,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             sim/target
-          key: cargo-web-${{ hashFiles('sim/Cargo.lock', 'sim/.cargo/config.toml') }}
-          restore-keys: cargo-web-
+          key: cargo-web-${{ env.EM_VERSION }}-${{ hashFiles('sim/Cargo.lock', 'sim/.cargo/config.toml') }}
+          restore-keys: cargo-web-${{ env.EM_VERSION }}-
 
       - name: Build
         env:
@@ -89,6 +91,14 @@ jobs:
           # A fresh checkout needs a full import before export sees every script class.
           (cd game && godot --headless --import >/dev/null 2>&1 || true)
           tools/build_web.sh
+
+      - name: Boot the exported game in Chrome
+        run: |
+          npm ci --prefix tools/web
+          python3 -m http.server 8060 --bind 127.0.0.1 --directory build/web >/dev/null 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          node tools/web/test_boot.mjs
 
       - uses: actions/upload-pages-artifact@v3
         with:

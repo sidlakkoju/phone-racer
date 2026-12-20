@@ -71,8 +71,15 @@ if [[ ! -d "$archive" ]]; then
     tools/ios/export.sh release
     cd build/ios
   else
-    godot --headless --path game --import
-    tools/export_phone_assets.sh
+    # Historical squash commits predate the shared editor version check.
+    if [[ -f tools/godot.sh ]]; then
+      source tools/godot.sh
+      editor=$(racer_godot "${GODOT_IOS:-}")
+    else
+      editor=${GODOT_IOS:-${GODOT:-godot}}
+    fi
+    "$editor" --headless --path game --import
+    GODOT="$editor" tools/export_phone_assets.sh
     cd controller
     xcodegen generate -q
   fi

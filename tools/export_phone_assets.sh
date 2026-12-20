@@ -9,7 +9,6 @@ elif [[ -x /Applications/Blender.app/Contents/MacOS/Blender ]]; then
 else
   blender=blender
 fi
-godot_bin=${GODOT:-godot}
 models="$root/controller/PhoneRacer/Models"
 stage="$root/controller/build/phone_export"
 godot_out="$stage/godot"
@@ -30,6 +29,8 @@ convert() {
 }
 
 if [[ -f "$root/game/tools/export_phone_assets.gd" ]]; then
+  source "$root/tools/godot.sh"
+  godot_bin=$(racer_godot)
   echo "Exporting tracks and catalog from Godot"
   (cd "$root/game" && OUT="$godot_out" "$godot_bin" --headless --path . --script res://tools/export_phone_assets.gd "OUT=$godot_out" >> "$log" 2>&1) || {
     echo "Godot export failed (see $log)" >&2

@@ -18,17 +18,8 @@
 set -euo pipefail
 
 root=${0:A:h:h}
-
-if [[ -n ${GODOT:-} ]]; then
-  godot=$GODOT
-elif command -v godot >/dev/null; then
-  godot=godot
-elif [[ -x /Applications/Godot.app/Contents/MacOS/Godot ]]; then
-  godot=/Applications/Godot.app/Contents/MacOS/Godot
-else
-  echo "Godot not found: put godot on PATH or set GODOT" >&2
-  exit 1
-fi
+source "$root/tools/godot.sh"
+godot=$(racer_godot)
 
 case "$(uname -s)" in
   Darwin) lib=libracer_godot.dylib ;;

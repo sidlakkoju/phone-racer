@@ -96,11 +96,11 @@ Capture from a real window. Godot renders nothing with `--headless`, and nothing
 On Linux with KDE, you can still capture while the desktop is locked or the display is off. Run the game on the real GPU inside a virtual compositor, which leaves the locked session alone:
 
 ```bash
-dbus-run-session kwin_wayland --virtual --width 1600 --height 900 --socket wl-shots \
+env -u DISPLAY dbus-run-session kwin_wayland --xwayland --virtual --width 1600 --height 900 --socket wl-shots \
   --no-lockscreen --no-global-shortcuts --exit-with-session ./capture.sh
 ```
 
-where `capture.sh` runs `unset DISPLAY`, then `PHONE_RACER_PORT=0 godot --display-driver wayland --path game --script /abs/path/to/capture.gd`. The capture script can live outside the repo.
+In `capture.sh`, keep the new `DISPLAY` set by KWin and run `PHONE_RACER_PORT=0 godot --display-driver x11 --path game --script /abs/path/to/capture.gd`. This avoids an intermittent [Wayland shutdown hang](https://github.com/godotengine/godot/issues/123059) after the final frame. The capture script can live outside the repo.
 
 **How to attach images.** `gh` cannot upload images, so push them to a branch named `evidence/<your-branch>` that is never merged. The commands below build that branch from the files alone, without touching your checkout:
 

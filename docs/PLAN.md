@@ -4,7 +4,7 @@ A sim-cade racing game for the Mac (M1 Max) with an iPhone 18 Pro Max as the con
 
 ## Decisions so far
 
-- Engine: Godot 4.7 (GDScript, Jolt physics, 120 Hz physics tick).
+- Engine: Godot 4.8 stable (GDScript, Jolt physics, 120 Hz physics tick).
 - Controller: native Swift app, UDP over Wi-Fi, full state in every packet.
 - Gears: automatic only for now. Both thumbs are on throttle and brake, so there is nothing free for paddles.
 - Art style: decided after the driving feels good. Until then the car is a grey box with visible wheels, and the visual mesh stays separate from the physics body.

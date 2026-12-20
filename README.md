@@ -4,25 +4,21 @@ A racing game for the Mac and Linux, driven by an iPhone held like a steering wh
 
 ## Quick start
 
-Requires Godot 4.7 and Rust. Building the phone app needs a Mac with Xcode and XcodeGen; once installed, the phone can drive the game on either platform.
+Install Rust, Zsh and the standard [Godot 4.8 stable editor](https://godotengine.org/download/archive/4.8-stable/). Desktop, web, iOS and CI use the same release. Building the phone controller also needs a Mac with Xcode, XcodeGen and Blender. Once installed, the phone can drive the game on either platform.
+
+Check that `godot --version` starts with `4.8.stable`. If you keep several editors, set `GODOT` to the absolute path of the 4.8 executable for the project scripts. On macOS they also look for `~/.cache/phone-racer/godot-4.8/Godot.app` before checking `PATH`. Commands that call `godot` directly use your shell's `PATH`.
+
+To build, import and launch manually, run these commands in order.
 
 ```bash
 tools/build_native.sh
-```
-
-```bash
+godot --headless --path game --import
 godot --path game
 ```
 
-`build_native.sh` builds the Rust simulation library; rerun it after changing anything in `sim/`.
+`build_native.sh` builds the Rust simulation library. Rerun it after changing anything in `sim/`. Repeat the import after pulling changes or switching editors so Godot picks up new models, textures and script classes.
 
-After pulling, re-import once before running, so Godot picks up new models, textures and script classes. Running the game without the editor doesn't do this, and a stale import can leave cars without models:
-
-```bash
-godot --headless --path game --import
-```
-
-`tools/play.sh` does all of this in one go: it builds the native library, re-imports and launches. Give it a branch or a pull request number to try someone's change without touching your own checkout:
+`tools/play.sh` automates all three steps. Give it a branch or a pull request number to try someone's change without touching your own checkout.
 
 ```bash
 tools/play.sh                              # this checkout
@@ -46,7 +42,7 @@ On desktop with **Forward+**, **Default** and **Max** add individual grass blade
 
 ### Ultra RT and Path on desktop
 
-On a Vulkan desktop running Godot 4.8 or newer, select **Settings → Graphics → Ultra RT** or run `GFX_TIER=rt RAIN=1 tools/play.sh`. Try a dark Roadster beside a bright car. Its neighbor stays reflected in the door as it leaves the camera frame. Wet pavement also picks up passing wheels and tail lamps. The setting applies to the regular game, including the garage, Free Drive and races.
+On a Vulkan desktop with ray queries, select **Settings → Graphics → Ultra RT** or run `GFX_TIER=rt RAIN=1 tools/play.sh`. Try a dark Roadster beside a bright car. Its neighbor stays reflected in the door as it leaves the camera frame. Wet pavement also picks up passing wheels and tail lamps. The setting applies to the regular game, including the garage, Free Drive and races.
 
 For multi-bounce lighting, choose **Settings → Graphics → Path** or run `GFX_TIER=path RAIN=1 tools/play.sh`. Look for sky between branches, light filtering through the canopy and reflections across the windshield. Path traces light at 60% of the output width and height and reconstructs it at display resolution. Thin highlights can shimmer in motion. For more detail on which effects still use rasterization, see [Path lighting](docs/GRAPHICS_MAX_SPEC.md#path-lighting).
 
@@ -77,7 +73,7 @@ Use `RAIN_GRIP=dry tools/rain.sh onboard` for the standard grip and fan settings
 
 ### Linux
 
-Install Godot 4.7 from your distribution (on Arch: `pacman -S godot`), then build and run as above; the script installs `game/bin/libracer_godot.so`. The game renders with Vulkan, and the MetalFX upscaler setting falls back to FSR2. The phone reaches the game on UDP port 47800, so allow that through the firewall from your LAN, for example `ufw allow from 192.168.0.0/24 to any port 47800 proto udp`. The Blender export scripts look for `blender` on `PATH`, or set `BLENDER`.
+If your distribution packages Godot 4.8 stable, you can use that build (on Arch, `pacman -S godot`). Otherwise use the editor linked under [Quick start](#quick-start). The native build installs `game/bin/libracer_godot.so`. The game renders with Vulkan, and the MetalFX upscaler setting falls back to FSR2. The phone reaches the game on UDP port 47800, so allow that through the firewall from your LAN, for example `ufw allow from 192.168.0.0/24 to any port 47800 proto udp`. The Blender export scripts look for `blender` on `PATH`, or set `BLENDER`.
 
 ### Web
 
@@ -115,7 +111,7 @@ This uses [native Metal ray queries](docs/GRAPHICS_MAX_SPEC.md#iphone-metal-ray-
 
 You need:
 - a Mac with Xcode, signed in to an Apple account in team **P3X24UJSH2** (Xcode → Settings → Accounts), the same as for the controller app;
-- Godot 4.8 stable for device exports. Set `GODOT_IOS` to the executable, place `Godot.app` in `~/.cache/phone-racer/godot-4.8/`, or use `godot` on `PATH`. This includes a [Mobile shader lock fix](https://github.com/godotengine/godot/pull/123312). The exporter selects native Metal hazard tracking before engine startup so the ray pass can safely share a texture with Godot.
+- Godot 4.8 stable for device and simulator exports. Both use the editor from [Quick start](#quick-start). Set `GODOT_IOS` to the 4.8 executable to override that choice for iOS. This release includes a [Mobile shader lock fix](https://github.com/godotengine/godot/pull/123312). The device exporter selects native Metal hazard tracking before engine startup so the ray pass can safely share a texture with Godot.
 - Rust with `rustup`.
 
 Once per Mac:
@@ -125,7 +121,7 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 tools/ios/install_templates.sh
 ```
 
-The second command downloads the matching export templates once and installs the iOS template under `~/Library/Application Support/Godot/export_templates/`.
+The second command installs the matching iOS template in `~/Library/Application Support/Godot/export_templates/4.8.stable/`.
 
 Once per iPhone: plug it in, tap **Trust**, and turn on **Settings → Privacy & Security → Developer Mode** (the phone restarts). If you installed the controller app this way, this is already done.
 
@@ -164,9 +160,9 @@ The first launch on the phone may ask you to trust the developer in **Settings �
 
 `tools/ios/build_simulator.sh` builds `build/ios-sim/dd/Build/Products/Debug-iphonesimulator/PhoneRacerGame.app` from the "iOS Simulator" preset. That preset also packs `game/tests/`, so capture scripts run with `--script res://tests/<script>.gd`.
 
-Godot's official templates have no arm64 simulator build, so the first run compiles one from Godot's source: `tools/ios/build_sim_template.sh`, about 25 minutes, cached in `~/.cache/phone-racer`.
+The official 4.8 simulator template contains x86_64 engine code. Put Python 3.10 or newer on `PATH` before building for the simulator. For Apple silicon, the first run calls `tools/ios/build_sim_template.sh` to compile the arm64 library from the `4.8-stable` source tag. Subsequent builds reuse it from `~/.cache/phone-racer/ios-simulator/4.8.stable/`.
 
-The simulator has no Metal support for Godot, so it renders with the OpenGL Compatibility renderer in software, at a few seconds per frame. It's good for checking the interface, not for graphics, frame rate or haptics.
+Use the simulator build script so both the packed project and the generated app's `godot_cmdline` select OpenGL Compatibility. The device preset uses Metal Mobile. Software rendering in the simulator can take several seconds per frame or stall while compiling shaders. Use the simulator for input and lifecycle checks. Measure graphics, frame rate and haptics on a physical iPhone.
 
 ## Controls
 

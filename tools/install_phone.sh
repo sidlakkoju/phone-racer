@@ -3,7 +3,7 @@ set -euo pipefail
 
 root=${0:A:h:h}
 models="$root/controller/PhoneRacer/Models"
-if [[ ! -f "$models/.stamp" ]] || [[ -n "$(cd "$root" && find game/cars game/scripts/world game/scripts/race game/scripts/car game/tools tools/phone_assets tools/export_phone_assets.sh -type f -newer "$models/.stamp" -not -name '*.uid' -not -name '*.import' -print -quit 2>/dev/null)" ]]; then
+if [[ ! -f "$models/.stamp" ]] || [[ -n "$(cd "$root" && find game/cars game/scripts/world game/scripts/race game/scripts/car game/tools tools/phone_assets tools/export_phone_assets.sh tools/godot.sh -type f -newer "$models/.stamp" -not -name '*.uid' -not -name '*.import' -print -quit 2>/dev/null)" ]]; then
   "$root/tools/export_phone_assets.sh"
 fi
 cd "$root/controller"

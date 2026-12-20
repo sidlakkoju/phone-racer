@@ -104,7 +104,7 @@ def rewrite(path, unpack, pack):
     with open(path, "rb") as f:
         data = f.read()
     file_base, dir_offset, entries = read_pack(data)
-    # Keep Godot's alignment of the file data (16 bytes in 4.7).
+    # Keep the file alignment used by the exporting editor.
     align = next(a for a in (32, 16, 8, 4, 1) if all(e[1] % a == 0 for e in entries))
     blobs = [data[file_base + e[1]:file_base + e[1] + e[2]] for e in entries]
     targets = [i for i, b in enumerate(blobs) if b[:4] == b"RSCC"]

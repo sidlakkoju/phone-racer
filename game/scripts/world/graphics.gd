@@ -451,6 +451,9 @@ static var _fit_now := PackedFloat64Array()
 static var _fit_blend := false
 static var _fit_lens := Vector3.ZERO
 
+# WebGL templates omit the RenderingDevice class and its server bindings.
+# Keep references to those types out of the scripts parsed by the browser.
+static var _device_limits: Script = load("res://scripts/world/device_limits.gd") if RenderingServer.has_method(&"get_rendering_device") else null
 static var _rt_capable := _supports_ray_queries()
 static var _preset := _env_tier()
 # Both traced presets use Max as their base quality.
@@ -537,9 +540,7 @@ static func _supports_ray_queries() -> bool:
 		return false
 	if RenderingServer.get_current_rendering_driver_name() != "vulkan":
 		return false
-	var rd := RenderingServer.get_rendering_device()
-	return rd != null and rd.has_feature(RenderingDevice.SUPPORTS_RAY_QUERY) \
-		and rd.has_feature(RenderingDevice.SUPPORTS_BUFFER_DEVICE_ADDRESS) \
+	return _device_limits != null and _device_limits.supports_ray_queries() \
 		and ResourceLoader.exists("res://tools/desktop/rt/effect.gd")
 
 
@@ -820,9 +821,8 @@ static func msaa_mode() -> Viewport.MSAA:
 
 static func _atlas_size(want: int) -> int:
 	var size := want
-	var rd := RenderingServer.get_rendering_device()
-	if rd != null:
-		size = mini(size, int(rd.limit_get(RenderingDevice.LIMIT_MAX_TEXTURE_SIZE_2D)))
+	if _device_limits != null:
+		size = _device_limits.limit_texture_size(size)
 	if size > 8192 and int(OS.get_memory_info().get("physical", 0)) < 12 * 1024 * 1024 * 1024:
 		size = 8192
 	return size
