@@ -15,7 +15,8 @@ ios_engine() {
     echo "Could not identify a stable Godot editor at $editor" >&2
     return 1
   }
-  # Mobile shader compilation can deadlock on 4.7 (godotengine/godot#123312).
+  # The paced loader also needs the Mobile shader lock fix in 4.8
+  # (godotengine/godot#123312). See metal_sync.cpp for the driver setting.
   if [[ $preset == iOS && $version != 4.8.* ]]; then
     echo "iPhone export requires Godot 4.8 stable. Found $version. Set GODOT_IOS to the 4.8 executable." >&2
     return 1

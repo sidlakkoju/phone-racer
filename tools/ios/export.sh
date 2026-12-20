@@ -34,6 +34,8 @@ if [[ $preset == "iOS Simulator" ]]; then
   renderer=(--headless)
 else
   renderer=(--rendering-driver metal --rendering-method mobile)
+  # Use the same Metal resource tracking when baking and running the app.
+  export GODOT_MTL_SYNC_MODE=none
   if ! xcrun metal --version >/dev/null 2>&1; then
     echo "Xcode's Metal toolchain is missing, so the shaders can't be baked. Install it with: xcodebuild -downloadComponent MetalToolchain" >&2
     exit 1
@@ -62,7 +64,17 @@ if ! "$editor" $renderer --export-$mode "$preset" "$out/PhoneRacerGame.xcodeproj
   exit 1
 fi
 [[ -d "$out/PhoneRacerGame.xcodeproj" ]] || { echo "export failed; full log in ${log#$root/}" >&2; exit 1; }
-# Godot 4.7 writes its iOS 15 default into both generated plists, even
+if [[ $preset == iOS ]]; then
+  # Godot generates this translation unit for app-specific C++ code.
+  # A launch scheme environment variable wouldn't reach TestFlight.
+  startup="$out/PhoneRacerGame/dummy.cpp"
+  if [[ ! -f "$startup" ]] || ! grep -q 'dummy.cpp in Sources' "$out/PhoneRacerGame.xcodeproj/project.pbxproj"; then
+    echo "Missing iOS startup source for Metal hazard tracking" >&2
+    exit 1
+  fi
+  cat "$root/tools/ios/metal_sync.cpp" >> "$startup"
+fi
+# Godot writes its iOS 15 default into both generated plists, even
 # though the app and the two native slices target iOS 17.
 xcframework="$out/PhoneRacerGame/dylibs/bin/libracer_godot.ios.xcframework"
 for plist in "$xcframework"/ios-arm64*/libracer_godot.framework/Info.plist; do

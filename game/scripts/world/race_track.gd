@@ -79,12 +79,11 @@ var prepared := false
 ## The first web menu can draw before the physics server builds the terrain
 ## mesh. DriveScene then finishes it during warm-up, before any car drives.
 var defer_terrain_collision := false
-## Set once finish() has run. The web build runs it before the node enters the tree
+## Set once finish() has run. Paced builds run it before the node enters the tree
 ## (see DriveScene._paced_build), so _ready skips it.
 var finished := false
 ## Keep the packed scenes in ResourceLoader's cache until finish() takes their meshes.
 var _models: Array[Resource] = []
-var _baked_models: Array = []
 
 
 func _ready() -> void:
@@ -105,16 +104,13 @@ func restore_circuit(cps: PackedVector2Array) -> int:
 	var count := native.build(cps, origin_offset)
 	if not native.restore_elevation(data.get_meta("elevation")):
 		return 0
-	_baked_models = data.get_meta("models", [])
 	return count
 
 
 ## The heavy part of building the track: the native build (elevation, terrain, crossings),
 ## the terrain and road meshes and their collision. It touches nothing outside this node,
 ## so DriveScene.rebuild_for_track runs it on a worker thread before the node enters the
-## tree, and the menu stays responsive meanwhile. On the web, which has no threads, it
-## runs on the main thread with a pacer instead and is awaited; without one it never
-## suspends.
+## tree. On the web and iPhone it runs in slices on the main thread.
 func prepare(pacer: BuildPacer = null) -> void:
 	_stage(0.02, "Shaping the circuit")
 	native = NativeTrack.new()
@@ -137,12 +133,11 @@ func prepare(pacer: BuildPacer = null) -> void:
 	if elevated:
 		crossings = native.crossings() if native.has_method("crossings") else PackedFloat64Array()
 	var requested := PackedStringArray()
-	if pacer == null and DisplayServer.get_name() != "headless":
-		if custom and not is_inside_tree():
-			requested = _request_models()
-		elif not _baked_models.is_empty() and OS.get_environment("FURNITURE") != "0" and OS.get_environment("FURNITURE_HD") != "0":
-			# Load the stock venue while building the road and terrain.
-			requested = FurnitureCatalog.request_models(_baked_models)
+	# Parallel scene loads can exhaust the workers Metal needs to compile
+	# shaders. On iPhone, finish() loads each model as it places the scenery.
+	if custom and not is_inside_tree() and pacer == null and not OS.has_feature("ios_metal") \
+			and DisplayServer.get_name() != "headless":
+		requested = _request_models()
 	_stage(0.55, "Laying the road")
 	if pacer != null:
 		await pacer.frame()
@@ -194,7 +189,7 @@ func _request_models() -> PackedStringArray:
 
 ## Structures and furniture. They make many rendering calls, each of which would wait a
 ## frame on a worker thread, so they stay on the main thread: in _ready natively, and
-## before the node enters the tree, paced, on the web.
+## before the node enters the tree for paced builds.
 func finish(pacer: BuildPacer = null) -> void:
 	if crossings.size() > 0:
 		_stage(0.82, "Building bridges and tunnels")

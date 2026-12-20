@@ -346,12 +346,9 @@ func drawn_track_id() -> String:
 ## Builds the scene again around another track: the track, its terrain, furniture,
 ## racing line and AI all derive from the layout, so a fresh scene is the one path
 ## that resets everything. The settings object carries over, and the menu reopens on
-## `screen` (and starts `mode` straight away when one is given). The old scene is
-## freed before the new one is built, so the two never hold GPU instances at once;
-## the last frame stays on screen in between.
-## Switches to another track. The new scene's track (terrain, road, racing line) is built on
-## a worker thread while this scene and its menu keep running; only the last part
-## (structures, furniture, the scene's own setup) happens on the main thread at the swap.
+## `screen` (and starts `mode` straight away when one is given). The new circuit
+## builds on a worker or in slices while this menu keeps running. The old scene
+## leaves the tree before the new one enters, with the last frame held in between.
 ## Asking again for the track being built updates where the menu goes afterwards; asking for
 ## a different one queues it, and the stale build is dropped when it finishes.
 func rebuild_for_track(id: String, screen := "track", mode := "") -> void:
@@ -431,10 +428,10 @@ static func paced_stage(rt: RaceTrack, phase: int) -> String:
 	return rt.build_stage
 
 
-## True where builds run on the main thread, spread over frames: the web build, which
-## has no threads. PHONE_RACER_PACED=1 forces it elsewhere, for tests.
+## Web has no workers. Keep iPhone model loads off the pool used by Metal
+## shader compilation during track changes, just as on the opening splash.
 static func paced_builds() -> bool:
-	return OS.has_feature("nothreads") or OS.get_environment("PHONE_RACER_PACED") == "1"
+	return OS.has_feature("nothreads") or OS.has_feature("ios_metal") or OS.get_environment("PHONE_RACER_PACED") == "1"
 
 
 func _begin_build(id: String, screen: String, mode: String) -> void:
@@ -464,7 +461,7 @@ func _begin_build(id: String, screen: String, mode: String) -> void:
 	, false, "Build track")
 
 
-## The web build has no threads, so the next scene is built here on the main thread, a
+## On web and iPhone, the next scene is built here on the main thread, a
 ## few milliseconds a frame, while this scene and its menu keep drawing. It also places
 ## the structures and furniture before the scene enters the tree, which a worker thread
 ## can't, so the swap only has the tree entry left. A cancelled build stops at its next

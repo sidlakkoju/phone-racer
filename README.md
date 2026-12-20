@@ -115,7 +115,7 @@ This uses [native Metal ray queries](docs/GRAPHICS_MAX_SPEC.md#iphone-metal-ray-
 
 You need:
 - a Mac with Xcode, signed in to an Apple account in team **P3X24UJSH2** (Xcode → Settings → Accounts), the same as for the controller app;
-- Godot 4.8 stable for device exports. Set `GODOT_IOS` to the executable, place `Godot.app` in `~/.cache/phone-racer/godot-4.8/`, or use `godot` on `PATH`. This version fixes a [Mobile renderer deadlock during shader compilation](https://github.com/godotengine/godot/pull/123312).
+- Godot 4.8 stable for device exports. Set `GODOT_IOS` to the executable, place `Godot.app` in `~/.cache/phone-racer/godot-4.8/`, or use `godot` on `PATH`. This includes a [Mobile shader lock fix](https://github.com/godotengine/godot/pull/123312). The exporter selects native Metal hazard tracking before engine startup so the ray pass can safely share a texture with Godot.
 - Rust with `rustup`.
 
 Once per Mac:
