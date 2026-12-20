@@ -162,7 +162,7 @@ The first launch on the phone may ask you to trust the developer in **Settings â
 
 The official 4.8 simulator template contains x86_64 engine code. Put Python 3.10 or newer on `PATH` before building for the simulator. For Apple silicon, the first run calls `tools/ios/build_sim_template.sh` to compile the arm64 library from the `4.8-stable` source tag. Subsequent builds reuse it from `~/.cache/phone-racer/ios-simulator/4.8.stable/`.
 
-The simulator has no Metal support for Godot, so it renders with the OpenGL Compatibility renderer in software, at a few seconds per frame. It's good for checking the interface, not for graphics, frame rate or haptics.
+The simulator preset selects OpenGL Compatibility in the generated app's `godot_cmdline`. The device preset uses Metal Mobile. Software rendering in the simulator can take several seconds per frame or stall while compiling shaders. Use the simulator for input and lifecycle checks. Measure graphics, frame rate and haptics on a physical iPhone.
 
 ## Controls
 

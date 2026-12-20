@@ -12,6 +12,7 @@ func cc() -> CarControls:
 
 
 func _initialize() -> void:
+	preload("touch_display.gd").prepare(root)
 	OS.set_environment("PHONE_RACER_NO_SAVE", "1")
 	OS.set_environment("PHONE_RACER_TOUCH", "1")
 	var d: DriveScene = load("res://scenes/drive.tscn").instantiate()

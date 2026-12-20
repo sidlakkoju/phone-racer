@@ -7,6 +7,7 @@ var failures := 0
 
 
 func _initialize() -> void:
+	preload("touch_display.gd").prepare(root)
 	OS.set_environment("PHONE_RACER_NO_SAVE", "1")
 	d = load("res://scenes/drive.tscn").instantiate()
 	d.open_menu = 0
