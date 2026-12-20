@@ -18,7 +18,7 @@ func _check(ok: bool, description: String) -> void:
 
 func _run() -> void:
 	for id: String in ["roadster", "gt3rs"]:
-		_car(id)
+		await _car(id)
 	quit(1 if failed else 0)
 
 
@@ -70,16 +70,39 @@ func _car(id: String) -> void:
 			_check(lens != null and is_equal_approx(lens.get_shader_parameter("power"), power), "Ribbon responds to lights " + state)
 	else:
 		_check(car._lights._drl == [shell.get_node("light_head")], "GT3 retains original projector controls")
+	# An opponent can be watched in rain without owning a wiper or a cabin.
+	car.set_physics_process(false)
+	car.speed = 50.0
+	adapter.update(true, true)
+	var fallback := adapter.exterior
+	await process_frame
+	await process_frame
+	var moving: Vector4 = adapter.rain.get_shader_parameter("cycle")
+	_check(moving.w > 0.0 and adapter.screen.get_shader_parameter("cycle") == moving \
+			and not shell.has_node("Windscreen"), id + " spectator airflow reaches paint and glass")
+	paused = true
+	await process_frame
+	await process_frame
+	_check(adapter.rain.get_shader_parameter("cycle") == moving, id + " spectator beads pause")
+	paused = false
+	car.speed = 0.0
+	await process_frame
+	_check(adapter.rain.get_shader_parameter("cycle").z > moving.z and adapter.rain.get_shader_parameter("air") == 0.0, id + " stationary runoff resumes")
 	car.set_rain(true)
 	adapter.update(true, true)
 	var blade := shell.get_node("Windscreen")
+	car.speed = 25.0
+	await process_frame
+	var takeover: Vector4 = adapter.rain.get_shader_parameter("cycle")
+	_check(not is_instance_valid(fallback) and adapter.rain.get_shader_parameter("air") == 0.5 \
+			and is_equal_approx(takeover.z, blade.rain_time), id + " wiper takes over exterior timing")
 	_check(adapter.paint.next_pass == adapter.rain and blade.runoff.has(adapter.rain), id + " water follows the exterior panels")
 	_check(blade.outside == adapter.screen and adapter.screen.get_shader_parameter("tandem") == (id == "gt3rs"), id + " exterior and interior share blade motion")
 	var mirror := shell.get_node("RearMonitor")
 	adapter.update(true, true)
 	_check(shell.get_node("RearMonitor") == mirror and shell.find_children("Pilot*", "", true, false).size() == 1, id + " relighting reuses the cabin")
 	adapter.update(false, true)
-	_check(wheel.mesh == original and blade.outside == null and not shell.has_node("RearMonitor"), id + " leaving spectator focus frees close-up parts")
+	_check(wheel.mesh == original and blade.outside == null and blade.runoff.is_empty() and not shell.has_node("RearMonitor"), id + " leaving spectator focus frees close-up parts")
 	adapter.update(true, true)
 	car.set_rain(false)
 	adapter.update(true, false)
@@ -87,9 +110,18 @@ func _car(id: String) -> void:
 	adapter.restore()
 	_check(light.light_cull_mask == mask and not shell.has_node("Pilot") and car.model().paint_material.albedo_color == tint, id + " lower tier restores original lights and paint")
 	car.contact_shadow = false
+	car.process_mode = Node.PROCESS_MODE_DISABLED
+	car.speed = 0.0
 	adapter.fit(car)
 	adapter.update(true, true)
+	fallback = adapter.exterior
+	await process_frame
+	_check(adapter.rain.get_shader_parameter("cycle").w < 0.0, id + " parked preview drains with driving disabled")
 	adapter.update(true, false)
-	_check(not shell.has_node("RearMonitor") and not shell.has_node("Pilot"), id + " parked preview skips camera and driver")
+	_check(not is_instance_valid(fallback) and not shell.has_node("RearMonitor") \
+			and not shell.has_node("Pilot"), id + " parked preview clears rain without camera or driver")
+	adapter.update(true, true)
+	fallback = adapter.exterior
 	adapter.restore()
+	_check(not is_instance_valid(fallback), id + " leaving a wet preview releases its clock")
 	car.free()

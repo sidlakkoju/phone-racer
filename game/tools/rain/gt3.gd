@@ -16,12 +16,12 @@ static func coat(paint: StandardMaterial3D) -> ShaderMaterial:
 
 func fit(target: Car) -> void:
 	var model := target.model()
+	var beads := coat(model.paint_material)
+	runoff.append(beads)
 	var cover := model.scene.get_node_or_null("glass_headlights") as MeshInstance3D
 	if cover != null:
 		var lens := cover.get_active_material(0)
-		lens.next_pass = ShaderMaterial.new()
-		lens.next_pass.shader = preload("beads.gdshader")
-	var beads := coat(model.paint_material)
+		lens.next_pass = beads
 	for part: MeshInstance3D in model.scene.find_children("*", "MeshInstance3D", true, false):
 		if part.mesh == null:
 			continue
@@ -44,6 +44,8 @@ func fit(target: Car) -> void:
 						layer.resource_name = "LaminatedScreen"
 						layer.set_shader_parameter("windscreen", true)
 						_configure(layer)
+					else:
+						runoff.append(layer)
 					model._set_surface(part, i, layer)
 	for wheel: MeshInstance3D in target.find_children("wheel_??", "MeshInstance3D", true, false):
 		for i in wheel.mesh.get_surface_count():

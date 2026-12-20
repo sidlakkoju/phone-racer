@@ -7,10 +7,10 @@ const STEEL := Color("#737b84")
 var surface := SurfaceTool.new()
 
 
-func apply(car: Car, race_trim := false) -> void:
+func apply(car: Car, beads: ShaderMaterial, runoff: Array[ShaderMaterial], race_trim := false) -> void:
 	var shell := car.model().scene
 	hardware(car, race_trim)
-	_finish_glass(car, shell)
+	_finish_glass(car, shell, beads, runoff)
 	_finish_wheels(car)
 	_finish_carbon(car, shell)
 
@@ -48,7 +48,7 @@ static func roof_glass(base: StandardMaterial3D) -> StandardMaterial3D:
 
 # Door, roof and windshield are surfaces of the original moving body.
 # Preserve those nodes so the existing cockpit camera can still hide them.
-func _finish_glass(car: Car, shell: Node3D) -> void:
+func _finish_glass(car: Car, shell: Node3D, beads: ShaderMaterial, runoff: Array[ShaderMaterial]) -> void:
 	const Screen := preload("res://scripts/rain/windscreen.gd")
 	for pane: MeshInstance3D in shell.find_children("glass*", "MeshInstance3D", true, false):
 		for i in pane.mesh.get_surface_count():
@@ -58,9 +58,7 @@ func _finish_glass(car: Car, shell: Node3D) -> void:
 			if glass.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
 				# The roof is opaque. Keep its depth and the existing reflection probe.
 				var roof := roof_glass(glass)
-				var rain := ShaderMaterial.new()
-				rain.shader = preload("beads.gdshader")
-				roof.next_pass = rain
+				roof.next_pass = beads
 				car.model()._set_surface(pane, i, roof)
 				continue
 			var layer := ShaderMaterial.new()
@@ -73,6 +71,8 @@ func _finish_glass(car: Car, shell: Node3D) -> void:
 				layer.set_shader_parameter("arc", Screen.ARC)
 				layer.set_shader_parameter("reach", Screen.REACH)
 				layer.set_shader_parameter("stroke", Screen.STROKE)
+			else:
+				runoff.append(layer)
 			car.model()._set_surface(pane, i, layer)
 
 
