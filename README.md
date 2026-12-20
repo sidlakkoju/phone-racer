@@ -160,7 +160,7 @@ The first launch on the phone may ask you to trust the developer in **Settings â
 
 `tools/ios/build_simulator.sh` builds `build/ios-sim/dd/Build/Products/Debug-iphonesimulator/PhoneRacerGame.app` from the "iOS Simulator" preset. That preset also packs `game/tests/`, so capture scripts run with `--script res://tests/<script>.gd`.
 
-The official 4.8 simulator template contains x86_64 engine code. For Apple silicon, the first run calls `tools/ios/build_sim_template.sh` to compile the arm64 library from the `4.8-stable` source tag. Subsequent builds reuse it from `~/.cache/phone-racer/ios-simulator/4.8.stable/`.
+The official 4.8 simulator template contains x86_64 engine code. Put Python 3.10 or newer on `PATH` before building for the simulator. For Apple silicon, the first run calls `tools/ios/build_sim_template.sh` to compile the arm64 library from the `4.8-stable` source tag. Subsequent builds reuse it from `~/.cache/phone-racer/ios-simulator/4.8.stable/`.
 
 The simulator has no Metal support for Godot, so it renders with the OpenGL Compatibility renderer in software, at a few seconds per frame. It's good for checking the interface, not for graphics, frame rate or haptics.
 
