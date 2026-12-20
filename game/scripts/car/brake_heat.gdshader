@@ -20,9 +20,6 @@ void fragment() {
 	ALBEDO = grain * tint.rgb;
 	METALLIC = metal;
 	ROUGHNESS = rough;
-	if (!FRONT_FACING) {
-		NORMAL = -NORMAL;
-	}
 	EMISSION = vec3(0.0);
 	if (heat > 0.0) {
 		// The Porsche's bell and friction ring share one material. Mask
