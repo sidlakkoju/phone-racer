@@ -1,0 +1,252 @@
+diff --git a/drivers/vulkan/SCsub b/drivers/vulkan/SCsub
+index 92e7f68..0ee2973 100644
+--- a/drivers/vulkan/SCsub
++++ b/drivers/vulkan/SCsub
+@@ -1,4 +1,6 @@
+ #!/usr/bin/env python
++import os
++
+ from misc.utility.scons_hints import *
+ 
+ Import("env")
+@@ -70,7 +72,11 @@ env.drivers_sources += thirdparty_obj
+ 
+ driver_obj = []
+ 
+-env.add_source_files(driver_obj, "*.cpp")
++sdk = os.environ["PHONE_RACER_NGX_SDK"]
++env.Append(LIBS=[env.File(os.path.join(sdk, "lib/Linux_x86_64/libnvsdk_ngx.a"))])
++env_vulkan = env.Clone()
++env_vulkan.Append(CCFLAGS=["-isystem", os.path.join(sdk, "include")])
++env_vulkan.add_source_files(driver_obj, "*.cpp")
+ env.drivers_sources += driver_obj
+ 
+ # Needed to force rebuilding the driver files when the thirdparty code is updated.
+diff --git a/drivers/vulkan/rendering_context_driver_vulkan.cpp b/drivers/vulkan/rendering_context_driver_vulkan.cpp
+index f9425f4..8306d53 100644
+--- a/drivers/vulkan/rendering_context_driver_vulkan.cpp
++++ b/drivers/vulkan/rendering_context_driver_vulkan.cpp
+@@ -36,6 +36,7 @@
+ #include "core/config/project_settings.h"
+ #include "core/version.h"
+ #include "drivers/vulkan/rendering_device_driver_vulkan.h"
++#include "drivers/vulkan/ngx_bridge.h"
+ #include "drivers/vulkan/vulkan_hooks.h"
+ 
+ #ifndef DEV_ENABLED
+@@ -460,6 +461,17 @@ Error RenderingContextDriverVulkan::_initialize_instance_extensions() {
+ 		_register_requested_instance_extension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME, false);
+ 	}
+ 
++	uint32_t ngx_count = 0;
++	const VkExtensionProperties *ngx_extensions = nullptr;
++	if (NgxBridge::requested() && NgxBridge::extensions(nullptr, nullptr, ngx_count, ngx_extensions)) {
++		for (uint32_t i = 0; i < ngx_count; ++i) {
++			const char *name = ngx_extensions[i].extensionName;
++			if (!requested_instance_extensions.has(name)) {
++				_register_requested_instance_extension(name, false);
++			}
++		}
++	}
++
+ 	// Load instance extensions that are available.
+ 	uint32_t instance_extension_count = 0;
+ 	VkResult err = vkEnumerateInstanceExtensionProperties(nullptr, &instance_extension_count, nullptr);
+@@ -487,6 +499,13 @@ Error RenderingContextDriverVulkan::_initialize_instance_extensions() {
+ 		}
+ 	}
+ 
++	for (uint32_t i = 0; i < ngx_count; ++i) {
++		if (!enabled_instance_extension_names.has(ngx_extensions[i].extensionName)) {
++			NgxBridge::disable();
++			break;
++		}
++	}
++
+ 	// Now check our requested extensions.
+ 	for (KeyValue<CharString, bool> &requested_extension : requested_instance_extensions) {
+ 		if (!enabled_instance_extension_names.has(requested_extension.key)) {
+diff --git a/drivers/vulkan/rendering_device_driver_vulkan.cpp b/drivers/vulkan/rendering_device_driver_vulkan.cpp
+index 138adf0..94afb61 100644
+--- a/drivers/vulkan/rendering_device_driver_vulkan.cpp
++++ b/drivers/vulkan/rendering_device_driver_vulkan.cpp
+@@ -34,6 +34,7 @@
+ #include "core/config/project_settings.h"
+ #include "core/os/os.h"
+ #include "core/templates/fixed_vector.h"
++#include "drivers/vulkan/ngx_bridge.h"
+ #include "drivers/vulkan/vulkan_hooks.h"
+ 
+ #include <thirdparty/misc/smolv.h>
+@@ -629,6 +630,17 @@ Error RenderingDeviceDriverVulkan::_initialize_device_extensions() {
+ 
+ 	_register_requested_device_extension(VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME, false);
+ 
++	uint32_t ngx_count = 0;
++	const VkExtensionProperties *ngx_extensions = nullptr;
++	if (NgxBridge::requested() && NgxBridge::extensions(context_driver->instance_get(), physical_device, ngx_count, ngx_extensions)) {
++		for (uint32_t i = 0; i < ngx_count; ++i) {
++			const char *name = ngx_extensions[i].extensionName;
++			if (!requested_device_extensions.has(name)) {
++				_register_requested_device_extension(name, false);
++			}
++		}
++	}
++
+ 	uint32_t device_extension_count = 0;
+ 	VkResult err = vkEnumerateDeviceExtensionProperties(physical_device, nullptr, &device_extension_count, nullptr);
+ 	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE, vformat("Couldn't get Vulkan device extension count (VkResult error %d).", err));
+@@ -684,6 +696,13 @@ Error RenderingDeviceDriverVulkan::_initialize_device_extensions() {
+ 		}
+ 	}
+ 
++	for (uint32_t i = 0; i < ngx_count; ++i) {
++		if (!enabled_device_extension_names.has(ngx_extensions[i].extensionName)) {
++			NgxBridge::disable();
++			break;
++		}
++	}
++
+ 	// Now check our requested extensions.
+ 	for (KeyValue<CharString, bool> &requested_extension : requested_device_extensions) {
+ 		if (!enabled_device_extension_names.has(requested_extension.key)) {
+diff --git a/drivers/vulkan/rendering_device_driver_vulkan.h b/drivers/vulkan/rendering_device_driver_vulkan.h
+index d123f31..2920b8b 100644
+--- a/drivers/vulkan/rendering_device_driver_vulkan.h
++++ b/drivers/vulkan/rendering_device_driver_vulkan.h
+@@ -414,6 +414,22 @@ private:
+ 	};
+ 
+ public:
++	bool racer_wait_for_queue(VkQueue queue) {
++		for (auto &family : queue_families) {
++			for (auto &q : family) {
++				if (q.queue == queue) {
++					MutexLock lock(q.submit_mutex);
++					return vkQueueWaitIdle(queue) == VK_SUCCESS;
++				}
++			}
++		}
++		return false;
++	}
++
++	static VkCommandBuffer racer_command_buffer(CommandBufferID id) {
++		return reinterpret_cast<CommandBufferInfo *>(id.id)->vk_command_buffer;
++	}
++
+ 	virtual CommandBufferID command_buffer_create(CommandPoolID p_cmd_pool) override final;
+ 	virtual bool command_buffer_begin(CommandBufferID p_cmd_buffer) override final;
+ 	virtual bool command_buffer_begin_secondary(CommandBufferID p_cmd_buffer, RenderPassID p_render_pass, uint32_t p_subpass, FramebufferID p_framebuffer) override final;
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+index 028f18d..094de1c 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+@@ -31,6 +31,7 @@
+ #include "render_forward_clustered.h"
+ 
+ #include "core/config/project_settings.h"
++#include "drivers/vulkan/racer_dlss.h"
+ #include "servers/rendering/renderer_rd/environment/fog.h"
+ #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
+ #include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
+@@ -2319,7 +2320,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 		RD::get_singleton()->draw_command_end_label();
+ 
+ 		if (using_motion_pass) {
+-			if (scale_type == SCALE_MFX) {
++			if (scale_type == SCALE_MFX || (scale_type == SCALE_FSR2 && RacerDLSS::requested())) {
+ 				motion_vectors_store->process(rb,
+ 						p_render_data->scene_data->cam_projection, p_render_data->scene_data->cam_transform,
+ 						p_render_data->scene_data->prev_cam_projection, p_render_data->scene_data->prev_cam_transform);
+@@ -2605,7 +2606,14 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 				const Transform3D &cur_transform = p_render_data->scene_data->cam_transform;
+ 				params.reprojection = (correction * prev_proj) * prev_transform.affine_inverse() * cur_transform * (correction * cur_proj).inverse();
+ 
+-				fsr2_effect->upscale(params);
++				if (rb->get_view_count() == 1) {
++					const bool cut = cur_transform.origin.distance_squared_to(prev_transform.origin) > 16.0f ||
++							cur_transform.basis.get_column(2).dot(prev_transform.basis.get_column(2)) < 0.85f ||
++							Math::abs(cur_proj.get_fov() - prev_proj.get_fov()) > 3.0f;
++					RacerDLSS::upscale(fsr2_effect, params, rb->get_target_size(), cut, RSG::rasterizer->get_frame_number());
++				} else {
++					fsr2_effect->upscale(params);
++				}
+ 			}
+ 
+ 			RD::get_singleton()->draw_command_end_label();
+@@ -5389,8 +5397,12 @@ RenderForwardClustered::RenderForwardClustered() {
+ 	taa = memnew(RendererRD::TAA);
+ 	fsr2_effect = memnew(RendererRD::FSR2Effect);
+ 	ss_effects = memnew(RendererRD::SSEffects);
++	// FSR2 understands the (-1,-1) placeholder for static objects. NGX
++	// needs their actual velocity from camera reprojection and depth.
++	if (RacerDLSS::requested()) {
++		motion_vectors_store = memnew(RendererRD::MotionVectorsStore);
++	}
+ #ifdef METAL_MFXTEMPORAL_ENABLED
+-	motion_vectors_store = memnew(RendererRD::MotionVectorsStore);
+ 	mfx_temporal_effect = memnew(RendererRD::MFXTemporalEffect);
+ #endif
+ }
+@@ -5416,12 +5428,11 @@ RenderForwardClustered::~RenderForwardClustered() {
+ 		memdelete(mfx_temporal_effect);
+ 		mfx_temporal_effect = nullptr;
+ 	}
+-
++#endif
+ 	if (motion_vectors_store) {
+ 		memdelete(motion_vectors_store);
+ 		motion_vectors_store = nullptr;
+ 	}
+-#endif
+ 
+ 	RD::get_singleton()->free_rid(shadow_sampler);
+ 	RSG::light_storage->directional_shadow_atlas_set_size(0);
+diff --git a/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp b/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
+index 3315308..1f397f0 100644
+--- a/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
++++ b/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
+@@ -722,6 +722,8 @@ void RenderSceneBuffersRD::ensure_upscaled() {
+ 	if (!has_upscaled_texture()) {
+ 		uint32_t usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | (can_be_storage ? RD::TEXTURE_USAGE_STORAGE_BIT : 0) | RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT;
+ 		usage_bits |= RD::TEXTURE_USAGE_INPUT_ATTACHMENT_BIT;
++		// NGX clears its destination with vkCmdClearColorImage.
++		usage_bits |= RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+ 		create_texture(RB_SCOPE_BUFFERS, RB_TEX_COLOR_UPSCALED, get_base_data_format(), usage_bits, RD::TEXTURE_SAMPLES_1, target_size);
+ 	}
+ }
+diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
+index eceb8b7..22505ad 100644
+--- a/servers/rendering/rendering_device.cpp
++++ b/servers/rendering/rendering_device.cpp
+@@ -29,6 +29,7 @@
+ /**************************************************************************/
+ 
+ #include "rendering_device.h"
++#include "drivers/vulkan/racer_dlss.h"
+ #include "rendering_device.compat.inc"
+ 
+ #include "core/config/engine.h"
+@@ -9138,6 +9139,10 @@ void RenderingDevice::finalize() {
+ 		_flush_and_stall_for_all_frames(false);
+ 	}
+ 
++	if (this == get_singleton()) {
++		RacerDLSS::shutdown();
++	}
++
+ 	// Wait for transfer workers to finish.
+ 	_submit_transfer_workers();
+ 	_wait_for_transfer_workers();
+diff --git a/servers/rendering/rendering_device_graph.cpp b/servers/rendering/rendering_device_graph.cpp
+index 5518a03..c038cbe 100644
+--- a/servers/rendering/rendering_device_graph.cpp
++++ b/servers/rendering/rendering_device_graph.cpp
+@@ -1969,6 +1969,7 @@ void RenderingDeviceGraph::add_driver_callback(RDD::DriverCallback p_callback, v
+ 	int32_t command_index;
+ 	RecordedDriverCallbackCommand *command = static_cast<RecordedDriverCallbackCommand *>(_allocate_command(sizeof(RecordedDriverCallbackCommand), command_index));
+ 	command->type = RecordedCommand::TYPE_DRIVER_CALLBACK;
++	command->self_stages = RDD::PIPELINE_STAGE_ALL_COMMANDS_BIT;
+ 	command->callback = p_callback;
+ 	command->userdata = p_userdata;
+ 	_add_command_to_graph((ResourceTracker **)p_trackers.ptr(), (ResourceUsage *)p_usages.ptr(), p_trackers.size(), command_index, command);
