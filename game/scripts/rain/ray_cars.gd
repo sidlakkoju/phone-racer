@@ -78,7 +78,9 @@ func collect(car: Car, emit: Callable) -> void:
 		return
 	var key := car.definition.model_path() + "|" + car.definition.trim
 	var paint := car.body_color.srgb_to_linear()
-	_emit_parts(model.scene, key, paint, emit)
+	# Use the diffuse response for matte panels on secondary desktop rays.
+	# The compact Metal mesh shares one body ID across all paints.
+	_emit_parts(model.scene, key, paint, emit, model.matte_paint and not compact)
 	var roadster := car.definition.id == "roadster"
 	var caliper := Color.TRANSPARENT
 	if roadster and not compact:
@@ -89,27 +91,28 @@ func collect(car: Car, emit: Callable) -> void:
 		var rim := Car.Rims.active(wheel) if roadster else wheel.spinner.get_node_or_null(name) as MeshInstance3D
 		if rim == null or rim.mesh == null:
 			continue
-		# The watched Roadster removes the aero cover from the same GLB.
-		var variant := key + "|" + name + str(rim.mesh.get_surface_count())
+		var variant := key + "|" + name
 		if roadster:
 			variant += "|" + car.roadster_rims
-		_emit_parts(wheel.spinner, variant, paint, emit, rim, caliper)
+		_emit_parts(wheel.spinner, variant, paint, emit, false, rim, caliper)
 
 
-func _emit_parts(root: Node3D, key: String, paint: Color, emit: Callable, rim: MeshInstance3D = null, caliper := Color.TRANSPARENT) -> void:
+func _emit_parts(root: Node3D, key: String, paint: Color, emit: Callable, matte: bool, rim: MeshInstance3D = null, caliper := Color.TRANSPARENT) -> void:
 	if not _cache.has(key):
 		_cache[key] = _bake(root, rim)
 	for batch: Batch in _cache[key]:
 		var frame := root.get_node(batch.path) as Node3D
 		var color: Color = paint if batch.kind == PAINT else COLORS[batch.kind]
+		var kind := TRIM if matte and batch.kind == PAINT else batch.kind
 		if batch.enamel:
 			color = caliper
+			kind = PAINT
 		elif batch.tint.a > 0.0:
 			color = batch.tint
 		if smooth_glass and batch.kind == GLASS and batch.normals.size() == batch.vertices.size():
 			emit.call(batch.vertices, batch.indices, color, batch.kind, frame, Transform3D.IDENTITY, batch.normals)
 		else:
-			emit.call(batch.vertices, batch.indices, color, PAINT if batch.enamel else batch.kind, frame, Transform3D.IDENTITY)
+			emit.call(batch.vertices, batch.indices, color, kind, frame, Transform3D.IDENTITY)
 
 
 func _bake(root: Node3D, rim: MeshInstance3D) -> Array[Batch]:
@@ -141,7 +144,7 @@ func _bake(root: Node3D, rim: MeshInstance3D) -> Array[Batch]:
 			# Separate the coated surfaces on desktop. Repainting can reuse
 			# the same geometry. Metal has a fixed six-material palette.
 			var enamel := not compact and mat.resource_name == "caliper_enamel"
-			var face := not compact and name == "FittedWheel" and mat.resource_name == "rim_face"
+			var face := not compact and mat.resource_name in ["rim_disc", "rim_face"]
 			var group := mat.resource_name if enamel or face else str(kind)
 			if not by_kind.has(group):
 				var batch := Batch.new()

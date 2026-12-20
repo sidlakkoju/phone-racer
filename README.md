@@ -231,7 +231,7 @@ On the GT3 RS, select either door to open or close it independently. Select the 
 
 On the car screen, choose **Lineup** (G) to see the starting grid and click a car. The arrow keys also change the selection. Drag to rotate the selected car.
 
-With the Roadster selected, choose **Rims + Brakes** (R) beside the paint colours. Tap **Stock**, **Apex** (graphite with a polished lip) or **Forge** (satin bronze), or use the arrow keys. Pick a **Calipers** swatch or press C to cycle colours. **Brakes** (B) takes the rear wheel off for a close look at the caliper and carbon-ceramic disc. Press B again to refit it.
+With the Roadster selected, choose **Rims + Brakes** (R) beside the paint colours. Select **Stock** (white aero inserts), **Aero Disc** (the vented cover seen on the display car), **Apex** (graphite with a polished lip) or **Forge** (satin bronze). The arrow keys cycle through the wheels. The first paint swatch is **Ano White**, a matte off-white. Pick a **Calipers** swatch or press C to cycle colours. **Brakes** (B) takes the rear wheel off for a close look at the caliper and carbon-ceramic disc. Press B again to refit it.
 
 Drag to orbit and scroll to zoom. **Whole car** or Space switches between the wheel and the full car. **Done**, Enter or Esc returns to the garage with all four wheels fitted. The rim and caliper choices are saved independently on this device and change only the appearance of your Roadster.
 

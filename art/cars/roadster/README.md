@@ -239,7 +239,7 @@ Set by the project owner:
 - Front fender crease is softer than the real car.
 - Side repeater lower panel has no step.
 - Top Gear's car carries its pressure tank behind the seats under the rear hatch, with both seats in place. Ours has one tank there and one where the passenger seat would be (the `rocket` trim).
-- The six-spoke wheel follows the press photos and the Petersen car. The flat covers seen on some Rocket display cars remain a possible variant.
+- The six-spoke wheel follows the press photos and the Petersen car. The **Aero Disc** option recreates the alternative wheel in the Rocket display photo. The diameter of the cover, paired bridges and recessed centre are estimated from the photo. The weave is a material approximation. Rebuild the option from the repo root after import with `PHONE_RACER_PORT=0 godot --headless --path game --script ../art/cars/roadster/scripts/build_rims.gd -- disc`.
 - Godot generates mesh LODs on import. The source has no separate low-detail cabin.
 
 `LOG.md` has the history.

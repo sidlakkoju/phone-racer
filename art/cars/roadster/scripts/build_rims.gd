@@ -2,21 +2,26 @@ extends SceneTree
 
 ## From the repo root, after importing the game:
 ## godot --headless --path game --script ../art/cars/roadster/scripts/build_rims.gd
+## Append -- disc to rebuild just the carbon covers.
 ## Bake one wheel per axle. Reading back the imported surfaces and rebuilding
 ## the picking triangles during a swap stalls the render thread.
 var _dark: SurfaceTool
 var _bright: SurfaceTool
 var _face: SurfaceTool
 var _edge: SurfaceTool
+var _covered := false
 
 
 func _initialize() -> void:
 	var model := CarCatalog.find("roadster").model_scene().instantiate()
-	for style in ["apex", "forge"]:
+	var selected := OS.get_cmdline_user_args()
+	for style in ["apex", "forge", "disc"]:
+		if not selected.is_empty() and style not in selected:
+			continue
 		var wheels := Resource.new()
 		for key in ["fr", "rr"]:
 			var node := model.find_child("wheel_" + key, true, false) as MeshInstance3D
-			var mesh := _build(node.mesh, key == "fr", style == "forge")
+			var mesh := _build(node.mesh, key == "fr", style)
 			mesh.set_meta("pick_shape", mesh.create_trimesh_shape())
 			wheels.set_meta("front" if key == "fr" else "rear", mesh)
 		var path := "res://cars/roadster/rims_%s.res" % style
@@ -29,7 +34,7 @@ func _initialize() -> void:
 	quit()
 
 
-func _build(stock: ArrayMesh, front: bool, bronze: bool) -> ArrayMesh:
+func _build(stock: ArrayMesh, front: bool, style: String) -> ArrayMesh:
 	# Keep the imported tyre, including the sidewall UVs, contact shading
 	# and all LODs. Materials are linked to the live model by name on load.
 	var mesh := stock.duplicate() as ArrayMesh
@@ -53,7 +58,16 @@ func _build(stock: ArrayMesh, front: bool, bronze: bool) -> ArrayMesh:
 	var h := stock.get_aabb().size.x * 0.5
 	var r := 0.288 if front else 0.306
 	var x := h - 0.010
+	var bronze := style == "forge"
+	_covered = style == "disc"
 	_barrel(x, r, bronze)
+	if _covered:
+		_disc(stock, x, r)
+		_finish(mesh, _dark, "metal_dark", Color("202127"), 0.47, 0.48)
+		_finish(mesh, _bright, "aluminium", Color("bfc0c1"), 0.83, 0.30)
+		_finish(mesh, _face, "rim_face", Color("47484b"), 0.22, 0.42)
+		_finish(mesh, _edge, "rim_edge", Color("56585c"), 0.62, 0.33)
+		return mesh
 	_hub(x - (0.041 if front else 0.056))
 	_spokes(x, r, bronze, front)
 	_finish(mesh, _dark, "metal_dark", Color("272831"), 0.61, 0.41)
@@ -69,6 +83,11 @@ func _finish(mesh: ArrayMesh, surface: SurfaceTool, key: String, color: Color, m
 	material.albedo_color = color
 	material.metallic = metal
 	material.roughness = rough
+	if _covered and surface == _face:
+		material.normal_enabled = true
+		material.normal_texture = load("res://cars/roadster/roadster_carbon_weave_n.png")
+		material.normal_scale = 0.56
+		surface.generate_tangents()
 	surface.set_material(material)
 	surface.index()
 	surface.commit(mesh)
@@ -83,6 +102,10 @@ func _quad(s: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, smoot
 			var radial := Vector3(0, p.y, p.z).normalized()
 			var across := Vector3(0, normal.y, normal.z)
 			n = Vector3.RIGHT * normal.x + radial * signf(radial.dot(across)) * across.length()
+		if _covered and s == _face:
+			# Same weave pitch as the Roadster's carbon sill. Lay the cloth
+			# across the whole disc with no radial seam or pinching at the hub.
+			s.set_uv(Vector2(p.y, p.z) * 18.0)
 		s.set_normal(n)
 		s.add_vertex(p)
 
@@ -109,7 +132,46 @@ func _barrel(x: float, r: float, bronze: bool) -> void:
 			Vector2(x, r), Vector2(x, r - 0.003), Vector2(x - 0.003, r - 0.006),
 			Vector2(x - 0.010, r - 0.009), Vector2(x - 0.023, r - 0.011),
 			Vector2(-x + 0.012, r - 0.011), Vector2(-x, r), Vector2(-x + 0.012, r + 0.002)],
-			[_dark, lip, lip, lip, _dark, _dark, _dark, _dark, _dark], 128)
+			[_dark, lip, lip, lip, _dark, _dark, _dark, _dark, _dark], 96 if _covered else 128)
+
+
+func _disc(stock: ArrayMesh, x: float, r: float) -> void:
+	# Rocket display car. The cover ends inside the bead, leaving a real
+	# vent around it. A shallow bevel rolls into the tapered centre well.
+	var cover := r * 0.88
+	var opening := cover * 0.26
+	var cap := x - 0.045
+	_turn([Vector2(cap - 0.006, 0.034), Vector2(x - 0.020, cover),
+			Vector2(x - 0.004, cover), Vector2(x - 0.002, cover - 0.002),
+			Vector2(x - 0.001, opening + 0.002), Vector2(x - 0.002, opening),
+			Vector2(x - 0.004, opening - 0.001), Vector2(cap - 0.003, 0.035),
+			Vector2(cap - 0.005, 0.031), Vector2(cap - 0.002, 0.031),
+			Vector2(cap, 0.028), Vector2(cap, 0.0001)],
+			[_dark, _dark, _edge, _face, _face, _edge, _edge, _dark, _dark, _edge, _edge])
+	# Six paired bridges at the lip. The thin polished crests sit just below
+	# the cover, with the webs going back into the shadow of the barrel.
+	for i in 6:
+		for side in [-1.0, 1.0]:
+			_arm(i * TAU / 6.0 + side * 0.12, [
+				[cover - 0.005, 0.0, 0.0036, x - 0.005],
+				[r - 0.006, 0.0, 0.0040, x - 0.003],
+			])
+	# Reuse the raised badge from the imported factory cap. Its front faces
+	# are the only "rim" triangles inside the 30 mm radius.
+	for i in stock.get_surface_count():
+		if stock.surface_get_material(i).resource_name != "rim":
+			continue
+		var arrays := stock.surface_get_arrays(i)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		for j in range(0, indices.size(), 3):
+			var first := points[indices[j]]
+			if Vector2(first.y, first.z).length_squared() >= 0.030 * 0.030:
+				continue
+			for k in 3:
+				var p := points[indices[j + k]]
+				_dark.set_normal(Vector3.RIGHT)
+				_dark.add_vertex(Vector3(cap + 0.0008, p.y, p.z))
 
 
 func _hub(x: float) -> void:
@@ -153,7 +215,8 @@ func _arm(angle: float, rows: Array) -> void:
 	# Chamfered shoulders, a raised ridge, and deep black pocket walls.
 	var section := [[-1.0, 0.033], [-1.0, 0.006], [-0.8, 0.002], [0.22, 0.0],
 			[0.82, 0.003], [1.0, 0.005], [1.0, 0.033]]
-	var bands := [_dark, _edge, _face, _face, _edge, _dark, _dark]
+	var crest := _bright if _covered else _face
+	var bands := [_dark, _edge, crest, crest, _edge, _dark, _dark]
 	var last: Array[Vector3] = []
 	for row: Array in rows:
 		var ring: Array[Vector3] = []

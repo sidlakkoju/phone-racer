@@ -18,8 +18,7 @@ func start(drive: DriveScene) -> void:
 	drive.add_child(self)
 	mirror = SubViewport.new()
 	mirror.transparent_bg = true
-	# Use the full wheel geometry. At this resolution the imported shadow
-	# mesh can otherwise select a missing index buffer on the open rims.
+	# Keep the reflected wheels on the same geometry as the primary view.
 	mirror.mesh_lod_threshold = 0.0
 	mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	mirror.positional_shadow_atlas_size = 0

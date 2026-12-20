@@ -154,8 +154,10 @@ func setup(car: Car, model: CarModel) -> void:
 		gm.set_shader_parameter("sharpness", 1.5)
 		gm.set_shader_parameter("core", 0.07 if _covered else 0.2)
 		_head_glare.append(g)
-	for t in tails:
-		_tail_glare.append(_glare(t + Vector3(0.0, 0.0, 0.015), Vector3(0.0, 0.0, 1.0), TAIL_COLOR, 0.32))
+	# The continuous rear ribbon has no pair of point sources at its ends.
+	if not _ribbon:
+		for t in tails:
+			_tail_glare.append(_glare(t + Vector3(0.0, 0.0, 0.015), Vector3(0.0, 0.0, 1.0), TAIL_COLOR, 0.32))
 	rear = OmniLight3D.new()
 	rear.name = "TailGlow"
 	rear.position = back + Vector3(0.0, -0.1, 0.5)

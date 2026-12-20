@@ -25,6 +25,7 @@ func _run() -> void:
 func _car(id: String) -> void:
 	var car := Car.new()
 	car.definition = CarCatalog.find(id)
+	car.body_color = car.definition.paint(0)
 	root.add_child(car)
 	var shell := car.model().scene
 	var wheel := car.find_child("wheel_fl", true, false) as MeshInstance3D
@@ -39,12 +40,27 @@ func _car(id: String) -> void:
 	adapter.update(true, false)
 	_check(shell.has_node("Pilot") and not shell.has_node("Windscreen"), id + " dry cockpit")
 	_check(adapter.paint.next_pass == null and not adapter.screen.get_shader_parameter("wet"), id + " dry lacquer and glass")
+	var panels := car.model().paint_material
+	_check(adapter.paint.get_shader_parameter("matte") == (id == "roadster"), id + " default catalog finish")
+	if id == "roadster":
+		_check(panels.roughness > 0.6 and panels.metallic == 0.0 and not panels.clearcoat_enabled, "Ano White has no metallic flake or clearcoat")
 	var tint := car.definition.paint(1)
 	car.set_paint(tint)
 	_check(adapter.paint.get_shader_parameter("base") == tint and not adapter.paint.get_shader_parameter("racing"), id + " catalog paint")
 	if id == "roadster":
-		_check(wheel.mesh.get_surface_count() == original.get_surface_count() - 1, "Roadster opens the aero inserts")
-		_check(shell.has_node("CabinOutlets") and shell.has_node("OpticsAndGuards"), "Roadster interior and exterior hardware")
+		_check(not adapter.paint.get_shader_parameter("matte") and panels.roughness < 0.6, "changing color restores the original gloss")
+		car.set_paint(car.definition.paint(0))
+		car.model()._update_finish()
+		_check(panels.next_pass == null and not panels.clearcoat_enabled and adapter.paint.get_shader_parameter("matte"), "relighting keeps Ano White matte")
+		car.set_paint(tint)
+		var covers := false
+		for i in wheel.mesh.get_surface_count():
+			covers = covers or wheel.mesh.surface_get_material(i).resource_name == "rim_disc"
+		_check(wheel.mesh == original and covers, "Roadster keeps the factory aero inserts")
+		_check(shell.has_node("CabinOutlets") and shell.find_children("DoorSeals", "", true, false).size() == 2, "Roadster interior and door seals")
+		_check(car._lights._tail_glare.is_empty(), "Roadster tail ribbon has no discrete glare sprites")
+		var bar := shell.get_node("light_bar_front") as MeshInstance3D
+		_check(bar.get_active_material(0) == adapter.optics[car.model().drl_material], "factory running light uses the continuous diffuser")
 		var tail := shell.get_node("light_tail") as MeshInstance3D
 		var lens := tail.get_active_material(0) as ShaderMaterial
 		for state in ["off", "on"]:

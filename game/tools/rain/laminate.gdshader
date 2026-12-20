@@ -4,6 +4,7 @@ render_mode depth_draw_always, cull_disabled;
 // Exterior view of the laminated windshield and door glass. The roof is
 // opaque and is shaded separately. Positions follow the original GLB.
 uniform bool windscreen;
+uniform bool roadster;
 uniform bool wet = true;
 uniform float air;
 #include "res://scripts/rain/runoff.gdshaderinc"
@@ -49,14 +50,15 @@ void fragment() {
 	vec3 slope = dFdx(VERTEX) * dot(dFdx(grid), q) + dFdy(VERTEX) * dot(dFdy(grid), q);
 	NORMAL = normalize(NORMAL + normalize(slope + vec3(1e-12)) * (0.95 * drop));
 	float edge = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	ALBEDO = mix(vec3(0.004, 0.013, 0.016), vec3(0.001), frit);
-	ROUGHNESS = 0.034 + 0.09 * veil + 0.05 * drop;
-	SPECULAR = 0.5;
+	vec3 tint = roadster ? vec3(0.018, 0.013, 0.011) : vec3(0.004, 0.013, 0.016);
+	ALBEDO = mix(tint, vec3(0.001), frit);
+	ROUGHNESS = (roadster ? 0.106 : 0.034) + 0.09 * veil + 0.05 * drop;
+	SPECULAR = roadster ? 0.34 : 0.5;
 	vec2 offset = q / r + vec2(0.17, -0.57);
 	EMISSION = vec3(0.77, 0.88, 1.0) * drop * (0.04 + 0.89 * exp(-11.0 * dot(offset, offset)));
-	// The air-glass interface adds a neutral highlight over the slightly
-	// green interlayer. More of the cabin shows through head-on.
-	CLEARCOAT = 0.82;
+	// The Roadster has a darker, smoke-tinted canopy.
+	CLEARCOAT = roadster ? 0.16 : 0.82;
 	CLEARCOAT_ROUGHNESS = 0.032 + 0.05 * veil;
-	ALPHA = mix(windscreen ? 0.69 : 0.77, 1.0, min(1.0, frit + 1.35 * edge + drop));
+	float opacity = roadster ? (windscreen ? 0.78 : 0.88) : (windscreen ? 0.69 : 0.77);
+	ALPHA = mix(opacity, 1.0, min(1.0, frit + 1.35 * edge + drop));
 }

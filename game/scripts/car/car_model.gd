@@ -7,6 +7,7 @@ extends Node3D
 const Actuators := preload("res://scripts/car/car_actuators.gd")
 const Finish := preload("res://scripts/car/car_finish.gd")
 const Shadow := preload("res://scripts/car/car_shadow.gd")
+const Suspension := preload("res://scripts/car/roadster_suspension.gd")
 const WHEEL_KEYS := ["fl", "fr", "rl", "rr"]
 # Hub travel relative to the wheel openings in art/cars/wheel_wells.py.
 # These are visual limits only, independent of the simulated bump stops.
@@ -32,6 +33,9 @@ var scene: Node3D
 var rest_y: float
 var bump: Vector2
 var paint_material: StandardMaterial3D
+var matte_paint := false
+var _roadster_paint: StandardMaterial3D
+var _ano_white: Color
 var brake_material: StandardMaterial3D
 var reverse_material: StandardMaterial3D
 var tail_material: StandardMaterial3D
@@ -43,6 +47,7 @@ var tach_needle: Node3D
 var needle_rpm := 0.0
 var readout: Label3D
 var actuators: Actuators
+var suspension: Suspension
 var _steering_rest: Transform3D
 var _steering_axis := Vector3.FORWARD
 # Half the lock-to-lock turn of a steer-by-wire yoke, from the model's
@@ -114,6 +119,11 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color, s
 		for n in _find_all(scene, "branding"):
 			n.visible = false
 	if def.id == "roadster":
+		suspension = Suspension.new()
+		add_child(suspension)
+		for w: Car.Wheel in wheels:
+			suspension.pose(w, w.pivot.position - position)
+		_ano_white = def.paint(0)
 		_screen = _find(scene, "screen") as MeshInstance3D
 	elif def.id == "gt3rs":
 		_screen = _find(scene, "screen_gt3rs") as MeshInstance3D
@@ -133,8 +143,23 @@ func read_steering_lock() -> void:
 
 
 func set_paint(color: Color) -> void:
-	if paint_material != null:
-		paint_material.albedo_color = color
+	if paint_material == null:
+		return
+	paint_material.albedo_color = color
+	if _roadster_paint == null:
+		return
+	# A single per-car material backs every panel, including moving ones.
+	# Restore the imported finish when switching away from Ano White.
+	matte_paint = color.is_equal_approx(_ano_white)
+	paint_material.metallic = 0.0 if matte_paint else _roadster_paint.metallic
+	paint_material.metallic_specular = 0.32 if matte_paint else _roadster_paint.metallic_specular
+	paint_material.roughness = 0.67 if matte_paint else _roadster_paint.roughness
+	paint_material.clearcoat_enabled = not matte_paint and _roadster_paint.clearcoat_enabled
+	if Finish.active():
+		if matte_paint:
+			paint_material.next_pass = null
+		else:
+			Finish.set_coat(paint_material, _coated)
 
 
 func set_interior_view(on: bool, car: Car) -> void:
@@ -291,10 +316,10 @@ func _setup_materials(paint: Color, roadster: bool) -> void:
 			if key.begins_with("paint"):
 				if paint_material == null:
 					paint_material = m.duplicate() as StandardMaterial3D
-					paint_material.albedo_color = paint
-					# Preserve the Roadster's pearl base and lacquer from Blender.
-					# Legacy models rely on the original shared paint defaults.
-					if not roadster:
+					if roadster:
+						_roadster_paint = m
+					else:
+						# Legacy models rely on the original shared paint defaults.
 						paint_material.metallic = 0.6
 						paint_material.roughness = 0.32
 						paint_material.clearcoat_enabled = true
@@ -302,6 +327,7 @@ func _setup_materials(paint: Color, roadster: bool) -> void:
 						paint_material.clearcoat_roughness = 0.04
 					if Finish.active():
 						Finish.paint(paint_material)
+					set_paint(paint)
 				mi.set_surface_override_material(s, paint_material)
 			elif key.begins_with("glass") and m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 				# The hatch glass extends over the cabin and meets the fixed roof.
@@ -450,7 +476,7 @@ func _update_finish() -> void:
 	# Rain also switches the headlights on. Keep reflecting its bright sky.
 	_web_night = Graphics.flood
 	_coated = _coat_watched and not _web_night
-	if paint_material != null:
+	if paint_material != null and not matte_paint:
 		Finish.set_coat(paint_material, _coated)
 	for g in _web_glass:
 		_set_surface(g[0], g[1], g[3] if _web_night else g[2])

@@ -18,7 +18,6 @@ var light_settings: Array = []
 var optics: Dictionary = {}
 var surfaces: Array = []
 var parts: Array[Node] = []
-var rims: Dictionary = {}
 var paint: ShaderMaterial
 var screen: ShaderMaterial
 var mirror: RearView
@@ -88,6 +87,7 @@ func update(watched: bool, raining: bool) -> void:
 func set_paint(color: Color) -> void:
 	if paint != null:
 		paint.set_shader_parameter("base", color)
+		paint.set_shader_parameter("matte", model.matte_paint)
 
 
 func bind_screen(blade: Node) -> void:
@@ -112,9 +112,6 @@ func _detail() -> void:
 	for mi: MeshInstance3D in car.find_children("*", "MeshInstance3D", true, false):
 		if mi.mesh == null or mi.material_override != null:
 			continue
-		if roadster and mi.name.match("wheel_??"):
-			rims[mi] = mi.mesh
-			Detail.open_wheel(mi)
 		for i in mi.mesh.get_surface_count():
 			var source := mi.mesh.surface_get_material(i) as StandardMaterial3D
 			if source == null:
@@ -137,8 +134,6 @@ func _detail() -> void:
 				layer = _tyre(mi, base)
 			elif roadster and base in [model.tail_material, model.drl_material, model.head_material]:
 				layer = _optics(base)
-			elif roadster and mi.name in ["branding_plate", "branding_text"]:
-				layer = _plate(mi, base, key)
 			elif mi.name == "glass_headlights":
 				layer = base.duplicate()
 				beaded.append(layer)
@@ -175,17 +170,12 @@ func _detail() -> void:
 
 func _glass(mi: MeshInstance3D, base: StandardMaterial3D, key: String) -> Material:
 	if roadster and base.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
-		var roof := base.duplicate() as StandardMaterial3D
-		roof.albedo_color = Color("#1c2c30")
-		roof.metallic = 0.48
-		roof.roughness = 0.068
-		roof.clearcoat_enabled = true
-		roof.clearcoat = 1.0
-		roof.clearcoat_roughness = 0.04
+		var roof := Detail.roof_glass(base)
 		beaded.append(roof)
 		return roof
 	var pane := ShaderMaterial.new()
 	pane.shader = preload("laminate.gdshader")
+	pane.set_shader_parameter("roadster", roadster)
 	if key == "glass_ws" or (not roadster and mi.name == "glass"):
 		screen = pane
 		screen.resource_name = "LaminatedScreen"
@@ -230,21 +220,6 @@ func _sync_lamps() -> void:
 		optics[source].set_shader_parameter("power", source.emission_energy_multiplier)
 
 
-func _plate(mi: MeshInstance3D, source: StandardMaterial3D, key: String) -> StandardMaterial3D:
-	var stamp := source.duplicate() as StandardMaterial3D
-	if mi.name == "branding_text":
-		stamp.albedo_color = Color("#f1e4ba")
-		stamp.metallic = 0.22
-		stamp.emission_enabled = true
-		stamp.emission = Color("#f1e4ba")
-		stamp.emission_energy_multiplier = 0.18
-	else:
-		stamp.albedo_color = Color("#21262b") if key == "plate" else Color("#83827c")
-		stamp.metallic = 0.56
-	stamp.roughness = 0.31
-	return stamp
-
-
 func _remove_detail() -> void:
 	if paint == null:
 		return
@@ -262,11 +237,8 @@ func _remove_detail() -> void:
 		part.free()
 	for s in surfaces:
 		model._set_surface(s[0], s[1], s[2])
-	for wheel in rims:
-		wheel.mesh = rims[wheel]
 	parts.clear()
 	surfaces.clear()
-	rims.clear()
 	tinted.clear()
 	beaded.clear()
 	screen = null

@@ -86,9 +86,9 @@ func _finish(key: String) -> ShaderMaterial:
 			shine = 1.0
 		"glass", "glass_ws":
 			shine = 0.27
-		"rim", "rim_face", "rim_edge", "aluminium", "titanium", "wheel_frame", "wheel_gold", "silver_dark":
+		"rim", "rim_disc", "rim_face", "rim_edge", "aluminium", "titanium", "wheel_frame", "wheel_gold", "silver_dark":
 			shine = 0.72
-		"carbon", "gloss_black", "rim_disc", "metal_dark":
+		"carbon", "gloss_black", "metal_dark":
 			shine = 0.27
 		"light_tail":
 			mat.set_shader_parameter("lamp", Color("ff1611"))

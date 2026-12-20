@@ -5,6 +5,7 @@ render_mode cull_disabled;
 // active wing and hood flap. Local decals therefore stay on the moving parts.
 uniform vec3 base : source_color = vec3(0.035, 0.394, 0.352);
 uniform bool racing = true;
+uniform bool matte;
 uniform bool wet = true;
 uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
 varying vec3 panel;
@@ -35,13 +36,10 @@ void fragment() {
 	vec3 ink = vec3(0.006, 0.014, 0.022);
 	float px = max(0.00015, 0.55 * max(length(dFdx(p)), length(dFdy(p))));
 	float view = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	// Metallic flakes reflect the lightest hue face on, with a deeper
-	// edge colour below the grazing reflection of the clear layer.
+	// Smooth pigment under a uniform lacquer. Keep the panel normals
+	// intact so a strip light stays continuous as it crosses the fender.
 	float pearl_coat = smoothstep(0.28, 0.75, min(base.r, min(base.g, base.b)));
-	vec3 pigment = base * (0.58 + 1.10 * view);
-	// Pearlescent whites pick up a cooler grazing tint without washing
-	// out the silhouette in backlight.
-	pigment *= mix(vec3(1.0), mix(vec3(0.68, 0.79, 0.91), vec3(0.93, 0.91, 0.87), view), pearl_coat);
+	vec3 pigment = matte ? base * COLOR.rgb : base * (0.76 + 0.56 * view);
 	float vinyl = 0.0;
 	if (racing) {
 		float band = edge(abs(p.x + 0.315) - 0.106, px);
@@ -61,31 +59,33 @@ void fragment() {
 		pigment = mix(pigment, pearl, ring);
 		vinyl = max(vinyl, max(disc, ring));
 	}
-	// Spray leaving the front shoulder streaks up and aft. Use both a
-	// broad damp stain and smaller deposits picked up behind each wheel.
-	vec2 st = vec2(p.z + 0.53 * p.x, p.y - 0.115 * p.z);
-	vec4 dust = texture(grain, st * vec2(0.61, 2.4));
-	vec4 flecks = texture(grain, st * vec2(4.6, 7.0));
-	float wake = smoothstep(-1.24, -0.96, p.z) * (1.0 - smoothstep(-0.91, 0.5, p.z));
-	wake += smoothstep(1.70, 1.95, p.z);
-	float limit = 0.39 + 0.23 * wake + 0.24 * (dust.g - 0.5);
-	float grime = (1.0 - smoothstep(0.17, limit, p.y))
-		* smoothstep(0.29, 0.8, 0.42 * dust.r + 0.58 * flecks.g);
-	// Fine flakes and clearcoat texture are filtered with the surface
-	// footprint, so the flanks keep a stable reflection from chase distance.
-	vec2 uv = vec2(p.x + p.z, p.y + p.z * 0.28);
-	vec4 peel = texture(grain, uv * 5.3);
-	vec3 flake = texture(grain, uv * 31.7).rgb - 0.5;
-	if (!wet) grime *= 0.32;
-	float metal = (1.0 - vinyl) * (1.0 - grime);
-	pigment *= 1.0 + metal * 0.16 * flake.r;
-	// Subtle waviness beneath the lacquer. Limit micro-normal variation
-	// as the footprint grows so reflected trees stay stable at speed.
-	vec3 micro = (peel.rgb - 0.5) * 0.018 + flake * 0.028;
-	NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX * MODEL_MATRIX) * micro * (1.0 - smoothstep(0.0008, 0.0045, px)));
+	float grime = 0.0;
+	if (wet) {
+		// Spray leaving the front shoulder streaks up and aft. Use both a
+		// broad damp stain and smaller deposits picked up behind each wheel.
+		vec2 st = vec2(p.z + 0.53 * p.x, p.y - 0.115 * p.z);
+		vec4 dust = texture(grain, st * vec2(0.61, 2.4));
+		vec4 flecks = texture(grain, st * vec2(4.6, 7.0));
+		float wake = smoothstep(-1.24, -0.96, p.z) * (1.0 - smoothstep(-0.91, 0.5, p.z));
+		wake += smoothstep(1.70, 1.95, p.z);
+		float limit = 0.39 + 0.23 * wake + 0.24 * (dust.g - 0.5);
+		grime = (1.0 - smoothstep(0.17, limit, p.y))
+			* smoothstep(0.29, 0.8, 0.42 * dust.r + 0.58 * flecks.g);
+	}
 	ALBEDO = mix(pigment, vec3(0.129, 0.109, 0.083), 0.29 * grime);
-	METALLIC = 0.08 + (0.5 + 0.08 * pearl_coat) * metal;
-	ROUGHNESS = (wet ? 0.152 : 0.188) + 0.057 * peel.b + 0.12 * grime + 0.011 * flake.g;
-	CLEARCOAT = 1.0 - 0.25 * grime;
-	CLEARCOAT_ROUGHNESS = (wet ? 0.023 : 0.048) + 0.02 * peel.g + 0.08 * grime;
+	if (matte) {
+		// Water beads are a separate pass. The panel stays diffuse between drops.
+		METALLIC = 0.0;
+		SPECULAR = 0.32;
+		ROUGHNESS = wet ? 0.59 : 0.67;
+		CLEARCOAT = 0.0;
+		CLEARCOAT_ROUGHNESS = 0.5;
+	} else {
+		float metal = (1.0 - vinyl) * (1.0 - grime);
+		METALLIC = 0.08 + (0.5 + 0.08 * pearl_coat) * metal;
+		SPECULAR = 0.5;
+		ROUGHNESS = (wet ? 0.18 : 0.22) + 0.12 * grime;
+		CLEARCOAT = 1.0 - 0.25 * grime;
+		CLEARCOAT_ROUGHNESS = (wet ? 0.04 : 0.07) + 0.08 * grime;
+	}
 }

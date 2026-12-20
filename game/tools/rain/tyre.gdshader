@@ -24,8 +24,7 @@ void fragment() {
 	ALBEDO = vec3(0.94, 0.98, 1.0) * (ink * 1.15 + letters * 0.12 + ring * 0.07);
 	NORMAL_MAP = texture(relief, UV).rgb;
 	NORMAL_MAP_DEPTH = 1.6;
-	SPECULAR = 0.39;
-	ROUGHNESS = mix(0.39, 0.56, wall) + letters * 0.12;
-	CLEARCOAT = mix(0.46, 0.18, wall);
-	CLEARCOAT_ROUGHNESS = 0.24;
+	// Dry moulded rubber has a broad sheen, not a lacquer layer.
+	SPECULAR = 0.32;
+	ROUGHNESS = mix(0.51, 0.62, wall) + letters * 0.09;
 }

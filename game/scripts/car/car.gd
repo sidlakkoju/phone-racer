@@ -785,6 +785,8 @@ func _pose_body(front: float, rear: float, weight := 1.0) -> void:
 		var travel := (hub_y - (pose * hub).y) / pose.basis.y.y
 		hub.y += clampf(travel, -CarModel.DROOP, _model.bump.x if w.front else _model.bump.y)
 		w.pivot.transform = pose.translated_local(hub)
+		if _model.suspension != null:
+			_model.suspension.pose(w, hub)
 
 
 # A few millimetres of tread flatten against the road. The extra height

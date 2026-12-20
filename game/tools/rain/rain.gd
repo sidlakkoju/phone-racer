@@ -2,7 +2,7 @@ extends Node
 ## Opt-in desktop experiment. Also works as a PHONE_RACER_BENCH scene hook.
 
 const WHEEL_COLORS := {
-	"rim_disc": Color("#56524e"), "rim": Color("#453933"),
+	"rim": Color("#453933"),
 	"wheel_frame": Color("#f7c079"), "wheel_hub": Color("#8d5935"),
 	"caliper_bronze": Color("#f36922")
 }
@@ -128,11 +128,12 @@ func _grid() -> void:
 
 func _roadster(car: Car) -> void:
 	var paint := car.model().paint_material
-	paint.metallic = 0.44
-	paint.roughness = 0.19
-	paint.clearcoat_enabled = true
-	paint.clearcoat = 1.0
-	paint.clearcoat_roughness = 0.05
+	if not car.model().matte_paint:
+		paint.metallic = 0.44
+		paint.roughness = 0.19
+		paint.clearcoat_enabled = true
+		paint.clearcoat = 1.0
+		paint.clearcoat_roughness = 0.05
 	if car == drive.car:
 		var enamel := ShaderMaterial.new()
 		enamel.shader = preload("enamel.gdshader")
@@ -152,14 +153,12 @@ func _roadster(car: Car) -> void:
 	for mesh: MeshInstance3D in car.find_children("*", "MeshInstance3D", true, false):
 		if mesh.mesh == null:
 			continue
-		if racing and car == drive.car and mesh.name.begins_with("wheel_"):
-			preload("detail.gd").open_wheel(mesh)
 		for i in mesh.mesh.get_surface_count():
 			var base := mesh.get_active_material(i) as StandardMaterial3D
 			if base == null:
 				continue
 			var key := base.resource_name.to_lower()
-			if key in WHEEL_COLORS and (key == "rim_disc" or (racing and car == drive.car)):
+			if key in WHEEL_COLORS and racing and car == drive.car:
 				var rim := base.duplicate() as StandardMaterial3D
 				rim.albedo_color = WHEEL_COLORS[key]
 				rim.metallic = 0.82

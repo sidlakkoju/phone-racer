@@ -86,6 +86,14 @@ func _car(id: String) -> void:
 	copy.free()
 
 
+func _face(mesh: Mesh, name: String) -> Color:
+	for i in mesh.get_surface_count():
+		var mat := mesh.surface_get_material(i) as StandardMaterial3D
+		if mat != null and mat.resource_name == name:
+			return mat.albedo_color.srgb_to_linear()
+	return Color.TRANSPARENT
+
+
 func _roadster_parts() -> void:
 	var car := Car.new()
 	car.definition = CarCatalog.find("roadster")
@@ -96,25 +104,22 @@ func _roadster_parts() -> void:
 	var desktop := Cars.new()
 	var colors := {}
 	var receive := func(_v, _i, color, kind, frame, _xf):
+		if color == car.body_color.srgb_to_linear():
+			colors.body = kind
 		if frame == wheel.spinner and kind == Cars.METAL and color != Cars.COLORS[Cars.METAL]:
 			colors.rim = color
 		if frame == wheel.steered and kind == Cars.PAINT:
 			colors.brake = color
 	var stock := geometry.car_mesh(car)
 	var previous := stock
-	for style in ["apex", "forge"]:
+	for style in ["apex", "forge", "disc"]:
 		car.set_roadster_rims(style)
 		var mesh := geometry.car_mesh(car)
 		var bounds := _validate(mesh, "Roadster " + style)
 		_check(bounds.size() == 6 and mesh[2].size() < 60000, style + " stays within the compact palette and triangle budget")
 		_check(not is_same(previous, mesh) and not is_same(stock, mesh), style + " has its own wheel geometry")
 		previous = mesh
-		var fitted := Car.Rims.active(wheel).mesh
-		var face := Color.TRANSPARENT
-		for i in fitted.get_surface_count():
-			var mat := fitted.surface_get_material(i) as StandardMaterial3D
-			if mat != null and mat.resource_name == "rim_face":
-				face = mat.albedo_color.srgb_to_linear()
+		var face := _face(Car.Rims.active(wheel).mesh, "rim_face")
 		for paint in ["blue", "yellow"]:
 			car.set_roadster_calipers(paint)
 			colors.clear()
@@ -124,9 +129,16 @@ func _roadster_parts() -> void:
 			_check(colors.get("brake") == coat.srgb_to_linear(), paint + " caliper follows the steering frame")
 			_check(is_same(mesh, geometry.car_mesh(car)), "Caliper colors share the Metal geometry")
 	car.set_roadster_rims("stock")
+	car.set_paint(car.definition.paint(0))
 	colors.clear()
 	desktop.collect(car, receive)
-	_check(not colors.has("rim") and is_same(stock, geometry.car_mesh(car)), "Restoring stock removes the fitted rim")
+	_check(colors.get("body") == Cars.TRIM, "Ano White uses diffuse secondary rays")
+	_check(colors.get("rim") == _face(Car.Rims.active(wheel).mesh, "rim_disc"), "Stock reflects the white covers")
+	_check(is_same(stock, geometry.car_mesh(car)), "Restoring stock removes the fitted rim")
+	car.set_paint(car.definition.paint(1))
+	colors.clear()
+	desktop.collect(car, receive)
+	_check(colors.get("body") == Cars.PAINT, "Switching paint restores glossy secondary rays")
 	car.free()
 
 

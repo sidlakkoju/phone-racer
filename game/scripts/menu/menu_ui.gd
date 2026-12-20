@@ -417,6 +417,15 @@ func _rim_icon(c: Vector2, radius: float, i: int) -> void:
 	var edge := Color("#edb579") if bronze else Color("#d7d9df")
 	draw_circle(c, radius, a(INK), true, -1, true)
 	draw_circle(c, radius * 0.85, a(edge), false, radius * 0.057, true)
+	if Car.Rims.IDS[i] == "disc":
+		for pair in 6:
+			for offset in [-0.12, 0.12]:
+				var dir := Vector2.UP.rotated(TAU * pair / 6 + offset)
+				draw_line(c + dir * radius * 0.68, c + dir * radius * 0.85, a(edge), radius * 0.05, true)
+		draw_circle(c, radius * 0.72, a(Color("#55585e")), true, -1, true)
+		draw_circle(c, radius * 0.20, a(INK), true, -1, true)
+		draw_circle(c, radius * 0.09, a(Color("#83868a")), true, -1, true)
+		return
 	if i == 0:
 		draw_circle(c, radius * 0.76, a(TEXT), true, -1, true)
 	var count := 10 if bronze else 6
@@ -435,10 +444,12 @@ func _rim_icon(c: Vector2, radius: float, i: int) -> void:
 
 func _rim_picker() -> void:
 	var i := menu().rim_index()
-	var compact := size.y < 800
-	var top := 178.0 if compact else 226.0
+	var compact := size.y < 875
+	var top := 178.0 if compact else 218.0
 	var w := minf(438.0, size.x * 0.34)
-	var pitch := 89.0 if compact else 104.0
+	var y := size.y - 120.0
+	# Reserve the caliper strip and the gap above the footer on short screens.
+	var pitch := minf(104.0, (y - top - 134.0) / Car.Rims.IDS.size())
 	stamp(Rect2(MARGIN + 10, 36, 172, 39), "ROADSTER", 25)
 	Graphite.slant(self, Vector2(MARGIN, top - 21), "WHEELS", Graphite.display(), 84 if compact else 116, a(TEXT), _xf, 5)
 	for j in Car.Rims.IDS.size():
@@ -447,14 +458,13 @@ func _rim_picker() -> void:
 		var on := j == i
 		pill(r, TEXT if on else (Color("#37383c") if over else Color(INK, 0.94)))
 		var at := Vector2(r.position.x, r.get_center().y)
-		_rim_icon(at + Vector2(56, 0), 35, j)
+		_rim_icon(at + Vector2(56, 0), minf(35.0, pitch * 0.39), j)
 		italic(at + Vector2(111, -2), Car.Rims.NAMES[j].to_upper(), 34, INK if on else TEXT, 900)
 		label(at + Vector2(111, 24), Car.Rims.FINISHES[j], 18, INK if on else Graphite.SOFT)
 		if on:
 			var check := at + Vector2(w - 34, -13)
 			draw_polyline(PackedVector2Array([check + Vector2(-9, 0), check + Vector2(-3, 6), check + Vector2(10, -8)]), INK, 4, true)
-	_caliper_swatches(top + 3 * pitch + 8, w)
-	var y := size.y - 120.0
+	_caliper_swatches(top + Car.Rims.IDS.size() * pitch + 8, w)
 	button(Rect2(MARGIN, y, 207, 72), "Done", _close_rims, true)
 	var brakes := "FIT WHEEL" if drive.showroom.brakes_visible() else "BRAKES"
 	button(Rect2(size.x - MARGIN - 472, y, 214, 72), brakes, _toggle_brakes, false, true, "brakes")

@@ -1,10 +1,9 @@
 extends RefCounted
 ## Small exterior fittings for the hero Roadster. Dimensions in metres in
-## the GLB's rest space. The window seals and releases ride on the doors.
+## the GLB's rest space. The seals move with the doors.
 
 const BLACK := Color("#14171b")
 const STEEL := Color("#737b84")
-const BRIGHT := Color("#d7dce0")
 var surface := SurfaceTool.new()
 
 
@@ -18,40 +17,33 @@ func apply(car: Car, race_trim := false) -> void:
 
 func hardware(car: Car, race_trim := false) -> Array[Node]:
 	var shell := car.model().scene
-	var parts: Array[Node] = [preload("body_trim.gd").new().fit(car)]
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_intake()
-	_lenses()
+	# Production bodywork and lamp housings come directly from the GLB.
+	var parts: Array[Node] = []
 	if race_trim:
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 		_tow_eye()
-	parts.append(_finish(shell, "IntakeAndOptics"))
-	for side in [-1.0, 1.0]:
-		var suffix := "l" if side < 0 else "r"
+		parts.append(_finish(shell, "TowEye"))
+	for suffix: String in ["l", "r"]:
 		var door := shell.find_child("door_" + suffix, true, false) as MeshInstance3D
 		var glass := shell.find_child("glass_door_" + suffix, true, false) as MeshInstance3D
 		if door != null and glass != null:
 			surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-			_handle(side)
 			_seal(glass, shell, true)
 			_seal(door, shell, false)
-			var trim := _finish(door, "WindowRubberAndRelease")
+			var trim := _finish(door, "DoorSeals")
 			trim.transform = door.global_transform.affine_inverse() * shell.global_transform
 			parts.append(trim)
 	return parts
 
 
-# Remove only the aero inserts, retaining the split spokes, hubs,
-# ventilated brake rotors and stationary calipers of the Roadster.
-static func open_wheel(wheel: MeshInstance3D) -> void:
-	for i in wheel.mesh.get_surface_count():
-		if wheel.mesh.surface_get_material(i).resource_name == "rim_disc":
-			var open := wheel.mesh.duplicate() as ArrayMesh
-			# The imported shadow mesh still includes the disc. Its surface
-			# and LOD indices no longer match the open rim.
-			open.shadow_mesh = null
-			open.surface_remove(i)
-			wheel.mesh = open
-			return
+static func roof_glass(base: StandardMaterial3D) -> StandardMaterial3D:
+	var roof := base.duplicate() as StandardMaterial3D
+	roof.albedo_color = Color("#241f1d")
+	roof.roughness = 0.13
+	roof.metallic = 0.32
+	roof.metallic_specular = 0.34
+	roof.clearcoat_enabled = false
+	return roof
 
 
 # Door, roof and windshield are surfaces of the original moving body.
@@ -65,10 +57,7 @@ func _finish_glass(car: Car, shell: Node3D) -> void:
 				continue
 			if glass.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
 				# The roof is opaque. Keep its depth and the existing reflection probe.
-				var roof := glass.duplicate() as StandardMaterial3D
-				roof.albedo_color = Color("#1c2c30")
-				roof.roughness = 0.075
-				roof.metallic = 0.48
+				var roof := roof_glass(glass)
 				var rain := ShaderMaterial.new()
 				rain.shader = preload("beads.gdshader")
 				roof.next_pass = rain
@@ -76,6 +65,7 @@ func _finish_glass(car: Car, shell: Node3D) -> void:
 				continue
 			var layer := ShaderMaterial.new()
 			layer.shader = preload("laminate.gdshader")
+			layer.set_shader_parameter("roadster", true)
 			if glass.resource_name == "glass_ws":
 				layer.resource_name = "LaminatedScreen"
 				layer.set_shader_parameter("windscreen", true)
@@ -144,41 +134,6 @@ func _quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, tint: Color) -> void:
 		surface.add_vertex(p)
 
 
-# The intake face follows the nose's quadratic arc. Each mirrored row
-# stops under the splitter lip and leaves the central sensor uncovered.
-func _intake() -> void:
-	const PITCH := 0.027
-	for row in 5:
-		for col in range(-22, 23):
-			var x := PITCH * (col + 0.5 * (row % 2))
-			var y := 0.239 + 0.866 * row * PITCH
-			if absf(x) > 0.585 or (y > 0.30 and absf(x) < 0.038):
-				continue
-			var center := Vector3(x, y, -2.256 + 0.236 * x * x + 0.114 * (y - 0.238))
-			for k in 6:
-				var angle := TAU * (k + 0.5) / 6.0
-				var a := Vector3(cos(angle), sin(angle), 0.0) * (PITCH / sqrt(3.0))
-				var b := a.rotated(Vector3.BACK, TAU / 6.0)
-				a.z = 0.472 * x * a.x + 0.114 * a.y
-				b.z = 0.472 * x * b.x + 0.114 * b.y
-				var u := center + a * 0.87
-				var v := center + b * 0.87
-				_quad(center + a, center + b, v, u, Color("#565e66"))
-				_quad(u, v, v + Vector3.BACK * 0.005, u + Vector3.BACK * 0.005, BLACK)
-
-
-func _lenses() -> void:
-	# Recessed separators across the light bar and a thin lower reveal.
-	for i in range(-24, 25):
-		var x := i * 0.0247
-		var top := Vector3(x, 0.477, -2.329 + 0.23 * x * x)
-		var base := top + Vector3(0.0, -0.021, 0.004)
-		var w := Vector3.RIGHT * 0.0023
-		_quad(base - w, base + w, top + w, top - w, BLACK)
-		var end := base + Vector3(0.0247, 0.0, 0.23 * (0.0494 * x + 0.00061))
-		_quad(base, end, end + Vector3.DOWN * 0.004, base + Vector3.DOWN * 0.004, STEEL)
-
-
 func _tow_eye() -> void:
 	# Forged recovery eye and its threaded boss on the driver's side.
 	const ORANGE := Color("#ff5011")
@@ -199,22 +154,6 @@ func _tow_eye() -> void:
 		var mount := center + Vector3.UP * 0.037
 		var root := mount + Vector3.BACK * 0.065
 		_quad(mount + a * 0.012, mount + b * 0.012, root + b * 0.012, root + a * 0.012, STEEL)
-
-
-func _handle(side: float) -> void:
-	# Flush metal paddle with a dark rebate fitted to the door's shoulder.
-	var center := Vector3(0.983 * side, 0.744, 0.227)
-	var h := Vector3(0.0, 0.011, 0.0)
-	var along := Vector3(-side * 0.002, 0.009, 0.091)
-	var a := center - along
-	var b := center + along
-	_quad(a - h, a + h, b + h, b - h, BLACK)
-	var raised := Vector3(side * 0.0015, 0.0, 0.0)
-	a += raised + along * 0.07
-	b += raised - along * 0.26
-	h *= 0.58
-	_quad(a - h, a + h, b + h, b - h, STEEL)
-	_quad(a + h, a + h * 1.24, b + h * 1.24, b + h, BRIGHT)
 
 
 func _seal(panel: MeshInstance3D, shell: Node3D, window: bool) -> void:
