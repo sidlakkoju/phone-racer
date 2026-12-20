@@ -3,10 +3,11 @@ set -euo pipefail
 root=${0:A:h:h:h}
 mode=${1:-debug}
 preset=${2:-iOS}
-version=$(godot --version | grep -oE '^[0-9]+\.[0-9]+(\.[0-9]+)?\.stable')
+source "$root/tools/ios/engine.sh"
+ios_engine "$preset"
 templates="$HOME/Library/Application Support/Godot/export_templates/$version"
 if [[ ! -f "$templates/ios.zip" ]]; then
-  "$root/tools/ios/install_templates.sh"
+  "$root/tools/ios/install_templates.sh" "$preset"
 fi
 # Both libraries embed the Metal source. Ignore Cargo's generated files
 # when checking whether the user changed the inputs to either build.
@@ -27,7 +28,7 @@ out="$root/build/ios"
 [[ $preset == "iOS Simulator" ]] && out="$root/build/ios-sim"
 mkdir -p "$out"
 cd "$root/game"
-godot --headless --import >/dev/null 2>&1 || true
+"$editor" --headless --import >/dev/null 2>&1 || true
 log="$out/export.log"
 if [[ $preset == "iOS Simulator" ]]; then
   renderer=(--headless)
@@ -53,9 +54,9 @@ if [[ $preset == "iOS" ]]; then
   # A fresh directory ensures we never package geometry from an older build.
   mkdir "$root/game/baked_start"
   baked="$root/game/baked_start"
-  PHONE_RACER_PORT=0 godot --headless --script "$root/tools/web/bake_start.gd" -- --ios
+  PHONE_RACER_PORT=0 "$editor" --headless --script "$root/tools/web/bake_start.gd" -- --ios
 fi
-if ! godot $renderer --export-$mode "$preset" "$out/PhoneRacerGame.xcodeproj" >"$log" 2>&1 || grep -q "ERROR: Project export" "$log"; then
+if ! "$editor" $renderer --export-$mode "$preset" "$out/PhoneRacerGame.xcodeproj" >"$log" 2>&1 || grep -q "ERROR: Project export" "$log"; then
   grep -E "ERROR|error" "$log" >&2 || tail -20 "$log" >&2
   echo "export failed; full log in ${log#$root/}" >&2
   exit 1

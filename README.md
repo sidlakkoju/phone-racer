@@ -115,7 +115,7 @@ This uses [native Metal ray queries](docs/GRAPHICS_MAX_SPEC.md#iphone-metal-ray-
 
 You need:
 - a Mac with Xcode, signed in to an Apple account in team **P3X24UJSH2** (Xcode → Settings → Accounts), the same as for the controller app;
-- Godot 4.7.2 on `PATH` as `godot`;
+- Godot 4.8 stable for device exports. Set `GODOT_IOS` to the executable, place `Godot.app` in `~/.cache/phone-racer/godot-4.8/`, or use `godot` on `PATH`. This version fixes a [Mobile renderer deadlock during shader compilation](https://github.com/godotengine/godot/pull/123312).
 - Rust with `rustup`.
 
 Once per Mac:
@@ -125,11 +125,11 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 tools/ios/install_templates.sh
 ```
 
-The second command downloads Godot's 1.3 GB export-template archive once and keeps only `ios.zip`, in `~/Library/Application Support/Godot/export_templates/4.7.2.stable/`.
+The second command downloads the matching export templates once and installs the iOS template under `~/Library/Application Support/Godot/export_templates/`.
 
 Once per iPhone: plug it in, tap **Trust**, and turn on **Settings → Privacy & Security → Developer Mode** (the phone restarts). If you installed the controller app this way, this is already done.
 
-Then, from a checkout of `feature/ios-game`, with the iPhone plugged in and unlocked:
+Then run the following from the repository root with the iPhone plugged in and unlocked.
 
 ```bash
 tools/build_native.sh

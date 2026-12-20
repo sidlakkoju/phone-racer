@@ -80,8 +80,8 @@ func _ready() -> void:
 
 ## Give the planner the same asphalt limit as the contact solver. Keep the
 ## actual setup dry so every wheel can mix kerb, asphalt and grass separately.
-func _planning_tuning(tuning: CarTuning) -> CarTuning:
-	if not track.wet:
+static func planning_tuning(tuning: CarTuning, wet_pavement: bool) -> CarTuning:
+	if not wet_pavement:
 		return tuning
 	var wet := tuning.duplicate() as CarTuning
 	wet.tire_grip *= NativeTrack.wet_grip(false)
@@ -103,7 +103,7 @@ func set_wet(wet: bool, tuning: CarTuning) -> void:
 	if not in_race():
 		build_line(tuning)
 		return
-	var plan := _planning_tuning(tuning)
+	var plan := planning_tuning(tuning, track.wet)
 	line.limits = CarLimits.new(plan)
 	native.set_planning_grip(plan.tire_grip, _ai_grip_scale())
 	_sync_speeds()
@@ -112,7 +112,7 @@ func set_wet(wet: bool, tuning: CarTuning) -> void:
 ## `prebuilt` is a line already loaded or solved for this track (by the scene that built
 ## it in the background); it is used in place of building another.
 func build_line(tuning: CarTuning, prebuilt: RacingLine = null) -> void:
-	var plan := _planning_tuning(tuning)
+	var plan := planning_tuning(tuning, track.wet)
 	var limits := CarLimits.new(plan)
 	var fresh := line == null
 	if fresh and prebuilt != null and prebuilt.track == track and prebuilt.line_d.size() == prebuilt.n:

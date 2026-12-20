@@ -1,6 +1,7 @@
 #!/bin/zsh
 set -euo pipefail
-version=$(godot --version | grep -oE '^[0-9]+\.[0-9]+(\.[0-9]+)?\.stable')
+source "${0:A:h}/engine.sh"
+ios_engine "${1:-iOS}"
 tag=${version%.stable}-stable
 dest="$HOME/Library/Application Support/Godot/export_templates/$version"
 if [[ -f "$dest/ios.zip" ]]; then
