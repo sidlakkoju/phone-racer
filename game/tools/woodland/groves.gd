@@ -6,6 +6,10 @@ extends "res://tools/rain/forest.gd"
 const ATLAS := preload("branches.webp")
 const CELL := 64.0
 const ROOT_MARGIN := 2.0
+# Keep the handoff beyond the 160 m desktop shadow cascades. The Godot
+# visibility range below only drops batches that have already faded out.
+const TREE_FADE := Vector2(212.0, 288.0)
+const SCRUB_FADE := Vector2(82.0, 136.0)
 
 var layer := Node3D.new()
 var leaves := ShaderMaterial.new()
@@ -39,8 +43,11 @@ func plant(f: TrackFurniture, shade: Image) -> void:
 	Woodland.shade_roots(shade, f.track.bounds.grow(Woodland.BORDER).position, roots, null, true)
 	shade.convert(Image.FORMAT_R8)
 	full_shade = ImageTexture.create_from_image(shade)
+	var crowns: Array[Transform3D] = []
+	var colours := PackedColorArray()
 	for tile: Vector3i in cells:
-		_batch(tile.y, meshes[hash(tile) & 1][tile.y], cells[tile])
+		_batch(tile.y, meshes[hash(tile) & 1][tile.y], cells[tile], crowns, colours)
+	_distant_crowns(crowns, colours)
 	_backdrop(f)
 
 
@@ -157,6 +164,8 @@ func _layout(f: TrackFurniture, cells: Dictionary) -> PackedVector2Array:
 func set_wet(wet: bool) -> void:
 	leaves.shader = preload("grove.gdshader")
 	leaves.set_shader_parameter("canopy", ATLAS)
+	leaves.set_shader_parameter("tree_fade", TREE_FADE)
+	leaves.set_shader_parameter("scrub_fade", SCRUB_FADE)
 	leaves.set_shader_parameter("bark", preload("res://tools/rain/assets/bark_diff.jpg"))
 	leaves.set_shader_parameter("wet", 1.0 if wet else 0.0)
 
@@ -219,14 +228,20 @@ func _place(cells: Dictionary, kind: Kind, base: Vector3, width: float, height: 
 	cells[cell].append(Transform3D(turn * Basis.from_scale(Vector3(width, height, width)), base))
 
 
-func _batch(kind: Kind, mesh: Mesh, poses: Array) -> void:
+func _batch(kind: Kind, mesh: Mesh, poses: Array, crowns: Array[Transform3D], colours: PackedColorArray) -> void:
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_3D
 	batch.use_custom_data = true
 	batch.mesh = mesh
 	batch.instance_count = poses.size()
+	var box := mesh.get_aabb()
+	# Expand in local space for the maximum lean and a gust in rain.
+	var envelope := box.grow(0.08)
+	var bounds := AABB(poses[0].origin, Vector3.ZERO)
 	for i in poses.size():
-		batch.set_instance_transform(i, poses[i])
+		var pose: Transform3D = poses[i]
+		bounds = bounds.merge(pose * envelope)
+		batch.set_instance_transform(i, pose)
 		var tint := Color(0.58, 0.72, 0.91).lerp(Color(1.07, 0.83, 0.64), rng.randf())
 		if kind == Kind.PINE:
 			tint = tint.lerp(Color(0.52, 0.69, 0.95), 0.72)
@@ -235,16 +250,54 @@ func _batch(kind: Kind, mesh: Mesh, poses: Array) -> void:
 		elif kind == Kind.BIRCH:
 			tint *= Color(1.05, 1.12, 1.1)
 		tint *= rng.randf_range(0.72, 1.2)
-		tint.a = 1.0 if kind == Kind.BIRCH else 0.0
+		# Custom alpha tags scrub (-1), ordinary trees (0), birch (1)
+		# and distant broadleaves (2/3) or spruces (4/5). RGB is shared.
+		tint.a = -1.0 if kind == Kind.SCRUB else float(kind == Kind.BIRCH)
 		batch.set_instance_custom_data(i, tint)
+		if kind != Kind.SCRUB:
+			var w := pose.basis.x.length() * (box.size.x + box.size.z) * 0.45
+			var h := pose.basis.y.length() * box.end.y
+			crowns.append(Transform3D(Basis.from_scale(Vector3(w, h, w)), pose.origin))
+			tint.a = (4.0 if kind == Kind.PINE else 2.0) + float(hash(pose.origin) & 1)
+			colours.append(tint)
+	# Godot tests a single distance to the batch centre. Keep even
+	# the nearest root past its fade end before dropping this draw.
+	batch.custom_aabb = bounds
+	var radius_sq := 0.0
+	for pose: Transform3D in poses:
+		radius_sq = maxf(radius_sq, bounds.get_center().distance_squared_to(pose.origin))
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = batch
 	if kind == Kind.SCRUB:
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.visibility_range_end = 155.0
-	else:
-		node.visibility_range_end = 315.0
-	node.visibility_range_end_margin = 24.0
+	var reach := SCRUB_FADE.y if kind == Kind.SCRUB else TREE_FADE.y
+	node.visibility_range_end = reach + sqrt(radius_sq)
+	layer.add_child(node)
+
+
+## One static draw for the same trees beyond branch range. No shadow or
+## RT duplicates. The shader uses each original root and the same tint.
+func _distant_crowns(poses: Array[Transform3D], colours: PackedColorArray) -> void:
+	if poses.is_empty():
+		return
+	var quad := QuadMesh.new()
+	quad.material = leaves
+	# Keep the spruce needles aligned as the silhouette narrows.
+	quad.subdivide_depth = 2
+	quad.center_offset = Vector3.UP * 0.5
+	quad.custom_aabb = AABB(Vector3(-0.6, 0, -0.6), Vector3(1.2, 1, 1.2))
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.use_custom_data = true
+	batch.mesh = quad
+	batch.instance_count = poses.size()
+	for i in poses.size():
+		batch.set_instance_transform(i, poses[i])
+		batch.set_instance_custom_data(i, colours[i])
+	var node := MultiMeshInstance3D.new()
+	node.name = "DistantCrowns"
+	node.multimesh = batch
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	layer.add_child(node)
 
 

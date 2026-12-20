@@ -6,7 +6,10 @@ render_mode cull_disabled;
 uniform sampler2D canopy : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D bark : source_color, filter_linear_mipmap;
 uniform float wet = 0.0;
+uniform vec2 tree_fade;
+uniform vec2 scrub_fade;
 
+varying flat vec3 transition;
 varying vec3 tint;
 varying float exposed;
 varying float birch;
@@ -15,18 +18,53 @@ varying float facing;
 
 void vertex() {
 	vec2 root = MODEL_MATRIX[3].xz;
+	// The shadow camera moves independently of the eye. Use the main
+	// camera and a single distance per plant, for every pass and branch.
+	bool crown = INSTANCE_CUSTOM.a >= 2.0;
+	vec2 band = INSTANCE_CUSTOM.a < 0.0 ? scrub_fade : tree_fade;
+	float dist = distance(MAIN_CAM_INV_VIEW_MATRIX[3].xyz, MODEL_MATRIX[3].xyz);
+	float blend = smoothstep(band.x, band.y, dist);
+	float seed = fract(dot(root, vec2(0.457, 0.289)));
+	transition = vec3(blend, seed, float(crown));
 	float height = clamp(VERTEX.y, 0.0, 1.0);
+	bool spruce = INSTANCE_CUSTOM.a >= 4.0;
+	if (spruce) {
+		// Taper a spray of the same needles to the full height of the
+		// spruce. The horizon pines have much higher bare trunks.
+		VERTEX.x *= 1.17 - height * 0.96;
+	}
 	float flex = height * height;
 	vec2 wind = vec2(0.62, -0.78);
 	// Each tree grows towards a slightly different gap in the canopy.
 	// Angular sway and growth follow the same stiffness curve.
-	vec2 lean = fract(root * vec2(0.324, 0.213)) - 0.5;
-	VERTEX.xz += lean * (0.13 * flex);
+	vec2 lean = (fract(root * vec2(0.324, 0.213)) - 0.5) * (0.13 * flex);
+	if (!crown) {
+		VERTEX.xz += lean;
+	}
 	float phase = 0.24 * dot(root, wind) - TIME * 1.8;
 	float bend = flex * (sin(phase) + 0.34 * sin(phase * 2.28));
 	exposed = clamp(0.6 * height + 1.12 * length(VERTEX.xz), 0.0, 1.0);
 	facing = 1.0;
-	if (COLOR.a > 0.25) {
+	tint = (COLOR.a - 0.27) * 2.0 * INSTANCE_CUSTOM.rgb;
+	if (crown) {
+		// Turn about the original foot and keep a rounded lighting envelope.
+		vec2 eye = normalize(CAMERA_POSITION_WORLD.xz - root + vec2(0.0001));
+		vec2 right = vec2(eye.y, -eye.x);
+		vec2 n = eye * 0.46 + right * (VERTEX.x * 1.65);
+		NORMAL = normalize(vec3(n.x, 1.35 * height - 0.32, n.y));
+		VERTEX.xz = VERTEX.x * right + lean;
+		if (spruce) {
+			if (INSTANCE_CUSTOM.a > 4.5) {
+				UV.x = 1.0 - UV.x;
+			}
+			UV.y *= 0.94;
+			UV = (UV + vec2(1.0, 3.0)) * 0.25;
+			tint = INSTANCE_CUSTOM.rgb * (0.75 + 0.09 * height);
+		} else {
+			UV = (UV + vec2(INSTANCE_CUSTOM.a - 2.0, 1.0)) * 0.25;
+			tint = INSTANCE_CUSTOM.rgb * (0.61 + 0.42 * height);
+		}
+	} else if (COLOR.a > 0.25) {
 		// Face each leaf against its own sight line. A camera pan
 		// around a fixed eye must leave coverage unchanged.
 		vec3 sight = PROJECTION_MATRIX[3].w > 0.5 ? vec3(0.0, 0.0, 1.0)
@@ -42,7 +80,10 @@ void vertex() {
 	vec2 local_wind = wind * mat2(normalize(MODEL_MATRIX[0].xz), normalize(MODEL_MATRIX[2].xz));
 	VERTEX.xz += local_wind * (0.0032 + 0.0021 * wet) * bend;
 	birch = INSTANCE_CUSTOM.a * smoothstep(0.04, 0.29, height);
-	tint = (COLOR.a - 0.27) * 2.0 * INSTANCE_CUSTOM.rgb;
+	// Empty plants in a partially visible batch emit no fragments.
+	if (crown ? blend <= 0.0 : blend >= 1.0) {
+		VERTEX = vec3(0.0);
+	}
 }
 
 void fragment() {
@@ -75,6 +116,14 @@ void fragment() {
 		translucency = (0.16 + tip * 0.84) * (0.34 + exposed * 0.66);
 		ROUGHNESS = 0.85 - 0.21 * tip - wet * (0.15 * exposed + 0.23 * tip);
 		SPECULAR = 0.11 + 0.24 * wet * tip;
+	}
+	// Complementary screen-door coverage. All the overlapping leaves
+	// of a tree agree, so a dense canopy cannot fill the fade back in.
+	if (transition.x > 0.0 && transition.x < 1.0) {
+		float noise = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))) + transition.y);
+		if ((noise < transition.x) != (transition.z > 0.5)) {
+			discard;
+		}
 	}
 }
 
