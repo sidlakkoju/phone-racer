@@ -218,6 +218,11 @@ gh variable set PHONE_RACER_SIGNAL --body "wss://<worker>.workers.dev"
 
 ## Tests
 
+CI launches the exported game in headless Chrome and waits for the car menu.
+This catches missing engine methods and script errors specific to the WebGL
+template. To repeat it locally with Chrome installed, serve the web build,
+run `npm ci --prefix tools/web` and then `node tools/web/test_boot.mjs`.
+
 After building and serving locally, run the touch startup check in Playwright
 WebKit. It tries the steering button during and after loading, holds optional
 packs, checks the canvas and render sizes at both ends of the automatic scale,

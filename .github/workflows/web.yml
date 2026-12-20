@@ -92,6 +92,14 @@ jobs:
           (cd game && godot --headless --import >/dev/null 2>&1 || true)
           tools/build_web.sh
 
+      - name: Boot the exported game in Chrome
+        run: |
+          npm ci --prefix tools/web
+          python3 -m http.server 8060 --bind 127.0.0.1 --directory build/web >/dev/null 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          node tools/web/test_boot.mjs
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web
