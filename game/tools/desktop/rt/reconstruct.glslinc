@@ -9,6 +9,7 @@ layout(set=0, binding=2) uniform sampler2D normals;
 layout(set=0, binding=3) uniform sampler2D traced;
 layout(set=0, binding=4, rgba16f) uniform image2D color;
 layout(set=0, binding=5) uniform sampler2D reflections;
+layout(set=0, binding=6) uniform sampler2D motion;
 
 void main() {
 	ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -26,27 +27,37 @@ void main() {
 	vec2 sum = vec2(0.);
 	ivec2 reduced = textureSize(traced,0);
 	ivec2 center = ivec2(uv*vec2(reduced));
-	// Smooth low-frequency indirect light more than sharp reflections.
-	for (int y=-1;y<=1;y++) {
-		for (int x=-1;x<=1;x++) {
+	// Fast rotating wheels have very little usable temporal history. Widen
+	// the lighting filter there, never the full-resolution paint or decals.
+	float speed = length(texelFetch(motion,p,0).xy*vec2(size));
+	bool vehicle = texelFetch(traced,center,0).a < 0.;
+	float blur = vehicle ? smoothstep(2.,18.,speed) : 0.;
+	int radius = blur > 0. ? 2 : 1;
+	for (int y=-radius;y<=radius;y++) {
+		for (int x=-radius;x<=radius;x++) {
 			ivec2 q = clamp(center+ivec2(x,y),ivec2(0),reduced-1);
 			vec4 gi = texelFetch(traced,q,0);
 			vec4 gloss = texelFetch(reflections,q,0);
 			ivec2 at = ivec2((vec2(q)+.5)*vec2(size)/vec2(reduced));
 			vec3 diff = normalize(texelFetch(normals,at,0).xyz*2.-1.)-n;
 			vec2 offset = vec2(at-p);
-			float dist = dot(offset,offset);
-			float edge = dot(diff,diff)*7.+abs(gi.a-d)*42./max(d,.35);
+			float dist = dot(offset,offset) * mix(1.,.21,blur);
+			float edge = dot(diff,diff)*7.+abs(abs(gi.a)-d)*42./max(d,.35);
 			float a = exp2(-dist*.1-edge);
-			float b = exp2(-dist*.56-edge*2.-abs(gloss.w-rough)*8.);
+			float b = exp2(-dist*.38-edge*1.65-abs(gloss.w-rough)*9.);
+			// Give isolated bright paths less influence in the wider kernel.
+			b /= 1. + blur*dot(gloss.rgb,vec3(.43,1.43,.14));
 			sum += vec2(a,b);
 			irradiance += gi.rgb*a;
 			specular += gloss.rgb*b;
 		}
 	}
 	vec4 base = imageLoad(color,p);
-	irradiance = (irradiance+.015)/(sum.x+.015);
-	specular /= sum.y+.006;
+	// A spoke can be narrower than a lighting texel. Fade unmatched
+	// detail to the local ambient level instead of flashing full white.
+	vec3 fill = mix(vec3(.38,.4,.43),vec3(.64),sky.x);
+	irradiance = (irradiance+.035*fill)/(sum.x+.035);
+	specular /= sum.y+.025;
 	// Keep the ambient fill on small details below the path footprint.
 	irradiance += vec3(.14,.16,.185)*(1.-sky.x);
 	vec3 lit = min(base.rgb,vec3(1.))*irradiance + max(base.rgb-1.,vec3(0.)) + specular;

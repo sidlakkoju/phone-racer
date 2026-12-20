@@ -48,6 +48,19 @@ func _run() -> void:
 	drive.goto("race")
 	await _settle()
 	_check(drive.drizzle.wakes.size() == 3, "Opponents get independent spray histories")
+	drive.watch(1)
+	var watched := drive.watched_car()
+	var ride = drive._desktop.ride
+	var initial := watched.speed
+	watched.speed = 55.0
+	ride._process(1.0 / 60.0)
+	ride._process(1.0 / 60.0)
+	_check(watched != car and ride.shutter.exposure > 0.2, "Shutter follows the moving spectator target")
+	watched.speed = 0.0
+	ride._process(1.0 / 60.0)
+	_check(ride.shutter.exposure == 0.0, "Stopped spectator target stays sharp")
+	watched.speed = initial
+	drive.watch_own()
 	drive.set_graphics(2)
 	await _settle()
 	_check(drive.drizzle.wakes.size() == 3 and drive.has_node("PuddleReflection"), "Tier change keeps a single set of wet passes")

@@ -32,10 +32,19 @@ func _car(id: String) -> void:
 	var original := wheel.mesh
 	var light := car._lights.beams[0]
 	var mask := light.light_cull_mask
+	var tail := shell.get_node("light_tail") as MeshInstance3D
+	var original_tail := tail.material_override
 	var adapter := Finish.new()
 	adapter.fit(car)
 	car._finish = adapter
 	adapter.update(false, true)
+	if id == "gt3rs":
+		var strip := tail.material_override as ShaderMaterial
+		for state in ["on", "off"]:
+			car.model().actuators.set_control("headlights", state)
+			car._lights._process(0.0)
+			var power := CarLights.TAIL_NIGHT if state == "on" else CarLights.TAIL_DAY
+			_check(strip != null and is_equal_approx(strip.get_shader_parameter("power"), power), "GT3 opponent running light " + state)
 	_check(wheel.mesh == original and not shell.has_node("RearMonitor"), id + " opponents keep the stock meshes")
 	adapter.update(true, false)
 	_check(shell.has_node("Pilot") and not shell.has_node("Windscreen"), id + " dry cockpit")
@@ -61,7 +70,6 @@ func _car(id: String) -> void:
 		_check(car._lights._tail_glare.is_empty(), "Roadster tail ribbon has no discrete glare sprites")
 		var bar := shell.get_node("light_bar_front") as MeshInstance3D
 		_check(bar.get_active_material(0) == adapter.optics[car.model().drl_material], "factory running light uses the continuous diffuser")
-		var tail := shell.get_node("light_tail") as MeshInstance3D
 		var lens := tail.get_active_material(0) as ShaderMaterial
 		for state in ["off", "on"]:
 			car.model().actuators.set_control("headlights", state)
@@ -108,6 +116,7 @@ func _car(id: String) -> void:
 	adapter.update(true, false)
 	_check(adapter.paint.next_pass == null and not shell.has_node("Windscreen"), id + " dry switch clears water")
 	adapter.restore()
+	_check(tail.material_override == original_tail, id + " restores the original tail material")
 	_check(light.light_cull_mask == mask and not shell.has_node("Pilot") and car.model().paint_material.albedo_color == tint, id + " lower tier restores original lights and paint")
 	car.contact_shadow = false
 	car.process_mode = Node.PROCESS_MODE_DISABLED

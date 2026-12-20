@@ -191,6 +191,7 @@ void main() {
 	bool match = found && abs(first.t-d)<epsilon;
 	bool pane = found && !match && first.paint.a==7. && sky.z<.5;
 	int kind = match ? int(first.paint.a) : -1;
+	bool vehicle = kind >= 5 && kind <= 10;
 	vec3 p = eye[3].xyz + wi*(match ? first.t : d);
 	vec3 origin = p + (match ? first.normal : n)*(.009+.0004*d);
 	imageStore(window_light,h,pane ? glazing(first,wi) : vec4(0.));
@@ -234,11 +235,13 @@ void main() {
 		}
 		diffuse *= 1.-f;
 		float lobe = max(.00025,slope*slope+.00006+.0014*light.w);
-		float a = max(0.,1.-dot(direction,sun.xyz));
+		// The analytic solar lobe already includes the microfacet spread.
+		// Evaluating it around a second random normal makes metal sparkle.
+		float a = max(0.,1.-dot(reflect(wi,coat),sun.xyz));
 		if (a<.18 && !blocked(origin,sun.xyz,240.,ALL)) {
 			float core = min(96.,sun.w*.018/lobe)*exp(-a/lobe);
 			float grain = kind==5 ? .0016*sun.w/pow(.015+a,2.) : 0.;
-			specular += f*light.rgb*(core+grain);
+			specular += schlick(f0,-dot(coat,wi))*gloss*light.rgb*(core+grain);
 		}
 	}
 	// Preserve emissive lamps and local lighting at night, where the track
@@ -253,21 +256,34 @@ void main() {
 	// not be shadowed again at the receiver. Preserve far-field haze.
 	diffuse = mix(diffuse,vec3(1.),smoothstep(20.,180.,d)*.85);
 	vec2 velocity = texelFetch(motion,pixel,0).xy;
-	vec2 old_uv = uv+velocity;
+	// Reproject from the lighting texel centre. The nearest depth pixel
+	// can be half a pixel off-centre at the 3:5 lighting resolution.
+	vec2 old_uv = (vec2(h)+.5)/vec2(imageSize(result))+velocity;
 	if (previous.w>=0. && all(lessThan(abs(old_uv-.5),vec2(.5)))) {
 		vec4 old = textureLod(history,old_uv,0.);
 		vec4 old_gloss = textureLod(reflection_history,old_uv,0.);
-		float error = abs(old.a-length(p-previous.xyz));
-		float valid = 1.-smoothstep(.025,.105,error/max(d,.5));
+		// A chase camera and the car can travel a metre together with
+		// almost no screen motion. A world-static depth test then throws
+		// away all history. Only allow vehicle-to-vehicle depth matches.
+		float expected = vehicle ? -d : length(p-previous.xyz);
+		float error = abs(old.a-expected)/max(d,.5);
+		float valid = 1.-smoothstep(.018,.075,error);
 		float speed = smoothstep(.0008,.036,length(velocity));
 		diffuse = mix(diffuse,old.rgb,mix(.94,.68,speed)*valid);
-		vec3 band = .06+.55*specular;
-		specular = mix(specular,clamp(old_gloss.rgb,specular-band,specular+band),mix(.84,.38,speed)*valid);
+		float same_finish = 1.-smoothstep(.045,.17,abs(old_gloss.a-rough));
+		float trust = mix(.935,.41,speed)*valid*same_finish;
+		// Limit the contribution of a single bright path, without clipping
+		// the converged reflection to the noise in this frame's sample.
+		vec3 band = .13 + .65*old_gloss.rgb;
+		vec3 filtered = mix(old_gloss.rgb, min(specular,old_gloss.rgb+band), .09);
+		specular = mix(specular,filtered,trust);
 	}
 	if (sky.w==3.) {
 		specular = vec3(float(match),float(diffuse_hits>=2),float(glossy_hits>=2));
 		diffuse = vec3(0.);
 	}
-	imageStore(result,h,vec4(diffuse,d));
+	// Signed distance keeps the history of a passing car separate from
+	// the road immediately behind it, even at similar depths.
+	imageStore(result,h,vec4(diffuse,vehicle ? -d : d));
 	imageStore(reflection_result,h,vec4(specular,rough));
 }
