@@ -1202,7 +1202,7 @@ func show_planner(on: bool) -> void:
 	planner_view.visible = on
 	camera.overhead_allowed = on
 	if not on and camera.mode == ChaseCamera.OVERHEAD:
-		camera.set_mode(ChaseCamera.CHASE)
+		camera.set_mode(camera.default_mode)
 
 
 func rocket_available() -> bool:

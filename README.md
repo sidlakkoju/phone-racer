@@ -38,7 +38,7 @@ In **Rain**, allow more room to brake and roll on the throttle more gently out o
 
 Web, iPhone and lighter graphics settings use a storm sky, falling rain and tire spray. At a standstill you can hear rain on the roof. The sound fades under cover.
 
-On desktop with **Forward+**, **Default** and **Max** add individual grass blades, layered woodland, detailed paint and a moving rear camera. Rain adds a storm sky, falling water, streaks on glass and paint, rippling puddles, reflected bodywork and spray from other cars. These effects run in regular Free Drive and races. To try the full set, run `GFX_TIER=max RAIN=1 tools/play.sh` from this checkout. For a side-by-side comparison with the lighter rendering path, add `GFX_REALISM=0`. The standalone desktop experiment below has its own water-depth model.
+On desktop with **Forward+**, **Default** and **Max** add individual grass blades, layered woodland, detailed paint and cinematic motion blur. Rain adds a storm sky, falling water, streaks on glass and paint, rippling puddles, reflected bodywork and spray from other cars. These effects run in regular Free Drive and races. To try the full set, run `GFX_TIER=max RAIN=1 tools/play.sh` from this checkout. For a side-by-side comparison with the lighter rendering path, add `GFX_REALISM=0`. The standalone desktop experiment below has its own water-depth model.
 
 ### Ultra RT and Path on desktop
 
@@ -166,6 +166,8 @@ Use the simulator build script so both the packed project and the generated app'
 
 ## Controls
 
+Dynamic Chase starts low and close behind the car, leaning into turns and responding to kerbs. Switch to Chase for a higher, wider, steadier view. Press C or tap the middle of the screen to cycle back to Dynamic Chase.
+
 | Key | Phone | Action |
 | --- | --- | --- |
 | WASD / arrows | tilt, pedals | drive |
@@ -177,7 +179,7 @@ Use the simulator build script so both the packed project and the generated app'
 | F | | Roadster Rocket, launch to 60 mph with four rear jets |
 | F2 / F3 | | Roadster Rocket, open or close Flight lab / cycle tabs |
 | L | flag button | start a race (Esc ends it) |
-| C | View | cycle cameras: chase, far chase, hood, cockpit, bumper |
+| C | View | cycle cameras: Dynamic Chase (default), Chase, Far chase, hood, cockpit, bumper |
 | I | | open the Roadster display during a drive |
 | Q (hold) | Look back (hold) | look behind |
 | mouse drag, scroll | Look around (hold or lock), pinch | look around and zoom |

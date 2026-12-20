@@ -48,7 +48,7 @@ func _process(_delta: float) -> void:
 		road.set_shader_parameter("reflected_eye", Vector4.ZERO)
 	if not car.visible or eye == null or (car.model() != null and car.model().interior_view):
 		return
-	if eye == chase and (chase.target != car or chase.mode != ChaseCamera.CHASE):
+	if eye == chase and (chase.target != car or chase.mode not in [ChaseCamera.CHASE, ChaseCamera.DYNAMIC_CHASE]):
 		return
 	var center := Vector3.ZERO
 	var normal := Vector3.ZERO
