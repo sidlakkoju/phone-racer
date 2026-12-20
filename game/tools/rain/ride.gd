@@ -80,7 +80,8 @@ func _process(delta: float) -> void:
 		fill.light_energy = 0.13 if onboard else 0.050
 	if steady or not camera.current:
 		return
-	var speed := smoothstep(9.0, 58.0, absf(car.speed))
+	# Spectators may be parked while the car in frame is at racing speed.
+	var speed := smoothstep(9.0, 58.0, absf(camera.target.speed)) if is_instance_valid(camera.target) else 0.0
 	var cut := camera.cuts != cuts or camera.looking_back
 	cuts = camera.cuts
 	shutter.exposure = 0.0 if cut else minf(1.5, 0.0042 * speed / maxf(delta, 0.001))

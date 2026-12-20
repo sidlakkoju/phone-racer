@@ -59,6 +59,17 @@ func fit(target: Car) -> void:
 	# Keep the grazing beam off vertical bumpers in traffic. Additive glare
 	# must output coverage in the reflection camera, even on opponents.
 	var lights := car._lights
+	# The HD Porsche's running light spans the rear of the car. Filter it
+	# on opponents too. Brake and reversing lights have separate meshes.
+	if not roadster and model.scene.has_node("glass_headlights"):
+		var tail := model.scene.get_node_or_null("light_tail") as MeshInstance3D
+		if tail != null and model.tail_material != null:
+			var strip := ShaderMaterial.new()
+			strip.shader = preload("gt3_tail.gdshader")
+			_change(tail, &"material_override", strip)
+			optics[model.tail_material] = strip
+			lights.lamps_changed.connect(_sync_lamps)
+			_sync_lamps()
 	for halo: MeshInstance3D in lights._head_glare + lights._tail_glare:
 		var lens := (halo.mesh as QuadMesh).material as ShaderMaterial
 		_change(lens, &"shader", Graphics.shader("res://scripts/car/car_glare.gdshader", false, "WET_ROAD"))
@@ -279,6 +290,9 @@ func _remove_detail() -> void:
 
 func restore() -> void:
 	_remove_detail()
+	if not optics.is_empty():
+		car._lights.lamps_changed.disconnect(_sync_lamps)
+		optics.clear()
 	for setting in light_settings:
 		_set_light_setting(setting[0], setting[1], setting[2])
 	light_settings.clear()

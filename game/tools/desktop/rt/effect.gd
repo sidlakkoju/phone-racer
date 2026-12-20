@@ -159,6 +159,15 @@ func _write_frame(scene: RenderSceneData) -> void:
 	previous_eye = cam.origin
 
 
+static func _path_size(size: Vector2i) -> Vector2i:
+	# Spend spare rays on thin spokes and distant bodywork in smaller
+	# windows. Keep the existing 3/5 scale at ultrawide and 4K.
+	var scale := clampf(sqrt(1440000.0 / size.x / size.y), 0.6, 1.0)
+	# Multiply as scalars. Rounding a Vector2 to float32 first can add
+	# a spurious row and an extra workgroup at 1440p.
+	return Vector2i(ceili(size.x * scale), ceili(size.y * scale))
+
+
 func _render_callback(_type: int, data: RenderData) -> void:
 	pane_radiance = RID()
 	if not ready:
@@ -172,8 +181,7 @@ func _render_callback(_type: int, data: RenderData) -> void:
 	if size != last_size:
 		last_size = size
 		sequence = 0
-	# At 3440x1440 this gives Path 1.78M eye paths per frame.
-	var small := (size * 3 + Vector2i(4, 4)) / 5 if path_tracing else (size + Vector2i.ONE) / 2
+	var small := _path_size(size) if path_tracing else (size + Vector2i.ONE) / 2
 	var context := &"road_path" if path_tracing else &"road_rt"
 	var flags := RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_STORAGE_BIT
 	var textures: Array[RID] = []
@@ -205,6 +213,7 @@ func _render_callback(_type: int, data: RenderData) -> void:
 		pane_radiance = buffers.create_texture(context, &"glass", FORMAT, flags, RenderingDevice.TEXTURE_SAMPLES_1, small, 1, 1, false, false)
 		inputs.append(_uniform(RenderingDevice.UNIFORM_TYPE_IMAGE, 13, pane_radiance))
 		output_pass.append(_sample(5, glossy))
+		output_pass.append(_sample(6, buffers.get_velocity_layer(0)))
 	_dispatch(trace, trace_pipeline, inputs, small)
 	_dispatch(resolve, resolve_pipeline, output_pass, size)
 	frame_count += 1
