@@ -29,9 +29,11 @@ the XDG cache directory. If the local checkout has a different engine revision
 or conflicting patch, choose a fresh cache. Only use this player with trusted
 projects. Path and script overrides are enabled to run from a source checkout.
 
-The launcher defaults to Path lighting and disables saving and the phone port.
-To use a phone, explicitly set `PHONE_RACER_PORT=47800` when no other game is
-using the port. Use `GFX_TIER=max` for raster lighting.
+The launcher defaults to Path lighting and disables saving. Use `GFX_TIER=max`
+for raster lighting. To pair a phone, connect it to the same LAN and scan
+the desktop game's QR code in Phone Racer. Interactive play uses UDP 47800.
+Close any other desktop game using that port. Headless and script runs default
+to an ephemeral port. An explicit `PHONE_RACER_PORT` overrides either default.
 
 - `tools/dlss/run.sh dlss` requests Quality at two-thirds width and height.
   Look for `[DLSS] Super Resolution Quality dispatched` and both image sizes.
@@ -65,7 +67,7 @@ Fine rain and disoccluded edges can soften in the interpolated image.
 ```sh
 tools/dlss/test.sh
 for mode in native dlss fsr2; do
-  env CAR=2 LIGHTING=3 SECONDS=40 tools/dlss/run.sh "$mode" --audio-driver Dummy --script res://tests/race_fps.gd
+  env PHONE_RACER_PORT=0 CAR=2 LIGHTING=3 SECONDS=40 tools/dlss/run.sh "$mode" --audio-driver Dummy --script res://tests/race_fps.gd
 done
 ```
 

@@ -12,7 +12,7 @@ if [[ ! -f game/bin/libracer_godot.so || ! -f game/.godot/extension_list.cfg ]];
   echo 'Run tools/build_native.sh and import game/ with Godot 4.8 first.' >&2
   exit 1
 fi
-export PHONE_RACER_NO_SAVE=1 PHONE_RACER_PORT=${PHONE_RACER_PORT:-0}
+export PHONE_RACER_NO_SAVE=1
 export PHONE_RACER_NGX_DIR="${cache:A}/runtime" PHONE_RACER_NGX_CACHE="${cache:A}/ngx-cache"
 export GFX_TIER=${GFX_TIER:-path}
 export GFX_DLSSG=0
@@ -24,4 +24,12 @@ case ${1:-dlss} in
   *) echo 'Usage: tools/dlss/run.sh [dlss|2x|fsr2|native] [Godot arguments...]' >&2; exit 2 ;;
 esac
 if (( $# )); then shift; fi
+# Interactive play must use the game's default port advertised by the QR code.
+# Keep scripts and headless runs off the live controller's socket.
+for arg in "$@"; do
+  case "$arg" in
+    --|++) break ;;
+    --headless|--script|-s) export PHONE_RACER_PORT=${PHONE_RACER_PORT:-0}; break ;;
+  esac
+done
 exec "$player" --display-driver x11 --rendering-driver vulkan --path game "$@"
