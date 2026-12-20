@@ -37,9 +37,11 @@ uniform vec2 pit_ends = vec2(-170.0, 170.0);
 uniform vec3 pit_span = vec3(-170.0, 0.5, 1.0);
 uniform sampler2D pit_profile : filter_linear, repeat_disable;
 
+#if defined(WET_ROAD) || defined(AFTER_RAIN)
+uniform float wet_time = 10.0;
+#endif
 #ifdef WET_ROAD
 uniform sampler2D wheel_paths : filter_linear, repeat_enable;
-uniform float wet_time = 10.0;
 uniform sampler2D reflection : source_color, filter_linear, repeat_disable;
 uniform vec4 reflected_eye;
 #endif
@@ -493,7 +495,7 @@ void fragment() {
 	// One layer of ripples on portable renderers. No extra texture reads.
 	float water = (0.16 * film + 0.84 * puddle) * (1.0 - smoothstep(0.05, 0.14, max(length(wx), length(wy))));
 	if (water > 0.015) {
-		vec3 ripple = rain_impact(wp, wx, wy, 1.89, TIME) * water;
+		vec3 ripple = rain_impact(wp, wx, wy, 1.89, wet_time) * water;
 		n = normalize(n + vec3(ripple.x, 0.0, ripple.y));
 		EMISSION += vec3(0.64, 0.77, 0.94) * ripple.z;
 	}

@@ -131,6 +131,11 @@ func set_metal_rays(enabled: bool) -> void:
 	_apply_pavement(Graphics.far_shadow_define(not Graphics.flood))
 
 
+func set_wet_time(seconds: float) -> void:
+	road_material.set_shader_parameter("wet_time", seconds)
+	road_far_material.set_shader_parameter("wet_time", seconds)
+
+
 func _apply_pavement(far: String) -> void:
 	var shaders := pavement_shaders(_after_rain, far, _metal_rays)
 	road_material.shader = shaders[0]

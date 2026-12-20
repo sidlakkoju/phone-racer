@@ -63,15 +63,21 @@ func _process(delta: float) -> void:
 	var lens := get_viewport().get_camera_3d()
 	if lens == null:
 		return
-	time += delta
+	# The camera can orbit or move during rewind. Follow it for culling
+	# and the next velocity sample, but hold each drop and its streak.
 	global_position = lens.global_position
-	var velocity := (global_position - last) / maxf(0.001, delta)
+	if not get_tree().paused:
+		time += delta
+		var velocity := (global_position - last) / maxf(0.001, delta)
+		if velocity.length() > 110.0:
+			velocity = Vector3.ZERO
+		rain.set_shader_parameter("eye_speed", velocity)
 	last = global_position
-	if velocity.length() > 110.0:
-		velocity = Vector3.ZERO
 	# The audio listener already tracks the correct road at a crossing.
 	var cover := drive.audio.enclosure if drive != null else 0.0
 	visible = cover < 0.9
 	rain.set_shader_parameter("exposure", 1.0 - smoothstep(0.2, 0.9, cover))
 	rain.set_shader_parameter("age", time)
-	rain.set_shader_parameter("eye_speed", velocity)
+	# Desktop puddles already follow the pausable tire tracks.
+	if portable and drive != null and drive.track.surfaces != null:
+		drive.track.surfaces.set_wet_time(time)

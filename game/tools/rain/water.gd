@@ -60,5 +60,4 @@ func _process(_delta: float) -> void:
 	if dirty:
 		texture.update(paths)
 		dirty = false
-	for m in [track.surfaces.road_material, track.surfaces.road_far_material]:
-		m.set_shader_parameter("wet_time", clock)
+	track.surfaces.set_wet_time(clock)

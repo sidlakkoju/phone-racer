@@ -81,6 +81,39 @@ func _check_rain_mix(audio: Node) -> void:
 	probe.free()
 
 
+func _check_pause() -> void:
+	drive.goto("track")
+	drive.camera.set_mode(ChaseCamera.CHASE)
+	drive.camera.orbit_by(0.0, 0.0)
+	drive.camera.snap()
+	drive.camera.orbit_by(0.1, 0.0)
+	for i in 3:
+		await process_frame
+	var drops := drive.drizzle
+	var road := drive.track.surfaces
+	var glass := drive.car.model().scene.get_node("Windscreen")
+	var glass_time: float = glass.rain_time
+	var age: float = drops.rain.get_shader_parameter("age")
+	var velocity: Vector3 = drops.rain.get_shader_parameter("eye_speed")
+	var eye := drops.last
+	drive.time.pause()
+	drive.camera.orbit_by(0.3, 0.05)
+	for i in 8:
+		await process_frame
+	_check(drops.visible and age > 0.0 and drops.rain.get_shader_parameter("age") == age, "Pause suspends visible drops in midair")
+	_check(not velocity.is_zero_approx() and drops.rain.get_shader_parameter("eye_speed") == velocity, "Orbiting keeps the frozen streaks")
+	_check(drops.last != eye and drops.last == drive.camera.global_position, "The paused camera still moves through the rain")
+	_check(glass.rain_time == glass_time, "Windscreen rain stays paused")
+	for material in [road.road_material, road.road_far_material]:
+		_check(material.get_shader_parameter("wet_time") == age, "Ripples stop with the drops")
+	drive.time.resume()
+	var step := drive.get_process_delta_time()
+	await process_frame
+	_check(is_equal_approx(drops.time - age, step) and glass.rain_time > glass_time, "Rain resumes one frame later without catching up")
+	for material in [road.road_material, road.road_far_material]:
+		_check(material.get_shader_parameter("wet_time") == drops.time, "Ripples resume with the drops")
+
+
 func _run() -> void:
 	for i in 5:
 		await physics_frame
@@ -140,6 +173,7 @@ func _run() -> void:
 			_check(not original.scene.has_node("Pilot") and not original.scene.has_node("Windscreen"), "Dry cabin restored")
 		drive.set_lighting(3)
 		_check(wheels == car.wheels[0].spinner.get_child_count(), "No duplicated wheel trim")
+	await _check_pause()
 	drive.queue_free()
 	await process_frame
 	quit(1 if failures else 0)
