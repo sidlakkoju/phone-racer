@@ -17,7 +17,8 @@ publishing.
 tools/build_web.sh --serve      # then open http://localhost:8060
 ```
 
-The first run installs Emscripten 4.0.20 (in `~/.local/emsdk`, or `$EMSDK`), a
+Use Godot 4.8 stable on `PATH` or point `GODOT` at its executable.
+The first run installs Emscripten 6.0.12 (in `~/.local/emsdk-6.0.12`, or `$EMSDK`), a
 pinned nightly Rust toolchain (`rust_nightly` in the script) with the `wasm32-unknown-emscripten` target, and Godot's web
 export templates. It builds the Rust library as a wasm side module and exports
 `game/` with the `Web` preset to `build/web`. Set `PHONE_RACER_SIGNAL` to the pairing

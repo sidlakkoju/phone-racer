@@ -137,6 +137,8 @@ def finish(out, signal):
         main_pack: os.path.getsize(os.path.join(out, main_pack)),
     }
     libs = godot.get("gdextensionLibs", [])
+    if not any(re.fullmatch(r"racer_godot\.[0-9a-f]{16}\.wasm", name) for name in libs):
+        sys.exit("hash_names: Godot did not export the Racer simulation library")
     for name in libs:
         if not re.search(r"\.[0-9a-f]{16}\.wasm$", name) or not os.path.exists(os.path.join(out, name)):
             sys.exit("hash_names: the export's library %s isn't hashed (hash_names.py lib)" % name)

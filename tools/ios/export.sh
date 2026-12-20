@@ -4,10 +4,8 @@ root=${0:A:h:h:h}
 mode=${1:-debug}
 preset=${2:-iOS}
 source "$root/tools/ios/engine.sh"
-ios_engine "$preset"
-templates="$HOME/Library/Application Support/Godot/export_templates/$version"
 if [[ ! -f "$templates/ios.zip" ]]; then
-  "$root/tools/ios/install_templates.sh" "$preset"
+  "$root/tools/ios/install_templates.sh"
 fi
 # Both libraries embed the Metal source. Ignore Cargo's generated files
 # when checking whether the user changed the inputs to either build.

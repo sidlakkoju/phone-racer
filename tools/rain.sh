@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Run from a built, imported checkout. Keep the experiment out of saved settings.
 set -euo pipefail
+source "$(dirname "$0")/godot.sh"
+godot=$(racer_godot)
 cd "$(dirname "$0")/.."
 export PHONE_RACER_NO_SAVE=1 PHONE_RACER_MENU=0
 export PHONE_RACER_BENCH=res://tools/rain/rain.gd
@@ -21,7 +23,7 @@ case "$mode" in
   film) export RAIN_FILM=1 PHONE_RACER_PORT=0 ;;
   bench) export PHONE_RACER_PORT=0
     unset CAR # The scene hook selects the requested car by catalog ID.
-    exec godot --path game --script res://tests/race_fps.gd "$@" ;;
+    exec "$godot" --path game --script res://tests/race_fps.gd "$@" ;;
   *) echo "Usage: tools/rain.sh [drive|onboard|film|bench] [roadster|gt3rs|classic] [Godot flags...]" >&2; exit 2 ;;
 esac
-exec godot --path game "$@"
+exec "$godot" --path game "$@"

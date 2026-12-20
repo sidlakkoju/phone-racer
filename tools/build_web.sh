@@ -4,22 +4,25 @@
 #   tools/build_web.sh            build the wasm library and export the game
 #   tools/build_web.sh --serve    and then serve build/web on http://localhost:8060
 #
-# Needs Emscripten 4.0.20 (the version Godot 4.7 is built with; set EMSDK or
-# install it in ~/.local/emsdk), a pinned Rust nightly with rust-src and the
+# Needs Emscripten 6.0.12 (matching Godot 4.8, set EMSDK or
+# install it in ~/.local/emsdk-6.0.12), a pinned Rust nightly with rust-src and the
 # wasm32-unknown-emscripten target, and the Godot web export templates. The
 # script installs the Rust and template parts itself.
 set -euo pipefail
 root=${0:A:h:h}
-em_version=4.0.20
+source "$root/tools/godot.sh"
+editor=$(racer_godot)
+version=$RACER_GODOT_VERSION.stable
+em_version=$RACER_EM_VERSION
 # -Zbuild-std needs nightly; a fixed one keeps the build from changing under us.
 rust_nightly=nightly-2026-12-09
 
-emsdk=${EMSDK:-$HOME/.local/emsdk}
+emsdk=${EMSDK:-$HOME/.local/emsdk-$em_version}
 if [[ ! -x "$emsdk/emsdk" ]]; then
   echo "Installing Emscripten $em_version in $emsdk"
   git clone -q --depth 1 --branch "$em_version" https://github.com/emscripten-core/emsdk.git "$emsdk"
 fi
-if [[ ! -d "$emsdk/upstream/emscripten" ]] || ! grep -q "$em_version" "$emsdk/upstream/emscripten/emscripten-version.txt" 2>/dev/null; then
+if [[ ! -d "$emsdk/upstream/emscripten" ]] || ! grep -Fxq "\"$em_version\"" "$emsdk/upstream/emscripten/emscripten-version.txt" 2>/dev/null; then
   "$emsdk/emsdk" install $em_version >/dev/null
   "$emsdk/emsdk" activate $em_version >/dev/null
 fi
@@ -74,7 +77,6 @@ mkdir -p "$root/game/bin"
 cp "$wasm" "$root/game/bin/racer_godot.wasm"
 echo "web library installed in game/bin/racer_godot.wasm"
 
-version=$(godot --version | grep -oE '^[0-9]+\.[0-9]+(\.[0-9]+)?\.stable')
 case "$(uname -s)" in
   Darwin) templates="$HOME/Library/Application Support/Godot/export_templates/$version" ;;
   *) templates="${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates/$version" ;;
@@ -98,14 +100,14 @@ out="$root/build/web"
 rm -rf "$out"
 mkdir -p "$out"
 cd "$root/game"
-godot --headless --import >/dev/null 2>&1 || true
+"$editor" --headless --import >/dev/null 2>&1 || true
 # The web build has one thread, so it plays sound effects baked here instead of
 # rendering them at run time (BakedSfx). The bake is removed after the export, so a
 # later export can't pick up a stale one.
 baked="$root/game/audio/baked"
 trap 'cp "$root/sim/target/web-patch/Cargo.lock" "$root/sim/Cargo.lock"; rm -rf "$baked"; rmdir "${baked:h}" 2>/dev/null || true' EXIT
 rm -rf "$baked"
-PHONE_RACER_PORT=0 godot --headless --script res://tools/bake_sfx.gd 2>&1 | grep -E "bake_sfx|ERROR" || true
+PHONE_RACER_PORT=0 "$editor" --headless --script res://tools/bake_sfx.gd 2>&1 | grep -E "bake_sfx|ERROR" || true
 [[ -f "$baked/sfx_bank.res" ]] || { echo "sound effect bake failed" >&2; exit 1; }
 # The web exports from a copy of game/ whose 3D textures import VRAM compressed
 # (tools/web/web_textures.py); game/ and the native builds keep their imports.
@@ -124,10 +126,10 @@ python3 "$root/tools/web/web_cars.py" "$web_game"
 # in the pack, so it is renamed before the export, the rest after.
 python3 "$root/tools/web/hash_names.py" lib "$web_game"
 cd "$web_game"
-godot --headless --import > "$out.import.log" 2>&1 || true
-godot --headless --script "$root/tools/web/bake_start.gd"
-godot --headless --export-release Web "$out/index.html" > "$out.log" 2>&1 || true
-godot --headless --export-pack "Web mobile" "$out/index.mobile.pck" >> "$out.log" 2>&1 || true
+"$editor" --headless --import > "$out.import.log" 2>&1 || true
+"$editor" --headless --script "$root/tools/web/bake_start.gd"
+"$editor" --headless --export-release Web "$out/index.html" > "$out.log" 2>&1 || true
+"$editor" --headless --export-pack "Web mobile" "$out/index.mobile.pck" >> "$out.log" 2>&1 || true
 grep -E "ERROR|SCRIPT ERROR" "$out.log" | head -20 || true
 [[ -f "$out/index.pck" && -f "$out/index.mobile.pck" ]] || { echo "export failed, see $out.log" >&2; exit 1; }
 # Godot compresses scenes and meshes in 4 KiB zstd blocks, which neither compress
@@ -137,7 +139,7 @@ python3 "$root/tools/web/reblock_pack.py" "$out"/index{,.mobile,.etc2}.pck(N)
 # (tools/web/packs.json): split both packs, and check nothing left in the core refers
 # to a file that moved.
 python3 "$root/tools/web/split_pck.py" "$root/tools/web/packs.json" "$out"/index{,.mobile,.etc2}.pck(N)
-godot --headless --script "$root/tools/web/pack_check.gd" -- "$out/index.pck.split.json" 2>&1 | grep -E "^pack_check|^  " \
+"$editor" --headless --script "$root/tools/web/pack_check.gd" -- "$out/index.pck.split.json" 2>&1 | grep -E "^pack_check|^  " \
   || { echo "pack check failed" >&2; exit 1; }
 mkdir -p "$out/fonts"
 cp "$root/game/ui/fonts/InterTight.ttf" "$root/game/ui/fonts/JetBrainsMono.ttf" "$out/fonts/"
@@ -146,7 +148,7 @@ cp "$root/art/env/brand/roadster_side.png" "$out/roadster.png"
 # the phone link uses (web/signal; ?signal= overrides it).
 python3 "$root/tools/web/hash_names.py" finish "$out" "${PHONE_RACER_SIGNAL:-}"
 cp "$root/game/web/sw.js" "$root/game/web/manifest.webmanifest" "$out/"
-godot --headless --script "$root/tools/web/web_icons.gd" -- "$root/game/icon_ios.png" "$out" > /dev/null 2>&1 || true
+"$editor" --headless --script "$root/tools/web/web_icons.gd" -- "$root/game/icon_ios.png" "$out" > /dev/null 2>&1 || true
 [[ -f "$out/icon-512.png" ]] || { echo "web icons failed" >&2; exit 1; }
 du -sh "$out"/*
 
