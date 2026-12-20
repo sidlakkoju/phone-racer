@@ -14,6 +14,8 @@ const BUTTON_LOOK_BACK := 256
 const PULSE := 0.2
 const PULSE_GAP := 0.05
 const LOST_RELEASE := 40.0
+const MAX_CAMERA_ROLL := deg_to_rad(70.0)
+const CAMERA_ROLL_RATE := 45.0
 const RADIANS_PER_POINT := 0.009
 const ZOOM_MIN := 0.125
 const ZOOM_MAX := 8.0
@@ -172,8 +174,11 @@ func coach_showing() -> bool:
 
 func _update(delta: float) -> void:
 	_clock += delta
-	_read_tilt(delta)
+	var roll := _read_tilt(delta)
 	var on := active()
+	if not on or paused():
+		roll = 0.0
+	drive.camera.device_roll = lerpf(drive.camera.device_roll, roll, 1.0 - exp(-CAMERA_ROLL_RATE * delta))
 	if on != _active:
 		_active = on
 		_release_all()
@@ -224,10 +229,10 @@ func _inset_hud(on: bool) -> void:
 	hud.size = Vector2((size.x - left - right) / HUD_SCALE + DriveHud.M * 2.0, (size.y - hud.position.y) / HUD_SCALE)
 
 
-func _read_tilt(delta: float) -> void:
+func _read_tilt(delta: float) -> float:
 	var g := WebPage.gravity() if WebPage.active() else Input.get_gravity()
 	if g.length_squared() < 0.01:
-		return
+		return 0.0
 	# Integrate angular velocity around world up, independent of landscape grip.
 	var up := -g.normalized()
 	var angles := drive.receiver.flight_angles
@@ -238,6 +243,10 @@ func _read_tilt(delta: float) -> void:
 	if is_nan(_center):
 		_center = roundf(_raw / (PI * 0.5)) * PI * 0.5
 	steer = wrapf(_raw - _center, -PI, PI)
+	# Use the calibrated angle before steering sensitivity or deadzone. Gravity
+	# barely projects onto a screen held flat, so fade out the noisy angle.
+	var projection := Vector2(up.x, up.y).length()
+	return clampf(steer, -MAX_CAMERA_ROLL, MAX_CAMERA_ROLL) * smoothstep(0.08, 0.25, projection)
 
 
 func _watch_countdown() -> void:
