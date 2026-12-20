@@ -460,6 +460,9 @@ static var _preset := _env_tier()
 static var tier: String:
 	get:
 		return "max" if ray_traced() else _preset
+# The experimental desktop player lets the user override the launcher for this
+# session. Keep that choice when a new track or preset rebuilds the viewport.
+static var _desktop_aa := ""
 static var settings := _load(_preset)
 static var _variants := {}
 # Native builds keep one ground shader across all three skies. flood_light()
@@ -743,6 +746,9 @@ static func _load(name: String) -> Dictionary:
 			s[kv[0]] = kv[1].to_float()
 		else:
 			s[kv[0]] = kv[1]
+	if _desktop_aa != "":
+		s.aa = _desktop_aa
+		s.scale = 1.0 if _desktop_aa == "taa" else 2.0 / 3.0
 	# General purpose graphics overrides cannot enable tracing on another tier.
 	s.rt = rt and _rt_capable
 	s.shadow_atlas = _atlas_size(s.shadow_atlas)
@@ -828,15 +834,30 @@ static func _atlas_size(want: int) -> int:
 	return size
 
 
+static func set_desktop_upscaling(viewport: Viewport, temporal_upscale: bool) -> void:
+	var aa := "fsr2" if temporal_upscale else "taa"
+	_desktop_aa = aa
+	# DLSS and FSR 2 share a render size and motion inputs. Changing between
+	# them shouldn't rebuild either the viewport or unrelated shadow settings.
+	if settings.aa != aa:
+		settings = _load(_preset)
+		_apply_aa(viewport)
+
+
 static func apply(viewport: Viewport) -> void:
 	view = viewport
 	quality()
-	# The web FrameGuard's resolution cut sizes View3D's picture (view_output).
-	viewport.scaling_3d_scale = settings.scale
 	viewport.anisotropic_filtering_level = settings.aniso as Viewport.AnisotropicFiltering
 	viewport.mesh_lod_threshold = settings.mesh_lod_threshold
 	viewport.use_debanding = settings.debanding
 	viewport.positional_shadow_atlas_size = settings.positional_atlas
+	_apply_aa(viewport)
+	RenderingServer.global_shader_parameter_set("gfx_detail", Vector4(settings.road_detail_near, settings.road_detail_far, settings.terrain_detail_near, settings.terrain_detail_far))
+
+
+static func _apply_aa(viewport: Viewport) -> void:
+	# The web FrameGuard's resolution cut sizes View3D's picture (view_output).
+	viewport.scaling_3d_scale = settings.scale
 	viewport.fsr_sharpness = settings.fsr_sharpness
 	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	viewport.use_taa = false
@@ -878,7 +899,6 @@ static func apply(viewport: Viewport) -> void:
 			viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
 	viewport.texture_mipmap_bias = settings.mipmap_bias if temporal else 0.0
 	RenderingServer.global_shader_parameter_set("gfx_dither", 1.0 if temporal else 0.0)
-	RenderingServer.global_shader_parameter_set("gfx_detail", Vector4(settings.road_detail_near, settings.road_detail_far, settings.terrain_detail_near, settings.terrain_detail_far))
 
 
 static func quality() -> void:

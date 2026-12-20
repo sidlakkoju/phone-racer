@@ -1,0 +1,68 @@
+diff --git a/drivers/vulkan/rendering_device_driver_vulkan.cpp b/drivers/vulkan/rendering_device_driver_vulkan.cpp
+index c733a65..aaeeb81 100644
+--- a/drivers/vulkan/rendering_device_driver_vulkan.cpp
++++ b/drivers/vulkan/rendering_device_driver_vulkan.cpp
+@@ -36,6 +36,7 @@
+ #include "core/templates/fixed_vector.h"
+ #include "drivers/vulkan/ngx_bridge.h"
+ #include "drivers/vulkan/fg_present.h"
++#include "drivers/vulkan/racer_dlss.h"
+ #include "drivers/vulkan/vulkan_hooks.h"
+ 
+ #include <thirdparty/misc/smolv.h>
+@@ -3475,6 +3476,9 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
+ 		} else {
+ 			err = device_functions.QueuePresentKHR(device_queue.queue, &present_info);
+ 		}
++		if (err == VK_SUCCESS || err == VK_SUBOPTIMAL_KHR) {
++			RacerDLSS::presented(generated);
++		}
+ #endif
+ 
+ 		device_queue.submit_mutex.unlock();
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+index 8bc6923..842ac1f 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+@@ -5405,7 +5405,7 @@ RenderForwardClustered::RenderForwardClustered() {
+ 	ss_effects = memnew(RendererRD::SSEffects);
+ 	// FSR2 understands the (-1,-1) placeholder for static objects. NGX
+ 	// needs their actual velocity from camera reprojection and depth.
+-	if (RacerDLSS::requested()) {
++	if (RacerDLSS::initialize()) {
+ 		motion_vectors_store = memnew(RendererRD::MotionVectorsStore);
+ 	}
+ #ifdef METAL_MFXTEMPORAL_ENABLED
+diff --git a/servers/rendering/renderer_rd/renderer_compositor_rd.cpp b/servers/rendering/renderer_rd/renderer_compositor_rd.cpp
+index f970e30..dbf93c2 100644
+--- a/servers/rendering/renderer_rd/renderer_compositor_rd.cpp
++++ b/servers/rendering/renderer_rd/renderer_compositor_rd.cpp
+@@ -30,6 +30,7 @@
+ 
+ #include "renderer_compositor_rd.h"
+ #include "drivers/vulkan/frame_generation.h"
++#include "drivers/vulkan/racer_dlss.h"
+ 
+ #include "core/config/engine.h"
+ #include "core/config/project_settings.h"
+@@ -127,6 +128,7 @@ void RendererCompositorRD::blit_render_targets_to_screen(DisplayServerEnums::Win
+ }
+ 
+ void RendererCompositorRD::begin_frame(double frame_step) {
++	RacerDLSS::begin_frame();
+ 	frame++;
+ 	delta = frame_step;
+ 	time += frame_step;
+diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
+index 22505ad..46d0fc1 100644
+--- a/servers/rendering/rendering_device.cpp
++++ b/servers/rendering/rendering_device.cpp
+@@ -9329,6 +9329,8 @@ bool RenderingDevice::has_feature(const Features p_feature) const {
+ }
+ 
+ void RenderingDevice::_bind_methods() {
++	ClassDB::bind_static_method("RenderingDevice", D_METHOD("racer_dlss_status"), &RacerDLSS::status);
++	ClassDB::bind_static_method("RenderingDevice", D_METHOD("racer_set_dlss", "mask"), &RacerDLSS::set_mode);
+ 	ClassDB::bind_method(D_METHOD("texture_create", "format", "view", "data"), &RenderingDevice::_texture_create, DEFVAL(Array()));
+ 	ClassDB::bind_method(D_METHOD("texture_create_shared", "view", "with_texture"), &RenderingDevice::_texture_create_shared);
+ 	ClassDB::bind_method(D_METHOD("texture_create_shared_from_slice", "view", "with_texture", "layer", "mipmap", "mipmaps", "slice_type", "layers"), &RenderingDevice::_texture_create_shared_from_slice, DEFVAL(1), DEFVAL(TEXTURE_SLICE_2D), DEFVAL(0));

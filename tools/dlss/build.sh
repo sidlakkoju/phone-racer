@@ -47,11 +47,15 @@ done
 # Preserve object files between invocations and refuse a conflicting engine patch.
 patch="$here/godot-4.8.patch"
 fg="$here/frame-generation.patch"
-if ! git -C "$engine" apply --reverse --check "$fg" 2>/dev/null; then
-  if ! git -C "$engine" apply --reverse --check "$patch" 2>/dev/null; then
-    git -C "$engine" apply "$patch"
+live="$here/live-settings.patch"
+if ! git -C "$engine" apply --reverse --check "$live" 2>/dev/null; then
+  if ! git -C "$engine" apply --reverse --check "$fg" 2>/dev/null; then
+    if ! git -C "$engine" apply --reverse --check "$patch" 2>/dev/null; then
+      git -C "$engine" apply "$patch"
+    fi
+    git -C "$engine" apply "$fg"
   fi
-  git -C "$engine" apply "$fg"
+  git -C "$engine" apply "$live"
 fi
 for src in "$here"/{ngx_bridge,racer_dlss,fg_ngx,fg_present,frame_generation}.{cpp,h}; do
   dest="$engine/drivers/vulkan/${src:t}"

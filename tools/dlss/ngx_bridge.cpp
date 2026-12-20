@@ -1,5 +1,6 @@
 #include "ngx_bridge.h"
 
+#include <nvsdk_ngx_defs_dlssg.h>
 #include <nvsdk_ngx_helpers.h>
 #include <nvsdk_ngx_helpers_vk.h>
 #include <unistd.h>
@@ -86,10 +87,9 @@ NVSDK_NGX_Resource_VK resource(const NgxBridge::Image &image, bool writable = fa
 } // namespace
 
 bool NgxBridge::requested() {
-	static const bool enabled = [] {
-		const char *value = std::getenv("GFX_DLSS");
-		return value && std::strcmp(value, "1") == 0;
-	}();
+	// The launcher opts into NGX discovery even when both effects start
+	// off. Vulkan device extensions cannot be added after device creation.
+	static const bool enabled = std::getenv("PHONE_RACER_NGX_DIR") != nullptr;
 	return enabled && !unavailable;
 }
 
@@ -100,8 +100,7 @@ void NgxBridge::disable() {
 }
 
 bool NgxBridge::generate() {
-	static const bool enabled = std::getenv("GFX_DLSSG") && std::strcmp(std::getenv("GFX_DLSSG"), "1") == 0;
-	return enabled && requested() && !generation_disabled;
+	return requested() && !generation_disabled;
 }
 
 void NgxBridge::disable_generation() {
@@ -162,6 +161,10 @@ bool NgxBridge::init(VkInstance instance, VkPhysicalDevice physical_device, VkDe
 			!check(NVSDK_NGX_VULKAN_AllocateParameters(&params), "Parameter allocation")) {
 		shutdown();
 		return false;
+	}
+	unsigned fg = 0;
+	if (generate() && (NVSDK_NGX_FAILED(NVSDK_NGX_Parameter_GetUI(caps, NVSDK_NGX_Parameter_FrameGeneration_Available, &fg)) || !fg)) {
+		disable_generation();
 	}
 	return true;
 }

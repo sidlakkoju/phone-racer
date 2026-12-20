@@ -27,5 +27,11 @@ if [[ ${TEST_DLSSG:-0} == 1 ]]; then
   for size in 1920x1080 1440x810; do
     grep -Fq "[DLSS-G] 2x initialized at $size " "$out/2x.log"
   done
+  mkdir -p "$out/settings"
+  DLSS_SHOTS="$out/settings" PHONE_RACER_PORT=0 GFX_TIER=path "$here/run.sh" native \
+    --audio-driver Dummy --windowed --resolution 1920x1080 --fixed-fps 60 \
+    --script res://tools/desktop/graphics_panel_test.gd 2>&1 | tee "$out/settings.log"
+  grep -q 'Graphics panel failures 0' "$out/settings.log"
+  if grep -Eq '^ERROR:|SCRIPT ERROR|SHADER ERROR|^FAIL ' "$out/settings.log"; then exit 1; fi
 fi
 echo "Captures and logs in $out"

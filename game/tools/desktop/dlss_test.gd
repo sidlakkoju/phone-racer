@@ -146,18 +146,19 @@ func _run() -> void:
 	drive.camera.set_mode(ChaseCamera.CHASE)
 	drive.set_lighting(0)
 	var target := Vector2i(1440, 810) if wet.get_width() > 1440 else Vector2i(1152, 648)
-	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
-	DisplayServer.window_set_size(target)
-	# A composited window can take several events to acknowledge a resize.
+	# Resize the actual root viewport as well as the OS window. With XWayland
+	# the server can acknowledge a resize before the viewport has seen it.
+	root.mode = Window.MODE_WINDOWED
+	root.size = target
 	for i in 90:
-		if DisplayServer.window_get_size() == target:
+		if root.size == target and DisplayServer.window_get_size() == target:
 			break
 		if i == 30:
-			DisplayServer.window_set_size(target)
+			root.size = target
 		await _frames(1)
 	await _frames(24)
 	var dry := _capture("chase")
-	_check(not drive.track.wet and dry.get_size() != wet.get_size(), "Resized and returned to dry chase")
+	_check(not drive.track.wet and dry.get_size() == target, "Resized and returned to dry chase")
 	_size("resized", dry)
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	vp.scaling_3d_scale = 1.0

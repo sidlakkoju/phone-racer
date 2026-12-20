@@ -22,7 +22,7 @@ tools/dlss/build.sh
 RAIN=1 tools/dlss/run.sh dlss --fullscreen
 ```
 
-The script builds a release player from 4.8-stable with two source patches,
+The script builds a release player from 4.8-stable with three source patches,
 using four compile jobs by default. Set `PHONE_RACER_DLSS_JOBS` to change that.
 Both scripts use `PHONE_RACER_DLSS_CACHE` or `~/.cache/phone-racer/dlss` under
 the XDG cache directory. If the local checkout has a different engine revision
@@ -43,9 +43,32 @@ to an ephemeral port. An explicit `PHONE_RACER_PORT` overrides either default.
 - `tools/dlss/run.sh fsr2` uses Godot's FSR2 at the same input resolution.
 - `tools/dlss/run.sh native` runs full-resolution TAA.
 
-Use the same scene, camera and output size. The Path lighting budget scales
-with the internal 3D size. The UI stays at the window resolution. Only `2x`
-generates frames. All four modes use the game's existing lighting renderer.
+### Compare settings in the same drive
+
+Open **Settings → Graphics** from the main menu (Tab) or from Pause. Click a
+setting, or use ↑/↓ to select and ←/→ to change it. Esc returns to Settings.
+Changes apply immediately. Launch arguments set the starting mode on each run.
+
+| Upscaling | 3D input size | Frame generation |
+| --- | --- | --- |
+| Native TAA | Full resolution | Off |
+| FSR 2 | Two-thirds on each axis | Off or 2× |
+| DLSS Quality | Two-thirds on each axis | Off or 2× |
+
+Use FSR 2 for a matched comparison with DLSS. Path lighting scales with the
+3D input size. Use Native TAA for a full-resolution baseline. Switching to
+native turns off generation because it bypasses the upscaler's motion inputs.
+Keep the same camera, quality and output size. Windowed offers a resolution
+picker. Fullscreen uses the display's native size.
+
+**Live output** shows the resolution and the active renderer. Rendered FPS
+counts the game's own frames. The frame limit applies to these frames. The
+separate 2× indicator requires a successful extra presentation. Cuts and
+resizes can interrupt it for a frame. The unmodified desktop Forward+ player
+keeps its Preset/Native options and shows generation as unavailable.
+
+Interactive launches use the normal phone pairing port. After replacing an
+older launcher, close the previous game and scan the new desktop QR code.
 
 ### When to try 2×
 
@@ -79,6 +102,11 @@ pairs on the parked GT3 RS front rim and the distant car, then checks repaint,
 cockpit motion, a resize and a switch back to native resolution. The fixed-step
 captures are for visual inspection. Use the separate real-time benchmark for
 frame pacing.
+
+With `TEST_DLSSG=1` the test also starts a native session, opens the
+Graphics page, checks live GPU status through mode changes and resizes,
+then toggles generation while paused and resumes Free Drive in fullscreen.
+Use a dedicated display for this test.
 
 ### Measure steering response
 
@@ -114,6 +142,11 @@ Godot normally leaves a (-1, -1) marker in the motion buffer for static geometry
 FSR2 resolves that marker internally. The experiment uses Godot's depth-based
 camera motion pass before dynamic objects write their velocities. NGX receives
 unjittered previous-minus-current motion in input pixels.
+
+The player discovers NGX and prepares the Vulkan swapchain at launch in all
+four modes. RenderingDevice exposes a request mask and reports supported,
+requested and active effects. The render thread samples requests once per
+frame. Bit 0 selects DLSS Quality and bit 1 enables interpolation.
 
 One viewport owns the NGX history. A cut, skipped render frame or replacement
 output resets it. A resize waits for the graphics queue before releasing the old
