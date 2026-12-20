@@ -75,11 +75,14 @@ async function launch(guard, early) {
 	const scale = guard ? 0.75 : 1;
 	assert.deepEqual(result.world, result.canvas.map((n) => Math.round(n * scale)));
 	if (!early) {
-		// Wait for the list to slide in. Selecting the playground requests
-		// the detailed Porsche for its parked lineup, then builds it once.
-		await page.evaluate(async () => {
+		// menuScreen changes before the sliding track rows accept taps.
+		// Both visits need the transition, even when the models are warm.
+		const waitForTrackList = () => page.evaluate(async () => {
 			for (let i = 0; i < 24; i++) await new Promise(requestAnimationFrame);
 		});
+		await waitForTrackList();
+		// Selecting the playground requests the detailed Porsche for its
+		// parked lineup, then builds it once.
 		for (let i = 0; i < 12; i++) {
 			const playground = i % 2 === 0;
 			await page.touchscreen.tap(130, playground ? 125 : 98);
@@ -105,6 +108,7 @@ async function launch(guard, early) {
 		await page.touchscreen.tap(441, 30);
 		await page.waitForFunction(() => window.phoneRacer.menuScreen === 'track');
 		await page.waitForFunction(() => window.phoneRacer.menuTrack === 'circuit');
+		await waitForTrackList();
 		await page.touchscreen.tap(130, 125);
 		await page.waitForFunction(() => window.phoneRacer.menuTrack === 'playground');
 		await page.touchscreen.tap(760, 300);
