@@ -76,7 +76,7 @@ func _plan() -> void:
 		{"name": "bumper_reset", "release": true, "tap": ChaseCamera.BUTTON_CAMERA_RESET, "expect": "Bumper", "looking": false},
 		{"name": "glance_held", "mode": ChaseCamera.COCKPIT, "orbit": [120.0, 10.0], "glance": true, "expect": "Cockpit", "looking": true},
 		{"name": "glance_released_springs_back", "release": true, "wait": 1.0, "expect": "Cockpit", "looking": false},
-		{"name": "reset_again_to_chase", "tap": ChaseCamera.BUTTON_CAMERA_RESET, "expect": "Chase"},
+		{"name": "reset_again_to_chase", "tap": ChaseCamera.BUTTON_CAMERA_RESET, "expect": "Dynamic Chase"},
 		{"name": "track_cockpit", "track": true, "mode": ChaseCamera.COCKPIT, "wait": 2.0, "expect": "Cockpit"},
 		{"name": "track_bumper", "mode": ChaseCamera.BUMPER, "expect": "Bumper"},
 		{"name": "track_hood", "mode": ChaseCamera.HOOD, "expect": "Hood"},

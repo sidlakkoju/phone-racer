@@ -402,7 +402,7 @@ func _masks(proj: Projection, view: Transform3D, eye: Vector3, cars: Array, targ
 	var rects := PackedVector4Array()
 	var rows := PackedVector4Array()
 	var order: Array = []
-	if mode == ChaseCamera.CHASE or mode == ChaseCamera.FAR_CHASE:
+	if mode in [ChaseCamera.DYNAMIC_CHASE, ChaseCamera.CHASE, ChaseCamera.FAR_CHASE]:
 		order.append(target)
 	var near: Array = []
 	for c: Car in cars:

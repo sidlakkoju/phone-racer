@@ -10,7 +10,7 @@ var drive: DriveScene
 var ride: Ride
 var reflection: Reflection
 var trails: Trails
-var previous := {}
+var previous_compositor: Compositor
 var rays: Node
 
 
@@ -18,16 +18,9 @@ func start(scene: DriveScene) -> void:
 	name = "Desktop"
 	drive = scene
 	var camera := drive.camera
-	for key in [&"distance", &"height", &"base_fov", &"max_fov", &"follow_rate", &"compositor"]:
-		previous[key] = camera.get(key)
+	previous_compositor = camera.compositor
 	ride = Ride.new()
 	ride.start(drive)
-	if not ride.steady:
-		camera.height = 1.49
-		camera.distance = 5.13
-		camera.base_fov = 50.0
-		camera.max_fov = 62.0
-		camera.snap()
 	if Graphics.ray_traced():
 		rays = load("res://tools/desktop/rt/world.gd").new()
 		rays.start(drive)
@@ -59,9 +52,7 @@ func restore() -> void:
 		rays.free()
 		rays = null
 	weather(false)
-	for key in previous:
-		drive.camera.set(key, previous[key])
-	drive.camera.snap()
+	drive.camera.compositor = previous_compositor
 	if is_instance_valid(ride.fill):
 		ride.fill.free()
 	ride.free()

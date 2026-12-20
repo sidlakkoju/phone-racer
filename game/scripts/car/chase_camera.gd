@@ -1,13 +1,14 @@
 class_name ChaseCamera
 extends Camera3D
 
-const MODES := ["Chase", "Far chase", "Hood", "Cockpit", "Bumper", "Overhead"]
+const MODES := ["Chase", "Far chase", "Hood", "Cockpit", "Bumper", "Overhead", "Dynamic Chase"]
 const CHASE := 0
 const FAR_CHASE := 1
 const HOOD := 2
 const COCKPIT := 3
 const BUMPER := 4
 const OVERHEAD := 5
+const DYNAMIC_CHASE := 6
 const OVERHEAD_BACK := 18.0
 const OVERHEAD_UP := 20.0
 const OVERHEAD_LOOK := 10.0
@@ -76,7 +77,11 @@ const FLIP_CLEARANCE := 0.4
 @export var base_fov := 68.0
 @export var max_fov := 84.0
 
-var mode := 0
+var default_mode := CHASE if OS.get_environment("RAIN_STEADY") == "1" else DYNAMIC_CHASE
+var mode := default_mode
+var ride_bank := Vector2.ZERO
+var ride_kerb := Vector2.ZERO
+var _previous_velocity := Vector3.ZERO
 var overhead_allowed := false
 var receiver: PhoneReceiver
 var device_roll := 0.0
@@ -192,8 +197,8 @@ func reset_view() -> void:
 		_change(mode, false)
 	elif looking or zoom != 1.0:
 		_clear_look()
-	elif mode != CHASE:
-		_change(CHASE, false)
+	elif mode != default_mode:
+		_change(default_mode, false)
 
 
 func orbit_by(yaw: float, pitch: float) -> void:
@@ -270,12 +275,36 @@ func snap() -> void:
 	_up = _flip_target(xf)
 	_dir = _across(-xf.basis.z, _up, Vector3.FORWARD)
 	_vel_lag = target.linear_velocity
+	_previous_velocity = target.linear_velocity
+	ride_bank = Vector2.ZERO
+	ride_kerb = Vector2.ZERO
 	_head = Vector3.ZERO
 	_tilt = _body_tilt(xf)
 	_look_yaw = 0.0
 	_chase_pos = _chase_target(xf.origin)
 	_set_view(_desired(xf, 1.0))
 	_update_lens(target.linear_velocity.length(), 1.0)
+
+
+func _physics_process(delta: float) -> void:
+	if not is_instance_valid(target) or mode not in [DYNAMIC_CHASE, COCKPIT]:
+		return
+	var velocity := target.linear_velocity
+	var dv := velocity - _previous_velocity
+	_previous_velocity = velocity
+	if dv.length() > 5.0:
+		ride_bank = Vector2.ZERO
+		ride_kerb = Vector2.ZERO
+		return
+	var g := target.global_basis.inverse() * dv / (9.81 * delta)
+	var tilt := Vector2(-g.z * 0.014, g.x * 0.016).limit_length(0.031)
+	ride_bank = ride_bank.lerp(tilt, 1.0 - exp(-delta * 8.0))
+	var hit := Vector2.ZERO
+	for wheel in target.wheels:
+		if wheel.grounded:
+			var rate := clampf(wheel.compression_rate, -1.8, 1.8)
+			hit += Vector2(rate, rate if wheel.left else -rate)
+	ride_kerb = ride_kerb.lerp(hit * Vector2(0.0028, 0.0038), 1.0 - exp(-delta * 30.0))
 
 
 func _process(delta: float) -> void:
@@ -293,7 +322,7 @@ func _process(delta: float) -> void:
 	var aim := heading
 	if spd > 4.0 and vel.dot(heading) > 0.0:
 		aim = heading.slerp(travel, 0.35)
-	_dir = _across(_dir.slerp(aim, 1.0 - exp(-delta * follow_rate)), _up, aim)
+	_dir = _across(_dir.slerp(aim, 1.0 - exp(-delta * (6.8 if mode == DYNAMIC_CHASE else follow_rate))), _up, aim)
 	_update_head(xf, vel, delta)
 	var k := 1.0 - exp(-delta * ORBIT_RATE)
 	_yaw_s = lerpf(_yaw_s, orbit_yaw, k)
@@ -470,7 +499,7 @@ func _change(next_mode: int, next_orbit: bool) -> void:
 
 
 func _external(m: int) -> bool:
-	return m == CHASE or m == FAR_CHASE or m == OVERHEAD
+	return m == DYNAMIC_CHASE or m == CHASE or m == FAR_CHASE or m == OVERHEAD
 
 
 func _in_place(m: int) -> bool:
@@ -484,13 +513,22 @@ func _car_frame(xf: Transform3D) -> Transform3D:
 func _default_pitch() -> float:
 	if mode == OVERHEAD:
 		return atan2(OVERHEAD_UP - ORBIT_PIVOT, OVERHEAD_BACK)
-	return atan2(height - ORBIT_PIVOT, distance)
+	var offset := _chase_offset()
+	return atan2(offset.y - ORBIT_PIVOT, offset.x)
 
 
 func _orbit_distance() -> float:
 	if mode == OVERHEAD:
 		return Vector2(OVERHEAD_BACK, OVERHEAD_UP - ORBIT_PIVOT).length()
-	return distance * (1.6 if mode == FAR_CHASE else 1.0)
+	return _chase_offset().x
+
+
+func _chase_offset() -> Vector2:
+	if mode == DYNAMIC_CHASE:
+		return Vector2(5.13, 1.49)
+	if mode == FAR_CHASE:
+		return Vector2(distance * 1.6, height * 1.4)
+	return Vector2(distance, height)
 
 
 func _head_turn() -> Basis:
@@ -528,7 +566,11 @@ func _desired(xf: Transform3D, follow: float) -> Transform3D:
 	_chase_pos = _chase_pos.lerp(_chase_target(xf.origin), follow)
 	var ahead := OVERHEAD_LOOK if mode == OVERHEAD else 3.0
 	var pos := _clear_of_decks(xf.origin + _up * 0.8, _chase_pos)
-	return Transform3D(Basis.looking_at(xf.origin + _up * 0.8 + _dir * ahead - pos, _up), pos)
+	var aim := Basis.looking_at(xf.origin + _up * 0.8 + _dir * ahead - pos, _up)
+	if mode == DYNAMIC_CHASE:
+		aim *= Basis(Vector3.RIGHT, -0.046 + ride_bank.x * 0.34 - ride_kerb.x)
+		aim *= Basis(Vector3.BACK, ride_bank.y * 0.44 + ride_kerb.y)
+	return Transform3D(aim, pos)
 
 
 func _look_back_transform(xf: Transform3D) -> Transform3D:
@@ -544,8 +586,8 @@ func _look_back_transform(xf: Transform3D) -> Transform3D:
 		pos = car_pos + _dir * OVERHEAD_BACK + _up * OVERHEAD_UP
 		look_at -= _dir * OVERHEAD_LOOK
 	else:
-		var far := mode == FAR_CHASE
-		pos = car_pos + _dir * distance * (1.6 if far else 1.0) + _up * height * (1.4 if far else 1.0)
+		var offset := _chase_offset()
+		pos = car_pos + _dir * offset.x + _up * offset.y
 		look_at -= _dir * 3.0
 	if target.track != null and _up == Vector3.UP:
 		pos.y = maxf(pos.y, target.track.surface_height(pos.x, pos.z) + ORBIT_GROUND_CLEARANCE)
@@ -556,8 +598,8 @@ func _look_back_transform(xf: Transform3D) -> Transform3D:
 func _chase_target(car_pos: Vector3) -> Vector3:
 	if mode == OVERHEAD:
 		return car_pos - _dir * OVERHEAD_BACK + _up * OVERHEAD_UP
-	var far := mode == FAR_CHASE
-	return car_pos - _dir * distance * (1.6 if far else 1.0) + _up * height * (1.4 if far else 1.0)
+	var offset := _chase_offset()
+	return car_pos - _dir * offset.x + _up * offset.y
 
 
 # The up the external cameras want for this car pose: the sky, unless the car
@@ -639,7 +681,9 @@ func _update_head(xf: Transform3D, vel: Vector3, delta: float) -> void:
 func _update_lens(spd: float, k: float) -> void:
 	near = COCKPIT_NEAR if mode == COCKPIT else DEFAULT_NEAR
 	var want := lerpf(base_fov, max_fov, clampf(spd / 70.0, 0.0, 1.0))
-	if mode == COCKPIT:
+	if mode == DYNAMIC_CHASE:
+		want = lerpf(50.0, 62.0, clampf(spd / 70.0, 0.0, 1.0))
+	elif mode == COCKPIT:
 		want = target.cockpit().cockpit_fov
 	elif mode == BUMPER:
 		want = lerpf(BUMPER_FOV, BUMPER_FOV + 10.0, clampf(spd / 70.0, 0.0, 1.0))
