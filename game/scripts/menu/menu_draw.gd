@@ -13,8 +13,8 @@ const ROW_PITCH := 55.0
 const PAD := 18.0
 const PILL_W := 16.0
 const PILL_Z := 0.62
-const LIGHT_PILL := [Color(1, 1, 1), Graphite.AMBER, Graphite.NIGHT]
-const LIGHT_NAMES := ["SUNNY", "GOLDEN", "NIGHT"]
+const LIGHT_PILL := [Color(1, 1, 1), Graphite.AMBER, Graphite.NIGHT, Color("#87cdeb")]
+const LIGHT_NAMES := ["SUNNY", "GOLDEN", "NIGHT", "RAIN"]
 
 var hover := Vector2(-1, -1)
 var springs := Graphite.Springs.new()

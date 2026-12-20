@@ -1,4 +1,7 @@
 shader_type spatial;
+#ifdef WET_ROAD
+render_mode fog_disabled;
+#endif
 render_mode blend_add, unshaded, depth_draw_never, cull_disabled, shadows_disabled;
 
 #include "res://scripts/world/compat_color.gdshaderinc"
@@ -25,5 +28,14 @@ void fragment() {
 	float facing = clamp(dot(normalize(CAMERA_POSITION_WORLD - centre), axis), 0.0, 1.0);
 	float f = pow(facing, sharpness);
 	float glow = exp(-r2 * 7.0) * 0.35 + exp(-r2 / (core * core)) * 1.5 + streak * exp(-c.y * c.y * 900.0) * exp(-abs(c.x) * 4.0);
+#ifdef WET_ROAD
+	// The puddle camera composites over transparency. An additive sprite
+	// with zero radiance can otherwise leave a solid rectangle in its alpha.
+	float power = glare_energy * glow * f * (1.0 - smoothstep(0.6, 1.0, r2));
+	if (power < 0.0001) discard;
+	ALBEDO = lin4(glare_color).rgb * max(1.0, power);
+	ALPHA = min(1.0, power);
+#else
 	ALBEDO = srgb_out(lin4(glare_color).rgb * glare_energy * glow * f * (1.0 - smoothstep(0.6, 1.0, r2)));
+#endif
 }

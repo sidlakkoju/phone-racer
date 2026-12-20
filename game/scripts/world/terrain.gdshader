@@ -192,6 +192,9 @@ void fragment() {
 	vec3 albedo = vec3(0.0);
 	vec4 nh = vec4(0.5, 0.5, 0.9, 0.5);
 	float ao = 1.0;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	float growth = 0.0;
+#endif
 
 	// Broad, broken swaths in the cut grass. Filter even on mobile where
 	// a regular unfiltered pattern beats against the road at grazing angles.
@@ -205,7 +208,9 @@ void fragment() {
 		// Use the packed height and AO to separate light tips from thatch.
 		vec3 lc = la.rgb * lin3(lawn_tint);
 		float contrast = 0.6 * (la.a - 0.81);
-#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		growth += near * la.a;
+#else
 		contrast += 0.76 * (ln.a - 0.34);
 #endif
 		lc *= 1.0 + detail * contrast;
@@ -218,10 +223,24 @@ void fragment() {
 		vec4 ma = layer(meadow_ar, NHT(meadow_nh, meadow_ar), wp / meadow_size, wx / meadow_size, wy / meadow_size, detail, mn);
 		vec3 meadow = ma.rgb * lin3(meadow_tint);
 		float far = 1.0 - near;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		growth += far * ma.a;
+#endif
 		albedo += meadow * far;
 		nh += (mn - vec4(0.5, 0.5, 0.9, 0.5)) * far;
 		ao *= mix(1.0, ma.a, 0.5 * far * detail);
 	}
+
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// Recover shallow grass relief from the existing occlusion channel.
+	// Solve in ground coordinates so the light stays put as the view
+	// turns. Mip filtering flattens the gradient in the distance.
+	vec2 dh = vec2(dFdx(growth), dFdy(growth)) * 0.007;
+	float area = wx.x * wy.y - wx.y * wy.x;
+	vec2 slope_xz = vec2(wy.y * dh.x - wx.y * dh.y, wx.x * dh.y - wy.x * dh.x);
+	slope_xz *= sign(area) / max(abs(area), 0.000001);
+	nh.rg += vec2(-0.5, 0.5) * clamp(slope_xz, vec2(-0.22), vec2(0.22));
+#endif
 
 	// A worn fringe where the mower and tyres track the edge. Its width
 	// follows the clumps rather than a straight band of paint.
@@ -241,6 +260,19 @@ void fragment() {
 	}
 #endif
 
+#ifdef WIND_IN_GRASS
+	// Where the blades fade below pixel size, the cut and uncut
+	// swaths still read through their shadows and changes in grain.
+	float tall = sward_height(clumps);
+	float thatch = (0.32 + 0.68 * tall) * near * (1.0 - 0.72 * worn);
+	albedo *= (0.93 + 0.24 * (clumps.r - 0.5) - 0.29 * thatch);
+	ao *= 1.0 - 0.42 * thatch;
+#else
+	// Keep a trace of the shaded roots beyond the short blade draw.
+	float thatch = sward_height(clumps) * (1.0 - 0.72 * worn);
+	albedo *= 0.95 + 0.19 * (clumps.r - 0.5) - 0.23 * thatch;
+	ao *= 1.0 - 0.22 * thatch;
+#endif
 	float slope = 1.0 - nrm.y;
 	float rock = smoothstep(0.34, 0.48, slope + (n_mid - 0.5) * 0.1);
 	float corner = abs(meta.a);
@@ -248,7 +280,11 @@ void fragment() {
 	float verge = (1.0 - smoothstep(half_width + curb_width + 0.5, half_width + curb_width + 4.0 + 2.0 * n_hi, ad)) * step(half_width, ad);
 	float cut = verge * corner * inside * smoothstep(0.55, 0.8, n_hi + n_mid * 0.3);
 	float dirt = smoothstep(0.86, 0.94, n_lo * 0.5 + n_cell * 0.15 + n_mid * 0.45) * (1.0 - near) * 0.05 + smoothstep(0.36, 0.46, slope + (n_hi - 0.5) * 0.1) * (1.0 - rock) * 0.25 * (1.0 - near) + cut * 0.15;
-	dirt = clamp(dirt, 0.0, 1.0);
+	// Worn shoulders expose earth where the grass thins out. Follow
+	// the tuft mask and leave a soft contact line at the tarmac.
+	float scuff = worn * smoothstep(0.25, 0.77, 0.64 * clumps.g + 0.36 * (1.0 - n_hi) + 0.12 * corner);
+	albedo *= 1.0 - 0.25 * worn * worn;
+	dirt = clamp(dirt + 0.77 * scuff, 0.0, 1.0);
 	if (dirt > 0.001) {
 		vec4 da = lin4(textureGrad(dirt_ar, wp / 3.0, wx / 3.0, wy / 3.0));
 		vec4 dn = NH(dirt_nh, wp / 3.0, wx / 3.0, wy / 3.0);
@@ -440,6 +476,14 @@ void fragment() {
 		vec3 bare = tg.rgb * lin3(asphalt_tint) * 4.7;
 		tc = mix(tc, mix(tc, bare, 0.55), smoothstep(0.55, 0.8, fade_n) * 0.7);
 		tc = mix(tc, tc * vec3(0.9, 0.86, 0.8), wear);
+#ifdef WIND_IN_GRASS
+		// The mat at a kerb is clipped short. Fibres wear through to
+		// black granules and dirt along the inner wheel path.
+		float thread = 0.6 * n_scuff + 0.4 * fade_n;
+		float scuffed = smoothstep(0.52, 0.77, thread + 0.23 * wear) * detail;
+		tc *= 0.78 + 0.32 * fib + 0.25 * (clumps.g - 0.5);
+		tc = mix(tc, bare * vec3(1.28, 0.97, 0.63), scuffed * 0.72);
+#endif
 		albedo = mix(albedo, tc, turf);
 		vec4 tgn = NH(asphalt_nh, wp / 0.9, wx / 0.9, wy / 0.9);
 		nh = mix(nh, vec4(mix(vec2(0.5), mix(tn.rg, tgn.rg, 0.6), 0.6), 0.82, tgn.a), turf * mix(1.0, 0.7, wear));
@@ -503,6 +547,19 @@ void fragment() {
 	float grassy = 1.0 - max(max(max(gravel, stones), runoff), rock);
 	ROUGHNESS = clamp(max(nh.b, 0.97 * grassy * (1.0 - turf)) * mix(1.0, turf_rough, turf), 0.3, 1.0);
 	SPECULAR = mix(mix(mix(0.4, 0.0, grassy), 0.13, turf), mix(0.3, 0.14, runoff_paint_k), runoff);
+	// Gravel drains quickly. Paved runoff, packed mud and the short
+	// turf next to kerbs hold continuous water in their depressions.
+	if (rainfall > 0.0) {
+		float cover = smoothstep(0.22, 0.76, 0.41 * clumps.r + 0.36 * clumps.g + 0.23 * n_mid + 0.12 * (0.5 - nh.a));
+		float short_grass = grassy * (1.0 - turf) * (1.0 - max(dirt, rdirt));
+		float saturation = rainfall * (0.7 + 0.3 * cover);
+		float film = saturation * max(runoff, 0.57 * max(turf, max(dirt, rdirt)));
+		albedo *= 1.0 - saturation * mix(0.57, 0.23, short_grass) - 0.17 * film;
+		ROUGHNESS = mix(ROUGHNESS, 0.53 + 0.21 * short_grass - 0.16 * cover, saturation);
+		ROUGHNESS = mix(ROUGHNESS, 0.12, film);
+		SPECULAR = mix(SPECULAR, 0.34 - 0.15 * short_grass + 0.05 * film, saturation);
+		nh.rg = mix(nh.rg, vec2(0.5), 0.92 * film);
+	}
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.25;
 	float und = grassy * smoothstep(20.0, 60.0, ad);

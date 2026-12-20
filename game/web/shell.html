@@ -272,9 +272,15 @@ window.phoneRacer = {
 		if (last > 0) gaps.push(t - last);
 		last = t;
 		if (gaps.length < 90) { raf(sample); return; }
-		// Skip the first frames, which the page's own start-up can stretch.
-		const sorted = gaps.slice(20).sort((a, b) => a - b);
-		pr.displayHz = Math.round(1000 / sorted[sorted.length >> 1]);
+		// A cache hit can start the WebGL links less than a second in.
+		// Keep the fastest stable stretch, including the loading card.
+		// A single short callback cannot outvote a real 30 Hz power cap.
+		let period = Infinity;
+		for (let i = 0; i < gaps.length; i += 15) {
+			const block = gaps.slice(i, i + 15).sort((a, b) => a - b);
+			if (block[7] > 0) period = Math.min(period, block[7]);
+		}
+		pr.displayHz = Math.round(1000 / period);
 		apply();
 	})(0);
 
@@ -534,12 +540,12 @@ const engine = new Engine(GODOT_CONFIG);
 // between frames and the game mounts it (onPack, scripts/web/web_content.gd). When the
 // game needs one first it asks for it (wantPack), and waits behind its busy card.
 //
-// On phones wait for a selection before fetching large optional packs. Even
+// Wait for a selection before fetching large optional packs. Even
 // a cache-only fetch can buffer the entire response during the first flyover.
 // ?packs=eager or lazy forces either way; ?packs=hold fetches nothing until asked.
 (function () {
 	const pr = window.phoneRacer;
-	const mode = new URLSearchParams(location.search).get('packs') || (pr.touch ? 'lazy' : 'eager');
+	const mode = new URLSearchParams(location.search).get('packs') || 'lazy';
 	const packs = new Map();
 	const arrived = [];
 	let started = false;
@@ -719,10 +725,8 @@ const engine = new Engine(GODOT_CONFIG);
 	// web_page.gd calls onGameReady from its first frame.
 	function started() {
 		// Overlap the drive audio with track construction and shader compilation.
-		if (window.phoneRacer.touch) {
-			window.phoneRacer.startPacks();
-			offerSteering();
-		}
+		window.phoneRacer.startPacks();
+		if (window.phoneRacer.touch) offerSteering();
 		stage.textContent = 'Building the circuit';
 		amount.textContent = '';
 		progress(bar, -1);
@@ -741,7 +745,6 @@ const engine = new Engine(GODOT_CONFIG);
 		loading.hidden = true;
 		document.body.classList.add('started');
 		if (!window.phoneRacer.touch) {
-			window.phoneRacer.startPacks();
 			document.getElementById('canvas').focus();
 			return;
 		}

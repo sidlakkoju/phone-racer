@@ -27,6 +27,9 @@ func rows() -> Array:
 		list = (MOBILE_ROWS if WebPage.display_hz() > 90 else ROWS).duplicate()
 		if MotionBlur.built():
 			list.insert(list.find("lighting") + 1, "motion_blur")
+	elif drive != null and drive.metal_rays_available():
+		list = list.duplicate()
+		list.insert(list.find("lighting"), "metal_rays")
 	if touch_ui():
 		list = list.duplicate()
 		list.insert(list.find("tuning"), "flight")
@@ -54,6 +57,8 @@ func _act(row: String, dir: int) -> void:
 			drive.menu.set_value("native_resolution", not drive.menu.settings().native_resolution)
 		"frame_rate":
 			drive.menu.set_value("frame_rate", RATES[posmod(_rate_index() + dir, RATES.size())])
+		"metal_rays":
+			drive.menu.set_metal_rays(not drive.menu.settings().metal_rays)
 		"units":
 			drive.menu.step("units", dir)
 		"motion_blur":
@@ -105,15 +110,19 @@ func _draw() -> void:
 	_fade = 1.0
 	hit(Rect2(Vector2.ZERO, size), func() -> void: pass)
 	var items := rows()
-	var pitch := 64.0
+	# Leave room for the home indicator with nine rows on the 720-high touch canvas.
+	var pitch := 60.0 if touch_ui() and "metal_rays" in items else 64.0
 	var h := 96.0 + items.size() * pitch + (20.0 if touch_ui() else 56.0)
-	var r := Rect2(Vector2(size.x * 0.5 - WIDTH * 0.5, size.y * 0.5 - h * 0.5), Vector2(WIDTH, h))
+	# Keep the segment widths readable when both traced presets are available.
+	var extended := Graphics.tier_count() > Graphics.TIERS.size()
+	var panel_width := WIDTH + 84.0 if extended else WIDTH
+	var r := Rect2(Vector2(size.x * 0.5 - panel_width * 0.5, size.y * 0.5 - h * 0.5), Vector2(panel_width, h))
 	layer(k, Vector2(0, (1.0 - k) * 22.0), 0.95 + 0.05 * k, r.get_center())
 	panel(r, 0.76)
 	italic(r.position + Vector2(32, 62), "SETTINGS", 39, TEXT, 900)
 	var y0 := r.position.y + 92.0
 	var x := r.position.x + PAD
-	var w := WIDTH - PAD * 2.0
+	var w := panel_width - PAD * 2.0
 	var fy := spring("focus", y0 + focus * pitch)
 	var on_link := String(items[focus]) in ["tuning", "back"]
 	var link_k := spring("focus_link", 1.0 if on_link else 0.0, 18.0, 0.9)
@@ -128,9 +137,11 @@ func _draw() -> void:
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Graphics", DIM.lerp(TEXT, on), 16)
 				var labels := []
-				for t: String in Graphics.TIERS.slice(0, Graphics.tier_count()):
-					labels.append(t.to_upper())
-				segmented("graphics", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), labels, drive.menu.graphics_index(), _set_row.bind("graphics", i), [], 13)
+				for index in Graphics.tier_count():
+					var tier := Graphics.tier_name(index)
+					labels.append("ULTRA RT" if tier == "rt" else tier.to_upper())
+				var width := 524.0 if extended else 356.0
+				segmented("graphics", Rect2(rr.end.x - width - 4, rr.position.y + 3, width, 48), labels, drive.menu.graphics_index(), _set_row.bind("graphics", i), [], 13)
 			"native_resolution":
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "3D resolution", DIM.lerp(TEXT, on), 16)
@@ -139,6 +150,10 @@ func _draw() -> void:
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Frame rate", DIM.lerp(TEXT, on), 16)
 				segmented("frame_rate", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), ["60 FPS", "120 FPS"], _rate_index(), _set_rate.bind(i), [], 13)
+			"metal_rays":
+				hit(rr, func() -> void: focus = i)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), _metal_label(), DIM.lerp(TEXT, on), 15)
+				segmented("metal_rays", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), ["OFF", "ON"], int(drive.menu.settings().metal_rays), _set_metal_rays.bind(i), [], 13)
 			"lighting":
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Lighting", DIM.lerp(TEXT, on), 16)
@@ -246,3 +261,18 @@ func _set_flight(j: int, i: int) -> void:
 func _set_rate(j: int, i: int) -> void:
 	focus = i
 	drive.menu.set_value("frame_rate", RATES[j])
+
+
+func _metal_label() -> String:
+	var rays := drive._metal_rays
+	if rays != null:
+		if rays.failed:
+			return "Ray tracing · failed"
+		if rays.suspended:
+			return "Ray tracing · paused"
+	return "Ray tracing"
+
+
+func _set_metal_rays(j: int, i: int) -> void:
+	focus = i
+	drive.menu.set_metal_rays(j == 1)

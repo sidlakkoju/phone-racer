@@ -5,17 +5,22 @@
     "one when it needs a file in it (scripts/web/web_content.gd). Patterns are matched against whole paths",
     "under res://; * crosses folders. A file left out stays in the core, which is always safe.",
     "tools/web/pack_check.gd fails the build when a file in the core refers to one moved here.",
-    "phones_on_demand: phones wait to download this pack until the game asks for it.",
+    "phones_on_demand: in lazy mode, wait to download this pack until the game asks for it.",
     "This keeps optional downloads out of the first menu on memory-constrained devices."
   ],
   "packs": [
     {
       "name": "drive",
-      "files": ["audio/baked/*"]
+      "files": ["audio/baked/*", "scripts/audio/rain_bank.res"]
     },
     {
       "name": "skies",
       "files": ["env/sky/golden_fallback.res", "env/sky/night_fallback.res"]
+    },
+    {
+      "name": "storm",
+      "files": ["env/sky/rain_fallback.res"],
+      "phones_on_demand": true
     },
     {
       "name": "car-gt3rs",

@@ -1,6 +1,6 @@
 # Max graphics tier: review and spec
 
-Status: spec only, nothing here is built. Written 2026-12-01 against `main` while the frame-rate pass was in progress (it was turning `scripts/world/graphics.gd` into a `Graphics.DEFAULT` settings dictionary; the Max table in section 3 uses those keys where they already exist).
+The original review from 2026-12-01 documents the design of Max. The Ultra RT and Path tiers are described under [Hardware ray tracing](#hardware-ray-tracing). The Max table in section 3 uses keys from `Graphics.DEFAULT` where available.
 
 Max is the tier from section 7 of [ENVIRONMENT_PLAN.md](ENVIRONMENT_PLAN.md): every feature at full quality regardless of cost on this Mac, for the RTX 5080 PC, newer Macs and screenshots. It is exempt from the 100/120 fps policy. The only frame-rate requirement proposed here is that it stays usable on the M1 Max (target 30 fps or better at native resolution, 60 with MetalFX at 0.67 scale).
 
@@ -14,13 +14,43 @@ Max is the tier from section 7 of [ENVIRONMENT_PLAN.md](ENVIRONMENT_PLAN.md): ev
 
 **Not measured:** GPU cost. `RenderingServer.viewport_get_measured_render_time_gpu` returns 0 on the Metal driver, and a benchmark was running on the machine, so every cost below is an estimate to be confirmed with `tests/race_fps.gd`. The second capture run overlapped another agent's `env_shots.gd` run at about 21:05; any benchmark sample from that minute should be discarded.
 
-## What Godot 4.7 offers for ray tracing
+## Hardware ray tracing
+
+The desktop Ultra RT preset extends Max on Godot 4.8+ with Vulkan, Forward+, ray queries and device buffer addresses. The original four settings keep their save indices. A device without those features clamps a saved Ultra RT selection to its own highest tier. Keep the phone catalog unchanged.
+
+The camera compositor in [tools/desktop/rt](../game/tools/desktop/rt/) runs after opaque shading and before glass and spray. It builds a bottom-level acceleration structure for each unique triangle batch. The top level references the placed scenery, moving cars and their articulated parts. The render thread receives interpolated transforms each frame. Static track meshes survive changes of car, camera and weather. Removing the tier releases the ray scene and restores the existing camera effects.
+
+- Trace glossy reflections against track geometry, simplified foliage and the current field. Sample the rendered image for visible hits. Outside the image, shade the hit triangle from its material, orientation and sun visibility. The sky, reflection probes, screen-space reflections and local car mirror remain available.
+- Sample the solar disc for visibility and trace a short diffuse bounce for contact shading and color transfer. The casts supplement the existing shadow maps and indirect lighting. Branch clusters approximate foliage. Transparent fence netting and the rain particles are outside the ray scene.
+- Trace at half width and height. Use paired samples on close surfaces, motion vectors for history and depth and normal weights to recover the full-size image. Thin highlights can still shimmer in motion.
+- Validate with `PHONE_RACER_PORT=0 PHONE_RACER_NO_SAVE=1 GFX_TIER=rt godot --path game --rendering-method forward_plus --resolution 1920x1080 --fixed-fps 30 --script res://tools/desktop/rt/scene_test.gd`. The test changes an off-camera car from red to blue and reads the reflected color back from the other door. The geometry test in the same folder runs headless, as does `res://tests/rt_tier_test.gd` for the fallback. With Vulkan, the tier test also exercises cleanup and reselection.
+
+On Linux the pipeline cache now saves after 64 MiB of growth. With the 3 MiB default, a cache write blocked a frame for about 55 ms during the first cockpit race on both Max and Ultra RT. The higher threshold reduces writes during driving. Godot still saves changes at shutdown.
+
+### Path lighting
+
+Choose **Path** after Ultra RT or use `GFX_TIER=path`. It uses the same hardware feature checks and appends one save index. Switching between traced presets rebuilds the compositor. Changing the camera restores its environment and cull mask and invalidates the light history.
+
+- The active camera uses a neutral Forward+ material pass. It excludes the sun and disables SSAO, SSIL, SSR and the local road mirror. The path integrator supplies direct sun, diffuse bounce light and glossy reflections. The primary depth and normals retain fine surfaces such as grass and cabin trim. Decals, lamps, local light textures, atmospheric effects, transparent rain, spray and HUD still use Godot's renderer.
+- Trace from the eye, sample the solar disc for visibility, and follow paired diffuse directions and a separate glossy branch. Each walk can hit up to four more surfaces. Use Fresnel sampling for secondary reflections, Russian roulette after two hits and the current sky for misses. Secondary materials are approximations. Energy clamps, extra foliage transmission and a minimum cabin exposure trade physical accuracy for stability and readability.
+- The canopy uses the branch geometry and interpolated UVs for alpha tests in ray queries. Holes admit light and let rays reach geometry behind the leaves. Individual verge blades and far tree silhouettes remain raster details. Glass uses a separate reflected path, blended after transparency so the cabin cannot darken the reflected sky.
+- Trace at three fifths of each output dimension (2064 × 864 for 3440 × 1440). Reproject diffuse and glossy history separately, reject depth discontinuities and reconstruct against full-size depth and normals. This saves work in traffic at the cost of noise and some shimmer on narrow highlights.
+- Run the Vulkan scene test above with `GFX_TIER=path`. Alongside the off-camera paint check, it reads back diagnostic pixels for primary hits and diffuse and glossy paths reaching at least two more surfaces. The tier test exercises both directions of a live switch. Use a real-time race with VSync disabled for performance checks. Fixed-step movie capture measures image quality only.
+
+### iPhone Metal ray tracing
+
+- On an iOS device, require the Metal Mobile renderer, `supportsRaytracing` and [Apple GPU family 9 or newer](https://developer.apple.com/documentation/metal/improving-your-games-graphics-performance-and-settings). The opt-in setting lives in the local race preferences. The phone controller cannot change it. Godot 4.7's RenderingDevice ray-query flag covers Vulkan, so [the native extension](../sim/godot/src/metal/) calls Metal directly.
+- The render thread submits a Metal command buffer on Godot's own queue. An independent 512 × 240 texture feeds both road shaders before the regular 3D pass and MetalFX upscaling. The native kernel compiles asynchronously on first use. Regular road lighting remains active until the first complete dispatch. No CPU readback is required during play.
+- Trace camera rays against the circuit and pit geometry. In rain, bounce toward the nearest visible surface of a car, including geometry outside the camera frame. The water film, Fresnel response and pavement normals control the reflected light. On dry roads four short visibility rays estimate how much skylight the cars block. Scenery reflections and indirect bounces are outside this pass.
+- Each track and car model has a shared triangle acceleration structure. Up to twelve car instances follow their interpolated poses and current paint. Reduced meshes keep the reflected wheels and moving panels in a fixed pose. The ordinary road shaders resume in Low Power Mode, under serious or critical thermal pressure, or on a Metal failure.
+- On a Mac with Apple silicon, run `GFX_MOBILE=1 GFX_METAL_RAYS_TEST=1 PHONE_RACER_PORT=0 PHONE_RACER_NO_SAVE=1 godot --path game --rendering-driver metal --rendering-method mobile --script res://tests/metal_scene_test.gd`. The Mac-only flag permits software ray queries for testing. Set `METAL_SHOTS` to an existing folder to capture on/off pairs. This validates ray output but cannot measure physical iPhone performance.
+- For a device comparison with [mobile_bench.gd](../game/tests/mobile_bench.gd), run `BENCH=race BENCH_LIGHTING=3 BENCH_OPP=11 BENCH_CAR=2 BENCH_SECONDS=40` twice with `BENCH_METAL_RAYS=0` and `BENCH_METAL_RAYS=1`. Use separate log names. Compare frame times, 1% lows and thermal state. Check the logged fraction of frames with the ray texture bound, since throttling can suspend the pass mid-run.
+
+## Original Godot 4.7 constraints
 
 - **Hardware ray tracing is plumbing only.** 4.7 added acceleration structures and ray-tracing pipelines to `RenderingDevice` (`blas_create`, `tlas_create`, `raytracing_pipeline_create`, `raytracing_list_trace_rays`; feature flags `SUPPORTS_RAY_QUERY` and `SUPPORTS_RAYTRACING_PIPELINE`; GH-99119, refactored in GH-118044). The API is marked experimental and the coverage found describes it as Vulkan only.
 - **No built-in effect uses it.** `Environment` in 4.7.2 has no ray-traced GI, reflections, shadows or AO. The GI choices are still SDFGI, VoxelGI, LightmapGI, SSIL and reflection probes.
 - **On this Mac it is unavailable.** Queried at runtime on the Metal driver: `SUPPORTS_RAY_QUERY = false`, `SUPPORTS_RAYTRACING_PIPELINE = false`, `SUPPORTS_HDR_OUTPUT = true`.
-- **On the RTX 5080 PC** a ray-traced effect would have to be written by hand as a `CompositorEffect` (build the TLAS from the scene, write the ray-generation and hit shaders, denoise). That is a large project on an experimental API, and HDR output on Windows needs the `d3d12` driver while the ray-tracing API is Vulkan, so the two cannot currently be combined there.
-- **Decision for Max:** do not build custom ray tracing now. Reserve an `rt` key in the tier settings (off everywhere), build Max from the rasterised techniques below, and revisit when the engine ships a built-in ray-traced effect or the API reaches Metal and D3D12. The first effects worth having then are reflections on the car body and glass, then sun shadows, then GI.
 
 Other 4.7 changes that matter here: HDR output (macOS, iOS, Windows with D3D12, Linux Wayland), `AreaLight3D`, clearcoat that is now energy-conserving and picks up sky and probe reflections, and `DrawableTexture2D`. 4.6 rewrote screen-space reflections (Hi-Z tracing; `environment_set_ssr_roughness_quality` is now a no-op and warns). There is still no built-in motion blur.
 
@@ -285,7 +315,7 @@ Keys in `code` are `Graphics.DEFAULT` keys that existed when this was written; "
 | SDFGI converge, light update | n/a | 30 frames, 1 frame |
 | GI half resolution | n/a | off |
 | Car GI mode (new) | static (engine default) | dynamic |
-| Ray tracing `rt` (new) | off | off (reserved) |
+| Ray tracing `rt` | off | off (enabled in Ultra RT and Path) |
 
 ### Reflections
 

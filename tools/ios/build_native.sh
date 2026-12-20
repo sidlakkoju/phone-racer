@@ -2,6 +2,7 @@
 set -euo pipefail
 root=${0:A:h:h:h}
 cd "$root/sim"
+export IPHONEOS_DEPLOYMENT_TARGET=17.0
 targets=(aarch64-apple-ios aarch64-apple-ios-sim)
 rustup target add $targets >/dev/null
 for t in $targets; do

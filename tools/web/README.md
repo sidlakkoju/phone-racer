@@ -45,10 +45,13 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   a single triangle in front of the warm-up camera. The spare Roadster also
   prepares its exhaust and mist shaders for the first auto-landing, which
   can happen crossing the meadow from the playground to the circuit. The pass
-  runs offscreen while the first touch menu is interactive. The stock terrain
-  collision body joins the scene after the shadow bake finishes. Touch builds
+  runs offscreen while the first garage is open. The hidden car also enters
+  cockpit view to prepare the instruments and interior shadows. The Roadster
+  panel lights the cabin with a small point light on WebGL so it can reuse
+  the existing light programs through the first camera switch. The stock
+  terrain collision body joins the scene after the shadow bake. Touch builds
   read that map back in four 1024 × 1024 tiles to limit temporary allocations.
-  A drive waits for both. Desktop startup and track rebuilds use the loading card.
+  A drive waits for both. Track rebuilds use the loading card.
   The first switch to another sky in the menu or pause screen holds the last
   3D picture while the visible materials compile in small batches. The controls
   stay live and a new selection cancels the previous pass. The scene keeps
@@ -93,18 +96,19 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   without either.
 - Each reblocked pack is then split (`split_pck.py`, by the rules in `packs.json`) into
   a core that the page boots with (about half the bytes) and later packs: `drive`
-  (the baked sounds), `skies` (the golden and night skies), `car-gt3rs`,
+  (the baked sounds), `skies` (the Golden and Night panoramas), `storm`
+  (Rain's cloud cover and tree line), `car-gt3rs`,
   `playground` and `extras` (the small and medium venues' buildings and the drawn
   tracks' structures). Only resources move; scripts, shaders and settings stay in
   the core. `pack_check.gd` fails the build if a resource in one pack refers to
   one in a later pack (car definitions on the web name their model by path,
   `web_cars.py`, so a car's model can wait in its own pack).
-- On touch, the page offers tilt steering and starts fetching audio during
-  construction. Desktop starts fetching extras once the menu opens.
+- The page starts fetching audio during circuit construction. On touch it
+  offers tilt steering at the same time.
   The page downloads the later packs one at a time at low
   priority, writes each into the engine's file system between frames and the game
-  mounts it (`WebContent`, `game/scripts/web/web_content.gd`, about 1 ms each). On a
-  touch device `car-gt3rs` and `extras` wait for a request before downloading.
+  mounts it (`WebContent`, `game/scripts/web/web_content.gd`, about 1 ms each).
+  On desktop and touch, `storm`, `car-gt3rs` and `extras` wait for a request.
   This avoids buffering unused packs in the service worker during startup.
   Picking the GT3 RS, a sky, the playground or starting a drive waits
   behind a "Downloading" card with the bytes so far, and the car or sky changes
@@ -117,8 +121,11 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   each pack's bytes and state.
 - The depth prepass is off on the web (`project.godot`): it drew every opaque
   object twice, and Apple's GPUs hide overdraw themselves.
-- The page measures refresh rate during download. Desktop browsers default to
-  the 120 FPS setting, touch devices to 60 FPS. Saved settings win. The page
+- The page measures refresh rate during download. It uses the fastest median
+  across six 15-frame windows so shader compilation started by a cache hit
+  cannot hide an earlier steady refresh rate. Run `node tools/web/test_refresh.mjs`
+  to exercise the sampler. Desktop browsers default to the 120 FPS setting,
+  touch devices to 60 FPS. Saved settings win. The page
   skips whole display frames when needed, so a 120 Hz screen can show every frame
   at 120 or every other frame at 60. A 60 Hz screen still draws once per refresh.
 - Desktop can use twice the baseline 3D pixels (1.65 pixels per CSS pixel,
@@ -158,6 +165,13 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   (`CarContactShadow`, `game/scripts/car/car_contact_shadow.gd`): one draw per car,
   laid on the ground under it. `?CONTACT_SHADOW=<x>`
   scales its strength and `?CONTACT_SHADOW=0` turns it off, for comparisons.
+- The export writes deterministic `.gz.bin` copies of the engine, extension
+  and core packs. On a cache miss the service worker tries the compact file,
+  decompresses it and checks the file signature before returning the original
+  bytes and MIME type. Progress can advance a whole file at a time. Browsers
+  without gzip support and failed transfers use the ordinary files. Both
+  paths share the same cache key. Run `node tools/web/test_boot_delivery.mjs`
+  to check decoding, repeat loads and fallback without building the game.
 - The big files are named after their content (`index.<hash>.pck`,
   `index.<hash>.side.wasm`, `racer_godot.<hash>.wasm`, `config.<hash>.js`, the
   fonts...; `hash_names.py`), and a service worker (`game/web/sw.js`) keeps them on
@@ -220,7 +234,7 @@ npx playwright install webkit
 node test_touch_start.mjs http://localhost:8060
 ```
 
-`test_texture_units.mjs` drives by day and by night with WebGL limited to what
+`test_texture_units.mjs` drives by day, at night and in Rain with WebGL limited to what
 Apple devices allow (16 textures per shader, 32 in all). Linux and Windows browsers
 allow 32 per shader, so a shader over the limit, or Godot's own textures sharing a
 unit with a material's (which turned the grass white on Macs and iPhones), only

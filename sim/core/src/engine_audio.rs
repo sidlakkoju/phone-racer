@@ -177,6 +177,8 @@ pub struct EngineModel {
     delta: [f32; MAX_CYL],
     two_banks: bool,
     calibrated: bool,
+    rush_norm: [f32; RUSH_N],
+    rumble_norm: f32,
     pre: [[f32; CAL_N]; CAL_L],
     noise: [[f32; CAL_N]; CAL_L],
     intake: [[f32; CAL_N]; CAL_L],
@@ -223,6 +225,8 @@ impl EngineModel {
             delta: [0.0; MAX_CYL],
             two_banks,
             calibrated: false,
+            rush_norm: [1.0; RUSH_N],
+            rumble_norm: 1.0,
             pre: [[1.0; CAL_N]; CAL_L],
             noise: [[1.0; CAL_N]; CAL_L],
             intake: [[1.0; CAL_N]; CAL_L],
@@ -261,6 +265,10 @@ impl EngineModel {
             }
         }
         if p.electric {
+            // The mixer creates audible opponents on demand. Run the three-second
+            // noise probes once per model, outside that first audio callback.
+            m.rush_norm = rush_filters(rate).map(|filter| noise_norm(&mut [filter], rate));
+            m.rumble_norm = noise_norm(&mut rumble_filters(rate), rate);
             m.calibrated = true;
             return Arc::new(m);
         }
@@ -316,6 +324,8 @@ impl EngineModel {
             delta: self.delta,
             two_banks: self.two_banks,
             calibrated: self.calibrated,
+            rush_norm: self.rush_norm,
+            rumble_norm: self.rumble_norm,
             pre: self.pre,
             noise: self.noise,
             intake: self.intake,
@@ -869,87 +879,62 @@ impl EngineVoice {
     }
 }
 
-// An electric drivetrain, modelled on close-mic recordings of real ones (Tesla
-// drive units on the road and on a bench, Formula E, the ID.R). Three things
-// make those sound mechanical rather than electronic, and all three are here:
-//
-// - Many faint tones, not a few strong ones. The motor's electromagnetic
-//   orders and the two gear meshes of the reduction gearbox each bring a
-//   family of harmonics, and the families are not harmonically related.
-// - Every gear-mesh tone carries sidebands from the slower shafts turning
-//   under it (tooth-to-tooth error and runout), which turns a clean line into
-//   a tight cluster of lines 10-70 Hz apart. That is the grain of gear whine.
-// - The housing has fixed resonances. Tones swell as they sweep through them
-//   and fade between them, and the same resonances colour the rush of gears,
-//   bearings and oil, which sits only a little below the tones.
-//
-// A stopped motor makes no sound, so there is no idle. The inverter sings
-// faintly at its switching frequency off the line, and the ground-effect fans
-// keep up a soft airy hum whether the car moves or not.
-const GEAR_1: f32 = 2.905;
-const GEAR_TOTAL: f32 = 8.24;
+// Electric drive. Keep the gear mesh and motor orders locked to their shafts.
+// Modulating the whole gearbox at wheel speed gave both the whine and the
+// surrounding noise a very audible periodic chop, especially under acceleration.
+// The housing resonances instead bring out different orders as speed rises.
 const MESH_1: f32 = 21.0;
-const MESH_2: f32 = 25.0 / GEAR_1;
+const MESH_2: f32 = 25.0 / 2.905;
 const EM: usize = 0;
 const M1: usize = 1;
 const M2: usize = 2;
-const MOTOR_N: usize = 17;
+const MOTOR_N: usize = 13;
 // (family, order as a multiple of the family's base, gain)
+// The shaft and its second harmonic carry the launch through the mounts.
+// The electrical orders and two reduction meshes take over higher up.
 const PARTIALS: [(usize, f32, f32); MOTOR_N] = [
-    (EM, 3.0, 0.3),
-    (EM, 6.0, 0.8),
-    (EM, 12.0, 0.7),
-    (EM, 18.0, 0.55),
-    (EM, 24.0, 0.45),
-    (EM, 36.0, 0.3),
-    (EM, 48.0, 0.22),
-    (M1, MESH_1, 0.7),
-    (M1, MESH_1 * 2.0, 0.35),
-    (M1, MESH_1 * 3.0, 0.2),
-    (M2, 1.0, 0.8),
-    (M2, 2.0, 0.75),
-    (M2, 3.0, 0.6),
-    (M2, 4.0, 0.45),
-    (M2, 5.0, 0.35),
-    (M2, 6.0, 0.28),
-    (M2, 7.0, 0.22),
+    (EM, 1.0, 0.86),
+    (EM, 2.0, 0.76),
+    (EM, 3.0, 0.62),
+    (EM, 6.0, 0.52),
+    (EM, 12.0, 0.42),
+    (EM, 18.0, 0.17),
+    (EM, 24.0, 0.20),
+    (EM, 36.0, 0.30),
+    (EM, 48.0, 0.24),
+    (M1, MESH_1, 0.71),
+    (M1, MESH_1 * 2.0, 0.53),
+    (M2, 1.0, 0.61),
+    (M2, 2.0, 0.21),
 ];
-const FAMILY_LEVEL: [f32; 3] = [0.53, 0.4, 0.6];
+const FAMILY_LEVEL: [f32; 3] = [0.69, 0.54, 0.76];
 const FAMILY_PAN: [[f32; 2]; 3] = [[1.0, 1.0], [1.12, 0.9], [0.9, 1.12]];
-// Housing resonances: (Hz, Q, gain), read off the bright bands in the recordings.
-const BODY_N: usize = 5;
-const BODY: [(f32, f32, f32); BODY_N] = [(450.0, 2.0, 0.5), (720.0, 2.5, 1.0), (1350.0, 3.0, 0.6), (1900.0, 4.0, 0.5), (3700.0, 3.5, 0.3)];
-const BODY_FLOOR: f32 = 0.2;
-const BODY_LOW_CUT_HZ: f32 = 110.0;
-const BODY_TOP_HZ: f32 = 4200.0;
-const BODY_TOP_CABIN_HZ: f32 = 1600.0;
-// Shaft runout as phase deviation in motor turns, and as amplitude ripple.
-const RUNOUT_0: f32 = 0.004;
-const RUNOUT_1: f32 = 0.005;
-const RUNOUT_2: f32 = 0.012;
-const RUNOUT_AM: f32 = 0.18;
-const JITTER: f32 = 0.0012;
-const JITTER_HZ: f32 = 35.0;
-const MOTOR_LEVEL: f32 = 0.115;
-const MOTOR_COAST: f32 = 0.14;
-const MOTOR_REGEN: f32 = 0.6;
-// The rush: noise through four of the housing resonances, plus a low rumble.
+// Housing resonances (Hz, Q, gain).
+const BODY: [(f32, f32, f32); 6] = [(112.0, 1.8, 0.90), (215.0, 2.3, 0.55), (410.0, 2.6, 0.58), (740.0, 3.0, 0.56), (1320.0, 3.0, 0.64), (2250.0, 3.4, 0.42)];
+const BODY_FLOOR: f32 = 0.25;
+const BODY_LOW_CUT_HZ: f32 = 52.0;
+const BODY_TOP_HZ: f32 = 3250.0;
+const BODY_TOP_CABIN_HZ: f32 = 2000.0;
+const MOTOR_LEVEL: f32 = 0.12;
+const MOTOR_COAST: f32 = 0.10;
+const MOTOR_REGEN: f32 = 0.46;
+// Broadband mechanical noise and low, structure-borne vibration.
 const RUSH_N: usize = 4;
-const RUSH: [(f32, f32, f32); RUSH_N] = [(720.0, 1.1, 1.0), (1350.0, 1.5, 0.6), (1900.0, 2.0, 0.45), (3700.0, 1.6, 0.22)];
-const RUSH_LEVEL: f32 = 0.8;
-const RUMBLE_LOW_HZ: f32 = 70.0;
-const RUMBLE_HIGH_HZ: f32 = 300.0;
-const RUMBLE_LEVEL: f32 = 0.5;
+const RUSH: [(f32, f32, f32); RUSH_N] = [(420.0, 1.35, 0.93), (850.0, 1.3, 0.73), (1740.0, 1.8, 0.67), (3170.0, 1.8, 0.75)];
+const RUSH_LEVEL: f32 = 0.54;
+const RUMBLE_LOW_HZ: f32 = 40.0;
+const RUMBLE_HIGH_HZ: f32 = 140.0;
+const RUMBLE_LEVEL: f32 = 0.66;
 const PWM_HZ: f32 = 4800.0;
 const PWM_ORDER: f32 = 12.0;
-const PWM_LEVEL: f32 = 0.1;
+const PWM_LEVEL: f32 = 0.07;
 const FAN_BODY_HZ: f32 = 420.0;
 const FAN_AIR_HZ: f32 = 1500.0;
 const FAN_AIR_MIX: f32 = 0.35;
 const FAN_LOW_CUT_HZ: f32 = 140.0;
 const FAN_TAME_HZ: f32 = 2600.0;
 const FAN_BLADE_HZ: f32 = 190.0;
-const FAN_LEVEL: f32 = 0.1;
+const FAN_LEVEL: f32 = 0.068;
 const FAN_NOISE_GAIN: f32 = 3.9;
 const FAN_BLADE_MIX: f32 = 0.1;
 
@@ -981,6 +966,14 @@ fn wrap(turns: f32) -> f32 {
     }
 }
 
+fn rush_filters(rate: f32) -> [Biquad; RUSH_N] {
+    RUSH.map(|(freq, q, _)| Biquad::bandpass(freq, q, rate))
+}
+
+fn rumble_filters(rate: f32) -> [Biquad; 2] {
+    [Biquad::highpass(RUMBLE_LOW_HZ, 0.7, rate), Biquad::lowpass(RUMBLE_HIGH_HZ, 0.6, rate)]
+}
+
 // The gain that brings a filter chain's output on uniform white noise to unit
 // variance.
 fn noise_norm(chain: &mut [Biquad], rate: f32) -> f32 {
@@ -1008,6 +1001,7 @@ struct MotorVoice {
     rpm: f32,
     rpm_lag: f32,
     drive: f32,
+    mount_load: f32,
     regen: f32,
     gain: f32,
     cabin: f32,
@@ -1015,8 +1009,6 @@ struct MotorVoice {
     fans: f32,
     rot: f64,
     mesh: f32,
-    mid: f32,
-    axle: f32,
     inc: f32,
     side: [f32; 3],
     blade: f32,
@@ -1026,9 +1018,7 @@ struct MotorVoice {
     rumble_amp: f32,
     fan_amp: f32,
     out: f32,
-    wobble: [f32; MOTOR_N + 2],
-    jitter: [[Biquad; 2]; 2],
-    jitter_norm: f32,
+    wobble: [f32; MOTOR_N + 1],
     rush: [Biquad; RUSH_N],
     rush_norm: [f32; RUSH_N],
     rumble: [Biquad; 2],
@@ -1042,14 +1032,6 @@ struct MotorVoice {
 impl MotorVoice {
     fn new(model: &EngineModel, seed: u32) -> MotorVoice {
         let rate = model.rate;
-        let jitter = [Biquad::lowpass(JITTER_HZ, 0.7, rate); 2];
-        let rumble = [Biquad::highpass(RUMBLE_LOW_HZ, 0.7, rate), Biquad::lowpass(RUMBLE_HIGH_HZ, 0.6, rate)];
-        let mut rush = [Biquad::default(); RUSH_N];
-        let mut rush_norm = [1.0; RUSH_N];
-        for i in 0..RUSH_N {
-            rush[i] = Biquad::bandpass(RUSH[i].0, RUSH[i].1, rate);
-            rush_norm[i] = noise_norm(&mut [rush[i]], rate);
-        }
         let mut v = MotorVoice {
             gas: GasVoice::new(rate),
             rate,
@@ -1059,6 +1041,7 @@ impl MotorVoice {
             rpm: 0.0,
             rpm_lag: 0.0,
             drive: 0.0,
+            mount_load: 0.0,
             regen: 0.0,
             gain: 0.0,
             cabin: 0.0,
@@ -1066,8 +1049,6 @@ impl MotorVoice {
             fans: 1.0,
             rot: (seed % 89) as f64 / 89.0,
             mesh: (seed % 31) as f32 / 31.0,
-            mid: (seed % 53) as f32 / 53.0,
-            axle: (seed % 71) as f32 / 71.0,
             inc: 0.0,
             side: [0.0; 3],
             blade: 0.0,
@@ -1077,13 +1058,11 @@ impl MotorVoice {
             rumble_amp: 0.0,
             fan_amp: 0.0,
             out: 0.0,
-            wobble: [0.0; MOTOR_N + 2],
-            jitter: [jitter; 2],
-            jitter_norm: noise_norm(&mut jitter.clone(), rate),
-            rush,
-            rush_norm,
-            rumble,
-            rumble_norm: noise_norm(&mut rumble.clone(), rate),
+            wobble: [0.0; MOTOR_N + 1],
+            rush: rush_filters(rate),
+            rush_norm: model.rush_norm,
+            rumble: rumble_filters(rate),
+            rumble_norm: model.rumble_norm,
             fan_body: [Biquad::default(); 2],
             fan_air: [Biquad::default(); 2],
             fan_low_cut: [Biquad::highpass(FAN_LOW_CUT_HZ, 0.7, rate); 2],
@@ -1119,6 +1098,7 @@ impl MotorVoice {
             self.rpm = want_rpm;
             self.rpm_lag = want_rpm;
             self.drive = load;
+            self.mount_load = load * smooth(0.006, 0.014, want_rpm / p.redline);
             self.gain = ctl.gain;
             self.cabin = ctl.cabin.clamp(0.0, 1.0);
             self.fans = ctl.fans.clamp(0.0, 1.0);
@@ -1128,10 +1108,11 @@ impl MotorVoice {
         // which a whine shows as vibrato. Two short lags smooth that out while
         // the pitch still tracks the car.
         let k = 1.0 - (-dt / 0.008).exp();
-        let kp = 1.0 - (-dt / 0.07).exp();
+        let lag = lerp(0.035, 0.07, smooth(0.025, 0.13, self.rpm / p.redline));
+        let kp = 1.0 - (-dt / lag).exp();
         self.rpm_lag += (want_rpm - self.rpm_lag) * kp;
         self.rpm += (self.rpm_lag - self.rpm) * kp;
-        self.drive += (load - self.drive) * (1.0 - (-dt / if load > self.drive { 0.03 } else { 0.12 }).exp());
+        self.drive += (load - self.drive) * (1.0 - (-dt / if load > self.drive { 0.022 } else { 0.075 }).exp());
         self.gain += (ctl.gain - self.gain) * (1.0 - (-dt / 0.012).exp());
         self.cabin += (ctl.cabin.clamp(0.0, 1.0) - self.cabin) * k;
         let lin = (self.rpm / p.redline).clamp(0.0, 1.0);
@@ -1143,7 +1124,7 @@ impl MotorVoice {
             *w += (self.rng.bipolar() * 1.732 * (2.0 / kw).sqrt() - *w) * kw;
             *w = w.clamp(-2.5, 2.5);
         }
-        let rot_hz = self.rpm / 60.0 * (1.0 + 0.0008 * self.wobble[MOTOR_N]);
+        let rot_hz = self.rpm / 60.0;
         let cabin = self.cabin;
 
         // Torque loads the gear teeth and drives current through the windings,
@@ -1153,30 +1134,61 @@ impl MotorVoice {
         let torque = self.drive;
         let w_regen = self.regen * (1.0 - torque);
         let pull = MOTOR_COAST + (1.0 - MOTOR_COAST) * torque.powf(0.8);
-        let level = lerp(pull, MOTOR_REGEN, w_regen) * smooth(0.006, 0.06, lin) * (1.0 - 0.25 * lin) * p.whine * MOTOR_LEVEL;
+        let moving = smooth(0.006, 0.027, lin);
+        // On the grid the pedal may already be down. Let the mounts take
+        // up the load when the shaft starts turning, then again on tip-in.
+        let transmitted = torque * smooth(0.006, 0.014, self.rpm_lag / p.redline);
+        self.mount_load += (transmitted - self.mount_load) * (1.0 - (-dt / 0.18).exp());
+        let take_up = (transmitted - self.mount_load).max(0.0);
+        let level = lerp(pull, MOTOR_REGEN, w_regen) * moving * p.whine * MOTOR_LEVEL;
+        let dull = 1.0 + 0.75 * (1.0 - torque.max(0.85 * w_regen));
         let current = 0.3 + 0.7 * torque.max(w_regen);
-        let dull = 1.0 + 0.6 * (1.0 - torque.max(0.6 * w_regen));
-        let family = [level * FAMILY_LEVEL[EM] * current * lerp(1.0, 1.25, w_regen), level * FAMILY_LEVEL[M1], level * FAMILY_LEVEL[M2]];
+        // Current is strongest low in the speed range. In the cabin the
+        // structural tones come through while airborne whine falls away.
+        let low_speed = 1.0 - smooth(0.08, 0.49, lin);
+        // Let the fast pinion sing as the car pulls away. As its pitch
+        // climbs, hand the lead to the motor. On lift the slower reduction
+        // mesh carries a distinct falling note through the road noise.
+        let attack = 1.0 + 0.65 * take_up;
+        let mesh = level * (1.0 - 0.26 * cabin) * attack;
+        // The difference between the two pitch filters gives the smoothed
+        // rate of deceleration as a fraction of redline per second.
+        let braking = smooth(0.04, 0.16, (self.rpm - self.rpm_lag) / (lag * p.redline));
+        let family = [
+            level * FAMILY_LEVEL[EM] * current,
+            mesh * FAMILY_LEVEL[M1] * (1.0 + 0.16 * low_speed * torque),
+            mesh * FAMILY_LEVEL[M2] * (1.0 + (0.45 + 0.36 * braking) * w_regen),
+        ];
         let mut amp = [0.0; MOTOR_N];
         for i in 0..MOTOR_N {
             let (fam, order, gain) = PARTIALS[i];
             let f = rot_hz * order * if fam == M2 { MESH_2 } else { 1.0 };
-            amp[i] = family[fam] * gain.powf(dull) * body(f, cabin) * (1.0 + 0.1 * self.wobble[i]);
+            let through_mounts = if fam == EM && order <= 3.0 {
+                (0.82 + 0.30 * low_speed + 0.23 * cabin) * (1.0 - 0.46 * w_regen)
+            } else if fam == EM {
+                (1.0 + torque * (0.17 + 0.50 * low_speed)) * attack
+            } else {
+                1.0
+            };
+            amp[i] = family[fam] * gain.powf(dull) * body(f, cabin) * through_mounts * (1.0 + 0.025 * self.wobble[i]);
         }
 
-        let moving = smooth(0.006, 0.05, lin);
-        let work = 0.3 + 0.7 * torque.max(0.4 * w_regen);
-        let rush = p.rush * RUSH_LEVEL * MOTOR_LEVEL * moving * (0.35 + 0.65 * lin.sqrt()) * work;
+        let work = 0.22 + 0.78 * torque.max(0.42 * w_regen);
+        let rush = p.rush * RUSH_LEVEL * MOTOR_LEVEL * moving * (0.56 + 0.26 * lin.sqrt()) * work * (1.0 - 0.42 * cabin);
         let mut rush_amp = [0.0; RUSH_N];
         for i in 0..RUSH_N {
             let top = RUSH[i].0 / lerp(BODY_TOP_HZ, BODY_TOP_CABIN_HZ, cabin);
-            rush_amp[i] = rush * RUSH[i].2 * self.rush_norm[i] / (1.0 + top * top * top * top).sqrt();
+            // A short burst of tooth noise carries pedal changes on small
+            // speakers. A steady pull leaves room for the rising harmonics.
+            let teeth = if i < 2 { 1.0 + 1.8 * take_up } else { 1.0 + 0.45 * (low_speed + take_up) };
+            rush_amp[i] = teeth * rush * RUSH[i].2 * self.rush_norm[i] / (1.0 + top * top * top * top).sqrt();
         }
-        let rumble_amp = p.rush * RUMBLE_LEVEL * MOTOR_LEVEL * moving * (0.3 + 0.7 * lin.sqrt()) * (0.5 + 0.5 * work) * self.rumble_norm;
+        let vibration = moving * (0.80 + 0.26 * low_speed) * work;
+        let rumble_amp = p.rush * RUMBLE_LEVEL * MOTOR_LEVEL * (vibration + 2.8 * take_up.powi(2)) * self.rumble_norm;
 
         let sweep = PWM_ORDER * rot_hz;
         let launch = smooth(0.01, 0.03, lin) * (1.0 - smooth(0.1, 0.4, lin));
-        let pwm = p.inverter * PWM_LEVEL * MOTOR_LEVEL * torque.powf(0.7) * launch;
+        let pwm = p.inverter * PWM_LEVEL * MOTOR_LEVEL * torque.powf(0.7) * launch * (1.0 - 0.67 * cabin);
         let pwm_amp = [0.12 * pwm * rolloff(PWM_HZ), pwm * rolloff(PWM_HZ + sweep), pwm * rolloff((PWM_HZ - sweep).abs())];
 
         // Switched off, the fans spin down over a second or so: the pitch falls
@@ -1189,7 +1201,7 @@ impl MotorVoice {
         self.fan_speed += (speed - self.fan_speed) * fk;
         let fan_speed = self.fan_speed;
         self.tune_fan(fan_speed, cabin);
-        let fan = p.fan * FAN_LEVEL * run * run * (0.85 + 0.2 * lin) * (1.0 - 0.15 * cabin) * (1.0 + 0.08 * self.wobble[MOTOR_N + 1]);
+        let fan = p.fan * FAN_LEVEL * run * run * (0.85 + 0.2 * lin) * (1.0 - 0.15 * cabin) * (1.0 + 0.08 * self.wobble[MOTOR_N]);
         Targets { amp, pwm_amp, rush_amp, rumble_amp, fan, inc: rot_hz / self.rate }
     }
 
@@ -1216,7 +1228,7 @@ impl MotorVoice {
             let drumble = (t.rumble_amp - self.rumble_amp) * inv;
             let dfan = (t.fan - self.fan_amp) * inv;
             let dout = (self.gain * (1.0 - 0.15 * self.cabin) - self.out) * inv;
-            let blade_inc = FAN_BLADE_HZ * self.fan_speed * (1.0 + 0.012 * self.wobble[MOTOR_N + 1]) * inv_rate;
+            let blade_inc = FAN_BLADE_HZ * self.fan_speed * (1.0 + 0.012 * self.wobble[MOTOR_N]) * inv_rate;
             for s in 0..count {
                 self.inc += dinc;
                 self.rot += self.inc as f64;
@@ -1224,8 +1236,6 @@ impl MotorVoice {
                     self.rot -= self.rot.floor();
                 }
                 self.mesh = wrap(self.mesh + self.inc * MESH_2);
-                self.mid = wrap(self.mid + self.inc / GEAR_1);
-                self.axle = wrap(self.axle + self.inc / GEAR_TOTAL);
                 for i in 0..MOTOR_N {
                     self.amp[i] += damp[i];
                 }
@@ -1240,25 +1250,13 @@ impl MotorVoice {
                 self.out += dout;
                 let out = self.out;
 
-                // Each shaft's runout wobbles the phase and the level of the
-                // meshes it carries, and a little random jitter rides on top.
-                let rot = self.rot as f32;
-                let (turn, mid, axle) = (fast_sin(rot), fast_sin(self.mid), fast_sin(self.axle + 0.3));
-                let mut jitter = [0.0f32; 2];
-                for c in 0..2 {
-                    let first = self.jitter[c][0].run(self.rng.bipolar());
-                    jitter[c] = self.jitter[c][1].run(first) * self.jitter_norm * JITTER;
-                }
-                let dev = [RUNOUT_0 * (axle + 0.7 * mid) + 0.5 * jitter[0], RUNOUT_1 * (mid + 0.5 * turn) + jitter[0], RUNOUT_2 * (axle + 0.6 * mid) + jitter[1]];
-                let base = [rot + dev[EM], rot + dev[M1], self.mesh + MESH_2 * dev[M2]];
-                let ripple = [1.0, 1.0 + RUNOUT_AM * fast_sin(self.mid + 0.2), 1.0 + RUNOUT_AM * fast_sin(self.axle + 0.55)];
+                // The motor and first pinion turn together. Accumulate the
+                // second mesh separately to keep its phase across rotor wraps.
+                let base = [self.rot as f32, self.rot as f32, self.mesh];
                 let mut tone = [0.0f32; 3];
                 for i in 0..MOTOR_N {
                     let (fam, order, _) = PARTIALS[i];
                     tone[fam] += self.amp[i] * fast_sin(base[fam] * order);
-                }
-                for fam in 0..3 {
-                    tone[fam] *= ripple[fam];
                 }
 
                 let sweep_inc = self.inc * PWM_ORDER;
@@ -1268,20 +1266,19 @@ impl MotorVoice {
                 self.side[2] = wrap(self.side[2] + (pwm_inc - sweep_inc).abs());
                 let mut pwm = 0.0;
                 for i in 0..3 {
-                    pwm += self.pwm_amp[i] * fast_sin(self.side[i] + 40.0 * jitter[1]);
+                    pwm += self.pwm_amp[i] * fast_sin(self.side[i]);
                 }
 
                 // The rush: two noise sources through alternate resonances, so
-                // the two channels differ, breathing a little with the gears.
+                // the two channels differ without modulating the noise bed.
                 let source = [self.rng.bipolar(), self.rng.bipolar()];
                 let mut hiss = [0.0f32; 2];
                 for i in 0..RUSH_N {
                     hiss[i % 2] += self.rush_amp[i] * self.rush[i].run(source[i % 2]);
                 }
-                let breath = 1.0 + 0.2 * mid;
                 let low = self.rumble[0].run(source[0] + source[1]);
                 let rumble = self.rumble[1].run(low) * self.rumble_amp * 0.707;
-                let rush = [(hiss[0] + 0.4 * hiss[1]) * breath + rumble, (hiss[1] + 0.4 * hiss[0]) * breath + rumble];
+                let rush = [(hiss[0] + 0.4 * hiss[1]) + rumble, (hiss[1] + 0.4 * hiss[0]) + rumble];
 
                 self.blade = wrap(self.blade + blade_inc);
                 let blade = fast_sin(self.blade) + 0.25 * fast_sin(self.blade * 2.0);
@@ -1439,6 +1436,73 @@ mod tests {
     }
 
     #[test]
+    fn electric_launch_waits_for_motion_even_with_the_pedal_down() {
+        let p = EngineProfile { fan: 0.0, ..roadster() };
+        let mut voice = EngineVoice::new(EngineModel::new(p, 48000.0), 1);
+        let stopped = EngineControl { rpm: p.idle, ..Default::default() };
+        let mut grid = [0.0; 12000];
+        voice.render_mono(&stopped, &mut grid);
+        voice.render_mono(&EngineControl { throttle: 1.0, ..stopped }, &mut grid);
+        assert!(rms(&grid) < 1e-4, "motor sounded on the grid");
+
+        let mut launch = [0.0; 9600];
+        for (i, block) in launch.chunks_mut(400).enumerate() {
+            let rpm = p.idle + 25.0 * (i + 1) as f32;
+            voice.render_mono(&EngineControl { rpm, load: 1.0, throttle: 1.0, ..stopped }, block);
+        }
+        assert!(rms(&launch[4800..]) > 0.05, "missing launch with preloaded pedal");
+    }
+
+    #[test]
+    fn electric_tip_in_carries_through_small_speakers() {
+        let p = EngineProfile { fan: 0.0, ..roadster() };
+        let mut voice = EngineVoice::new(EngineModel::new(p, 48000.0), 1);
+        let coast = EngineControl { rpm: 8000.0, ..Default::default() };
+        let mut x = vec![0.0; 48000];
+        voice.render_mono(&coast, &mut x);
+        voice.render_mono(&EngineControl { load: 1.0, throttle: 1.0, ..coast }, &mut x);
+        // Isolate the pedal response from any change in pitch or bass.
+        let mut high = Biquad::highpass(350.0, 0.7, 48000.0);
+        let mut low = Biquad::lowpass(3200.0, 0.7, 48000.0);
+        for v in &mut x {
+            *v = low.run(high.run(*v));
+        }
+        let attack = rms(&x[2400..7200]);
+        let steady = rms(&x[24000..]);
+        assert!(attack > steady * 1.10, "weak tip-in {attack} vs sustained {steady}");
+    }
+
+    #[test]
+    fn electric_mesh_does_not_pulse_at_axle_speed() {
+        // A constant-speed pull isolates the whine. A gear chopped once per
+        // wheel revolution has sidebands either side of its tooth frequency.
+        let p = EngineProfile { fan: 0.0, rush: 0.0, inverter: 0.0, ..roadster() };
+        for rpm in [3500.0, 6000.0, 9000.0] {
+            let x = render(p, EngineControl { rpm, load: 1.0, throttle: 1.0, ..Default::default() }, 2.0);
+            let x = &x[24000..];
+            let shaft = rpm / 60.0;
+            let gear = shaft * MESH_2;
+            let wheel = shaft / 8.24;
+            let carrier = tone_power(x, gear);
+            assert!(carrier > 0.002, "missing reduction gear at {gear} Hz");
+            for f in [gear - wheel, gear + wheel] {
+                assert!(tone_power(x, f) < 0.03 * carrier, "gear pulses at {wheel} Hz");
+            }
+        }
+    }
+
+    #[test]
+    fn electric_cabin_keeps_the_low_orders_under_power() {
+        let p = EngineProfile { fan: 0.0, ..roadster() };
+        let ctl = EngineControl { rpm: 3500.0, load: 1.0, throttle: 1.0, cabin: 1.0, ..Default::default() };
+        let x = render(p, ctl, 1.0);
+        let bass = band_share(&x, 45.0, 250.0);
+        let whine = band_share(&x, 500.0, 3000.0);
+        assert!(bass > 0.35, "thin launch: {bass} low band");
+        assert!(whine > 0.025 && whine < bass, "cabin whine {whine} vs bass {bass}");
+    }
+
+    #[test]
     fn electric_drivetrain_is_broad_not_one_tone() {
         // Real drive units spread their energy over many faint tones and a
         // bed of mechanical noise. No single tone may carry the sound, and no
@@ -1459,6 +1523,24 @@ mod tests {
             }
             assert!(band_share(x, 6000.0, 20000.0) < 0.05, "rpm {rpm}: hissy");
         }
+    }
+
+    #[test]
+    fn electric_grid_starts_within_one_audio_block() {
+        let model = EngineModel::new(roadster(), 48000.0);
+        // Exercise the cold callback independently of the sustained mix below.
+        // Take the best of three to tolerate a preempted test thread.
+        let mut buf = [0.0; 512];
+        let ctl = EngineControl { rpm: 5000.0, load: 1.0, throttle: 1.0, ..Default::default() };
+        let best = (0..3).map(|_| {
+            let start = std::time::Instant::now();
+            for seed in 1..=11 {
+                EngineVoice::new(model.clone(), seed).render_mono(&ctl, &mut buf);
+                std::hint::black_box(&buf);
+            }
+            start.elapsed()
+        }).min().unwrap();
+        assert!(best.as_secs_f32() < buf.len() as f32 / model.rate, "11 cold electric voices took {best:?}");
     }
 
     #[test]

@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="SkyPreset" format=3]
+
+[ext_resource type="Script" path="res://scripts/world/sky_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Rain"
+key = "rain"
+band_bottom_deg = 0.0
+sun_azimuth_deg = -30.56
+sun_elevation_deg = 13.69
+yaw_deg = -126.72
+sky_energy = 0.75
+sun_clamp = 6.0
+ground_albedo = Color(0.11, 0.145, 0.13, 1)
+sun_color = Color(1, 0.945, 0.875, 1)
+sun_energy = 1.35
+sun_specular = 0.22
+sun_angular_deg = 0.0
+exposure = 1.08
+fog_density = 0.00265
+fog_sun_scatter = 0.045
+fog_aerial = 0.16
+fog_light_color = Color(0.545, 0.64, 0.755, 1)
+sky_irradiance = Color(1.8018, 2.3748, 3.3951, 1)
+sun_irradiance = Color(1.4, 1.15, 0.85, 1)
+sky_tint = Color(0.77, 0.88, 1.07, 1)
+lamp_energy = 18.0
+panel_scale = 1.3
+contrast = 1.065
+saturation = 0.94
+ambient_fill = 0.32
+fill_tint = Color(0.88, 0.95, 1.06, 1)
+shadow_normal_bias = 3.5
+ambient_energy = 1.16
+headlights = true

@@ -53,6 +53,8 @@ func _setup() -> void:
 	ground.decorate = false
 	world.add_child(ground)
 	var track := RaceTrack.new()
+	# This harness creates no DriveScene to apply weather.
+	track.wet = _env("RAIN", "0") == "1" and _env("RAIN_GRIP", "") != "dry"
 	world.add_child(track)
 	director = RaceDirector.new()
 	director.track = track

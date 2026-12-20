@@ -12,6 +12,8 @@ var last_usec := 0
 var first_frame := false
 var menu_seen := false
 var done := false
+var metal_rays := OS.get_environment("BENCH_METAL_RAYS")
+var _ray_frames := 0
 var guard_on := OS.get_environment("BENCH_GUARD") == "1"
 var seconds := 20.0
 var warmup := 10.0
@@ -78,7 +80,7 @@ func _ready() -> void:
 
 func _env_summary() -> String:
 	var out := []
-	for k in ["GFX_TIER", "GFX_SET", "GFX_ON", "GFX_OFF", "GFX_SCALE", "GFX_AA", "BENCH_OPP", "BENCH_CAMERA", "BENCH_LIGHTING", "BENCH_FPS", "BENCH_DISPLAY", "BENCH_OUTPUT"]:
+	for k in ["GFX_TIER", "GFX_SET", "GFX_ON", "GFX_OFF", "GFX_SCALE", "GFX_AA", "BENCH_OPP", "BENCH_CAMERA", "BENCH_LIGHTING", "BENCH_METAL_RAYS", "BENCH_FPS", "BENCH_DISPLAY", "BENCH_OUTPUT"]:
 		if OS.get_environment(k) != "":
 			out.append("%s=%s" % [k, OS.get_environment(k)])
 	return " ".join(out)
@@ -126,6 +128,8 @@ func _process(delta: float) -> void:
 	if step_name != "":
 		var vp := get_tree().root.get_viewport_rid()
 		m.frame.append(frame_ms)
+		if d != null and d.track.surfaces != null and d.track.surfaces._metal_rays:
+			_ray_frames += 1
 		m.script.append(_script_usec / 1000.0)
 		m.physics.append(_phys_usec / 1000.0)
 		m.render_cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu())
@@ -166,6 +170,7 @@ func _thermal_now() -> int:
 
 
 func _reset() -> void:
+	_ray_frames = 0
 	_thermal = PackedInt32Array([_thermal_now()])
 	for k in METRICS:
 		m[k] = PackedFloat32Array()
@@ -194,6 +199,9 @@ func _next() -> void:
 func _run(d: DriveScene) -> void:
 	if step_i < 0:
 		if menu_seen and step_t > 3.0:
+			if metal_rays in ["0", "1"]:
+				_log("METAL available %s requested %s" % [d.metal_rays_available(), metal_rays])
+				d.set_metal_rays(metal_rays == "1")
 			if OS.get_environment("BENCH_LIGHTING").is_valid_int():
 				d.set_lighting(OS.get_environment("BENCH_LIGHTING").to_int())
 			if OS.get_environment("BENCH_CAR").is_valid_int():
@@ -411,6 +419,8 @@ func _report() -> void:
 	if step_name == "" or m.frame.size() < 2:
 		return
 	var frames: PackedFloat32Array = m.frame
+	if metal_rays in ["0", "1"] or _ray_frames > 0:
+		_log("METAL %s road bound %d/%d frames" % [step_name, _ray_frames, frames.size()])
 	var sorted := frames.duplicate()
 	sorted.sort()
 	var mean := _avg(frames)

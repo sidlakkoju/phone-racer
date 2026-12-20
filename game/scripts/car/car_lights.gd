@@ -1,6 +1,8 @@
 class_name CarLights
 extends Node3D
 
+signal lamps_changed
+
 const HEAD_DAY := 2.5
 const HEAD_NIGHT := 30.0
 const TAIL_DAY := 1.6
@@ -112,6 +114,8 @@ func setup(car: Car, model: CarModel) -> void:
 	var heads: Array[Vector3] = []
 	var tails: Array[Vector3] = []
 	_model = model
+	var projectors := model != null and car.definition.id == "gt3rs" \
+		and model.scene.has_node("glass_headlights") and model.scene.has_node("light_head")
 	if model != null:
 		if model.head_material != null:
 			head.append(model.head_material)
@@ -129,7 +133,7 @@ func setup(car: Car, model: CarModel) -> void:
 		# The sprite draws a generic lamp face (four running-light dots and a
 		# projector). A car with covered lamps models its own LED row, so it
 		# would float in front of that.
-		if not _covered:
+		if not _covered and not projectors:
 			for h in heads:
 				_add_drl(h + Vector3(0.0, 0.0, -0.012))
 	else:
@@ -150,8 +154,10 @@ func setup(car: Car, model: CarModel) -> void:
 		gm.set_shader_parameter("sharpness", 1.5)
 		gm.set_shader_parameter("core", 0.07 if _covered else 0.2)
 		_head_glare.append(g)
-	for t in tails:
-		_tail_glare.append(_glare(t + Vector3(0.0, 0.0, 0.015), Vector3(0.0, 0.0, 1.0), TAIL_COLOR, 0.32))
+	# The continuous rear ribbon has no pair of point sources at its ends.
+	if not _ribbon:
+		for t in tails:
+			_tail_glare.append(_glare(t + Vector3(0.0, 0.0, 0.015), Vector3(0.0, 0.0, 1.0), TAIL_COLOR, 0.32))
 	rear = OmniLight3D.new()
 	rear.name = "TailGlow"
 	rear.position = back + Vector3(0.0, -0.1, 0.5)
@@ -168,6 +174,8 @@ func setup(car: Car, model: CarModel) -> void:
 	rear.visible = false
 	add_child(rear)
 	_add_beams(car, heads)
+	if projectors:
+		preload("res://scripts/rain/gt3.gd").lamps(model, self)
 	_apply()
 
 
@@ -268,6 +276,7 @@ func _apply() -> void:
 	for mi in _tail_glare:
 		InstanceParam.put(mi, "glare_energy", TAIL_GLARE if on else 0.0)
 		mi.visible = on
+	lamps_changed.emit()
 
 
 # The beam sits between the headlamps, just ahead of the lenses, pitched

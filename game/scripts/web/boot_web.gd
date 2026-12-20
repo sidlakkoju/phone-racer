@@ -38,13 +38,16 @@ func _boot() -> void:
 	var car := CarCatalog.get_car(roundi(settings.car))
 	# Fetch a saved sky alongside the build. DriveScene uses daylight
 	# until it arrives and fetch_first still waits for it before driving.
-	WebContent.want(Lighting.content_paths(roundi(settings.lighting)))
+	var sky := Lighting.content_paths(roundi(settings.lighting))
+	WebContent.want(sky)
 	_drive = load(DRIVE).instantiate()
 	_drive.open_menu = 1
 	_drive.resolve_track()
 	_track = _drive.get_node("RaceTrack")
 	await pacer.frame()
-	_track.defer_terrain_collision = WebPage.touch() and _track.elevated
+	# Show the interactive garage while the far shadow, collision body
+	# and driving programs finish. warm_up_first gates an immediate start.
+	_track.defer_terrain_collision = _track.elevated
 	await _track.prepare(pacer)
 	_line = RacingLine.new(_track, CarLimits.new(car.load_tuning()))
 	_phase = 1
@@ -54,12 +57,17 @@ func _boot() -> void:
 	await _track.finish(pacer)
 	_phase = 3
 	_drive.prebuilt_line = _line
-	# The tree entry (terrain collision, the scene's own setup) is one block: let the
-	# card say so, and draw it, before it starts.
+	# Draw the card before the scene enters the tree and draws the garage.
 	WebPage.loading("Finishing up", -1.0)
 	await pacer.frame()
 	await pacer.frame()
 	var tree := get_tree()
+	# A downloaded sky is delivered between browser frames. Let it mount
+	# before compiling a whole set of daylight programs for a single frame.
+	# Always fall back to daylight promptly if the connection is slow.
+	var until := Time.get_ticks_msec() + 250
+	while not WebContent.has_all(sky) and Time.get_ticks_msec() < until:
+		await tree.process_frame
 	tree.root.add_child(_drive)
 	tree.current_scene = _drive
 	queue_free()

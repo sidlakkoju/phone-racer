@@ -1,0 +1,253 @@
+extends RefCounted
+## Desktop finish for the production cars. Only the car in focus gets the
+## close-up geometry, independent wheel optics and cockpit camera. All changes
+## are reversible, including when spectating a different car during a race.
+
+const Detail := preload("detail.gd")
+const Cabin := preload("cabin.gd")
+const RearView := preload("rear_view.gd")
+const ALLOYS := {
+	"rim": Color("#41454a"), "wheel_frame": Color("#a4a6a5"),
+	"wheel_gold": Color("#dbb570"), "wheel_hub": Color("#65625d"),
+	"caliper_bronze": Color("#c78539"),
+}
+var car: Car
+var model: CarModel
+var roadster: bool
+var light_settings: Array = []
+var optics: Dictionary = {}
+var surfaces: Array = []
+var parts: Array[Node] = []
+var paint: ShaderMaterial
+var screen: ShaderMaterial
+var mirror: RearView
+var tinted: Array[ShaderMaterial] = []
+var beaded: Array[Material] = []
+var rain := ShaderMaterial.new()
+var wet := false
+
+
+func fit(target: Car) -> void:
+	car = target
+	model = car.model()
+	roadster = car.definition.id == "roadster"
+	rain.shader = preload("beads.gdshader")
+	# Keep the grazing beam off vertical bumpers in traffic. Additive glare
+	# must output coverage in the reflection camera, even on opponents.
+	var lights := car._lights
+	for halo: MeshInstance3D in lights._head_glare + lights._tail_glare:
+		var lens := (halo.mesh as QuadMesh).material as ShaderMaterial
+		_change(lens, &"shader", Graphics.shader("res://scripts/car/car_glare.gdshader", false, "WET_ROAD"))
+	for beam in lights.beams:
+		_change(beam, &"light_specular", 0.012)
+		_change(beam, &"light_volumetric_fog_energy", 0.0)
+		_change(beam, &"light_cull_mask", Graphics.ALL_LAYERS & ~Graphics.CAR_LAYER & ~Graphics.WATCHED_LAYER)
+	if lights.rear != null:
+		_change(lights.rear, &"light_volumetric_fog_energy", 0.3)
+		_change(lights.rear, &"omni_attenuation", 2.6)
+		_change(lights.rear, &"light_specular", 0.12)
+
+
+func _change(target: Object, key: StringName, value: Variant) -> void:
+	light_settings.append([target, key, target.get(key)])
+	_set_light_setting(target, key, value)
+
+
+func _set_light_setting(target: Object, key: StringName, value: Variant) -> void:
+	# Detach a live projector from its old receiver list before a tier
+	# switch. CarLights re-enables it on the next lighting update.
+	if key == &"light_cull_mask" and target is Light3D:
+		(target as Light3D).visible = false
+	target.set(key, value)
+
+
+func update(watched: bool, raining: bool) -> void:
+	if not watched:
+		_remove_detail()
+		return
+	if car.contact_shadow and model.steering_wheel != null and not model.scene.has_node("Pilot"):
+		preload("res://scripts/rain/driver.gd").new().fit(car)
+	var first := paint == null
+	if first:
+		_detail()
+	elif mirror != null:
+		mirror.relight()
+	if first or wet != raining:
+		wet = raining
+		paint.set_shader_parameter("wet", wet)
+		for glass in tinted:
+			glass.set_shader_parameter("wet", wet)
+		for layer in beaded:
+			layer.next_pass = rain if wet else null
+		var blade := model.scene.get_node_or_null("Windscreen")
+		if blade != null:
+			bind_screen(blade)
+
+
+func set_paint(color: Color) -> void:
+	if paint != null:
+		paint.set_shader_parameter("base", color)
+		paint.set_shader_parameter("matte", model.matte_paint)
+
+
+func bind_screen(blade: Node) -> void:
+	blade.outside = screen
+	blade.runoff.clear()
+	if screen != null:
+		blade._configure(screen)
+		blade.runoff.append(rain)
+		for glass in tinted:
+			if glass != screen:
+				blade.runoff.append(glass)
+
+
+func _detail() -> void:
+	paint = ShaderMaterial.new()
+	paint.shader = preload("enamel.gdshader")
+	paint.set_shader_parameter("grain", preload("res://env/surfaces/noise.webp"))
+	paint.set_shader_parameter("racing", false)
+	set_paint(car.body_color)
+	beaded.append(paint)
+	var interior := {}
+	for mi: MeshInstance3D in car.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null or mi.material_override != null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var source := mi.mesh.surface_get_material(i) as StandardMaterial3D
+			if source == null:
+				continue
+			var original: Material = mi.get_meta("gfx_base")[i] if mi.has_meta("gfx_base") else mi.get_surface_override_material(i)
+			var base := (original if original != null else source) as StandardMaterial3D
+			if base == null:
+				continue
+			var key := source.resource_name
+			var layer: Material
+			if base == model.paint_material:
+				layer = paint
+			elif roadster and mi.name in ["interior", "steering_wheel", "dash", "door_card_l", "door_card_r"]:
+				if not interior.has(key):
+					interior[key] = Cabin._finish(base)
+				layer = interior[key]
+			elif mi.name.begins_with("glass") and key in ["glass", "glass_ws"]:
+				layer = _glass(mi, base, key)
+			elif key == ("tyre_wall" if roadster else "rubber") and mi.name.match("wheel_??"):
+				layer = _tyre(mi, base)
+			elif roadster and base in [model.tail_material, model.drl_material, model.head_material]:
+				layer = _optics(base)
+			elif mi.name == "glass_headlights":
+				layer = base.duplicate()
+				beaded.append(layer)
+			elif key in ALLOYS:
+				layer = _alloy(base, key)
+			elif key == "carbon" and (not roadster or mi.name.begins_with("body")):
+				var carbon := base.duplicate() as StandardMaterial3D
+				carbon.roughness = 0.36
+				carbon.clearcoat_enabled = true
+				carbon.clearcoat = 0.47
+				carbon.clearcoat_roughness = 0.23
+				layer = carbon
+				beaded.append(layer)
+			if layer != null:
+				surfaces.append([mi, i, original])
+				model._set_surface(mi, i, layer)
+	if roadster:
+		car._lights.lamps_changed.connect(_sync_lamps)
+		_sync_lamps()
+		parts = Detail.new().hardware(car)
+	# Showroom previews keep their exterior finish without a live camera
+	# or driver. Only a car with a driving viewpoint needs either.
+	if not car.contact_shadow:
+		return
+	mirror = RearView.new()
+	if roadster:
+		parts.append(preload("cockpit_trim.gd").new().fit(car))
+		mirror.fit(car, Vector2(0.206, 0.057), Vector3(-0.038, 1.0352, -0.343), Vector3(7, -8, 0))
+	else:
+		mirror.fit(car, Vector2(0.234, 0.051), Vector3(-0.0034, 1.0952, -0.258), Vector3(5, -5, 0))
+	parts.append(mirror.monitor)
+	parts.append(mirror)
+
+
+func _glass(mi: MeshInstance3D, base: StandardMaterial3D, key: String) -> Material:
+	if roadster and base.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
+		var roof := Detail.roof_glass(base)
+		beaded.append(roof)
+		return roof
+	var pane := ShaderMaterial.new()
+	pane.shader = preload("laminate.gdshader")
+	pane.set_shader_parameter("roadster", roadster)
+	if key == "glass_ws" or (not roadster and mi.name == "glass"):
+		screen = pane
+		screen.resource_name = "LaminatedScreen"
+		screen.set_shader_parameter("windscreen", true)
+		screen.set_shader_parameter("tandem", not roadster)
+	tinted.append(pane)
+	return pane
+
+
+func _tyre(wheel: MeshInstance3D, source: StandardMaterial3D) -> ShaderMaterial:
+	var tyre := ShaderMaterial.new()
+	var box := wheel.get_aabb()
+	if roadster:
+		tyre.shader = preload("tyre.gdshader")
+		tyre.set_shader_parameter("markings", source.albedo_texture)
+		tyre.set_shader_parameter("relief", source.normal_texture)
+		tyre.set_shader_parameter("radius", box.size.y * 0.5)
+	else:
+		tyre.shader = preload("gt3_tyre.gdshader")
+		tyre.set_shader_parameter("casing", Vector3(box.get_center().x, box.size.x * 0.5, box.size.y * 0.5))
+	return tyre
+
+
+func _alloy(base: StandardMaterial3D, key: String) -> StandardMaterial3D:
+	var metal := base.duplicate() as StandardMaterial3D
+	metal.albedo_color = ALLOYS[key]
+	metal.metallic = 0.83
+	metal.roughness = 0.24
+	return metal
+
+
+func _optics(source: StandardMaterial3D) -> ShaderMaterial:
+	var lens := ShaderMaterial.new()
+	lens.shader = preload("light_guide.gdshader")
+	lens.set_shader_parameter("kind", [model.tail_material, model.drl_material, model.head_material].find(source))
+	optics[source] = lens
+	return lens
+
+
+func _sync_lamps() -> void:
+	for source in optics:
+		optics[source].set_shader_parameter("power", source.emission_energy_multiplier)
+
+
+func _remove_detail() -> void:
+	if paint == null:
+		return
+	if roadster:
+		car._lights.lamps_changed.disconnect(_sync_lamps)
+		optics.clear()
+	var pilot := model.scene.get_node_or_null("Pilot")
+	if pilot != null and not car._rain:
+		pilot.free()
+	var blade := model.scene.get_node_or_null("Windscreen")
+	if blade != null:
+		blade.outside = null
+		blade.runoff.clear()
+	for part in parts:
+		part.free()
+	for s in surfaces:
+		model._set_surface(s[0], s[1], s[2])
+	parts.clear()
+	surfaces.clear()
+	tinted.clear()
+	beaded.clear()
+	screen = null
+	paint = null
+	mirror = null
+
+
+func restore() -> void:
+	_remove_detail()
+	for setting in light_settings:
+		_set_light_setting(setting[0], setting[1], setting[2])
+	light_settings.clear()

@@ -1,6 +1,6 @@
 use crate::aero::{AeroInputs, AeroMode, Gt3Aero};
 use crate::race::DRAFT;
-use crate::track::{rolling_of, sinkage_of, Surface, Track};
+use crate::track::{grip_of, rolling_of, sinkage_of, Surface, Track};
 use crate::tuning::{lerp, move_toward, torque_at, CarTuning};
 use glam::{DMat3, DQuat, DVec3};
 use std::f64::consts::{PI, TAU};
@@ -135,6 +135,8 @@ pub struct Car {
     pub input_throttle: f64,
     pub input_brake: f64,
     pub hold: bool,
+    /// Session weather, independent of the driver's tire setup.
+    pub wet: bool,
     pub draft: f64,
     pub wheels: [Wheel; 4],
     pub gear: i32,
@@ -181,6 +183,7 @@ impl Car {
             input_throttle: 0.0,
             input_brake: 0.0,
             hold: false,
+            wet: false,
             draft: 0.0,
             wheels,
             gear: 1,
@@ -683,13 +686,19 @@ impl Car {
             let vx = v.dot(f);
             let vy = v.dot(right);
             let floor_v = vx.abs().max(t.low_speed_slip_floor);
-            if let Some(tr) = track {
+            let tread_grip = if let Some(tr) = track {
                 w.track_hint = tr.nearest(w.contact, w.track_hint);
-                let idx = w.track_hint as usize;
-                w.surface_kind = tr.surface_kind(w.contact, idx);
-                w.surface = tr.surface_grip(w.contact, idx);
-            }
-            let mut grip = t.tire_grip * if w.front { 1.0 } else { t.rear_grip_scale } * w.surface;
+                let width = if w.front { t.wheel_width_front } else { t.wheel_width_rear };
+                let (kind, grip) = tr.tire_surface(w.contact, w.track_hint as usize, right, width, self.wet);
+                w.surface_kind = kind;
+                // Surface telemetry identifies excursions. The planner already
+                // accounts for weather in its braking and cornering limits.
+                w.surface = grip_of(kind);
+                grip
+            } else {
+                w.surface
+            };
+            let mut grip = t.tire_grip * if w.front { 1.0 } else { t.rear_grip_scale } * tread_grip;
             grip *= (w.load.max(100.0) / NOMINAL_LOAD).powf(t.load_sensitivity - 1.0);
             let fmax = grip * w.load;
             let sy = (vy / floor_v) / peak_angle_tan;

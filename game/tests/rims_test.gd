@@ -149,6 +149,11 @@ func _run() -> void:
 	var distinct := not apex.is_empty() and not forge.is_empty() and forge[0].get_faces() != apex[0].get_faces()
 	_check(room.display.roadster_rims == "forge" and _custom(forge, stock) and distinct, "Forge has distinct spoke geometry")
 	await _key(KEY_RIGHT)
+	var discs := _wheels(room.display)
+	_check(room.display.roadster_rims == "disc" and _custom(discs, stock) and discs[0].get_faces() != forge[0].get_faces(),
+			"the Aero Disc has its own geometry and keeps all four stock tyre profiles")
+	_check(pick.get_parent() == fitted and fitted.mesh.has_meta("pick_shape"), "the disc has a baked pick shape")
+	await _key(KEY_RIGHT)
 	_check(m.rim_index() == 0 and _wheels(room.display) == stock, "cycling restores the original GLB meshes")
 	_check(pick.get_parent() == wheel and wheel.visible and not fitted.visible, "the picker returns to the visible factory wheel")
 	_check(wheel.basis == basis and wheel.get_active_material(_surface(wheel.mesh, "tyre_wall")) == wet, "restores the original orientation and finish")
@@ -156,7 +161,7 @@ func _run() -> void:
 	await _key(KEY_B)
 	await _key(KEY_ESCAPE)
 	_check(Car.Rims.active(room.display.wheels[3]).visible and not room.brakes_visible(), "closing brake detail restores the wheel")
-	_check(not room.rims_open and m.screen == "car" and m.settings().roadster_rims == "forge", "Left wraps and Esc keeps the choice")
+	_check(not room.rims_open and m.screen == "car" and m.settings().roadster_rims == "disc", "Left wraps and Esc keeps the choice")
 	m.settings().roadster_calipers = "retired"
 	m.settings().roadster_rims = "retired"
 	await _wait()

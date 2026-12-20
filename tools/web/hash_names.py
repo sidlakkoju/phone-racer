@@ -3,6 +3,7 @@
 
     hash_names.py lib <web game dir>            before the export: the Rust library
     hash_names.py finish <out dir> <signal>     after it: the engine, packs and config
+    hash_names.py gzip <out dir>                regenerate boot companions on a hashed export
 
 GitHub Pages serves every file for 10 minutes and then revalidates it with an ETag
 that changes on every deploy, so each deploy re-downloaded all ~150 MB. With the
@@ -22,6 +23,7 @@ build changes it, and a page always gets files from one build.
   their hash too, so the loading screen draws without asking the network.
 index.html, sw.js, the manifest and the icons keep their names.
 """
+import gzip
 import hashlib
 import json
 import os
@@ -35,6 +37,21 @@ SPLIT_VARIANTS = [("desktop", "index"), ("mobile", "index.mobile"), ("etc2", "in
 ENGINE = ["wasm", "side.wasm", "js", "audio.worklet.js", "audio.position.worklet.js"]
 # Files shell.html refers to by name.
 PAGE_FILES = ["fonts/InterTight.ttf", "fonts/JetBrainsMono.ttf", "roadster.png"]
+# Only initial downloads. Keep in sync with BOOT in game/web/sw.js.
+BOOT = re.compile(r"(?:index\.[0-9a-f]{16}\.(?:side\.)?wasm|racer_godot\.[0-9a-f]{16}\.wasm|index\.(?:mobile\.)?[0-9a-f]{16}\.pck)")
+
+
+def boot_gzip(out):
+    """Pages serves these as opaque bytes. Keep originals for clients without a worker."""
+    for name in sorted(os.listdir(out)):
+        if not BOOT.fullmatch(name):
+            continue
+        path = os.path.join(out, name)
+        with open(path, "rb") as src, open(path + ".gz.bin", "wb") as dst:
+            # Don't embed timestamps or local paths in the compressed data.
+            with gzip.GzipFile(filename="", fileobj=dst, mode="wb", compresslevel=6, mtime=0) as gz:
+                shutil.copyfileobj(src, gz, 1 << 20)
+        print("  %s.gz.bin (%d -> %d bytes)" % (name, os.path.getsize(path), os.path.getsize(path + ".gz.bin")))
 
 
 def digest(*paths):
@@ -139,6 +156,7 @@ def finish(out, signal):
         f.write(html)
     for name in [exe + ".*", main_pack, mobile] + later + [config_name] + libs + page_files:
         print("  " + name)
+    boot_gzip(out)
 
 
 def main():
@@ -146,6 +164,8 @@ def main():
         lib(sys.argv[2])
     elif len(sys.argv) == 4 and sys.argv[1] == "finish":
         finish(sys.argv[2], sys.argv[3])
+    elif len(sys.argv) == 3 and sys.argv[1] == "gzip":
+        boot_gzip(sys.argv[2])
     else:
         sys.exit(__doc__)
 

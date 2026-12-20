@@ -7,6 +7,7 @@ const HOT_LAP_LEVEL := 5.0
 ## What the loading card says while the web build warms its shaders up.
 const WARMUP_STAGE := "Preparing the graphics"
 const SOLO_RUN_UP := 60
+const Drizzle := preload("res://scripts/rain/drizzle.gd")
 
 @onready var car: Car = $Car
 @onready var track: RaceTrack = $RaceTrack
@@ -44,6 +45,10 @@ var _queued := {}
 var _finishing := false
 var watched: Competitor
 var rig: GraphicsRig
+var _desktop: Node
+var drizzle: Drizzle
+var _metal_rays: Node
+var _metal_support := -1
 var view: View3D
 var menu: FrontEnd
 var showroom: Showroom
@@ -219,6 +224,7 @@ func _ready() -> void:
 	add_child(playground)
 	audio.race = race
 	_apply_car_choice()
+	race.set_wet(_wet_pavement(roundi(race.settings.lighting)), car.tuning)
 	race.build_line(car.tuning, prebuilt_line)
 	prebuilt_line = null
 	recorder = LapRecorder.new()
@@ -311,6 +317,8 @@ func _ready() -> void:
 		add_child(far_shadow)
 	_apply_lighting()
 	_apply_graphics()
+	if race.settings.metal_rays:
+		set_metal_rays(true)
 	_build_menu()
 	if _wants_menu():
 		menu.open(menu_screen)
@@ -338,12 +346,9 @@ func drawn_track_id() -> String:
 ## Builds the scene again around another track: the track, its terrain, furniture,
 ## racing line and AI all derive from the layout, so a fresh scene is the one path
 ## that resets everything. The settings object carries over, and the menu reopens on
-## `screen` (and starts `mode` straight away when one is given). The old scene is
-## freed before the new one is built, so the two never hold GPU instances at once;
-## the last frame stays on screen in between.
-## Switches to another track. The new scene's track (terrain, road, racing line) is built on
-## a worker thread while this scene and its menu keep running; only the last part
-## (structures, furniture, the scene's own setup) happens on the main thread at the swap.
+## `screen` (and starts `mode` straight away when one is given). The new circuit
+## builds on a worker or in slices while this menu keeps running. The old scene
+## leaves the tree before the new one enters, with the last frame held in between.
 ## Asking again for the track being built updates where the menu goes afterwards; asking for
 ## a different one queues it, and the stale build is dropped when it finishes.
 func rebuild_for_track(id: String, screen := "track", mode := "") -> void:
@@ -423,10 +428,10 @@ static func paced_stage(rt: RaceTrack, phase: int) -> String:
 	return rt.build_stage
 
 
-## True where builds run on the main thread, spread over frames: the web build, which
-## has no threads. PHONE_RACER_PACED=1 forces it elsewhere, for tests.
+## Web has no workers. Keep iPhone model loads off the pool used by Metal
+## shader compilation during track changes, just as on the opening splash.
 static func paced_builds() -> bool:
-	return OS.has_feature("nothreads") or OS.get_environment("PHONE_RACER_PACED") == "1"
+	return OS.has_feature("nothreads") or OS.has_feature("ios_metal") or OS.get_environment("PHONE_RACER_PACED") == "1"
 
 
 func _begin_build(id: String, screen: String, mode: String) -> void:
@@ -456,7 +461,7 @@ func _begin_build(id: String, screen: String, mode: String) -> void:
 	, false, "Build track")
 
 
-## The web build has no threads, so the next scene is built here on the main thread, a
+## On web and iPhone, the next scene is built here on the main thread, a
 ## few milliseconds a frame, while this scene and its menu keep drawing. It also places
 ## the structures and furniture before the scene enters the tree, which a worker thread
 ## can't, so the swap only has the tree entry left. A cancelled build stops at its next
@@ -1402,6 +1407,12 @@ func set_lighting(i: int) -> void:
 	_apply_lighting()
 
 
+func _wet_pavement(i: int) -> bool:
+	# The standalone film uses its own puddle-sensitive grip experiment.
+	return i == Lighting.PRESETS.find("res://env/sky/rain.tres") and Graphics.env("RAIN_GRIP") != "dry" \
+		and OS.get_environment("PHONE_RACER_BENCH") != "res://tools/rain/rain.gd"
+
+
 func _apply_lighting() -> void:
 	var i := clampi(int(roundf(race.settings.lighting)), 0, Lighting.count() - 1)
 	if i != _lighting_index:
@@ -1419,6 +1430,11 @@ func _apply_lighting() -> void:
 			return
 		_lighting_index = i
 		lighting().apply(i)
+		var rain := lighting().preset.key == "rain"
+		race.set_wet(_wet_pavement(i), car.tuning)
+		car.set_rain(rain)
+		_set_drizzle(rain)
+		preload("res://scripts/rain/audio.gd").set_active(audio, rain)
 		if view != null:
 			view.set_day(lighting().preset.flood_energy <= 0.0)
 		if track.surfaces != null:
@@ -1431,6 +1447,8 @@ func _apply_lighting() -> void:
 			track.structures.set_lighting(lighting().preset)
 		if rig != null:
 			rig.relight()
+		if _desktop != null:
+			_desktop.weather(rain)
 		if far_shadow != null:
 			far_shadow.sky = lighting().preset.key
 			far_shadow.refresh()
@@ -1442,8 +1460,44 @@ func _apply_lighting() -> void:
 			_shown_skies[i] = true
 
 
+func _set_drizzle(wet: bool) -> void:
+	var portable := not Graphics.realistic()
+	if drizzle != null and (not wet or drizzle.portable != portable):
+		drizzle.stop()
+		drizzle.free()
+		drizzle = null
+	if wet and drizzle == null:
+		drizzle = Drizzle.new()
+		drizzle.portable = portable
+		drizzle.drive = self
+		add_child(drizzle)
+
+
 func view_3d() -> Viewport:
 	return view.viewport if view != null else get_viewport()
+
+
+## Native Metal is separate from the desktop Vulkan ray presets. The Mac
+## opt-in exercises this exact code with the Mobile renderer during testing.
+func metal_rays_available() -> bool:
+	if _metal_support < 0:
+		var target := OS.has_feature("ios_metal") or (OS.has_feature("macos") and OS.get_environment("GFX_METAL_RAYS_TEST") == "1")
+		_metal_support = int(target and Graphics.mobile() and RenderingServer.get_current_rendering_method() == "mobile" \
+			and RenderingServer.get_current_rendering_driver_name() == "metal" and ClassDB.class_exists("NativeMetalRays") \
+			and ClassDB.class_call_static("NativeMetalRays", "supported"))
+	return _metal_support == 1
+
+
+func set_metal_rays(enabled: bool) -> void:
+	if enabled and not metal_rays_available():
+		return
+	race.settings.metal_rays = enabled
+	if enabled and _metal_rays == null:
+		_metal_rays = load("res://scripts/rain/metal_rays.gd").new()
+		add_child(_metal_rays)
+	elif not enabled and _metal_rays != null:
+		_metal_rays.free()
+		_metal_rays = null
 
 
 func set_graphics(i: int) -> void:
@@ -1485,7 +1539,13 @@ func _apply_graphics() -> void:
 	if i == _graphics_index:
 		return
 	_graphics_index = i
-	Graphics.use_tier(Graphics.TIERS[i])
+	var was_rt := Graphics.ray_traced()
+	Graphics.use_tier(Graphics.tier_name(i))
+	# Rebuild on every transition involving tracing, including Ultra RT ↔ Path.
+	if _desktop != null and (not Graphics.realistic() or was_rt or Graphics.ray_traced()):
+		_desktop.restore()
+		_desktop.free()
+		_desktop = null
 	if view != null:
 		view.refresh()
 	Graphics.apply(view_3d())
@@ -1498,6 +1558,13 @@ func _apply_graphics() -> void:
 	if track.structures != null:
 		track.structures.apply_graphics()
 	rig.apply_graphics()
+	if Graphics.realistic():
+		if _desktop == null:
+			_desktop = load("res://tools/desktop/scene.gd").new()
+			add_child(_desktop)
+			_desktop.start(self)
+		_desktop.weather(lighting().preset.key == "rain")
+	_set_drizzle(lighting().preset.key == "rain")
 	if far_shadow != null:
 		far_shadow.refresh()
 

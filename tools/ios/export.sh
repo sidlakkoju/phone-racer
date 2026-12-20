@@ -3,29 +3,39 @@ set -euo pipefail
 root=${0:A:h:h:h}
 mode=${1:-debug}
 preset=${2:-iOS}
-version=$(godot --version | grep -oE '^[0-9]+\.[0-9]+(\.[0-9]+)?\.stable')
+source "$root/tools/ios/engine.sh"
+ios_engine "$preset"
 templates="$HOME/Library/Application Support/Godot/export_templates/$version"
 if [[ ! -f "$templates/ios.zip" ]]; then
-  "$root/tools/ios/install_templates.sh"
+  "$root/tools/ios/install_templates.sh" "$preset"
 fi
-if [[ ! -d "$root/game/bin/libracer_godot.ios.xcframework" ]] || [[ -n "$(find "$root/sim" -name '*.rs' -newer "$root/game/bin/libracer_godot.ios.xcframework/Info.plist" -print -quit)" ]]; then
+# Both libraries embed the Metal source. Ignore Cargo's generated files
+# when checking whether the user changed the inputs to either build.
+native_build_stale() {
+  local stamp=$1
+  [[ ! -f "$stamp" ]] || [[ -n "$(find "$root/sim" -path "$root/sim/target" -prune -o -type f \
+    \( -name '*.rs' -o -name '*.m' -o -name '*.metal' -o -name Cargo.toml -o -name Cargo.lock \) \
+    -newer "$stamp" -print -quit)" ]]
+}
+if native_build_stale "$root/game/bin/libracer_godot.ios.xcframework/Info.plist"; then
   "$root/tools/ios/build_native.sh"
 fi
 # The host library also generates the stock circuit packaged for the device.
-host_lib="$root/game/bin/libracer_godot.dylib"
-if [[ ! -f "$host_lib" || -n "$(find "$root/sim" -name '*.rs' -newer "$host_lib" -print -quit)" ]]; then
+if native_build_stale "$root/game/bin/libracer_godot.dylib"; then
   "$root/tools/build_native.sh"
 fi
 out="$root/build/ios"
 [[ $preset == "iOS Simulator" ]] && out="$root/build/ios-sim"
 mkdir -p "$out"
 cd "$root/game"
-godot --headless --import >/dev/null 2>&1 || true
+"$editor" --headless --import >/dev/null 2>&1 || true
 log="$out/export.log"
 if [[ $preset == "iOS Simulator" ]]; then
   renderer=(--headless)
 else
   renderer=(--rendering-driver metal --rendering-method mobile)
+  # Use the same Metal resource tracking when baking and running the app.
+  export GODOT_MTL_SYNC_MODE=none
   if ! xcrun metal --version >/dev/null 2>&1; then
     echo "Xcode's Metal toolchain is missing, so the shaders can't be baked. Install it with: xcodebuild -downloadComponent MetalToolchain" >&2
     exit 1
@@ -46,14 +56,30 @@ if [[ $preset == "iOS" ]]; then
   # A fresh directory ensures we never package geometry from an older build.
   mkdir "$root/game/baked_start"
   baked="$root/game/baked_start"
-  PHONE_RACER_PORT=0 godot --headless --script "$root/tools/web/bake_start.gd" -- --ios
+  PHONE_RACER_PORT=0 "$editor" --headless --script "$root/tools/web/bake_start.gd" -- --ios
 fi
-if ! godot $renderer --export-$mode "$preset" "$out/PhoneRacerGame.xcodeproj" >"$log" 2>&1 || grep -q "ERROR: Project export" "$log"; then
+if ! "$editor" $renderer --export-$mode "$preset" "$out/PhoneRacerGame.xcodeproj" >"$log" 2>&1 || grep -q "ERROR: Project export" "$log"; then
   grep -E "ERROR|error" "$log" >&2 || tail -20 "$log" >&2
   echo "export failed; full log in ${log#$root/}" >&2
   exit 1
 fi
 [[ -d "$out/PhoneRacerGame.xcodeproj" ]] || { echo "export failed; full log in ${log#$root/}" >&2; exit 1; }
+if [[ $preset == iOS ]]; then
+  # Godot generates this translation unit for app-specific C++ code.
+  # A launch scheme environment variable wouldn't reach TestFlight.
+  startup="$out/PhoneRacerGame/dummy.cpp"
+  if [[ ! -f "$startup" ]] || ! grep -q 'dummy.cpp in Sources' "$out/PhoneRacerGame.xcodeproj/project.pbxproj"; then
+    echo "Missing iOS startup source for Metal hazard tracking" >&2
+    exit 1
+  fi
+  cat "$root/tools/ios/metal_sync.cpp" >> "$startup"
+fi
+# Godot writes its iOS 15 default into both generated plists, even
+# though the app and the two native slices target iOS 17.
+xcframework="$out/PhoneRacerGame/dylibs/bin/libracer_godot.ios.xcframework"
+for plist in "$xcframework"/ios-arm64*/libracer_godot.framework/Info.plist; do
+  plutil -replace MinimumOSVersion -string 17.0 "$plist"
+done
 if grep -q "Metal shader baking limited to SPIR-V\|disabling shader baking" "$log"; then
   echo "warning: Metal shaders were not fully baked (is Xcode's metal toolchain installed?); see ${log#$root/}" >&2
 fi

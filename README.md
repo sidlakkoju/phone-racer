@@ -34,6 +34,47 @@ A branch or PR is checked out in a separate `../phone-racer-play` worktree, whic
 
 Without a phone, drive with the keyboard or send fake input with `python3 tools/fake_phone.py`.
 
+### Rain on web, iPhone and desktop
+
+Pick **Rain** under **Lighting** in Settings. You can also open the web game with `?RAIN=1` or launch Godot with `RAIN=1`. Switch to the cockpit to see drops gather and the wiper clear the glass. The Roadster and GT3 RS use their detailed interiors when loaded. The Classic gets a toy driver and a single wiper.
+
+In **Rain**, allow more room to brake and roll on the throttle more gently out of a corner. Each tire uses the wet grip of the surfaces under its tread. The game uses 82% of dry asphalt grip on wet asphalt and 70% on wet painted kerbs (down from 92%). These are tuning values for a uniformly wet circuit. Grass and gravel retain their original grip. Changing the weather also updates the racing line's speed targets and the opponents' braking points without editing your setup.
+
+Web, iPhone and lighter graphics settings use a storm sky, falling rain and tire spray. At a standstill you can hear rain on the roof. The sound fades under cover.
+
+On desktop with **Forward+**, **Default** and **Max** add individual grass blades, layered woodland, detailed paint and a moving rear camera. Rain adds a storm sky, falling water, streaks on glass and paint, rippling puddles, reflected bodywork and spray from other cars. These effects run in regular Free Drive and races. To try the full set, run `GFX_TIER=max RAIN=1 tools/play.sh` from this checkout. For a side-by-side comparison with the lighter rendering path, add `GFX_REALISM=0`. The standalone desktop experiment below has its own water-depth model.
+
+### Ultra RT and Path on desktop
+
+On a Vulkan desktop running Godot 4.8 or newer, select **Settings → Graphics → Ultra RT** or run `GFX_TIER=rt RAIN=1 tools/play.sh`. Try a dark Roadster beside a bright car. Its neighbor stays reflected in the door as it leaves the camera frame. Wet pavement also picks up passing wheels and tail lamps. The setting applies to the regular game, including the garage, Free Drive and races.
+
+For multi-bounce lighting, choose **Settings → Graphics → Path** or run `GFX_TIER=path RAIN=1 tools/play.sh`. Look for sky between branches, light filtering through the canopy and reflections across the windshield. Path traces light at 60% of the output width and height and reconstructs it at display resolution. Thin highlights can shimmer in motion. For more detail on which effects still use rasterization, see [Path lighting](docs/GRAPHICS_MAX_SPEC.md#path-lighting).
+
+Both presets require Forward+, ray query support and buffer device addresses. Unsupported devices keep their existing graphics options. The phone shows Max when the desktop uses either traced preset. Web, iPhone and the standalone experiment use their existing renderers.
+
+### Monkey Raceway after rain (desktop experiment)
+
+After building and importing the project, run `tools/rain.sh onboard gt3rs` for a wet drive from the cockpit. In free drive, press **1** for the Roadster, **2** for the GT3 RS or **3** for the Classic. Switching cars returns you to the start line and clears rewind history. Press **C** to switch cameras or **L** to race the selected car. Press **T** to return to free drive.
+
+| Command | View |
+| --- | --- |
+| `tools/rain.sh drive classic` | Chase camera with the regular HUD |
+| `tools/rain.sh onboard roadster` | Driver’s seat with the HUD hidden |
+| `tools/rain.sh film gt3rs` | AI drive with tracking, passenger, cockpit and trackside shots. Press **Esc** to exit. |
+| `tools/rain.sh bench classic` | 12-car race benchmark at native render scale with TAA |
+
+Each mode takes any of the three car IDs. Omitting the car selects the No. 07 Roadster. The Classic keeps its box body and single-spoke wheels, with a toy driver and a working wiper. The Roadster and GT3 RS drivers brace under braking and turn their heads into bends. The GT3 RS driver also moves a pair of fingers to shift. Both cars have a live view behind them.
+
+The GT3 RS has four running lights around each projector. Use the car's headlight control to switch the low beams off and leave the running lights on. For an unobstructed view of the wheel, run `RAIN_DRIVER=0 tools/rain.sh onboard gt3rs`. This also hides the Roadster driver. The Classic keeps its toy driver.
+
+The low sun breaks through cloud over the pit straight. Use `RAIN_SKY=overcast tools/rain.sh drive classic` for diffuse light. Trees and bushes move in the wind. Standing water reflects the car in a plane fitted to the tire contacts, which approximates the surface over crests.
+
+The Roadster's new motor sound also works in the regular game after a native rebuild. Accelerate from rest, lift, then brake to hear the launch thump, rising motor and reduction gears, and the softer note on regeneration. You can still adjust motor whine, gear rush, inverter and fan volume separately.
+
+In free drive, the tires lose grip with speed and water depth. The simulation combines the two contact patches on each axle according to wheel load. The Roadster starts with its suction fans off, so leave more room to brake. Races, hot laps and the film keep the standard handling. The tires leave visible trails that refill over 3.5 seconds. Those trails do not change grip for following cars.
+
+Use `RAIN_GRIP=dry tools/rain.sh onboard` for the standard grip and fan settings on the same wet track. Use `RAIN_STEADY=1 tools/rain.sh onboard` for the standard camera motion, or `RAIN_PAINT=red tools/rain.sh` for the red road car with aero wheels and no racing driver. The experiment uses desktop Forward+ and disables settings saves. Close it and use the regular launcher to return to the usual game.
+
 ### Linux
 
 Install Godot 4.7 from your distribution (on Arch: `pacman -S godot`), then build and run as above; the script installs `game/bin/libracer_godot.so`. The game renders with Vulkan, and the MetalFX upscaler setting falls back to FSR2. The phone reaches the game on UDP port 47800, so allow that through the firewall from your LAN, for example `ufw allow from 192.168.0.0/24 to any port 47800 proto udp`. The Blender export scripts look for `blender` on `PATH`, or set `BLENDER`.
@@ -66,11 +107,15 @@ The whole game also runs on the iPhone as its own app, **Racer** (`com.phonerace
 
 Settings has the graphics tier and a 60 / 120 fps choice. Both start from defaults for the phone's model and are saved on the phone.
 
+On iPhones with hardware ray tracing, **Settings → Ray tracing** turns on reflections of nearby cars on wet asphalt and contact shading on dry pavement. Try **Rain** in chase view with another car alongside. The switch starts off, works with every mobile graphics tier and saves on the phone. Low Power Mode or serious thermal pressure pauses tracing until conditions improve. The simulator and unsupported devices keep their regular road materials.
+
+This uses [native Metal ray queries](docs/GRAPHICS_MAX_SPEC.md#iphone-metal-ray-tracing). The desktop Path preset remains exclusive to Vulkan.
+
 #### Installing on your iPhone
 
 You need:
 - a Mac with Xcode, signed in to an Apple account in team **P3X24UJSH2** (Xcode → Settings → Accounts), the same as for the controller app;
-- Godot 4.7.2 on `PATH` as `godot`;
+- Godot 4.8 stable for device exports. Set `GODOT_IOS` to the executable, place `Godot.app` in `~/.cache/phone-racer/godot-4.8/`, or use `godot` on `PATH`. This includes a [Mobile shader lock fix](https://github.com/godotengine/godot/pull/123312). The exporter selects native Metal hazard tracking before engine startup so the ray pass can safely share a texture with Godot.
 - Rust with `rustup`.
 
 Once per Mac:
@@ -80,11 +125,11 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 tools/ios/install_templates.sh
 ```
 
-The second command downloads Godot's 1.3 GB export-template archive once and keeps only `ios.zip`, in `~/Library/Application Support/Godot/export_templates/4.7.2.stable/`.
+The second command downloads the matching export templates once and installs the iOS template under `~/Library/Application Support/Godot/export_templates/`.
 
 Once per iPhone: plug it in, tap **Trust**, and turn on **Settings → Privacy & Security → Developer Mode** (the phone restarts). If you installed the controller app this way, this is already done.
 
-Then, from a checkout of `feature/ios-game`, with the iPhone plugged in and unlocked:
+Then run the following from the repository root with the iPhone plugged in and unlocked.
 
 ```bash
 tools/build_native.sh
@@ -186,7 +231,7 @@ On the GT3 RS, select either door to open or close it independently. Select the 
 
 On the car screen, choose **Lineup** (G) to see the starting grid and click a car. The arrow keys also change the selection. Drag to rotate the selected car.
 
-With the Roadster selected, choose **Rims + Brakes** (R) beside the paint colours. Tap **Stock**, **Apex** (graphite with a polished lip) or **Forge** (satin bronze), or use the arrow keys. Pick a **Calipers** swatch or press C to cycle colours. **Brakes** (B) takes the rear wheel off for a close look at the caliper and carbon-ceramic disc. Press B again to refit it.
+With the Roadster selected, choose **Rims + Brakes** (R) beside the paint colours. Select **Stock** (white aero inserts), **Aero Disc** (the vented cover seen on the display car), **Apex** (graphite with a polished lip) or **Forge** (satin bronze). The arrow keys cycle through the wheels. The first paint swatch is **Ano White**, a matte off-white. Pick a **Calipers** swatch or press C to cycle colours. **Brakes** (B) takes the rear wheel off for a close look at the caliper and carbon-ceramic disc. Press B again to refit it.
 
 Drag to orbit and scroll to zoom. **Whole car** or Space switches between the wheel and the full car. **Done**, Enter or Esc returns to the garage with all four wheels fitted. The rim and caliper choices are saved independently on this device and change only the appearance of your Roadster.
 

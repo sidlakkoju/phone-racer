@@ -1,8 +1,14 @@
 class_name Graphics
 extends RefCounted
 
+# Keep the saved quality levels and phone controller's catalog stable.
+# Desktops with ray queries can select two extra entries after Max.
 const TIERS := ["low", "medium", "default", "max"]
+const TRACED_TIERS := ["rt", "path"]
+const ALL_TIERS := TIERS + TRACED_TIERS
 const CAR_LAYER := 1 << 1
+const SUN_LAYER := 1 << 17
+const WEATHER_LAYER := 1 << 18
 const WATCHED_LAYER := 1 << 19
 const ALL_LAYERS := 0xFFFFF
 
@@ -445,8 +451,13 @@ static var _fit_now := PackedFloat64Array()
 static var _fit_blend := false
 static var _fit_lens := Vector3.ZERO
 
-static var tier := _env_tier()
-static var settings := _load(tier)
+static var _rt_capable := _supports_ray_queries()
+static var _preset := _env_tier()
+# Both traced presets use Max as their base quality.
+static var tier: String:
+	get:
+		return "max" if ray_traced() else _preset
+static var settings := _load(_preset)
 static var _variants := {}
 # Native builds keep one ground shader across all three skies. flood_light()
 # exits before sampling when the energy is zero. Switching shader variants at
@@ -465,8 +476,14 @@ static var guard_blur := true
 
 
 static func _env_tier() -> String:
-	var t := env("GFX_TIER")
-	return t if t in TIERS else "default"
+	var t := _supported_tier(env("GFX_TIER"))
+	return t if not t.is_empty() else "default"
+
+
+static func _supported_tier(name: String) -> String:
+	if name in TRACED_TIERS and not _rt_capable:
+		return tier_name(tier_count() - 1)
+	return name if name in ALL_TIERS else ""
 
 
 static func table(name: String) -> Dictionary:
@@ -475,33 +492,74 @@ static func table(name: String) -> Dictionary:
 			return LOW
 		"medium":
 			return MEDIUM
-		"max":
+		"max", "rt", "path":
 			return MAX
 	return DEFAULT
 
 
 static func tier_index() -> int:
-	return TIERS.find(tier)
+	return ALL_TIERS.find(_preset)
+
+
+static func tier_name(index: int) -> String:
+	return ALL_TIERS[index]
 
 
 static func tier_count() -> int:
-	return TIERS.size() - 1 if mobile() else TIERS.size()
+	if mobile():
+		return TIERS.size() - 1
+	return ALL_TIERS.size() if _rt_capable else TIERS.size()
 
 
 static func env_tier_set() -> bool:
-	return env("GFX_TIER") in TIERS
+	return env("GFX_TIER") in ALL_TIERS
 
 
 static func use_tier(name: String) -> bool:
-	if not name in TIERS or name == tier:
+	name = _supported_tier(name)
+	if name.is_empty() or name == _preset:
 		return false
-	tier = name
+	_preset = name
 	settings = _load(name)
 	return true
 
 
+static func ray_traced() -> bool:
+	return _preset in TRACED_TIERS
+
+
+static func path_traced() -> bool:
+	return _preset == "path"
+
+
+static func _supports_ray_queries() -> bool:
+	if Engine.get_version_info().hex < 0x040800 or not _native_detail("max"):
+		return false
+	if RenderingServer.get_current_rendering_driver_name() != "vulkan":
+		return false
+	var rd := RenderingServer.get_rendering_device()
+	return rd != null and rd.has_feature(RenderingDevice.SUPPORTS_RAY_QUERY) \
+		and rd.has_feature(RenderingDevice.SUPPORTS_BUFFER_DEVICE_ADDRESS) \
+		and ResourceLoader.exists("res://tools/desktop/rt/effect.gd")
+
+
 static func mobile() -> bool:
 	return (OS.has_feature("mobile") or WebPage.touch() or env("GFX_MOBILE") == "1") and not software_gl()
+
+
+## Native desktop detail is loaded dynamically. Mobile and web exports omit
+## tools/, and the standalone film sets up its own lighting and cameras.
+static func realistic() -> bool:
+	return _native_detail(tier)
+
+
+static func _native_detail(name: String) -> bool:
+	return name in ["default", "max"] and not web() and not mobile() \
+		and RenderingServer.get_current_rendering_method() == "forward_plus" \
+		and DisplayServer.get_name() != "headless" \
+		and OS.get_environment("PHONE_RACER_BENCH") != "res://tools/rain/rain.gd" \
+		and OS.get_environment("GFX_REALISM") != "0" \
+		and ResourceLoader.exists("res://tools/rain/reflection.gd")
 
 
 static func device_class() -> String:
@@ -611,6 +669,9 @@ static func web_shadows(name: String, touch: bool) -> Dictionary:
 
 
 static func _load(name: String) -> Dictionary:
+	var rt := name in TRACED_TIERS
+	if rt:
+		name = "max"
 	var s := table(name).duplicate()
 	if software_gl():
 		s.merge(SOFTWARE_GL, true)
@@ -623,6 +684,29 @@ static func _load(name: String) -> Dictionary:
 		# The desktop's 3D size follows the window: see view_output().
 	elif OS.has_feature("mobile") or env("GFX_MOBILE") == "1":
 		_mobile(s, name)
+	elif _native_detail(name):
+		# Reserve detail for the car, nearby foliage and road.
+		# Spend the shadow budget near the player and let the fog and
+		# canopy shading take over in the distance.
+		if name == "max":
+			s.aa = "taa"
+			s.shadow_atlas = 8192
+			s.shadow_distance = 160.0
+			s.shadow_soft_quality = 3
+			s.shadow_split_1 = 0.064
+			s.shadow_split_2 = 0.19
+			s.shadow_split_3 = 0.46
+			s.ssr_steps = 96
+			s.ssr_half = true
+			s.ssao_quality = 3
+			s.ssil_quality = 3
+			s.ssil_half = true
+			s.ssao_half = true
+			s.sky_radiance = 1024
+		else:
+			s.ssr = true
+			s.aniso_detail = true
+			s.shadow_distance = 150.0
 	if env("GFX_AA") != "":
 		s.aa = env("GFX_AA")
 	# On the web a scale below 1 adds a second upscale; GFX_OUTPUT sizes View3D.
@@ -658,6 +742,8 @@ static func _load(name: String) -> Dictionary:
 			s[kv[0]] = kv[1].to_float()
 		else:
 			s[kv[0]] = kv[1]
+	# General purpose graphics overrides cannot enable tracing on another tier.
+	s.rt = rt and _rt_capable
 	s.shadow_atlas = _atlas_size(s.shadow_atlas)
 	return s
 
@@ -970,11 +1056,26 @@ static func scaled_range(v: float, cap: float) -> float:
 
 
 static func apply_car(car: Node, watched: bool) -> void:
+	if car is Car:
+		(car as Car).apply_finish(watched)
 	var layer := WATCHED_LAYER if watched else CAR_LAYER
+	var forward := RenderingServer.get_current_rendering_method() == "forward_plus"
 	var gi := GeometryInstance3D.GI_MODE_DYNAMIC if settings.car_gi_dynamic else GeometryInstance3D.GI_MODE_STATIC
 	for n in car.find_children("*", "GeometryInstance3D", true, false):
 		var g := n as GeometryInstance3D
-		g.layers = layer
+		# The reflected car must not include the spray behind it.
+		if g.layers == WEATHER_LAYER:
+			continue
+		if g.layers != layer:
+			# Godot 4.7 Forward+ can retain links to lights that exclude
+			# the destination layer. Unpair with the old mask still live,
+			# then reindex before drawing, without changing scene visibility.
+			var reindex := forward and g.is_visible_in_tree()
+			if reindex:
+				RenderingServer.instance_set_visible(g.get_instance(), false)
+			g.layers = layer
+			if reindex:
+				RenderingServer.instance_set_visible(g.get_instance(), true)
 		g.gi_mode = gi
 		var mi := g as MeshInstance3D
 		if mi != null and mi.mesh != null:

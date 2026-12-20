@@ -16,15 +16,6 @@ func _bake() -> void:
 	var source := track.native
 	var cps := track.control_points
 	var bake := Resource.new()
-	if ios:
-		# Headless placement uses the same catalogue as the game. Store the
-		# model names for parallel loading, leaving placement to the game.
-		track.finish()
-		var models := {}
-		if track.furniture != null:
-			for item: Array in track.furniture.items:
-				models[item[0]] = true
-		bake.set_meta("models", models.keys())
 	bake.set_meta("points", cps)
 	bake.set_meta("offset", track.origin_offset)
 	bake.set_meta("seed", RaceTrack.ELEVATION_SEED)

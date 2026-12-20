@@ -86,6 +86,15 @@ pub struct NativeRace {
 }
 
 impl NativeRace {
+    fn driver_line(race: &mut Race, line: Arc<RacingLine>) {
+        for driver in race.drivers.iter_mut().flatten() {
+            driver.line = line.clone();
+            if driver.plan_i0 >= 0 {
+                driver.replan_timer = 0.0;
+            }
+        }
+    }
+
     fn mark_all(&mut self) {
         let n = self.race.as_ref().map_or(0, |r| r.competitors.len());
         self.teleport.clear();
@@ -262,7 +271,18 @@ impl NativeRace {
         if *f != frame {
             return false;
         }
-        self.race = race.clone();
+        let mut restored = race.clone();
+        if let (Some(active), Some(saved)) = (&self.race, &mut restored) {
+            // Weather belongs to the session. Rewinding through a weather
+            // change must not put the AI back on the old speed limits.
+            if !Arc::ptr_eq(&active.line, &saved.line) {
+                saved.line = active.line.clone();
+                if let Some(driver) = active.drivers.iter().flatten().next() {
+                    Self::driver_line(saved, driver.line.clone());
+                }
+            }
+        }
+        self.race = restored;
         self.seen_resets = seen.clone();
         let n = self.seen_resets.len();
         self.teleport.clear();
@@ -300,6 +320,35 @@ impl NativeRace {
         self.race = Some(Race::new(tr, Arc::new(line), tune));
         self.mark_all();
         true
+    }
+
+    #[func]
+    fn set_planning_grip(&mut self, grip: f64, ai_scale: f64) {
+        let Some(r) = &mut self.race else { return };
+        let profile = |line: &RacingLine, tuning: &CarTuning| {
+            let mut adjusted = line.clone();
+            adjusted.limits = Arc::new(CarLimits::new(tuning));
+            adjusted.refresh();
+            Arc::new(adjusted)
+        };
+        // A live weather change keeps the same grid, clocks, lane offsets
+        // and driver traits. Only the feasible speeds and braking points move.
+        if self.tuning.tire_grip != grip {
+            self.tuning.tire_grip = grip;
+            r.line = profile(&r.line, &self.tuning);
+        }
+        // All drivers share one extra profile. Keep the player's racing
+        // line at the full physical limit, independent of AI difficulty.
+        if r.drivers.iter().any(Option::is_some) {
+            let line = if ai_scale < 1.0 {
+                let mut ai = self.tuning.clone();
+                ai.tire_grip *= ai_scale;
+                profile(&r.line, &ai)
+            } else {
+                r.line.clone()
+            };
+            Self::driver_line(r, line);
+        }
     }
 
     #[func]

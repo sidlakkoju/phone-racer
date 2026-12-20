@@ -239,6 +239,14 @@ func motion_blur_index() -> int:
 	return 1 if MotionBlur.wanted(settings().motion_blur, MotionBlur.reduced_motion()) else 0
 
 
+## Keep this device preference local. The controller can send any set_value key.
+func set_metal_rays(enabled: bool) -> void:
+	if not drive.metal_rays_available() or settings().metal_rays == enabled:
+		return
+	drive.set_metal_rays(enabled)
+	_save_in = SAVE_DELAY
+
+
 func set_value(key: String, value: Variant) -> bool:
 	var s := settings()
 	match key:
@@ -359,7 +367,8 @@ func state() -> Dictionary:
 		"ai_level": snappedf(s.ai_level, 0.01),
 		"opponents": int(s.opponents),
 		"laps": int(s.laps),
-		"graphics": graphics_index(),
+		# The phone catalog ends at Max, the base quality of both traced presets.
+		"graphics": mini(graphics_index(), Graphics.TIERS.size() - 1),
 		"rev": rev,
 		"tracks_rev": tracks_rev(),
 		"build": snappedf(drive.track_build_progress(), 0.01) if rebuild_pending() else -1.0,

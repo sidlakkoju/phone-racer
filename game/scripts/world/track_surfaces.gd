@@ -60,6 +60,11 @@ var grass: VergeGrass
 var pit := PackedFloat32Array()
 var pad := PackedFloat64Array()
 var kerbs := PackedByteArray()
+# Distance from each kerb sample to both ends of its strip and taper length.
+var _kerb_span := PackedVector3Array()
+var _kerb_profile := PackedFloat32Array()
+var _after_rain := false
+var _metal_rays := false
 
 
 func _init() -> void:
@@ -72,9 +77,14 @@ func _init() -> void:
 			m.set_shader_parameter(key + "_nh", texture(key + "_nh"))
 
 
-## The ground's colours for a sky preset: on the web, its calmer daylight ones by
-## day (WEB_DAY), and the shaders' own at night, when the floodlights are on.
+## The sky controls the wet finish on all platforms. On the web, use the
+## calmer WEB_DAY colours by day and the shaders' own under the floodlights.
 func set_lighting(preset: SkyPreset) -> void:
+	var wet := preset.key == "rain"
+	if wet != _after_rain:
+		_after_rain = wet
+		_apply_pavement(Graphics.far_shadow_define(not Graphics.flood))
+		_ground_weather()
 	if Graphics.web_palette():
 		use_palette(WEB_DAY if preset.flood_energy <= 0.0 else {})
 
@@ -93,12 +103,64 @@ func use_palette(palette: Dictionary) -> void:
 func apply_graphics() -> void:
 	# The baked far shadow comes with the daylight variants on the web (FarShadow).
 	var far := Graphics.far_shadow_define(not Graphics.flood)
-	road_material.shader = Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, far)
-	road_far_material.shader = Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, ("NO_PIT " + far).strip_edges())
-	curb_material.shader = Graphics.ground_shader("res://scripts/world/curb.gdshader", not Graphics.flood, far)
-	terrain_material.shader = Graphics.ground_shader("res://scripts/world/terrain.gdshader", not Graphics.flood, far)
+	_apply_pavement(far)
+	var terrain := "WIND_IN_GRASS" if Graphics.realistic() else far
+	terrain_material.shader = Graphics.ground_shader("res://scripts/world/terrain.gdshader", not Graphics.flood, terrain)
 	if grass != null:
 		grass.apply_graphics()
+	_ground_weather()
+
+
+# Keep one terrain program when changing skies, including the runoff.
+func _ground_weather() -> void:
+	terrain_material.set_shader_parameter("rainfall", float(_after_rain))
+	if grass != null:
+		grass.set_rain(_after_rain)
+
+
+## Select the ray sampler only once a native pass is available. Materials
+## retain their parameters across shader changes, including texture references.
+func set_metal_rays(enabled: bool) -> void:
+	if enabled == _metal_rays:
+		return
+	if not enabled:
+		for road: ShaderMaterial in [road_material, road_far_material]:
+			road.set_shader_parameter("metal_eye", null)
+			road.set_shader_parameter("metal_rays", null)
+	_metal_rays = enabled
+	_apply_pavement(Graphics.far_shadow_define(not Graphics.flood))
+
+
+func set_wet_time(seconds: float) -> void:
+	road_material.set_shader_parameter("wet_time", seconds)
+	road_far_material.set_shader_parameter("wet_time", seconds)
+
+
+func _apply_pavement(far: String) -> void:
+	var shaders := pavement_shaders(_after_rain, far, _metal_rays)
+	road_material.shader = shaders[0]
+	road_far_material.shader = shaders[1]
+	curb_material.shader = shaders[2]
+	if _metal_rays:
+		# Wet and dry frames encode different quantities. Wait for a new binding.
+		for road: ShaderMaterial in [road_material, road_far_material]:
+			road.set_shader_parameter("metal_eye", Vector4.ZERO)
+
+
+## The iOS splash prepares the ordinary variants even without a ray device.
+static func pavement_shaders(wet: bool, far: String, metal_rays := false) -> Array[Shader]:
+	var portable := ("AFTER_RAIN " + far).strip_edges() if wet else far
+	var flags := portable
+	if Graphics.realistic():
+		# The desktop water pass binds the reflected car and recent tire
+		# contacts. Keep the portable shader within WebGL's sampler limit.
+		flags = "PAVEMENT_DETAIL WET_ROAD" if wet else "PAVEMENT_DETAIL"
+	var road := ("METAL_RAYS " + portable).strip_edges() if metal_rays else flags
+	return [
+		Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, road),
+		Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, ("NO_PIT " + road).strip_edges()),
+		Graphics.ground_shader("res://scripts/world/curb.gdshader", not Graphics.flood, flags),
+	]
 
 
 static func texture(key: String) -> Texture2D:
@@ -174,7 +236,12 @@ func set_line(line: RacingLine) -> void:
 		data_image.set_pixel(i, 0, c)
 	_smooth_row(0, 2, 6)
 	_smooth_row(0, 3, 4)
-	data_texture.update(data_image)
+	if OS.has_feature("ios") and InstanceParam.compat():
+		# The simulator's OpenGL driver may choose a different texture
+		# format for RGBAF. Replace its storage when the line changes.
+		data_texture.set_image(data_image)
+	else:
+		data_texture.update(data_image)
 
 
 func _smooth_row(row: int, channel: int, radius: int, peak_weight := 0.6) -> void:
@@ -239,12 +306,12 @@ func _build_field(pacer: BuildPacer = null) -> void:
 	terrain_material.set_shader_parameter("field_origin", Vector2(origin.x, origin.y))
 	terrain_material.set_shader_parameter("field_size", Vector2((dims.x - 1) * origin.z, (dims.y - 1) * origin.z))
 	terrain_material.set_shader_parameter("field_texel", Vector2(1.0 / dims.x, 1.0 / dims.y))
-	# Cutout overdraw is costly on tile GPUs and WebGL. Those render the
-	# textured grass alone, as does the low desktop tier.
-	if not Graphics.mobile() and not Graphics.web() and not Graphics.software_gl() and DisplayServer.get_name() != "headless":
+	# Phones and WebGL cull a shorter, narrower strip to limit overdraw.
+	if not Graphics.software_gl() and DisplayServer.get_name() != "headless":
 		grass = VergeGrass.new()
 		add_child(grass)
-		grass.build(self, img, origin)
+		await grass.build(self, img, origin, pacer)
+		_ground_weather()
 
 
 func _heights(flat: PackedVector2Array, near_y := PackedFloat32Array()) -> PackedFloat64Array:
@@ -623,15 +690,86 @@ func _curb_runs() -> Array:
 	return runs
 
 
+## Height of the rendered surface above the smooth suspension collider.
+## The tread can straddle a kerb before the centre ray leaves the road.
+## Project onto the same interpolated cross-sections used by the mesh.
+func wheel_lift(p: Vector3, i: int, shoulder: Vector3) -> float:
+	if i < 0 or i >= _kerb_span.size():
+		return 0.0
+	var hw := RaceTrack.HALF_WIDTH
+	var edge := hw + RaceTrack.CURB_WIDTH
+	var off := absf(track.lateral_offset(p, i))
+	if off < hw - 0.4:
+		return ROAD_LIFT
+	if off > edge + 0.4:
+		return 0.0
+	# A very tight inside corner can fold the strip back over itself.
+	# A tyre rides the highest of the overlapping sections. Only wheels
+	# close to the kerb need this search.
+	var n := track.points.size()
+	var support := 0.0
+	var a := posmod(i - 3, n)
+	var from := (p - track.points[a]).dot(track.tangents[a])
+	for step in 6:
+		var b := (a + 1) % n
+		var to := (p - track.points[b]).dot(track.tangents[b])
+		if from * to <= 0.0 and absf(from - to) > 0.0001:
+			support = maxf(support, _strip_lift(p, shoulder, a, b, from / (from - to)))
+		a = b
+		from = to
+	return support
+
+
+func _strip_lift(p: Vector3, shoulder: Vector3, i: int, j: int, f: float) -> float:
+	var t := track.tangents[i]
+	var hw := RaceTrack.HALF_WIDTH
+	var edge := hw + RaceTrack.CURB_WIDTH
+	# On a bend the centreline and its offset edge need not be parallel.
+	# Solve dot(contact - centre(f), tangent(f)) = 0 before measuring width.
+	var delta := track.points[j] - track.points[i]
+	var turn := track.tangents[j] - t
+	for step in 2:
+		var tangent := t + turn * f
+		var d := p - (track.points[i] + delta * f)
+		var rate := delta.dot(tangent) - d.dot(turn)
+		if absf(rate) > 0.001:
+			f = clampf(f + d.dot(tangent) / rate, 0.0, 1.0)
+	var side := (t + turn * f).cross(Vector3.UP).normalized()
+	var off := absf((p - (track.points[i] + delta * f)).dot(side))
+	var half := absf(shoulder.dot(side))
+	var road := ROAD_LIFT if off - half <= hw + 0.0001 else 0.0
+	if off + half <= hw or off - half > edge + 0.0001:
+		return road
+	var k := i if f < 0.5 else j
+	var span := _kerb_span[k]
+	if span.z == 0.0:
+		return road
+	var ds := (f if k == i else f - 1.0) * Vector2(delta.x, delta.z).length()
+	var taper := smoothstep(0.0, span.z, minf(span.x + ds, span.y - ds))
+	# Find the highest point under the tread. The profile rises to the
+	# plateau and drops at the outer lip. Interpolate the actual columns.
+	var crown := clampf(hw + 0.5 * RaceTrack.CURB_WIDTH, off - half, off + half)
+	var col := clampf((crown - hw) * CURB_COLUMNS / RaceTrack.CURB_WIDTH, 0.0, CURB_COLUMNS)
+	var a := mini(floori(col), CURB_COLUMNS - 1)
+	var rise := lerpf(_kerb_profile[a], _kerb_profile[a + 1], col - a)
+	return maxf(road, lerpf(0.002, ROAD_LIFT + rise, taper))
+
+
 func _build_curbs(pacer: BuildPacer = null) -> void:
 	# The curb has a fixed cross-section along its length. Each column is
 	# [across (0..1), lateral offset, height], with a second outer edge for the skirt.
+	_kerb_span.resize(track.points.size())
+	_kerb_span.fill(Vector3.ZERO)
+	_kerb_profile.resize(CURB_COLUMNS + 1)
 	var columns := PackedFloat64Array()
 	for c in CURB_COLUMNS + 2:
 		var a := minf(float(c) / CURB_COLUMNS, 1.0)
 		var rise := smoothstep(0.0, 0.3, a)
 		var lip := 1.0 - 0.55 * smoothstep(0.86, 1.0, a)
-		columns.append_array([a, RaceTrack.HALF_WIDTH + a * RaceTrack.CURB_WIDTH, CURB_HEIGHT * rise * lip])
+		var height := CURB_HEIGHT * rise * lip
+		if c <= CURB_COLUMNS:
+			_kerb_profile[c] = height
+		columns.append_array([a, RaceTrack.HALF_WIDTH + a * RaceTrack.CURB_WIDTH, height])
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -642,6 +780,9 @@ func _build_curbs(pacer: BuildPacer = null) -> void:
 		var run_len := s_at_fi(float(run[1]) - 0.5) - s0
 		var steps := maxi(int(run_len / CURB_STEP), 2)
 		var block := run_len / maxf(roundf(run_len / CURB_BLOCK), 1.0)
+		for k in range(run[0], run[1]):
+			var distance := s_at_fi(k) - s0
+			_kerb_span[k % track.points.size()] = Vector3(distance, run_len - distance, block)
 		var centres := PackedVector3Array()
 		var sides := PackedVector3Array()
 		var rows := PackedFloat64Array()

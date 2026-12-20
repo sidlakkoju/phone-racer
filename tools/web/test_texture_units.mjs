@@ -2,7 +2,7 @@
 // (Safari, and Chrome on Macs and phones): 16 texture units per shader, 32 in
 // all. Linux and Windows browsers report 32 for both, so a clash that turns the
 // grass white on a Mac never shows there unless the limits are faked, as here.
-// Drives in daylight and at night (the night uses the most textures) and fails
+// Drives in daylight, at night and in the wet cockpit. Fails
 // on any draw WebGL refuses for sharing a unit, or any shader drawn with that
 // reads more than 16 textures. Godot also builds a variant of each material with
 // every kind of light on, which it never draws here; those only log an error on
@@ -22,7 +22,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const browser = await chromium.launch({ headless: false, channel: 'chrome', args: ['--ozone-platform=wayland'] });
 
-async function drive(label, night) {
+async function drive(label) {
+	const rain = label === 'rain';
 	const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
 	const page = await context.newPage();
 	// Runs before the page's own WebGL shim, which then sees these limits.
@@ -35,7 +36,8 @@ async function drive(label, night) {
 			if (p === this.MAX_COMBINED_TEXTURE_IMAGE_UNITS) return combined;
 			return getParameter.call(this, p);
 		};
-		window.__units = { programs: 0, over: [], unused: [] };
+		window.__units = { programs: 0, over: [], unused: [], drops: false, spray: false, falling: false, cockpitLinks: 0 };
+		const wet = new WeakMap();
 		const counts = new WeakMap();
 		const drawn = new WeakSet();
 		let current = null;
@@ -44,6 +46,8 @@ async function drive(label, night) {
 		for (const name of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements']) {
 			const draw = P[name];
 			P[name] = function () {
+				// Count the actual drive separately from the hidden warm-up.
+				if (window.__driving && wet.has(current)) window.__units[wet.get(current)] = true;
 				if (current && !drawn.has(current)) {
 					drawn.add(current);
 					const c = counts.get(current);
@@ -55,10 +59,14 @@ async function drive(label, night) {
 		const link = P.linkProgram;
 		P.linkProgram = function (program) {
 			const result = link.call(this, program);
+			if (window.__switching) window.__units.cockpitLinks++;
 			const n = this.getProgramParameter(program, this.ACTIVE_UNIFORMS) || 0;
 			const names = [];
 			for (let i = 0; i < n; i++) {
 				const u = this.getActiveUniform(program, i);
+				if (u?.name.endsWith('m_eye_speed')) wet.set(program, 'falling');
+				if (u?.name.endsWith('m_cycle')) wet.set(program, 'drops');
+				if (u?.name.includes('m_contacts[')) wet.set(program, 'spray');
 				if (u && SAMPLERS.has(u.type)) for (let k = 0; k < u.size; k++) names.push(u.name);
 			}
 			window.__units.programs++;
@@ -75,26 +83,37 @@ async function drive(label, night) {
 		// A shader that doesn't compile leaves its surface the background colour too.
 		if (/SHADER ERROR|shader compilation failed|Failed to (compile|link)|Program linking failed/i.test(text)) broken.push(text.split('\n')[0]);
 	});
-	await page.goto(`${site}/?touch=0`);
+	await page.goto(`${site}/?touch=0${rain ? '&RAIN=1' : ''}`);
 	await page.waitForFunction(() => window.phoneRacer && window.phoneRacer.gameReady, null, { timeout: 180000 });
 	await sleep(2500);
 	const next = async () => { await page.mouse.click(1414, 822); await sleep(2500); };
 	await next(); // to the track screen
 	await next(); // to the mode screen
-	if (night) {
+	if (label === 'night') {
 		// The mode screen's second row is the lighting: day, golden hour, night.
 		await page.keyboard.press('ArrowDown');
 		await sleep(300);
 		for (let i = 0; i < 2; i++) { await page.keyboard.press('ArrowRight'); await sleep(400); }
 	}
 	await next(); // start
-	await sleep(12000);
+	await page.waitForFunction(() => window.phoneRacer.menuScreen === '', null, { timeout: 120000 });
+	await sleep(1500);
+	if (rain) await page.evaluate(() => { window.__driving = true; });
 	await page.keyboard.down('ArrowUp');
-	await sleep(6000);
+	await sleep(3000);
+	if (rain) {
+		// Chase → far chase → hood → cockpit.
+		await page.evaluate(() => { window.__switching = true; });
+		for (let i = 0; i < 3; i++) { await page.keyboard.press('c'); await sleep(400); }
+		await page.evaluate(() => { window.__switching = false; });
+	}
+	await sleep(3000);
 	await page.keyboard.up('ArrowUp');
 	await sleep(1000);
 	const units = await page.evaluate(() => window.__units);
 	if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}_${label}.png` });
+	if (rain) check(units.drops && units.spray && units.falling, 'rain: drew falling water, wet windshield and tire spray while driving');
+	if (rain) check(units.cockpitLinks === 0, 'rain: no new shader links on the first cockpit switch');
 	check(units.programs > 50, `${label}: ${units.programs} shaders built`);
 	check(refused.length === 0, `${label}: no draws refused for sharing a texture unit` + (refused.length ? ` (${refused[0]})` : ''));
 	check(broken.length === 0, `${label}: every shader compiles` + (broken.length ? ` (${broken[0]})` : ''));
@@ -103,8 +122,9 @@ async function drive(label, night) {
 	await context.close();
 }
 
-await drive('day', false);
-await drive('night', true);
+await drive('day');
+await drive('night');
+await drive('rain');
 await browser.close();
 console.log(failures ? `${failures} failed` : 'all passed');
 process.exit(failures ? 1 : 0);

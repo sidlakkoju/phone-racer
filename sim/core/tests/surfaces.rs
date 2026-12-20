@@ -1,5 +1,104 @@
-use glam::DVec3;
-use racer_core::track::{grip_of, Surface, Track, Zone, CURB_WIDTH, GRAVEL_GAP, GRAVEL_GRIP, HALF_WIDTH, RUNOFF_DEPTH};
+use glam::{DQuat, DVec3};
+use racer_core::car::{looking_at, Car};
+use racer_core::track::{
+    grip_of, Surface, Track, Zone, CURB_GRIP, CURB_WIDTH, GRASS_GRIP, GRAVEL_GAP, GRAVEL_GRIP, HALF_WIDTH, ROAD_GRIP, RUNOFF_DEPTH, WET_CURB_GRIP, WET_ROAD_GRIP,
+};
+use racer_core::tuning::CarTuning;
+
+// One free-rolling front tyre at peak lateral slip. At fixed load the force
+// divided by its dry peak measures the grip the solver actually used.
+fn lateral_grip(track: &Track, lat: f64, width: f64, yaw: f64) -> f64 {
+    contact(track, lat, width, yaw, false, 0.0, 1.0).1
+}
+
+// Initial longitudinal and lateral slips in multiples of their peak.
+// Normalize both force components by the dry peak at this load.
+fn contact(track: &Track, lat: f64, width: f64, yaw: f64, wet: bool, sx: f64, sy: f64) -> (f64, f64) {
+    let p = track.points[0] + track.sides[0].normalize() * lat;
+    let t = CarTuning { wheel_width_front: width, countersteer_assist: 0.0, rolling_resistance: 0.0, load_sensitivity: 1.0, ..CarTuning::default() };
+    let mut car = Car::new(t);
+    car.wet = wet;
+    car.rotation = DQuat::from_rotation_y(yaw) * looking_at(track.tangents[0], DVec3::Y);
+    car.position = p + DVec3::Y * (car.tuning.rest_length + car.wheels[0].radius - 0.06) - car.rotation * car.wheels[0].mount;
+    car.wheels[0].compression = 0.06;
+    car.linear_velocity = 30.0 * (car.forward() + car.right() * car.tuning.peak_slip_angle_deg.to_radians().tan() * sy);
+    car.wheels[0].spin = 30.0 * (1.0 + sx * car.tuning.peak_slip_ratio) / car.wheels[0].radius;
+    car.ground_hits = Some([Some((p, DVec3::Y)), None, None, None]);
+    car.physics_process(1.0 / 120.0, Some(track));
+    let w = &car.wheels[0];
+    let centre = track.surface_kind(p, w.track_hint as usize);
+    assert_eq!(w.surface_kind, centre);
+    assert_eq!(w.surface, grip_of(centre));
+    let peak = w.load * car.tuning.tire_grip;
+    (w.fx / peak, -w.fy / peak)
+}
+
+#[test]
+fn rain_reduces_combined_tire_forces_before_tread_blending() {
+    let mut track = Track::default();
+    track.paddock = None;
+    track.kerb.fill(1);
+    track.runoff_out.fill(HALF_WIDTH + CURB_WIDTH);
+    for (edge, inner, outer) in [(HALF_WIDTH, WET_ROAD_GRIP, WET_CURB_GRIP), (HALF_WIDTH + CURB_WIDTH, WET_CURB_GRIP, GRASS_GRIP)] {
+        for fraction in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let grip = contact(&track, edge + (fraction - 0.5) * 0.3, 0.3, 0.0, true, 0.0, 1.0).1;
+            assert!((grip - (inner + fraction * (outer - inner))).abs() < 1e-5);
+        }
+    }
+    // Sweep through peak wheelspin, lockup, steering and trail braking.
+    for (sx, sy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (-0.8, 0.6)] {
+        let peak = |wet| {
+            (0..=100)
+                .map(|i| {
+                    let slip = i as f64 * 0.02;
+                    let (x, y) = contact(&track, 0.0, 0.3, 0.0, wet, sx * slip, sy * slip);
+                    x.hypot(y)
+                })
+                .fold(0.0_f64, f64::max)
+        };
+        let (dry, wet) = (peak(false), peak(true));
+        println!("Slip direction {sx},{sy}: normalized peak force dry {dry:.4}, wet {wet:.4}");
+        assert!((dry - 1.0).abs() < 0.001 && (wet - 0.82).abs() < 0.001);
+    }
+}
+
+#[test]
+fn tire_force_follows_the_fraction_of_tread_on_each_surface() {
+    let mut track = Track::default();
+    track.paddock = None;
+    track.runoff_out.fill(HALF_WIDTH);
+    for (curb, edge, inner, outer) in [
+        (0, HALF_WIDTH, ROAD_GRIP, GRASS_GRIP),
+        (1, HALF_WIDTH, ROAD_GRIP, CURB_GRIP),
+        (1, HALF_WIDTH + CURB_WIDTH, CURB_GRIP, GRASS_GRIP),
+    ] {
+        track.kerb.fill(curb);
+        for side in [-1.0, 1.0] {
+            for (width, yaw) in [(0.24, 0.0_f64), (0.35, std::f64::consts::FRAC_PI_3)] {
+                for step in 0..=20 {
+                    let fraction = step as f64 / 20.0;
+                    let lat = side * (edge + width * yaw.cos() * (fraction - 0.5));
+                    let grip = lateral_grip(&track, lat, width, yaw);
+                    let expected = inner + (outer - inner) * fraction;
+                    assert!((grip - expected).abs() < 1e-5, "lat {lat}, grip {grip}, expected {expected}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn tire_can_span_kerb_runoff_and_grass() {
+    let mut track = Track::default();
+    track.paddock = None;
+    track.kerb.fill(1);
+    let edge = HALF_WIDTH + CURB_WIDTH;
+    track.runoff_out.fill(edge + 0.1);
+    let grip = lateral_grip(&track, edge + 0.05, 0.3, 0.0);
+    assert!((grip - (CURB_GRIP + ROAD_GRIP + GRASS_GRIP) / 3.0).abs() < 1e-5);
+    let sideways = lateral_grip(&track, edge + 0.05, 0.3, std::f64::consts::FRAC_PI_2);
+    assert!((sideways - ROAD_GRIP).abs() < 1e-5);
+}
 
 #[test]
 fn fast_corners_have_gravel_on_the_outside() {

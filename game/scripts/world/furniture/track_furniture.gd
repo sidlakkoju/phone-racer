@@ -108,6 +108,9 @@ var panel_spills: Array[OmniLight3D] = []
 var probe_boxes: Array = []
 var lit_count := -1
 var garages: PitGarages
+var woodland_material: ShaderMaterial
+var _groves: RefCounted
+var _wet := false
 var pit_half := BUILDING_LENGTH * 0.5
 var venue: Dictionary = _venue("L")
 
@@ -176,6 +179,12 @@ func set_line(line: RacingLine) -> void:
 func set_lighting(preset: SkyPreset) -> void:
 	FurnitureMaterials.set_lamps(preset.lamp_energy, preset.panel_scale)
 	FurnitureMaterials.set_windows(preset.lamp_energy)
+	_wet = preset.key == "rain"
+	FurnitureMaterials.set_wet(_wet)
+	if woodland_material != null:
+		woodland_material.set_shader_parameter("rain_sun", preset.sun_direction() if _wet else Vector3.ZERO)
+	if _groves != null:
+		_groves.set_wet(_wet)
 	if _lights == null and DisplayServer.get_name() != "headless":
 		_lights = TrackLights.new()
 		add_child(_lights)
@@ -1430,7 +1439,22 @@ func _fade_range(mi: GeometryInstance3D, begin: float, end: float) -> void:
 		mi.set_instance_shader_parameter("lod_fade", Vector4(begin, end, bm, em))
 
 
+## Close-up foliage lives only in the desktop project. Keep prepared batches
+## across graphics changes so a second switch never rebuilds the forest.
+func apply_groves(shade: Image = null) -> void:
+	if woodland_material == null:
+		return
+	var active := Graphics.realistic()
+	if active and _groves == null:
+		_groves = load("res://tools/woodland/groves.gd").new()
+		_groves.plant(self, shade)
+		_groves.set_wet(_wet)
+	if _groves != null:
+		_groves.activate(active)
+
+
 func apply_graphics() -> void:
+	apply_groves()
 	FurnitureMaterials.apply_graphics()
 	for root: Node3D in [_visual_root, _board_root]:
 		if root == null:

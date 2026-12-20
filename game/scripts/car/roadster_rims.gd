@@ -1,14 +1,13 @@
 extends RefCounted
 
-const IDS := ["stock", "apex", "forge"]
-const NAMES := ["Stock", "Apex", "Forge"]
-const FINISHES := ["Pearl aero", "Graphite / polished lip", "Satin bronze"]
+const IDS := ["stock", "apex", "forge", "disc"]
+const NAMES := ["Stock", "Apex", "Forge", "Aero Disc"]
+const FINISHES := ["White aero inserts", "Graphite / polished lip", "Satin bronze", "Vented carbon"]
 
 static var _sets := {}
 
 
-## The factory mesh may be opened or restored by a graphics preset. Keep
-## its surface order intact and put the alternative on the same spinner.
+## Keep the GLB and its surface overrides intact on the same spinner.
 static func prepare(w: Car.Wheel) -> void:
 	var fitted := MeshInstance3D.new()
 	fitted.name = "FittedWheel"

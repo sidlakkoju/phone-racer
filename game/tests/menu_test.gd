@@ -77,13 +77,14 @@ func _initialize() -> void:
 		_queue(int(OS.get_environment("SERVE")) * 60, func() -> void: pass)
 		return
 	for lighting in Lighting.count():
+		var preset := load(Lighting.PRESETS[lighting]) as SkyPreset
 		_queue(5, func() -> void:
 			drive.menu.set_value("lighting", lighting)
 			drive.menu.set_screen("car")
 		)
 		for screen in ["car", "track", "mode"]:
 			_queue(1, func() -> void: drive.menu.set_screen(screen))
-			_queue(150, _shot.bind("%s_%s" % [screen, ["sunny", "golden", "night"][lighting]]))
+			_queue(150, _shot.bind("%s_%s" % [screen, preset.key]))
 	_queue(5, func() -> void:
 		drive.menu.set_value("lighting", 0)
 		_check(TrackCatalog.index_of("ground") < 0 and not drive.menu.set_value("track", "ground") and drive.menu.track_id() == "circuit", "the test ground is gone and can't be picked")

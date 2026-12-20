@@ -7,6 +7,7 @@ uniform sampler2D band_0 : filter_linear_mipmap, repeat_disable, hint_default_bl
 uniform sampler2D band_1 : filter_linear_mipmap, repeat_disable, hint_default_black;
 uniform sampler2D ridgelines : filter_linear_mipmap, repeat_enable;
 uniform int tiles = 1;
+uniform bool storm = false;
 uniform float core_frac = 1.0;
 uniform float pad_frac = 0.0;
 uniform float band_bottom = 0.1745;
@@ -167,5 +168,18 @@ void sky() {
 	}
 	// The Compatibility renderer converts COLOR from sRGB after this (with the
 	// environment's sky energy, 1 here, applied first).
-	COLOR = srgb_out(horizon(COLOR, p, EYEDIR));
+	// Rain carries its own photographed tree line. The cloud break is
+	// broad enough to light the wet road without a second solar disc.
+	if (storm) {
+		float opening = pow(max(0.0, dot(EYEDIR, LIGHT0_DIRECTION)), 24.0);
+		COLOR += vec3(0.46, 0.35, 0.24) * opening;
+		if (!AT_CUBEMAP_PASS) {
+			float land = (1.0 - smoothstep(0.12, 0.60, dot(raw, vec3(0.2126, 0.7152, 0.0722))))
+					* (1.0 - smoothstep(0.14, 0.30, p.y));
+			COLOR = mix(COLOR, vec3(0.18, 0.235, 0.31), 0.76 * land);
+		}
+	} else {
+		COLOR = horizon(COLOR, p, EYEDIR);
+	}
+	COLOR = srgb_out(COLOR);
 }

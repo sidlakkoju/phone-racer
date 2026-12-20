@@ -17,6 +17,10 @@ const CACHE = 'phone-racer-v' + VERSION;
 // touch our own.
 const PREFIX = 'phone-racer-v';
 const HASHED = /\.[0-9a-f]{16}\./;
+// tools/web/hash_names.py writes gzip companions for just these boot files.
+// Cache entries are still the original bytes at the original URLs, including v1 hits.
+const BOOT = /\/(?:index\.[0-9a-f]{16}\.(?:side\.)?wasm|racer_godot\.[0-9a-f]{16}\.wasm|index\.(?:mobile\.)?[0-9a-f]{16}\.pck)$/;
+const loading = new Map();
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -49,11 +53,52 @@ async function keep(cache, url, response) {
 	}
 }
 
+async function bootFile(request) {
+	const wasm = request.url.endsWith('.wasm');
+	const valid = async (blob) => (await blob.slice(0, 4).text()) === (wasm ? '\0asm' : 'GDPC');
+	let data;
+	if (typeof DecompressionStream === 'function') {
+		try {
+			const packed = await fetch(request.url + '.gz.bin', { cache: 'no-store' });
+			if (packed.status === 200) {
+				// Stream to a Blob so gzip verifies its trailer before the engine or
+				// cache sees any bytes. A broken stream can then retry the original.
+				const stream = packed.body.pipeThrough(new DecompressionStream('gzip'));
+				const blob = await new Response(stream).blob();
+				if (await valid(blob)) data = blob;
+			}
+		} catch (e) { /* Older deployments and interrupted transfers use raw files. */ }
+	}
+	if (!data) {
+		const raw = await fetch(request);
+		if (raw.status !== 200) return () => raw.clone();
+		data = await raw.blob();
+		if (!await valid(data)) throw new Error('Invalid boot file: ' + request.url);
+	}
+	// Independent Blob readers for preload, engine and cache, without teeing a
+	// large unread Response. Only decoded sizes belong in the loader's progress.
+	const headers = { 'Content-Type': wasm ? 'application/wasm' : 'application/octet-stream', 'Content-Length': String(data.size) };
+	return () => new Response(data, { headers });
+}
+
 async function cacheFirst(event) {
 	const url = event.request.url;
 	const cache = await caches.open(CACHE);
 	const hit = await cache.match(url, { ignoreVary: true });
 	if (hit) return hit;
+	if (BOOT.test(new URL(url).pathname)) {
+		// A preload and the Emscripten request can race the same cache miss.
+		if (!loading.has(url)) {
+			const download = bootFile(event.request);
+			loading.set(url, download);
+			event.waitUntil(download.then((make) => {
+				const response = make();
+				if (response.status === 200) return keep(cache, url, response);
+			}, () => {}).finally(() => loading.delete(url)));
+		}
+		const make = await loading.get(url);
+		return make();
+	}
 	const response = await fetch(event.request);
 	if (response.status === 200) event.waitUntil(keep(cache, url, response.clone()));
 	return response;
