@@ -2,6 +2,7 @@ class_name Car
 extends RigidBody3D
 
 const ColdGas := preload("res://scripts/car/cold_gas.gd")
+const BrakeHeat := preload("res://scripts/car/brake_heat.gd")
 const Brakes := preload("res://scripts/car/roadster_brakes.gd")
 const Rims := preload("res://scripts/car/roadster_rims.gd")
 const WHEEL_INERTIA := 1.2
@@ -98,6 +99,7 @@ var _ray := PhysicsRayQueryParameters3D.new()
 var _shape: CollisionShape3D
 var _visual_root: Node3D
 var _gas: ColdGas
+var _brake_heat := BrakeHeat.new()
 var _jet_forces := PackedFloat64Array()
 var _paint_materials: Array[BaseMaterial3D] = []
 var cockpit_override: CarDefinition
@@ -189,6 +191,7 @@ func apply_tuning() -> void:
 
 func set_definition(def: CarDefinition) -> void:
 	_definition_gen += 1
+	_brake_heat = BrakeHeat.new()
 	definition = def
 	tuning = def.load_tuning()
 	_build_visuals()
@@ -206,6 +209,7 @@ func set_definition_paced(def: CarDefinition) -> void:
 	await get_tree().process_frame
 	if not is_inside_tree() or gen != _definition_gen:
 		return
+	_brake_heat = BrakeHeat.new()
 	definition = def
 	tuning = t
 	_lights_later = true
@@ -340,6 +344,7 @@ func reset_to(xform: Transform3D) -> void:
 	shifting = 0.0
 	hold = false
 	_core.reset()
+	_brake_heat.reset()
 	_show_jets(PackedFloat64Array())
 	if _model != null and tuning.car_id == "gt3rs":
 		_model.actuators.sync_aero(CarActuators.AERO_MODES.find("low"), 1.0, 0.0)
@@ -375,6 +380,7 @@ func _physics_process(delta: float) -> void:
 	if _gas != null:
 		_show_jets(_core.jet_forces(), delta)
 	if visuals:
+		_brake_heat.step(wheels, speed, delta)
 		_update_wheel_visuals(delta)
 
 
@@ -421,7 +427,8 @@ func _mirror(o: PackedFloat64Array) -> void:
 
 
 func capture_state() -> Array:
-	return [global_transform, linear_velocity, angular_velocity, input_steer, input_throttle, input_brake, hold, draft, _last_out.duplicate(), _jet_forces]
+	return [global_transform, linear_velocity, angular_velocity, input_steer, input_throttle, input_brake,
+			hold, draft, _last_out.duplicate(), _jet_forces, _brake_heat.surface, _brake_heat.core]
 
 
 func save_state(frame: int, capacity: int) -> void:
@@ -442,6 +449,7 @@ func restore_state(frame: int, s: Array) -> void:
 	if _last_out.size() > 0:
 		_mirror(_last_out)
 	_show_jets(s[9])
+	_brake_heat.restore(s[10], s[11])
 	reset_physics_interpolation()
 	_snap_shadow(true)
 	if visuals:
@@ -454,6 +462,7 @@ func show_state(xform: Transform3D, s: Array) -> void:
 	if o.size() > 0:
 		_mirror(o)
 	_show_jets(s[9])
+	_brake_heat.restore(s[10], s[11])
 	reset_physics_interpolation()
 	_snap_shadow(true)
 	if visuals:
@@ -630,6 +639,7 @@ func _build_visuals() -> void:
 			Brakes.fit(self)
 			if roadster_rims != "stock":
 				Rims.fit(self)
+		_brake_heat.fit(wheels, definition.id)
 		if _lights_later:
 			return
 		_add_lights()
