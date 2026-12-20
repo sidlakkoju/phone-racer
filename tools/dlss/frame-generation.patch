@@ -1,0 +1,251 @@
+diff --git a/drivers/vulkan/rendering_context_driver_vulkan.cpp b/drivers/vulkan/rendering_context_driver_vulkan.cpp
+index 8306d53..599cecc 100644
+--- a/drivers/vulkan/rendering_context_driver_vulkan.cpp
++++ b/drivers/vulkan/rendering_context_driver_vulkan.cpp
+@@ -471,6 +471,16 @@ Error RenderingContextDriverVulkan::_initialize_instance_extensions() {
+ 			}
+ 		}
+ 	}
++	uint32_t fg_count = 0;
++	const VkExtensionProperties *fg_extensions = nullptr;
++	if (NgxBridge::generate() && NgxBridge::extensions(nullptr, nullptr, fg_count, fg_extensions, true)) {
++		for (uint32_t i = 0; i < fg_count; ++i) {
++			const char *name = fg_extensions[i].extensionName;
++			if (!requested_instance_extensions.has(name)) {
++				_register_requested_instance_extension(name, false);
++			}
++		}
++	}
+ 
+ 	// Load instance extensions that are available.
+ 	uint32_t instance_extension_count = 0;
+@@ -505,6 +515,12 @@ Error RenderingContextDriverVulkan::_initialize_instance_extensions() {
+ 			break;
+ 		}
+ 	}
++	for (uint32_t i = 0; i < fg_count; ++i) {
++		if (!enabled_instance_extension_names.has(fg_extensions[i].extensionName)) {
++			NgxBridge::disable_generation();
++			break;
++		}
++	}
+ 
+ 	// Now check our requested extensions.
+ 	for (KeyValue<CharString, bool> &requested_extension : requested_instance_extensions) {
+diff --git a/drivers/vulkan/rendering_device_driver_vulkan.cpp b/drivers/vulkan/rendering_device_driver_vulkan.cpp
+index 94afb61..c733a65 100644
+--- a/drivers/vulkan/rendering_device_driver_vulkan.cpp
++++ b/drivers/vulkan/rendering_device_driver_vulkan.cpp
+@@ -35,6 +35,7 @@
+ #include "core/os/os.h"
+ #include "core/templates/fixed_vector.h"
+ #include "drivers/vulkan/ngx_bridge.h"
++#include "drivers/vulkan/fg_present.h"
+ #include "drivers/vulkan/vulkan_hooks.h"
+ 
+ #include <thirdparty/misc/smolv.h>
+@@ -630,6 +631,10 @@ Error RenderingDeviceDriverVulkan::_initialize_device_extensions() {
+ 
+ 	_register_requested_device_extension(VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME, false);
+ 
++	if (FgPresent::measure()) {
++		_register_requested_device_extension(VK_KHR_PRESENT_ID_EXTENSION_NAME, false);
++		_register_requested_device_extension(VK_KHR_PRESENT_WAIT_EXTENSION_NAME, false);
++	}
+ 	uint32_t ngx_count = 0;
+ 	const VkExtensionProperties *ngx_extensions = nullptr;
+ 	if (NgxBridge::requested() && NgxBridge::extensions(context_driver->instance_get(), physical_device, ngx_count, ngx_extensions)) {
+@@ -640,6 +645,16 @@ Error RenderingDeviceDriverVulkan::_initialize_device_extensions() {
+ 			}
+ 		}
+ 	}
++	uint32_t fg_count = 0;
++	const VkExtensionProperties *fg_extensions = nullptr;
++	if (NgxBridge::generate() && NgxBridge::extensions(context_driver->instance_get(), physical_device, fg_count, fg_extensions, true)) {
++		for (uint32_t i = 0; i < fg_count; ++i) {
++			const char *name = fg_extensions[i].extensionName;
++			if (!requested_device_extensions.has(name)) {
++				_register_requested_device_extension(name, false);
++			}
++		}
++	}
+ 
+ 	uint32_t device_extension_count = 0;
+ 	VkResult err = vkEnumerateDeviceExtensionProperties(physical_device, nullptr, &device_extension_count, nullptr);
+@@ -702,6 +717,12 @@ Error RenderingDeviceDriverVulkan::_initialize_device_extensions() {
+ 			break;
+ 		}
+ 	}
++	for (uint32_t i = 0; i < fg_count; ++i) {
++		if (!enabled_device_extension_names.has(fg_extensions[i].extensionName)) {
++			NgxBridge::disable_generation();
++			break;
++		}
++	}
+ 
+ 	// Now check our requested extensions.
+ 	for (KeyValue<CharString, bool> &requested_extension : requested_device_extensions) {
+@@ -1541,6 +1562,20 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
+ 		}
+ 	}
+ 
++	VkPhysicalDevicePresentIdFeaturesKHR present_id{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR };
++	VkPhysicalDevicePresentWaitFeaturesKHR present_wait{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR };
++	if (FgPresent::measure() && enabled_device_extension_names.has(VK_KHR_PRESENT_ID_EXTENSION_NAME) &&
++			enabled_device_extension_names.has(VK_KHR_PRESENT_WAIT_EXTENSION_NAME) && vkGetPhysicalDeviceFeatures2) {
++		VkPhysicalDeviceFeatures2 features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
++		features.pNext = &present_id;
++		present_id.pNext = &present_wait;
++		vkGetPhysicalDeviceFeatures2(physical_device, &features);
++		if (present_id.presentId && present_wait.presentWait) {
++			present_wait.pNext = create_info_next;
++			create_info_next = &present_id;
++		}
++	}
++
+ 	VkDeviceCreateInfo create_info = {};
+ 	create_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+ 	create_info.pNext = create_info_next;
+@@ -1605,6 +1640,10 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
+ 		}
+ 	}
+ 
++	if (present_id.presentId && present_wait.presentWait) {
++		FgPresent::enable_wait(vk_device);
++	}
++
+ 	return OK;
+ }
+ 
+@@ -3284,6 +3323,7 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
+ 	Queue &device_queue = queue_families[command_queue->queue_family][command_queue->queue_index];
+ 	Fence *fence = (Fence *)(p_cmd_fence.id);
+ 	VkFence vk_fence = (fence != nullptr) ? fence->vk_fence : VK_NULL_HANDLE;
++	bool generated = false;
+ 
+ 	thread_local LocalVector<VkSemaphore> wait_semaphores;
+ 	thread_local LocalVector<VkPipelineStageFlags> wait_semaphores_stages;
+@@ -3342,6 +3382,19 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
+ 			signal_semaphores.push_back(semaphore);
+ 		}
+ 
++		if (NgxBridge::generate() && p_swap_chains.size() == 1 && !command_buffers.is_empty()) {
++			const SwapChain *sc = (const SwapChain *)p_swap_chains[0].id;
++			const VkImage mid = FgPresent::consume(sc->fg_extent);
++			if (mid) {
++				const VkCommandBuffer extra = FgPresent::prepare(vk_device, physical_device, command_queue->queue_family,
++						device_queue.queue, sc->vk_swapchain, sc->images[sc->image_index], sc->format, sc->fg_extent, mid);
++				if (extra) {
++					command_buffers.push_back(extra);
++					generated = true;
++				}
++			}
++		}
++
+ 		VkSubmitInfo submit_info = {};
+ 		submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+ 		submit_info.waitSemaphoreCount = wait_semaphores.size();
+@@ -3412,7 +3465,16 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
+ 			err = device_functions.QueuePresentKHR(device_queue.queue, &present_info);
+ 		}
+ #else
+-		err = device_functions.QueuePresentKHR(device_queue.queue, &present_info);
++		if (generated || FgPresent::measure()) {
++			err = FgPresent::present(device_queue.queue, present_info, generated);
++			if (generated && (err == VK_SUCCESS || err == VK_SUBOPTIMAL_KHR)) {
++				const SwapChain *sc = (const SwapChain *)p_swap_chains[0].id;
++				err = FgPresent::second(device_queue.queue, sc->present_semaphores.ptr());
++				results[0] = err;
++			}
++		} else {
++			err = device_functions.QueuePresentKHR(device_queue.queue, &present_info);
++		}
+ #endif
+ 
+ 		device_queue.submit_mutex.unlock();
+@@ -3706,6 +3768,12 @@ bool RenderingDeviceDriverVulkan::_determine_swap_chain_format(RenderingContextD
+ }
+ 
+ void RenderingDeviceDriverVulkan::_swap_chain_release(SwapChain *swap_chain) {
++	if (swap_chain->vk_swapchain) {
++		if (VkQueue queue = FgPresent::owner(swap_chain->vk_swapchain)) {
++			racer_wait_for_queue(queue);
++			FgPresent::shutdown(swap_chain->vk_swapchain);
++		}
++	}
+ 	// Destroy views and framebuffers associated to the swapchain's images.
+ 	for (FramebufferID framebuffer : swap_chain->framebuffers) {
+ 		framebuffer_free(framebuffer);
+@@ -3912,6 +3980,13 @@ Error RenderingDeviceDriverVulkan::swap_chain_resize(CommandQueueID p_cmd_queue,
+ 	swap_create_info.imageExtent = extent;
+ 	swap_create_info.imageArrayLayers = 1;
+ 	swap_create_info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
++	const VkImageUsageFlags copies = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
++	swap_chain->fg_extent = {};
++	if (NgxBridge::generate() && (surface_capabilities.supportedUsageFlags & copies) == copies &&
++			swap_chain->color_space == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR && surface_transform_bits == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) {
++		swap_create_info.imageUsage |= copies;
++		swap_chain->fg_extent = extent;
++	}
+ 	swap_create_info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+ 	swap_create_info.preTransform = surface_transform_bits;
+ 	switch (swap_create_info.preTransform) {
+diff --git a/drivers/vulkan/rendering_device_driver_vulkan.h b/drivers/vulkan/rendering_device_driver_vulkan.h
+index 2920b8b..a47153b 100644
+--- a/drivers/vulkan/rendering_device_driver_vulkan.h
++++ b/drivers/vulkan/rendering_device_driver_vulkan.h
+@@ -442,6 +442,7 @@ public:
+ 
+ private:
+ 	struct SwapChain {
++		VkExtent2D fg_extent{};
+ 		VkSwapchainKHR vk_swapchain = VK_NULL_HANDLE;
+ 		RenderingContextDriver::SurfaceID surface = RenderingContextDriver::SurfaceID();
+ 		VkFormat format = VK_FORMAT_UNDEFINED;
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+index 094de1c..8bc6923 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+@@ -32,6 +32,7 @@
+ 
+ #include "core/config/project_settings.h"
+ #include "drivers/vulkan/racer_dlss.h"
++#include "drivers/vulkan/frame_generation.h"
+ #include "servers/rendering/renderer_rd/environment/fog.h"
+ #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
+ #include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
+@@ -2658,6 +2659,11 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 		RENDER_TIMESTAMP("Tonemap");
+ 
+ 		_render_buffers_post_process_and_tonemap(p_render_data);
++		if (NgxBridge::generate() && rb->get_view_count() == 1) {
++			const auto *cam = p_render_data->scene_data;
++			FrameGeneration::scene(RendererRD::TextureStorage::get_singleton()->render_target_get_rd_texture(rb->get_render_target()),
++					RSG::rasterizer->get_frame_number(), cam->cam_projection, cam->prev_cam_projection, cam->cam_transform, cam->prev_cam_transform);
++		}
+ 	}
+ 
+ 	if (rb_data.is_valid()) {
+diff --git a/servers/rendering/renderer_rd/renderer_compositor_rd.cpp b/servers/rendering/renderer_rd/renderer_compositor_rd.cpp
+index 623c24f..f970e30 100644
+--- a/servers/rendering/renderer_rd/renderer_compositor_rd.cpp
++++ b/servers/rendering/renderer_rd/renderer_compositor_rd.cpp
+@@ -29,6 +29,7 @@
+ /**************************************************************************/
+ 
+ #include "renderer_compositor_rd.h"
++#include "drivers/vulkan/frame_generation.h"
+ 
+ #include "core/config/engine.h"
+ #include "core/config/project_settings.h"
+@@ -46,6 +47,10 @@ void RendererCompositorRD::blit_render_targets_to_screen(DisplayServerEnums::Win
+ 		return;
+ 	}
+ 
++	if (NgxBridge::generate() && p_amount == 1 && !p_render_targets[0].lens_distortion.apply && !p_render_targets[0].multi_view.use_layer) {
++		FrameGeneration::composite(texture_storage->render_target_get_rd_texture(p_render_targets[0].render_target), get_frame_number());
++	}
++
+ 	BlitPipelines blit_pipelines = _get_blit_pipelines_for_format(RD::get_singleton()->screen_get_framebuffer_format(p_screen));
+ 
+ 	RD::DrawListID draw_list = RD::get_singleton()->draw_list_begin_for_screen(p_screen);

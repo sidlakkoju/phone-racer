@@ -15,11 +15,13 @@ fi
 export PHONE_RACER_NO_SAVE=1 PHONE_RACER_PORT=${PHONE_RACER_PORT:-0}
 export PHONE_RACER_NGX_DIR="${cache:A}/runtime" PHONE_RACER_NGX_CACHE="${cache:A}/ngx-cache"
 export GFX_TIER=${GFX_TIER:-path}
+export GFX_DLSSG=0
 case ${1:-dlss} in
+  2x)     export GFX_DLSSG=1 GFX_DLSS=1 GFX_AA=fsr2 GFX_SCALE=0.6666667 ;;
   dlss)   export GFX_DLSS=1 GFX_AA=fsr2 GFX_SCALE=0.6666667 ;;
   fsr2)   export GFX_DLSS=0 GFX_AA=fsr2 GFX_SCALE=0.6666667 ;;
   native) export GFX_DLSS=0 GFX_AA=taa  GFX_SCALE=1 ;;
-  *) echo 'Usage: tools/dlss/run.sh [dlss|fsr2|native] [Godot arguments...]' >&2; exit 2 ;;
+  *) echo 'Usage: tools/dlss/run.sh [dlss|2x|fsr2|native] [Godot arguments...]' >&2; exit 2 ;;
 esac
 if (( $# )); then shift; fi
 exec "$player" --display-driver x11 --rendering-driver vulkan --path game "$@"

@@ -4,7 +4,9 @@ set -euo pipefail
 here=${0:A:h}
 out=${1:-$(mktemp -d)}
 out=${out:A}
-for mode in fsr2 dlss; do
+modes=(fsr2 dlss)
+if [[ ${TEST_DLSSG:-0} == 1 ]]; then modes+=(2x); fi
+for mode in "${modes[@]}"; do
   mkdir -p "$out/$mode"
   DLSS_SHOTS="$out/$mode" PHONE_RACER_PORT=0 GFX_TIER=path "$here/run.sh" "$mode" \
     --audio-driver Dummy --windowed --resolution 1920x1080 --fixed-fps 60 \
@@ -20,4 +22,10 @@ for size in 1920x1080 1440x810; do
     exit 1
   }
 done
+if [[ ${TEST_DLSSG:-0} == 1 ]]; then
+  grep -Fq '[DLSS-G] Presenting interpolated and rendered frames' "$out/2x.log"
+  for size in 1920x1080 1440x810; do
+    grep -Fq "[DLSS-G] 2x initialized at $size " "$out/2x.log"
+  done
+fi
 echo "Captures and logs in $out"

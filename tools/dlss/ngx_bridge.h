@@ -21,10 +21,13 @@ public:
 
 	static bool requested();
 	static void disable();
+	static bool generate();
+	static void disable_generation();
+	NVSDK_NGX_Parameter *capabilities() const { return caps; }
 	// Query before instance creation with two null handles, then again before
 	// device creation with both handles. Copy the SDK-owned names immediately.
 	static bool extensions(VkInstance instance, VkPhysicalDevice physical_device,
-			uint32_t &count, const VkExtensionProperties *&properties);
+			uint32_t &count, const VkExtensionProperties *&properties, bool generation = false);
 	bool init(VkInstance instance, VkPhysicalDevice physical_device, VkDevice device);
 
 	// Render thread only, outside a render pass. Inputs are SHADER_READ_ONLY_OPTIMAL

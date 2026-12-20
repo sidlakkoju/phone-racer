@@ -16,7 +16,7 @@ namespace {
 constexpr NVSDK_NGX_ProjectIdDescription project = {
 	"112f5b8c-ec7e-4665-9a34-0187f543ff7b", NVSDK_NGX_ENGINE_TYPE_CUSTOM, "Godot 4.8"
 };
-std::atomic_bool unavailable{false};
+std::atomic_bool unavailable{false}, generation_disabled{false};
 constexpr auto quality = NVSDK_NGX_PerfQuality_Value_MaxQuality;
 
 bool check(NVSDK_NGX_Result result, const char *operation) {
@@ -99,11 +99,25 @@ void NgxBridge::disable() {
 	}
 }
 
+bool NgxBridge::generate() {
+	static const bool enabled = std::getenv("GFX_DLSSG") && std::strcmp(std::getenv("GFX_DLSSG"), "1") == 0;
+	return enabled && requested() && !generation_disabled;
+}
+
+void NgxBridge::disable_generation() {
+	if (!generation_disabled.exchange(true)) {
+		error("Frame generation unavailable. Keeping real frames.");
+	}
+}
+
 bool NgxBridge::extensions(VkInstance instance, VkPhysicalDevice physical_device,
-		uint32_t &count, const VkExtensionProperties *&properties) {
+		uint32_t &count, const VkExtensionProperties *&properties, bool generation) {
 	count = 0;
 	properties = nullptr;
-	const auto &info = config().discovery;
+	auto info = config().discovery;
+	if (generation) {
+		info.FeatureID = NVSDK_NGX_Feature_FrameGeneration;
+	}
 	if (!info.FeatureInfo) {
 		disable();
 		return false;
@@ -114,7 +128,11 @@ bool NgxBridge::extensions(VkInstance instance, VkPhysicalDevice physical_device
 			: NVSDK_NGX_VULKAN_GetFeatureInstanceExtensionRequirements(&info, &count, &names);
 	if (!check(result, instance ? "Device extension query" : "Instance extension query")) {
 		count = 0;
-		disable();
+		if (generation) {
+			disable_generation();
+		} else {
+			disable();
+		}
 		return false;
 	}
 	properties = names;

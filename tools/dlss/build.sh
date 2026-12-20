@@ -35,19 +35,25 @@ clone_pinned() {
 clone_pinned "$engine" godotengine/godot 4.8-stable 6b1d9928daae3867beddb1110a99468b4b09cf34
 clone_pinned "$sdk" NVIDIA/DLSS "v$sdk_version" 9981c6350dc58c0ce21f024fd65e31e851c31689 --filter=blob:none --sparse
 lib="$sdk/lib/Linux_x86_64"
-runtime="libnvidia-ngx-dlss.so.$sdk_version"
-if [[ ! -f "$lib/rel/$runtime" ]]; then
+if [[ ! -f "$lib/rel/libnvidia-ngx-dlss.so.$sdk_version" || ! -f "$lib/rel/libnvidia-ngx-dlssg.so.$sdk_version" ]]; then
   git -C "$sdk" sparse-checkout set include lib/Linux_x86_64
 fi
-ln -sfn "$lib/rel/$runtime" "$cache/runtime/$runtime"
-ln -sfn "$runtime" "$cache/runtime/libnvidia-ngx-dlss.so"
+for name in dlss dlssg; do
+  runtime="libnvidia-ngx-$name.so.$sdk_version"
+  ln -sfn "$lib/rel/$runtime" "$cache/runtime/$runtime"
+  ln -sfn "$runtime" "$cache/runtime/libnvidia-ngx-$name.so"
+done
 
 # Preserve object files between invocations and refuse a conflicting engine patch.
 patch="$here/godot-4.8.patch"
-if ! git -C "$engine" apply --reverse --check "$patch" 2>/dev/null; then
-  git -C "$engine" apply "$patch"
+fg="$here/frame-generation.patch"
+if ! git -C "$engine" apply --reverse --check "$fg" 2>/dev/null; then
+  if ! git -C "$engine" apply --reverse --check "$patch" 2>/dev/null; then
+    git -C "$engine" apply "$patch"
+  fi
+  git -C "$engine" apply "$fg"
 fi
-for src in "$here"/{ngx_bridge,racer_dlss}.{cpp,h}; do
+for src in "$here"/{ngx_bridge,racer_dlss,fg_ngx,fg_present,frame_generation}.{cpp,h}; do
   dest="$engine/drivers/vulkan/${src:t}"
   cmp -s "$src" "$dest" || cp "$src" "$dest"
 done

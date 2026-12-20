@@ -2,6 +2,7 @@
 
 #include "rendering_device_driver_vulkan.h"
 #include "ngx_bridge.h"
+#include "frame_generation.h"
 
 namespace {
 struct Dispatch {
@@ -84,6 +85,9 @@ void RacerDLSS::upscale(RendererRD::FSR2Effect *fsr, RendererRD::FSR2Effect::Par
 			return;
 		}
 	}
+	if (NgxBridge::generate()) {
+		FrameGeneration::begin(bridge.capabilities(), params, target, frame, cut || new_history);
+	}
 	last_output = params.output;
 	last_frame = frame;
 	dispatch = { image(rd, params.color, size), image(rd, params.depth, size),
@@ -106,6 +110,7 @@ void RacerDLSS::upscale(RendererRD::FSR2Effect *fsr, RendererRD::FSR2Effect::Par
 
 void RacerDLSS::shutdown() {
 	if (initialized) {
+		FrameGeneration::shutdown();
 		bridge.shutdown();
 		initialized = false;
 	}
