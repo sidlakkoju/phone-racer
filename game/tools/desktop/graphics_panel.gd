@@ -2,13 +2,16 @@ extends MenuDraw
 ## Desktop only. Read presentation state back from the window and the renderer.
 ## The launcher picks the initial configuration, changes here apply immediately.
 
-enum { DISPLAY, RESOLUTION, VSYNC, LIMIT, PRESET, UPSCALING, GENERATION, BACK }
+enum { DISPLAY, RESOLUTION, VSYNC, LIMIT, COUNTER, PRESET, UPSCALING, GENERATION, BACK }
 const SR := 1
 const FG := 2
-const TITLES := ["Display mode", "Resolution", "VSync", "Frame limit", "Quality", "Upscaling", "Frame generation"]
-const PITCH := 59.0
-const PANEL := Vector2(1136, 710)
+const TITLES := ["Display mode", "Resolution", "VSync", "Frame limit", "FPS counter", "Quality", "Upscaling", "Frame generation"]
+const PITCH := 56.0
+const PANEL := Vector2(1136, 750)
 
+# Keep the user's choice across track changes without saving to disk.
+static var _show_counter := false
+var counter := preload("fps_counter.gd").new()
 var drive: DriveScene
 var focus := DISPLAY
 var _player := ClassDB.class_has_method(&"RenderingDevice", &"racer_dlss_status")
@@ -17,10 +20,20 @@ var _limits := [0, 60, 90, 120, 144, 165]
 var _limit_labels := []
 
 
+func _init(scene: DriveScene) -> void:
+	super()
+	drive = scene
+
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	hide()
+	counter.name = "FpsCounter"
+	counter.drive = drive
+	counter.generation_active = func() -> bool: return _player and bool(_status().active & FG)
+	drive.hud.add_child(counter)
+	counter.set_enabled(_show_counter)
 	# Keep custom --max-fps values selectable throughout an A/B comparison.
 	if Engine.max_fps not in _limits:
 		_limits.append(Engine.max_fps)
@@ -32,8 +45,7 @@ func _ready() -> void:
 		_tiers.append("ULTRA RT" if tier == "rt" else tier.to_upper())
 
 
-func open(scene: DriveScene) -> void:
-	drive = scene
+func open() -> void:
 	focus = DISPLAY
 	springs.snap("open", 0.0)
 	show()
@@ -67,7 +79,7 @@ func _choices(row_id: int, state: Dictionary) -> Array:
 	match row_id:
 		DISPLAY:
 			return ["WINDOWED", "FULLSCREEN"]
-		VSYNC:
+		VSYNC, COUNTER:
 			return ["OFF", "ON"]
 		LIMIT:
 			return _limit_labels
@@ -91,6 +103,8 @@ func _selected(row_id: int, state: Dictionary) -> int:
 			return int(DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED)
 		LIMIT:
 			return _limits.find(Engine.max_fps)
+		COUNTER:
+			return int(_show_counter)
 		PRESET:
 			return drive.menu.graphics_index()
 		UPSCALING:
@@ -138,6 +152,9 @@ func _select(index: int, row_id: int) -> void:
 			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if index else DisplayServer.VSYNC_DISABLED)
 		LIMIT:
 			Engine.max_fps = _limits[index]
+		COUNTER:
+			_show_counter = index == 1
+			counter.set_enabled(_show_counter)
 		PRESET:
 			drive.menu.set_value("graphics", index)
 		UPSCALING:
@@ -222,6 +239,8 @@ func _hint() -> Array:
 			return ["Sync presentation to your", "display. Recommended with", "2× frame generation."]
 		LIMIT:
 			return ["Caps rendered frames per", "second. Extra frames from", "2× are outside this limit."]
+		COUNTER:
+			return ["Shows rendered FPS while", "driving. Average and 1% low", "cover the last 10 seconds."]
 		PRESET:
 			return ["Controls lighting, shadows", "and scene detail. Higher", "quality costs more GPU time."]
 		UPSCALING:
@@ -244,7 +263,7 @@ func _readout(at: Vector2, state: Dictionary) -> void:
 	var generating := bool(state.active & FG)
 	var x := at.x + 24
 	var end := at.x + 310
-	draw_rect(Rect2(at, Vector2(334, 467)), a(Color(1, 1, 1, 0.045)))
+	draw_rect(Rect2(at, Vector2(334, 506)), a(Color(1, 1, 1, 0.045)))
 	caps(Vector2(x, at.y + 38), "Live output", TEXT, 16)
 	var fps := str(roundi(Engine.get_frames_per_second()))
 	italic(Vector2(x, at.y + 105), fps, 58, TEXT, 900)
@@ -278,12 +297,12 @@ func _draw() -> void:
 	caps_r(Vector2(PANEL.x - 36, 61), RenderingServer.get_video_adapter_name(), DIM, 15)
 	var state := _status()
 	caps(Vector2(42, 123), "Display", ACCENT, 15)
-	caps(Vector2(42, 405), "Rendering", ACCENT, 15)
+	caps(Vector2(42, 449), "Rendering", ACCENT, 15)
 	for i in BACK:
 		var y := 139.0 + PITCH * i + (46 if i >= PRESET else 0)
 		_draw_options(Rect2(32, y, 700, 52), i, state)
 	_readout(Vector2(766, 123), state)
-	draw_line(Vector2(36, 610), Vector2(1100, 610), a(Graphite.LEADER))
-	button(Rect2(40, 633, 152, 50), "BACK", hide, focus == BACK)
-	caps_r(Vector2(1100, 662), "↑↓ select     ←→ change     esc back", DIM, 14)
+	draw_line(Vector2(36, 650), Vector2(1100, 650), a(Graphite.LEADER))
+	button(Rect2(40, 673, 152, 50), "BACK", hide, focus == BACK)
+	caps_r(Vector2(1100, 702), "↑↓ select     ←→ change     esc back", DIM, 14)
 	end_layer()

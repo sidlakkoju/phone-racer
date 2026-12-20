@@ -7,6 +7,7 @@ const BOTH := GraphicsPanel.SR | GraphicsPanel.FG
 
 var drive: DriveScene
 var panel: GraphicsPanel
+var counter_drawn := false
 var failures := 0
 var shots := OS.get_environment("DLSS_SHOTS")
 
@@ -81,6 +82,28 @@ func _mode(label: String, flags: int, native := false) -> void:
 		_check(Vector2(internal).distance_to(expected) < 1.5, "%s internal size %s" % [label, internal])
 
 
+func _pause_for_graphics() -> void:
+	drive.time.pause()
+	await _frames(4)
+	_check(not panel.counter.is_visible_in_tree(), "FPS counter hides on pause")
+	_check(panel.counter.samples == null, "Paused frames excluded from FPS history")
+	drive.pause_menu.choose("settings")
+	await _frames(4)
+	_key(KEY_ENTER)
+	await _frames(12)
+	_check(panel.visible and drive.time.paused, "Graphics opens during pause")
+
+
+func _resume() -> void:
+	_key(KEY_ESCAPE)
+	_key(KEY_ESCAPE)
+	await _frames(4)
+	_check(drive.pause_menu.visible, "Back to pause menu")
+	drive.pause_menu.choose("resume")
+	await _frames(32)
+	_check(not drive.time.paused and drive.place == "track", "Free Drive resumes")
+
+
 func _run() -> void:
 	await _frames(30)
 	_key(KEY_TAB)
@@ -96,6 +119,12 @@ func _run() -> void:
 		return
 
 	_mode("Native TAA", 0, true)
+	_check(panel._selected(GraphicsPanel.COUNTER, panel._status()) == 0, "FPS counter defaults off")
+	_step(GraphicsPanel.COUNTER, KEY_RIGHT)
+	await _frames(36, "fps-settings")
+	_check(panel._selected(GraphicsPanel.COUNTER, panel._status()) == 1, "FPS counter enabled")
+	_check(not panel.counter.is_visible_in_tree(), "FPS counter stays hidden in settings")
+
 	var sync := DisplayServer.window_get_vsync_mode()
 	_step(GraphicsPanel.VSYNC, KEY_LEFT)
 	await _frames()
@@ -148,17 +177,14 @@ func _run() -> void:
 	_key(KEY_ESCAPE)
 	await _frames(3)
 	_check(not settings.visible and drive.menu.screen == "car", "Esc returns to the car")
+	_check(not panel.counter.is_visible_in_tree(), "FPS counter stays hidden in the car menu")
 
+	panel.counter.draw.connect(func() -> void: counter_drawn = true, CONNECT_ONE_SHOT)
 	drive.menu.set_value("mode", "free")
 	drive.menu.start()
 	await _frames(60)
-	drive.time.pause()
-	await _frames(4)
-	drive.pause_menu.choose("settings")
-	await _frames(4)
-	_key(KEY_ENTER)
-	await _frames(12)
-	_check(panel.visible and drive.time.paused, "Graphics opens during pause")
+	_check(counter_drawn and panel.counter.is_visible_in_tree(), "FPS counter draws in Free Drive")
+	await _pause_for_graphics()
 	_step(GraphicsPanel.GENERATION, KEY_RIGHT)
 	await _frames()
 	_mode("Paused with generation", BOTH)
@@ -166,13 +192,16 @@ func _run() -> void:
 	await _frames(50, "graphics-fullscreen")
 	_check(panel._fullscreen(), "Fullscreen while paused")
 	_mode("Fullscreen", BOTH)
-	_key(KEY_ESCAPE)
-	_key(KEY_ESCAPE)
-	await _frames(4)
-	_check(drive.pause_menu.visible, "Back to pause menu")
-	drive.pause_menu.choose("resume")
-	await _frames(32)
-	_check(not drive.time.paused and drive.place == "track", "Free Drive resumes")
+	await _resume()
 	_mode("Driving after resume", BOTH)
+	await _frames(120, "fps-driving")
+	_check(panel.counter.is_visible_in_tree(), "FPS counter returns after fullscreen and 2×")
+	await _pause_for_graphics()
+	_step(GraphicsPanel.COUNTER, KEY_LEFT)
+	_check(panel._selected(GraphicsPanel.COUNTER, panel._status()) == 0, "FPS counter disabled")
+	await _resume()
+	await _frames(8, "fps-off")
+	_check(not panel.counter.is_visible_in_tree(), "FPS counter stays off on resume")
+	_check(not panel.counter.is_processing(), "No timing work with the counter off")
 	print("Graphics panel failures ", failures)
 	quit(1 if failures else 0)

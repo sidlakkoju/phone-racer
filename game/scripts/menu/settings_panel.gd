@@ -23,7 +23,7 @@ func _ready() -> void:
 	if not Graphics.mobile() and not Graphics.web() and DisplayServer.get_name() != "headless" \
 			and RenderingServer.get_current_rendering_method() == "forward_plus" \
 			and ResourceLoader.exists("res://tools/desktop/graphics_panel.gd"):
-		graphics_panel = load("res://tools/desktop/graphics_panel.gd").new()
+		graphics_panel = load("res://tools/desktop/graphics_panel.gd").new(drive)
 		graphics_panel.name = "Graphics"
 		add_child(graphics_panel)
 
@@ -65,7 +65,7 @@ func _act(row: String, dir: int) -> void:
 		"display":
 			_sliding = false
 			_sensitivity_bar = Rect2()
-			graphics_panel.open(drive)
+			graphics_panel.open()
 		"graphics":
 			drive.menu.set_value("graphics", posmod(drive.menu.graphics_index() + dir, Graphics.tier_count()))
 		"lighting":

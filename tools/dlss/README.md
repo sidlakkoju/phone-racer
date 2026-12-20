@@ -67,6 +67,17 @@ separate 2× indicator requires a successful extra presentation. Cuts and
 resizes can interrupt it for a frame. The unmodified desktop Forward+ player
 keeps its Preset/Native options and shows generation as unavailable.
 
+Toggle **Settings → Graphics → FPS counter** to see rendered frames per
+second while driving. The counter defaults off each launch. It updates every
+half second and shows **AVG** and **1% LOW** over the last ten seconds of play.
+The average is the frame count divided by elapsed time. The low uses the
+reciprocal of the 99th-percentile frame time, matching `race_fps.gd`, and
+shows a dash until 100 frames are available. A green **2× FG** badge marks
+active interpolation. Generated images are excluded from all three numbers.
+
+Pausing, leaving gameplay, resizing the window or switching away clears the
+sample history. Resume and allow ten seconds for a full comparison window.
+
 Interactive launches use the normal phone pairing port. After replacing an
 older launcher, close the previous game and scan the new desktop QR code.
 
@@ -106,7 +117,9 @@ frame pacing.
 With `TEST_DLSSG=1` the test also starts a native session, opens the
 Graphics page, checks live GPU status through mode changes and resizes,
 then toggles generation while paused and resumes Free Drive in fullscreen.
-Use a dedicated display for this test.
+It also tests the FPS counter on and off. Use a dedicated display for this test.
+Run `PHONE_RACER_PORT=0 godot --headless --path game --script res://tools/desktop/fps_counter_test.gd`
+for the timing checks with synthetic frames.
 
 ### Measure steering response
 
