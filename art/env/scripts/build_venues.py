@@ -669,7 +669,6 @@ def main():
     mG = material("env_glass", "buildings", rough=0.1)
     mGR = material("env_glass_room", "buildings", rough=0.1)
     mGB = material("env_glass_rail", "buildings", rough=0.1)
-    mFr = material("env_frond", "frond", alpha=True, two_sided=True, normal=False, orm=False, rough=0.8, cutoff=0.35, vcol=False)
     mF = material("env_fence", "fence", alpha=True, two_sided=True, normal=False, blend=True, vcol=False)
     mE = material("env_emissive", "emissive", emission=True, normal=False, vcol=False)
     mL = material("lamp_lens", "emissive", normal=False, vcol=False)
@@ -702,7 +701,7 @@ def main():
                     info=wall_info(lw, "%d decks of %.0f m centred between multiples of 14 m, so the gaps stay centred on multiples of 14 m" % (decks, bb.PW_PITCH - 2 * inset)))
     for name, cfg in (("paddock_m", PAD_M), ("paddock_s", PAD_S)):
         if want(name):
-            fam.add(name, lambda lod, c=cfg: bb.paddock(lod, **c), [mB, mL, mG, mF, mFr, bb.truck_material(), bb.truck_glass_material()], col=cols[name], ao=big, bevel=0.02, info=pad_info(cfg["length"]))
+            fam.add(name, lambda lod, c=cfg: bb.paddock(lod, **c), [mB, mL, mG, mF, bb.truck_material(), bb.truck_glass_material()], col=cols[name], ao=big, bevel=0.02, info=pad_info(cfg["length"]))
     stand_mats = [mB, mL, mG, mE, mC]
     if want("grandstand_small"):
         fam.add("grandstand_small", grandstand_small, stand_mats, col=cols["grandstand_small"], info=hero, ao=stand_ao, bevel=0.02)

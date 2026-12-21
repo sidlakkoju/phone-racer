@@ -18,23 +18,35 @@ static func _reserve(f: TrackFurniture, area: Rect2) -> Image:
 	for i in range(0, f.pts.size(), 4):
 		var p := Vector2(f.pts[i].x, f.pts[i].z) - area.position
 		mask.fill_rect(Rect2i(Vector2i(p) - Vector2i.ONE * CLEARANCE, Vector2i.ONE * CLEARANCE * 2), Color.WHITE)
+	reserve_furniture(f, area, mask, false)
+	return mask
+
+
+## Use the same venue footprint for nearby groves, distant crowns and portable
+## woodland. The side aprons extend past both ends of the garage building.
+static func reserve_furniture(f: TrackFurniture, area: Rect2, mask: Image, near: bool) -> void:
 	for item: Array in f.items:
 		var kind := FurnitureCatalog.kind(item[3])
 		var size := Vector3.ZERO
+		var start_x := 0.0
 		match kind:
 			"pit_building":
-				size = Vector3(f.pit_half * 2.0, 0, FurnitureCatalog.PIT_DEPTH + FurnitureCatalog.PADDOCK_DEPTH)
+				var apron := TrackFurniture.PADDOCK_RETURN if f._has_paddock() else 0.0
+				start_x = -apron
+				size = Vector3((f.pit_half + apron) * 2.0, 0, f.pad[8] - f.pad[7])
 			"grandstand":
 				size = Vector3(FurnitureCatalog.STANDS[item[3]].length, 0, FurnitureCatalog.STAND_DEPTH)
-			"floodlight":
-				size = Vector3(2, 0, 2)
+			"floodlight", "marshal_post":
+				if not near and kind == "marshal_post":
+					continue
+				size = Vector3(4.5, 0, 4.5) if near else Vector3(2, 0, 2)
 			_:
 				continue
 		var xf: Transform3D = item[2]
-		var box := (xf * AABB(Vector3(0, 0, -size.z), size)).grow(15.0)
+		var box := (xf * AABB(Vector3(start_x, 0, -size.z), size)).grow(5.0 if near else 15.0)
 		var start := Vector2(box.position.x, box.position.z) - area.position
-		mask.fill_rect(Rect2i(Vector2i(start), Vector2i(ceili(box.size.x), ceili(box.size.z))), Color.WHITE)
-	return mask
+		var end := Vector2(box.end.x, box.end.z) - area.position
+		mask.fill_rect(Rect2i(Vector2i(start.floor()), Vector2i(end.ceil() - start.floor())), Color.WHITE)
 
 
 static func build(f: TrackFurniture, pacer: BuildPacer = null) -> void:

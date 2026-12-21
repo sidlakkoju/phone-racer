@@ -1,7 +1,6 @@
 import os
 import sys
 import glob
-import math
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
@@ -958,35 +957,6 @@ def build_contact():
     A.save(maps=("albedo",))
 
 
-def build_frond():
-    A = Atlas("frond", alpha=True)
-    S = 4
-    im = Image.new("RGBA", (512 * S, 256 * S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    rng = np.random.default_rng(31)
-    for k, base in enumerate(((58, 104, 44), (128, 104, 62))):
-        cy = (64 + k * 128) * S
-        d.line([(4 * S, cy), (506 * S, cy)], fill=(int(base[0] * 0.8), int(base[1] * 0.8), int(base[2] * 0.7), 255), width=3 * S)
-        for i in range(124):
-            x = (10 + i * 3.98) * S
-            t = i / 123.0
-            ln = (54 * math.sin(math.pi * min(t * 0.9 + 0.12, 1.0)) + 6) * S
-            for sgn in (-1, 1):
-                j = rng.uniform(0.8, 1.15)
-                c = tuple(int(v * rng.uniform(0.8, 1.2)) for v in base) + (255,)
-                d.line([(x, cy), (x + 16 * S * j, cy + sgn * ln * j)], fill=c, width=int(2.0 * S))
-    im = im.resize((512, 256), Image.LANCZOS).filter(ImageFilter.GaussianBlur(0.7))
-    arr = np.asarray(im, dtype=np.float32) / 255.0
-    A.alb[:] = arr[..., :3]
-    mask = arr[..., 3] > 0.05
-    for c in range(3):
-        ch = A.alb[..., c]
-        ch[~mask] = (0.2, 0.36, 0.15)[c]
-    A.alb[128:][~mask[128:]] = np.array([0.45, 0.37, 0.22], np.float32)
-    A.alpha[:] = np.clip(arr[..., 3] * 1.9, 0, 1)
-    A.save(maps=())
-
-
 def build_flag():
     A = Atlas("flag")
     w, h = ATLAS_SIZE["flag"]
@@ -1000,7 +970,7 @@ def build_flag():
 
 
 if __name__ == "__main__":
-    which = sys.argv[1:] or ["barriers", "signage", "buildings", "emissive", "flag", "frond", "contact"]
+    which = sys.argv[1:] or ["barriers", "signage", "buildings", "emissive", "flag", "contact"]
     for k in which:
         globals()["build_" + k]()
         print("built", k)

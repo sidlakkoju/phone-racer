@@ -46,9 +46,9 @@ Complete paddock triangle counts, including buildings and furnishings:
 
 | Asset | LOD0 | LOD1 | LOD2 |
 | --- | ---: | ---: | ---: |
-| paddock | 237,320 | 81,756 | 26,676 |
-| paddock_m | 191,290 | 66,176 | 21,538 |
-| paddock_s | 96,696 | 33,778 | 10,934 |
+| paddock | 230,932 | 79,920 | 26,544 |
+| paddock_m | 184,902 | 64,340 | 21,406 |
+| paddock_s | 93,422 | 32,860 | 10,868 |
 
 Capture matching front, cab close-up, side, rear and yard views in the actual game:
 

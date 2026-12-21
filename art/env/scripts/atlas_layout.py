@@ -27,7 +27,6 @@ ATLAS_SIZE = {
     "buildings": (4096, 4096),
     "emissive": (1024, 1024),
     "flag": (4096, 1024),
-    "frond": (512, 256),
     "contact": (64, 64),
     "struct_concrete": (2048, 2048),
     "struct_stone": (2048, 2048),
@@ -106,8 +105,6 @@ _add("panel_off", "emissive", 512, 640, 256, 256, pad=2)
 _add("led_band", "emissive", 0, 256, 1024, 128, 8.0, pad=1)
 _add("contact", "contact", 0, 0, 64, 64, pad=2)
 _add("flag", "flag", 0, 0, 4096, 1024, pad=0)
-_add("frond_green", "frond", 0, 0, 512, 128, pad=1)
-_add("frond_dead", "frond", 0, 128, 512, 128, pad=1)
 
 _add("st_concrete", "struct_concrete", 0, 0, 2048, 2048, 4.0, 4.0, 0)
 _add("st_stone", "struct_stone", 0, 0, 2048, 2048, 3.0, 3.0, 0)

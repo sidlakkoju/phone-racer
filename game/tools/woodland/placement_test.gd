@@ -16,6 +16,8 @@ func _initialize() -> void:
 	var counts := [0, 0, 0, 0]
 	var intrusions := 0
 	var floating := 0
+	var pit := track.furniture.garages.building.affine_inverse()
+	var apron := _apron(track.furniture.venue.paddock)
 	for tile: Vector3i in batches:
 		var scrub := tile.y == Groves.Kind.SCRUB
 		for xf: Transform3D in batches[tile]:
@@ -25,11 +27,15 @@ func _initialize() -> void:
 				intrusions += 1
 			if Playground.contains(p, 15.0):
 				intrusions += 1
+			var local := pit * p
+			if apron.has_point(Vector2(local.x, local.z)):
+				intrusions += 1
 			if p.y > track.surface_height(p.x, p.z):
 				floating += 1
 	var same := roots == grove._layout(track.furniture, {})
 	var ok: bool = same and counts.min() > 0 and intrusions == 0 and floating == 0
 	print("Groves by kind %s, %d intrusions, %d floating, reproducible %s" % [counts, intrusions, floating, same])
+	ok = ok and _check_aprons(grove, track.furniture.pad)
 	# Simulate entering the desktop tier from a lightweight one, where
 	# only the uploaded canopy texture remains available.
 	Woodland.build(track.furniture)
@@ -56,6 +62,41 @@ func _initialize() -> void:
 	print("Placement and graphics changes: ", "PASS" if ok else "FAIL")
 	track.free()
 	quit(0 if ok else 1)
+
+
+## The paddock model starts behind the garages. Its deck includes both returns.
+func _apron(asset: String) -> Rect2:
+	var box := FurnitureCatalog.lod(asset, 2).get_aabb()
+	return Rect2(box.position.x, box.position.z - FurnitureCatalog.PIT_DEPTH, box.size.x, box.size.z)
+
+
+## Allow for spreading scrub and the wider camera-facing tree cards.
+## Omit the road so its own setback cannot hide a gap in the venue mask.
+func _check_aprons(grove: Groves, pad: PackedFloat64Array) -> bool:
+	var area := Rect2(-220, -220, 440, 440)
+	var f := TrackFurniture.new()
+	f.pad = pad
+	var gaps := 0
+	for size: String in FurnitureCatalog.VENUES:
+		var venue: Dictionary = FurnitureCatalog.VENUES[size]
+		f.venue = f._venue(size)
+		f.pit_half = venue.building_length * 0.5
+		var apron := _apron(venue.paddock)
+		for angle: float in [0.0, 0.6, PI]:
+			var xf := Transform3D(Basis(Vector3.UP, angle), Vector3.ZERO)
+			f.items.clear()
+			f._add(venue.pit_building, "building", xf, venue.pit_building, false)
+			for near in [true, false]:
+				var mask := grove._clearance(f, area) if near else Woodland._reserve(f, area)
+				var bounds := apron.grow(2.5 if near else 9.0)
+				for x: float in [bounds.position.x, bounds.end.x]:
+					for z: float in [bounds.position.y, bounds.end.y]:
+						var p := xf * Vector3(x, 0, z)
+						if mask.get_pixelv(Vector2i(Vector2(p.x, p.z) - area.position)).r < 0.9:
+							gaps += 1
+	f.free()
+	print("Unprotected paddock corners across venue sizes: ", gaps)
+	return gaps == 0
 
 
 ## Verify both variants of each tree species. RT reads the same alpha tag

@@ -123,7 +123,7 @@ func _asset(mesh: Mesh, poses: Array[Transform3D], emit: Callable) -> void:
 		var mat := mesh.surface_get_material(s)
 		var key := mat.resource_name if mat != null else ""
 		if key in ["env_fence", "env_contact", "env_glass", "env_glass_rail", "env_glass_room",
-				"env_transporter_glass", "env_frond", "env_grass"]:
+				"env_transporter_glass", "env_grass"]:
 			continue
 		var arrays := mesh.surface_get_arrays(s)
 		var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]

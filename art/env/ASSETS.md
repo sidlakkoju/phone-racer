@@ -88,7 +88,7 @@ The buildings family was rebuilt as a new, clean F1-style venue: white composite
 | pit_building | 16410 → 38886 | 3138 → 7315 | 654 → 1096 |
 | pit_wall | 6470 → 17348 | 1294 → 3512 | 960 → 1606 |
 | grandstand | 36318 → 32246 | 18962 → 6106 | 4642 → 828 |
-| paddock | new: 57796 | new: 11526 | new: 1542 |
+| paddock | new: 230932 | new: 79920 | new: 26544 |
 | floodlight | 4028 → 9138 | 550 → 1124 | 198 → 134 |
 | start_gantry | 6702 → 7558 | 1670 → 1940 | 660 → 364 |
 | marshal_post | 1296 → 998 | 384 → 887 | 128 → 318 |
@@ -575,11 +575,11 @@ The glazing uses whole-tile UV offsets per storey and a seed shared by the panes
 
 - **File:** `game/env/hd/paddock.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 156.00 x 60.85 x 10.57 m
-- **Triangles:** LOD0 23180, LOD1 8576, LOD2 1406
-- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM)); `env_frond` (); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
+- **Triangles:** LOD0 230932, LOD1 79920, LOD2 26544
+- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM)); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `env_transporter` (transporter atlas 1024x512 (albedo, ORM)); `env_transporter_glass` (tinted cab glazing); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
 - **Pivot:** pit_building pivot moved 12.5 m back (local Y=0 is the building's rear face); side returns extend 13 m past each end, rear fence at +Y 47.2 m
 - **Tiling:** single piece behind pit_building
-- **Special meshes:** `paddock_col` (collision, 372 triangles)
+- **Special meshes:** `paddock_col` (collision, 228 triangles)
 
 ### floodlight
 
@@ -667,21 +667,21 @@ The glazing uses whole-tile UV offsets per storey and a seed shared by the panes
 
 - **File:** `game/env/hd/paddock_m.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 120.00 x 60.85 x 10.57 m
-- **Triangles:** LOD0 19978, LOD1 7632, LOD2 1322
-- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM)); `env_frond` (); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
+- **Triangles:** LOD0 184902, LOD1 64340, LOD2 21406
+- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM)); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `env_transporter` (transporter atlas 1024x512 (albedo, ORM)); `env_transporter_glass` (tinted cab glazing); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
 - **Pivot:** its pit building's pivot moved 12.5 m back (local Y=0 is the building's rear face); spans X -13 to 107 m and extends to +Y 47.4 m
 - **Tiling:** single piece behind its pit building
-- **Special meshes:** `paddock_m_col` (collision, 336 triangles)
+- **Special meshes:** `paddock_m_col` (collision, 192 triangles)
 
 ### paddock_s
 
 - **File:** `game/env/hd/paddock_s.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 84.00 x 60.85 x 10.57 m
-- **Triangles:** LOD0 11040, LOD1 4506, LOD2 826
-- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM)); `env_frond` (); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
+- **Triangles:** LOD0 93422, LOD1 32860, LOD2 10868
+- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_fence` (fence 512x512 RGBA, alpha-blended, two-sided (+ORM)); `env_glass` (buildings atlas, drawn by furniture_glass.gdshader); `env_transporter` (transporter atlas 1024x512 (albedo, ORM)); `env_transporter_glass` (tinted cab glazing); `lamp_lens` (emissive atlas albedo 1024x1024, emission off)
 - **Pivot:** its pit building's pivot moved 12.5 m back (local Y=0 is the building's rear face); spans X -13 to 71 m and extends to +Y 47.4 m
 - **Tiling:** single piece behind its pit building
-- **Special meshes:** `paddock_s_col` (collision, 204 triangles)
+- **Special meshes:** `paddock_s_col` (collision, 132 triangles)
 
 ### grandstand_small
 

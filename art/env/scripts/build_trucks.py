@@ -233,7 +233,7 @@ class Truck:
                      (-side, 0, 0), (0, 0, 1), "seam")
 
 
-def truck(mb, x0, y0, lod, mat=5):
+def truck(mb, x0, y0, lod, mat=4):
     mb.push(trans(x0, y0 + 1.275, 0.065))
     t = Truck(mb, lod, mat)
     # Trailer: square insulated body with rounded extruded corner rails.
@@ -312,7 +312,6 @@ def main():
             material("lamp_lens", "emissive", normal=False, vcol=False),
             material("env_glass", "buildings", rough=0.1),
             material("env_fence", "fence", alpha=True, two_sided=True, normal=False, blend=True, vcol=False),
-            material("env_frond", "frond", alpha=True, two_sided=True, normal=False, orm=False, rough=0.8, cutoff=0.35, vcol=False),
             truck_material(), truck_glass_material()]
     only = set(filter(None, os.environ.get("ENV_ASSETS", "").split(",")))
     for name, cfg in (("paddock", {}), ("paddock_m", bv.PAD_M), ("paddock_s", bv.PAD_S)):
