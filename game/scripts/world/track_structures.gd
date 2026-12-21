@@ -42,6 +42,7 @@ const LINK_POINTS := 6
 ## long run is cut into stretches this many modules long.
 const BAKE_CHUNK := 8
 const WALL_THICK := 0.6
+const WALL_DEPTH := 12.0 # DEEP in build_structures.py
 ## Deck points beyond the span that still carry the deck (Track::build_deck).
 const DECK_OVERLAP := 2
 ## Portal headwall above the crown of the tunnel roof, and the roof's build-up under the
@@ -845,8 +846,8 @@ func _wall_line(pts: Array[Vector3], zone: PackedByteArray, sd: int, finish: Str
 			# box goes with it, so the boxes of the two walls leave no notch between them.
 			var before := maxf(0.0, WALL_THICK * joints[oi].basis.z.dot(dir))
 			var after := maxf(0.0, -WALL_THICK * joints[oi + 1].basis.z.dot(dir))
-			var mid := Vector3((a.x + b.x) * 0.5, top - 4.5, (a.z + b.z) * 0.5) + dir * (after - before) * 0.5
-			_collide(Vector3(flat_len + before + after + 0.1, 9.0, WALL_THICK), Transform3D(basis, mid - basis.z * WALL_THICK * 0.5))
+			var mid := Vector3((a.x + b.x) * 0.5, top - WALL_DEPTH * 0.5, (a.z + b.z) * 0.5) + dir * (after - before) * 0.5
+			_collide(Vector3(flat_len + before + after + 0.1, WALL_DEPTH, WALL_THICK), Transform3D(basis, mid - basis.z * WALL_THICK * 0.5))
 	_lay_pieces(name, "wall_" + finish, walls, true)
 	_lay_pieces("coping", "coping", copings, true)
 	for i in pts.size():
@@ -920,29 +921,42 @@ func link_barriers(furniture: TrackFurniture) -> void:
 		for sd: int in [-1, 1]:
 			for e: int in [-1, 1]:
 				var inner := DECK_HALF - PARAPET_THICK
-				var found := 0
+				var start := over + e * reach
+				var count := 7
 				var target := inner + 2.5
-				if furniture != null and furniture.line_kind.has(sd):
-					for j in range(1, 46):
-						var idx := posmod(over + e * (reach + j), _n)
-						if (furniture.line_kind[sd] as PackedByteArray)[idx] != 0:
-							found = j
-							target = (furniture.line_d[sd] as PackedFloat32Array)[idx]
-							break
-				var count := found if found > 0 else 7
-				if found == 1:
+				var join_decks := false
+				var has_line := furniture != null and furniture.line_kind.has(sd)
+				for j in range(46 if has_line else count + 1):
+					var idx := posmod(start + e * j, _n)
+					# The deck mask stops DECK_OVERLAP points short of the parapet.
+					# Never search through another deck: the terrain there is the
+					# road below, so a ground-level link would block that road.
+					if track.on_deck(posmod(idx + e * DECK_OVERLAP, _n)):
+						count = j
+						target = inner
+						join_decks = true
+						break
+					if has_line and (furniture.line_kind[sd] as PackedByteArray)[idx] != 0:
+						count = j
+						target = (furniture.line_d[sd] as PackedFloat32Array)[idx]
+						break
+				# Only the forward end builds a shared link between two decks.
+				if count == 0 or (join_decks and e < 0) or (not join_decks and count == 1):
 					continue
 				var pts: Array[Vector3] = []
-				var end_face := Vector3.ZERO
+				var first_face := Vector3.ZERO
+				var last_face := Vector3.ZERO
 				for j in count + 1:
-					var idx := posmod(over + e * (reach + j), _n)
+					var idx := posmod(start + e * j, _n)
 					var side := Crossing.flat(track.tangents[idx]).cross(Vector3.UP)
-					if j == 0:
-						# The parapet's end section, so the first barrier starts square to it.
-						end_face = (side + Vector3.UP * track.bank[idx]) * -float(sd)
 					var q := track.points[idx] + side * float(sd) * lerpf(inner, target, smoothstep(0.0, 1.0, float(j) / count))
-					if j == 0:
-						# On the deck, at the foot of the parapet's face.
+					if j == 0 or (join_decks and j == count):
+						# Match the bank and end section of each adjoining parapet.
+						var face := (side + Vector3.UP * track.bank[idx]) * -float(sd)
+						if j == 0:
+							first_face = face
+						else:
+							last_face = face
 						q.y = track.points[idx].y + track.bank[idx] * float(sd) * inner
 					else:
 						# On the lower of the ground under its face and under its back, so
@@ -954,14 +968,14 @@ func link_barriers(furniture: TrackFurniture) -> void:
 				# Lay with the road on the right of the direction of travel.
 				if (e > 0) == (sd > 0):
 					pts.reverse()
-				_barrier_line(pts, pts.size() - 1 if (e > 0) == (sd > 0) else 0, end_face)
+					_barrier_line(pts, last_face, first_face)
+				else:
+					_barrier_line(pts, first_face, last_face)
 		_flush()
 
 
-## Lays concrete barriers along `pts`. `anchor` is the point at the parapet's foot, which
-## stays at deck height; the rest settle onto the ground. `end_face` is the face direction
-## of the parapet's end section, which the barrier's end at the anchor takes over.
-func _barrier_line(pts: Array[Vector3], anchor: int, end_face: Vector3) -> void:
+## A nonzero face fixes that end joint to a parapet. The other joints settle onto the ground.
+func _barrier_line(pts: Array[Vector3], first_face: Vector3, last_face: Vector3) -> void:
 	var length := 0.0
 	for i in pts.size() - 1:
 		length += pts[i].distance_to(pts[i + 1])
@@ -978,8 +992,10 @@ func _barrier_line(pts: Array[Vector3], anchor: int, end_face: Vector3) -> void:
 		var seg := pts[at].distance_to(pts[at + 1])
 		line.append(pts[at].lerp(pts[at + 1], clampf((want - run) / maxf(seg, 0.001), 0.0, 1.0)))
 	var joints := RunBend.mitred(line)
-	var fixed := 0 if anchor == 0 else count
-	joints[fixed].basis.z = end_face
+	if first_face != Vector3.ZERO:
+		joints[0].basis.z = first_face
+	if last_face != Vector3.ZERO:
+		joints[count].basis.z = last_face
 	# A tile is straight between its joints: where the ground dips under its middle, both
 	# joints go down until it rests on it.
 	for pass_i in 2:
@@ -989,9 +1005,12 @@ func _barrier_line(pts: Array[Vector3], anchor: int, end_face: Vector3) -> void:
 			var over := mid.y + 0.04 - minf(track.surface_height(mid.x, mid.z), track.surface_height(back.x, back.z))
 			if over <= 0.0:
 				continue
-			for j: int in [t, t + 1]:
-				if j != fixed:
-					line[j].y -= over * (2.0 if t == fixed or t + 1 == fixed else 1.0)
+			var fixed_start := t == 0 and first_face != Vector3.ZERO
+			var fixed_end := t + 1 == count and last_face != Vector3.ZERO
+			if not fixed_start:
+				line[t].y -= over * (2.0 if fixed_end else 1.0)
+			if not fixed_end:
+				line[t + 1].y -= over * (2.0 if fixed_start else 1.0)
 	for j in joints.size():
 		joints[j].origin = line[j]
 	var pieces: Array = []
