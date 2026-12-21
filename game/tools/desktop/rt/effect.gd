@@ -7,6 +7,7 @@ const FORMAT := RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT
 const HISTORY := [&"history_a", &"history_b"]
 const BRANCHES := preload("res://tools/woodland/branches.webp")
 const GLOSS := [&"gloss_a", &"gloss_b"]
+const PANES := [&"glass_a", &"glass_b"]
 const ROOT := "res://tools/desktop/rt/"
 
 var rd: RenderingDevice
@@ -27,6 +28,8 @@ var light := PackedFloat32Array()
 var sequence := 0
 var frame_count := 0
 var previous_eye := Vector3.ZERO
+var previous_basis := Basis.IDENTITY
+var previous_focal := 0.0
 var last_size := Vector2i.ZERO
 var failed := false
 var ready := false
@@ -154,6 +157,12 @@ func _write_frame(scene: RenderSceneData) -> void:
 	data.append_array(light)
 	data[59] = diagnostic
 	var reset := sequence == 0 or cam.origin.distance_squared_to(previous_eye) > 16.0
+	# An orbit or lens cut can leave the same camera at the same position.
+	# Transparent pixels may have no motion vector to reject stale history.
+	reset = reset or cam.basis.z.dot(previous_basis.z) < 0.985 or cam.basis.y.dot(previous_basis.y) < 0.985
+	reset = reset or absf(proj.y.y - previous_focal) > 0.1 * absf(proj.y.y)
+	previous_basis = cam.basis
+	previous_focal = proj.y.y
 	data.append_array([previous_eye.x, previous_eye.y, previous_eye.z, -1.0 if reset else float(sequence % 4096)])
 	rd.buffer_update(params, 0, data.size() * 4, data.to_byte_array())
 	previous_eye = cam.origin
@@ -185,7 +194,7 @@ func _render_callback(_type: int, data: RenderData) -> void:
 	var context := &"road_path" if path_tracing else &"road_rt"
 	var flags := RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_STORAGE_BIT
 	var textures: Array[RID] = []
-	for key in (HISTORY + GLOSS if path_tracing else HISTORY):
+	for key in (HISTORY + GLOSS + PANES if path_tracing else HISTORY):
 		textures.append(buffers.create_texture(context, key, FORMAT, flags, RenderingDevice.TEXTURE_SAMPLES_1, small, 1, 1, false, false))
 	var color := buffers.get_color_layer(0)
 	var depth := buffers.get_depth_layer(0)
@@ -210,8 +219,9 @@ func _render_callback(_type: int, data: RenderData) -> void:
 		inputs.append(_sample(10, textures[3 - sequence % 2]))
 		inputs.append(_uniform(RenderingDevice.UNIFORM_TYPE_IMAGE, 11, glossy))
 		inputs.append(_sample(12, canopy))
-		pane_radiance = buffers.create_texture(context, &"glass", FORMAT, flags, RenderingDevice.TEXTURE_SAMPLES_1, small, 1, 1, false, false)
+		pane_radiance = textures[4 + sequence % 2]
 		inputs.append(_uniform(RenderingDevice.UNIFORM_TYPE_IMAGE, 13, pane_radiance))
+		inputs.append(_sample(14, textures[5 - sequence % 2]))
 		output_pass.append(_sample(5, glossy))
 		output_pass.append(_sample(6, buffers.get_velocity_layer(0)))
 	_dispatch(trace, trace_pipeline, inputs, small)

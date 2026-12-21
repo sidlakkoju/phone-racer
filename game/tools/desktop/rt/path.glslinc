@@ -7,6 +7,7 @@ layout(set=0, binding=10) uniform sampler2D reflection_history;
 layout(set=0, binding=11, rgba16f) uniform writeonly image2D reflection_result;
 
 layout(set=0, binding=13, rgba16f) uniform writeonly image2D window_light;
+layout(set=0, binding=14) uniform sampler2D pane_history;
 
 const uint ALL = OCCLUDERS | GROUND;
 const float TAU = 2.*PI;
@@ -147,12 +148,28 @@ vec3 walk(vec3 origin, vec3 dir, float footprint, out int vertices) {
 	return energy;
 }
 
-vec4 glazing(Hit hit, vec3 wi) {
+vec4 glazing(Hit hit, vec3 wi, ivec2 h, ivec2 pixel) {
 	vec3 window = eye[3].xyz+wi*hit.t+hit.normal*.009;
 	float f = schlick(.043,-dot(wi,hit.normal));
 	int count;
 	vec3 light = walk(window,reflect(wi,hit.normal),1.2,count);
-	return vec4(min(light,vec3(4.))*f,f);
+	vec3 sample_light = min(light,vec3(4.))*f;
+	// The depth and motion buffers describe the cabin or fence behind
+	// transparent glass. Accumulate only on a stationary pane. Never drag
+	// those background motion vectors across the outline of the car.
+	if (previous.w>=0.) {
+		vec4 old = texelFetch(pane_history,h,0);
+		vec2 flow = texelFetch(motion,pixel,0).xy;
+		float travel = length(eye[3].xyz-previous.xyz);
+		float speed = all(equal(flow,vec2(-1.))) ? 0. : length(flow*vec2(textureSize(depths,0)));
+		float trust = (1.-smoothstep(.015,.16,travel))*(1.-smoothstep(.15,1.5,speed));
+		trust *= (1.-smoothstep(.015,.08,abs(old.a-f)))*step(.001,old.a);
+		// A single path can hit the sun through a tiny opening. Bound
+		// that first step while allowing sustained highlights to build.
+		vec3 limited = min(sample_light,old.rgb*1.45+.09*f);
+		sample_light = mix(sample_light,mix(old.rgb,limited,.095),trust);
+	}
+	return vec4(sample_light,f);
 }
 
 void main() {
@@ -170,7 +187,7 @@ void main() {
 		Hit pane;
 		vec4 window = vec4(0.);
 		if (sky.z<.5 && closest(eye[3].xyz,direction,CAR,48.,pane) && pane.paint.a==7.)
-			window = glazing(pane,direction);
+			window = glazing(pane,direction,h,pixel);
 		imageStore(window_light,h,window);
 		imageStore(result,h,vec4(0.));
 		imageStore(reflection_result,h,vec4(0.));
@@ -194,7 +211,7 @@ void main() {
 	bool vehicle = kind >= 5 && kind <= 10;
 	vec3 p = eye[3].xyz + wi*(match ? first.t : d);
 	vec3 origin = p + (match ? first.normal : n)*(.009+.0004*d);
-	imageStore(window_light,h,pane ? glazing(first,wi) : vec4(0.));
+	imageStore(window_light,h,pane ? glazing(first,wi,h,pixel) : vec4(0.));
 	vec2 phase = vec2(random_sample(),random_sample());
 	vec3 diffuse = solar(origin,n,phase);
 	int diffuse_hits, glossy_hits = 0;
