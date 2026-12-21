@@ -19,11 +19,14 @@ void vertex() {
 }
 
 void fragment() {
-	// Redistribute the same light over a soft edge. The original face
-	// and brightness are unchanged when the lens fills five pixels.
-	float profile = 1.0 - smoothstep(0.0, 1.0, abs(across));
-	float coverage = mix(1.0, 1.75 * ratio * profile, smoothstep(0.0, 0.44, 1.0 - ratio));
-	ALBEDO = vec3(0.21404, 0.001548, 0.001548);
-	ROUGHNESS = 0.2;
-	EMISSION = vec3(1.0, 0.002322, 0.00116) * power * coverage;
+	// A narrow continuous light guide inside the full smoked lens. Widen
+	// the filter with distance while conserving the integrated brightness.
+	float half_width = 0.34 * ratio;
+	float aa = min(0.65, 0.5 * fwidth(across) + 0.035);
+	float core = clamp((half_width - abs(across) + aa) / (2.0 * aa), 0.0, 1.0);
+	core = min(core, half_width / aa);
+	float halo = 1.0 - smoothstep(0.0, 1.0, abs(across));
+	ALBEDO = mix(vec3(0.011, 0.004, 0.005), vec3(0.17, 0.002, 0.002), halo);
+	ROUGHNESS = 0.19;
+	EMISSION = vec3(1.0, 0.0023, 0.0012) * power * (core + 0.12 * ratio * halo);
 }

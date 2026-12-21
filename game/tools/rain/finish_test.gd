@@ -53,6 +53,18 @@ func _car(id: String) -> void:
 	_check(adapter.paint.get_shader_parameter("matte") == (id == "roadster"), id + " default catalog finish")
 	if id == "roadster":
 		_check(panels.roughness > 0.6 and panels.metallic == 0.0 and not panels.clearcoat_enabled, "Ano White has no metallic flake or clearcoat")
+	else:
+		_check(adapter.paint.get_shader_parameter("silver") and adapter.paint.get_shader_parameter("branded"), "GT Silver metallic and factory side graphics")
+		_check(shell.has_node("GT3Rear/Mount/Plate") and shell.has_node("GT3Rear/Tailpipes") and shell.has_node("GT3Exhaust"), "GT3 rear hardware and running exhaust")
+		var rim := _finish(wheel, "rim")
+		var tyre := _finish(wheel, "rubber")
+		_check(rim != null and tyre != null and rim.get_shader_parameter("branded") and tyre.get_shader_parameter("branded") \
+				and rim.get_shader_parameter("mould") is Texture2D and rim.get_shader_parameter("mould") == tyre.get_shader_parameter("mould"), "GT3 centre lock and tyre share one mould atlas")
+		var body := shell.get_node("body") as MeshInstance3D
+		var grille := _finish(body, "mesh")
+		var roof := _finish(body, "carbon")
+		_check(grille != null and roof != null and grille.get_shader_parameter("grille") \
+				and not roof.get_shader_parameter("grille") and adapter.beaded.has(roof) and not adapter.beaded.has(grille), "GT3 roof catches rain while the radiator stays open")
 	var tint := car.definition.paint(1)
 	car.set_paint(tint)
 	_check(adapter.paint.get_shader_parameter("base") == tint and not adapter.paint.get_shader_parameter("racing"), id + " catalog paint")
@@ -77,6 +89,7 @@ func _car(id: String) -> void:
 			var power := CarLights.RIBBON_NIGHT if state == "on" else CarLights.RIBBON_DAY
 			_check(lens != null and is_equal_approx(lens.get_shader_parameter("power"), power), "Ribbon responds to lights " + state)
 	else:
+		_check(not adapter.paint.get_shader_parameter("silver"), "Guards Red uses solid pigment")
 		_check(car._lights._drl == [shell.get_node("light_head")], "GT3 retains original projector controls")
 	# An opponent can be watched in rain without owning a wiper or a cabin.
 	car.set_physics_process(false)
@@ -110,6 +123,8 @@ func _car(id: String) -> void:
 	adapter.update(true, true)
 	_check(shell.get_node("RearMonitor") == mirror and shell.find_children("Pilot*", "", true, false).size() == 1, id + " relighting reuses the cabin")
 	adapter.update(false, true)
+	if id == "gt3rs":
+		_check(not shell.has_node("GT3Rear") and not shell.has_node("GT3Exhaust"), "GT3 releases rear hardware and vapor when leaving focus")
 	_check(wheel.mesh == original and blade.outside == null and blade.runoff.is_empty() and not shell.has_node("RearMonitor"), id + " leaving spectator focus frees close-up parts")
 	adapter.update(true, true)
 	car.set_rain(false)
@@ -118,11 +133,15 @@ func _car(id: String) -> void:
 	adapter.restore()
 	_check(tail.material_override == original_tail, id + " restores the original tail material")
 	_check(light.light_cull_mask == mask and not shell.has_node("Pilot") and car.model().paint_material.albedo_color == tint, id + " lower tier restores original lights and paint")
+	if id == "gt3rs":
+		_check(_finish(wheel, "rim") == null and _finish(wheel, "rubber") == null, "GT3 restores wheel materials")
 	car.contact_shadow = false
 	car.process_mode = Node.PROCESS_MODE_DISABLED
 	car.speed = 0.0
 	adapter.fit(car)
 	adapter.update(true, true)
+	if id == "gt3rs":
+		_check(shell.has_node("GT3Rear") and not shell.has_node("GT3Exhaust"), "GT3 parked preview keeps its tailpipes without vapor")
 	fallback = adapter.exterior
 	await process_frame
 	_check(adapter.rain.get_shader_parameter("cycle").w < 0.0, id + " parked preview drains with driving disabled")
@@ -134,3 +153,10 @@ func _car(id: String) -> void:
 	adapter.restore()
 	_check(not is_instance_valid(fallback), id + " leaving a wet preview releases its clock")
 	car.free()
+
+
+func _finish(part: MeshInstance3D, key: String) -> ShaderMaterial:
+	for i in part.mesh.get_surface_count():
+		if part.mesh.surface_get_material(i).resource_name == key:
+			return part.get_active_material(i) as ShaderMaterial
+	return null

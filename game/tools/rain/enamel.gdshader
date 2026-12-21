@@ -8,6 +8,12 @@ uniform bool racing = true;
 uniform bool matte;
 uniform bool wet = true;
 uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
+#ifdef GT3RS
+uniform bool branded;
+uniform bool silver;
+uniform sampler2D deck_script : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D script_atlas : filter_linear_mipmap_anisotropic, repeat_disable;
+#endif
 varying vec3 panel;
 
 void vertex() {
@@ -59,6 +65,28 @@ void fragment() {
 		pigment = mix(pigment, pearl, ring);
 		vinyl = max(vinyl, max(disc, ring));
 	}
+#ifdef GT3RS
+	// Silver flake falls off towards grazing angles. Solid colours retain
+	// their pigment under the same smooth lacquer.
+	pigment = base * (silver ? (0.63 + 0.58 * view) : (0.94 + 0.08 * view));
+	// Transfer the original decal UVs to the unwrapped HD doors and sills.
+	// Their shared local coordinates keep the lettering on an open door.
+	vec2 uv = vec2(0.5 - sign(p.x) * (0.693 * p.z + 0.006 * p.y - 0.0506),
+		0.6524 - 0.6868 * p.y + 0.0057 * p.z);
+	vec2 dx = dFdx(uv), dy = dFdy(uv);
+	if (branded && abs(p.x) > 0.78 && uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.342 && uv.y < 0.480) {
+		vinyl = textureGrad(script_atlas, uv, dx, dy).a;
+		vec3 film = max(max(base.r, base.g), base.b) < 0.08 ? vec3(0.52) : vec3(0.009, 0.010, 0.012);
+		pigment = mix(pigment, film, vinyl);
+	}
+	// The smaller deck script sits directly below the raised letters.
+	vec2 badge = vec2(0.5 + p.x / 0.218, 0.5 - (p.y - 0.702) / 0.020);
+	vec2 bx = dFdx(badge), by = dFdy(badge);
+	if (branded && p.z > 2.2 && abs(p.x) < 0.109 && badge.y > 0.0 && badge.y < 1.0) {
+		vinyl = textureGrad(deck_script, badge, bx, by).a;
+		pigment = mix(pigment, vec3(0.095, 0.002, 0.003), vinyl);
+	}
+#endif
 	float grime = 0.0;
 	if (wet) {
 		// Spray leaving the front shoulder streaks up and aft. Use both a
@@ -82,10 +110,18 @@ void fragment() {
 		CLEARCOAT_ROUGHNESS = 0.5;
 	} else {
 		float metal = (1.0 - vinyl) * (1.0 - grime);
+#ifdef GT3RS
+		METALLIC = (silver ? 0.54 : 0.06) * metal;
+		SPECULAR = 0.5;
+		ROUGHNESS = (wet ? 0.21 : 0.29) + 0.14 * grime + 0.15 * vinyl;
+		CLEARCOAT = 0.9 - 0.25 * grime - (wet ? 0.16 : 0.62) * vinyl;
+		CLEARCOAT_ROUGHNESS = (wet ? 0.045 : 0.10) + 0.09 * grime + 0.14 * vinyl;
+#else
 		METALLIC = 0.08 + (0.5 + 0.08 * pearl_coat) * metal;
 		SPECULAR = 0.5;
 		ROUGHNESS = (wet ? 0.18 : 0.22) + 0.12 * grime;
 		CLEARCOAT = 1.0 - 0.25 * grime;
 		CLEARCOAT_ROUGHNESS = (wet ? 0.04 : 0.07) + 0.08 * grime;
+#endif
 	}
 }
