@@ -7,8 +7,26 @@ void main() {
 	ivec2 p = ivec2(gl_GlobalInvocationID.xy);
 	ivec2 size = imageSize(color);
 	if (any(greaterThanEqual(p,size))) return;
-	vec4 pane = textureLod(window_light,(vec2(p)+.5)/vec2(size),0.);
+	vec2 uv = (vec2(p)+.5)/vec2(size);
+	vec4 pane = textureLod(window_light,uv,0.);
 	if (pane.a<=0.) return;
+	// At grazing angles the reflected ray can catch a sliver of bright sky.
+	// Compare premultiplied light only on this pane, before upscaling.
+	// Preserve the original Fresnel coverage, so the frame stays sharp.
+	ivec2 grid = textureSize(window_light,0);
+	ivec2 center = ivec2(uv*vec2(grid));
+	vec4 sum = vec4(0.);
+	for (int y=-1;y<=1;y++) {
+		for (int x=-1;x<=1;x++) {
+			ivec2 q = clamp(center+ivec2(x,y),ivec2(0),grid-1);
+			vec4 s = texelFetch(window_light,q,0);
+			float w = 1.-smoothstep(.06,.48,abs(pane.a-s.a));
+			sum += s*w/(.085+dot(s.rgb,vec3(.21,.72,.07)));
+		}
+	}
+	vec3 mean = sum.rgb*(pane.a/max(sum.a,.0001));
+	vec3 band = .22*mean+.022*pane.a;
+	pane.rgb = mix(pane.rgb,clamp(pane.rgb,mean-band,mean+band),smoothstep(.18,.86,sum.a));
 	vec4 scene = imageLoad(color,p);
 	imageStore(color,p,vec4(scene.rgb*(1.-pane.a)+pane.rgb,scene.a));
 }
