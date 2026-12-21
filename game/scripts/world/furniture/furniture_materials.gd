@@ -65,7 +65,7 @@ static func material_for(src: StandardMaterial3D) -> Material:
 	match key:
 		"env_fence", "env_contact":
 			file = "furniture_fence.gdshader"
-		"env_grass", "env_frond":
+		"env_grass":
 			file = "furniture_cutout.gdshader"
 		"env_flag":
 			file = "furniture_flag.gdshader"
@@ -98,11 +98,6 @@ static func material_for(src: StandardMaterial3D) -> Material:
 			if key.ends_with("_in"):
 				# Tunnel linings: lit by their own lamps, not by the floodlights overhead.
 				m.set_shader_parameter("flood_gain", 0.0)
-		"env_frond":
-			m.set_shader_parameter("use_normal", 0.0)
-			m.set_shader_parameter("use_orm", 0.0)
-			m.set_shader_parameter("vertex_ao", 0.0)
-			m.set_shader_parameter("alpha_cut", 0.35)
 		"start_gantry_screen":
 			m.set_shader_parameter("tint", src.albedo_color)
 			m.set_shader_parameter("roughness_scale", 0.3)

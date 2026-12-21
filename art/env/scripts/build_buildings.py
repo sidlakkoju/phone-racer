@@ -1,7 +1,6 @@
 import os
 import sys
 import math
-import random
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import importlib
@@ -1483,64 +1482,6 @@ HY0, HD = 23.0, 12.0
 TRUCKS = [(8.0, 39.5), (30.0, 39.5), (70.0, 39.5), (92.0, 39.5), (50.0, 43.2)]
 
 
-def blob(mb, c, r, n=8, reg="hedge", squash=0.8, full=False):
-    a0 = -math.pi / 2 if full else 0.0
-    steps = 5 if full else 3
-    prof = [(r * math.cos(a0 + (math.pi / 2 - a0) * k / steps), r * squash * math.sin(a0 + (math.pi / 2 - a0) * k / steps)) for k in range(steps + 1)]
-    prof[-1] = (0.001, prof[-1][1])
-    if full:
-        prof[0] = (0.001, prof[0][1])
-    mb.lathe(c, prof, n, reg, [0.1 + 0.8 * k / steps for k in range(steps + 1)])
-
-
-def shrubs(mb, x0, x1, y, z, lod, seed):
-    rng = random.Random(seed)
-    xx = x0 + 0.35
-    while xx < x1 - 0.3:
-        r = rng.uniform(0.34, 0.5)
-        blob(mb, (xx, y + rng.uniform(-0.08, 0.08), z), r, 8 if lod == 0 else 5, squash=rng.uniform(0.9, 1.3))
-        xx += r * 1.35
-
-
-def tree(mb, x, y, lod, seed):
-    rng = random.Random(seed)
-    h = rng.uniform(6.0, 9.5)
-    lean = rng.uniform(-0.6, 0.6)
-    la = rng.uniform(0, 6.28)
-    pts = [(x + lean * math.cos(la) * t * t, y + lean * math.sin(la) * t * t, FZ + h * t) for t in (0.0, 0.25, 0.5, 0.75, 1.0)]
-    mb.pipe(pts, 0.21, 10 if lod == 0 else 6, "bark", 0.0, 1.0)
-    mb.tube((x, y, FZ), (x, y, FZ + 0.9), 0.36, 0.22, 10 if lod == 0 else 6, "bark", 0.0, 1.0, us=0.5)
-    mb.box(x - 0.9, y - 0.9, FZ, x + 0.9, y + 0.9, 0.45, "steel_dark", skip="z-", vr=(0, 1))
-    mb.box(x - 0.8, y - 0.8, 0.45, x + 0.8, y + 0.8, 0.47, "hedge", skip="z-", fit=True)
-    tx, ty, tz = pts[-1]
-    rot = rng.uniform(0, 6.28)
-    spec = []
-    n_out = rng.randint(16, 21) if lod == 0 else 9
-    for k in range(n_out):
-        spec.append((rot + 2.4 * k, rng.uniform(2.6, 4.2), rng.uniform(-0.9, 2.1), rng.uniform(1.2, 2.3), False))
-    for k in range(6 if lod == 0 else 3):
-        spec.append((rot + 1.05 * k, rng.uniform(2.0, 2.8), rng.uniform(2.2, 3.0), 0.9, False))
-    for k in range(4 if lod == 0 else 0):
-        spec.append((rot + 1.57 * k, rng.uniform(1.5, 2.0), -1.7, 0.5, True))
-    ns = 5 if lod == 0 else 3
-    for a, ln, up0, droop, dead in spec:
-        rg = R["frond_dead" if dead else "frond_green"]
-        ca, sa = math.cos(a), math.sin(a)
-        rows = []
-        for i in range(ns + 1):
-            t = i / ns
-            r = ln * (t - 0.12 * t * t) * (0.45 if dead else 1.0)
-            z = tz - (0.5 if dead else 0.0) + up0 * t - (max(up0, 0.0) * 0.7 + droop) * t * t
-            w = 0.28 if dead else 0.48
-            c = (tx + ca * r, ty + sa * r, z)
-            rows.append(((c[0] - sa * w, c[1] + ca * w, z - 0.34), c, (c[0] + sa * w, c[1] - ca * w, z - 0.34)))
-        for i in range(ns):
-            u0, u1 = i / ns, (i + 1) / ns
-            mb.face([rows[i][0], rows[i][1], rows[i + 1][1], rows[i + 1][0]], [rg.uv(u0, 0), rg.uv(u0, 0.5), rg.uv(u1, 0.5), rg.uv(u1, 0)], 4)
-            mb.face([rows[i][1], rows[i][2], rows[i + 1][2], rows[i + 1][1]], [rg.uv(u0, 0.5), rg.uv(u0, 1), rg.uv(u1, 1), rg.uv(u1, 0.5)], 4)
-    blob(mb, (tx, ty, tz - 0.35), 0.33, 6, reg="bark", squash=1.5, full=True)
-
-
 def umbrella(mb, x, y, z, lod):
     if lod > 0:
         return
@@ -1556,7 +1497,7 @@ def umbrella(mb, x, y, z, lod):
 def boulevard(mb, x0, x1, lod):
     # Mark a service lane between the garage apron and the cafe terraces.
     # Break the long paving strips into panels near the buildings so the
-    # vertex AO can actually pick up the planters, fences and shutters.
+    # vertex AO can actually pick up the fences and shutters.
     for a, b, reg in ((0.0, 4.5, "paving"), (4.5, 5.1, "precast"),
                       (5.1, 11.0, "paving"), (11.0, 11.6, "precast"),
                       (11.6, 19.5, "paving"), (19.5, 20.0, "precast"), (20.0, PAD_D, "paving")):
@@ -1719,25 +1660,14 @@ def paddock(lod, length=XT, garages=N, lounges=LOUNGES, trucks=TRUCKS):
             mb.box(q.x - 0.035, q.y - 0.035, FZ, q.x + 0.035, q.y + 0.035, 2.55, "galv", skip="z-", fit=True)
         if lod < 2:
             mb.tube(tuple(a + ZV * 2.5), tuple(b + ZV * 2.5), 0.03, 0.03, 4, "galv", 0.3, 0.7, us=0.05)
-    # Keep the service lane clear. Low planter islands protect the cafe
-    # seating, with short breaks for the zebra crossings.
-    for i, (a, b) in enumerate(lounges):
-        for k, x in enumerate((a + 1.5, (a + b) * 0.5 - 2.0, b - 5.5)):
-            mb.box(x, 12.3, FZ, x + 4.0, 13.7, 0.54, "steel_dark", skip="z-")
-            if lod == 0:
-                shrubs(mb, x + 0.15, x + 3.85, 13.0, 0.54, lod, i * 3 + k)
-            else:
-                mb.box(x + 0.15, 12.5, 0.54, x + 3.85, 13.5, 0.96, "hedge", fit=True)
-            if lod < 2:
-                tree(mb, x + 2.0, 15.7, lod, 40 + i * 3 + k)
-        if lod < 2:
+    if lod < 2:
+        for a, b in lounges:
             for x in (a + 7.4, b - 7.4):
                 cafe(mb, x, 16.0, lod)
             mid = (a + b) * 0.5
             for j in range(-3, 4):
                 x = mid + 6.0 + j * 0.55
                 up(mb, x, x + 0.29, 5.55, 10.45, FZ + 0.02, "steel_white")
-    if lod < 2:
         for k in range(0, garages, 3):
             street_light(mb, k * G + 2.0, 3.0, lod, arm=1.4)
         for k in range(0, garages, 5):
@@ -1766,10 +1696,6 @@ def paddock(lod, length=XT, garages=N, lounges=LOUNGES, trucks=TRUCKS):
 def paddock_boxes(length=XT, garages=N, lounges=LOUNGES, trucks=TRUCKS):
     out = [(xa, HY0 - 2.25, 0.0, xb, HY0 + HD, 7.2) for xa, xb in lounges]
     out += [(x, y, 0.0, x + 16.2, y + 2.55, 4.0) for x, y in trucks]
-    for a, b in lounges:
-        for x in (a + 1.5, (a + b) * 0.5 - 2.0, b - 5.5):
-            out.append((x, 12.3, 0, x + 4.0, 13.7, 1.0))
-            out.append((x + 1.8, 15.5, 0, x + 2.2, 15.9, 4.0))
     for k in range(0, garages, 3):
         x = k * G + 2.0
         out.append((x - 0.1, 2.9, 0, x + 0.1, 3.1, 6.0))
@@ -1809,7 +1735,6 @@ def main(render_only=None, do_render=True):
     mG = material("env_glass", "buildings", rough=0.1)
     mGR = material("env_glass_room", "buildings", rough=0.1)
     mGB = material("env_glass_rail", "buildings", rough=0.1)
-    mFr = material("env_frond", "frond", alpha=True, two_sided=True, normal=False, orm=False, rough=0.8, cutoff=0.35, vcol=False)
     mF = material("env_fence", "fence", alpha=True, two_sided=True, normal=False, blend=True, vcol=False)
     mE = material("env_emissive", "emissive", emission=True, normal=False, vcol=False)
     mS = material("start_light", "emissive", normal=False, vcol=False)
@@ -1834,7 +1759,7 @@ def main(render_only=None, do_render=True):
             ao=dict(dist=1.0), bevel=0.015,
             info=dict(pivot="start end on the ground; -Y face of the wall (with the fence) faces the track, team stands on +Y (pit lane) side; decks are 12 m long with 2 m gaps centred on multiples of 14 m", tile="single 126 m piece"))
     fam.add("grandstand", grandstand, [mB, mL, mG, mE, mC], col=cols["grandstand"], info=hero, ao=dict(dist=1.2, samples=12, strength=0.45), bevel=0.02)
-    fam.add("paddock", paddock, [mB, mL, mG, mF, mFr, truck_material(), truck_glass_material()], col=cols["paddock"], ao=big, bevel=0.02,
+    fam.add("paddock", paddock, [mB, mL, mG, mF, truck_material(), truck_glass_material()], col=cols["paddock"], ao=big, bevel=0.02,
             info=dict(pivot="pit_building pivot moved 12.5 m back (local Y=0 is the building's rear face); side returns extend 13 m past each end, rear fence at +Y 47.2 m", tile="single piece behind pit_building"))
     fam.add("floodlight", floodlight, [mB, mL, mC], ao=dict(dist=0.8), bevel=0.012, col=cols["floodlight"],
             info=dict(pivot="pole base centre on the ground; lamp bank aims toward -Y", tile="single prop"))

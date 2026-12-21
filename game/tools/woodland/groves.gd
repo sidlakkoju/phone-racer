@@ -196,21 +196,7 @@ func _clearance(f: TrackFurniture, area: Rect2) -> Image:
 			_fill(mask, Rect2(p - arm, arm * 2.0), band.y)
 			arm = Vector2(arm.y, arm.x)
 			_fill(mask, Rect2(p - arm, arm * 2.0), band.y)
-	for item: Array in f.items:
-		var size := Vector3.ZERO
-		match FurnitureCatalog.kind(item[3]):
-			"pit_building":
-				size = Vector3(f.pit_half * 2.0, 0.0, f.PIT_DEPTH + f.PADDOCK_DEPTH)
-			"grandstand":
-				size = Vector3(FurnitureCatalog.STANDS[item[3]].length, 0.0, f.STAND_DEPTH)
-			"marshal_post", "floodlight":
-				size = Vector3(4.5, 0.0, 4.5)
-			_:
-				continue
-		var xf: Transform3D = item[2]
-		var box := (xf * AABB(Vector3(0, 0, -size.z), size)).grow(5.0)
-		var start := Vector2(box.position.x, box.position.z) - area.position
-		_fill(mask, Rect2(start, Vector2(box.size.x, box.size.z)), 1.0)
+	Woodland.reserve_furniture(f, area, mask, true)
 	return mask
 
 
