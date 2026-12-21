@@ -185,7 +185,7 @@ Dynamic Chase starts low and close behind the car, leaning into turns and respon
 | I | | open the Roadster display during a drive |
 | Q (hold) | Look back (hold) | look behind |
 | mouse drag, scroll | Look around (hold or lock), pinch | look around and zoom |
-| click a part of the car | | show its card, click again to work it: doors, trunk, wing, bargeboards, front flap, fans, headlights (menu and driving) |
+| click a part of any car | | show its card, click again to work it: doors, trunk, wing, bargeboards, front flap, fans, headlights (menu and driving) |
 | X | Reset view | reset the camera |
 | V | road button | racing line |
 | P, hold Backspace | Pause, Hold to rewind | pause, rewind up to 30 s |
@@ -194,6 +194,8 @@ Dynamic Chase starts low and close behind the car, leaning into turns and respon
 | O / H | binoculars menu / flag menu | AI planner overlay / AI hot lap |
 | Tab | Tune | tuning panel |
 | stop inside a pit garage | | tuning panel, and the settings sheet on the phone; the doors open as you approach |
+
+During a race or an AI hot lap, click a visible part on any racer to use the same controls. On touchscreens, choose **Pause → Look around** and tap the part. Each racer keeps its own settings when you switch views. Starting a new race or AI hot lap resets the AI cars.
 
 In the Roadster cockpit, click or tap the centre screen, then select **Open** on the **Roadster display** card. You can also press **I** from any driving view. Only the enlarged display pauses driving. **Close** or Esc returns you to the previous view and pause state. In the parked cockpit the selected page stays on the glass until you pull away or change cameras.
 

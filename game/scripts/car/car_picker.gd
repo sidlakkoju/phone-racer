@@ -117,7 +117,7 @@ func _build(c: Car, m: CarModel) -> void:
 		# The menu's turntable car doesn't process, and a disabled body leaves the world.
 		body.process_mode = Node.PROCESS_MODE_ALWAYS
 		body.set_meta("control", id)
-		body.set_meta("car", c.get_instance_id())
+		body.set_meta("picker", self)
 		var shape := CollisionShape3D.new()
 		shape.shape = _shape(mi.mesh, shapes)
 		body.add_child(shape)
@@ -178,15 +178,20 @@ func pick(camera: Camera3D, at: Vector2) -> Variant:
 	return null if hit.is_empty() else hit["control"]
 
 
-## The pick under a screen point with where it landed: {"control", "mesh",
+## The pick under a screen point with where it landed: {"picker", "control", "mesh",
 ## "local"} (the point in the mesh's own frame, so it rides on a moving part),
 ## or {} on a miss.
-func pick_hit(camera: Camera3D, at: Vector2) -> Dictionary:
-	var hit := _ray(camera.project_ray_origin(at), camera.project_ray_normal(at) * REACH)
+func pick_hit(camera: Camera3D, at: Vector2, others: Array = []) -> Dictionary:
+	var hit := _ray(camera.project_ray_origin(at), camera.project_ray_normal(at) * REACH, others)
 	if hit.is_empty():
 		return {}
 	var mesh := (hit["collider"] as Node).get_parent() as Node3D
-	return {"control": String(hit["collider"].get_meta("control", "")), "mesh": mesh, "local": mesh.global_transform.affine_inverse() * (hit["position"] as Vector3)}
+	return {
+		"picker": hit["collider"].get_meta("picker"),
+		"control": String(hit["collider"].get_meta("control", "")),
+		"mesh": mesh,
+		"local": mesh.to_local(hit["position"]),
+	}
 
 
 ## Whether nothing of this car stands between the camera and a control's label
@@ -197,17 +202,33 @@ func clear_view(camera: Camera3D, id: String, point: Vector3) -> bool:
 	return hit.is_empty() or hit["collider"].get_meta("control", "") == id or from.distance_to(hit["position"]) > from.distance_to(point) - 0.05
 
 
-func _ray(from: Vector3, along: Vector3) -> Dictionary:
-	if not car.is_inside_tree():
+func _ray(from: Vector3, along: Vector3, others: Array = []) -> Dictionary:
+	if not is_instance_valid(car) or not car.is_inside_tree():
 		return {}
 	var inside := _bounds.grow(-0.05).has_point(car.global_transform.affine_inverse() * from)
 	_query.collision_mask = LAYER if inside else LAYER | GLASS_LAYER
 	_query.from = from
 	_query.to = from + along
-	var hit := car.get_world_3d().direct_space_state.intersect_ray(_query)
-	if hit.is_empty() or int(hit["collider"].get_meta("car", 0)) != car.get_instance_id():
+	var space := car.get_world_3d().direct_space_state
+	var hit := space.intersect_ray(_query)
+	# All pick bodies share the same layers. Only build missing ones along
+	# the ray up to its first hit, then let the nearest triangle win.
+	var end: Vector3 = hit.get("position", _query.to)
+	var added := false
+	for c: Car in others:
+		if c == car or not c.is_visible_in_tree() or c.model() == null or c.model().has_meta("picker"):
+			continue
+		var nearest := Geometry3D.get_closest_point_to_segment(c.global_position, from, end)
+		# Include raised wings and fully open doors outside the collision hull.
+		if nearest.distance_squared_to(c.global_position) <= 4.0 * 4.0:
+			for_car(c)
+			added = true
+	if added:
+		hit = space.intersect_ray(_query)
+	if hit.is_empty():
 		return {}
-	return hit
+	var source: CarPicker = hit["collider"].get_meta("picker")
+	return hit if source == self or (source.car in others and source.car.is_visible_in_tree()) else {}
 
 
 ## The point a control's label points at, on the side facing the camera.
