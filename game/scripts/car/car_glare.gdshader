@@ -1,5 +1,7 @@
 shader_type spatial;
-#ifdef WET_ROAD
+// Compatibility adds fog colour even where the additive glare is zero,
+// revealing the square around each lamp, especially in rain.
+#if defined(WET_ROAD) || CURRENT_RENDERER == RENDERER_COMPATIBILITY
 render_mode fog_disabled;
 #endif
 render_mode blend_add, unshaded, depth_draw_never, cull_disabled, shadows_disabled;
