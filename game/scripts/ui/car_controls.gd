@@ -8,7 +8,7 @@ extends MenuDraw
 # for the doors and trunk, a row of settings for the wing, bargeboards, front
 # flap, fans and headlights (each pair of bargeboards and headlights moves as
 # one). The model moving is the feedback. It works the same on the menu's
-# turntable car and on the car being driven.
+# turntable car and on any car in view during a drive.
 
 const LEADER := Color(1, 1, 1, 0.4)
 const VERB := Color(0.733, 0.737, 0.745)
@@ -71,11 +71,15 @@ var card_rect := Rect2()
 var buttons := {}
 var _act: CarActuators
 var _press_at := Vector2(-1, -1)
-var _press_id: Variant = null
+var _press_hit := {}
+var _hover_picker: CarPicker
+var _glow_picker: CarPicker
+# The camera stays with this car even when another car's card is open.
+var _view: Car
 # Where the card's leader lands: the point clicked, on the part that was clicked.
 var _spot: Node3D
 var _spot_local := Vector3.ZERO
-var _glowing := {}
+var _glow_id := ""
 var _cursor := false
 var _driven := 0.0
 
@@ -89,7 +93,7 @@ func _ready() -> void:
 
 
 ## The car whose parts can be worked now, or null: the turntable car on the
-## menu's car step, else the car being driven, while no panel is in the way.
+## menu's car step, else the watched car, while no panel is in the way.
 func target() -> Car:
 	if drive == null:
 		return null
@@ -102,36 +106,49 @@ func target() -> Car:
 		if drive.showroom.lineup or drive.showroom.rims_open or drive.menu.screen != "car" or not ui.dialog.is_empty() or ui.pair_open or drive.menu.rebuilding():
 			return null
 		return drive.showroom.display
-	if not drive.car.visible or drive.watched_car() != drive.car:
-		return null
-	return drive.car
+	var watched := drive.watched_car()
+	return watched if is_instance_valid(watched) and watched.is_visible_in_tree() else null
 
 
 func in_menu() -> bool:
 	return drive != null and drive.menu.active
 
 
+func _select(c: Car) -> void:
+	car = c
+	picker = null
+	_act = null
+	open_id = ""
+	if car == null or car.model() == null:
+		return
+	_act = car.model().actuators
+	if car == drive.car or car == drive.showroom.display:
+		for id: String in saved:
+			_act.set_control(id, saved[id])
+	if not _act.controls().is_empty() or (not in_menu() and drive.in_playground()):
+		picker = CarPicker.for_car(car)
+
+
+func _selection_lost() -> bool:
+	if not is_instance_valid(car):
+		return _act != null
+	if car.is_queued_for_deletion() or not car.is_visible_in_tree():
+		return true
+	var model := car.model()
+	return _act != (model.actuators if model != null else null)
+
+
 func _update(delta: float) -> void:
 	var c := target()
-	if c != car:
+	if c != _view or _selection_lost():
 		_set_glow("")
-		car = c
-		picker = null
-		open_id = ""
+		_view = c
+		_hover_picker = null
 		hover_id = ""
-	if car != null and car.model() != null:
-		var act := car.model().actuators
-		if act != _act:
-			_act = act
-			_set_glow("")
-			picker = null
-			open_id = ""
-			for id: String in saved:
-				act.set_control(id, saved[id])
-		if picker == null and not act.controls().is_empty():
-			picker = CarPicker.for_car(car)
-	else:
-		picker = null
+		_press_hit = {}
+		_select(c)
+	elif car != _view and open_id == "":
+		_select(_view)
 	# A phone can show the display card while driving without a parts picker.
 	if open_id == "display" and (_display() == null or _spot != drive.car.model()._screen):
 		open_id = ""
@@ -143,9 +160,9 @@ func _update(delta: float) -> void:
 	visible = true
 	if open_id != "" and open_id != "display" and not open_id in picker.controls():
 		open_id = ""
-	if car != null and not in_menu() and get_tree().paused:
+	if car != null and not in_menu() and (get_tree().paused or car.freeze):
 		car.animate_parked(delta)
-	if open_id != "" and not in_menu() and maxf(drive.car.input_throttle, drive.car.input_brake) > PEDAL_ON:
+	if open_id != "" and _view == drive.car and car == drive.car and maxf(drive.car.input_throttle, drive.car.input_brake) > PEDAL_ON:
 		_driven += delta
 		if _driven >= DRIVE_CLOSE_S:
 			open_id = ""
@@ -156,9 +173,9 @@ func _update(delta: float) -> void:
 	var over_card := open_id != "" and over_hit(hover) and (open_id == "display" or not card_rect.has_point(hover))
 	_set_cursor(hover_id != "" or over_card or _over_button(hover))
 	if hover_id != "":
-		_set_glow(hover_id, 1.0)
+		_set_glow(hover_id, 1.0, _hover_picker)
 	else:
-		_set_glow(open_id, 0.6)
+		_set_glow(open_id, 0.6, picker)
 
 
 func _set_cursor(on: bool) -> void:
@@ -174,21 +191,21 @@ func _over_button(at: Vector2) -> bool:
 	return false
 
 
-func _set_glow(id: String, level := 1.0) -> void:
-	for k: String in _glowing.keys():
-		if k != id:
-			_glow_meshes(k, 0.0)
-			_glowing.erase(k)
-	if id == "" or id == "display" or picker == null:
+func _set_glow(id: String, level := 1.0, source: CarPicker = null) -> void:
+	if _glow_id != "" and (_glow_id != id or source != _glow_picker):
+		_glow_meshes(_glow_id, 0.0)
+		_glow_id = ""
+	if id == "" or id == "display" or source == null:
 		return
-	_glowing[id] = true
+	_glow_picker = source
+	_glow_id = id
 	_glow_meshes(id, spring("glow:" + id, level, 16.0, 1.0))
 
 
 func _glow_meshes(id: String, g: float) -> void:
-	if picker == null:
+	if _glow_picker == null:
 		return
-	for mi: MeshInstance3D in picker.meshes.get(id, []):
+	for mi: MeshInstance3D in _glow_picker.meshes.get(id, []):
 		if not is_instance_valid(mi):
 			continue
 		if g > 0.005:
@@ -216,7 +233,10 @@ func set_control(id: String, value: String) -> void:
 		return
 	if touch_ui():
 		HapticsLink.tap()
-	apply_control(_act, id, value)
+	if car == drive.car or car == drive.showroom.display:
+		apply_control(_act, id, value)
+	else:
+		_act.set_control(id, value)
 
 
 static func apply_control(act: CarActuators, id: String, value: String) -> void:
@@ -289,17 +309,26 @@ func tap(at: Vector2) -> bool:
 	if not visible and not touch_driving():
 		return false
 	var hit := display_hit(at) if picker == null else _pick_hit(at)
-	var picked: Variant = hit.get("control")
-	if picked != null and String(picked) != "":
-		if open_id == picked:
-			open_id = ""
-		else:
-			reveal(String(picked), hit["mesh"], hit["local"])
+	if _activate(hit):
 		return true
 	if open_id != "":
 		open_id = ""
 		return true
 	return false
+
+
+func _activate(hit: Dictionary) -> bool:
+	var id: String = hit.get("control", "")
+	if id == "":
+		return false
+	var source: CarPicker = hit.get("picker", picker)
+	if source != picker:
+		_select(source.car)
+	if open_id == id:
+		open_id = ""
+	else:
+		reveal(id, hit["mesh"], hit["local"])
+	return true
 
 
 func _input(event: InputEvent) -> void:
@@ -324,9 +353,9 @@ func _input(event: InputEvent) -> void:
 			return
 		hover_id = ""
 		if not (open_id != "" and card_rect.has_point(mm.position)):
-			var picked: Variant = _pick(mm.position)
-			if picked != null:
-				hover_id = String(picked)
+			var hit := _pick_hit(mm.position)
+			_hover_picker = hit.get("picker")
+			hover_id = hit.get("control", "")
 		return
 	var mb := event as InputEventMouseButton
 	if mb == null or mb.button_index != MOUSE_BUTTON_LEFT:
@@ -334,13 +363,14 @@ func _input(event: InputEvent) -> void:
 	hover = mb.position
 	if mb.pressed:
 		_press_at = mb.position
-		_press_id = null
+		_press_hit = {}
 		if open_id != "" and click_at(mb.position):
 			get_viewport().set_input_as_handled()
 			return
-		_press_id = _pick(mb.position)
-		if touch_ui() and _press_id != null:
-			hover_id = String(_press_id)
+		_press_hit = _pick_hit(mb.position)
+		if touch_ui():
+			_hover_picker = _press_hit.get("picker")
+			hover_id = _press_hit.get("control", "")
 		return
 	if touch_ui():
 		hover_id = ""
@@ -349,32 +379,32 @@ func _input(event: InputEvent) -> void:
 	# part's card, anywhere else it puts the card away.
 	if not mb.canceled and mb.position.distance_to(_press_at) < (TOUCH_SLOP if touch_ui() else CLICK_SLOP) and not (in_menu() and drive.menu_ui.over_hit(mb.position)):
 		var hit := _pick_hit(mb.position)
-		var picked: Variant = hit.get("control")
-		if picked != null and picked == _press_id and String(picked) != "":
-			if open_id == picked:
-				open_id = ""
-			else:
-				reveal(String(picked), hit["mesh"], hit["local"])
+		var same: bool = hit.get("picker") == _press_hit.get("picker") and hit.get("control") == _press_hit.get("control")
+		if same and not hit.get("control", "").is_empty():
+			_activate(hit)
 		elif not (open_id != "" and card_rect.has_point(mb.position)):
 			open_id = ""
-	_press_id = null
-
-
-func _pick(at: Vector2) -> Variant:
-	return _pick_hit(at).get("control")
+	_press_hit = {}
 
 
 func _pick_hit(at: Vector2) -> Dictionary:
 	var cam := camera()
 	if cam == null or picker == null:
 		return {}
-	if in_menu() and drive.menu_ui.over_hit(at):
+	if in_menu():
+		return {} if drive.menu_ui.over_hit(at) else picker.pick_hit(cam, at)
+	var watched := CarPicker.for_car(_view)
+	if watched == null:
 		return {}
-	if not in_menu() and cam == drive.camera and drive.camera.is_inside():
+	if cam == drive.camera and drive.camera.is_inside():
 		var hit := display_hit(at)
-		if not hit.is_empty() and picker.clear_view(cam, "display", hit.mesh.to_global(hit.local)):
+		if not hit.is_empty() and watched.clear_view(cam, "display", hit.mesh.to_global(hit.local)):
 			return hit
-	return picker.pick_hit(cam, at)
+	var others := [drive.car]
+	others.append_array(drive.race.ai_cars())
+	if drive.in_playground():
+		others.append_array(drive.playground.lineup)
+	return watched.pick_hit(cam, at, others)
 
 
 # --- drawing -----------------------------------------------------------------
@@ -393,7 +423,7 @@ func _draw() -> void:
 		card_rect = Rect2()
 		return
 	var p := cam.unproject_position(p3)
-	if id == "display" and not Rect2(Vector2.ZERO, size).has_point(p):
+	if (id == "display" or car != _view) and not Rect2(Vector2.ZERO, size).has_point(p):
 		card_rect = Rect2()
 		return
 	var actions := _actions(id)
@@ -428,7 +458,9 @@ func _draw() -> void:
 	var floor_y := 112.0 if in_menu() or touch_driving() else 20.0
 	# Above the car where there is room; else beside it, on whichever side has
 	# room; else below. The leader runs from the card's near edge to the part.
-	var x := clampf(p.x - 26.0, _left_edge(), right_edge - w)
+	# Centre an opponent's card clear of the spectator telemetry on the right.
+	var offset := w * 0.5 if not in_menu() and car != drive.car else 26.0
+	var x := clampf(p.x - offset, _left_edge(), right_edge - w)
 	var bottom := size.y - (140.0 if in_menu() else 16.0)
 	var y := (p.y - 90.0 if inside else minf(outline.position.y, p.y) - GAP) - h
 	if id == "display":
@@ -440,11 +472,14 @@ func _draw() -> void:
 		if above >= floor_y:
 			y = above
 	var side := "above"
-	if y < floor_y:
+	# Leave the centre of the starting grid clear for the countdown.
+	var grid := not in_menu() and car != drive.car and drive.race.in_race() and not drive.race.hot_lap and drive.race.race_clock < 1.2
+	var left := minf(outline.position.x, p.x) - GAP - w
+	var prefer_left := grid and not inside and left >= _left_edge()
+	if y < floor_y or prefer_left:
 		var right := maxf(outline.end.x, p.x) + GAP
-		var left := minf(outline.position.x, p.x) - GAP - w
 		y = clampf(p.y - h * 0.5, floor_y, bottom - h)
-		if not inside and right + w <= right_edge:
+		if not inside and right + w <= right_edge and not prefer_left:
 			side = "right"
 			x = right
 		elif not inside and left >= _left_edge():
