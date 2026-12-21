@@ -173,8 +173,8 @@ join("Rotor")
 
 
 def caliper(name, sweep, bleeder, letter_step, letter_size):
-    # Shorten the casting along the rotor circumference. The rear keeps
-    # the same pad clearance, bridge depth and round hardware as the front.
+    # Extend the casting around the rotor without expanding its radius or depth.
+    # The rear keeps the same pad clearance, bridge depth and round hardware as the front.
     def cast(outline, back, front, mat=coat, bevel=3):
         casting([(s * sweep, r) for s, r in outline], back, front, mat, bevel)
 
@@ -225,9 +225,9 @@ def caliper(name, sweep, bleeder, letter_step, letter_size):
     join(name)
 
 
-# Spans including the bleed fittings are 290 mm in front and 244 mm at the rear.
-caliper("FrontCaliper", 1.0, (134, 163), 0.075, 0.018)
-caliper("RearCaliper", 0.8, (111, 179), 0.061, 0.0155)
+# Bleed fittings follow the shoulders around the barrel, with the same axial clearance.
+caliper("FrontCaliper", 1.16, (151, 147), 0.085, 0.020)
+caliper("RearCaliper", 1.08, (143, 155), 0.080, 0.019)
 
 bpy.ops.export_scene.gltf(filepath=str(OUT / "brakes.glb"), export_format="GLB",
                           export_animations=False, export_extras=False)

@@ -121,6 +121,8 @@ func set_paint(color: Color) -> void:
 	if paint != null:
 		paint.set_shader_parameter("base", color)
 		paint.set_shader_parameter("matte", model.matte_paint)
+		if not roadster:
+			paint.set_shader_parameter("silver", color.is_equal_approx(car.definition.paint(0)))
 
 
 func bind_screen(blade: Node) -> void:
@@ -147,7 +149,21 @@ func bind_screen(blade: Node) -> void:
 
 func _detail() -> void:
 	paint = ShaderMaterial.new()
-	paint.shader = preload("enamel.gdshader")
+	var hd_gt3 := not roadster and model.scene.has_node("glass_headlights")
+	var forged: ShaderMaterial
+	if roadster:
+		paint.shader = preload("enamel.gdshader")
+	else:
+		paint.shader = Graphics.shader("res://tools/rain/enamel.gdshader", false, "GT3RS")
+		# Only the lightweight model already carries side graphics.
+		paint.set_shader_parameter("branded", hd_gt3 and car.definition.show_branding)
+		paint.set_shader_parameter("script_atlas", preload("res://cars/gt3rs/gt3rs_decals_atlas.png"))
+		if hd_gt3:
+			paint.set_shader_parameter("deck_script", preload("assets/gt3_script.svg"))
+			forged = ShaderMaterial.new()
+			forged.shader = preload("gt3_rim.gdshader")
+			forged.set_shader_parameter("mould", preload("assets/gt3_sidewall.png"))
+			forged.set_shader_parameter("branded", car.definition.show_branding)
 	paint.set_shader_parameter("grain", preload("res://env/surfaces/noise.webp"))
 	paint.set_shader_parameter("racing", false)
 	set_paint(car.body_color)
@@ -181,8 +197,18 @@ func _detail() -> void:
 			elif mi.name == "glass_headlights":
 				layer = base.duplicate()
 				beaded.append(layer)
+			elif key == "rim" and forged != null:
+				layer = forged
 			elif key in ALLOYS:
 				layer = _alloy(base, key)
+			elif hd_gt3 and key in ["carbon", "mesh"]:
+				var weave := ShaderMaterial.new()
+				weave.shader = preload("gt3_weave.gdshader")
+				weave.set_shader_parameter("pattern", base.albedo_texture)
+				weave.set_shader_parameter("grille", key == "mesh")
+				layer = weave
+				if key == "carbon":
+					beaded.append(layer)
 			elif key == "carbon" and (not roadster or mi.name.begins_with("body")):
 				var carbon := base.duplicate() as StandardMaterial3D
 				carbon.roughness = 0.36
@@ -198,6 +224,12 @@ func _detail() -> void:
 		car._lights.lamps_changed.connect(_sync_lamps)
 		_sync_lamps()
 		parts = Detail.new().hardware(car)
+	elif hd_gt3:
+		parts.append(preload("gt3_rear.gd").fit(model))
+		if car.contact_shadow:
+			var vapor := preload("gt3_exhaust.gd").new(car)
+			parts.append(vapor)
+			model.scene.add_child(vapor)
 	# Showroom previews keep their exterior finish without a live camera
 	# or driver. Only a car with a driving viewpoint needs either.
 	if not car.contact_shadow:
@@ -239,6 +271,8 @@ func _tyre(wheel: MeshInstance3D, source: StandardMaterial3D) -> ShaderMaterial:
 		tyre.set_shader_parameter("radius", box.size.y * 0.5)
 	else:
 		tyre.shader = preload("gt3_tyre.gdshader")
+		tyre.set_shader_parameter("mould", preload("assets/gt3_sidewall.png"))
+		tyre.set_shader_parameter("branded", car.definition.show_branding)
 		tyre.set_shader_parameter("casing", Vector3(box.get_center().x, box.size.x * 0.5, box.size.y * 0.5))
 	return tyre
 

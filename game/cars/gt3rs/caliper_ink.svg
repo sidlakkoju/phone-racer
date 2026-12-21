@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="80" viewBox="0 0 384 80" fill="none" stroke="#fff" stroke-width="9">
+  <!-- Paint mask projected onto the fixed caliper, including the leading roundel. -->
+  <path d="M57 15A31 31 0 1 1 23 14M23 14V41"/>
+  <circle cx="39" cy="41" r="16"/>
+  <g stroke-width="10">
+    <path d="M90 10V46M139 67V41Q139 25 157 25H160"/>
+    <circle cx="107" cy="46" r="17"/>
+    <path d="M201 56A18 18 0 1 1 204 44H169"/>
+    <path d="M219 67V43C219 23 247 23 247 43V67M247 43C247 23 275 23 275 43V67"/>
+    <path d="M292 10V46"/>
+    <circle cx="309" cy="46" r="17"/>
+    <circle cx="356" cy="46" r="17"/>
+  </g>
+</svg>

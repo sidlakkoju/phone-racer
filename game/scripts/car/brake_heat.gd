@@ -13,14 +13,21 @@ const MAX_TEMP := 1100.0
 var surface := AMBIENT
 var core := AMBIENT
 var _mass_scale := Vector4.ONE
+var _face_capacity := FACE_CAPACITY
+var _conduction := CONDUCTION
 var _rings: Array[ShaderMaterial] = []
 var _displayed := Vector4.ZERO
 
 
-func fit(wheels: Array[Car.Wheel], car_id: String) -> void:
+func fit(wheels: Array[Car.Wheel], definition: CarDefinition) -> void:
 	# Approximate relative thermal mass from the smaller GT3 RS rotors.
 	# Use the same estimate on the simplified web mesh and the HD car.
-	_mass_scale = Vector4(0.77, 0.77, 0.70, 0.70) if car_id == "gt3rs" else Vector4.ONE
+	var porsche := definition.id == "gt3rs"
+	_mass_scale = Vector4(0.77, 0.77, 0.70, 0.70) if porsche else Vector4.ONE
+	# Only a thin layer of the ceramic track responds during one braking
+	# zone. Keep the core as a slower reservoir for consecutive stops.
+	_face_capacity = 570.0 if porsche else FACE_CAPACITY
+	_conduction = 180.0 if porsche else CONDUCTION
 	_rings.clear()
 	_displayed = Vector4.ZERO
 	for wheel in wheels:
@@ -42,15 +49,40 @@ func fit(wheels: Array[Car.Wheel], car_id: String) -> void:
 		ring.set_shader_parameter("metal", base.metallic)
 		ring.set_shader_parameter("rough", base.roughness)
 		ring.set_shader_parameter("radius", mesh.get_aabb().size.z * 0.5)
-		# The HD Porsche includes a small rectangular plate in the disc
-		# mesh. Only its two friction faces lie within 55 mm of the hub.
-		if car_id == "gt3rs" and mesh.get_aabb().size.x > 0.10:
-			ring.set_shader_parameter("face_limit", 0.055)
-		if base.albedo_texture != null:
+		if porsche:
+			# The HD disc includes an outlying rectangular plate. The
+			# lightweight rear rotor has its outboard face at 60 mm.
+			var hd := mesh.get_aabb().size.x > 0.10
+			if hd:
+				ring.set_shader_parameter("face_limit", 0.055)
+			ring.set_shader_parameter("polar", true)
+			ring.set_shader_parameter("ceramic", preload("res://cars/roadster/brakes_ceramic.png"))
+			if definition.show_branding:
+				_fit_caliper(wheel, hd)
+		elif base.albedo_texture != null:
 			ring.set_shader_parameter("ceramic", base.albedo_texture)
 		disc.set_surface_override_material(slot, ring)
 		_rings.append(ring)
 	show_heat(surface)
+
+
+static func _fit_caliper(wheel: Car.Wheel, hd: bool) -> void:
+	var caliper := wheel.steered.find_child("caliper_*", false, false) as MeshInstance3D
+	if caliper == null:
+		return
+	var slot := (caliper.mesh as ArrayMesh).surface_find_by_name("caliper")
+	if slot < 0:
+		return
+	var base := caliper.mesh.surface_get_material(slot) as StandardMaterial3D
+	var coat := ShaderMaterial.new()
+	coat.shader = preload("gt3_caliper.gdshader")
+	coat.set_shader_parameter("lettering", preload("res://cars/gt3rs/caliper_ink.svg"))
+	coat.set_shader_parameter("enamel", base.albedo_color)
+	coat.set_shader_parameter("side", -1.0 if wheel.left else 1.0)
+	# Locate the raised centre of each casting, relative to the wheel hub.
+	coat.set_shader_parameter("center_z", 0.165 if wheel.front else (0.156 if hd else -0.15))
+	coat.set_shader_parameter("width", 0.14 if hd else 0.11)
+	caliper.set_surface_override_material(slot, coat)
 
 
 func reset() -> void:
@@ -73,11 +105,11 @@ func step(wheels: Array[Car.Wheel], speed: float, delta: float) -> void:
 		watts[i] = w.brake_torque * absf(w.spin)
 	if watts == Vector4.ZERO and surface == AMBIENT:
 		return
-	var transfer := (surface - core) * CONDUCTION
+	var transfer := (surface - core) * _conduction
 	var air := 9.0 + 0.65 * absf(speed)
 	var cooling := (surface - AMBIENT) * air
 	core += (transfer - (core - AMBIENT) * air) * (delta / CORE_CAPACITY)
-	var next := surface + (watts * 0.9 / _mass_scale - transfer - cooling) * (delta / FACE_CAPACITY)
+	var next := surface + (watts * 0.9 / _mass_scale - transfer - cooling) * (delta / _face_capacity)
 	show_heat(next.minf(MAX_TEMP))
 
 
