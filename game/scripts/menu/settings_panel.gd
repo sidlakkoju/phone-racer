@@ -10,6 +10,7 @@ const WIDTH := 620.0
 
 var drive: DriveScene
 var focus := 0
+var graphics_panel: MenuDraw
 var _sensitivity_bar := Rect2()
 var _sliding := false
 
@@ -18,11 +19,21 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
+	# The desktop tools aren't shipped with the web or mobile exports.
+	if not Graphics.mobile() and not Graphics.web() and DisplayServer.get_name() != "headless" \
+			and RenderingServer.get_current_rendering_method() == "forward_plus" \
+			and ResourceLoader.exists("res://tools/desktop/graphics_panel.gd"):
+		graphics_panel = load("res://tools/desktop/graphics_panel.gd").new(drive)
+		graphics_panel.name = "Graphics"
+		add_child(graphics_panel)
 
 
 func rows() -> Array:
 	var list: Array = MOBILE_ROWS if Graphics.mobile() else DESKTOP_ROWS
-	if Graphics.web():
+	if graphics_panel != null:
+		list = ROWS.duplicate()
+		list[0] = "display"
+	elif Graphics.web():
 		# The page can pace to 60 or 120 only on a fast display.
 		list = (MOBILE_ROWS if WebPage.display_hz() > 90 else ROWS).duplicate()
 		if MotionBlur.built():
@@ -43,12 +54,18 @@ func open() -> void:
 
 
 func close() -> void:
+	if graphics_panel != null:
+		graphics_panel.hide()
 	_sliding = false
 	visible = false
 
 
 func _act(row: String, dir: int) -> void:
 	match row:
+		"display":
+			_sliding = false
+			_sensitivity_bar = Rect2()
+			graphics_panel.open()
 		"graphics":
 			drive.menu.set_value("graphics", posmod(drive.menu.graphics_index() + dir, Graphics.tier_count()))
 		"lighting":
@@ -80,7 +97,7 @@ func _act(row: String, dir: int) -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not visible or not event.is_pressed():
+	if not visible or not event.is_pressed() or (graphics_panel != null and graphics_panel.visible):
 		return
 	var key := event as InputEventKey
 	match key.physical_keycode:
@@ -104,6 +121,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _draw() -> void:
 	_begin()
+	if graphics_panel != null and graphics_panel.visible:
+		return
 	var k := spring("open", 1.0, 15.0, 0.75)
 	_fade = clampf(k, 0.0, 1.0)
 	scrim(0.45)
@@ -124,7 +143,7 @@ func _draw() -> void:
 	var x := r.position.x + PAD
 	var w := panel_width - PAD * 2.0
 	var fy := spring("focus", y0 + focus * pitch)
-	var on_link := String(items[focus]) in ["tuning", "back"]
+	var on_link := String(items[focus]) in ["display", "tuning", "back"]
 	var link_k := spring("focus_link", 1.0 if on_link else 0.0, 18.0, 0.9)
 	pill(Rect2(Vector2(x, fy), Vector2(w, 54)), Color(1, 1, 1, lerpf(0.09, 1.0, link_k)))
 	for i in items.size():
@@ -133,6 +152,8 @@ func _draw() -> void:
 		var on := clampf(1.0 - absf(fy - rr.position.y) / pitch, 0.0, 1.0)
 		var focused := focus == i
 		match row_key:
+			"display":
+				_link(rr, "Graphics", "Resolution, quality and upscaling", on * link_k, focused, _act.bind(row_key, 0), i)
 			"graphics":
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Graphics", DIM.lerp(TEXT, on), 16)

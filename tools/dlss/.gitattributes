@@ -1,0 +1,2 @@
+# Context lines in unified diffs start with a single space.
+*.patch whitespace=-blank-at-eol,-space-before-tab
