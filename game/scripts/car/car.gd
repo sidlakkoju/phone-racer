@@ -639,7 +639,7 @@ func _build_visuals() -> void:
 			Brakes.fit(self)
 			if roadster_rims != "stock":
 				Rims.fit(self)
-		_brake_heat.fit(wheels, definition.id)
+		_brake_heat.fit(wheels, definition)
 		if _lights_later:
 			return
 		_add_lights()

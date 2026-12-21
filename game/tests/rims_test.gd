@@ -81,7 +81,7 @@ func _brakes(car: Car, color: Color) -> bool:
 			return false
 		if (disc.basis.x.x < 0) != w.left or not caliper.basis.is_equal_approx(disc.basis):
 			return false
-		var span := 0.290 if w.front else 0.244
+		var span := 0.324 if w.front else 0.308
 		if not is_equal_approx(caliper.get_aabb().size.y, span) or not is_equal_approx(disc.get_aabb().size.y, 0.428):
 			return false
 		var enamel := _surface(caliper.mesh, "caliper_enamel")
@@ -112,7 +112,7 @@ func _run() -> void:
 	_check(room.rims_open, "R opens the Roadster rim preview")
 	var rear := room.display.wheels[3].spinner.get_node("wheel_rr") as MeshInstance3D
 	_check(_brakes(room.display, Car.Brakes.COLORS[0]),
-			"428 mm discs with fixed red calipers spanning 290 mm in front and 244 mm at the rear")
+			"428 mm discs with fixed red calipers spanning 324 mm in front and 308 mm at the rear")
 	await _key(KEY_B)
 	_check(room.brakes_visible() and not rear.visible, "B reveals the brake behind the stock cover")
 	await _key(KEY_C)
