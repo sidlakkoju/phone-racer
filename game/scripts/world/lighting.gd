@@ -205,6 +205,9 @@ func _apply_light() -> void:
 func refresh_graphics() -> void:
 	if preset != null:
 		var d := preset.sun_direction()
+		# Path tracing and the rear camera cull the directional light. The
+		# sky still needs its unit direction to line up with the panorama.
+		sky_material.set_shader_parameter("sun_direction", d)
 		sun.basis = Basis.looking_at(-d, Vector3.UP if absf(d.y) < 0.99 else Vector3.FORWARD)
 		sun.light_color = preset.sun_color
 		sun.light_energy = preset.sun_energy

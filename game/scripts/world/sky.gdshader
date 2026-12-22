@@ -12,6 +12,7 @@ uniform float core_frac = 1.0;
 uniform float pad_frac = 0.0;
 uniform float band_bottom = 0.1745;
 uniform float yaw = 0.0;
+uniform vec3 sun_direction = vec3(0.0, 1.0, 0.0);
 uniform float energy = 1.0;
 uniform float sun_clamp = 8.0;
 uniform vec3 ground_color = vec3(0.3);
@@ -74,15 +75,14 @@ vec3 band_lod(vec2 p, float v, float lod) {
 }
 
 vec3 graded(vec3 dir, vec2 p, float v, vec3 raw) {
-	vec3 sun = LIGHT0_ENABLED ? LIGHT0_DIRECTION : vec3(0.0, 0.2, -1.0);
 	vec2 dh = normalize(dir.xz + vec2(1e-5, 0.0));
-	vec2 sh = normalize(sun.xz + vec2(1e-5, 0.0));
+	vec2 sh = normalize(sun_direction.xz + vec2(1e-5, 0.0));
 	float phi = acos(clamp(dot(dh, sh), -1.0, 1.0)) / PI;
 	vec3 hz = phi < 0.5 ? mix(grade_sun, grade_side, smoothstep(0.0, 1.0, phi * 2.0)) : mix(grade_side, grade_opp, smoothstep(0.0, 1.0, phi * 2.0 - 1.0));
 	float e = max(p.y, 0.0);
 	float w = exp(-e / grade_height);
 	vec3 c = mix(grade_zenith, hz, w);
-	float a = acos(clamp(dot(dir, sun), -1.0, 1.0));
+	float a = acos(clamp(dot(dir, sun_direction), -1.0, 1.0));
 	if (grade_detail > 0.0) {
 		vec3 blur = band_lod(p, v, 5.0);
 		float rl = dot(raw, vec3(0.2126, 0.7152, 0.0722));
@@ -120,11 +120,11 @@ vec3 horizon(vec3 sky_color, vec2 p, vec3 dir) {
 	// Use angular derivatives, continuous through the panorama's wrap.
 	vec2 du = vec2(-dir.z, dir.x) / (TAU * max(dot(dir.xz, dir.xz), 0.01));
 	vec4 ridge = textureGrad(ridgelines, uv, vec2(dot(dx.xz, du), -dx.y / 0.26), vec2(dot(dy.xz, du), -dy.y / 0.26));
-	float low_sun = 1.0 - smoothstep(0.18, 0.68, LIGHT0_DIRECTION.y);
+	float low_sun = 1.0 - smoothstep(0.18, 0.68, sun_direction.y);
 	float direct = mix(ridge.g, ridge.b, low_sun);
 	vec3 land = vec3(0.021, 0.036, 0.043) + direct * mix(vec3(0.101, 0.106, 0.094), vec3(0.28, 0.129, 0.061), low_sun);
 	vec3 haze = mix(vec3(0.28, 0.395, 0.55), vec3(0.46, 0.265, 0.245), low_sun);
-	float forward_scatter = max(dot(dir, LIGHT0_DIRECTION), 0.0);
+	float forward_scatter = max(dot(dir, sun_direction), 0.0);
 	haze += vec3(0.58, 0.34, 0.14) * low_sun * pow(forward_scatter, 9.0);
 	vec3 c = mix(land, haze, ridge.r);
 	c *= min(1.0, energy * 13.0);
@@ -137,7 +137,7 @@ void sky() {
 	vec3 c = band(p, v);
 	vec3 raw = c;
 	if (warmth.a > 0.0) {
-		float toward = LIGHT0_ENABLED ? 0.5 + 0.5 * dot(EYEDIR, LIGHT0_DIRECTION) : 0.5;
+		float toward = 0.5 + 0.5 * dot(EYEDIR, sun_direction);
 		float h = exp(-max(p.y, 0.0) / warmth_height);
 		c *= mix(vec3(1.0), warmth.rgb, warmth.a * h * (warmth_base + (1.0 - warmth_base) * toward * toward));
 	}
@@ -171,7 +171,7 @@ void sky() {
 	// Rain carries its own photographed tree line. The cloud break is
 	// broad enough to light the wet road without a second solar disc.
 	if (storm) {
-		float opening = pow(max(0.0, dot(EYEDIR, LIGHT0_DIRECTION)), 24.0);
+		float opening = pow(max(0.0, dot(EYEDIR, sun_direction)), 24.0);
 		COLOR += vec3(0.46, 0.35, 0.24) * opening;
 		if (!AT_CUBEMAP_PASS) {
 			float land = (1.0 - smoothstep(0.12, 0.60, dot(raw, vec3(0.2126, 0.7152, 0.0722))))

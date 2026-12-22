@@ -46,6 +46,26 @@ func _door() -> Color:
 	return c
 
 
+func _sky(camera: Camera3D) -> void:
+	# A wide view above the stands includes both the moon and the old
+	# oversized disc that appeared when Path culled the sun layer.
+	camera.global_position += Vector3.UP * 40.0
+	camera.fov = 60.0
+	for preset in [2, 1]:
+		drive.set_lighting(preset)
+		camera.look_at(camera.global_position + drive.lighting().preset.sun_direction())
+		await _frames(24)
+		var image := root.get_texture().get_image()
+		var center := image.get_size() / 2
+		_check(image.get_pixelv(center).get_luminance() > 0.9, "Bright disc at the preset direction for " + drive.lighting().preset.key)
+		if preset == 2:
+			var bright := 0
+			for x in image.get_width():
+				if image.get_pixel(x, center.y).get_luminance() > 0.8:
+					bright += 1
+			_check(bright < image.get_width() / 40, "Only a small moon crosses the night sky")
+
+
 func _run() -> void:
 	drive.get_node("UI").hide()
 	drive.line_view.hide()
@@ -91,6 +111,7 @@ func _run() -> void:
 		var paths := await _door()
 		_check(paths.r > 0.4 and paths.g > 0.12 and paths.b > 0.12, "Diffuse and glossy paths both reach multiple surfaces")
 		RenderingServer.call_on_render_thread(effect.set.bind("diagnostic", 0))
+	await _sky(camera)
 	var grid_size: int = effect.geometry.instances.size()
 	drive.camera.current = true
 	await _frames(3)
