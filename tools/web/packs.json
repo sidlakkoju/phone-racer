@@ -38,7 +38,7 @@
         "env/hd/pit_wall_s.glb", "env/hd/pit_wall_m.glb",
         "env/hd/paddock_s.glb", "env/hd/paddock_m.glb",
         "env/hd/grandstand_small.glb", "env/hd/grandstand_large.glb",
-        "env/hd/arch_*.glb", "env/hd/coping.glb", "env/hd/deck_slab.glb", "env/hd/flyover_pier.glb", "env/hd/girder.glb",
+        "env/hd/arch_*.glb", "env/hd/coping.glb", "env/hd/deck_slab.glb", "env/hd/flyover_*.glb", "env/hd/girder.glb",
         "env/hd/lining_*.glb", "env/hd/parapet_*.glb", "env/hd/pilaster_*.glb", "env/hd/plate_girder.glb",
         "env/hd/plinth.glb", "env/hd/portal_*.glb", "env/hd/steel_deck.glb", "env/hd/wall_*.glb",
         "env/hd/textures/struct_*", "env/hd/textures/structures_*",

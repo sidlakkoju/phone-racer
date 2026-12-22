@@ -157,29 +157,101 @@ def plinth(lod):
 
 
 def flyover_pier(lod):
-    """Single-column hammerhead, X across the deck. The two outer bearings
-    pick up the plate girders. The column continues down into the terrain."""
+    """Hammerhead pier. X spans the road, Z = 0 is the deck centreline."""
     mb = MB()
-    # Chamfered shaft, flared haunch and a small drip edge under the cap.
-    def section(x, y, z):
-        c = 0.25 if lod < 2 else 0.12
-        return [(-x+c, -y, z), (x-c, -y, z), (x, -y+c, z), (x, y-c, z),
-                (x-c, y, z), (-x+c, y, z), (-x, y-c, z), (-x, -y+c, z)]
 
-    rings = [section(2, 1.2, -36), section(2, 1.2, -4.4), section(2.8, 1.35, -3.9),
-             section(9, 1.35, -2.6), section(9, 1.35, -1.65)]
+    def join(a, b, off=(0, 0), across=False):
+        for i in range(len(a)):
+            pts = [a[i-1], a[i], b[i], b[i-1]]
+            uv = None
+            if across:
+                # Keep each form panel aligned as the soffit changes pitch.
+                dy, dz = (abs(a[i][j] - a[i-1][j]) for j in (1, 2))
+                v = 1 if dy >= dz or math.isclose(dy, dz) else 2
+                uv = [(p[0], p[v]) for p in pts]
+            tq(mb, pts, "st_concrete", CONC, uvs=uv, off=off)
+
+    # Cast shaft with broad chamfers and recessed panels on all four faces.
+    # The bottom is buried at any supported height. Offset the formwork at
+    # each pour so the same tie holes don't repeat all the way up the shaft.
+    def shaft(z, inset=0):
+        x, y = 2 - inset, 1.2 - inset
+        front = [(-x+0.32, -y)]
+        end = [(x, -y+0.32)]
+        if lod < 2:
+            front += [(-1.02, -y), (-0.9, -y+0.15), (0.9, -y+0.15), (1.02, -y)]
+            end += [(x, -0.49), (x-0.1, -0.4), (x-0.1, 0.4), (x, 0.49)]
+        half = front + [(x-0.32, -y)] + end + [(x, y-0.32)]
+        return [(s*u, s*v, z) for s in (1, -1) for u, v in half]
+
+    a = shaft(-36)
+    if lod == 0:
+        for i, z in enumerate((-16.5, -12.5, -8.5)):
+            b = shaft(z-0.035)
+            seam = shaft(z, 0.025)
+            join(a, b, (i, 0))
+            join(b, seam)
+            a = shaft(z+0.035)
+            join(seam, a)
+    join(a, shaft(-4.36))  # Lap the shaft into the bevel at the underside.
+
+    # A variable-depth crosshead, cast with a chamfer along the soffit
+    # and a projecting drip lip. Keep the bearing seats level at the tips.
+    profile = [(2, -4.4), (2.22, -4.14), (2.65, -3.91), (3.4, -3.67),
+               (5.6, -3.12), (7.35, -2.77), (8.22, -2.67), (8.9, -2.67), (9.06, -2.52)]
+    if lod == 1:
+        profile = [profile[i] for i in (0, 2, 4, 6, 8)]
+    elif lod == 2:
+        profile = [profile[i] for i in (0, 2, 6, 8)]
+
+    def crosshead(x, z):
+        half = [(1.42, -1.64)]
+        if lod < 2:
+            half += [(1.42, -1.82), (1.31, -1.82), (1.36, -1.97)]
+        half += [(1.36, z+0.16), (1.2, z)]
+        # Counterclockwise looking down the span from +X.
+        return [(x, s*y, h) for s in (-1, 1) for y, h in (half if s == -1 else reversed(half))]
+
+    span = [(-x, z) for x, z in reversed(profile)] + profile
+    rings = [crosshead(x, z) for x, z in span]
+    for a, b in zip(rings, rings[1:]):
+        join(a, b, (0.5, 0.25), across=True)
+    tq(mb, rings[0][::-1], "st_concrete", CONC)
+    tq(mb, rings[-1], "st_concrete", CONC)
+
+    # Bearing plinth, base plate, pad and sole plate under each plate girder.
+    for x in (-8.62, 8.62):
+        tbox(mb, x-0.38, -0.75, -1.64, x+0.38, 0.75, -1.46, "st_concrete", CONC, skip="z-")
+        if lod == 0:
+            abox(mb, x-0.35, -0.68, -1.46, x+0.35, 0.68, -1.41, "st_steel_plain", skip="z-")
+            abox(mb, x-0.27, -0.45, -1.41, x+0.27, 0.45, -1.28, "st_steel_plain", skip="z-z+")
+            abox(mb, x-0.34, -0.52, -1.28, x+0.34, 0.52, -1.23, "st_steel_plain")
+            for dx in (-0.25, 0.25):
+                for y in (-0.57, 0.57):
+                    mb.tube((x+dx, y, -1.41), (x+dx, y, -1.345), 0.055, 0.055,
+                            6, "st_steel_plain", cap1=True, mat=ATLAS)
+        else:
+            abox(mb, x-0.32, -0.52, -1.46, x+0.32, 0.52, -1.23, "st_steel_plain", skip="z-")
+    return mb
+
+
+def flyover_footing(lod):
+    """Level pile cap. The deep skirt is buried on the downhill side too."""
+    mb = MB()
+
+    def ring(x, y, z):
+        half = [(-x+0.38, -y), (x-0.38, -y), (x, -y+0.38), (x, y-0.38)]
+        return [(s*u, s*v, z) for s in (1, -1) for u, v in half]
+
+    bottom = ring(2.75, 1.96, -6)
+    rings = [bottom]
+    if lod < 2:
+        rings.append(ring(2.75, 1.96, -0.23))
+    rings.append(ring(2.53, 1.74, 0))
     for a, b in zip(rings, rings[1:]):
         for i in range(8):
             tq(mb, [a[i-1], a[i], b[i], b[i-1]], "st_concrete", CONC)
     tq(mb, rings[-1], "st_concrete", CONC)
-    if lod < 2:
-        tbox(mb, -9.06, -1.42, -1.81, 9.06, 1.42, -1.64, "st_concrete", CONC)
-    for x in (-8.62, 8.62):
-        tbox(mb, x-0.39, -0.68, -1.65, x+0.39, 0.68, -1.42, "st_concrete", CONC)
-        abox(mb, x-0.31, -0.48, -1.42, x+0.31, 0.48, -1.23, "st_steel_plain")
-        if lod == 0:
-            for z in (-1.42, -1.27):
-                abox(mb, x-0.36, -0.54, z, x+0.36, 0.54, z+0.04, "st_steel_plain")
     return mb
 
 
@@ -553,6 +625,7 @@ def main():
     a = fam.add("steel_deck", steel_deck, mats, ao=free, info=dict(pivot="road centre line at road level", tile="2.0 m along +X"))
     shade(a, lambda x, y, z: 0.7 if z < -0.25 else 1.0)
     fam.add("flyover_pier", flyover_pier, mats, ao=free, bevel=0.025, info=dict(pivot="road centre at deck level, X across the road"))
+    fam.add("flyover_footing", flyover_footing, mats, ao=free, bevel=0.025, info=dict(pivot="top of pile cap, X across the road"))
     span = dict(pivot="crown of the arch on the centre line; X across the lower road (span 19.8 m, rise 2.6 m)", tile="2.0 m along +Y; shear X to follow a skew crossing")
     a = fam.add("arch_vault", arch_vault, mats, ao=free, info=span)
     shade(a, lambda x, y, z: 0.62)

@@ -74,7 +74,7 @@ static func build(f: TrackFurniture, pacer: BuildPacer = null) -> void:
 			var density := noise.get_noise_2dv(p)
 			if density > rng.randf_range(-0.08, 0.32) and not Playground.contains(Vector3(p.x, 0.0, p.y), 30.0):
 				flat.append(p)
-	var shade := await _shade(f.track.surfaces.terrain_material, area, flat, pacer)
+	var shade := await _shade(f, area, flat, pacer)
 	# The desktop forest has its own 3D undergrowth. On the portable
 	# renderer, put low shrubs in the shade of the existing trees. Keep
 	# one height query and one MultiMesh per tile for both canopy layers.
@@ -149,21 +149,53 @@ static func build(f: TrackFurniture, pacer: BuildPacer = null) -> void:
 		if light:
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(node)
+	if not f.bank_scrub.is_empty():
+		f.bank_cards = preload("flyover_planting.gd").cards(f, quad)
+		root.add_child(f.bank_cards)
 	f.apply_groves(shade)
 
 
 ## Root contact remains visible beyond the cascades and on devices without
 ## foliage shadows. A single R8 texel per two metres, sampled at terrain
 ## vertices. Overlapping crowns leave some skylight at the forest floor.
-static func _shade(ground: ShaderMaterial, area: Rect2, trees: PackedVector2Array, pacer: BuildPacer) -> Image:
+static func _shade(f: TrackFurniture, area: Rect2, trees: PackedVector2Array, pacer: BuildPacer) -> Image:
+	var ground := f.track.surfaces.terrain_material
 	var size := Vector2i((area.size * 0.5).ceil())
 	var shade := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
 	shade.fill(Color.WHITE)
 	await shade_roots(shade, area.position, trees, pacer)
-	shade.convert(Image.FORMAT_R8)
+	f.bank_scrub = preload("flyover_planting.gd").plant(f, shade)
+	finish_shade(f, shade)
 	ground.set_shader_parameter("canopy_shade", ImageTexture.create_from_image(shade))
 	ground.set_shader_parameter("woodland_rect", Vector4(area.position.x, area.position.y, 2 * size.x, 2 * size.y))
 	return shade
+
+
+## Use the second channel of the canopy map only on tracks with open
+## spans. R is ambient light, G marks cut slopes and the exposed footing.
+## Rebuild it after either the portable or the detailed forest is stamped.
+static func finish_shade(f: TrackFurniture, shade: Image) -> void:
+	shade.convert(Image.FORMAT_R8)
+	var structures := f.track.structures
+	if structures == null or structures.footings.is_empty():
+		return
+	shade.convert(Image.FORMAT_RG8)
+	f.track.surfaces.terrain_material.set_shader_parameter("has_footings", true)
+	var origin := f.track.bounds.grow(BORDER).position
+	for xf in structures.footings:
+		var centre := (Vector2(xf.origin.x, xf.origin.z) - origin) * 0.5 - Vector2.ONE * 0.5
+		var across := Vector2(xf.basis.x.x, xf.basis.x.z)
+		for z in range(-10, 11):
+			for x in range(-10, 11):
+				var px := Vector2i(centre.round()) + Vector2i(x, z)
+				var d := (Vector2(px) - centre) * 2.0
+				var local := Vector2(absf(d.dot(across)), absf(d.cross(across)))
+				var dist := (local - Vector2(2.75, 1.96)).max(Vector2.ZERO).length()
+				var light := lerpf(0.38, 1.0, smoothstep(0.0, 2.6, dist))
+				var bank := 0.48 * (1.0 - smoothstep(6.0, 17.0, dist))
+				var soil := bank + 0.52 * (1.0 - smoothstep(0.3, 3.7, dist))
+				var old := shade.get_pixelv(px)
+				shade.set_pixelv(px, Color(minf(old.r, light), maxf(old.g, soil), 0.0))
 
 
 static func shade_roots(shade: Image, origin: Vector2, trees: PackedVector2Array, pacer: BuildPacer, near := false) -> void:

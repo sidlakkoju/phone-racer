@@ -182,6 +182,7 @@ func _request_models() -> PackedStringArray:
 		var variant := TrackStructures.variant_for(layout_hash(), k, int(crossings[k + 2]))
 		if int(crossings[k + 2]) == TrackStructures.FLYOVER:
 			names.append("flyover_pier")
+			names.append("flyover_footing")
 		var spec: Dictionary = TrackStructures.VARIANTS[variant]
 		for key in ["portal", "lining", "parapet", "deck"]:
 			if spec.has(key):

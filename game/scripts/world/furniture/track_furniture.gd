@@ -110,6 +110,8 @@ var probe_boxes: Array = []
 var lit_count := -1
 var garages: PitGarages
 var woodland_material: ShaderMaterial
+var bank_scrub: Array[Transform3D] = []
+var bank_cards: MultiMeshInstance3D
 var _groves: RefCounted
 var _wet := false
 var pit_half := BUILDING_LENGTH * 0.5
@@ -184,6 +186,8 @@ func set_lighting(preset: SkyPreset) -> void:
 	FurnitureMaterials.set_wet(_wet)
 	if woodland_material != null:
 		woodland_material.set_shader_parameter("rain_sun", preset.sun_direction() if _wet else Vector3.ZERO)
+	if bank_cards != null:
+		(bank_cards.material_override as ShaderMaterial).set_shader_parameter("rain_sun", preset.sun_direction() if _wet else Vector3.ZERO)
 	if _groves != null:
 		_groves.set_wet(_wet)
 	if _lights == null and DisplayServer.get_name() != "headless":
@@ -1476,6 +1480,8 @@ func apply_groves(shade: Image = null) -> void:
 	if woodland_material == null:
 		return
 	var active := Graphics.realistic()
+	if bank_cards != null:
+		bank_cards.visible = not active
 	if active and _groves == null:
 		_groves = load("res://tools/woodland/groves.gd").new()
 		_groves.plant(self, shade)

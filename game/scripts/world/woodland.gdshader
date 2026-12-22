@@ -1,7 +1,13 @@
 shader_type spatial;
+#ifdef BANK_SCRUB
+render_mode cull_disabled, specular_disabled, skip_vertex_transform;
+#define NO_FLOOD_CARS
+#include "res://scripts/world/flood.gdshaderinc"
+#else
 // A sun-facing card casts onto the ground but would cut a straight seam
 // across its camera-facing counterpart. Use baked occlusion on the crown.
 render_mode cull_disabled, specular_disabled, shadows_disabled, skip_vertex_transform;
+#endif
 
 // Albedo with baked skylight occlusion. RGB operations below are simple
 // multipliers; the engine handles the sRGB conversion on Compatibility.
@@ -48,6 +54,9 @@ void vertex() {
 	vec3 pos = MODEL_MATRIX[3].xyz + right * (VERTEX.x + lean * height) * MODEL_MATRIX[0].x;
 	pos.xz += sway;
 	pos.y += height * MODEL_MATRIX[1].y;
+#ifdef BANK_SCRUB
+	pos.y += dot(pos.xz - MODEL_MATRIX[3].xz, vec2(MODEL_MATRIX[0].y, MODEL_MATRIX[2].y));
+#endif
 	VERTEX = (VIEW_MATRIX * vec4(pos, 1.0)).xyz;
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	UV.x = INSTANCE_CUSTOM.w < 0.5 ? 1.0 - UV.x : UV.x;
@@ -79,6 +88,11 @@ void fragment() {
 	float shade = 0.38 + 0.32 * exposed + 0.34 * tip;
 #endif
 	ALBEDO = leaf.rgb * tint * shade;
+#ifdef BANK_SCRUB
+	vec3 up = vec3(0.0, 1.0, 0.0);
+	vec3 world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	EMISSION = srgb_out(flood_light(world, up, lin3(ALBEDO), 1.0, CAMERA_POSITION_WORLD) * exposed);
+#endif
 	BACKLIGHT = ALBEDO * vec3(0.87, 1.0, 0.67) * exposed * (0.21 + 0.5 * tip);
 	ROUGHNESS = 1.0;
 	ALPHA = leaf.a;

@@ -103,6 +103,11 @@ var runs: Array[Dictionary] = []
 var keep_clear := {}
 ## 1 where the rail hugs a flyover, fading to 0 on either approach.
 var flyover_blend := PackedFloat32Array()
+## Only the upper runs and their links. The wider blend also covers
+## lower roads and can reach an unrelated bridge or tunnel.
+var flyover_decks := PackedByteArray()
+## Level pile caps, also used to locate the disturbed earth on the bank.
+var footings: Array[Transform3D] = []
 var _lower_walls := {}
 ## Crossing offset -> first and last parapet joint. Several crossings may
 ## share a single deck, with just two sets of barrier links between them.
@@ -156,6 +161,7 @@ func build(pacer: BuildPacer = null) -> void:
 		keep_clear[sd] = clear
 		_lower_walls[sd] = clear.duplicate()
 	flyover_blend.resize(_n)
+	flyover_decks.resize(_n)
 	var c := track.crossings
 	var flyovers := {}
 	for k in range(0, c.size(), 5):
@@ -211,6 +217,8 @@ func build(pacer: BuildPacer = null) -> void:
 			var clear: PackedByteArray = keep_clear[sd]
 			for j in range(x.first - LINK_POINTS + 1, x.last + LINK_POINTS):
 				clear[x.oi(j)] = 1
+				if kind == FLYOVER:
+					flyover_decks[x.oi(j)] = 1
 			if kind != FLYOVER:
 				for m in range(-TRACE_REACH, TRACE_REACH + 1):
 					if x.has_wall(sd, m) or absf(m * MODULE) <= x.cover_half + MODULE:
@@ -548,6 +556,13 @@ func _flyover(x: Crossing) -> void:
 			placed.append(k)
 			var along := Crossing.flat(track.tangents[x.oi(k)])
 			_emit("flyover_pier", Transform3D(Basis(x.ocross(k), Vector3.UP, -along), p))
+			# The bearing seats follow the camber. The foundation stays
+			# level and can be partially buried on the uphill side.
+			if h > 4.4:
+				var top := p - Vector3.UP * maxf(h - 0.48, 4.4)
+				var footing := Transform3D(Basis(x.oside(k), Vector3.UP, -along), top)
+				footings.append(footing)
+				_emit("flyover_footing", footing)
 			_collide(Vector3(4.0, h, 2.4), Transform3D(Basis(x.oside(k), Vector3.UP, -along), p - Vector3.UP * (h * 0.5 + 2.0)))
 
 
@@ -1257,7 +1272,7 @@ func _flush(pacer: BuildPacer = null) -> void:
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.mesh = mesh
-			mm.use_custom_data = asset in ["portal_box", "pilaster_concrete", "flyover_pier"]
+			mm.use_custom_data = asset in ["portal_box", "pilaster_concrete", "flyover_pier", "flyover_footing"]
 			# As with the barrier trims, Compatibility needs white instance
 			# colours alongside custom data to preserve the baked vertex AO.
 			mm.use_colors = mm.use_custom_data and RenderingServer.get_current_rendering_method() == "gl_compatibility"
@@ -1267,9 +1282,17 @@ func _flush(pacer: BuildPacer = null) -> void:
 				if mm.use_custom_data:
 					var p: Vector3 = xfs[i].origin
 					var top := p.y
-					if asset != "flyover_pier":
-						top += HEAD if asset == "portal_box" else 0.25
-					mm.set_instance_custom_data(i, Color(track.surface_height(p.x, p.z), top, 0.0, 0.0))
+					match asset:
+						"portal_box": top += HEAD
+						"pilaster_concrete": top += 0.25
+						"flyover_pier": top -= 1.64
+					var levels := Color(track.surface_height(p.x, p.z), top, 0.0, 0.0)
+					if asset == "flyover_footing":
+						# Carry the slope in the spare channels so the splash
+						# line climbs the side of the cap with the ground.
+						levels.b = (track.surface_height(p.x + 2.0, p.z) - track.surface_height(p.x - 2.0, p.z)) * 0.25
+						levels.a = (track.surface_height(p.x, p.z + 2.0) - track.surface_height(p.x, p.z - 2.0)) * 0.25
+					mm.set_instance_custom_data(i, levels)
 					if mm.use_colors:
 						mm.set_instance_color(i, Color.WHITE)
 			var mi := MultiMeshInstance3D.new()

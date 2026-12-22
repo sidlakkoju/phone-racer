@@ -91,12 +91,16 @@ uniform float mow_contrast = 0.045;
 uniform sampler2D canopy_shade : filter_linear, repeat_disable, hint_default_white;
 uniform vec4 woodland_rect = vec4(0.0, 0.0, 1.0, 1.0);
 varying float shade;
+uniform bool has_footings = false;
+varying float bank_soil;
 varying vec3 world_pos;
 varying vec3 world_nrm;
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	shade = textureLod(canopy_shade, (world_pos.xz - woodland_rect.xy) / woodland_rect.zw, 0.0).r;
+	vec2 cover = textureLod(canopy_shade, (world_pos.xz - woodland_rect.xy) / woodland_rect.zw, 0.0).rg;
+	shade = cover.r;
+	bank_soil = has_footings ? cover.g : 0.0;
 	world_nrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
@@ -289,6 +293,16 @@ void fragment() {
 	float verge = (1.0 - smoothstep(half_width + curb_width + 0.5, half_width + curb_width + 4.0 + 2.0 * n_hi, ad)) * step(half_width, ad);
 	float cut = verge * corner * inside * smoothstep(0.55, 0.8, n_hi + n_mid * 0.3);
 	float dirt = smoothstep(0.86, 0.94, n_lo * 0.5 + n_cell * 0.15 + n_mid * 0.45) * (1.0 - near) * 0.05 + smoothstep(0.36, 0.46, slope + (n_hi - 0.5) * 0.1) * (1.0 - rock) * 0.25 * (1.0 - near) + cut * 0.15;
+	// A strip of disturbed earth at each pile cap, broken into outcrops
+	// farther up the cut. Reuse the outfield noise and rock projection.
+	if (bank_soil > 0.0) {
+		float patch = (clumps.r - 0.5) * 0.55 + (clumps.g - 0.5) * 0.32 + (n_hi - 0.5) * 0.18;
+		float bank = smoothstep(0.0, 0.48, bank_soil);
+		float apron = smoothstep(0.57, 0.96, bank_soil + patch * 0.69);
+		float exposure = slope + 0.7 * patch;
+		rock = max(rock, bank * smoothstep(0.24, 0.42, exposure));
+		dirt = max(dirt, max(apron, bank * 0.68 * smoothstep(0.11, 0.34, exposure)));
+	}
 	// Worn shoulders expose earth where the grass thins out. Follow
 	// the tuft mask and leave a soft contact line at the tarmac.
 	float scuff = worn * smoothstep(0.25, 0.77, 0.64 * clumps.g + 0.36 * (1.0 - n_hi) + 0.12 * corner);
@@ -298,7 +312,8 @@ void fragment() {
 		vec4 da = lin4(textureGrad(dirt_ar, wp / 3.0, wx / 3.0, wy / 3.0));
 		vec4 dn = NH(dirt_nh, wp / 3.0, wx / 3.0, wy / 3.0);
 		float hb = clamp(dirt * 1.6 - 0.3 + (dn.a - 0.5) * 0.8, 0.0, 1.0);
-		albedo = mix(albedo, da.rgb, hb);
+		vec3 earth = mix(da.rgb, vec3(dot(da.rgb, vec3(0.28, 0.53, 0.19))) * vec3(0.84, 0.8, 0.74), bank_soil * 0.73);
+		albedo = mix(albedo, earth, hb);
 		nh = mix(nh, dn, hb);
 	}
 	if (rock > 0.001) {

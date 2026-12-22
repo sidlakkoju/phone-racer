@@ -1,5 +1,9 @@
 shader_type spatial;
 render_mode cull_disabled;
+#ifdef BANK_SCRUB
+#define NO_FLOOD_CARS
+#include "res://scripts/world/flood.gdshaderinc"
+#endif
 
 // The high part of the alpha range carries the light reaching each
 // branch. RGB encodes an outward normal for its curved leaf cluster.
@@ -116,6 +120,11 @@ void fragment() {
 		translucency = (0.16 + tip * 0.84) * (0.34 + exposed * 0.66);
 		ROUGHNESS = 0.85 - 0.21 * tip - wet * (0.15 * exposed + 0.23 * tip);
 		SPECULAR = 0.11 + 0.24 * wet * tip;
+#ifdef BANK_SCRUB
+		vec3 world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		vec3 n = normalize(vec3(0.0, 1.3, 0.0) + mat3(INV_VIEW_MATRIX) * NORMAL);
+		EMISSION = flood_light(world, n, ALBEDO, ROUGHNESS, CAMERA_POSITION_WORLD) * (0.26 + 0.65 * exposed);
+#endif
 	}
 	// Complementary screen-door coverage. All the overlapping leaves
 	// of a tree agree, so a dense canopy cannot fill the fade back in.

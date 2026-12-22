@@ -13,6 +13,7 @@ const SCRUB_FADE := Vector2(82.0, 136.0)
 
 var layer := Node3D.new()
 var leaves := ShaderMaterial.new()
+var bank_leaves: ShaderMaterial
 var soil: ShaderMaterial
 var horizon: ShaderMaterial
 var basic_horizon: Shader
@@ -41,7 +42,7 @@ func plant(f: TrackFurniture, shade: Image) -> void:
 		shade = distant_shade.get_image()
 	shade.convert(Image.FORMAT_RGBA8)
 	Woodland.shade_roots(shade, f.track.bounds.grow(Woodland.BORDER).position, roots, null, true)
-	shade.convert(Image.FORMAT_R8)
+	Woodland.finish_shade(f, shade)
 	full_shade = ImageTexture.create_from_image(shade)
 	var crowns: Array[Transform3D] = []
 	var colours := PackedColorArray()
@@ -49,6 +50,18 @@ func plant(f: TrackFurniture, shade: Image) -> void:
 		_batch(tile.y, meshes[hash(tile) & 1][tile.y], cells[tile], crowns, colours)
 	_distant_crowns(crowns, colours)
 	_backdrop(f)
+	if not f.bank_scrub.is_empty():
+		# Only plants next to the road need the circuit's floodlight maps.
+		bank_leaves = ShaderMaterial.new()
+		bank_leaves.shader = Graphics.shader("res://tools/woodland/grove.gdshader", false, "BANK_SCRUB")
+		bank_leaves.set_shader_parameter("canopy", ATLAS)
+		bank_leaves.set_shader_parameter("scrub_fade", SCRUB_FADE)
+		cells.clear()
+		for xf in f.bank_scrub:
+			var tile := Vector2i(floori(xf.origin.x / CELL), floori(xf.origin.z / CELL))
+			cells.get_or_add(tile, []).append(xf)
+		for tile: Vector2i in cells:
+			_batch(Kind.SCRUB, meshes[hash(tile) & 1][Kind.SCRUB], cells[tile], crowns, colours, bank_leaves)
 
 
 ## Fill the far slopes with a succession of saplings below taller trees.
@@ -168,6 +181,8 @@ func set_wet(wet: bool) -> void:
 	leaves.set_shader_parameter("scrub_fade", SCRUB_FADE)
 	leaves.set_shader_parameter("bark", preload("res://tools/rain/assets/bark_diff.jpg"))
 	leaves.set_shader_parameter("wet", 1.0 if wet else 0.0)
+	if bank_leaves != null:
+		bank_leaves.set_shader_parameter("wet", float(wet))
 
 
 func activate(enabled: bool) -> void:
@@ -214,7 +229,7 @@ func _place(cells: Dictionary, kind: Kind, base: Vector3, width: float, height: 
 	cells[cell].append(Transform3D(turn * Basis.from_scale(Vector3(width, height, width)), base))
 
 
-func _batch(kind: Kind, mesh: Mesh, poses: Array, crowns: Array[Transform3D], colours: PackedColorArray) -> void:
+func _batch(kind: Kind, mesh: Mesh, poses: Array, crowns: Array[Transform3D], colours: PackedColorArray, material: ShaderMaterial = null) -> void:
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_3D
 	batch.use_custom_data = true
@@ -254,6 +269,7 @@ func _batch(kind: Kind, mesh: Mesh, poses: Array, crowns: Array[Transform3D], co
 		radius_sq = maxf(radius_sq, bounds.get_center().distance_squared_to(pose.origin))
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = batch
+	node.material_override = material
 	if kind == Kind.SCRUB:
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var reach := SCRUB_FADE.y if kind == Kind.SCRUB else TREE_FADE.y
