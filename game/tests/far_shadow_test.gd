@@ -22,7 +22,6 @@ const RECEIVERS := [
 	["far road", "res://scripts/world/road.gdshader", "NO_FLOOD NO_PIT GROUND_AA"],
 	["kerb", "res://scripts/world/curb.gdshader", "NO_FLOOD GROUND_AA"],
 	["terrain", "res://scripts/world/terrain.gdshader", "NO_FLOOD GROUND_AA"],
-	["turf", "res://scripts/world/structure_turf.gdshader", "NO_FLOOD"],
 	["pad", "res://scripts/world/playground_pad.gdshader", ""],
 	["runway", "res://scripts/world/playground_runway.gdshader", ""],
 ]

@@ -180,6 +180,12 @@ void fragment() {
 	float tx = (f.g + 0.5) / point_count;
 	vec4 meta = texture(track_data, vec2(tx, 1.5 / data_rows));
 	vec4 edges = texture(track_data, vec2(tx, 2.5 / data_rows));
+	// Raised fill shares the outfield material. Don't project the kerbs,
+	// worn shoulder or gravel of a road underneath onto the tunnel roof.
+	float raised = smoothstep(0.02, 0.45, UV2.x);
+	ad = mix(ad, max(ad, half_width + curb_width + 4.0), raised);
+	meta *= 1.0 - raised;
+	edges.rgb *= 1.0 - raised;
 
 	vec4 n_big = texture(noise_map, wp * 0.0021);
 	float n_lo = n_big.r;

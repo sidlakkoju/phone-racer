@@ -86,6 +86,30 @@ fn crossings_are_grade_separated_within_the_elevation_rules() {
 }
 
 #[test]
+fn the_visible_bank_stays_behind_the_underpass_walls() {
+    let stroke = curve(300, |t| (360.0 * t.sin(), 60.0 * (2.0 * t).sin()));
+    let clean = clean_sketch(&stroke, &SketchParams::default()).unwrap();
+    let t = Track::with_elevation(&clean.control_points, DEFAULT_ORIGIN_OFFSET, &ElevationParams { candidates: 1, ..Default::default() });
+    let c = &t.crossings[0];
+    let view = t.terrain_view(2).unwrap();
+    // Sample the inner face of the lining, including between its joints where a
+    // diagonal through one high vertex can poke several metres into the tunnel.
+    let reach = c.span as i64;
+    for k in -reach..reach {
+        let i = (c.under as i64 + k).rem_euclid(t.n() as i64) as usize;
+        let j = (i + 1) % t.n();
+        for lat in [-9.9, 9.9] {
+            let wall = |i: usize| t.points[i] + t.sides[i] * lat;
+            for step in 0..10 {
+                let p = wall(i).lerp(wall(j), step as f64 / 10.0);
+                let rise = view.height_at(p.x, p.z).unwrap() - p.y;
+                assert!(rise < 0.35, "bank protrudes {rise:.2} m at {k}, {lat} m across");
+            }
+        }
+    }
+}
+
+#[test]
 fn gravel_beside_a_crossing_cannot_cut_into_the_other_road() {
     let stroke = curve(240, |t| (320.0 * t.sin(), 170.0 * (2.0 * t).sin()));
     let clean = clean_sketch(&stroke, &SketchParams::default()).unwrap();

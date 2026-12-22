@@ -7,7 +7,7 @@ extends SceneTree
 ##     the front and the back face, top and bottom (a gap or an overlap either way);
 ##   - collision: stretches of a wall's face with no WALL_LAYER box behind them;
 ##   - ground: pieces whose base floats above the ground or is buried in it, walls whose
-##     foot shows, pieces standing on the road;
+##     foot shows, unsupported edges of the embankment, pieces standing on the road;
 ##   - ends: parapets that do not meet a barrier.
 ##
 ##   PHONE_RACER_PORT=0 godot --headless --path game --script res://tests/structure_audit.gd
@@ -170,6 +170,16 @@ func _audit_structures() -> void:
 	if track.structures == null:
 		return
 	var s := track.structures
+	for i in s.variants.size():
+		# Only a retained bridge (0) or a tunnel (1) needs banks.
+		# An open flyover can use the same deck kit without any fill.
+		if int(track.crossings[5 * i + 2]) not in [0, 1]:
+			continue
+		var ground := s.get_node_or_null("Crossing%d_%s/Ground" % [i, s.variants[i]]) as MeshInstance3D
+		if ground == null:
+			_fail("missing embankment", "crossing %d" % i, 1.0)
+		else:
+			_bank_edges(ground, i)
 	var parapet_ends: Array = []
 	var parapet_faces: Array[Transform3D] = []
 	var link_faces: Array[Transform3D] = []
@@ -239,6 +249,44 @@ func _audit_structures() -> void:
 			best = minf(best, Vector2(p.x - q.x, p.z - q.z).length())
 		if best > END_TOL:
 			_fail("open end: parapet", "at (%.0f, %.0f), nearest barrier end %.2f m away" % [p.x, p.z, best], best)
+
+
+## A boundary of the fill must be buried or inside the retaining structure.
+## Count shared edges by vertex index so this catches open seams as well as
+## the long unsupported ledge at the end of the old shelf.
+func _bank_edges(ground: MeshInstance3D, crossing: int) -> void:
+	if ground.material_override != track.surfaces.terrain_material:
+		_fail("embankment material", "crossing %d" % crossing, 1.0)
+	var arrays := ground.mesh.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	# The headwall over the opening has no collision box. Each end frame
+	# of the lining is centred at the crown on the front of that wall.
+	var portals: Array[Transform3D] = []
+	for run: Dictionary in track.structures.runs:
+		if run.crossing == crossing and run.name == "lining":
+			portals = [run.pieces.front()[1].affine_inverse(), run.pieces.back()[2].affine_inverse()]
+	var edges := {}
+	for i in indices.size():
+		var a := indices[i]
+		var b := indices[i - 2 if i % 3 == 2 else i + 1]
+		var edge := Vector2i(mini(a, b), maxi(a, b))
+		edges[edge] = edges.get(edge, 0) + 1
+	for edge: Vector2i in edges:
+		if edges[edge] != 1:
+			continue
+		for t: float in [0.0, 0.5, 1.0]:
+			var p := vertices[edge.x].lerp(vertices[edge.y], t)
+			var h := p.y - track.surface_height(p.x, p.z)
+			if h <= FLOAT_TOL or _covered(p):
+				continue
+			var inside := false
+			for portal in portals:
+				var q := portal * p
+				if absf(q.z) < 0.8 and absf(q.x) <= TrackStructures.TUNNEL_HALF and q.y > 0.0 and q.y < TrackStructures.HEAD:
+					inside = true
+			if not inside:
+				_fail("floating fill", "crossing %d at %s" % [crossing, p], h)
 
 
 ## The deck must be closed from the road's edge to the parapet: the road mesh ends at

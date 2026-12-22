@@ -948,6 +948,33 @@ impl Track {
         if cover <= 0.0 {
             return Some(h);
         }
+        // At a skew crossing a single triangle of the high bank can stick through
+        // the lower road's lining. Keep the drawn verge at the lower road grade
+        // through the wall plus one cell diagonal. Leave the heightfield used by
+        // the wheels and the structure's own cliff trace untouched.
+        let wall = HALF_WIDTH + CURB_WIDTH + 2.0;
+        let margin = wall + t.cell * std::f64::consts::SQRT_2;
+        let radius = (margin / t.cell).ceil() as i64 + 1;
+        for c in &self.crossings {
+            let span = c.span as i64 + 2;
+            for offset in -span..=span {
+                let k = wrapi(c.under as i64 + offset, self.n());
+                let p = self.points[k];
+                let ci = ((p.x - t.x0) / t.cell).round() as i64;
+                let cj = ((p.z - t.z0) / t.cell).round() as i64;
+                for j in (cj - radius).max(0)..=(cj + radius).min(t.nz as i64 - 1) {
+                    for i in (ci - radius).max(0)..=(ci + radius).min(t.nx as i64 - 1) {
+                        let d = DVec3::new(t.x0 + i as f64 * t.cell - p.x, 0.0, t.z0 + j as f64 * t.cell - p.z);
+                        let lat = d.dot(self.sides[k]);
+                        if lat.abs() > margin || lat.abs() < HALF_WIDTH + CURB_WIDTH || d.dot(self.tangents[k]).abs() > SAMPLE_SPACING {
+                            continue;
+                        }
+                        let v = &mut h[j as usize * t.nx + i as usize];
+                        *v = v.min((self.heights[k] + lat * self.bank[k] + 0.2) as f32);
+                    }
+                }
+            }
+        }
         let mut sunk = vec![false; h.len()];
         self.mark_near(t, cover, 1, 0.0, |i, j| sunk[j * t.nx + i] = true);
         for (v, s) in h.iter_mut().zip(sunk) {
