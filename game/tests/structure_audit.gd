@@ -441,6 +441,13 @@ func _audit_furniture() -> void:
 			_fail("road: furniture on the road", "%s at (%.0f, %.0f)" % [it[0], (it[2] as Transform3D).origin.x, (it[2] as Transform3D).origin.z], 1.0)
 		if not in_run.has(it):
 			_single_ground(it)
+		if it[3] == "sponsor_board":
+			# The print must clear the wall, with the wall just behind it.
+			var xf: Transform3D = it[2]
+			for x in [0.1, 3.0, 5.9]:
+				var face := xf * Vector3(x, 0.5, 0.0)
+				if _covered(face) or not _covered(face - xf.basis.z.normalized() * 0.32):
+					_fail("sponsor: panel off barrier face", "%s at %s" % [it[0], face], 1.0)
 
 
 func _family(fam: String) -> String:
