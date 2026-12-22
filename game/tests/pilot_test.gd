@@ -233,6 +233,17 @@ func _run() -> void:
 	await _wait(90)
 	var pad := touch._r("stick")
 	_check(pad.has_area() and pad.end.x < gas.x, "stick appears left of the throttle on takeoff")
+	# A custom Boost on the right must remain reachable when the stick appears.
+	var center := pad.get_center() / touch.size
+	drive.hud_layout._saved["boost"] = Vector3(center.x, center.y, 1.0)
+	await _wait(4)
+	var shifted := touch._r("stick")
+	_check(shifted.has_area() and not shifted.intersects(touch._r("boost")), "stick clears a repositioned Boost")
+	touch._down(3, pad.get_center())
+	_check(touch._owned("boost"), "airborne Boost responds at its new position")
+	touch._up(3, pad.get_center(), false)
+	drive.hud_layout._saved.erase("boost")
+	await _wait(4)
 	touch._down(3, pad.get_center())
 	touch._move(3, pad.get_center() + pad.size * Vector2(1, -1))
 	await _wait(6)

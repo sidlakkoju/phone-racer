@@ -34,6 +34,7 @@ const SPIN_ANGLE := 50.0
 const SPIN_SPEED := 6.0
 const CRASH_DECEL := 30.0
 const PAUSE_SIZE := 44.0
+const ROCKET_WIDTH := 132.0
 const COACH_RUNS := 3
 const TOUCH_PREFS := "user://touch_coach.cfg"
 const UI_HEIGHT := 720
@@ -426,20 +427,34 @@ func _layout() -> Dictionary:
 		l[key] = drive.hud_layout.place(key, l[key])
 	if drive.rocket_available():
 		var x := maxf(s.x * 0.15, left + 56.0 * u)
-		var w := minf(132.0 * u, s.x * 0.36 - x)
+		var w := minf(ROCKET_WIDTH * u, s.x * 0.36 - x)
 		var y := minf(safe.end.y, s.y - 16.0 * u)
 		var span := minf(186.0 * u, s.y * 0.42)
 		var gap := span * 0.15
 		var split := y - span * 0.60
-		# The hit areas meet. The lower three quarters of the visual gap belong to Fly.
-		l["boost_hit"] = Rect2(x, y - span, w, span * 0.40)
-		l["fly_hit"] = Rect2(x, split, w, y - split)
-		l["boost"] = l.boost_hit.grow_individual(0, 0, 0, -gap * 0.25)
-		l["fly"] = l.fly_hit.grow_individual(0, -gap * 0.75, 0, 0)
+		var boost_hit := Rect2(x, y - span, w, span * 0.40)
+		var fly_hit := Rect2(x, split, w, y - split)
+		var boost := boost_hit.grow_individual(0, 0, 0, -gap * 0.25)
+		var fly := fly_hit.grow_individual(0, -gap * 0.75, 0, 0)
+		l["boost"] = drive.hud_layout.place("boost", boost)
+		l["fly"] = drive.hud_layout.place("fly", fly)
+		# Bridge the original gap (mostly Fly), but leave the space between
+		# independently placed buttons free for other controls.
+		var stacked := boost.is_equal_approx(l.boost) and fly.is_equal_approx(l.fly)
+		l["boost_hit"] = boost_hit if stacked else l.boost
+		l["fly_hit"] = fly_hit if stacked else l.fly
 		var edge := s.x - maxf(s.x * 0.15, right + 56.0 * u)
 		var diameter := minf(136.0 * u, edge - s.x * 0.60)
 		if flight_mode != FlightMode.IMU and drive.car.pilot_mode() != 0 and not paused():
-			l["stick"] = Rect2(edge - diameter, y - 46.0 * u - diameter, diameter, diameter)
+			var stick := Rect2(edge - diameter, y - 46.0 * u - diameter, diameter, diameter)
+			# A right-hand button should still be usable after takeoff.
+			if stick.intersects(l.boost) or stick.intersects(l.fly):
+				for alt_y: float in [y - diameter, top]:
+					var alt := Rect2(stick.position.x, alt_y, diameter, diameter)
+					if not alt.intersects(l.boost) and not alt.intersects(l.fly):
+						stick = alt
+						break
+			l["stick"] = stick
 	var sw := minf(540.0 * u, s.x - left - right - 24.0 * u)
 	var pad := 16.0 * u
 	var tile_h := 62.0 * u
@@ -590,14 +605,6 @@ func _down(index: int, p: Vector2) -> bool:
 		return _inspect_down(index, p)
 	if sheet_open():
 		return _sheet_down(index, p)
-	if _r("stick").has_point(p):
-		_claim(index, "released" if _owned("stick") else "stick", p)
-		return true
-	for key in ["boost", "fly"]:
-		if _r(key + "_hit").has_point(p):
-			_claim(index, key, p)
-			HapticsLink.tap()
-			return true
 	if _r("pause").grow(8.0 * _l["u"]).has_point(p):
 		_claim(index, "btn:pause", p)
 		springs.kick("press:pause", 0.9, 0.0)
@@ -607,6 +614,14 @@ func _down(index: int, p: Vector2) -> bool:
 			HapticsLink.tap()
 		_claim(index, "rewind", p)
 		return true
+	if _r("stick").has_point(p):
+		_claim(index, "released" if _owned("stick") else "stick", p)
+		return true
+	for key in ["fly", "boost"]:
+		if _r(key + "_hit").has_point(p):
+			_claim(index, key, p)
+			HapticsLink.tap()
+			return true
 	var cards := drive.car_controls
 	if cards != null and drive.camera.is_inside():
 		if cards.open_id == "display" and cards.card_rect.has_point(p):
@@ -933,6 +948,7 @@ func _draw() -> void:
 		return
 	if drive.hud_layout.visible:
 		_draw_feedback()
+		_draw_rocket_buttons()
 		_draw_pause_button()
 		_draw_rewind_pill()
 		return
@@ -947,27 +963,32 @@ func _draw() -> void:
 		return
 	_draw_coach()
 	_draw_feedback()
-	if drive.rocket_available():
-		var u: float = _l.u
-		for key: String in ["boost", "fly"]:
-			var r := _r(key)
-			var on := _owned(key)
-			var lift := key == "fly"
-			var ink := INK if lift or on else Color.WHITE
-			var fill := Graphite.CREAM if lift else Color(INK, 0.78)
-			Graphite.pill(self, r, Graphite.AMBER if on else fill, 12.0 * u)
-			var c := r.get_center()
-			var dir := Vector2.UP if lift else Vector2.RIGHT
-			var side := dir.orthogonal()
-			for i: int in [-1, 1]:
-				var tip := c + Vector2(-23 if lift else -32, 0) * u + dir * (2.0 + i * 3.0) * u
-				var base := tip - dir * 4.0 * u
-				draw_polyline(PackedVector2Array([base + side * 5 * u, tip, base - side * 5 * u]), ink, 2.5 * u, true)
-			label_c(c + Vector2(10, 6 if lift else 5) * u, key.to_upper(), _px(18 if lift else 15), ink, 800)
-		_draw_stick(u)
+	_draw_rocket_buttons()
+	_draw_stick(_l.u)
 	_draw_pause_button()
 	_draw_rewind_pill()
 	_draw_toast()
+
+
+func _draw_rocket_buttons() -> void:
+	for key: String in ["boost", "fly"]:
+		var r := _r(key)
+		if not r.has_area():
+			continue
+		var u := r.size.x / ROCKET_WIDTH
+		var on := _owned(key)
+		var lift := key == "fly"
+		var ink := INK if lift or on else Color.WHITE
+		var fill := Graphite.CREAM if lift else Color(INK, 0.78)
+		Graphite.pill(self, r, Graphite.AMBER if on else fill, 12.0 * u)
+		var c := r.get_center()
+		var dir := Vector2.UP if lift else Vector2.RIGHT
+		var side := dir.orthogonal()
+		for i: int in [-1, 1]:
+			var tip := c + Vector2(-23 if lift else -32, 0) * u + dir * (2.0 + i * 3.0) * u
+			var base := tip - dir * 4.0 * u
+			draw_polyline(PackedVector2Array([base + side * 5 * u, tip, base - side * 5 * u]), ink, 2.5 * u, true)
+		label_c(c + Vector2(10, 6 if lift else 5) * u, key.to_upper(), roundi((18 if lift else 15) * u), ink, 800)
 
 
 func _draw_stick(u: float) -> void:
@@ -1144,10 +1165,12 @@ func _draw_coach() -> void:
 		_shadow_text(Vector2(x, track.position.y + 3.0 * u), "100%", Graphite.mono(800), _px(11), Color.WHITE)
 		_shadow_text(Vector2(x, track.end.y + 3.0 * u), "0%", Graphite.mono(800), _px(11), Color.WHITE)
 		var c := track.get_center() + Vector2(dir * 96.0 * u, -4.0 * u)
-		if side == 0 and _r("boost").has_area():
-			c.y = minf(c.y, _r("boost").position.y - 38 * u)
 		if not _r("brake_zone" if side == 0 else "throttle_zone").has_point(c + Vector2(dir * 65.0 * u, 0)):
 			c.x = track.get_center().x - dir * 96.0 * u
+		for key in ["fly", "boost"]:
+			var button := _r(key)
+			if button.intersects(Rect2(c - Vector2(65, 22) * u, Vector2(130, 46) * u)):
+				c.y = button.position.y - 38 * u
 		_shadow_text(c, "Brake" if side == 0 else "Throttle", Graphite.title(), _px(22), Color.WHITE)
 		_shadow_text(c + Vector2(0, 19.0 * u), "TOUCH HIGHER FOR MORE", Graphite.caps(), _px(9), Color.WHITE)
 	var mid := _r("center").get_center().x

@@ -252,7 +252,7 @@ On desktop, **Settings → 3D resolution → Native** renders the 3D scene at fu
 During a drive, open **Pause → Edit layout**. On desktop, press **P** to pause. Your desktop and touch layouts are saved separately on this device.
 
 - Drag a display to move it. Drag a highlighted corner or use **− / +** to resize it. Use the arrows beside the name to select overlapping items. The tachometer follows the speedometer until you edit it separately.
-- On touchscreens, choose **Center pedals** for a middle grip. Drag each bar to place it, or drag just its top or bottom to change where full input or zero begins. Each pedal still works across its whole side. You can also move Pause and Rewind.
+- On touchscreens, choose **Center pedals** for a middle grip. Drag each bar to place it, or drag just its top or bottom to change where full input or zero begins. Each pedal still works across its whole side. You can also move Pause and Rewind. In the Roadster, drag **Boost** and **Fly** independently and resize each with a corner or **− / +**.
 - **Move panel** switches the editor between the top and bottom of the screen. **Reset** restores the selected item and **Reset all** restores the entire layout. Choose **Save** to keep changes or **Cancel** to discard them.
 - The editor uses the current driving view. On desktop, turn on **F1** details before pausing to arrange the additional free-drive displays. In a race, **M** or **F1** still controls whether the map is visible.
 

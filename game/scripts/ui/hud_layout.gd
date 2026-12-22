@@ -5,7 +5,8 @@ extends MenuDraw
 # center and a multiplier of the widget's responsive, unmodified size.
 const NAMES := {
 	"brake_track": "Brake", "throttle_track": "Throttle", "pause": "Pause",
-	"rewind_pill": "Rewind", "speedo": "Speedometer", "rpm": "Tachometer",
+	"boost": "Boost", "fly": "Fly", "rewind_pill": "Rewind",
+	"speedo": "Speedometer", "rpm": "Tachometer",
 	"map": "Minimap", "timer": "Timing", "position": "Position",
 	"wheels": "Tyres", "inputs": "Inputs", "link": "Telemetry",
 }
