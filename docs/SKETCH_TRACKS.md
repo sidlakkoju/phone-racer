@@ -1,6 +1,6 @@
 # Drawn tracks (prototype)
 
-The player draws a rough loop; the game turns it into a drivable circuit with elevation, kerbs, run-off, furniture, a racing line and a tuned AI. Where the drawing crosses itself, one road goes over the other on a bridge or through a tunnel, chosen at random per crossing.
+The player draws a rough loop and the game turns it into a drivable circuit with elevation, kerbs, run-off, furniture, a racing line and a tuned AI. Isolated crossings get bridges or tunnels. Where several roads meet, open flyovers carry the upper levels.
 
 This is a feasibility prototype on `claude/sketch-track`. The track pipeline was already driven entirely by control points, so most of the work is turning a drawing into good control points and teaching the ground, physics and AI about two roads at one place.
 
@@ -36,7 +36,11 @@ Feasible. Everything except the phone UI works end to end in the prototype:
 
 ## Crossings
 
-`find_crossings` finds where the sampled track crosses itself. Each crossing gets a structure, bridge or tunnel at random (seeded). The elevation then decides which road goes over.
+`find_crossings` finds where the sampled track crosses itself. Each isolated crossing gets a seeded choice of bridge or tunnel. Elevation decides which road goes over.
+
+**Repeated crossings.** If two crossings would share an approach, the generator groups their overlapping stretches along the lap, including across the start line. Each stretch has one place in the height order. For example, four passes through one point give six pairs of roads, three elevated decks and one road on the ground. The elevation search checks the gap across the whole overlap of each pair, including skewed approaches. It leaves room beyond the overlap for the deck to meet the hillside.
+
+The terrain follows the lowest road. Each continuous upper stretch gets one collision surface, one steel deck and two parapets. Hammerhead piers can stand only where the full cap clears every road below. Each overhead crossing still has its own sound region. On both the upper and lower roads the barriers stay close, so the game omits gravel traps and paved run-off there and keeps the racing line off the kerbs. Only drawings with a flyover need fresh line and tuning caches. Saved strokes and layout hashes stay the same.
 
 **One physical model for both.** The road on top always runs on a deck: the triangles in `Track::deck`, which `Track::ground_ray` raycasts alongside the terrain (the nearer hit wins) and which `collision_faces` gives to Jolt. The terrain ignores the over road along the deck span (`Terrain::build` takes a skip mask), so the ground follows the road underneath. A bridge and a tunnel differ only in their walls and looks. This keeps the terrain a heightfield and keeps the wheels, the AI tuner and the game on one surface model.
 
@@ -97,7 +101,7 @@ The track step lists the built-in circuit, the player's saved tracks (name, leng
 | `brick` | tunnel | brick vault with wall lights, brick portal with stone voussoirs and string course |
 | `green` | tunnel | precast concrete vault with ribs, stone headwall with a projecting concrete ring |
 
-`STRUCTURE_VARIANT=<name>` forces every crossing to one variant, changing its kind if need be (the roads and the collision of the deck do not change, only what is built around them). A comma-separated list gives each kind its own: `STRUCTURE_VARIANT=steel,brick`.
+`STRUCTURE_VARIANT=<name>` forces isolated crossings to one variant without changing the roads or deck collision. A comma-separated list such as `STRUCTURE_VARIANT=steel,brick` gives each kind its own variant. Stacked crossings always use the open steel kit so that a wall or portal cannot block another level.
 
 How a crossing is fitted:
 
@@ -107,7 +111,7 @@ How a crossing is fitted:
 - **Joints.** A kit module is modelled straight, so placing each one with its own rigid transform leaves a wedge open between neighbours on the outside of every bend, makes them overlap on the inside, and opens a step where the bank or the grade changes. Every run (deck, parapets, girders, return walls, retaining walls and copings, tunnel rings, linking barriers) is instead a list of joint frames, one per joint, and each module is bent between the two frames at its ends (`RunBend`, `game/scripts/world/run_bend.gd`): its start section is drawn in one frame and its end section in the next, so both modules at a joint put the same section in the same place. Deck frames carry the road's cross-fall, so parapets and slabs follow a banked deck; wall lines are mitred at every bend. The bent modules are baked into one mesh per eight modules and detail level.
 - **Deck surface.** The kit's footway starts 7.5 m from the centre line, but the road mesh ends at 6.5 m and kerbs only run through corners. `TrackStructures.deck_mesh` moves the footway's inner edge under the road's edge, so the deck is closed from the road to the parapet.
 - **Barriers.** Trackside barriers stop `LINK_POINTS` track points short of each deck end and wherever a tunnel, abutment or wing wall stands beside the lower road (`TrackStructures.keep_clear`); the structure is the barrier there. `link_barriers` carries each parapet on to the trackside barrier line with concrete barriers that swing out from the deck edge and settle onto the embankment. The first one takes the parapet's end section as its own, so the two meet square.
-- **Checking it.** `tests/structure_audit.gd` (headless) builds the built-in circuit and five drawn tracks with every kit variant and walks every run: the distance between each module's end and the next one's start on both faces, stretches of wall face with no collision box behind them, the deck's surface between road and parapet, wall feet above the ground, pieces that float, are buried or stand on the road, and parapets that do not meet a barrier. It exits 1 if anything is over tolerance. `tests/structure_shots.gd` takes close-ups of every crossing and of the tightest barrier bends.
+- **Checking it.** `tests/structure_audit.gd` (headless) builds the built-in circuit, five drawings with every kit variant and a five-level stack and walks every run: the distance between each module's end and the next one's start on both faces, stretches of wall face with no collision box behind them, the deck's surface between road and parapet, wall feet above the ground, pieces that float, are buried or stand on the road, and parapets that do not meet a barrier. It exits 1 if anything is over tolerance. `tests/structure_shots.gd` takes close-ups of every crossing and of the tightest barrier bends.
 - **Collision.** Parapets, retaining walls, tunnel walls, portal jambs and the linking barriers are boxes on `Car.WALL_LAYER` with friction 0.3. Nothing is added to the ground layer.
 - **Limits.** Beam and steel abutments stand as close as 9.2 m to the lower road's centre line and arch and tunnel walls at 9.9 m, inside the ±13.9 m of the brief below, because the cut's toe is there. The arch's crown is 1.55 m under the road rather than 1.3 m. Headroom is printed for each crossing when the track loads; it is lowest (about 3.3 m at 40°) on shallow crossings where the upper road is on a grade.
 

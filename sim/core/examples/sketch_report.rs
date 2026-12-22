@@ -121,7 +121,7 @@ fn svg(stroke: &[(f64, f64)], t: &Track) -> String {
     write!(s, r##"<path d="{}" fill="none" stroke="#f5c542" stroke-width="2" stroke-dasharray="6 4" opacity="0.8"/>"##, path(&raw)).unwrap();
     for c in &t.crossings {
         let p = t.points[c.over];
-        let col = if matches!(c.kind, racer_core::sketch::Structure::Bridge) { "#4aa3ff" } else { "#ff7a45" };
+        let col = if matches!(c.kind, racer_core::sketch::Structure::Tunnel) { "#ff7a45" } else { "#4aa3ff" };
         let k0 = (c.over + t.n() - c.span) % t.n();
         let k1 = (c.over + c.span) % t.n();
         write!(s, r##"<line x1="{:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}" stroke="{col}" stroke-width="{}"/>"##, t.points[k0].x, t.points[k0].z, t.points[k1].x, t.points[k1].z, HALF_WIDTH * 2.0 + 4.0).unwrap();
@@ -146,7 +146,7 @@ fn profile_svg(t: &Track) -> String {
     let d: String = (0..n).map(|i| format!("{}{:.1},{:.1}", if i == 0 { "M" } else { "L" }, t.station[i] * sx, y(t.heights[i]))).collect();
     write!(s, r##"<path d="{d}" fill="none" stroke="#ddd" stroke-width="1.5"/>"##).unwrap();
     for c in &t.crossings {
-        let col = if matches!(c.kind, racer_core::sketch::Structure::Bridge) { "#4aa3ff" } else { "#ff7a45" };
+        let col = if matches!(c.kind, racer_core::sketch::Structure::Tunnel) { "#ff7a45" } else { "#4aa3ff" };
         for (i, r) in [(c.over, 5.0), (c.under, 3.0)] {
             write!(s, r##"<circle cx="{:.1}" cy="{:.1}" r="{r}" fill="{col}"/>"##, t.station[i] * sx, y(t.heights[i])).unwrap();
         }

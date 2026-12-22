@@ -171,8 +171,11 @@ void fragment() {
 	if (any(lessThan(fuv, vec2(0.0))) || any(greaterThan(fuv, vec2(1.0)))) {
 		f = vec2(1000.0, 0.0);
 	}
-	float lat_rate = fwidth(f.r) / max(length(wx) + length(wy), 1e-4);
-	if (lat_rate > 6.0) {
+	// Two overlapping roads can have the same lateral offset and be
+	// hundreds of stations apart. Don't blend paint from a third corner
+	// into the grass where the ground switches to the other road.
+	vec2 rate = fwidth(f) / max(length(wx) + length(wy), 1e-4);
+	if (rate.x > 6.0 || rate.y > 6.0) {
 		f = vec2(1000.0, 0.0);
 	}
 	float lat = f.r;

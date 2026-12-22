@@ -92,6 +92,14 @@ func _compute_wmax() -> void:
 	for i in n:
 		var curbed := track.curbed[i] == 1 and track.curbed[(i + 3) % n] == 1 and track.curbed[(i - 3 + n) % n] == 1
 		wmax_at[i] = RaceTrack.HALF_WIDTH + (curb_reach if curbed else -edge_margin)
+	# Kerbs beside a flyover parapet or the rails below it have no run-off.
+	# Use the ordinary unkerbed margin through the span and its barrier links.
+	for k in range(0, track.crossings.size(), 5):
+		if int(track.crossings[k + 2]) == TrackStructures.FLYOVER:
+			var reach := int(track.crossings[k + 3]) + TrackStructures.DECK_OVERLAP + TrackStructures.LINK_POINTS
+			for j in range(-reach, reach + 1):
+				wmax_at[posmod(int(track.crossings[k]) + j, n)] = RaceTrack.HALF_WIDTH - edge_margin
+				wmax_at[posmod(int(track.crossings[k + 1]) + j, n)] = RaceTrack.HALF_WIDTH - edge_margin
 	for pass_i in 6:
 		var copy := wmax_at.duplicate()
 		for i in n:
@@ -99,7 +107,13 @@ func _compute_wmax() -> void:
 
 
 func signature() -> String:
-	return "%d:%.3f:%.3f:%s:%.1f:v5" % [n, length, wmax, str(track.layout_hash()), RaceTrack.START_SHIFT]
+	# Rebuild cached lines and tunes only for drawings whose elevation changed.
+	var version := 5
+	for k in range(2, track.crossings.size(), 5):
+		if int(track.crossings[k]) == TrackStructures.FLYOVER:
+			version = 6
+			break
+	return "%d:%.3f:%.3f:%s:%.1f:v%d" % [n, length, wmax, str(track.layout_hash()), RaceTrack.START_SHIFT, version]
 
 
 ## Loads the line saved for this layout, or solves it (and saves it for a drawn track).

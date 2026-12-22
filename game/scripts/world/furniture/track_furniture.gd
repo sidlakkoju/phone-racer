@@ -402,6 +402,12 @@ func _barrier_lines(pacer: BuildPacer = null) -> void:
 				await pacer.frame()
 			if fit[i] < 0.0 or smooth[i] < r[i] - 0.05 or _violation(_at(i, sd, smooth[i]), i) > 0.4:
 				smooth[i] = -1.0
+			# The 2D clearance check sees the deck overhead. Keep the
+			# ground-level guardrail inside the line of the flyover piers.
+			if track.structures != null:
+				var blend := track.structures.flyover_blend[i]
+				if blend == 1.0 or (blend > 0.0 and smooth[i] > 0.0):
+					smooth[i] = lerpf(smooth[i], TrackStructures.DECK_HALF - 0.3, blend)
 			# A bridge's parapets and a tunnel's walls are the barrier where they stand.
 			if track.structures != null and (track.structures.keep_clear[sd] as PackedByteArray)[i] == 1:
 				smooth[i] = -1.0
@@ -954,7 +960,7 @@ func _complex() -> void:
 ## Grandstands facing the start/finish line from across the track: two either side of
 ## the gantry's leg, or one just before the line. A drawn track with a long straight gets
 ## the covered main stand instead (the built-in circuit keeps its pair).
-func _grandstands(sd: int, stands: Array, stand_len: float) -> void:
+func _grandstands(sd: int, stands: Array, stand_len: float) -> bool:
 	if track.custom and straight_to - straight_from >= MAIN_STAND_STRAIGHT and _known("grandstand_large"):
 		stands = ["grandstand_large"]
 		stand_len = MAIN_STAND_LENGTH
@@ -975,7 +981,12 @@ func _grandstands(sd: int, stands: Array, stand_len: float) -> void:
 			continue
 		var st := _prop_span(centre - half - 1.4, centre + half + 1.4, sd, stand_front)
 		st.origin += st.basis.x * 1.4
-		st = _seat(st, Vector3(stand_len, 0.0, STAND_DEPTH), 0.05)
+		# Without a level paddock a flyover approach can run right up to
+		# the grid. Try the other side before burying the front rows.
+		var footprint := Vector3(stand_len, 0.0, STAND_DEPTH)
+		if pad.size() < 10 and _relief(st, footprint) > 0.9:
+			return false
+		st = _seat(st, footprint, 0.05)
 		_add(asset, "stand", st, asset, false)
 	for k in 4:
 		var s := -reach - 4.0 - k * 5.5
@@ -987,6 +998,7 @@ func _grandstands(sd: int, stands: Array, stand_len: float) -> void:
 		var q: Vector3 = f[0] + (f[2] as Vector3) * float(sd) * (stand_front + STAND_DEPTH + 3.0)
 		_tower(q, -(f[2] as Vector3) * float(sd))
 	probe_boxes.append(_probe_box(0.0, float(sd) * (stand_front + 9.0), Vector3(reach * 2.0 - 2.0, 20.0, 20.0)))
+	return true
 
 
 ## A track with no room for a pit lane still gets a grandstand at the line, on whichever
@@ -998,8 +1010,8 @@ func _start_stands() -> void:
 		if back < 0.0:
 			continue
 		if _free_behind(i0, sd, back + WALK, STAND_DEPTH + 6.0, FurnitureCatalog.VENUES["S"]["grandstand_length"] + 6.0):
-			_grandstands(sd, ["grandstand_small"], FurnitureCatalog.VENUES["S"]["grandstand_length"])
-			return
+			if _grandstands(sd, ["grandstand_small"], FurnitureCatalog.VENUES["S"]["grandstand_length"]):
+				return
 
 
 func _probe_box(s: float, lateral: float, size: Vector3) -> Array:
@@ -1146,6 +1158,13 @@ func _sponsor_boards() -> void:
 				if absf(track.curvature[j]) > SPONSOR_CURVATURE or kinds[j] == Kind.NONE or kinds[j] == Kind.FENCE:
 					ok = false
 					break
+				# A rigid six-metre panel can't follow the barrier as it
+				# curves away from the road at a flyover approach.
+				if track.structures != null:
+					var blend := track.structures.flyover_blend[j]
+					if blend > 0.0 and blend < 1.0:
+						ok = false
+						break
 			if ok:
 				_sponsor_strip(i, sd)
 				s += SPONSOR_SPACING

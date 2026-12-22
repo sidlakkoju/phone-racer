@@ -1,8 +1,11 @@
 //! Drawn tracks: the cleaner's rules, and grade separation where a track crosses itself.
 use racer_core::elevation::{speed_estimate, ElevationParams, CLEARANCE, G};
-use racer_core::sketch::{audit, clean_sketch, SketchParams};
-use racer_core::track::{Track, DEFAULT_ORIGIN_OFFSET};
+use racer_core::limits::CarLimits;
+use racer_core::line::RacingLine;
+use racer_core::sketch::{audit, clean_sketch, SketchParams, Structure};
+use racer_core::track::{Track, DECK_HALF, DEFAULT_ORIGIN_OFFSET, HALF_WIDTH, ROAD_LIFT, TERRAIN_DROP};
 use std::f64::consts::TAU;
+use std::sync::Arc;
 
 fn curve(n: usize, f: impl Fn(f64) -> (f64, f64)) -> Vec<(f64, f64)> {
     (0..n).map(|i| f(i as f64 / n as f64 * TAU)).collect()
@@ -104,6 +107,82 @@ fn the_visible_bank_stays_behind_the_underpass_walls() {
                 let p = wall(i).lerp(wall(j), step as f64 / 10.0);
                 let rise = view.height_at(p.x, p.z).unwrap() - p.y;
                 assert!(rise < 0.35, "bank protrudes {rise:.2} m at {k}, {lat} m across");
+            }
+        }
+    }
+}
+
+#[test]
+fn several_roads_can_share_one_crossing() {
+    let ep = ElevationParams { candidates: 12, ..Default::default() };
+    for levels in [3, 5] {
+        // A closed rose visits the origin once per petal. The cleaner can
+        // move the crossings slightly, just like a hand-drawn junction.
+        let stroke = curve(240, |t| {
+            let r = 300.0 * (levels as f64 * t / 2.0).sin();
+            (r * (t / 2.0).cos(), r * (t / 2.0).sin())
+        });
+        let clean = clean_sketch(&stroke, &SketchParams::default()).unwrap();
+        let t = Track::with_elevation(&clean.control_points, (0.0, 0.0, 240.0), &ep);
+        let n = t.n();
+        let deck = t.on_deck();
+        let starts = (0..n).filter(|&i| deck[i] && !deck[(i + n - 1) % n]).count();
+        assert_eq!(starts, levels - 1);
+        assert_eq!(t.crossings.len(), levels * (levels - 1) / 2);
+        // Four strips across each span, two triangles each. Each end
+        // extends two stations past the terrain cut, once per whole deck.
+        assert_eq!(t.deck.len(), 8 * (deck.iter().filter(|&&d| d).count() + 3 * starts));
+        let ground = t.surface_coords(1.0);
+        for c in &t.crossings {
+            assert_eq!(c.kind, Structure::Flyover);
+            assert!(deck[c.over]);
+            for i in [c.over, c.under] {
+                assert_eq!(t.nearest(t.points[i] + glam::DVec3::Y * 0.6, -1) as usize, i);
+            }
+            if !deck[c.under] {
+                // Ground paint must still follow the lowest road where the
+                // field could otherwise pick a kerb from a deck overhead.
+                let p = t.points[c.under];
+                let x = (p.x - ground.x0).round() as usize;
+                let z = (p.z - ground.z0).round() as usize;
+                let station = ground.data[2 * (z * ground.nx + x) + 1] as f64;
+                assert!((station - c.under as f64).abs() < 1.0);
+            }
+            // Check the footprint, including the edges of skewed approaches.
+            let r = c.span as i64;
+            for a in -r..=r {
+                for b in -r..=r {
+                    let i = (c.over as i64 + a).rem_euclid(n as i64) as usize;
+                    let j = (c.under as i64 + b).rem_euclid(n as i64) as usize;
+                    let d = t.points[i] - t.points[j];
+                    if d.x.hypot(d.z) < 2.0 * DECK_HALF {
+                        assert!(d.y >= CLEARANCE, "{levels} levels: gap {} at {i} over {j}", d.y);
+                    }
+                }
+            }
+        }
+        let view = t.terrain_view(2).unwrap();
+        let seg: Vec<_> = (0..n).map(|i| t.points[i].distance(t.points[(i + 1) % n])).collect();
+        let speed = speed_estimate(&t.curvature, &seg, ep.design_grip);
+        for i in 0..n {
+            assert!(t.grade[i].abs() <= ep.max_grade + 0.005);
+            let load = t.vcurv[i] * speed[i].powi(2) / G;
+            assert!(load >= -ep.crest_g - 0.03 && load <= ep.sag_g + 0.05, "{levels} levels: load {load} at {i}");
+            if !(-3..=3).any(|k| deck[(i as i64 + k).rem_euclid(n as i64) as usize]) {
+                continue;
+            }
+            for lat in [-HALF_WIDTH, 0.0, HALF_WIDTH] {
+                let p = t.points[i] + lat * t.sides[i];
+                let y = t.layered_height(p);
+                assert!((y - p.y - lat * t.bank[i]).abs() < 0.1, "wheel on wrong level at {i}");
+                assert!(view.height_at(p.x, p.z).unwrap() - TERRAIN_DROP < y + ROAD_LIFT, "grass through road at {i}");
+            }
+        }
+        let line = RacingLine::new(Arc::new(t), Arc::new(CarLimits::new(&Default::default())));
+        assert!(line.signature().ends_with(":v6"));
+        for c in &line.track.crossings {
+            for i in [c.over, c.under] {
+                assert!(line.wmax_at[i] <= HALF_WIDTH - line.edge_margin + 1e-5);
             }
         }
     }

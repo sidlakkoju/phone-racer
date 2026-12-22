@@ -106,6 +106,9 @@ static func material_for(src: StandardMaterial3D, kit := "") -> Material:
 			# Structure pieces hang below their origin, so the ground-contact darkening
 			# would tint all of them; their baked vertex colours carry the shading.
 			m.set_shader_parameter("base_dark", 0.0)
+			# Steel bearing plates share the pier's instance data. Its ground
+			# and cap elevations are not offsets for trimming barrier joints.
+			m.set_shader_parameter("joint_trim", false)
 			if key.ends_with("_in"):
 				# Tunnel linings: lit by their own lamps, not by the floodlights overhead.
 				m.set_shader_parameter("flood_gain", 0.0)

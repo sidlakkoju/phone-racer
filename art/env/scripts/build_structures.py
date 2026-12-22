@@ -156,6 +156,33 @@ def plinth(lod):
     return mb
 
 
+def flyover_pier(lod):
+    """Single-column hammerhead, X across the deck. The two outer bearings
+    pick up the plate girders. The column continues down into the terrain."""
+    mb = MB()
+    # Chamfered shaft, flared haunch and a small drip edge under the cap.
+    def section(x, y, z):
+        c = 0.25 if lod < 2 else 0.12
+        return [(-x+c, -y, z), (x-c, -y, z), (x, -y+c, z), (x, y-c, z),
+                (x-c, y, z), (-x+c, y, z), (-x, y-c, z), (-x, -y+c, z)]
+
+    rings = [section(2, 1.2, -36), section(2, 1.2, -4.4), section(2.8, 1.35, -3.9),
+             section(9, 1.35, -2.6), section(9, 1.35, -1.65)]
+    for a, b in zip(rings, rings[1:]):
+        for i in range(8):
+            tq(mb, [a[i-1], a[i], b[i], b[i-1]], "st_concrete", CONC)
+    tq(mb, rings[-1], "st_concrete", CONC)
+    if lod < 2:
+        tbox(mb, -9.06, -1.42, -1.81, 9.06, 1.42, -1.64, "st_concrete", CONC)
+    for x in (-8.62, 8.62):
+        tbox(mb, x-0.39, -0.68, -1.65, x+0.39, 0.68, -1.42, "st_concrete", CONC)
+        abox(mb, x-0.31, -0.48, -1.42, x+0.31, 0.48, -1.23, "st_steel_plain")
+        if lod == 0:
+            for z in (-1.42, -1.27):
+                abox(mb, x-0.36, -0.54, z, x+0.36, 0.54, z+0.04, "st_steel_plain")
+    return mb
+
+
 PARAPET = [(0.0, 0.0), (0.0, 0.07), (0.1, 0.3), (0.14, 0.86), (0.17, 0.9)]
 
 
@@ -525,6 +552,7 @@ def main():
     fam.add("plate_girder", plate_girder, mats, col=[(0, 0, 0, L, 0.45, 1.25)], ao=free, info=dict(par, note="2.5 m deep: 1.25 m above the road and 1.25 m below"))
     a = fam.add("steel_deck", steel_deck, mats, ao=free, info=dict(pivot="road centre line at road level", tile="2.0 m along +X"))
     shade(a, lambda x, y, z: 0.7 if z < -0.25 else 1.0)
+    fam.add("flyover_pier", flyover_pier, mats, ao=free, bevel=0.025, info=dict(pivot="road centre at deck level, X across the road"))
     span = dict(pivot="crown of the arch on the centre line; X across the lower road (span 19.8 m, rise 2.6 m)", tile="2.0 m along +Y; shear X to follow a skew crossing")
     a = fam.add("arch_vault", arch_vault, mats, ao=free, info=span)
     shade(a, lambda x, y, z: 0.62)
