@@ -8,13 +8,13 @@ from mathutils.bvhtree import BVHTree
 TEXTURES = Path(__file__).resolve().parents[1] / "textures"
 # Albedo multipliers in linear colour, nap pitch in metres, roughness.
 FABRIC = {
-    "cabin_suede": ((0.049, 0.051, 0.061), 0.285, 0.91),
-    "pillar_suede": ((0.046, 0.049, 0.058), 0.22, 0.93),
-    "headliner": ((0.071, 0.075, 0.091), 0.22, 0.94),
+    "cabin_suede": ((0.022, 0.024, 0.029), 0.215, 0.91),
+    "pillar_suede": ((0.029, 0.031, 0.037), 0.22, 0.93),
+    "headliner": ((0.031, 0.033, 0.041), 0.22, 0.94),
     "seat_grey": ((0.28, 0.285, 0.30), 0.16, 0.84),
     "yoke_suede": ((0.88, 0.86, 0.82), 0.102, 0.79),
     "seat_white": ((0.95, 0.945, 0.91), 0.072, 0.65),
-    "yoke_hide": ((0.030, 0.032, 0.039), 0.086, 0.53),
+    "yoke_hide": ((0.012, 0.014, 0.020), 0.086, 0.46),
 }
 
 
@@ -54,7 +54,13 @@ def finishes():
             nt.links.new(img, n.inputs["Color"])
             nt.links.new(n.outputs["Normal"], bsdf.inputs["Normal"])
 
-        if name in FABRIC:
+        if name == "yoke_hide":
+            # The leather hub has a fine grain but no mottled suede pile.
+            color, _, rough = FABRIC[name]
+            bsdf.inputs["Base Color"].default_value = (*color, 1)
+            bsdf.inputs["Roughness"].default_value = rough
+            bump("microsuede", .12)
+        elif name in FABRIC:
             key = "nappa" if name == "seat_white" else "microsuede"
             color, _, rough = FABRIC[name]
             mix = nt.nodes.new("ShaderNodeMix")
@@ -66,7 +72,7 @@ def finishes():
             nt.links.new(texture(key), mix.inputs[6])
             nt.links.new(mix.outputs[2], bsdf.inputs["Base Color"])
             bsdf.inputs["Roughness"].default_value = rough
-            bump(key, 0.78 if key == "nappa" else 0.48)
+            bump(key, {"seat_white": 0.78, "seat_grey": 0.48}.get(name, 0.23))
         elif name == "carbon":
             nt.links.new(texture("carbon_weave"), bsdf.inputs["Base Color"])
             bump("carbon_weave", .36)

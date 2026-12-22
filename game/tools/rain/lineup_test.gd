@@ -87,7 +87,9 @@ func _run() -> void:
 			_check((pilot != null) == suited, id + " driver selection")
 			if pilot != null:
 				_check(not pilot.helmet.visible and pilot.arms.visible, id + " clear view from inside helmet")
-			if id == "gt3rs":
+			if id == "roadster":
+				_check(not shell.has_node("CabinOutlets"), "Roadster dash has no raised grilles")
+			elif id == "gt3rs":
 				_lamps(car)
 				for state in ["off", "on", "auto"]:
 					car.model().actuators.set_control("headlights", state)

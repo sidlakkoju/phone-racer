@@ -9,6 +9,7 @@ var drawn := DisplayServer.get_name() != "headless"
 
 
 func _initialize() -> void:
+	preload("touch_display.gd").prepare(root)
 	OS.set_environment("PHONE_RACER_NO_SAVE", "1")
 	d = load("res://scenes/drive.tscn").instantiate()
 	d.open_menu = 1
@@ -82,9 +83,12 @@ func _run() -> void:
 	var arrows := d.line_view._chevrons.material_override
 	for window: MeshInstance3D in [canopy, hatch]:
 		for i in window.mesh.get_surface_count():
-			var pane := window.get_active_material(i) as BaseMaterial3D
-			var opaque := pane.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED
-			var writes_depth := pane.depth_draw_mode == BaseMaterial3D.DEPTH_DRAW_ALWAYS
+			var pane := window.get_active_material(i)
+			var opaque: bool = pane is BaseMaterial3D and pane.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED
+			var writes_depth: bool = pane is BaseMaterial3D and pane.depth_draw_mode == BaseMaterial3D.DEPTH_DRAW_ALWAYS
+			if pane is ShaderMaterial:
+				# The desktop cockpit uses a laminated windscreen shader.
+				writes_depth = pane.shader.code.contains("depth_draw_always")
 			_check(opaque or (writes_depth and pane.render_priority < arrows.render_priority), "%s surface %d occludes racing arrows behind it" % [window.name, i])
 	d.camera.set_mode(ChaseCamera.COCKPIT)
 	d.camera.snap()

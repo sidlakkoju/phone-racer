@@ -236,7 +236,6 @@ func _detail() -> void:
 		return
 	mirror = RearView.new()
 	if roadster:
-		parts.append(preload("cockpit_trim.gd").new().fit(car))
 		mirror.fit(car, Vector2(0.206, 0.057), Vector3(-0.038, 1.0352, -0.343), Vector3(7, -8, 0))
 	else:
 		mirror.fit(car, Vector2(0.234, 0.051), Vector3(-0.0034, 1.0952, -0.258), Vector3(5, -5, 0))
