@@ -61,7 +61,8 @@ const TRACE_COUNT := 60
 const LOD_RANGE := [110.0, 320.0, 4000.0]
 const LOD_FADE := 0.1
 const LOD_FADE_MIN := 3.0
-const TURF_SHADER := "res://scripts/world/structure_turf.gdshader"
+const BANK_WIDTH := 12
+const ROOF_COLS := 12
 
 const DECKS := ["deck_slab", "steel_deck"]
 ## Where the kit's footway ends on the road side, and where the game moves that edge to.
@@ -103,7 +104,8 @@ var _items := {}
 var _bent := {}
 var _crossing := 0
 var _turf: SurfaceTool
-var _turf_material: ShaderMaterial
+var _tufts: Array[Transform3D] = []
+var _warps: Array[Color] = []
 var _root: Node3D
 var _lamps: Array[OmniLight3D] = []
 var _rng := RandomNumberGenerator.new()
@@ -135,13 +137,6 @@ func build(pacer: BuildPacer = null) -> void:
 	pm.friction = WALL_FRICTION
 	_body.physics_material_override = pm
 	add_child(_body)
-	_turf_material = ShaderMaterial.new()
-	_turf_material.shader = Graphics.shader(TURF_SHADER, not Graphics.flood, Graphics.far_shadow_define(not Graphics.flood))
-	if track.surfaces != null:
-		for key in ["lawn_ar", "noise_map", "lawn_tint", "lawn_size"]:
-			var v = track.surfaces.terrain_material.get_shader_parameter(key)
-			if v != null:
-				_turf_material.set_shader_parameter(key, v)
 	for sd: int in [-1, 1]:
 		var clear := PackedByteArray()
 		clear.resize(_n)
@@ -160,8 +155,6 @@ func build(pacer: BuildPacer = null) -> void:
 		_items = {}
 		_bent = {}
 		_crossing = k / 5
-		_turf = SurfaceTool.new()
-		_turf.begin(Mesh.PRIMITIVE_TRIANGLES)
 		_root = Node3D.new()
 		_root.name = "Crossing%d_%s" % [k / 5, variant]
 		add_child(_root)
@@ -216,7 +209,6 @@ class Crossing:
 	var need := {}
 	var wall_at := {}
 	var top_y := {}
-	var back := {}
 
 	func _init(owner: TrackStructures, o: int, u: int, sp: int, _angle: float, v: Dictionary) -> void:
 		s = owner
@@ -338,11 +330,9 @@ class Crossing:
 		var nd := PackedByteArray()
 		var w := PackedFloat32Array()
 		var top := PackedFloat32Array()
-		var bk := PackedFloat32Array()
 		nd.resize(count)
 		w.resize(count)
 		top.resize(count)
-		bk.resize(count)
 		var ahead := int(2.0 / TRACE_STEP)
 		for mi in count:
 			var base := hs[mi * TRACE_COUNT]
@@ -354,7 +344,6 @@ class Crossing:
 					break
 			w[mi] = ABUTMENT_HALF
 			top[mi] = base + 1.0
-			bk[mi] = 3.0
 			if toe < 0:
 				continue
 			var li := toe
@@ -367,7 +356,6 @@ class Crossing:
 			nd[mi] = 1
 			w[mi] = TRACE_FROM + toe * TRACE_STEP - 0.8
 			top[mi] = hs[mi * TRACE_COUNT + li] + 0.12
-			bk[mi] = (li - toe) * TRACE_STEP + 2.2
 		# Keep the one run through the crossing; bridge gaps of up to two stations.
 		var lo := TRACE_REACH
 		var hi := TRACE_REACH
@@ -382,7 +370,6 @@ class Crossing:
 				nd[mi] = 1
 				w[mi] = w[mi - 1]
 				top[mi] = top[mi - 1]
-				bk[mi] = bk[mi - 1]
 		var ws := w.duplicate()
 		for mi in range(lo + 1, hi):
 			# The nearest toe of the stations around, so no spur of the cliff ends up in front.
@@ -413,14 +400,12 @@ class Crossing:
 				nd[mi] = 1
 				ws[mi] = ws[end]
 				top[mi] = maxf(lerpf(top[end], hs[mi * TRACE_COUNT] + 0.7, t / 5.0), hs[mi * TRACE_COUNT + li] + 0.5)
-				bk[mi] = 2.2
 		var floor_w: float = TUNNEL_HALF if spec["tunnel"] or spec["seat"] == 0.0 else BEAM_HALF
 		for mi in count:
 			ws[mi] = maxf(ws[mi], floor_w)
 		need[sd] = nd
 		wall_at[sd] = ws
 		top_y[sd] = top
-		back[sd] = bk
 
 	func has_wall(sd: int, m: int) -> bool:
 		return absi(m) <= TRACE_REACH and (need[sd] as PackedByteArray)[m + TRACE_REACH] == 1
@@ -457,6 +442,7 @@ func _bridge(x: Crossing) -> void:
 		var pts: Array[Vector3] = []
 		var zone := PackedByteArray()
 		var rear: Array[Vector3] = []
+		var rim := {}
 		for m in range(-TRACE_REACH, TRACE_REACH + 1):
 			if not x.has_wall(sd, m):
 				continue
@@ -472,6 +458,7 @@ func _bridge(x: Crossing) -> void:
 				rear.append(r)
 			else:
 				p.y = minf(p.y, float(dc[0]) + 0.6)
+			rim[m] = p
 			pts.append(p)
 			zone.append(1 if under_deck else 0)
 		_wall_line(pts, zone, sd, spec["wall"], true)
@@ -480,9 +467,7 @@ func _bridge(x: Crossing) -> void:
 			none.resize(rear.size())
 			none.fill(1)
 			_wall_line(rear, none, sd, spec["wall"], false, -1, "shelf wall")
-			_fill_behind(x, sd, pts, zone)
-		else:
-			_fill_behind(x, sd, pts, zone)
+		_embankment(x, sd, rim)
 	_return_walls(x, spec["wall"], float(spec["skirt"]), gap)
 	if arch:
 		_arch(x)
@@ -670,6 +655,7 @@ func _tunnel(x: Crossing) -> void:
 			_collide(Vector3(half - TUNNEL_HALF, top - p.y + 1.0, 1.9), Transform3D(Basis(right, Vector3.UP, out), at))
 	for sd: int in [-1, 1]:
 		x.trace(sd)
+		var rim := {}
 		for e: int in [-1, 1]:
 			var m0 := e * mp
 			var side := x.uside(m0) * float(sd)
@@ -684,12 +670,14 @@ func _tunnel(x: Crossing) -> void:
 				var corner := base + side * w0
 				corner.y = top
 				pts.append(corner)
+			rim[m0] = pts[-1]
 			var m := m0 + e
 			var last := top
 			while x.has_wall(sd, m):
 				var p := x.wall_point(sd, m)
 				p.y = minf(p.y, last)
 				last = p.y
+				rim[m] = p
 				pts.append(p)
 				m += e
 			if pts.size() < 2:
@@ -699,63 +687,11 @@ func _tunnel(x: Crossing) -> void:
 			var zone := PackedByteArray()
 			zone.resize(pts.size())
 			_wall_line(pts, zone, sd, spec["wall"], true, 0 if e > 0 else pts.size() - 1)
-			_fill_behind(x, sd, pts, zone)
+		_embankment(x, sd, rim, crowns)
 	x.cover_half = mp * MODULE
 	x.cover_ceiling = crowns[mp] - x.up(0).y - (ARCH_RISE * 0.5 if spec["lining"] != "lining_box" else 0.0)
 	x.cover_wall = TUNNEL_HALF
-	_cover(x, mp, crowns)
 	_lamps_for(x, mp, crowns[mp], spec["lamp"])
-
-
-## Ground over the tunnel roof: a sheet at the height of the upper road from the deck
-## edges out to the portals and the embankment either side.
-func _cover(x: Crossing, mp: int, crowns: PackedFloat32Array) -> void:
-	var cols := 20
-	var rows := 2 * mp + 1
-	var grid: Array[Vector3] = []
-	var hole := PackedByteArray()
-	grid.resize(rows * (cols + 1))
-	hole.resize(rows * (cols + 1))
-	var keep := TUNNEL_HALF + 1.5
-	for r in rows:
-		var m := r - mp
-		var p := x.up(m)
-		var side := x.uside(m)
-		var ext := {}
-		var edge := {}
-		for sd: int in [-1, 1]:
-			var e := 15.0
-			if x.has_wall(sd, m):
-				e = (x.wall_at[sd] as PackedFloat32Array)[m + TRACE_REACH] + (x.back[sd] as PackedFloat32Array)[m + TRACE_REACH] + 1.0
-			e = clampf(e, 14.0, 26.0)
-			ext[sd] = e
-			var q := p + side * float(sd) * e
-			edge[sd] = track.surface_height(q.x, q.z) - 0.12
-		for c in cols + 1:
-			var l := lerpf(-ext[-1], ext[1], float(c) / cols)
-			var sd := 1 if l > 0.0 else -1
-			var q := p + side * l
-			var dc := x.deck_coords(q)
-			var under_deck: bool = dc[2] and absf(dc[1]) < DECK_HALF + 0.5
-			var y := float(dc[0]) - 0.05
-			if not under_deck:
-				y = maxf(y, crowns[r] + ROOF_DEPTH - 0.1)
-				# Outside the tunnel walls the sheet falls or rises to meet the ground.
-				y = lerpf(y, edge[sd], smoothstep(keep, ext[sd], absf(l)))
-			q.y = y
-			grid[r * (cols + 1) + c] = q
-			hole[r * (cols + 1) + c] = 1 if dc[2] and absf(dc[1]) < DECK_HALF - 0.3 else 0
-	for r in rows - 1:
-		for c in cols:
-			var i := r * (cols + 1) + c
-			var j := i + cols + 1
-			if hole[i] + hole[i + 1] + hole[j] + hole[j + 1] == 4:
-				continue
-			_turf_quad(grid[i], grid[i + 1], grid[j + 1], grid[j])
-			if c == 0:
-				_turf_quad(grid[i] + Vector3.DOWN * 2.0, grid[i], grid[j], grid[j] + Vector3.DOWN * 2.0)
-			if c == cols - 1:
-				_turf_quad(grid[i + 1], grid[i + 1] + Vector3.DOWN * 2.0, grid[j + 1] + Vector3.DOWN * 2.0, grid[j + 1])
 
 
 func _lamps_for(x: Crossing, mp: int, crown: float, colour: Color) -> void:
@@ -777,18 +713,8 @@ func _lamps_for(x: Crossing, mp: int, crown: float, colour: Color) -> void:
 	_set_lamps()
 
 
-## The turf's material (null before build), which takes the web's far shadow.
-func turf_material() -> ShaderMaterial:
-	return _turf_material
-
-
 func set_lighting(preset: SkyPreset) -> void:
 	_lamp_energy = preset.lamp_energy
-	# The furniture has just switched the floodlights on or off for this preset.
-	_turf_material.shader = Graphics.shader(TURF_SHADER, not Graphics.flood, Graphics.far_shadow_define(not Graphics.flood))
-	if Graphics.web_palette() and track.surfaces != null:
-		# The lawn's colour for this preset (TrackSurfaces.set_lighting has just set it).
-		_turf_material.set_shader_parameter("lawn_tint", track.surfaces.terrain_material.get_shader_parameter("lawn_tint"))
 	_set_lamps()
 
 
@@ -867,41 +793,131 @@ func _wall_line(pts: Array[Vector3], zone: PackedByteArray, sd: int, finish: Str
 		_emit("pilaster_" + finish, Transform3D(Basis(d, Vector3.UP, d.cross(Vector3.UP)), p))
 
 
-## A level shelf of ground behind each wing wall, from its top back to where the
-## terrain reaches that height.
-func _fill_behind(x: Crossing, sd: int, pts: Array[Vector3], zone: PackedByteArray) -> void:
-	if pts.size() < 2:
-		return
-	# One near and one far point per wall point, shared by the quads either side of it,
-	# so the shelf is one strip with no slits where the wall bends.
-	var joints := RunBend.mitred(pts)
-	var near: Array[Vector3] = []
-	var far: Array[Vector3] = []
-	for i in pts.size():
-		# The face is on the right of the laying direction (see _wall_line); the fill goes behind it.
-		var away := joints[i].basis.z.normalized() * (1.0 if sd > 0 else -1.0)
-		near.append(pts[i] + away * (WALL_THICK - 0.1) + Vector3.DOWN * 0.06)
-		far.append(_shelf_end(near[i], away))
-	for i in pts.size() - 1:
-		if zone[i] == 1 and zone[i + 1] == 1:
+## One strip per side, including half the tunnel roof. Rows follow the lower
+## road's cross sections instead of the normals of the zig-zagging wing walls.
+## This keeps neighbouring rows in order even around a sharp return. The roof
+## and the bank share their last/first vertex, including at the portal corner.
+func _embankment(x: Crossing, sd: int, rim: Dictionary, crowns := PackedFloat32Array()) -> void:
+	var mp := crowns.size() / 2 if not crowns.is_empty() else -1
+	var prev := PackedVector3Array()
+	for m in range(-TRACE_REACH, TRACE_REACH + 1):
+		var roof := absi(m) <= mp
+		if not roof and not rim.has(m):
+			prev.clear()
 			continue
-		if sd > 0:
-			_turf_quad(near[i], far[i], far[i + 1], near[i + 1])
+		var base := x.up(m)
+		var side := x.uside(m) * float(sd)
+		# At a very skew bridge the first traced wall can start at m == 0.
+		var end := 0
+		if m <= -mp and not rim.has(m - 1):
+			end = -1
+		elif m >= mp and not rim.has(m + 1):
+			end = 1
+		var shoulder: Vector3
+		if rim.has(m):
+			# Start inside the concrete, just below the coping.
+			shoulder = rim[m] + side * (WALL_THICK * 0.55) - Vector3.UP * 0.16
 		else:
-			_turf_quad(near[i], near[i + 1], far[i + 1], far[i])
+			shoulder = base + side * float(x.spec["half"])
+		var row := PackedVector3Array()
+		if roof:
+			var crown := crowns[m + mp]
+			# A skew crossing can end at a bare jamb, without a wing wall.
+			# Keep its edge just inside the headwall, including the end fan.
+			if absi(m) == mp:
+				var inset := Crossing.flat(track.tangents[x.ui(m)]) * (0.32 * signi(m))
+				base -= inset
+				shoulder -= inset
+				var half: float = x.spec["half"]
+				if end != 0 or (shoulder - base).dot(side) < half + WALL_THICK:
+					shoulder = base + side * (half - (0.25 if end != 0 else 0.02))
+			var fill := crown + lerpf(ROOF_DEPTH, HEAD - 0.85, smoothstep(mp - 4.0, mp, absf(m)))
+			for j in ROOF_COLS + 1:
+				var q := base.lerp(shoulder, float(j) / ROOF_COLS)
+				var dc := x.deck_coords(q)
+				var clearance := smoothstep(DECK_HALF, DECK_HALF + 3.0, absf(dc[1])) if dc[2] else 1.0
+				q.y = lerpf(float(dc[0]) - 0.4, fill, clearance)
+				row.append(q)
+			shoulder = row[-1]
+		else:
+			if end != 0 and rim.has(m - end):
+				# Sit within the last post even when the wing wall turns
+				# sharply away from the road at the final station.
+				var inward := Crossing.flat(rim[m - end] - rim[m])
+				var back := inward.cross(Vector3.UP) * float(-sd * end)
+				shoulder = rim[m] + inward * 0.2 + back * 0.3 - Vector3.UP * 0.16
+			row.append(shoulder)
+		# Sample the whole footprint. Ease out to the actual hillside, then
+		# bury the perimeter beyond the blend to allow for the terrain's coarser LOD.
+		var foot := shoulder + side * BANK_WIDTH
+		var far_y := minf(shoulder.y, track.surface_height(foot.x, foot.z))
+		for j in range(1, BANK_WIDTH + 1):
+			var q := shoulder + side * j
+			var ground := track.surface_height(q.x, q.z)
+			var t := float(j) / BANK_WIDTH
+			var grade := lerpf(shoulder.y, far_y, smoothstep(0.0, 1.0, t))
+			q.y = lerpf(grade, ground - 0.2, smoothstep(0.45, 0.92, t))
+			if j == BANK_WIDTH:
+				q.y = ground - 1.0
+			if absf((q - x.centre).dot(x.side_o)) < DECK_HALF + 6.0:
+				var dc := x.deck_coords(q)
+				if dc[2] and absf(dc[1]) < DECK_HALF + 1.0:
+					q.y = minf(q.y, float(dc[0]) - 0.4)
+			row.append(q)
+		if end != 0:
+			_round_end(row, Crossing.flat(track.tangents[x.ui(m)]) * end)
+		if not prev.is_empty():
+			_join_rows(prev, row)
+			if track.surfaces.grass != null:
+				_bank_grass(x, prev, row)
+		prev = row
 
 
-## The far edge of the shelf behind a wall: where the ground comes up to the wall's
-## top, or 9 m back, dropped onto the ground there so the shelf never overhangs.
-func _shelf_end(from: Vector3, away: Vector3) -> Vector3:
-	var q := from
-	for step in range(2, 10):
-		q = from + away * float(step)
-		var h := track.surface_height(q.x, q.z)
-		if h >= from.y - 0.1 or step == 9:
-			q.y = minf(from.y, h - 0.08)
-			break
-	return q
+## Roll the open end down around the last post. The only vertical
+## edge is hidden inside the post, all the rest finish underground.
+func _round_end(row: PackedVector3Array, along: Vector3) -> void:
+	var last := row
+	for k in range(1, 6):
+		var toe := PackedVector3Array()
+		var t := k / 5.0
+		for j in BANK_WIDTH + 1:
+			var q := row[-BANK_WIDTH - 1 + j] + along * t * minf(1.4 * j, 6.0)
+			var ground := track.surface_height(q.x, q.z)
+			q.y = lerpf(q.y, ground - 0.55, smoothstep(0.0, 1.0, t))
+			toe.append(q)
+		_join_rows(last, toe)
+		last = toe
+
+
+## Reuse the verge's clumps on the new soil. Skip buried rows and steep
+## or twisted patches where bilinear roots could float above a triangle.
+func _bank_grass(x: Crossing, a: PackedVector3Array, b: PackedVector3Array) -> void:
+	for j in range(3, mini(a.size(), b.size()) - 1):
+		var p := a[-j]
+		var u := b[-j] - p
+		var v := a[-j - 1] - p
+		var basis := Basis(u, Vector3.UP, v)
+		var delta := b[-j - 1] - b[-j] - v
+		if absf(basis.determinant()) < 1.0 or u.length() > 3.2 or absf(v.y) > 0.8 or delta.length() > 0.2:
+			continue
+		var mid := p + 0.5 * (u + v)
+		if mid.y < track.surface_height(mid.x, mid.z) + 0.1:
+			continue
+		# No patches under the deck or poking through the footway.
+		var dc := x.deck_coords(mid)
+		if dc[2] and absf(dc[1]) < DECK_HALF + 0.5:
+			continue
+		var warp := basis.inverse() * delta
+		_tufts.append(Transform3D(basis, p))
+		_warps.append(Color(warp.x, warp.y, warp.z, 15.0 + (hash(p) & 127) / 128.0))
+
+
+func _join_rows(a: PackedVector3Array, b: PackedVector3Array) -> void:
+	# Index inwards from the toe so a portal row joins both the narrower
+	# approach (bank only) and the next tunnel row (bank plus roof).
+	for j in range(1, mini(a.size(), b.size())):
+		_turf_triangle(a[-j], a[-j - 1], b[-j - 1])
+		_turf_triangle(a[-j], b[-j - 1], b[-j])
 
 
 ## Carries each parapet on to the trackside barrier line, which stops short of the
@@ -914,8 +930,6 @@ func link_barriers(furniture: TrackFurniture) -> void:
 		_items = {}
 		_bent = {}
 		_crossing = k / 5
-		_turf = SurfaceTool.new()
-		_turf.begin(Mesh.PRIMITIVE_TRIANGLES)
 		_root = get_child(1 + k / 5)
 		_rng.seed = hash([track.layout_hash(), k, 331])
 		for sd: int in [-1, 1]:
@@ -1070,9 +1084,21 @@ func _lay_pieces(name: String, asset: Variant, pieces: Array, deep := false, len
 		var key := [which, axis, length]
 		if not _bent.has(key):
 			_bent[key] = []
-		(_bent[key] as Array).append(pieces[i])
+		var piece: Array = pieces[i]
+		# UV2 carries the actual foot and cap heights through the bend. A
+		# chunk's local y can be several metres off on a sloping retaining wall.
+		if which in ["wall_concrete", "parapet_concrete"] or which in DECKS:
+			piece = [piece[0], piece[1], _levels(which, piece[0]), _levels(which, piece[1])]
+		(_bent[key] as Array).append(piece)
 		rec.append([which, pieces[i][0], pieces[i][1], axis, length])
 	runs.append({"crossing": _crossing, "name": name, "deep": deep, "pieces": rec})
+
+
+func _levels(asset: String, frame: Transform3D) -> Vector2:
+	var p := frame.origin
+	if asset == "wall_concrete":
+		return Vector2(track.surface_height(p.x, p.z), p.y)
+	return Vector2(p.y, p.y + 0.9)
 
 
 ## The joint frame a fraction `t` of the way from frame a to frame b, moved to `origin`.
@@ -1086,13 +1112,16 @@ func _emit(asset: String, xf: Transform3D) -> void:
 	(_items[asset] as Array).append(xf)
 
 
-func _turf_quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
-	var n := (b - a).cross(c - a).normalized()
-	if n.y < -0.01:
-		n = -n
-	for v: Vector3 in [a, b, c, a, c, d]:
-		_turf.set_normal(n)
-		_turf.add_vertex(v)
+func _turf_triangle(a: Vector3, b: Vector3, c: Vector3) -> void:
+	# Godot uses clockwise fronts. Generate smooth upward normals once
+	# after welding the common edges of the roof, shoulders and end fans.
+	if _turf == null:
+		_turf = SurfaceTool.new()
+		_turf.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var flip := (b - a).cross(c - a).y > 0.0
+	_turf.add_vertex(a)
+	_turf.add_vertex(c if flip else b)
+	_turf.add_vertex(b if flip else c)
 
 
 func _collide(size: Vector3, xf: Transform3D) -> void:
@@ -1119,13 +1148,23 @@ func _flush(pacer: BuildPacer = null) -> void:
 			var end: float = LOD_RANGE[l]
 			if mesh == null:
 				continue
-			FurnitureMaterials.fix_mesh(mesh)
+			FurnitureMaterials.fix_mesh(mesh, asset)
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.mesh = mesh
+			mm.use_custom_data = asset in ["portal_box", "pilaster_concrete"]
+			# As with the barrier trims, Compatibility needs white instance
+			# colours alongside custom data to preserve the baked vertex AO.
+			mm.use_colors = mm.use_custom_data and RenderingServer.get_current_rendering_method() == "gl_compatibility"
 			mm.instance_count = xfs.size()
 			for i in xfs.size():
 				mm.set_instance_transform(i, xfs[i])
+				if mm.use_custom_data:
+					var p: Vector3 = xfs[i].origin
+					var top := p.y + (HEAD if asset == "portal_box" else 0.25)
+					mm.set_instance_custom_data(i, Color(track.surface_height(p.x, p.z), top, 0.0, 0.0))
+					if mm.use_colors:
+						mm.set_instance_color(i, Color.WHITE)
 			var mi := MultiMeshInstance3D.new()
 			mi.multimesh = mm
 			# Roofs are modelled from below only, so they shadow from both faces.
@@ -1143,7 +1182,7 @@ func _flush(pacer: BuildPacer = null) -> void:
 			var end: float = LOD_RANGE[l]
 			if mesh == null or DisplayServer.get_name() == "headless":
 				continue
-			FurnitureMaterials.fix_mesh(mesh)
+			FurnitureMaterials.fix_mesh(mesh, key[0])
 			if key[0] in DECKS:
 				mesh = deck_mesh(mesh)
 			for from in range(0, pieces.size(), BAKE_CHUNK):
@@ -1162,14 +1201,43 @@ func _flush(pacer: BuildPacer = null) -> void:
 			begin = end
 	if pacer != null and pacer.due():
 		await pacer.frame()
-	var mesh := _turf.commit()
-	if mesh != null and mesh.get_surface_count() > 0:
-		var mi := MeshInstance3D.new()
-		mi.name = "Ground"
-		mi.mesh = mesh
-		mi.material_override = _turf_material
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
-		_root.add_child(mi)
+	if _turf != null:
+		_finish_ground()
+
+
+func _finish_ground() -> void:
+	_turf.index()
+	_turf.generate_normals()
+	var arrays := _turf.commit_to_arrays()
+	_turf = null
+	# Fade the last centimetres into the terrain's central-difference normals.
+	# UV2.x tells the terrain shader how far above the lower road this soil is.
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var depth := PackedVector2Array()
+	for i in verts.size():
+		var p := verts[i]
+		var h := p.y - track.surface_height(p.x, p.z)
+		depth.append(Vector2(h, 0.0))
+		if h < 0.5:
+			var dx := track.surface_height(p.x - 1.0, p.z) - track.surface_height(p.x + 1.0, p.z)
+			var dz := track.surface_height(p.x, p.z - 1.0) - track.surface_height(p.x, p.z + 1.0)
+			var n := Vector3(dx, 2.0, dz).normalized()
+			normals[i] = n.lerp(normals[i], smoothstep(0.0, 0.5, h)).normalized()
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV2] = depth
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mi := MeshInstance3D.new()
+	mi.name = "Ground"
+	mi.mesh = mesh
+	mi.material_override = track.surfaces.terrain_material
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+	_root.add_child(mi)
+	if not _tufts.is_empty():
+		track.surfaces.grass.plant_bank(_tufts, _warps)
+		_tufts.clear()
+		_warps.clear()
 
 
 func _apply_lod(mi: GeometryInstance3D) -> void:
@@ -1200,7 +1268,6 @@ func _apply_lod(mi: GeometryInstance3D) -> void:
 
 
 func apply_graphics() -> void:
-	_turf_material.shader = Graphics.shader(TURF_SHADER, not Graphics.flood, Graphics.far_shadow_define(not Graphics.flood))
 	for root in get_children():
 		for child in root.get_children():
 			if child is GeometryInstance3D and child.has_meta("gfx_lod"):

@@ -90,6 +90,7 @@ static func source(mesh: Mesh) -> Array:
 
 
 ## One mesh holding `mesh` bent into every piece ([a, b] frames), relative to `origin`.
+## An optional pair of Vector2s on each piece is interpolated into UV2.
 static func bake(mesh: Mesh, pieces: Array, axis: int, length: float, origin: Vector3) -> ArrayMesh:
 	var out := ArrayMesh.new()
 	for surface: Array in source(mesh):
@@ -102,6 +103,9 @@ static func bake(mesh: Mesh, pieces: Array, axis: int, length: float, origin: Ve
 		var total := vc * pieces.size()
 		var verts := PackedVector3Array()
 		verts.resize(total)
+		var levels := PackedVector2Array()
+		if pieces[0].size() == 4:
+			levels.resize(total)
 		var normals := PackedVector3Array()
 		var tangents := PackedFloat32Array()
 		if sn != null:
@@ -120,6 +124,9 @@ static func bake(mesh: Mesh, pieces: Array, axis: int, length: float, origin: Ve
 			for i in vc:
 				var v := sv[i]
 				verts[base + i] = point(v, a, b, axis, length)
+				if not levels.is_empty():
+					var along := v.x if axis == ALONG_X else -v.z
+					levels[base + i] = (pieces[p][2] as Vector2).lerp(pieces[p][3], along / length)
 				if sn != null or st != null:
 					var j := jacobian(v, a, b, axis, length)
 					if sn != null:
@@ -151,6 +158,8 @@ static func bake(mesh: Mesh, pieces: Array, axis: int, length: float, origin: Ve
 				for p in pieces.size() - 1:
 					tiled.append_array(src[channel])
 				arrays[channel] = tiled
+		if not levels.is_empty():
+			arrays[Mesh.ARRAY_TEX_UV2] = levels
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		out.surface_set_material(out.get_surface_count() - 1, surface[1])
 	return out

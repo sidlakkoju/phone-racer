@@ -1391,8 +1391,6 @@ func _far_receivers() -> Array:
 	var out := []
 	if track.surfaces != null:
 		out.append_array([track.surfaces.road_material, track.surfaces.road_far_material, track.surfaces.curb_material, track.surfaces.terrain_material])
-	if track.structures != null and track.structures.turf_material() != null:
-		out.append(track.structures.turf_material())
 	if playground != null:
 		out.append_array([playground.pad_material, playground.runway_material])
 	return out

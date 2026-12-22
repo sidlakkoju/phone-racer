@@ -22,6 +22,7 @@ var blade_patch: ArrayMesh
 var blade_material: ShaderMaterial
 
 var material := ShaderMaterial.new()
+var _tuft_patch: ArrayMesh
 var tuft_range := RANGE
 var _strips := STRIPS
 
@@ -44,7 +45,7 @@ func build(s: TrackSurfaces, field: Image, origin: Vector4, pacer: BuildPacer = 
 	apply_graphics()
 	material.set_shader_parameter("noise_map", s.terrain_material.get_shader_parameter("noise_map"))
 	material.set_shader_parameter("blades", load("res://env/hd/textures/grass_albedo.png"))
-	var patch := _patch()
+	_tuft_patch = _patch()
 	var t := s.track
 	var n := t.points.size()
 	for side: int in [-1, 1]:
@@ -79,7 +80,7 @@ func build(s: TrackSurfaces, field: Image, origin: Vector4, pacer: BuildPacer = 
 				var seed_offset := (hash(Vector3i(i, side, k)) & 127) / 128.0
 				warps.append(Color(warp.x, warp.y, warp.z, seed_offset))
 			prev = next
-		await _place_batches(patch, tiles, warps, planted, pacer)
+		await _place_batches(_tuft_patch, tiles, warps, planted, pacer)
 
 
 # Fade only along missing neighbours. Check the whole loop before batching
@@ -167,6 +168,11 @@ func _row(s: TrackSurfaces, i: int, side: int, field: Image, origin: Vector4) ->
 		p.y = t.surface_height(p.x, p.z)
 		row[k] = p
 	return row
+
+
+## Grade-following patches supplied by TrackStructures after the road verge.
+func plant_bank(tiles: Array[Transform3D], warps: Array[Color]) -> void:
+	_batch(_tuft_patch, tiles, warps)
 
 
 func _batch(patch: Mesh, tiles: Array[Transform3D], warps: Array[Color]) -> void:

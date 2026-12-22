@@ -84,11 +84,26 @@ float lod_dither(vec2 p) {
 
 void vertex() {
 	lod_keep = vec2(1.0);
+#ifdef STRUCTURE
+	// Bent runs carry ground and cap heights in UV2. Rigid portals and
+	// end posts supply the same pair per instance.
+	levels = UV2 + INSTANCE_CUSTOM.xy;
+#else
 	// Joint trim of a barrier tile (TrackFurniture.items): its lean at the start and the
 	// lean's change per metre, then the same for its drop. Zero for everything else.
 	VERTEX.x += VERTEX.z * (INSTANCE_CUSTOM.x + INSTANCE_CUSTOM.y * VERTEX.x);
 	VERTEX.y += INSTANCE_CUSTOM.z + INSTANCE_CUSTOM.w * VERTEX.x;
+#endif
 	model_pos = vec4((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, VERTEX.y);
+#ifdef STRUCTURE
+	if (levels.y > levels.x) {
+		model_pos.w = model_pos.y - levels.x;
+		// Keep board marks level even where the top of a poured wall rakes down.
+		if (!precast && !vent && abs(NORMAL.y) < 0.1) {
+			UV.y = -model_pos.y * 0.25;
+		}
+	}
+#endif
 	if (!IN_SHADOW_PASS && lod_fade.z + lod_fade.w > 0.0) {
 		float d = distance(MODEL_MATRIX[3].xyz, CAMERA_POSITION_WORLD);
 		if (lod_fade.z > 0.0) {
@@ -155,6 +170,10 @@ void fragment() {
 	vec3 orm = mix(vec3(1.0, 0.8, 0.0), texture(orm_tex, UV).rgb, use_orm);
 	ROUGHNESS = clamp(orm.g * roughness_scale, 0.04, 1.0);
 	METALLIC = orm.b * metallic_scale;
+#ifdef STRUCTURE
+	vec2 grain_normal = weather_structure(model_pos.xyz, mat3(INV_VIEW_MATRIX) * NORMAL, UV, COLOR.rgb,
+			ALBEDO, ROUGHNESS, METALLIC, SPECULAR, orm.r);
+#endif
 #ifdef TRUCK_PAINT
 	// Clear coat belongs to the painted panels, not tyres, lenses or alloy.
 	CLEARCOAT = 0.5 * step(0.4, a.r) * (1.0 - step(0.2, METALLIC)) * (1.0 - step(0.4, ROUGHNESS));
@@ -184,6 +203,9 @@ void fragment() {
 	if (use_normal > 0.5) {
 		NORMAL_MAP = texture(normal_tex, tex_uv).rgb;
 		NORMAL_MAP_DEPTH = normal_depth;
+#ifdef STRUCTURE
+		NORMAL_MAP.xy += grain_normal;
+#endif
 	}
 	vec3 e = lin3(emission_color) * emission_energy * lin4(texture(emission_tex, UV)).rgb;
 	if (emission_facing > 0.0) {

@@ -1,7 +1,7 @@
 class_name FurnitureMaterials
 extends RefCounted
 
-const RUNOFF := ["furniture.gdshader", "furniture_fence.gdshader", "furniture_truck.gdshader"]
+const RUNOFF := ["furniture.gdshader", "furniture_structure.gdshader", "furniture_fence.gdshader", "furniture_truck.gdshader"]
 const DIR := "res://scripts/world/furniture/"
 
 const WINDOW_DAY := 0.45
@@ -46,23 +46,34 @@ static func apply_graphics() -> void:
 		_runoff(m)
 
 
-static func fix_mesh(mesh: Mesh) -> void:
+static func fix_mesh(mesh: Mesh, kit := "") -> void:
 	if mesh == null or _fixed.has(mesh.get_instance_id()):
 		return
 	_fixed[mesh.get_instance_id()] = true
 	for i in mesh.get_surface_count():
 		var src := mesh.surface_get_material(i)
 		if src is StandardMaterial3D:
-			mesh.surface_set_material(i, material_for(src as StandardMaterial3D))
+			mesh.surface_set_material(i, material_for(src as StandardMaterial3D, kit))
 
 
-static func material_for(src: StandardMaterial3D) -> Material:
+static func material_for(src: StandardMaterial3D, kit := "") -> Material:
 	var key := src.resource_name
+	# Only the structure kit uses these variants of the shared atlases.
+	if key == "env_barriers" and kit != "" and not kit.begins_with("concrete_barrier"):
+		key = "env_struct_precast"
+	if key == "env_structures" and kit == "portal_box":
+		key = "env_struct_vent"
 	if _by_name.has(key):
 		return _by_name[key]
 	var m := ShaderMaterial.new()
 	var file := "furniture.gdshader"
 	match key:
+		"env_struct_concrete", "env_struct_concrete_in", "env_struct_precast", "env_structures_in", "env_struct_vent":
+			file = "furniture_structure.gdshader"
+			m.set_shader_parameter("weather_noise", preload("res://env/surfaces/noise.webp"))
+			m.set_shader_parameter("precast", key == "env_struct_precast")
+			m.set_shader_parameter("lining", key == "env_structures_in")
+			m.set_shader_parameter("vent", key == "env_struct_vent")
 		"env_fence", "env_contact":
 			file = "furniture_fence.gdshader"
 		"env_grass":
@@ -91,7 +102,7 @@ static func material_for(src: StandardMaterial3D) -> Material:
 			m.set_shader_parameter("glass_f0", Vector3(0.16, 0.19, 0.2))
 			m.set_shader_parameter("room_boost", 0.0)
 			m.set_shader_parameter("pane_warp", 0.01)
-		"env_struct_concrete", "env_struct_stone", "env_struct_brick", "env_structures", "env_struct_concrete_in", "env_struct_brick_in", "env_structures_in":
+		"env_struct_concrete", "env_struct_precast", "env_struct_vent", "env_struct_stone", "env_struct_brick", "env_structures", "env_struct_concrete_in", "env_struct_brick_in", "env_structures_in":
 			# Structure pieces hang below their origin, so the ground-contact darkening
 			# would tint all of them; their baked vertex colours carry the shading.
 			m.set_shader_parameter("base_dark", 0.0)
