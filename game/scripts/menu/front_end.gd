@@ -173,6 +173,10 @@ func save_drawing(stroke: PackedVector2Array, length: float, track_name: String)
 func rename_track(id: String, new_name: String) -> bool:
 	var ok := UserTracks.rename(id, new_name)
 	if ok:
+		if drive.built_track_id() == id:
+			var structures := drive.track.structures
+			if structures != null and structures.signs != null:
+				structures.signs.set_title(TrackCatalog.display_name(id))
 		_bump()
 	return ok
 

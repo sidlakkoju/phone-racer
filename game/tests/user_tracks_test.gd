@@ -106,6 +106,11 @@ func _initialize() -> void:
 		_check(dr.track.layout_hash() == int(eight["layout_hash"]), "the built track has the saved layout hash")
 		_check(dr.track.crossings.size() == 5 and dr.track.structures != null, "its crossing has a structure")
 		_check_crossing_boards(dr.track)
+		var badge := dr.track.structures.signs._badge
+		var id := dr.built_track_id()
+		_check(badge != null and badge.title == "Track 1" and badge.route == TrackCatalog.outline(id), "the crossing shows the saved course name and route")
+		_check(dr.menu.rename_track(id, "Switchback Point") and badge.title == "Switchback Point", "renaming the active course updates its signs without a rebuild")
+		_check(dr.menu.rename_track(id, "Track 1"), "restore the default name")
 		_check(dr.menu.active and dr.menu.screen == "track" and dr.menu.lighting_index() == 2, "the menu reopens on the track step with the same lighting")
 		_check(dr.menu_ui._ai_tag(dr.menu.track_id())[0] != "", "the entry shows an AI status (%s)" % dr.menu_ui._ai_tag(dr.menu.track_id())[0])
 		dr.menu.set_screen(FrontEnd.DRAW)

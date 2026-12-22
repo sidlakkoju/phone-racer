@@ -84,6 +84,7 @@ const VARIANTS := {
 }
 
 var track: RaceTrack
+var signs: CrossingSigns
 ## The variant built at each crossing, in crossing order.
 var variants: PackedStringArray = []
 ## What covers the lower road at each crossing, for the sound (TunnelAcoustics), in
@@ -174,6 +175,8 @@ func build(pacer: BuildPacer = null) -> void:
 		_root.name = "Crossing%d_%s" % [k / 5, variant]
 		add_child(_root)
 		var x := Crossing.new(self, over, under, span, angle, VARIANTS[variant])
+		if kind != FLYOVER and signs == null:
+			signs = CrossingSigns.new(track)
 		if kind == FLYOVER:
 			# Keep a sound cover for each road underneath, but only build
 			# the continuous deck, parapets and their end links once.
@@ -482,6 +485,7 @@ func _bridge(x: Crossing) -> void:
 	x.cover_half = DECK_HALF / x.sin_a
 	x.cover_ceiling = x.headroom - (ARCH_RISE * 0.5 if arch else 0.0)
 	x.cover_wall = ABUTMENT_HALF if arch else BEAM_HALF + 1.0
+	signs.bridge(_root, x)
 	_deck(x, spec["deck"])
 	_parapets(x, spec["parapet"], float(spec.get("rail", PARAPET_HEIGHT)))
 	var gap := {}
@@ -735,7 +739,9 @@ func _tunnel(x: Crossing) -> void:
 		var crown := crowns[m + mp]
 		var out := Crossing.flat(x.s.track.tangents[x.ui(m)]) * float(e)
 		var right := Vector3.UP.cross(out)
-		_emit(spec["portal"], Transform3D(Basis(right, Vector3.UP, out), Vector3(p.x, crown, p.z)))
+		var portal := Transform3D(Basis(right, Vector3.UP, out), Vector3(p.x, crown, p.z))
+		_emit(spec["portal"], portal)
+		signs.portal(_root, e, portal, spec["portal"] == "portal_brick")
 		var top := crown + HEAD
 		for sd: float in [-1.0, 1.0]:
 			var at: Vector3 = p + right * sd * (TUNNEL_HALF + half) * 0.5 - out * 0.4
@@ -803,6 +809,8 @@ func _lamps_for(x: Crossing, mp: int, crown: float, colour: Color) -> void:
 
 func set_lighting(preset: SkyPreset) -> void:
 	_lamp_energy = preset.lamp_energy
+	if signs != null:
+		signs.set_lighting(preset)
 	_set_lamps()
 
 
