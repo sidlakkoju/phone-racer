@@ -31,7 +31,8 @@ const FLOODLIGHT_CLEAR := 4.0
 const NO_BARRIER_CLEAR := 24.0
 const SPONSOR_SPACING := 90.0
 const SPONSOR_CURVATURE := 1.0 / 120.0
-const BOARD_GAP := 1.2
+const SPONSOR_SAMPLES := 3 # One 6 m banner
+const SPONSOR_CLEARANCE := 0.20
 const TURN_BOARD_LEAD := 8 # Track samples
 ## Keep turn numbers closer to turn-in than the 100 m braking board.
 const TURN_BOARD_LIMIT := 80.0
@@ -1140,27 +1141,38 @@ func _sponsor_boards() -> void:
 		while s < length() - 30.0:
 			var i := index_at(s)
 			var ok := not _near_complex(s_rel(i), 20.0)
-			var span := 3 * 6.0 + 2 * BOARD_GAP
-			for k in range(-2, ceili(span / 2.0) + 2):
+			for k in range(-2, 3 * SPONSOR_SAMPLES + 3):
 				var j := posmod(i + k, n)
 				if absf(track.curvature[j]) > SPONSOR_CURVATURE or kinds[j] == Kind.NONE or kinds[j] == Kind.FENCE:
 					ok = false
 					break
 			if ok:
-				var back := 0.0
-				for k in range(0, ceili(span / 2.0) + 1):
-					back = maxf(back, _barrier_back(i + k, sd))
-				var from := back + 0.8
-				if _free_behind(i + ceili(span / 4.0), sd, from, 1.2, span):
-					var brand := _rng.randi() % 6
-					for b in 3:
-						var s0 := s_at[i] + b * (6.0 + BOARD_GAP)
-						var xf := _prop_span(s0, s0 + 6.0, sd, from)
-						xf = _seat(xf, Vector3(6.0, 0.0, 1.0), 0.04)
-						_add("sponsor_board_%d" % ((brand + b) % 6 + 1), "board", xf, "sponsor_board", false)
-					s += SPONSOR_SPACING
-					continue
-			s += 8.0
+				_sponsor_strip(i, sd)
+				s += SPONSOR_SPACING
+			else:
+				s += 8.0
+
+
+func _sponsor_strip(i: int, sd: int) -> void:
+	# Share endpoints so the three panels follow the barrier as it flares
+	# around runoff. Local +Z is the printed side, so reverse each right panel.
+	var flat := PackedVector2Array()
+	for k in 4:
+		var j := (i + k * SPONSOR_SAMPLES) % n
+		flat.append(_at(j, sd, _barrier_d(j, sd) - SPONSOR_CLEARANCE))
+	var ys := ground(flat)
+	var brand := _rng.randi() % 6
+	var points := PackedVector3Array()
+	for k in flat.size():
+		points.append(Vector3(flat[k].x, ys[k] - SINK, flat[k].y))
+	for b in 3:
+		var a := points[b] if sd < 0 else points[b + 1]
+		var end := points[b + 1] if sd < 0 else points[b]
+		var x := (end - a) / 6.0
+		var z := x.cross(Vector3.UP).normalized()
+		# Shorten the freestanding model's rear braces into wall mounts.
+		var xf := Transform3D(Basis(x, Vector3.UP, z * 0.25), a)
+		_add("sponsor_board_%d" % ((brand + b) % 6 + 1), "board", xf, "sponsor_board", false)
 
 
 func _braking_boards(line: RacingLine) -> void:
