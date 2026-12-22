@@ -231,9 +231,12 @@ impl RacingLine {
     pub fn compute_wmax(&mut self) {
         let n = self.n;
         let c = &self.track.curbed;
+        // No room to use the kerb against a flyover rail. Include the two
+        // overlapping deck points and six barrier links, as in RacingLine.gd.
+        let confined = self.track.flyover_mask(8);
         self.wmax_at.resize(n, 0.0);
         for i in 0..n {
-            let curbed = c[i] == 1 && c[(i + 3) % n] == 1 && c[(i + n - 3) % n] == 1;
+            let curbed = (confined.is_empty() || !confined[i]) && c[i] == 1 && c[(i + 3) % n] == 1 && c[(i + n - 3) % n] == 1;
             self.wmax_at[i] = r32(HALF_WIDTH + if curbed { self.curb_reach } else { -self.edge_margin });
         }
         let mut copy = self.wmax_at.clone();
@@ -246,7 +249,8 @@ impl RacingLine {
     }
 
     pub fn signature(&self) -> String {
-        format!("{}:{:.3}:{:.3}:{}:{:.1}:v5", self.n, self.length, self.wmax, self.control_hash, START_SHIFT)
+        let version = if self.track.crossings.iter().any(|c| c.kind == crate::sketch::Structure::Flyover) { 6 } else { 5 };
+        format!("{}:{:.3}:{:.3}:{}:{:.1}:v{version}", self.n, self.length, self.wmax, self.control_hash, START_SHIFT)
     }
 
     pub fn build(&mut self, cache: Option<&Path>) {

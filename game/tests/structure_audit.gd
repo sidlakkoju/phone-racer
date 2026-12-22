@@ -38,7 +38,7 @@ const BUILDING_FLOAT_TOL := 0.12
 const POST_SINK_TOL := 1.6
 const END_TOL := 0.3
 
-const TRACKS := ["circuit", "oval", "figure_eight", "shallow_eight", "trefoil", "limacon"]
+const TRACKS := ["circuit", "oval", "figure_eight", "shallow_eight", "trefoil", "limacon", "stacked"]
 const VARIANT_SETS := ["beam+box", "steel+brick", "arch+green"]
 
 var failures := 0
@@ -81,7 +81,8 @@ func _run() -> void:
 			var crossings := track.crossings.size()
 			world.queue_free()
 			await process_frame
-			if crossings == 0:
+			# The five-level stack only has open spans, independent of the kit override.
+			if crossings == 0 or name == "stacked":
 				break
 	print("\nstructure audit: %s" % ("PASS" if failures == 0 else "FAIL, %d findings over tolerance" % failures))
 	quit(0 if failures == 0 else 1)
@@ -115,7 +116,7 @@ func _build(name: String, variant_set: String, length: float) -> void:
 
 func _stroke(name: String) -> PackedVector2Array:
 	var out := PackedVector2Array()
-	var count := 300
+	var count := 240 if name == "stacked" else 300
 	for i in count:
 		var t := TAU * i / count
 		match name:
@@ -127,6 +128,9 @@ func _stroke(name: String) -> PackedVector2Array:
 				out.append(Vector2(360.0 * sin(t), 60.0 * sin(2.0 * t)))
 			"trefoil":
 				out.append(Vector2(100.0 * (sin(t) + 2.0 * sin(2.0 * t)), 100.0 * (cos(t) - 2.0 * cos(2.0 * t))))
+			"stacked":
+				var radius := 300.0 * sin(2.5 * t)
+				out.append(Vector2(radius * cos(0.5 * t), radius * sin(0.5 * t)))
 			"limacon":
 				# Both roads are still turning where they cross: a curved deck over a curved tunnel.
 				var r := 110.0 * (1.0 + 2.0 * cos(t))

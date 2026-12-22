@@ -179,7 +179,9 @@ func _request_models() -> PackedStringArray:
 		# A long straight can substitute the covered stand at any venue.
 		names.append("grandstand_large")
 	for k in range(0, crossings.size(), 5):
-		var variant := TrackStructures.variant_for(layout_hash(), k, int(crossings[k + 2]) == 1)
+		var variant := TrackStructures.variant_for(layout_hash(), k, int(crossings[k + 2]))
+		if int(crossings[k + 2]) == TrackStructures.FLYOVER:
+			names.append("flyover_pier")
 		var spec: Dictionary = TrackStructures.VARIANTS[variant]
 		for key in ["portal", "lining", "parapet", "deck"]:
 			if spec.has(key):
@@ -308,7 +310,8 @@ func reset_transform(p: Vector3, basis: Basis, hint: int) -> Transform3D:
 		var i := _reset_index(p, hint)
 		var offset := lateral_offset(p, i)
 		var side := 1 if offset > 0.0 else -1
-		if structures.keep_clear[side][i] == 1 and absf(offset) < NEAR_TRACK:
+		var confined: bool = structures.keep_clear[side][i] == 1 or structures.flyover_blend[i] == 1.0
+		if confined and absf(offset) < NEAR_TRACK:
 			# A shoulder here can be a parapet or a gap beside a tunnel wall.
 			if absf(offset) > HALF_WIDTH:
 				p = points[i]

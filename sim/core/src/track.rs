@@ -1,5 +1,5 @@
 use crate::elevation::{ElevationParams, Profile, ProfileSearch, RectPad, Terrain, TerrainBuild};
-use crate::sketch::{find_crossings, Crossing};
+use crate::sketch::{find_crossings, Crossing, Structure};
 use glam::{DVec3, Vec3};
 use std::sync::Arc;
 
@@ -767,9 +767,16 @@ impl Track {
 
     /// Track points carried by a structure (the over road at each crossing).
     pub fn on_deck(&self) -> Vec<bool> {
+        self.deck_mask(false)
+    }
+
+    fn deck_mask(&self, flyovers_only: bool) -> Vec<bool> {
         let n = self.n();
         let mut skip = vec![false; n];
         for c in &self.crossings {
+            if flyovers_only && c.kind != Structure::Flyover {
+                continue;
+            }
             for k in -(c.span as i64)..=c.span as i64 {
                 skip[wrapi(c.over as i64 + k, n)] = true;
             }
@@ -777,27 +784,42 @@ impl Track {
         skip
     }
 
+    /// Both the spans and roads underneath a stack, including the requested
+    /// approach length in samples. Empty for tracks without stacked crossings.
+    pub(crate) fn flyover_mask(&self, approach: i64) -> Vec<bool> {
+        let mut mask = Vec::new();
+        for c in self.crossings.iter().filter(|c| c.kind == Structure::Flyover) {
+            mask.resize(self.n(), false);
+            let reach = c.span as i64 + approach;
+            for centre in [c.over, c.under] {
+                for k in -reach..=reach {
+                    mask[wrapi(centre as i64 + k, self.n())] = true;
+                }
+            }
+        }
+        mask
+    }
+
     fn build_deck(&mut self) {
         let n = self.n();
         let mut tris = Vec::new();
-        for c in &self.crossings {
-            // Two extra points each end so the deck overlaps the approach embankment.
-            let reach = c.span as i64 + 2;
-            let row = |k: i64| -> Vec<DVec3> {
-                let i = wrapi(c.over as i64 + k, n);
-                let (p, side) = (self.points[i], self.sides[i]);
-                [-DECK_HALF, -HALF_WIDTH, 0.0, HALF_WIDTH, DECK_HALF]
-                    .iter()
-                    .map(|&lat| DVec3::new(p.x + side.x * lat, self.heights[i] + lat * self.bank[i], p.z + side.z * lat))
-                    .collect()
-            };
-            for k in -reach..reach {
-                let (r0, r1) = (row(k), row(k + 1));
-                for j in 0..r0.len() - 1 {
-                    // Wound like the terrain (normal up), so `collision_faces` flips both alike.
-                    tris.push([r0[j], r1[j + 1], r1[j]]);
-                    tris.push([r0[j], r0[j + 1], r1[j + 1]]);
-                }
+        // Build the union once, even where one deck crosses several roads.
+        // Extend two points at both ends onto the approach embankment.
+        let deck = self.on_deck();
+        let row = |i: usize| {
+            let (p, side) = (self.points[i], self.sides[i]);
+            [-DECK_HALF, -HALF_WIDTH, 0.0, HALF_WIDTH, DECK_HALF]
+                .map(|lat| DVec3::new(p.x + side.x * lat, self.heights[i] + lat * self.bank[i], p.z + side.z * lat))
+        };
+        for k in 0..n {
+            if !(-1..=2).any(|d| deck[wrapi(k as i64 + d, n)]) {
+                continue;
+            }
+            let (r0, r1) = (row(k), row((k + 1) % n));
+            for j in 0..r0.len() - 1 {
+                // Wound like the terrain (normal up), so `collision_faces` flips both alike.
+                tris.push([r0[j], r1[j + 1], r1[j]]);
+                tris.push([r0[j], r0[j + 1], r1[j + 1]]);
             }
         }
         self.deck = tris;
@@ -840,9 +862,22 @@ impl Track {
         let prof = search.finish(&mut crossings);
         self.crossings = crossings;
         let skip = if self.crossings.is_empty() { Vec::new() } else { self.on_deck() };
+        // There is no run-off strip next to a parapet, or space for a gravel
+        // trap between the piers below it. Taper the zones on the approaches
+        // so their paint and the physical surface agree on every level.
+        let flyovers = self.flyover_mask(12);
+        for (i, &confined) in flyovers.iter().enumerate() {
+            if confined {
+                self.zone[i] = Zone::None;
+                self.zone_side[i] = 0;
+            }
+        }
+        if !flyovers.is_empty() {
+            (self.gravel_in, self.gravel_out, self.runoff_out) = zone_edges(&self.kerb, &self.zone, &self.zone_side, &self.station);
+        }
         let pads: Vec<(f64, usize, usize, f64)> = self.paddock.map(|p| p.pads().iter().map(|pad| self.pad_span(pad)).collect()).unwrap_or_default();
         let rects: Vec<RectPad> = self.paddock_rect().into_iter().collect();
-        TerrainBuild::new(&self.points, &self.sides, prof, bounds, HALF_WIDTH + CURB_WIDTH + 1.5, &pads, &rects, params, &skip)
+        TerrainBuild::new(&self.points, &self.sides, prof, bounds, HALF_WIDTH + CURB_WIDTH + 1.5, &pads, &rects, params, &skip, flyovers)
     }
 
     /// Applies the profile and terrain, once the gravel traps are sunk into it.
@@ -1435,7 +1470,13 @@ impl Track {
         let nz = (b.h / cell).ceil() as usize + 1;
         let mut best = vec![(f64::MAX, usize::MAX); nx * nz];
         let reach = (FIELD_REACH / cell).ceil() as i64;
+        // This field paints the ground. Interpolating station numbers from
+        // different decks projects unrelated kerbs and run-off onto the bank.
+        let overhead = self.deck_mask(true);
         for (k, p) in self.points.iter().enumerate() {
+            if overhead[k] {
+                continue;
+            }
             let ci = ((p.x - b.x) / cell).round() as i64;
             let cj = ((p.z - b.y) / cell).round() as i64;
             for j in (cj - reach).max(0)..=(cj + reach).min(nz as i64 - 1) {

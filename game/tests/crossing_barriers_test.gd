@@ -2,6 +2,7 @@ extends SceneTree
 
 ## Two successive decks with too little space for ordinary trackside barriers
 ## between them. A link to the far side of either deck would block a tunnel.
+## Then four roads that share one crossing, plus a separate two-road crossing.
 ## PHONE_RACER_PORT=0 godot --headless --path game --script res://tests/crossing_barriers_test.gd
 
 func _initialize() -> void:
@@ -28,7 +29,52 @@ func _run() -> void:
 		quit(1)
 		return
 
-	# Check the full asphalt width at car height, following the bank on both levels.
+	if not _road_clear(track, fixture):
+		quit(1)
+		return
+	if fixture:
+		track.queue_free()
+		await physics_frame
+		if not await _stack_clear():
+			quit(1)
+			return
+	quit(0)
+
+
+func _stack_clear() -> bool:
+	RaceTrack.sketch_stroke = PackedVector2Array([
+		Vector2(0, -320), Vector2(180, -310), Vector2(260, -240), Vector2(290, -110),
+		Vector2(260, -20), Vector2(100, -80), Vector2(40, -60), Vector2.ZERO,
+		Vector2(-40, 60), Vector2(0, 130), Vector2(90, 100), Vector2(70, 20),
+		Vector2.ZERO, Vector2(-90, -30), Vector2(-130, -110), Vector2(-70, -140),
+		Vector2(-30, -60), Vector2.ZERO, Vector2(50, 100), Vector2(120, 170),
+		Vector2(180, 130), Vector2(170, 10), Vector2(80, 0), Vector2.ZERO,
+		Vector2(-60, 45), Vector2(-150, 70), Vector2(-250, 10), Vector2(-300, -140),
+		Vector2(-240, -290), Vector2(-120, -340), Vector2(0, -320),
+	])
+	var track := RaceTrack.new()
+	root.add_child(track)
+	await physics_frame
+	await physics_frame
+	var pairs := 0
+	for k in range(2, track.crossings.size(), 5):
+		if int(track.crossings[k]) == TrackStructures.FLYOVER:
+			pairs += 1
+	if pairs != 6 or track.crossings.size() != 35 or track.structures == null:
+		push_error("Expected six pairs in a stack and one isolated crossing")
+		return false
+	var decks := 0
+	for run in track.structures.runs:
+		if run.name == "deck":
+			decks += 1
+	if decks != 4 or track.structures.covers.size() != 7:
+		push_error("Expected three shared flyovers, one separate deck and sound under each crossing")
+		return false
+	return _road_clear(track, false)
+
+
+func _road_clear(track: RaceTrack, check_link: bool) -> bool:
+	# Check the full asphalt width at car height, following the bank on every level.
 	var box := BoxShape3D.new()
 	box.size = Vector3(2.0 * RaceTrack.HALF_WIDTH, 1.4, RaceTrack.SAMPLE_SPACING + 0.2)
 	var query := PhysicsShapeQueryParameters3D.new()
@@ -45,7 +91,7 @@ func _run() -> void:
 			print("Wall on road at point %d, %s (%s)" % [i, track.points[i], hits[0].collider.name])
 			blocked += 1
 	# Removing both links would clear the tunnels but leave the upper road open.
-	if fixture:
+	if check_link:
 		var c := track.crossings
 		var mid := int((c[0] + c[5]) * 0.5)
 		var side := track.tangents[mid].cross(Vector3.UP).normalized()
@@ -56,7 +102,6 @@ func _run() -> void:
 			query.transform = Transform3D(Basis.IDENTITY, p)
 			if space.intersect_shape(query, 1).is_empty():
 				push_error("Missing barrier between decks at %s" % p)
-				quit(1)
-				return
+				return false
 	print("crossing_barriers_test: %d of %d points blocked" % [blocked, track.points.size()])
-	quit(1 if blocked else 0)
+	return blocked == 0

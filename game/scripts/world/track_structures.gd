@@ -45,6 +45,9 @@ const WALL_THICK := 0.6
 const WALL_DEPTH := 12.0 # DEEP in build_structures.py
 ## Deck points beyond the span that still carry the deck (Track::build_deck).
 const DECK_OVERLAP := 2
+## NativeTrack.crossings marks overlapping structures separately from isolated
+## bridges (0) and tunnels (1). Only an open span fits above another deck.
+const FLYOVER := 2
 ## Portal headwall above the crown of the tunnel roof, and the roof's build-up under the
 ## lowest point of the upper road (slab and fill).
 const HEAD := 3.0
@@ -97,6 +100,12 @@ var runs: Array[Dictionary] = []
 ## wing walls stand. TrackFurniture lays no trackside barrier there; `link_barriers`
 ## joins the parapets to where its barriers begin.
 var keep_clear := {}
+## 1 where the rail hugs a flyover, fading to 0 on either approach.
+var flyover_blend := PackedFloat32Array()
+var _lower_walls := {}
+## Crossing offset -> first and last parapet joint. Several crossings may
+## share a single deck, with just two sets of barrier links between them.
+var _deck_ends := {}
 static var _deck_meshes := {}
 var _body: StaticBody3D
 var _n := 0
@@ -113,7 +122,10 @@ var _lamp_energy := 0.0
 
 
 ## Also used to request the kit models while the track is still being built.
-static func variant_for(layout: int, k: int, tunnel: bool) -> String:
+static func variant_for(layout: int, k: int, kind: int) -> String:
+	if kind == FLYOVER:
+		return "steel"
+	var tunnel := kind == 1
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([layout, k, 9173])
 	var pool := TUNNELS if tunnel else BRIDGES
@@ -141,16 +153,19 @@ func build(pacer: BuildPacer = null) -> void:
 		var clear := PackedByteArray()
 		clear.resize(_n)
 		keep_clear[sd] = clear
+		_lower_walls[sd] = clear.duplicate()
+	flyover_blend.resize(_n)
 	var c := track.crossings
+	var flyovers := {}
 	for k in range(0, c.size(), 5):
 		if pacer != null and pacer.due():
 			await pacer.frame()
 		var over := int(c[k])
 		var under := int(c[k + 1])
-		var tunnel := int(c[k + 2]) == 1
+		var kind := int(c[k + 2])
 		var span := int(c[k + 3])
 		var angle := float(c[k + 4])
-		var variant := variant_for(track.layout_hash(), k, tunnel)
+		var variant := variant_for(track.layout_hash(), k, kind)
 		variants.append(variant)
 		_items = {}
 		_bent = {}
@@ -159,24 +174,48 @@ func build(pacer: BuildPacer = null) -> void:
 		_root.name = "Crossing%d_%s" % [k / 5, variant]
 		add_child(_root)
 		var x := Crossing.new(self, over, under, span, angle, VARIANTS[variant])
-		if x.spec["tunnel"]:
+		if kind == FLYOVER:
+			# Keep a sound cover for each road underneath, but only build
+			# the continuous deck, parapets and their end links once.
+			x.cover_half = DECK_HALF / x.sin_a
+			x.headroom = x.op(0).y - x.up(0).y - 1.25
+			x.cover_ceiling = x.headroom
+			# Keep the guardrail on the level verge before the slopes
+			# start, even when the trackside line would be much wider.
+			var confined := span + DECK_OVERLAP + LINK_POINTS
+			var taper := confined + 18
+			for m in range(-taper, taper + 1):
+				var blend := 1.0 - smoothstep(confined, taper, absi(m))
+				flyover_blend[x.ui(m)] = maxf(flyover_blend[x.ui(m)], blend)
+				flyover_blend[x.oi(m)] = maxf(flyover_blend[x.oi(m)], blend)
+			x.extend_deck()
+		elif x.spec["tunnel"]:
 			_tunnel(x)
 		else:
 			_bridge(x)
+		covers.append({"under": under, "variant": variant, "half": x.cover_half, "ceiling": x.cover_ceiling, "wall": x.cover_wall})
+		var ends := Vector2i(x.oi(x.first), x.oi(x.last))
+		if kind == FLYOVER:
+			if flyovers.has(ends):
+				continue
+			flyovers[ends] = true
+			_flyover(x)
+		_deck_ends[k] = ends
 		if pacer != null and pacer.due():
 			await pacer.frame()
 		await _flush(pacer)
 		for sd: int in [-1, 1]:
 			var clear: PackedByteArray = keep_clear[sd]
-			for j in range(-x.reach - LINK_POINTS + 1, x.reach + LINK_POINTS):
+			for j in range(x.first - LINK_POINTS + 1, x.last + LINK_POINTS):
 				clear[x.oi(j)] = 1
-			for m in range(-TRACE_REACH, TRACE_REACH + 1):
-				if x.has_wall(sd, m) or absf(m * MODULE) <= x.cover_half + MODULE:
-					clear[x.ui(m)] = 1
+			if kind != FLYOVER:
+				for m in range(-TRACE_REACH, TRACE_REACH + 1):
+					if x.has_wall(sd, m) or absf(m * MODULE) <= x.cover_half + MODULE:
+						clear[x.ui(m)] = 1
+						_lower_walls[sd][x.ui(m)] = 1
 			keep_clear[sd] = clear
-		covers.append({"under": under, "variant": variant, "half": x.cover_half, "ceiling": x.cover_ceiling, "wall": x.cover_wall})
 		print("structure: %s (%s) at %.0f m over %.0f m, %.0f deg, clearance %.1f m, headroom %.1f m" % [
-			"tunnel" if x.spec["tunnel"] else "bridge", variant, track.surfaces.s_at_fi(over) if track.surfaces else 0.0,
+			"flyover" if kind == FLYOVER else ("tunnel" if x.spec["tunnel"] else "bridge"), variant, track.surfaces.s_at_fi(over) if track.surfaces else 0.0,
 			track.surfaces.s_at_fi(under) if track.surfaces else 0.0, rad_to_deg(angle),
 			track.points[over].y - track.points[under].y, x.headroom])
 
@@ -188,6 +227,8 @@ class Crossing:
 	var under: int
 	var span: int
 	var reach: int
+	var first: int
+	var last: int
 	var spec: Dictionary
 	var centre: Vector3
 	var dir_u: Vector3
@@ -216,6 +257,8 @@ class Crossing:
 		under = u
 		span = sp
 		reach = sp + DECK_OVERLAP
+		first = -reach
+		last = reach
 		spec = v
 		centre = s.track.points[under]
 		dir_u = flat(s.track.tangents[under])
@@ -251,6 +294,12 @@ class Crossing:
 
 	func oi(k: int) -> int:
 		return posmod(over + k, s._n)
+
+	func extend_deck() -> void:
+		while first > -s._n and s.track.on_deck(oi(first + DECK_OVERLAP - 1)):
+			first -= 1
+		while last < s._n and s.track.on_deck(oi(last - DECK_OVERLAP + 1)):
+			last += 1
 
 	func ui(m: int) -> int:
 		return posmod(under + m, s._n)
@@ -475,9 +524,48 @@ func _bridge(x: Crossing) -> void:
 		_girders(x, gap, drop)
 
 
+## One continuous half-through steel bridge. The flat ground below is often
+## another bridge approach, so check every lower road before planting a pier.
+func _flyover(x: Crossing) -> void:
+	_deck(x, x.spec["deck"])
+	_parapets(x, x.spec["parapet"], x.spec["rail"])
+	var mid := (x.first + x.last) / 2
+	var placed: Array[int] = []
+	for offset in range(maxi(mid - x.first, x.last - mid)):
+		for k: int in [mid - offset, mid + offset + 1]:
+			if k < x.first + 6 or k > x.last - 6:
+				continue
+			if placed.any(func(j: int) -> bool: return absi(j - k) < 14):
+				continue
+			var p := x.op(k)
+			var h := p.y - track.surface_height(p.x, p.z)
+			if h < 3.0 or not _pier_clear(x, k):
+				continue
+			placed.append(k)
+			var along := Crossing.flat(track.tangents[x.oi(k)])
+			_emit("flyover_pier", Transform3D(Basis(x.ocross(k), Vector3.UP, -along), p))
+			_collide(Vector3(4.0, h, 2.4), Transform3D(Basis(x.oside(k), Vector3.UP, -along), p - Vector3.UP * (h * 0.5 + 2.0)))
+
+
+func _pier_clear(x: Crossing, k: int) -> bool:
+	var p := x.op(k)
+	var side := x.oside(k)
+	for q in track.points:
+		if q.y > p.y - 2.0:
+			continue
+		# The hammerhead spans the deck. Leave the lower road, kerbs and
+		# parapets clear of its full width, including on the inside of a bend.
+		var delta := q - p
+		var nearest := side * clampf(delta.dot(side), -DECK_HALF, DECK_HALF)
+		var d := delta - nearest
+		if d.x * d.x + d.z * d.z < 11.0 * 11.0:
+			return false
+	return true
+
+
 func _deck(x: Crossing, asset: String) -> void:
 	var frames: Array[Transform3D] = []
-	for k in range(-x.reach, x.reach + 1):
+	for k in range(x.first, x.last + 1):
 		frames.append(x.deck_frame(k, 0.0, 1.0))
 	_lay("deck", asset, frames)
 
@@ -486,7 +574,7 @@ func _parapets(x: Crossing, asset: String, height: float) -> void:
 	for sd: int in [-1, 1]:
 		# The road-side face is on the right of the laying direction.
 		var frames: Array[Transform3D] = []
-		for k in range(-x.reach, x.reach + 1):
+		for k in range(x.first, x.last + 1):
 			frames.append(x.deck_frame(k, float(sd) * (DECK_HALF - PARAPET_THICK), -float(sd)))
 		if sd > 0:
 			frames.reverse()
@@ -884,6 +972,10 @@ func _round_end(row: PackedVector3Array, along: Vector3) -> void:
 			var q := row[-BANK_WIDTH - 1 + j] + along * t * minf(1.4 * j, 6.0)
 			var ground := track.surface_height(q.x, q.z)
 			q.y = lerpf(q.y, ground - 0.55, smoothstep(0.0, 1.0, t))
+			# The end fan can turn across a steep cut for another road.
+			# Keep its exposed toe buried just like the straight rows.
+			if j == BANK_WIDTH:
+				q.y = ground - 1.0
 			toe.append(q)
 		_join_rows(last, toe)
 		last = toe
@@ -923,10 +1015,8 @@ func _join_rows(a: PackedVector3Array, b: PackedVector3Array) -> void:
 ## Carries each parapet on to the trackside barrier line, which stops short of the
 ## crossing, with concrete barriers that swing out from the deck edge.
 func link_barriers(furniture: TrackFurniture) -> void:
-	var c := track.crossings
-	for k in range(0, c.size(), 5):
-		var over := int(c[k])
-		var reach := int(c[k + 3]) + DECK_OVERLAP
+	for k: int in _deck_ends:
+		var ends: Vector2i = _deck_ends[k]
 		_items = {}
 		_bent = {}
 		_crossing = k / 5
@@ -935,7 +1025,7 @@ func link_barriers(furniture: TrackFurniture) -> void:
 		for sd: int in [-1, 1]:
 			for e: int in [-1, 1]:
 				var inner := DECK_HALF - PARAPET_THICK
-				var start := over + e * reach
+				var start := ends.x if e < 0 else ends.y
 				var count := 7
 				var target := inner + 2.5
 				var join_decks := false
@@ -949,6 +1039,13 @@ func link_barriers(furniture: TrackFurniture) -> void:
 						count = j
 						target = inner
 						join_decks = true
+						break
+					# A descending flyover can go straight under the next
+					# bridge. Stop at its wall instead of climbing the bank
+					# to a distant trackside barrier on the other side.
+					if _lower_walls[sd][idx] == 1:
+						count = maxi(2, j + 1)
+						target = inner
 						break
 					if has_line and (furniture.line_kind[sd] as PackedByteArray)[idx] != 0:
 						count = j
@@ -1152,7 +1249,7 @@ func _flush(pacer: BuildPacer = null) -> void:
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.mesh = mesh
-			mm.use_custom_data = asset in ["portal_box", "pilaster_concrete"]
+			mm.use_custom_data = asset in ["portal_box", "pilaster_concrete", "flyover_pier"]
 			# As with the barrier trims, Compatibility needs white instance
 			# colours alongside custom data to preserve the baked vertex AO.
 			mm.use_colors = mm.use_custom_data and RenderingServer.get_current_rendering_method() == "gl_compatibility"
@@ -1161,7 +1258,9 @@ func _flush(pacer: BuildPacer = null) -> void:
 				mm.set_instance_transform(i, xfs[i])
 				if mm.use_custom_data:
 					var p: Vector3 = xfs[i].origin
-					var top := p.y + (HEAD if asset == "portal_box" else 0.25)
+					var top := p.y
+					if asset != "flyover_pier":
+						top += HEAD if asset == "portal_box" else 0.25
 					mm.set_instance_custom_data(i, Color(track.surface_height(p.x, p.z), top, 0.0, 0.0))
 					if mm.use_colors:
 						mm.set_instance_color(i, Color.WHITE)

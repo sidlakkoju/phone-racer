@@ -201,7 +201,8 @@ impl NativeTrack {
         }
     }
 
-    /// Five numbers per crossing: over index, under index, structure (0 bridge, 1 tunnel),
+    /// Five numbers per crossing: over index, under index, structure (0 bridge, 1 tunnel,
+    /// 2 open flyover; flat thumbnails show these as bridges),
     /// half-span in track points, crossing angle in radians.
     #[func]
     fn crossings(&self) -> PackedFloat64Array {
@@ -210,7 +211,12 @@ impl NativeTrack {
         };
         let mut out = Vec::new();
         for c in &t.crossings {
-            let kind = if c.kind == racer_core::sketch::Structure::Bridge { 0.0 } else { 1.0 };
+            use racer_core::sketch::Structure;
+            let kind = match c.kind {
+                Structure::Tunnel => 1.0,
+                Structure::Flyover if t.terrain.is_some() => 2.0,
+                _ => 0.0,
+            };
             out.extend_from_slice(&[c.over as f64, c.under as f64, kind, c.span as f64, c.angle]);
         }
         PackedFloat64Array::from(out.as_slice())

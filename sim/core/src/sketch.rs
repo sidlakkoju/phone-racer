@@ -21,7 +21,7 @@
 //! tunnel), found again on the sampled track by `find_crossings`.
 
 use crate::rng::Rng;
-use crate::track::{Track, HALF_WIDTH, SAMPLE_SPACING, START_SHIFT, STRAIGHT_CURVATURE};
+use crate::track::{Track, CURB_WIDTH, HALF_WIDTH, SAMPLE_SPACING, START_SHIFT, STRAIGHT_CURVATURE};
 use glam::DVec2;
 
 #[derive(Clone, Debug)]
@@ -489,6 +489,8 @@ pub fn clean_sketch(stroke: &[(f64, f64)], params: &SketchParams) -> Result<Clea
 pub enum Structure {
     Bridge,
     Tunnel,
+    /// Part of a group of crossings too close to build independent abutments.
+    Flyover,
 }
 
 /// Where the track passes over itself. `over` and `under` are track point indices.
@@ -496,6 +498,8 @@ pub enum Structure {
 pub struct Crossing {
     pub a: usize,
     pub b: usize,
+    /// Common stations for the two branches when ranking a stack by height.
+    pub(crate) branches: [usize; 2],
     pub angle: f64,
     pub over: usize,
     pub under: usize,
@@ -504,12 +508,18 @@ pub struct Crossing {
     pub span: usize,
 }
 
-/// Finds where the sampled track crosses itself. The over/under choice and the
-/// structure are placeholders here; `elevation` decides them from the landscape.
+/// Half-span before the elevation search allows for skew and curves in a stack.
+pub(crate) fn crossing_span(angle: f64) -> usize {
+    let corridor_half = HALF_WIDTH + CURB_WIDTH + 6.0;
+    ((corridor_half / angle.sin().max(0.3) + 6.0) / SAMPLE_SPACING).ceil() as usize
+}
+
+/// Finds where the sampled track crosses itself. The elevation search decides
+/// the over/under order from the landscape.
 pub fn find_crossings(t: &Track, seed: u64) -> Vec<Crossing> {
     let p: Vec<DVec2> = t.points.iter().map(|q| DVec2::new(q.x, q.z)).collect();
     let mut rng = Rng::new(seed.wrapping_mul(7919).wrapping_add(3));
-    intersections(&p)
+    let mut crossings: Vec<_> = intersections(&p)
         .into_iter()
         .map(|(i, ti, j, uj)| {
             let n = p.len();
@@ -519,11 +529,44 @@ pub fn find_crossings(t: &Track, seed: u64) -> Vec<Crossing> {
             let db = (p[(j + 1) % n] - p[j]).normalize();
             let angle = da.dot(db).abs().clamp(0.0, 1.0).acos();
             let kind = if rng.randf() < 0.5 { Structure::Bridge } else { Structure::Tunnel };
-            let corridor = 2.0 * (HALF_WIDTH + 1.4 + 6.0);
-            let span = ((0.5 * corridor / angle.sin().max(0.3) + 6.0) / SAMPLE_SPACING).ceil() as usize;
-            Crossing { a, b, angle, over: a, under: b, kind, span }
+            let span = crossing_span(angle);
+            Crossing { a, b, branches: [a, b], angle, over: a, under: b, kind, span }
         })
-        .collect()
+        .collect();
+    // A portal, return wall or bank of earth for one crossing would close the
+    // next one. Test both branches before choosing which one will be on top.
+    if crossings.len() < 2 {
+        return crossings;
+    }
+    let mut branch: Vec<_> = (0..p.len()).collect();
+    for i in 0..crossings.len() {
+        for j in 0..i {
+            let (c, d) = (crossings[i], crossings[j]);
+            for a in [c.a, c.b] {
+                for b in [d.a, d.b] {
+                    let gap = a.abs_diff(b);
+                    if gap.min(p.len() - gap) > c.span + d.span + 4 {
+                        continue;
+                    }
+                    crossings[i].kind = Structure::Flyover;
+                    crossings[j].kind = Structure::Flyover;
+                    // Join transitively, including across the start line.
+                    let (lo, hi) = (branch[a].min(branch[b]), branch[a].max(branch[b]));
+                    if lo != hi {
+                        for id in &mut branch {
+                            if *id == hi {
+                                *id = lo;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for c in &mut crossings {
+        c.branches = [branch[c.a], branch[c.b]];
+    }
+    crossings
 }
 
 /// Checks a built track against the rules the cleaner aims for. Used by tests and the report.

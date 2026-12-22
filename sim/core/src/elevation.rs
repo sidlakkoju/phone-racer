@@ -1,5 +1,6 @@
 use crate::rng::Rng;
-use crate::sketch::Crossing;
+use crate::sketch::{crossing_span, Crossing, Structure};
+use crate::track::DECK_HALF;
 use glam::{DVec2, DVec3};
 
 pub const G: f64 = 9.81;
@@ -313,11 +314,52 @@ fn score_profile(h: &[f64], speed: &[f64], ds: f64, p: &ElevationParams) -> f64 
     score
 }
 
-/// Vertical distance between the two road surfaces where the track crosses itself
-/// (5.2 m headroom under a 1.3 m deck).
 /// How far the ground under a deck stays below the road on top.
 pub const DECK_GAP: f64 = 0.35;
+/// Vertical distance between the two road surfaces where the track crosses itself
+/// (5.2 m headroom under a 1.3 m deck).
 pub const CLEARANCE: f64 = 6.5;
+
+/// All pairs of stations whose decks could overlap at one crossing. Computed
+/// once for the whole profile search, independent of which road ends up on top.
+struct Overlap {
+    pairs: Vec<(usize, usize)>,
+}
+
+impl Overlap {
+    fn new(c: &Crossing, points: &[DVec3]) -> Self {
+        if c.kind != Structure::Flyover {
+            return Self { pairs: Vec::new() };
+        }
+        let n = points.len();
+        // Allow for the width of BOTH roads. A curved, banked deck can run
+        // over the outside lane long after its centre line has crossed.
+        let reach = 2 * crossing_span(c.angle) as i64;
+        let mut pairs = Vec::new();
+        for da in -reach..=reach {
+            let a = wrap(c.a as i64 + da, n);
+            for db in -reach..=reach {
+                let b = wrap(c.b as i64 + db, n);
+                let d = points[a] - points[b];
+                if d.x * d.x + d.z * d.z <= (2.0 * DECK_HALF + 1.0).powi(2) {
+                    pairs.push((a, b));
+                }
+            }
+        }
+        Self { pairs }
+    }
+
+    fn tightest(&self, c: &Crossing, h: &[f64]) -> (usize, usize, f64) {
+        let mut worst = (c.over, c.under, h[c.over] - h[c.under]);
+        for &(a, b) in &self.pairs {
+            let (o, u) = if c.over == c.a { (a, b) } else { (b, a) };
+            if h[o] - h[u] < worst.2 {
+                worst = (o, u, h[o] - h[u]);
+            }
+        }
+        worst
+    }
+}
 
 fn gaussian_bump(h: &mut [f64], centre: usize, amp: f64, sigma: f64, ds: f64) {
     let n = h.len();
@@ -384,8 +426,8 @@ fn enforce_local(h: &mut [f64], speed: &[f64], ds: f64, p: &ElevationParams, hol
 }
 
 /// Lifts one road over the other at every crossing. The road whose landscape is higher
-/// goes over, so the earthworks are as small as possible; the bridge/tunnel choice was
-/// already made at random by `find_crossings`. Each road gets a Gaussian hump (over) or
+/// goes over, so the earthworks are as small as possible. `find_crossings`
+/// already picked the structures. Each road gets a Gaussian hump (over) or
 /// dip (under) wide enough to respect the crest, compression and gradient rules at the
 /// speed the car arrives, then the rules are re-enforced locally and the gap re-checked.
 /// `end` returns the separated profile and a score penalty for earthworks and any missing
@@ -400,8 +442,11 @@ struct Separation {
 impl Separation {
     fn begin(h: &[f64], h0: &[f64], cross: &mut [Crossing], ds: f64, p: &ElevationParams) -> Separation {
         let n = h.len();
+        // Compare the same station on each branch throughout a stack, so
+        // sloping approaches cannot give A over B, B over C and C over A.
         for c in cross.iter_mut() {
-            let a_up = h[c.a] - h[c.b] + 0.3 * (h0[c.a] - h0[c.b]);
+            let [a, b] = c.branches;
+            let a_up = h[a] - h[b] + 0.3 * (h0[a] - h0[b]);
             (c.over, c.under) = if a_up >= 0.0 { (c.a, c.b) } else { (c.b, c.a) };
         }
         let base = h.to_vec();
@@ -420,31 +465,33 @@ impl Separation {
     }
 
     /// One round of humps and dips; true once the gaps are all clear or the rounds run out.
-    fn round(&mut self, h: &mut [f64], cross: &[Crossing], speed: &[f64], ds: f64, p: &ElevationParams) -> bool {
+    fn round(&mut self, h: &mut [f64], cross: &[Crossing], overlaps: &[Overlap], speed: &[f64], ds: f64, p: &ElevationParams) -> bool {
         if self.round >= 60 {
             return true;
         }
         self.round += 1;
         let mut any = false;
-        for c in cross.iter() {
-            let gap = h[c.over] - h[c.under];
+        for (c, overlap) in cross.iter().zip(overlaps) {
+            let (over, under, gap) = overlap.tightest(c, h);
             let need = CLEARANCE + 0.3 - gap;
-            if need <= 0.0 {
+            if need <= 0.0 || (c.kind == Structure::Flyover && need < 0.001) {
                 continue;
             }
             any = true;
             // Split the lift so both humps need about the same length: the crest on the over road
             // is limited by crest_g at its speed, the dip's shoulders by about 0.45 of its depth.
-            let (vo, vu) = (speed[c.over].max(12.0), speed[c.under].max(12.0));
+            let (vo, vu) = (speed[over].max(12.0), speed[under].max(12.0));
             let wo = 1.0 / (vo * vo / p.crest_g);
             let wu = 1.0 / (0.446 * vu * vu / p.crest_g);
             let share_over = wo / (wo + wu);
-            for (idx, amp, crest_like) in [(c.over, need * share_over, 1.0), (c.under, -need * (1.0 - share_over), 0.446)] {
+            for (idx, amp, crest_like) in [(over, need * share_over, 1.0), (under, -need * (1.0 - share_over), 0.446)] {
                 let v = speed[idx].max(12.0);
                 let a = amp.abs();
                 let s_load = (crest_like * a * v * v / (G * p.crest_g * 0.8)).sqrt();
                 let s_grade = 0.607 * a / (0.8 * p.max_grade);
-                let sigma = s_load.max(s_grade).max(12.0);
+                // Lift a whole approach together; a narrow correction at one
+                // edge of a stack would just move the pinch to the other edge.
+                let sigma = s_load.max(s_grade).max(if c.kind == Structure::Flyover { 55.0 } else { 12.0 });
                 gaussian_bump(h, idx, amp, sigma, ds);
             }
         }
@@ -452,14 +499,17 @@ impl Separation {
         !any || self.round >= 60
     }
 
-    fn end(self, h: &[f64], cross: &[Crossing], ds: f64) -> (Vec<f64>, f64) {
+    fn end(self, h: &[f64], cross: &[Crossing], overlaps: &[Overlap], ds: f64) -> (Vec<f64>, f64) {
         let n = h.len();
         let mut deficit_left = 0.0;
-        for c in cross.iter() {
-            deficit_left += (CLEARANCE - (h[c.over] - h[c.under])).max(0.0);
+        for (c, overlap) in cross.iter().zip(overlaps) {
+            deficit_left += (CLEARANCE - overlap.tightest(c, h).2).max(0.0);
         }
         let earth: f64 = (0..n).map(|i| (h[i] - self.base[i]).abs()).sum::<f64>() * ds / n as f64;
-        (h.to_vec(), earth * 0.5 + deficit_left * 20.0 + self.worst * 10.0)
+        // A multi-level climb can be much steeper than a single bridge.
+        // Prefer a feasible profile even if it needs more earthworks.
+        let penalty = if cross.iter().any(|c| c.kind == Structure::Flyover) { 100.0 } else { 1.0 };
+        (h.to_vec(), earth * 0.5 + penalty * (deficit_left * 20.0 + self.worst * 10.0))
     }
 }
 
@@ -508,6 +558,7 @@ pub struct ProfileSearch {
     centre: (f64, f64),
     half: (f64, f64),
     crossings: Vec<Crossing>,
+    overlaps: Vec<Overlap>,
     next: u64,
     current: Option<Candidate>,
     best: Option<(Profile, Vec<Crossing>)>,
@@ -541,6 +592,7 @@ impl ProfileSearch {
             centre: (bx + bw * 0.5, bz + bh * 0.5),
             half: (bw * 0.5, bh * 0.5),
             crossings: crossings.to_vec(),
+            overlaps: crossings.iter().map(|c| Overlap::new(c, points)).collect(),
             next: 0,
             current: None,
             best: None,
@@ -564,8 +616,8 @@ impl ProfileSearch {
     /// Does the next piece of work; true once every candidate has been tried.
     pub fn step(&mut self) -> bool {
         if let Some(mut c) = self.current.take() {
-            if c.sep.round(&mut c.h, &c.cross, &self.speed, self.ds, &self.p) {
-                let (sep, cost) = c.sep.end(&c.h, &c.cross, self.ds);
+            if c.sep.round(&mut c.h, &c.cross, &self.overlaps, &self.speed, self.ds, &self.p) {
+                let (sep, cost) = c.sep.end(&c.h, &c.cross, &self.overlaps, self.ds);
                 let score = score_profile(&sep, &self.speed, self.ds, &self.p) - cost - c.left * 10.0;
                 self.offer(c.seed, score, sep, c.cross);
             } else {
@@ -607,6 +659,17 @@ impl ProfileSearch {
         let (mut prof, chosen) = self.best.take().unwrap();
         crossings.copy_from_slice(&chosen);
         let n = self.points.len();
+        for (c, overlap) in crossings.iter_mut().zip(&self.overlaps) {
+            if c.kind == Structure::Flyover {
+                // Leave room beyond the other road for bearings and a sloped
+                // approach. The cut for an isolated portal ends much sooner.
+                c.span = crossing_span(c.angle);
+                for &(a, b) in &overlap.pairs {
+                    let d = c.over.abs_diff(if c.over == c.a { a } else { b });
+                    c.span = c.span.max(d.min(n - d) + (20.0 / self.ds).ceil() as usize);
+                }
+            }
+        }
         let (points, sides) = (&self.points, &self.sides);
         let land = Landscape::new(prof.seed, self.centre.0, self.centre.1, self.half.0, self.half.1);
         let cross: Vec<f64> = (0..n)
@@ -625,7 +688,7 @@ impl ProfileSearch {
     }
 }
 
-fn blended_base(points: &[DVec3], sides: &[DVec3], heights: &[f64], bank: &[f64], offset: &[f64], skip: &[bool], near: usize, x: f64, z: f64, band: f64) -> Option<(f64, f64, f64)> {
+fn blended_base(points: &[DVec3], sides: &[DVec3], heights: &[f64], bank: &[f64], offset: &[f64], skip: &[bool], blend_joint: bool, near: usize, x: f64, z: f64, band: f64) -> Option<(f64, f64, f64)> {
     let n = points.len();
     let p = DVec2::new(x, z);
     const REACH: i64 = 40;
@@ -633,7 +696,9 @@ fn blended_base(points: &[DVec3], sides: &[DVec3], heights: &[f64], bank: &[f64]
     for off in -REACH..=REACH {
         let a = wrap(near as i64 + off, n);
         let b = (a + 1) % n;
-        if !skip.is_empty() && (skip[a] || skip[b]) {
+        // On a sloping flyover keep one approach segment under the slab.
+        // Ending the blend at the joint would leave a flat lip in the road.
+        if !skip.is_empty() && (skip[a] && skip[b] || !blend_joint && (skip[a] || skip[b])) {
             continue;
         }
         let pa = DVec2::new(points[a].x, points[a].z);
@@ -754,6 +819,7 @@ pub struct TerrainBuild {
     rects: Vec<RectPad>,
     p: ElevationParams,
     skip: Vec<bool>,
+    flyovers: Vec<bool>,
     x0: f64,
     z0: f64,
     nx: usize,
@@ -781,7 +847,7 @@ const SWEEPS: usize = 40;
 impl TerrainBuild {
     /// `skip` marks track points the terrain must ignore: the stretch of road carried
     /// over another by a bridge or tunnel roof. The ground there follows the road below.
-    pub fn new(points: &[DVec3], sides: &[DVec3], prof: Profile, bounds: (f64, f64, f64, f64), road_half: f64, pads: &[(f64, usize, usize, f64)], rects: &[RectPad], p: &ElevationParams, skip: &[bool]) -> TerrainBuild {
+    pub fn new(points: &[DVec3], sides: &[DVec3], prof: Profile, bounds: (f64, f64, f64, f64), road_half: f64, pads: &[(f64, usize, usize, f64)], rects: &[RectPad], p: &ElevationParams, skip: &[bool], flyovers: Vec<bool>) -> TerrainBuild {
         let (bx, bz, bw, bh) = bounds;
         let x0 = bx - p.margin;
         let z0 = bz - p.margin;
@@ -799,6 +865,7 @@ impl TerrainBuild {
             rects: rects.to_vec(),
             p: p.clone(),
             skip: skip.to_vec(),
+            flyovers,
             x0,
             z0,
             nx,
@@ -905,7 +972,7 @@ impl TerrainBuild {
                     continue;
                 }
                 let k = self.nearest_k[idx];
-                let (ad, base, off) = match blended_base(points, sides, &prof.heights, &prof.bank, &self.offset_at, skip, k, x, z, band) {
+                let (ad, base, off) = match blended_base(points, sides, &prof.heights, &prof.bank, &self.offset_at, skip, !self.flyovers.is_empty(), k, x, z, band) {
                     Some(v) => v,
                     None => {
                         let q = points[k];
@@ -968,6 +1035,18 @@ impl TerrainBuild {
         for j in 1..nz - 1 {
             for i in 1..nx - 1 {
                 let idx = j * nx + i;
+                // Open spans have no retaining walls to hide the step from
+                // one approach to the next. Grade the slopes broadly first,
+                // then finish at cell resolution. Retain a cell beyond the
+                // guardrail so its foot never straddles the break in slope.
+                if !self.flyovers.is_empty() && self.flyovers[self.nearest_k[idx]] && dist[idx] > band + self.p.cell && dist[idx] < 45.0 {
+                    let r = if self.at < SWEEPS / 2 { 4 } else { 1 };
+                    if i >= r && i + r < nx && j >= r && j + r < nz {
+                        let avg = 0.25 * (h[idx - r] + h[idx + r] + h[idx - nx * r] + h[idx + nx * r]);
+                        tmp[idx] = h[idx] + (avg - h[idx]) * 0.8 * (1.0 - flat[idx]);
+                        continue;
+                    }
+                }
                 if dist[idx] <= band + 2.0 {
                     tmp[idx] = h[idx];
                     continue;
@@ -1014,7 +1093,7 @@ impl TerrainBuild {
     /// The terrain, lifted profile and nearest non-deck track point within the stamp radius.
     pub fn finish(mut self) -> (Terrain, Profile, Vec<usize>) {
         while !self.step() {}
-        let TerrainBuild { points, sides, mut prof, road_half, p, skip, x0, z0, nx, nz, mut h, dist, nearest_k, .. } = self;
+        let TerrainBuild { points, sides, mut prof, road_half, p, skip, flyovers, x0, z0, nx, nz, mut h, dist, nearest_k, .. } = self;
         let n = points.len();
         let lo = h.iter().cloned().fold(f64::INFINITY, f64::min);
         let lift = 0.6 - lo;
@@ -1041,7 +1120,10 @@ impl TerrainBuild {
             let reach_lat = road_half + p.cell + 0.5;
             let r = (reach_lat.hypot(2.0) / p.cell).ceil() as i64 + 1;
             for k in 0..n {
-                if !skip[k] {
+                // On a grade, the flat end of the embankment can poke through
+                // the first section of the slab where it overlaps the ground.
+                let joint = !flyovers.is_empty() && !skip[k] && (skip[(k + n - 1) % n] || skip[(k + 1) % n]);
+                if !skip[k] && !joint {
                     continue;
                 }
                 let (a, b) = (points[(k + n - 1) % n], points[(k + 1) % n]);
@@ -1055,12 +1137,23 @@ impl TerrainBuild {
                     for i in (ci - r).max(0)..=(ci + r).min(nx as i64 - 1) {
                         let d = DVec2::new(x0 + i as f64 * p.cell - q.x, z0 + j as f64 * p.cell - q.z);
                         let lat = d.dot(side);
-                        if d.dot(tan).abs() > half_step || lat.abs() > reach_lat {
+                        // The outer edge of a bend travels farther than the
+                        // centre. Overlap cuts by a cell to leave no spikes.
+                        let along = d.dot(tan);
+                        let extra = if flyovers.is_empty() || joint { 0.0 } else { p.cell };
+                        if along.abs() > half_step + extra || lat.abs() > reach_lat {
                             continue;
                         }
                         let road = prof.heights[k] + lat.clamp(-road_half, road_half) * prof.bank[k];
                         let idx = j as usize * nx + i as usize;
-                        h[idx] = h[idx].min(road - DECK_GAP);
+                        let ceiling = if joint {
+                            // Ease back to the road at the last overlap point.
+                            let into = if skip[(k + 1) % n] { along } else { -along };
+                            road + prof.grade[k] * along - DECK_GAP * smoothstep(-half_step * 2.0, half_step, into)
+                        } else {
+                            road - DECK_GAP
+                        };
+                        h[idx] = h[idx].min(ceiling);
                     }
                 }
             }

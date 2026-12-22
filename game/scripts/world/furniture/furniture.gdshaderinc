@@ -21,6 +21,7 @@ uniform float emission_facing = 0.0;
 uniform float alpha_cut = 0.4;
 uniform float alpha_gain = 1.0;
 uniform float base_dark = 0.2;
+uniform bool joint_trim = true;
 // 0 for surfaces the circuit's floodlights cannot reach, such as tunnel linings.
 uniform float flood_gain = 1.0;
 uniform float tone_var = 0.03;
@@ -90,9 +91,11 @@ void vertex() {
 	levels = UV2 + INSTANCE_CUSTOM.xy;
 #else
 	// Joint trim of a barrier tile (TrackFurniture.items): its lean at the start and the
-	// lean's change per metre, then the same for its drop. Zero for everything else.
-	VERTEX.x += VERTEX.z * (INSTANCE_CUSTOM.x + INSTANCE_CUSTOM.y * VERTEX.x);
-	VERTEX.y += INSTANCE_CUSTOM.z + INSTANCE_CUSTOM.w * VERTEX.x;
+	// lean's change per metre, then the same for its drop.
+	if (joint_trim) {
+		VERTEX.x += VERTEX.z * (INSTANCE_CUSTOM.x + INSTANCE_CUSTOM.y * VERTEX.x);
+		VERTEX.y += INSTANCE_CUSTOM.z + INSTANCE_CUSTOM.w * VERTEX.x;
+	}
 #endif
 	model_pos = vec4((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, VERTEX.y);
 #ifdef STRUCTURE
