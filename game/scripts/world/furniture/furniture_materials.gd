@@ -24,8 +24,7 @@ static var _wet := false
 static func shader(file: String) -> Shader:
 	if Graphics.realistic() and file in RUNOFF:
 		return Graphics.shader(DIR + file, false, "RAIN_RUNOFF")
-	var flag_time := file == "furniture_flag.gdshader" and not Graphics.mobile()
-	return Graphics.shader(DIR + file, false, "FLAG_TIME" if flag_time else "")
+	return Graphics.shader(DIR + file)
 
 
 static func set_wet(value: bool) -> void:

@@ -84,6 +84,7 @@ var ride_kerb := Vector2.ZERO
 var _previous_velocity := Vector3.ZERO
 var overhead_allowed := false
 var receiver: PhoneReceiver
+var time: TimeControl
 var device_roll := 0.0
 var orbiting := false
 var orbit_yaw := 0.0
@@ -287,7 +288,7 @@ func snap() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if not is_instance_valid(target) or mode not in [DYNAMIC_CHASE, COCKPIT]:
+	if get_tree().paused or not is_instance_valid(target) or mode not in [DYNAMIC_CHASE, COCKPIT]:
 		return
 	var velocity := target.linear_velocity
 	var dv := velocity - _previous_velocity
@@ -314,23 +315,27 @@ func _process(delta: float) -> void:
 	if mode == COCKPIT and not has_cockpit():
 		set_mode(HOOD)
 	var xf := target.get_global_transform_interpolated()
+	# Hold the suspension, chase lag and speed-sensitive lens in place.
+	# Rewind still tracks the car, and the player can always orbit or zoom.
+	var follow := not get_tree().paused or (time != null and time.rewinding)
 	var vel := target.linear_velocity
-	_update_up(xf, delta)
-	var heading := _across(-xf.basis.z, _up, _dir)
-	var travel := _across(vel, _up, heading)
 	var spd := vel.length()
-	var aim := heading
-	if spd > 4.0 and vel.dot(heading) > 0.0:
-		aim = heading.slerp(travel, 0.35)
-	_dir = _across(_dir.slerp(aim, 1.0 - exp(-delta * (6.8 if mode == DYNAMIC_CHASE else follow_rate))), _up, aim)
-	_update_head(xf, vel, delta)
+	if follow:
+		_update_up(xf, delta)
+		var heading := _across(-xf.basis.z, _up, _dir)
+		var travel := _across(vel, _up, heading)
+		var aim := heading
+		if spd > 4.0 and vel.dot(heading) > 0.0:
+			aim = heading.slerp(travel, 0.35)
+		_dir = _across(_dir.slerp(aim, 1.0 - exp(-delta * (6.8 if mode == DYNAMIC_CHASE else follow_rate))), _up, aim)
+		_update_head(xf, vel, delta)
 	var k := 1.0 - exp(-delta * ORBIT_RATE)
 	_yaw_s = lerpf(_yaw_s, orbit_yaw, k)
 	_pitch_s = lerpf(_pitch_s, orbit_pitch, k)
 	_head_yaw_s = lerpf(_head_yaw_s, head_yaw, k)
 	_head_pitch_s = lerpf(_head_pitch_s, head_pitch, k)
 	_zoom_s *= pow(zoom / _zoom_s, k)
-	var desired := _desired(xf, 1.0 - exp(-delta * 18.0))
+	var desired := _desired(xf, 1.0 - exp(-delta * 18.0) if follow or blending() else 0.0)
 	looking_back = (_key_back and (target == null or target.pilot_mode() == 0)) or _phone_back
 	if looking_back:
 		desired = _look_back_transform(xf)
@@ -339,7 +344,7 @@ func _process(delta: float) -> void:
 		var from := _car_frame(xf) * _blend_from
 		desired = from.interpolate_with(desired, smoothstep(0.0, 1.0, _blend))
 	_set_view(desired)
-	_update_lens(spd, 1.0 - exp(-delta * 3.0))
+	_update_lens(spd, 1.0 - exp(-delta * 3.0) if follow else 0.0)
 	if looking_back and _in_place(mode):
 		fov = BACKUP_FOV
 		near = DEFAULT_NEAR

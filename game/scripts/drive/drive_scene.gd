@@ -185,6 +185,7 @@ func _ready() -> void:
 	receiver.process_physics_priority = -20
 	process_physics_priority = -10
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	track.process_mode = Node.PROCESS_MODE_PAUSABLE
 	car.process_mode = Node.PROCESS_MODE_PAUSABLE
 	car.track = track
 	feedback = CarFeedback.new()
@@ -215,6 +216,7 @@ func _ready() -> void:
 	add_child(race)
 	playground = Playground.new()
 	playground.name = "Playground"
+	playground.process_mode = Node.PROCESS_MODE_PAUSABLE
 	playground.cars_source = _marking_cars
 	# The web builds the playground's pieces and parked cars when it's first wanted
 	# (playground_first), unless the saved choice opens on it.
@@ -277,6 +279,7 @@ func _ready() -> void:
 	remote.on_garage_close = close_garage_panel
 	camera.target = car
 	camera.receiver = receiver
+	camera.time = time
 	hud.car = car
 	hud.receiver = receiver
 	hud.camera = camera

@@ -34,7 +34,6 @@ uniform float wave_amp = 0.42;
 uniform float wave_speed = 6.5;
 uniform float flag_length = 2.4;
 PER_OBJECT vec4 flag_rect = vec4(0.0, 0.0, 1.0, 1.0);
-global uniform float flag_clock;
 #endif
 #ifdef GLASS
 uniform vec4 glass_rows = vec4(0.25, 0.375, 0.5625, 0.625);
@@ -57,6 +56,7 @@ uniform float led_count = 10.0;
 uniform float panel_scale = 1.0;
 #endif
 
+global uniform float world_time;
 global uniform float gfx_dither;
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 // WebGL has per-instance parameter slots for a few hundred objects, fewer than
@@ -79,7 +79,7 @@ float hash_lamp(vec3 p) {
 }
 
 float lod_dither(vec2 p) {
-	p += 5.588238 * mod(floor(TIME * 120.0), 64.0) * gfx_dither;
+	p += 5.588238 * mod(floor(world_time * 120.0), 64.0) * gfx_dither;
 	return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
 
@@ -123,17 +123,12 @@ void vertex() {
 	float u = UV2.x;
 	float v = UV2.y;
 	float ph = dot(NODE_POSITION_WORLD.xz, vec2(0.37, 0.21));
-#ifdef FLAG_TIME
-	float clock = TIME;
-#else
-	float clock = flag_clock;
-#endif
-	float t = clock * wave_speed;
+	float t = world_time * wave_speed;
 	float k1 = 4.6;
 	float k2 = 10.5;
 	float p1 = u * k1 - t + ph + v * 0.5;
 	float p2 = u * k2 - t * 1.6 + ph * 1.3 - v * 1.2;
-	float gust = 0.75 + 0.25 * sin(clock * 0.7 + ph);
+	float gust = 0.75 + 0.25 * sin(world_time * 0.7 + ph);
 	float amp = wave_amp * gust * u;
 	float w = (sin(p1) + 0.35 * sin(p2)) * amp;
 	float dw = (cos(p1) * k1 + 0.35 * cos(p2) * k2) * amp + (sin(p1) + 0.35 * sin(p2)) * wave_amp * gust;
@@ -238,7 +233,7 @@ void fragment() {
 	vec2 edge = min(q, 1.0 - q);
 	float frame = smoothstep(0.035, 0.05, min(edge.x, edge.y));
 	float view = pow(clamp(dot(NORMAL, VIEW), 0.0, 1.0), 0.6);
-	float pulse = lin4(lamp_color).r > 0.5 ? 0.25 + 0.75 * (0.5 + 0.5 * sin(TIME * 3.4)) : 1.0;
+	float pulse = lin4(lamp_color).r > 0.5 ? 0.25 + 0.75 * (0.5 + 0.5 * sin(world_time * 3.4)) : 1.0;
 	ALBEDO = vec3(0.01);
 	ROUGHNESS = 0.6;
 	SPECULAR = 0.0;

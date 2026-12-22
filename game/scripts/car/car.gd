@@ -697,12 +697,12 @@ func model() -> CarModel:
 
 ## Moves the model's active parts and lights for a car whose own processing is
 ## off, like the one on the menu's turntable.
-func animate_parked(delta: float) -> void:
+func animate_parked(delta: float, inspecting := false) -> void:
 	if _model != null:
-		if tuning.car_id == "gt3rs":
+		if tuning.car_id == "gt3rs" and (not inspecting or _model.actuators.preview_groups.has("aero")):
 			var pose := _core.preview_aero(delta, _model.actuators.aero_setting)
 			_model.actuators.sync_aero(int(pose.x), pose.y, pose.z)
-		_model.actuators.update(self, delta)
+		_model.actuators.update(self, delta, inspecting)
 		_model.sync_finish()
 	if _lights != null and _lights.process_mode != Node.PROCESS_MODE_PAUSABLE:
 		_lights.process_mode = Node.PROCESS_MODE_PAUSABLE

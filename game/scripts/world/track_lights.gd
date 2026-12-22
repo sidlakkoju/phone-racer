@@ -77,6 +77,8 @@ var _tint := Vector4(1.0, 1.0, 1.0, 0.0)
 
 func _init() -> void:
 	name = "TrackLights"
+	# The nearest spotlights still follow the camera during paused inspection.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
 func build(f: TrackFurniture) -> void:

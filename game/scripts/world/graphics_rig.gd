@@ -6,6 +6,7 @@ const PROBE_HEIGHT := 1.0
 var cars_source := Callable()
 var watched: Node3D
 var furniture: TrackFurniture
+var world_time := 0.0
 
 var _car_probe: ReflectionProbe
 var _static: Array[ReflectionProbe] = []
@@ -63,9 +64,12 @@ func relight() -> void:
 		_static.append(p)
 
 
-func _process(_delta: float) -> void:
-	if Graphics.mobile():
-		RenderingServer.global_shader_parameter_set("flag_clock", fmod(Time.get_ticks_usec() / 1000000.0, 3600.0))
+func _process(delta: float) -> void:
+	# Shader TIME runs during pause. Only advance the world while driving
+	# or in the menu, but keep updating reflections for the orbit camera.
+	if not get_tree().paused:
+		world_time = fmod(world_time + delta, 3600.0)
+		RenderingServer.global_shader_parameter_set("world_time", world_time)
 	var cars: Array = cars_source.call() if cars_source.is_valid() else []
 	if cars != _cars or watched != _marked:
 		_cars = cars.duplicate()

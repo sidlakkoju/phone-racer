@@ -3,6 +3,7 @@ render_mode cull_disabled, specular_disabled, shadows_disabled, skip_vertex_tran
 
 // Only for the desktop belt beyond the planted forest. The camera and
 // shadow views both keep the base of the tree at its terrain sample.
+global uniform float world_time;
 uniform sampler2D canopy : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec3 rain_sun = vec3(0.0);
 varying vec3 tint;
@@ -17,7 +18,7 @@ void vertex() {
 	float lean = (fract(INSTANCE_CUSTOM.w * 13.0) - 0.5) * 0.18;
 	float storm = step(0.1, dot(rain_sun, rain_sun));
 	vec2 wind = vec2(0.62, -0.78);
-	float phase = dot(base.xz, wind) * 0.24 - TIME * 1.8;
+	float phase = dot(base.xz, wind) * 0.24 - world_time * 1.8;
 	float sway = (0.003 + 0.004 * storm) * sin(phase) * height * height;
 	vec3 pos = base + right * (VERTEX.x + lean * height) * MODEL_MATRIX[0].x;
 	pos.xz += wind * MODEL_MATRIX[1].y * sway;

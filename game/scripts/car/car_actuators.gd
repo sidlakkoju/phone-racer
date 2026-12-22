@@ -96,6 +96,8 @@ var _low_time := 0.0
 var mode := "high"
 # The player's setting for each control in CONTROLS.
 var control := {}
+# Only parts explicitly operated since the last live update can move in Look Around.
+var preview_groups := {}
 var _fan_run := 1.0
 
 
@@ -228,6 +230,12 @@ func get_control(id: String) -> String:
 
 func set_control(id: String, value: String) -> void:
 	if CONTROLS.has(id) and value in CONTROLS[id]["options"]:
+		if control.get(id) != value:
+			for group in CONTROLS[id]["groups"]:
+				preview_groups[group] = true
+			if id == "wing":
+				preview_groups["flap"] = true
+				preview_groups["bargeboard"] = true
 		control[id] = value
 		if id == "aero":
 			aero_setting = AERO_MODES.find(value)
@@ -266,11 +274,15 @@ func state(group: String) -> float:
 	return _state.get(group, 0.0)
 
 
-func update(car: Car, delta: float) -> void:
+func update(car: Car, delta: float, inspecting := false) -> void:
 	if delta <= 0.0:
 		return
+	if inspecting and preview_groups.is_empty():
+		return
+	if not inspecting and not preview_groups.is_empty():
+		preview_groups.clear()
 	if not _linked_aero:
-		_update_deployables(car, delta)
+		_update_deployables(car, 0.0 if inspecting else delta)
 	var lit := lights_forced()
 	_target["headlight"] = 1.0 if (CarLights.on if lit < 0 else lit == 1) else 0.0
 	_target["door_l"] = 1.0 if control["door_l"] == "open" else 0.0
@@ -278,12 +290,14 @@ func update(car: Car, delta: float) -> void:
 	_target["trunk"] = 1.0 if control["trunk"] == "open" else 0.0
 	var moved := false
 	for g in TRAVEL:
+		if inspecting and not preview_groups.has(g):
+			continue
 		var s: float = _state[g]
 		var t: float = _target[g]
 		if s != t:
 			_state[g] = move_toward(s, t, delta / TRAVEL[g])
 			moved = true
-	if not _linked_aero:
+	if not _linked_aero and (not inspecting or preview_groups.has("wing")):
 		# The level wing drops quickly, but takes longer to rise from low
 		# drag. A brake request always takes priority, even mid-transition.
 		var travel := TO_LOW_DRAG if mode == "low" else FROM_LOW_DRAG
@@ -309,7 +323,7 @@ func update(car: Car, delta: float) -> void:
 				moved = true
 	if moved:
 		_apply_all()
-	if not _fans.is_empty():
+	if not _fans.is_empty() and not inspecting:
 		var run := 0.0 if control["fans"] == "off" or car.hover_active() else 1.0
 		_fan_run = move_toward(_fan_run, run, delta / (FAN_SPIN_UP if run > _fan_run else FAN_SPIN_DOWN))
 		_fan_angle = wrapf(_fan_angle + (FAN_IDLE + FAN_PER_MS * absf(car.speed)) * _fan_run * _fan_run * delta, -PI, PI)
