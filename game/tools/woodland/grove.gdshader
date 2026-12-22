@@ -7,6 +7,7 @@ render_mode cull_disabled;
 
 // The high part of the alpha range carries the light reaching each
 // branch. RGB encodes an outward normal for its curved leaf cluster.
+global uniform float world_time;
 uniform sampler2D canopy : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D bark : source_color, filter_linear_mipmap;
 uniform float wet = 0.0;
@@ -45,7 +46,7 @@ void vertex() {
 	if (!crown) {
 		VERTEX.xz += lean;
 	}
-	float phase = 0.24 * dot(root, wind) - TIME * 1.8;
+	float phase = 0.24 * dot(root, wind) - world_time * 1.8;
 	float bend = flex * (sin(phase) + 0.34 * sin(phase * 2.28));
 	exposed = clamp(0.6 * height + 1.12 * length(VERTEX.xz), 0.0, 1.0);
 	facing = 1.0;
@@ -75,7 +76,7 @@ void vertex() {
 			: normalize((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 		facing = abs(dot(normalize(MODELVIEW_NORMAL_MATRIX * NORMAL), sight));
 		float twitch = dot(root, vec2(0.47, 0.89)) + dot(VERTEX, vec3(8.0, 14.0, 9.0));
-		bend += 0.37 * exposed * sin(5.8 * TIME + twitch);
+		bend += 0.37 * exposed * sin(5.8 * world_time + twitch);
 		// Local branch curvature and the tree's outer envelope both
 		// contribute to lighting, even for the reverse of a leaf.
 		vec3 radial = normalize(vec3(VERTEX.x, 0.06 + 0.27 * height, VERTEX.z));

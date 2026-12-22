@@ -11,6 +11,7 @@ render_mode cull_disabled, specular_disabled, shadows_disabled, skip_vertex_tran
 
 // Albedo with baked skylight occlusion. RGB operations below are simple
 // multipliers; the engine handles the sRGB conversion on Compatibility.
+global uniform float world_time;
 uniform sampler2D canopy : source_color, filter_linear_mipmap, repeat_disable;
 uniform bool detailed = false;
 uniform vec3 rain_sun = vec3(0.0);
@@ -39,7 +40,7 @@ void vertex() {
 		// Gusts travel with the flags. Each crown springs back a little
 		// differently. Share the card's lean allowance with the wind.
 		vec2 wind = vec2(0.62, -0.78);
-		float phase = dot(MODEL_MATRIX[3].xz, wind) * 0.24 - TIME * 1.8;
+		float phase = dot(MODEL_MATRIX[3].xz, wind) * 0.24 - world_time * 1.8;
 		float bend = 0.008 * sin(phase) + 0.0025 * sin(phase * 2.19 + INSTANCE_CUSTOM.w * 6.28);
 		lean *= 0.65;
 		sway = wind * (bend * height * MODEL_MATRIX[1].y);

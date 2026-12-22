@@ -137,7 +137,7 @@ func _process(delta: float) -> void:
 		return
 	if not _docked:
 		_layout()
-		car.animate_parked(delta)
+		car.animate_parked(delta, true)
 	_fade = minf(1.0, _fade + delta * 7)
 	if _show_model():
 		studio.update_view(car, delta, page in ["Powertrain", "Dynamics"])

@@ -160,9 +160,11 @@ func _update(delta: float) -> void:
 	visible = true
 	if open_id != "" and open_id != "display" and not open_id in picker.controls():
 		open_id = ""
-	if car != null and not in_menu() and (get_tree().paused or car.freeze):
-		car.animate_parked(delta)
-	if open_id != "" and _view == drive.car and car == drive.car and maxf(drive.car.input_throttle, drive.car.input_brake) > PEDAL_ON:
+	var paused := get_tree().paused
+	if car != null and not in_menu() and (paused or car.freeze):
+		car.animate_parked(delta, paused)
+	if not paused and open_id != "" and _view == drive.car and car == drive.car \
+			and maxf(drive.car.input_throttle, drive.car.input_brake) > PEDAL_ON:
 		_driven += delta
 		if _driven >= DRIVE_CLOSE_S:
 			open_id = ""

@@ -4,6 +4,7 @@ render_mode cull_disabled;
 #include "res://scripts/world/grass.gdshaderinc"
 #include "res://scripts/world/flood.gdshaderinc"
 
+global uniform float world_time;
 #ifndef GRASS_BLADES
 uniform sampler2D blades : source_color, filter_linear_mipmap, repeat_disable;
 #endif
@@ -46,8 +47,8 @@ void vertex() {
 #ifdef WIND_IN_GRASS
 	// The same wind crosses the close blades and the distant tufts.
 	vec2 wind = vec2(0.62, -0.78);
-	float gust = sin(dot(p.xz, wind) * 0.24 - TIME * 1.8);
-	float ripple = sin(dot(p.xz, vec2(1.6, -2.1)) - 4.15 * TIME + 2.4 * clumps.g);
+	float gust = sin(dot(p.xz, wind) * 0.24 - world_time * 1.8);
+	float ripple = sin(dot(p.xz, vec2(1.6, -2.1)) - 4.15 * world_time + 2.4 * clumps.g);
 	vec2 flow = wind * (0.19 + 0.17 * gust + 0.08 * ripple + 0.15 * rainfall);
 	float growth = sward_height(clumps);
 	vec3 n = normalize(cross(MODEL_MATRIX[0].xyz, MODEL_MATRIX[2].xyz));

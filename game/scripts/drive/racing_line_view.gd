@@ -222,10 +222,14 @@ func _process(delta: float) -> void:
 		mm.visible_instance_count = 0
 		return
 	var n := _pos.size()
-	_idx = _locate(car.global_position)
+	# Hold a mid-blend colour, but allow rewind and enabling the line while paused.
+	var next := _locate(car.global_position)
+	if get_tree().paused and next == _idx and mm.visible_instance_count > 0:
+		return
+	_idx = next
 	var steps := int(AHEAD / STEP) + 2
 	var colors := project(_idx, maxf(car.speed, 0.0), steps)
-	var blend := 1.0 - exp(-delta * BLEND_RATE)
+	var blend := 1.0 if get_tree().paused else 1.0 - exp(-delta * BLEND_RATE)
 	for k in steps:
 		var m := (_idx + k) % n
 		_shown[m] = _shown[m].lerp(colors[k], blend)

@@ -61,7 +61,7 @@ gfx_dither={
 "type": "float",
 "value": 0.0
 }
-flag_clock={
+world_time={
 "type": "float",
 "value": 0.0
 }

@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 
+global uniform float world_time;
 uniform sampler2D twigs : source_color, filter_linear_mipmap;
 uniform sampler2D coverage : filter_linear_mipmap;
 uniform sampler2D bark : source_color, filter_linear_mipmap;
@@ -15,10 +16,10 @@ void vertex() {
 	// displacement stays proportional to the height of each exposed tip.
 	vec2 base = MODEL_MATRIX[3].xz;
 	float h = max(0.0, VERTEX.y);
-	float gust = dot(base, vec2(0.15, -0.19)) - 1.8 * TIME;
+	float gust = dot(base, vec2(0.15, -0.19)) - 1.8 * world_time;
 	float motion = h * h * (0.0025 * sin(gust) + 0.00093 * sin(gust * 2.19));
 	if (COLOR.a > 0.25) {
-		motion += h * 0.00087 * sin(4.6 * TIME + dot(base, vec2(0.8)) + h * 18.0);
+		motion += h * 0.00087 * sin(4.6 * world_time + dot(base, vec2(0.8)) + h * 18.0);
 	}
 	VERTEX.xz += motion * vec2(0.62, -0.78) * mat2(normalize(MODEL_MATRIX[0].xz), normalize(MODEL_MATRIX[2].xz));
 	tint = COLOR.rgb * INSTANCE_CUSTOM.rgb;
