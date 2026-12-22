@@ -858,8 +858,9 @@ The glazing uses whole-tile UV offsets per storey and a seed shared by the panes
 The pier supports open steel decks at overlapping crossings. Its pivot sits on the road centre line at deck level with X across the road. The shaft extends into the hillside.
 
 - `game/env/hd/flyover_pier.glb` measures 18.12 × 2.84 × 34.77 m in Blender.
-- LOD0 has 442 triangles, LOD1 has 130 and LOD2 has 118.
+- LOD0 has 1,924 triangles, LOD1 has 324 and LOD2 has 148.
 - The shaft and cap use `env_struct_concrete`. The steel bearings use `env_structures`.
+- The level foundation is a separate `game/env/hd/flyover_footing.glb` with its origin at the top of the pile cap. Its 5.50 × 3.92 m footprint extends 6 m below the pivot so the downhill side stays buried. The three levels of detail have 94, 38 and 22 triangles.
 
 ### arch_vault
 

@@ -29,7 +29,7 @@ func _run() -> void:
 		quit(1)
 		return
 
-	if not _road_clear(track, fixture):
+	if not _road_clear(track, fixture) or not _banks_clear(track):
 		quit(1)
 		return
 	if fixture:
@@ -70,7 +70,38 @@ func _stack_clear() -> bool:
 	if decks != 4 or track.structures.covers.size() != 7:
 		push_error("Expected three shared flyovers, one separate deck and sound under each crossing")
 		return false
-	return _road_clear(track, false)
+	return _road_clear(track, false) and _banks_clear(track, true)
+
+
+## Headless builds omit the forest. Exercise the same placement used by
+## both renderers and check each road, including decks above the plants.
+func _banks_clear(track: RaceTrack, stacked := false) -> bool:
+	var area := track.bounds.grow(Woodland.BORDER)
+	var shade := Image.create(ceili(area.size.x * 0.5), ceili(area.size.y * 0.5), false, Image.FORMAT_RGBA8)
+	shade.fill(Color.WHITE)
+	var poses := preload("res://scripts/world/flyover_planting.gd").plant(track.furniture, shade)
+	var feet := track.structures.footings
+	if stacked and (poses.is_empty() or feet.is_empty()):
+		push_error("Missing flyover planting or pile caps")
+		return false
+	Woodland.finish_shade(track.furniture, shade)
+	for foot in feet:
+		var p := foot.origin
+		var px := Vector2i((Vector2(p.x, p.z) - area.position) * 0.5)
+		if shade.get_pixelv(px).g < 0.9 or foot.basis.y != Vector3.UP:
+			push_error("Unseated flyover pile cap at %s" % p)
+			return false
+	for xf in poses:
+		var p := xf.origin
+		for i in track.points.size():
+			var q := track.points[i]
+			if Vector2(q.x - p.x, q.z - p.z).length_squared() > 10.5 * 10.5:
+				continue
+			if not track.on_deck(i) or p.y + xf.basis.y.y > q.y - 1.6:
+				push_error("Plant at %s reaches the road at station %d" % [p, i])
+				return false
+	print("crossing banks: %d pile caps, %d plants clear of the road" % [feet.size(), poses.size()])
+	return true
 
 
 func _road_clear(track: RaceTrack, check_link: bool) -> bool:

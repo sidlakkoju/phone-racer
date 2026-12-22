@@ -89,6 +89,9 @@ void vertex() {
 	// Bent runs carry ground and cap heights in UV2. Rigid portals and
 	// end posts supply the same pair per instance.
 	levels = UV2 + INSTANCE_CUSTOM.xy;
+	if (INSTANCE_CUSTOM.y > INSTANCE_CUSTOM.x) {
+		levels.x += dot(INSTANCE_CUSTOM.zw, (MODEL_MATRIX * vec4(VERTEX, 0.0)).xz);
+	}
 #else
 	// Joint trim of a barrier tile (TrackFurniture.items): its lean at the start and the
 	// lean's change per metre, then the same for its drop.
