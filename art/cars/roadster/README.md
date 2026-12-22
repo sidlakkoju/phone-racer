@@ -18,7 +18,7 @@ print(len(bpy.data.collections['car'].objects), 'objects')
 "
 ```
 
-That rebuilds in memory and saves nothing. The current build exports 98 nodes and 324,763 triangles, including both passenger options.
+That rebuilds in memory and saves nothing. The current build exports 98 nodes and 335,717 triangles, including both passenger options.
 
 The build runs in this order, and the order matters: body, wheels, nose, tail, floor and drive unit, **then** the cabin (it ray-casts the finished shell to fit its trim), then tanks and thrusters, then hinges, then the scale step.
 
@@ -143,7 +143,7 @@ The two meet at the header corner, so the quarter glass shows as a triangle that
 The game draws one side of every face and hides the glass objects in the cockpit view. From the driver's seat the body shell is therefore invisible, except where a painted face happens to point at the eye, and an open trim sheet that faces the shell is not there at all: the driver sees the track through it. An ordinary Blender render hides both faults. Three things in `rd_cabin.py` deal with this:
 
 - `face_toward()` turns each open sheet of `interior` and of the door cards to face the cabin (or the trunk, behind the bulkhead). Blender's own normal recalculation cannot know which side of an open sheet is the cabin; it had the rear side panels, the footwell side panels, the trunk liner and the glass partition facing out.
-- `glass_surrounds()` builds a dark band round every pane of the fixed glass and of the trunk lid's glass, 6 mm inside the glass: 3 cm in from the pane's edge and 6 cm out past it. It hides the painted edge of the body's opening, which otherwise shows as a bright line round each window. Along the foot of the windscreen the band is 12.5 cm deep, and along the foot of the quarter lights it hangs 11 cm down behind the ends of the dash. The bands are part of `interior` and `trunk`, never of a `glass…` object.
+- `glass_surrounds()` builds a dark band round every pane of the fixed glass and of the trunk lid's glass, 6 mm inside the glass: 3 cm in from the pane's edge and 6 cm out past it. It hides the painted edge of the body's opening, which otherwise shows as a bright line round each window. Along the foot of the windscreen the band is 12.5 cm deep, and along the foot of the quarter lights it hangs 11 cm down behind the ends of the dash. Under the roof spine the border ends 12 mm past the glass so it stays inside the lined pads. The bands are part of `interior` and `trunk`, never of a `glass…` object.
 - The door liner (`frame()` in `build_door_card`) runs the whole length of the door and has a cap from its top edge out to the glass, over the door's painted top lip.
 
 The same rule applies from outside when a part is open. Two things are closed solids for that reason:
@@ -185,7 +185,7 @@ It is part of `interior`. Tesla's renders do not settle whether the plate is a m
 
 ### Steering column and its slot in the dash
 
-The column meets the dash through a narrow slot cut into the dash's rear edge, as on the show car (`reference/COLUMN.md` has the photo measurements). The column has no instrument hood. A low suede roll and recessed defroster slot run across the base of the windscreen. The centre screen is the only instrument display.
+The column meets the dash through a narrow slot cut into the dash's rear edge, as on the show car (`reference/COLUMN.md` has the photo measurements). The column has no instrument hood. The black suede dash rolls up to a recessed defroster slot at the base of the windscreen. Keep this a single surface so the contact bake stays smooth. The air path at the front is concealed behind the carbon lip, with a thin red light guide and no exposed grilles. The centre screen is the only instrument display.
 
 - The slot is a trapezoid that narrows as it goes in. Its inner end barely clears the column (13.5 cm against a 12 cm column) and it is about 28 cm wide at the dash edge and 16.5 cm deep. It is lopsided: the door-side wall runs nearly straight fore and aft, the centre-side wall flares. The inner corners are round and both walls sweep out into the dash edge. `notch_depth(x)` in `rd_cabin.py` is the outline and the `NOTCH_*` constants are its sizes.
 - A carbon lip 1.5 cm wide lines it (`notch_lip()`). Inside it is plain black, with a floor just under the column that cannot be seen from any seat.

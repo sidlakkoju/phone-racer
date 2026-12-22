@@ -599,11 +599,21 @@ def dash_sec(x):
     yf = dash_front(ax)
     zt = DASH_TOP
     e0 = DASH_R + 0.012
+    # Roll the same skin up to the glass. A separate roll overlapping the
+    # shelf bakes a hard diagonal shadow across the driver's view.
+    u = ax / DASH_X
+    y = 1.29 - .185 * u**4
+    z = zt + .029 - .018 * u**6
     s = [
         (e0, zt), (DASH_R - 0.008, zt - 0.010), (DASH_R - 0.012, zt - 0.030), (DASH_R + 0.006, zt - 0.046),
-        (DASH_R + 0.040, zt - 0.050), (DASH_R + 0.040, zt - 0.074), (DASH_R - 0.004, zt - 0.080), (DASH_R - 0.008, zt - 0.118),
+        # Tuck the air path behind the leading edge. Only the shadow line
+        # between the soft top and the carbon fascia is visible from the seat.
+        (DASH_R + 0.019, zt - 0.049), (DASH_R + 0.019, zt - 0.061), (DASH_R + 0.001, zt - 0.064), (DASH_R - 0.004, zt - 0.118),
         (DASH_R + 0.030, zt - 0.176), (DASH_R + 0.085, zt - 0.200), (DASH_R + 0.20, zt - 0.212), (1.02, zt - 0.215),
-        (yf, zt - 0.16), (yf, zt - 0.008), (1.05, zt - 0.002), (e0 + max(notch_lip(x), 0.002), zt),
+        (yf, zt - 0.16), (yf, zt - 0.008), (y + .078, z - .008), (y + .033, z), (y + .020, z - .001),
+        (y + .017, z - .009), (y - .010, z - .009), (y - .013, z - .001), (y - .021, z),
+        (y - .075, z - .002), (y - .175, zt + .016 * (1 - u**6)), (.815, zt + .003),
+        (e0 + max(notch_lip(x), 0.002), zt),
     ]
     nd = notch_depth(x)
     if nd > 0.0:
@@ -688,12 +698,15 @@ def build_dash(pr):
         n0, n1 = notch_span()
         n0, n1 = n0 - NOTCH_BZ - 0.012, n1 + NOTCH_BZ + 0.012
         nx = [n0 + (n1 - n0) * k / 96 for k in range(97)]
-        xs = [-DASH_X, -0.80] + nx + [-0.08, 0.08, 0.80, DASH_X]
-        idx = [D_SU, D_SU, D_SU, D_SU, D_GB, D_GB, D_CA, D_CA, D_CA, D_TB, D_TB, D_TB, D_TB, D_SU, D_SU, D_SU]
+        across = [DASH_X * i / 20 for i in range(-20, 21)]
+        xs = [x for x in across if x < n0 - .01] + nx + [x for x in across if x > n1 + .01]
+        # Fascia, cowl, recessed defroster, then back over the suede top.
+        idx = ([D_SU, D_SU, D_CA, D_CA, D_TB, D_TB, D_CA, D_CA, D_CA]
+               + [D_TB] * 4 + [D_SU] * 3 + [D_TB] * 3 + [D_SU] * 6)
 
         def mi(k, i):
             x0, x1 = xs[k], xs[k + 1]
-            if i in (15, 0, 1) and max(notch_lip(x0), notch_lip(x1)) > 0.004:
+            if i in (len(idx) - 1, 0, 1) and max(notch_lip(x0), notch_lip(x1)) > 0.004:
                 return D_CA
             if 2 <= i <= 6 and min(notch_blend(x0), notch_blend(x1)) > 0.5:
                 return D_TB
@@ -736,16 +749,6 @@ def build_dash(pr):
                  for t, w, hb in ((0.060, 0.040, -0.062), (0.160, 0.052, -0.068), (0.262, 0.060, -0.071))], mi=lambda k, i: D_CA, caps=(D_CA, D_CA))
     part(bm, column, 0.0015, 1, 35)
 
-    def vents(b):
-        n0, n1 = notch_span()
-        for x0, x1 in ((-DASH_X + 0.03, n0 - 0.045), (0.21, DASH_X - 0.03)):
-            z0 = DASH_TOP - 0.071
-            for k in range(3):
-                z = z0 + 0.006 + k * 0.0065
-                quad(b, [(x0, DASH_R + 0.012, z), (x1, DASH_R + 0.012, z), (x1, DASH_R + 0.038, z + 0.003), (x0, DASH_R + 0.038, z + 0.003)], D_TB)
-            quad(b, [(x0, DASH_R - 0.0045, DASH_TOP - 0.0795), (x1, DASH_R - 0.0045, DASH_TOP - 0.0795), (x1, DASH_R - 0.0045, DASH_TOP - 0.083), (x0, DASH_R - 0.0045, DASH_TOP - 0.083)], D_AL)
-    part(bm, vents, 0.0, 1)
-
     def cowl(b):
         secs = []
         for k in range(25):
@@ -755,23 +758,6 @@ def build_dash(pr):
             secs.append([(x, yf - 0.085, DASH_TOP - 0.003), (x, yf - 0.03, DASH_TOP + 0.004), (x, yf + 0.004, max(z, DASH_TOP - 0.002)), (x, yf + 0.012, DASH_TOP - 0.03)])
         strip(b, secs, D_TB)
     part(bm, cowl, 0.0, 1)
-
-    def defroster(b):
-        # A low suede roll sweeps under the windshield with one recessed
-        # air outlet, leaving an uninterrupted sightline above the column.
-        sections = []
-        for k in range(41):
-            u = k / 20 - 1
-            x = .86 * u
-            y = 1.29 - .185 * u**4
-            z = DASH_TOP + .029 - .018 * u**6
-            profile = [(-.305, DASH_TOP-.012), (-.185, DASH_TOP+.002),
-                       (-.075, z-.006), (-.021, z), (-.013, z-.001),
-                       (-.010, z-.009), (.017, z-.009), (.020, z-.001),
-                       (.033, z), (.078, z-.008), (.109, DASH_TOP-.014)]
-            sections.append([(x, y+dy, height) for dy, height in profile])
-        loft(b, sections, mi=lambda k, i: D_TB if 4 <= i <= 6 else D_SU)
-    part(bm, defroster, .001, 2)
 
     def piping(b):
         # Narrow stitched seam follows the column cut-out. Keep the dark welt
@@ -784,9 +770,8 @@ def build_dash(pr):
             d = Vector((0, .004, .00025))
             tube(b, [a + d, a.lerp(c, .66) + d], .00059, 4, D_THREAD, caps=False)
         for x0, x1 in ((-.856, -.572), (-.225, .853)):
-            # Shielded light pipe inside the air slot, with a slim metal return.
-            box(b, (x0, .485, .704), (x1, .489, .7058), D_LED)
-            box(b, (x0, .471, .695), (x1, .483, .697), D_AL)
+            # A single hairline of light set back inside the reveal.
+            box(b, (x0, .487, .715), (x1, .490, .716), D_LED)
     part(bm, piping, 0.0)
 
     def knee(b):
@@ -880,7 +865,7 @@ def build_yoke():
                      mi=lambda k, i: Y_GB if 5 <= k <= 7 else Y_DK, caps=(Y_DK, Y_DK))
         for i in (5, 6, 7, 8):
             crease_ring(b, rings[i], .78)
-    soft(bm, pad, 1)
+    soft(bm, pad, 2)
 
     def bridges(b):
         for sx in (-1, 1):
@@ -1298,6 +1283,9 @@ def build_tub(pr):
             nr = [pr.gn(x, y) for y in ys]
             beam(b, pts, nr, width, depth, mi=HL, caps=(HL, HL), rnd=True)
         for sx in (-1, 1):
+            # Back the joints between the three pads with a continuous
+            # liner. The exterior roof glass is hidden in cockpit view.
+            strip(b, [[(sx*x, y, pr.gz(sx*x, y) - .018) for x in (.09, .18)] for y in ys], HL)
             x = sx*.218
             pts = [Vector((x, y, pr.gz(x, y))) for y in (.204, .12, .03, -.065)]
             ns = [pr.gn(x, p.y) for p in pts]
@@ -1657,26 +1645,26 @@ def glass_surround(name, win=0.030, wout=0.060, inset=0.006, wide=None, skirt=No
                 return q + (nl if nl.dot(cabin - q) > 0 else -nl) * inset
 
             if wi > win * 1.3:
-                # a deep band: walk up the glass in short steps, each laid on the surface where it stands. A straight
-                # step falls short wherever the pane turns under at its edge, as the windscreen does along its foot
-                q, walk = P[i].copy(), []
-                for step in range(6):
-                    near = tree.find_nearest(q, 0.05)
-                    nl = near[1].normalized() if near[1] is not None else N[i]
-                    d = -T[i] - nl * (-T[i]).dot(nl)
-                    if d.length < 0.2:
-                        d = (cabin - q) - nl * (cabin - q).dot(nl)
-                    hit = tree.find_nearest(q + d.normalized() * wi / 6, 0.05)
-                    q = hit[0] if hit[0] is not None else q + d.normalized() * wi / 6
-                    walk.append(stand(q))
-                row = [walk[5], walk[3], walk[1]]
+                # Project the lower border back onto the windscreen from
+                # above. Walking along the curled lip can double back under
+                # the glass and leave gaps along the base of the screen.
+                d = Vector((-.25 * P[i].x, -1, 0)).normalized()
+                for k in (1.0, .66, .33):
+                    tg = P[i] + d * (wi * k)
+                    hit = tree.ray_cast(tg + Vector((0, 0, .15)), (0, 0, -1), .30)
+                    row.append(stand(hit[0] if hit[0] is not None else tg))
             else:
                 for k in (1.0, 0.66, 0.33):
                     tg = P[i] - T[i] * wi * k
                     hit = tree.find_nearest(tg, 0.06)
                     row.append(stand(hit[0] if hit[0] is not None else tg))
-            # past the pane's edge the band stays close under the shell: leaning it into the car opens a gap behind it
-            row += [P[i] + N[i] * inset, P[i] + T[i] * wo[i] + N[i] * (inset + 0.004)]
+            # The two rolled edges under the roof spine face down. Stop
+            # their printed borders inside the liner instead of extending
+            # the full surround through the pads into the cabin.
+            reach = wo[i]
+            if name == "glass" and P[i].z > 1.10 and abs(P[i].x) < .24 and T[i].z < -.5:
+                reach = .012
+            row += [P[i] + N[i] * inset, P[i] + T[i] * reach + N[i] * (inset + 0.004)]
             rows.append(row)
         for i in range(n):
             a, c = rows[i], rows[(i + 1) % n]

@@ -1,12 +1,6 @@
 extends RefCounted
 ## Tactile finishes for the Roadster’s existing upholstery.
 
-# Shading groups in cabin.gdshader. Only the dash has the stitched welt.
-const UPHOLSTERY := {
-	"cabin_suede": 0, "pillar_suede": 1, "headliner": 1,
-	"yoke_hide": 2, "yoke_suede": 3, "carbon": 4,
-}
-
 var shell: Node3D
 var car: Car
 
@@ -15,7 +9,6 @@ func fit(target: Car) -> void:
 	car = target
 	shell = car.model().scene
 	_trim()
-	preload("cockpit_trim.gd").new().fit(car)
 	if OS.get_environment("RAIN_PAINT") != "red":
 		_badge()
 	# Parallel to the bevelled plate in rd_cabin.py, accounting for GLB scale.
@@ -40,36 +33,49 @@ func _trim() -> void:
 				car.model()._set_surface(mesh, i, finishes[key])
 
 
+# Keep the UVs, normal maps, two-sided roof lining and baked contact
+# shadows authored in rd_finish.py. The faint cool fill keeps the grain
+# visible where the canopy blocks the sun.
 static func _finish(base: StandardMaterial3D) -> Material:
-	var key := base.resource_name
-	if key in UPHOLSTERY:
-		var mat := ShaderMaterial.new()
-		mat.shader = preload("cabin.gdshader")
-		mat.set_shader_parameter("nap", preload("res://env/surfaces/noise.webp"))
-		mat.set_shader_parameter("kind", UPHOLSTERY[key])
-		return mat
-	if key not in ["thread", "aluminium", "titanium", "door_glow", "light_guide", "mark"]:
-		return null
-	var trim := base.duplicate() as StandardMaterial3D
-	match key:
+	var trim: StandardMaterial3D
+	match base.resource_name:
+		"cabin_suede", "headliner", "pillar_suede":
+			trim = base.duplicate()
+			trim.metallic_specular = 0.24
+			trim.rim_enabled = true
+			trim.rim = 0.10
+			trim.rim_tint = 0.9
+			trim.emission_enabled = true
+			trim.emission = Color("#1b1d25")
+			trim.emission_texture = trim.albedo_texture
+			trim.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+			trim.emission_energy_multiplier = 0.74
+		"yoke_hide":
+			trim = base.duplicate()
+			trim.metallic_specular = 0.38
+			trim.emission_enabled = true
+			trim.emission = Color("#171a20")
+			trim.emission_energy_multiplier = 0.65
+		"trim_black":
+			trim = base.duplicate()
+			trim.albedo_color = Color("#1e2027")
+			trim.metallic_specular = 0.31
+		"carbon":
+			trim = base.duplicate()
+			trim.albedo_color = Color("#cdd4ea")
+			trim.uv1_scale = Vector3(1.6, 1.6, 1)
+			trim.normal_scale = 0.16
+			trim.roughness = 0.42
+			trim.metallic_specular = 0.40
+			trim.clearcoat = 0.21
+			trim.clearcoat_roughness = 0.34
 		"thread":
-			trim.albedo_color = Color("#dbbc8e")
-			trim.emission_enabled = true
-			trim.emission = Color("#aa815c")
-			trim.emission_energy_multiplier = 0.38
-		"aluminium", "titanium":
-			trim.albedo_color = Color("#b0bac6") if key == "aluminium" else Color("#baa688")
-			trim.metallic = 0.81
-			trim.roughness = 0.29
+			trim = base.duplicate()
+			trim.albedo_color = Color("#34363b")
 		"door_glow":
-			trim.albedo_color = Color("#525961")
-			trim.emission_energy_multiplier = 0.33
-		"light_guide":
+			trim = base.duplicate()
+			trim.albedo_color = Color("#d2d4df")
 			trim.emission_energy_multiplier = 0.42
-		"mark":
-			trim.emission_enabled = true
-			trim.emission = Color("#d6f8fa")
-			trim.emission_energy_multiplier = 0.6
 	return trim
 
 

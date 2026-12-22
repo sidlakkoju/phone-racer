@@ -78,7 +78,8 @@ func _car(id: String) -> void:
 		for i in wheel.mesh.get_surface_count():
 			covers = covers or wheel.mesh.surface_get_material(i).resource_name == "rim_disc"
 		_check(wheel.mesh == original and covers, "Roadster keeps the factory aero inserts")
-		_check(shell.has_node("CabinOutlets") and shell.find_children("DoorSeals", "", true, false).size() == 2, "Roadster interior and door seals")
+		_check(shell.find_children("DoorSeals", "", true, false).size() == 2, "Roadster door seals")
+		_check_cabin(shell)
 		_check(car._lights._tail_glare.is_empty(), "Roadster tail ribbon has no discrete glare sprites")
 		var bar := shell.get_node("light_bar_front") as MeshInstance3D
 		_check(bar.get_active_material(0) == adapter.optics[car.model().drl_material], "factory running light uses the continuous diffuser")
@@ -133,7 +134,9 @@ func _car(id: String) -> void:
 	adapter.restore()
 	_check(tail.material_override == original_tail, id + " restores the original tail material")
 	_check(light.light_cull_mask == mask and not shell.has_node("Pilot") and car.model().paint_material.albedo_color == tint, id + " lower tier restores original lights and paint")
-	if id == "gt3rs":
+	if id == "roadster":
+		_check_cabin(shell)
+	elif id == "gt3rs":
 		_check(_finish(wheel, "rim") == null and _finish(wheel, "rubber") == null, "GT3 restores wheel materials")
 	car.contact_shadow = false
 	car.process_mode = Node.PROCESS_MODE_DISABLED
@@ -155,8 +158,28 @@ func _car(id: String) -> void:
 	car.free()
 
 
+func _check_cabin(shell: Node3D) -> void:
+	_check(not shell.has_node("CabinOutlets"), "Roadster dash has no raised grilles")
+	var panels := {
+		"dash": ["cabin_suede"],
+		"interior": ["headliner", "pillar_suede"],
+		"steering_wheel": ["yoke_hide", "yoke_suede"],
+	}
+	for part in panels:
+		var mesh := shell.find_child(part, true, false) as MeshInstance3D
+		for key in panels[part]:
+			var trim := _surface(mesh, key) as StandardMaterial3D
+			_check(trim != null and trim.vertex_color_use_as_albedo and trim.normal_texture != null \
+					and trim.cull_mode == BaseMaterial3D.CULL_DISABLED, key + " keeps contact shading, grain and both faces")
+			_check(trim != null and (trim.albedo_color.v > 0.85 if key == "yoke_suede" else trim.albedo_color.v < 0.25), "Roadster trim colour for " + key)
+
+
 func _finish(part: MeshInstance3D, key: String) -> ShaderMaterial:
+	return _surface(part, key) as ShaderMaterial
+
+
+func _surface(part: MeshInstance3D, key: String) -> Material:
 	for i in part.mesh.get_surface_count():
 		if part.mesh.surface_get_material(i).resource_name == key:
-			return part.get_active_material(i) as ShaderMaterial
+			return part.get_active_material(i)
 	return null
