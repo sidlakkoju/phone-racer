@@ -41,12 +41,16 @@ float flood_shadow(vec3 p, ivec2 tc, out vec4 near0, out vec4 near1, out vec4 di
 		}
 		vec4 c0 = texelFetch(flood_cars, ivec2(i, 0), 0);
 		vec2 d = p.xz - c0.xz;
-		if (dot(d, d) > 64.0) {
+		// The grid covers both decks of a crossing. Allow for grade and
+		// banking over the 8 m radius, then fade out below the car's road.
+		float dy = p.y - c0.y;
+		if (dot(d, d) > 64.0 || dy <= -2.5 || dy >= 1.2) {
 			continue;
 		}
 		vec4 c1 = texelFetch(flood_cars, ivec2(i, 1), 0);
-		float h = clamp(1.0 - (p.y - c0.y) / 1.2, 0.0, 1.0);
-		occ *= 1.0 - 0.5 * flood_box(d, c1, 1.0) * h;
+		// Share the height weight with each lamp's projected shadow.
+		c0.w = smoothstep(-2.5, -1.5, dy) * (1.0 - max(dy, 0.0) / 1.2);
+		occ *= 1.0 - 0.5 * flood_box(d, c1, 1.0) * c0.w;
 		if (found == 0) {
 			near0 = c0;
 			dir0 = c1;
@@ -65,8 +69,7 @@ float flood_car_occ(vec3 p, vec3 l, vec4 c0, vec4 c1) {
 	off *= min(1.0, 7.0 * inversesqrt(max(dot(off, off), 1e-4)));
 	vec2 d = p.xz - c0.xz;
 	float t = clamp(dot(d, off) / max(dot(off, off), 1e-4), 0.0, 1.0);
-	float h = clamp(1.0 - (p.y - c0.y) / 1.2, 0.0, 1.0);
-	return 1.0 - 0.9 * flood_box(d - off * t, c1, t) * mix(1.0, 0.6, t) * h;
+	return 1.0 - 0.9 * flood_box(d - off * t, c1, t) * mix(1.0, 0.6, t) * c0.w;
 }
 
 vec3 flood_light(vec3 p, vec3 n, vec3 albedo, float rough, vec3 cam) {
