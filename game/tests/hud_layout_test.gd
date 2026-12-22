@@ -82,6 +82,9 @@ func _open() -> void:
 
 func _go() -> void:
 	await _wait(25)
+	if d.touch != null:
+		d.race.settings.car = float(CarCatalog.index_of("roadster"))
+		d._apply_car_choice()
 	editor = d.hud_layout
 	d.time.pause()
 	await _wait(30)
@@ -91,6 +94,8 @@ func _go() -> void:
 		quit(1)
 		return
 	var bounds := editor.size
+	var boost := editor.widget("boost")
+	var fly := editor.widget("fly")
 	var speed := editor.widget("speedo")
 	var dst := bounds * Vector2(0.72, 0.75)
 	await _move(speed.get_center(), dst)
@@ -125,7 +130,18 @@ func _go() -> void:
 		await _move(end, end - Vector2(0, brake.size.y * 0.2))
 		var edited := editor.widget("brake_track")
 		_check(absf(edited.position.y - brake.position.y) < 1 and edited.size.y < brake.size.y, "dragging one stop preserves the other")
-		_check(d.receiver.brake == 0 and d.receiver.throttle == 0, "editing cannot drive the car")
+		_check(boost.has_area() and fly.has_area(), "Roadster buttons appear in the touch editor")
+		var right := bounds * Vector2(0.76, 0.60)
+		await _move(boost.get_center(), right)
+		await _button("plus")
+		var moved := editor.widget("boost")
+		_check(moved.get_center().is_equal_approx(right) and moved.size.is_equal_approx(boost.size * 1.1) and editor.widget("fly") == fly, "move and enlarge only Boost")
+		var left := bounds * Vector2(0.34, 0.78)
+		await _move(fly.get_center(), left)
+		var corner := editor.widget("fly").end
+		await _move(corner, corner - fly.size * 0.2)
+		_check(editor.widget("fly").size.is_equal_approx(fly.size * 0.8) and editor.widget("boost") == moved, "resize Fly independently by its corner")
+		_check(d.receiver.brake == 0 and d.receiver.throttle == 0 and not (d.receiver.buttons & (PhoneReceiver.BOOST | PhoneReceiver.FLY)), "editing cannot drive the car")
 	else:
 		await _button("next")
 		_check(editor.selected == "rpm", "cycle to the rev strip inside the speedometer")
@@ -144,6 +160,20 @@ func _go() -> void:
 		await _wait(5)
 		_check(absf(d.receiver.brake - 0.5) < 0.01, "saved bar midpoint delivers half brake in the game")
 		_press(p, false)
+		for key: String in ["boost", "fly"]:
+			var r := d.touch._r(key)
+			var point := r.get_center() + Vector2(r.size.x * 0.48, 0)
+			_press(point, true)
+			await _wait()
+			var bit := PhoneReceiver.BOOST if key == "boost" else PhoneReceiver.FLY
+			_check((d.receiver.buttons & bit) != 0 and d.receiver.throttle == 0 and d.receiver.brake == 0, key + " responds at its resized edge without pedal input")
+			_press(point, false)
+			await _wait()
+			_check((d.receiver.buttons & bit) == 0, key + " releases")
+		for old: Rect2 in [boost, fly]:
+			_press(old.get_center(), true)
+			_check(d.touch._owned("brake"), "old button position returns to the brake")
+			_press(old.get_center(), false)
 	d.time.pause()
 	await _wait()
 	await _open()
@@ -152,6 +182,7 @@ func _go() -> void:
 	_check(editor._saved.is_empty(), "reset all restores the defaults")
 	if d.touch != null:
 		await _wait()
+		_check(d.touch._r("boost") == boost and d.touch._r("fly") == fly, "reset all restores both Roadster buttons")
 		for key: String in HudLayout.PEDALS:
 			var base := TouchControls.pedal_track(d.touch.size.y, d.touch._l["u"], 0.0)
 			_check(d.touch._r(key).size.is_equal_approx(base.size * 0.8), "reset all restores " + key + " to 80% in play")
