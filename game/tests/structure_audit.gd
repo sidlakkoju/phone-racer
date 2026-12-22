@@ -175,11 +175,15 @@ func _audit_structures() -> void:
 		return
 	var s := track.structures
 	for i in s.variants.size():
+		var crossing := s.get_node("Crossing%d_%s" % [i, s.variants[i]])
 		# Only a retained bridge (0) or a tunnel (1) needs banks.
 		# An open flyover can use the same deck kit without any fill.
 		if int(track.crossings[5 * i + 2]) not in [0, 1]:
+			if crossing.has_node("SponsorLeft") or crossing.has_node("SponsorRight"):
+				_fail("sign on open flyover", crossing.name, 1.0)
 			continue
-		var ground := s.get_node_or_null("Crossing%d_%s/Ground" % [i, s.variants[i]]) as MeshInstance3D
+		_crossing_signs(crossing, int(track.crossings[5 * i + 1]))
+		var ground := crossing.get_node_or_null("Ground") as MeshInstance3D
 		if ground == null:
 			_fail("missing embankment", "crossing %d" % i, 1.0)
 		else:
@@ -253,6 +257,32 @@ func _audit_structures() -> void:
 			best = minf(best, Vector2(p.x - q.x, p.z - q.z).length())
 		if best > END_TOL:
 			_fail("open end: parapet", "at (%.0f, %.0f), nearest barrier end %.2f m away" % [p.x, p.z, best], best)
+
+
+## The two prints must face opposite approaches, read left to right and
+## use different sponsors. Check the actual mesh, including skew decks.
+func _crossing_signs(crossing: Node, under: int) -> void:
+	var previous := 0.0
+	var brand := -1
+	for side in ["SponsorLeft", "SponsorRight"]:
+		var panel := crossing.get_node_or_null(side) as MeshInstance3D
+		if panel == null or panel.material_override != track.structures.signs.material:
+			_fail("missing crossing sign", crossing.name, 1.0)
+			continue
+		var arrays := panel.mesh.surface_get_arrays(0)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+		var rows: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+		var normal: Vector3 = arrays[Mesh.ARRAY_NORMAL][0]
+		var facing := normal.dot(track.tangents[under])
+		if absf(facing) < 0.1 or facing * previous > 0.0:
+			_fail("sign faces away from approach", crossing.name, 1.0)
+		if (points[2] - points[1]).dot(Vector3.UP.cross(normal)) * (uv[2].x - uv[1].x) <= 0.0:
+			_fail("mirrored sponsor", crossing.name, 1.0)
+		if int(rows[0].x) == brand or int(rows[0].x) not in CrossingSigns.BRANDS:
+			_fail("repeated or missing sponsor", crossing.name, 1.0)
+		previous = facing
+		brand = int(rows[0].x)
 
 
 ## A boundary of the fill must be buried or inside the retaining structure.
