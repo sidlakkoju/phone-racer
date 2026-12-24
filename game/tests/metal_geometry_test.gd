@@ -157,7 +157,7 @@ func _porsche_parts() -> void:
 		if frame == wheel.spinner and kind == Cars.METAL:
 			colors.append(color)
 	var stock := geometry.car_mesh(car)
-	for style in ["white", "black", "forge", "silver"]:
+	for style in ["white", "black"]:
 		car.set_rims(style)
 		var mesh := geometry.car_mesh(car)
 		var bounds := _validate(mesh, "GT3 RS " + style)

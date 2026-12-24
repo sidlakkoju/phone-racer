@@ -233,7 +233,7 @@ On the GT3 RS, select either door to open or close it independently. Select the 
 
 On the car screen, choose **Lineup** (G) to see the starting grid and click a car. The arrow keys also change the selection. Drag to rotate the selected car.
 
-The GT3 RS starts in **White** with matching factory split seven-spoke wheels. Choose **Rims** (R) beside the paint colours to switch between **White**, **Black** (satin ten-spoke), **Graphite** (the original finish), **Bronze** and **Silver**.
+The GT3 RS starts in **White** with matching factory split seven-spoke wheels. Choose **Rims** (R) beside the paint colours to switch between **White**, **Black** (satin ten-spoke) and **Graphite** (the original finish).
 
 With the Roadster selected, choose **Rims + Brakes** (R) beside the paint colours. Select **Stock** (white aero inserts), **Stock Open** (the same wheel with the inserts removed), **Apex** (graphite with a polished lip) or **Aero Disc** (the vented cover seen on the display car). The arrow keys cycle through the wheels. The first paint swatch is **Ano White**, a matte off-white. Pick a **Calipers** swatch or press C to cycle colours. **Brakes** (B) takes the rear wheel off for a close look at the caliper and carbon-ceramic disc. Press B again to refit it.
 

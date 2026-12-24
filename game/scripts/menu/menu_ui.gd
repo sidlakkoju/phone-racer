@@ -12,6 +12,13 @@ const TUNNEL := Color(1.0, 0.48, 0.27)
 const MODE_TAGS := {"race": "Grid + AI", "free": "Timed laps", "hotlap": "Live delta", "topspeed": "4-mile runway"}
 const NEXT_TEXT := {"car": "Next: Track →", "track": "Next: Mode →"}
 
+# One square per style in Car.Rims order. The Roadster starts with two
+# brake layers so its thumbnails can follow the selected caliper paint.
+const WHEEL_ICONS := {
+	"gt3rs": preload("res://ui/wheels/gt3rs.png"),
+	"roadster": preload("res://ui/wheels/roadster.png"),
+}
+
 static var _infos := {}
 static var _circuit_km := 0.0
 static var _thumbs := {}
@@ -41,6 +48,7 @@ var build_title := ""
 
 
 func _ready() -> void:
+	texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
@@ -404,11 +412,11 @@ func _toggle_brakes() -> void:
 func _rim_button(paint_end: float) -> void:
 	var roadster := menu().car_def().id == "roadster"
 	var i := menu().rim_index()
-	var r := Rect2(paint_end + 32, size.y - 238, 284 if roadster else 148, 58)
+	var r := Rect2(paint_end + 32, size.y - 238, 284 if roadster else 160, 58)
 	var over := hit(r, _open_rims, "rims")
 	pill(r, Color("#37383c") if over else INK)
-	_rim_icon(r.position + Vector2(33, 29), 21, i)
-	italic(r.position + Vector2(64 if roadster else 59, 39), "RIMS + BRAKES ↗" if roadster else "RIMS ↗", 24, TEXT, 900)
+	_rim_icon(r.position + Vector2(32, 29), 26, i)
+	italic(r.position + Vector2(64, 39), "RIMS + BRAKES ↗" if roadster else "RIMS ↗", 24, TEXT, 900)
 	var finish: String = menu().rim_options().values()[i][0]
 	if roadster:
 		finish += " / " + Car.Brakes.IDS[menu().caliper_index()]
@@ -416,55 +424,17 @@ func _rim_button(paint_end: float) -> void:
 
 
 func _rim_icon(c: Vector2, radius: float, i: int) -> void:
-	var style: String = menu().rim_options().keys()[i]
-	var edge := Color("#d7d9df")
-	if menu().car_def().id == "gt3rs":
-		var count := 7 if style in ["stock", "white"] else (5 if style == "silver" else 10)
-		var tint: Color = {"stock": Color("#898d99"), "white": TEXT, "black": INK,
-				"forge": Color("#edb579"), "silver": edge}[style]
-		draw_circle(c, radius, a(Color("#aeb0b5") if style == "black" else INK), true, -1, true)
-		draw_circle(c, radius * 0.83, a(tint), false, radius * 0.09, true)
-		for spoke in count:
-			var dir := Vector2.UP.rotated(TAU * spoke / count)
-			if count == 7:
-				var joint := c + dir * radius * 0.36
-				draw_line(c, joint, a(tint), radius * 0.13, true)
-				for side in [-1.0, 1.0]:
-					draw_line(joint, c + dir.rotated(side * 0.2) * radius * 0.83, a(tint), radius * 0.06, true)
-			else:
-				if style == "forge":
-					dir = dir * 0.82 + dir.orthogonal() * 0.11
-				else:
-					dir *= 0.84
-				draw_line(c, c + dir * radius, a(tint), radius * (0.17 if count == 5 else 0.09), true)
-		draw_circle(c, radius * 0.20, a(tint), true, -1, true)
-		draw_circle(c, radius * 0.13, a(edge if style == "black" else INK), true, -1, true)
-		return
-	draw_circle(c, radius, a(INK), true, -1, true)
-	draw_circle(c, radius * 0.85, a(edge), false, radius * 0.057, true)
-	if style == "disc":
-		for pair in 6:
-			for offset in [-0.12, 0.12]:
-				var dir := Vector2.UP.rotated(TAU * pair / 6 + offset)
-				draw_line(c + dir * radius * 0.68, c + dir * radius * 0.85, a(edge), radius * 0.05, true)
-		draw_circle(c, radius * 0.72, a(Color("#55585e")), true, -1, true)
-		draw_circle(c, radius * 0.20, a(INK), true, -1, true)
-		draw_circle(c, radius * 0.09, a(Color("#83868a")), true, -1, true)
-		return
-	if style == "stock":
-		draw_circle(c, radius * 0.76, a(TEXT), true, -1, true)
-	for spoke in 6:
-		var dir := Vector2.UP.rotated(TAU * spoke / 6)
-		var side := dir.orthogonal()
-		if style == "open":
-			for s in [-1, 1]:
-				draw_line(c + dir * radius * 0.18, c + (dir * 0.77 + side * s * 0.33) * radius, a(edge), radius * 0.05, true)
-		else:
-			draw_line(c, c + dir * radius * 0.82, a(INK), radius * 0.22, true)
-			for s in [-1, 1]:
-				draw_line(c, c + (dir * 0.81 + side * s * 0.09) * radius, a(Color("#898d99")), radius * 0.066, true)
-	draw_circle(c, radius * 0.18, a(edge), true, -1, true)
-	draw_circle(c, radius * 0.11, a(INK), true, -1, true)
+	var id := menu().car_def().id
+	var sheet: Texture2D = WHEEL_ICONS[id]
+	var dest := Rect2(c - Vector2.ONE * radius, Vector2.ONE * radius * 2)
+	var tile := Rect2(Vector2.ZERO, Vector2.ONE * sheet.get_height())
+	if id == "roadster":
+		draw_texture_rect_region(sheet, dest, tile, a(Color.WHITE))
+		tile.position.x += tile.size.x
+		draw_texture_rect_region(sheet, dest, tile, a(Car.Brakes.COLORS[menu().caliper_index()]))
+		tile.position.x += tile.size.x
+	tile.position.x += tile.size.x * i
+	draw_texture_rect_region(sheet, dest, tile, a(Color.WHITE))
 
 
 func _rim_picker() -> void:
@@ -486,7 +456,7 @@ func _rim_picker() -> void:
 		var on := j == i
 		pill(r, TEXT if on else (Color("#37383c") if over else Color(INK, 0.94)))
 		var at := Vector2(r.position.x, r.get_center().y)
-		_rim_icon(at + Vector2(56, 0), minf(35.0, pitch * 0.39), j)
+		_rim_icon(at + Vector2(56, 0), r.size.y * 0.47, j)
 		italic(at + Vector2(111, -2), options[j][0].to_upper(), 34, INK if on else TEXT, 900)
 		label(at + Vector2(111, 24), options[j][1], 18, INK if on else Graphite.SOFT)
 		if on:
