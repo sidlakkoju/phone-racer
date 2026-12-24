@@ -78,6 +78,9 @@ jobs:
       - name: Use the cached Vulkan player
         if: runner.os != 'macOS' && steps.player.outputs.cache-hit == 'true'
         run: python tools/dlss/release.py --cached
+      - name: Test desktop release safeguards
+        if: runner.os == 'Linux'
+        run: python tools/desktop/test_publish.py
       - name: Godot and release template
         run: python tools/desktop/install.py
       - name: Export and smoke-test
@@ -109,7 +112,7 @@ jobs:
           pattern: desktop-*
           merge-multiple: true
           path: dist
-      - name: Update the three stable downloads together
+      - name: Publish Linux and Windows while retaining the current Mac download
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash tools/desktop/publish.sh
