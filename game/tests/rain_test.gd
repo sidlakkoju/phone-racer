@@ -205,6 +205,11 @@ func _run() -> void:
 		drive.set_lighting(3)
 		_check(wheels == car.wheels[0].spinner.get_child_count(), "No duplicated wheel trim")
 	await _check_pause()
+	drive.start_hot_lap(5.0)
+	var pilot := drive.watched_car()
+	_check(pilot != drive.car and pilot.has_node("TireSpray"), "A hot lap started in rain gets tire spray")
+	drive.set_lighting(0)
+	_check(not pilot.has_node("TireSpray"), "Dry weather clears the hot-lap car's wake")
 	drive.queue_free()
 	await process_frame
 	quit(1 if failures else 0)
