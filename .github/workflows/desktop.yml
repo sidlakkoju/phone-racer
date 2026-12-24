@@ -8,6 +8,7 @@ on:
       - ".github/workflows/desktop.yml"
       - "tools/build_desktop.py"
       - "tools/desktop/**"
+      - "tools/dlss/**"
       - "tools/godot.sh"
       - "tools/web/fetch_templates.py"
       - "game/export_presets.cfg"
@@ -24,7 +25,7 @@ jobs:
       matrix:
         os: [ubuntu-22.04, windows-2025, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 150
     env:
       CARGO_PROFILE_RELEASE_DEBUG: 0
       PHONE_RACER_PORT: 0
@@ -51,6 +52,26 @@ jobs:
             ~/.cargo/git
             sim/target
           key: desktop-${{ matrix.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('sim/Cargo.lock', 'sim/.cargo/config.toml') }}
+      - name: Cache the Vulkan player and NVIDIA runtime
+        if: runner.os != 'macOS'
+        id: player
+        uses: actions/cache@v5
+        with:
+          path: build/dlss-template
+          key: dlss-sr-v1-${{ matrix.os }}-${{ hashFiles('tools/godot.sh', 'tools/dlss/release.py', 'tools/dlss/godot-4.8.patch', 'tools/dlss/release.patch', 'tools/dlss/wayland.patch', 'tools/dlss/ngx_bridge.*', 'tools/dlss/racer_dlss.*') }}
+      - name: Linux player dependencies
+        if: runner.os == 'Linux' && steps.player.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends clang lld pkg-config libwayland-bin libwayland-dev libxkbcommon-dev libx11-dev libxcursor-dev libxinerama-dev libxrandr-dev libxi-dev libgl1-mesa-dev libasound2-dev libpulse-dev libudev-dev libfontconfig1-dev libdbus-1-dev libspeechd-dev
+      - name: Build the Vulkan player with DLSS Super Resolution
+        if: runner.os != 'macOS' && steps.player.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install scons==4.11.1 zstandard==0.26.0
+          python tools/dlss/release.py
+      - name: Use the cached Vulkan player
+        if: runner.os != 'macOS' && steps.player.outputs.cache-hit == 'true'
+        run: python tools/dlss/release.py --cached
       - name: Godot and release template
         run: python tools/desktop/install.py
       - name: Export and smoke-test
