@@ -81,6 +81,35 @@ func _check_rain_mix(audio: Node) -> void:
 	probe.free()
 
 
+func _check_front_spray(portable: bool) -> void:
+	var probe := Car.new()
+	probe.freeze = true
+	probe.position = drive.car.global_position
+	root.add_child(probe)
+	var spray := preload("res://scripts/rain/spray.gd").new()
+	spray.portable = portable
+	probe.add_child(spray)
+	probe.linear_velocity = Vector3.FORWARD * 36.0
+	var left := probe.wheels[0]
+	var right := probe.wheels[1]
+	left.grounded = true
+	left.surface_kind = RaceTrack.Surface.ROAD
+	right.grounded = true
+	right.surface_kind = RaceTrack.Surface.GRASS
+	for tick in spray.samples + 2:
+		spray._process(spray.step)
+	_check(spray.multimesh.visible_instance_count == spray.multimesh.instance_count, "Front contact alone sustains the wet tire batch")
+	_check(spray.history[-2].w > 0.0 and spray.history[-1].w == 0.0, "Only the front tire on pavement throws water")
+	left.grounded = false
+	right.surface_kind = RaceTrack.Surface.CURB
+	spray._process(spray.step)
+	_check(spray.history[-2].w == 0.0 and spray.history[-1].w > 0.0, "A raised tire stops spraying while a wet curb still sprays")
+	probe.linear_velocity = Vector3.ZERO
+	spray._process(spray.step)
+	_check(spray.history[-1].w == 0.0, "Front spray stops at rest")
+	probe.free()
+
+
 func _check_pause() -> void:
 	drive.goto("track")
 	drive.camera.set_mode(ChaseCamera.CHASE)
@@ -135,6 +164,8 @@ func _run() -> void:
 	_check(audio.blade != null and audio.blade.stream.get_length() > 0.0, "Wiper decodes")
 	_check_parked_audio(audio.roof.stream, audio.blade.stream)
 	_check_rain_mix(audio)
+	_check_front_spray(true)
+	_check_front_spray(false)
 	var helmet: Mesh
 	for id: String in ["gt3rs", "classic", "roadster"]:
 		drive.race.settings.car = CarCatalog.index_of(id)
@@ -174,6 +205,11 @@ func _run() -> void:
 		drive.set_lighting(3)
 		_check(wheels == car.wheels[0].spinner.get_child_count(), "No duplicated wheel trim")
 	await _check_pause()
+	drive.start_hot_lap(5.0)
+	var pilot := drive.watched_car()
+	_check(pilot != drive.car and pilot.has_node("TireSpray"), "A hot lap started in rain gets tire spray")
+	drive.set_lighting(0)
+	_check(not pilot.has_node("TireSpray"), "Dry weather clears the hot-lap car's wake")
 	drive.queue_free()
 	await process_frame
 	quit(1 if failures else 0)

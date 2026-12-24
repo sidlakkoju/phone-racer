@@ -35,11 +35,11 @@ func _ready() -> void:
 	# culling independent of the instance transforms.
 	multimesh.instance_count = count
 	if drive != null:
-		drive.race.race_started.connect(_grid)
-		_grid()
+		drive.race.race_started.connect(refresh_grid)
+		refresh_grid()
 
 
-func _grid() -> void:
+func refresh_grid() -> void:
 	wakes.clear()
 	for c: Competitor in drive.race.competitors:
 		if c.car == null or c.car == drive.car:

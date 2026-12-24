@@ -1152,6 +1152,9 @@ func start_hot_lap(lvl: float) -> void:
 		car.visible = true
 		car.hold = false
 		return
+	# Hot laps replace the field without emitting race_started.
+	if drizzle != null:
+		drizzle.refresh_grid()
 	show_planner(true)
 	_watch(ghost)
 

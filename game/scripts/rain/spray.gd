@@ -1,9 +1,10 @@
 extends MultiMeshInstance3D
 ## Water remains on the line the tire took, even as the car turns away.
-## The first pair of points follows the hubs. The rest are a ring of
-## world-space contacts sampled at fixed intervals, independent of render rate.
+## The rear pair feeds a world-space ring at fixed intervals. The last pair
+## follows the front hubs directly, for water thrown clear of the tread.
 
 const RANGE := 140.0
+const SPLASH_QUADS := 4 # Two low sheets per front tire, before the rear wake.
 var samples := 48
 var step := 0.02
 var layers_per_sample := 32 # 2 × per_tire in spray.gdshader
@@ -31,14 +32,14 @@ func _ready() -> void:
 	# The wake can bend around a hairpin or trail a sliding car sideways.
 	custom_aabb = AABB(Vector3(-90, -30, -90), Vector3(180, 60, 180))
 	if portable:
-		# One mist quad per tire and sample, with no scene depth copy.
-		samples = 12
-		step = 0.035
+		# Keep the 24-quad budget and 420 ms of mist on portable renderers.
+		samples = 10
+		step = 0.042
 		layers_per_sample = 2
 		mist.shader = Graphics.shader("res://scripts/rain/spray.gdshader", false, "PORTABLE_RAIN")
 	else:
 		mist.shader = preload("spray.gdshader")
-	history.resize(2 * (samples + 1))
+	history.resize(2 * (samples + 2))
 	mist.set_shader_parameter("noise_map", preload("res://env/surfaces/noise.webp"))
 	var quad := QuadMesh.new()
 	quad.material = mist
@@ -46,16 +47,19 @@ func _ready() -> void:
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.mesh = quad
 	# All sheets, mist and ballistic droplets share a draw call.
-	multimesh.instance_count = layers_per_sample * samples
+	multimesh.instance_count = SPLASH_QUADS + layers_per_sample * samples
 	multimesh.visible_instance_count = 0
 	for i in multimesh.instance_count:
 		multimesh.set_instance_transform(i, Transform3D.IDENTITY)
 
 
-func _point(w: Car.Wheel, strength: float) -> Vector4:
+func _point(i: int, strength: float) -> Vector4:
+	var w := car.wheels[i]
 	var p := w.pivot.get_global_transform_interpolated().origin - w.normal * w.radius
 	if not w.grounded or w.surface_kind not in [RaceTrack.Surface.ROAD, RaceTrack.Surface.CURB]:
 		strength = 0.0
+	elif not wheel_water.is_empty():
+		strength *= 0.57 + 0.78 * wheel_water[i]
 	return Vector4(p.x, p.y, p.z, strength)
 
 
@@ -77,9 +81,11 @@ func _process(delta: float) -> void:
 		return
 	var speed := car.linear_velocity.length()
 	var strength := smoothstep(4.0, 34.0, speed)
-	var left := _point(car.wheels[2], strength * (0.57 + 0.78 * wheel_water[2] if not wheel_water.is_empty() else 1.0))
-	var right := _point(car.wheels[3], strength * (0.57 + 0.78 * wheel_water[3] if not wheel_water.is_empty() else 1.0))
-	dry_time = dry_time + delta if left.w + right.w < 0.001 else 0.0
+	var left := _point(2, strength)
+	var right := _point(3, strength)
+	history[-2] = _point(0, strength)
+	history[-1] = _point(1, strength)
+	dry_time = dry_time + delta if left.w + right.w + history[-2].w + history[-1].w < 0.001 else 0.0
 	if dry_time > step * samples or delta > 0.2:
 		_clear()
 		return
@@ -104,6 +110,7 @@ func _process(delta: float) -> void:
 	history[0] = left
 	history[1] = right
 	mist.set_shader_parameter("contacts", history)
+	mist.set_shader_parameter("flow", -car.linear_velocity.normalized())
 	mist.set_shader_parameter("head", head)
 	mist.set_shader_parameter("phase", phase / step)
-	multimesh.visible_instance_count = layers_per_sample * filled
+	multimesh.visible_instance_count = SPLASH_QUADS + layers_per_sample * filled
