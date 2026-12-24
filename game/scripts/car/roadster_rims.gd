@@ -1,8 +1,8 @@
 extends RefCounted
 
-const IDS := ["stock", "apex", "forge", "disc"]
-const NAMES := ["Stock", "Apex", "Forge", "Aero Disc"]
-const FINISHES := ["White aero inserts", "Graphite / polished lip", "Satin bronze", "Vented carbon"]
+const IDS := ["stock", "open", "apex", "disc"]
+const NAMES := ["Stock", "Stock Open", "Apex", "Aero Disc"]
+const FINISHES := ["White aero inserts", "No aero inserts", "Graphite / polished lip", "Vented carbon"]
 
 static var _sets := {}
 
@@ -36,17 +36,20 @@ static func fit(car: Car) -> void:
 			if not _sets.has(style):
 				_sets[style] = _load_set(style, stock.mesh)
 			fitted.mesh = _sets[style].get_meta("front" if w.front else "rear")
+			# A surface slot can change from a factory alloy to a custom finish.
+			for i in fitted.mesh.get_surface_count():
+				fitted.set_surface_override_material(i, null)
 			# Rotate the left face out without mirroring the lettering.
 			fitted.transform = stock.transform
 			if w.left:
 				fitted.rotate_y(PI)
-			sync_tyres(fitted)
+			sync_overrides(fitted)
 		CarPicker.refresh_mesh(previous, active(w), car.definition)
 
 
-## A change of graphics tier or watched car can replace the tyre shaders.
-## Follow just the two rubber surfaces, whose indices vary by wheel design.
-static func sync_tyres(fitted: MeshInstance3D) -> void:
+## Follow the factory tyre shaders and any retained alloys across graphics
+## changes. Their indices vary by wheel design.
+static func sync_overrides(fitted: MeshInstance3D) -> void:
 	var stock := fitted.get_parent().find_child("wheel_*", false, false) as MeshInstance3D
 	for i in stock.mesh.get_surface_count():
 		var index := (fitted.mesh as ArrayMesh).surface_find_by_name(stock.mesh.surface_get_material(i).resource_name)
@@ -54,8 +57,7 @@ static func sync_tyres(fitted: MeshInstance3D) -> void:
 			fitted.set_surface_override_material(index, stock.get_surface_override_material(i))
 
 
-## The bake contains geometry only for the two tyre surfaces. Share the
-## factory materials and textures without depending on GLB subresource IDs.
+## Link the baked factory surfaces by name, independent of GLB subresource IDs.
 static func _load_set(style: String, stock: Mesh) -> Resource:
 	var parts: Resource = load("res://cars/roadster/rims_%s.res" % style)
 	for axle in ["front", "rear"]:

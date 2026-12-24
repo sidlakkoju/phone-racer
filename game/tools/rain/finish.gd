@@ -170,7 +170,8 @@ func _detail() -> void:
 	beaded.append(paint)
 	var interior := {}
 	for mi: MeshInstance3D in car.find_children("*", "MeshInstance3D", true, false):
-		if mi.mesh == null or mi.material_override != null:
+		# Fitted wheels inherit the stock overrides by name when rims change.
+		if mi.mesh == null or mi.material_override != null or mi.name == "FittedWheel":
 			continue
 		for i in mi.mesh.get_surface_count():
 			var source := mi.mesh.surface_get_material(i) as StandardMaterial3D

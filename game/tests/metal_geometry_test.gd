@@ -112,7 +112,7 @@ func _roadster_parts() -> void:
 			colors.brake = color
 	var stock := geometry.car_mesh(car)
 	var previous := stock
-	for style in ["apex", "forge", "disc"]:
+	for style in ["open", "apex", "disc"]:
 		car.set_roadster_rims(style)
 		var mesh := geometry.car_mesh(car)
 		var bounds := _validate(mesh, "Roadster " + style)
@@ -125,7 +125,10 @@ func _roadster_parts() -> void:
 			colors.clear()
 			desktop.collect(car, receive)
 			var coat: Color = Car.Brakes.COLORS[Car.Brakes.IDS.find(paint)]
-			_check(colors.get("rim") == face and face.a > 0.0, style + " rotating face reflects its finish")
+			if style == "open":
+				_check(not colors.has("rim") and mesh[2].size() < stock[2].size(), "Stock Open omits the white covers in reflections")
+			else:
+				_check(colors.get("rim") == face and face.a > 0.0, style + " rotating face reflects its finish")
 			_check(colors.get("brake") == coat.srgb_to_linear(), paint + " caliper follows the steering frame")
 			_check(is_same(mesh, geometry.car_mesh(car)), "Caliper colors share the Metal geometry")
 	car.set_roadster_rims("stock")
