@@ -153,8 +153,8 @@ struct TuningView: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("TUNING").slanted()
-                        .font(Gr.title(15))
+                    Text("TUNING")
+                        .font(Gr.display(14))
                     if !store.carName.isEmpty {
                         Text(store.carName.uppercased())
                             .font(Gr.mono(10))
@@ -287,7 +287,7 @@ struct TuningView: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Text(name.uppercased())
-                                    .font(Gr.title(12, heavy: on)).slanted()
+                                    .font(Gr.title(12, heavy: on))
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.7)
                                 Spacer(minLength: 4)
@@ -410,7 +410,7 @@ struct TuningView: View {
                     .layoutPriority(2)
                     .contentTransition(.numericText())
             }
-            .font(Gr.title(12, heavy: on)).slanted()
+            .font(Gr.title(12, heavy: on))
             .foregroundStyle(on ? Gr.ink : Color(white: 0.88))
             .padding(.horizontal, 10)
             .frame(height: 30)
@@ -518,7 +518,7 @@ struct EditorCard: View {
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(row.label)
-                        .font(Gr.title(15)).slanted()
+                        .font(Gr.display(14))
                         .lineLimit(2)
                         .minimumScaleFactor(0.8)
                     if !row.help.isEmpty {
@@ -532,9 +532,9 @@ struct EditorCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(alignment: .lastTextBaseline, spacing: 4) {
                     Text(row.isToggle ? row.formatted.uppercased() : row.formatted)
-                        .font(Gr.display(32).italic())
+                        .font(Gr.display(28))
                         .foregroundStyle(row.changed ? Color(red: 1, green: 0.81, blue: 0.36) : .white)
-                        .grExtruded()
+                        .grLegible()
                         .contentTransition(.numericText(value: row.value))
                         .rotation3DEffect(.degrees(row.isToggle ? 0 : (Double(fraction(row.value)) - 0.5) * 35), axis: (x: 0, y: 1, z: 0), anchor: UnitPoint(x: 0.5, y: 0.8), perspective: 0.6)
                         .scaleEffect(dragging ? 1.05 : 1, anchor: .bottom)

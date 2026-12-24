@@ -11,7 +11,7 @@ struct PairingScannerSheet: View {
                 PairingScanner(onPaired: onPaired)
                     .ignoresSafeArea()
                 Text("Point the camera at the QR code on your Mac")
-                    .font(.headline)
+                    .font(Gr.title(16, heavy: false))
                     .padding(12)
                     .background(.black.opacity(0.6), in: Capsule())
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -19,8 +19,9 @@ struct PairingScannerSheet: View {
             } else {
                 VStack(spacing: 12) {
                     Text("Camera unavailable")
-                        .font(.title2.bold())
+                        .font(Gr.display(20))
                     Text("Allow camera access in Settings → Roadster Racing Controller, or scan the code with the Camera app.")
+                        .font(Gr.title(15, heavy: false))
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
                 }
@@ -28,6 +29,7 @@ struct PairingScannerSheet: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             Button("Cancel", action: onCancel)
+                .font(Gr.display(14))
                 .buttonStyle(.borderedProminent)
                 .tint(.gray)
                 .padding(20)

@@ -83,15 +83,15 @@ struct SettingsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text("SETTINGS").italic()
-                        .font(Gr.title(16))
+                    Text("SETTINGS")
+                        .font(Gr.display(15))
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
                         dismiss()
                     } label: {
                         Text("DONE")
-                            .font(Gr.mono(12))
+                            .font(Gr.display(13))
                             .tracking(1)
                     }
                 }

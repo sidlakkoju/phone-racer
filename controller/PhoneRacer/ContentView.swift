@@ -272,7 +272,7 @@ struct ContentView: View {
         let lift = name == "FLY"
         return HStack(spacing: 7) {
             Image(systemName: icon).font(.system(size: 13, weight: .black))
-            Text(name).font(Gr.title(lift ? 19 : 16)).slanted().lineLimit(1).minimumScaleFactor(0.7)
+            Text(name).font(Gr.display(lift ? 18 : 15)).lineLimit(1).minimumScaleFactor(0.7)
         }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .foregroundStyle(held.wrappedValue || lift ? Gr.ink : .white)
@@ -332,7 +332,7 @@ struct ContentView: View {
                         .font(.system(size: 24, weight: .bold))
                         .contentTransition(.symbolEffect(.replace))
                     Text(game.paused ? "RESUME" : "PAUSE")
-                        .font(Gr.title(14)).slanted()
+                        .font(Gr.display(13))
                 }
                 .foregroundStyle(game.paused ? Color(red: 0.024, green: 0.149, blue: 0.082) : .white)
                 .frame(width: 96, height: 104)
@@ -348,7 +348,7 @@ struct ContentView: View {
                 Image(systemName: "backward.fill")
                     .font(.system(size: 24, weight: .bold))
                 Text(rewindOn ? "REWINDING" : "REWIND")
-                    .font(Gr.title(14)).slanted()
+                    .font(Gr.display(13))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(rewindOn ? "RELEASE TO PLAY" : "HOLD")
@@ -384,7 +384,7 @@ struct ContentView: View {
                             .font(.system(size: 19, weight: .semibold))
                         VStack(alignment: .leading, spacing: 2) {
                             Text("VIEW")
-                                .font(Gr.title(15)).slanted()
+                                .font(Gr.display(14))
                             Text(viewName)
                                 .font(Gr.mono(10))
                                 .tracking(1)
@@ -413,7 +413,7 @@ struct ContentView: View {
                             .font(.system(size: 17, weight: .bold))
                             .rotationEffect(.degrees(resetSpin))
                         Text("RESET VIEW")
-                            .font(Gr.title(15)).slanted()
+                            .font(Gr.display(14))
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                     }
@@ -616,7 +616,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text("PAUSED")
-                    .font(Gr.title(20)).slanted()
+                    .font(Gr.display(19))
                 if let history = game.history {
                     Text(String(format: "%.1f S OF REWIND HISTORY", history))
                         .font(Gr.mono(10))
@@ -640,7 +640,7 @@ struct ContentView: View {
                 haptics.tap()
             } label: {
                 Text("RESUME")
-                    .font(Gr.title(17)).slanted()
+                    .font(Gr.display(16))
                     .foregroundStyle(Gr.ink)
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)
@@ -688,7 +688,9 @@ struct ContentView: View {
                 .font(.system(size: 20, weight: .bold))
             VStack(alignment: .leading, spacing: 2) {
                 Text(lookingBack ? "LOOKING BACK" : "LOOK BACK")
-                    .font(Gr.title(15)).slanted()
+                    .font(Gr.display(14))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 Text(lookingBack ? "RELEASE" : "HOLD")
                     .font(Gr.mono(10))
                     .tracking(1)
@@ -763,7 +765,9 @@ struct ContentView: View {
                     .font(.system(size: 19, weight: .bold))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(Gr.title(15)).slanted()
+                        .font(Gr.display(14))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                     Text(hint)
                         .font(Gr.mono(9))
                         .tracking(0.6)
@@ -930,7 +934,7 @@ struct TiltGauge: View {
             }
             .frame(height: 42)
             Text(String(format: "%@%.1f°", degrees >= 0 ? "+" : "−", abs(degrees)))
-                .font(Gr.display(40))
+                .font(Gr.display(36))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
