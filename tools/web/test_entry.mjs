@@ -1,36 +1,25 @@
-// Exercise the actual entry script without a browser or a Godot export.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
+import { readFileSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
 
-const shell = readFileSync(new URL('../../game/web/shell.html', import.meta.url), 'utf8');
-const [, script] = shell.match(/<script id="web-entry">([\s\S]*?)<\/script>/);
-const game = 'https://sidlakkoju.github.io/phone-racer/';
-
-function visit(href, { embedded = false, display = 'browser', standalone = false } = {}) {
-	const window = {};
-	window.top = embedded ? {} : window;
-	const document = { documentElement: { hidden: false } };
-	const redirects = [];
-	runInNewContext(script, {
-		window, document, navigator: { standalone },
-		location: { href, replace: path => redirects.push(new URL(path, href).href) },
-		matchMedia: query => ({ matches: query === `(display-mode: ${display})` }),
-	});
-	assert.equal(document.documentElement.hidden, redirects.length > 0, href);
-	return redirects;
+const pages = resolve('build/pages');
+const root = '/roadster-racing/';
+const play = root + 'play/';
+const read = path => readFileSync(resolve(pages, '.' + path), 'utf8');
+const landing = read(root + 'index.html');
+assert.ok(landing.includes('href="' + play + '"'), 'Missing Play link');
+for (const [, src] of landing.matchAll(/<script[^>]* src="([^"]+)"/g)) {
+	assert.ok(src.startsWith(root), src);
+	assert.ok(read(src).length > 0, src);
 }
 
-assert.deepEqual(visit(game), ['https://sidlakkoju.github.io/roadster-racing/']);
-for (const href of [
-	game + 'index.html', game + '?touch=1', game + '#race',
-	game + '?signal=wss%3A%2F%2Fexample.org#pair',
-	'http://localhost:8060/', 'https://example.org/phone-racer/',
-]) assert.deepEqual(visit(href), [], href);
-assert.deepEqual(visit(game, { embedded: true }), []);
-assert.deepEqual(visit(game + 'index.html?touch=0#race', { embedded: true }), []);
-assert.deepEqual(visit(game, { standalone: true }), []);
-for (const display of ['fullscreen', 'standalone', 'minimal-ui']) {
-	assert.deepEqual(visit(game, { display }), [], display);
+const game = read(play + 'index.html');
+assert.match(game, /<canvas\b/);
+assert.match(game, /href="manifest.webmanifest"/);
+const manifest = JSON.parse(read(play + 'manifest.webmanifest'));
+assert.equal(manifest.start_url, './');
+assert.equal(manifest.scope, './');
+for (const resource of ['sw.js', ...manifest.icons.map(icon => icon.src)]) {
+	assert.ok(statSync(resolve(pages, '.' + play, resource)).size > 0, resource);
 }
-console.log('PASS  Web entry redirects only the bare public bookmark');
+console.log('PASS  Landing page, Play route and installed game share one Pages artifact');

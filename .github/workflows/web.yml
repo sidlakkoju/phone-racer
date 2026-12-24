@@ -41,6 +41,30 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out the landing page
+        uses: actions/checkout@v4
+        with:
+          repository: sidlakkoju/sidlakkoju.github.io
+          ref: main
+          path: portfolio
+          sparse-checkout: site
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build the landing page with project-relative assets
+        working-directory: portfolio/site
+        env:
+          ROADSTER_PAGES: "1"
+        run: |
+          npm ci
+          npm run build
+          node scripts/check-roadster.mjs
 
       - name: Tools
         run: |
@@ -92,17 +116,25 @@ jobs:
           (cd game && godot --headless --import >/dev/null 2>&1 || true)
           tools/build_web.sh
 
-      - name: Boot the exported game in Chrome
+      - name: Package the game under the landing page
+        run: |
+          mkdir -p build/pages
+          mv portfolio/site/dist/roadster-racing build/pages/
+          test ! -e build/pages/roadster-racing/play
+          mv build/web build/pages/roadster-racing/play
+          node tools/web/test_entry.mjs
+
+      - name: Boot the published Play route in Chrome
         run: |
           npm ci --prefix tools/web
-          python3 -m http.server 8060 --bind 127.0.0.1 --directory build/web >/dev/null 2>&1 &
+          python3 -m http.server 8060 --bind 127.0.0.1 --directory build/pages >/dev/null 2>&1 &
           server=$!
           trap 'kill "$server"' EXIT
-          node tools/web/test_boot.mjs
+          node tools/web/test_boot.mjs http://127.0.0.1:8060/roadster-racing/play
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: build/web
+          path: build/pages/roadster-racing
 
   deploy:
     needs: build

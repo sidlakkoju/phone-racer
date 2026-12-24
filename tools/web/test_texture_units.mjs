@@ -20,7 +20,7 @@ let failures = 0;
 const check = (ok, what) => { console.log((ok ? 'PASS  ' : 'FAIL  ') + what); if (!ok) failures++; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const browser = await chromium.launch({ headless: false, channel: 'chrome', args: ['--ozone-platform=wayland'] });
+const browser = await chromium.launch({ headless: false, channel: 'chrome', args: ['--ozone-platform=wayland', '--mute-audio'] });
 
 async function drive(label) {
 	const rain = label === 'rain';
@@ -102,9 +102,9 @@ async function drive(label) {
 	await page.keyboard.down('ArrowUp');
 	await sleep(3000);
 	if (rain) {
-		// Chase → far chase → hood → cockpit.
+		// Dynamic chase → chase → far chase → hood → cockpit.
 		await page.evaluate(() => { window.__switching = true; });
-		for (let i = 0; i < 3; i++) { await page.keyboard.press('c'); await sleep(400); }
+		for (let i = 0; i < 4; i++) { await page.keyboard.press('c'); await sleep(400); }
 		await page.evaluate(() => { window.__switching = false; });
 	}
 	await sleep(3000);
