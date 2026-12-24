@@ -5,11 +5,11 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Phone Racer sends your steering and pedal input to the game running on your Mac.</string>
+	<string>Roadster Racing Controller sends your steering and pedal input to the game running on your Mac.</string>
 	<key>NSMotionUsageDescription</key>
-	<string>Phone Racer uses the phone's tilt as the steering wheel.</string>
+	<string>Roadster Racing Controller uses the phone's tilt as the steering wheel.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Phone Racer scans the pairing QR code shown on your Mac.</string>
+	<string>Roadster Racing Controller scans the pairing QR code shown on your Mac.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>UIAppFonts</key>

@@ -493,7 +493,7 @@ func _caliper_swatches(y: float, w: float) -> void:
 
 func _poster(def: CarDefinition) -> void:
 	var stats: Dictionary = _info(def).stats
-	var brand := def.name_shown().get_slice(" ", 0) if def.show_branding and " " in def.name_shown() else "Phone Racer"
+	var brand := def.name_shown().get_slice(" ", 0) if def.show_branding and " " in def.name_shown() else "Roadster Racing"
 	var model := _model(def)
 	var f := Graphite.display()
 	var fs := mini(154, floori(size.x * 0.385 * 154 / Graphite.width(f, model, 154)))

@@ -1,4 +1,4 @@
-// Pairing server for the web build of Phone Racer.
+// Pairing server for the web build of Roadster Racing.
 //
 // The game in a browser and the iPhone controller each open a WebSocket to
 // /room/<code>?role=game or ?role=phone. The room relays their WebRTC offer,
@@ -20,7 +20,7 @@ export default {
     const url = new URL(request.url);
     const match = url.pathname.match(/^\/room\/([^/]+)$/);
     if (!match) {
-      return new Response('Phone Racer pairing server\n', { status: url.pathname === '/' ? 200 : 404 });
+      return new Response('Roadster Racing pairing server\n', { status: url.pathname === '/' ? 200 : 404 });
     }
     const code = match[1].toLowerCase();
     if (!ROOM.test(code)) {

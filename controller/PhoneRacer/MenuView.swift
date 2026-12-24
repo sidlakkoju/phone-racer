@@ -115,10 +115,11 @@ struct MenuView: View {
 
     private var topBar: some View {
         HStack(spacing: 10) {
-            Text("PHONE RACER  /////")
+            Text("ROADSTER RACING")
                 .font(Gr.title(17)).slanted()
                 .grLegible()
-                .fixedSize()
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
             Spacer(minLength: 6)
             stepPicker
             Spacer(minLength: 6)
@@ -430,7 +431,7 @@ struct CarStepPanel: View {
     var body: some View {
         if let car = store.car {
             VStack(alignment: .leading, spacing: 5) {
-                Text(car.name.contains(" ") ? String(car.name.prefix { $0 != " " }).uppercased() : "PHONE RACER")
+                Text(car.name.contains(" ") ? String(car.name.prefix { $0 != " " }).uppercased() : "ROADSTER RACING")
                     .stamp(13, selected: true)
                 Text(car.shortName)
                     .font(Gr.title(48)).slanted()

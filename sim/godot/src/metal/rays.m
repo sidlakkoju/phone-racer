@@ -49,7 +49,7 @@ bool pr_rays_supported(void) {
 
 static void fail(PRRays *r, NSError *error) {
     if (atomic_exchange(&r->state, -1) != -1) {
-        NSLog(@"Phone Racer Metal rays stopped: %@", error);
+        NSLog(@"Roadster Racing Metal rays stopped: %@", error);
     }
 }
 
@@ -121,7 +121,7 @@ int32_t pr_rays_mesh(void *context, const float *v, size_t count,
         id<MTLBuffer> work = [device newBufferWithLength:sizes.buildScratchBufferSize options:MTLResourceStorageModePrivate];
         if (!mesh || !work) return -1;
         id<MTLCommandBuffer> cb = [r->queue commandBuffer];
-        cb.label = @"Racer • static ray mesh";
+        cb.label = @"Roadster Racing • static ray mesh";
         id<MTLAccelerationStructureCommandEncoder> build = [cb accelerationStructureCommandEncoder];
         if (!build) return -1;
         [build buildAccelerationStructure:mesh descriptor:desc scratchBuffer:work scratchBufferOffset:0];
@@ -187,7 +187,7 @@ int32_t pr_rays_frame(void *context, const float *data, size_t cars) {
             r->scratch = [device newBufferWithLength:sizes.buildScratchBufferSize options:MTLResourceStorageModePrivate];
         if (!r->scene || !r->scratch) return -1;
         id<MTLCommandBuffer> cb = [r->queue commandBuffer];
-        cb.label = @"Racer • pavement rays";
+        cb.label = @"Roadster Racing • pavement rays";
         id<MTLAccelerationStructureCommandEncoder> build = [cb accelerationStructureCommandEncoder];
         if (!build) return -1;
         [build buildAccelerationStructure:r->scene descriptor:desc scratchBuffer:r->scratch scratchBufferOffset:0];

@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Phone Racer">
+<meta name="apple-mobile-web-app-title" content="Roadster Racing">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="description" content="A racing game you can play in the browser, by keyboard, by touch and tilt, or with the Phone Racer iPhone app as a steering wheel.">
+<meta name="description" content="Play Roadster Racing, a browser racing simulator with keyboard, touch and tilt controls. Pair Roadster Racing Controller to steer with your iPhone.">
 <title>$GODOT_PROJECT_NAME</title>
 <style>
 @font-face { font-family: "Inter Tight"; src: url("fonts/InterTight.ttf"); font-weight: 100 900; font-display: swap; }
@@ -113,11 +113,11 @@ $GODOT_HEAD_INCLUDE
 </head>
 <body>
 <canvas id="canvas" tabindex="0">Your browser does not support the canvas tag.</canvas>
-<noscript><div class="overlay"><p class="title">Phone Racer</p><p class="label">Needs JavaScript</p></div></noscript>
+<noscript><div class="overlay"><p class="title">Roadster Racing</p><p class="label">Needs JavaScript</p></div></noscript>
 
 <div id="loading" class="overlay">
 	<img class="car" src="roadster.png" width="1000" height="258" alt="">
-	<p class="title">Phone Racer</p>
+	<p class="title">Roadster Racing</p>
 	<div class="card">
 		<div class="row"><p class="label" id="stage">Loading</p><p class="label" id="amount"></p></div>
 		<div class="bar busy" id="bar"><div></div></div>
@@ -125,7 +125,7 @@ $GODOT_HEAD_INCLUDE
 	<dl class="hints only-desk">
 		<dt>WASD / ARROWS</dt><dd>Drive</dd>
 		<dt>C &nbsp; Q &nbsp; P</dt><dd>Camera, look back, pause</dd>
-		<dt>IPHONE</dt><dd>Pair the Phone Racer app from the menu to steer with it</dd>
+		<dt>IPHONE</dt><dd>Pair Roadster Racing Controller from the menu to steer with your iPhone</dd>
 	</dl>
 	<dl class="hints only-touch">
 		<dt>TILT</dt><dd>Steer like a wheel, held sideways</dd>
@@ -139,19 +139,19 @@ $GODOT_HEAD_INCLUDE
 
 <div id="ready" class="overlay" hidden>
 	<img class="car" src="roadster.png" width="1000" height="258" alt="">
-	<p class="title">Phone Racer</p>
+	<p class="title">Roadster Racing</p>
 	<button class="go" id="go" type="button">Tap to drive</button>
 	<p class="label">Steering uses your phone's motion sensor</p>
 </div>
 
 <div id="notilt" class="overlay" hidden>
-	<p class="title">Phone Racer</p>
+	<p class="title">Roadster Racing</p>
 	<div class="card"><p class="label">No steering</p><p id="notilt-why"></p></div>
 	<button class="go quiet" id="notilt-go" type="button">Drive anyway</button>
 </div>
 
 <div id="failed" class="overlay" hidden>
-	<p class="title">Phone Racer</p>
+	<p class="title">Roadster Racing</p>
 	<div class="card" id="notice"></div>
 	<button class="go" id="reload" type="button" hidden>Reload</button>
 </div>

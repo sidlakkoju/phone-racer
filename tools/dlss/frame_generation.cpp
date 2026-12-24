@@ -77,7 +77,7 @@ void main() {
 	if (stage.spirv.is_empty()) {
 		return false;
 	}
-	h.shader = rd->shader_create_from_spirv({ stage }, "Racer overlay");
+	h.shader = rd->shader_create_from_spirv({ stage }, "Roadster Racing overlay");
 	if (h.shader.is_valid()) {
 		h.pipeline = rd->compute_pipeline_create(h.shader);
 	}

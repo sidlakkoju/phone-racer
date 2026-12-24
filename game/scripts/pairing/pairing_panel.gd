@@ -39,10 +39,10 @@ func refresh() -> void:
 	_qr = QrCode.encode(_url)
 	var hosts := PairingInfo.local_hosts()
 	_hosts = ", ".join(hosts) if not hosts.is_empty() else "no network address"
-	var hint := "Scan with the iPhone app or Camera"
+	var hint := "Scan with Roadster Racing Controller or Camera"
 	var host_text := "%s  port %d" % [_hosts, port]
 	if OS.has_feature("web"):
-		hint = "Scan with the Phone Racer iPhone app. The phone connects straight to this browser, so use the same Wi-Fi."
+		hint = "Scan with Roadster Racing Controller on your iPhone. The phone connects straight to this browser, so use the same Wi-Fi."
 		host_text = "Room %s" % WebPhoneLink.room
 	_width = maxf(qr_pixels, MAX_TEXT_WIDTH)
 	_hint_lines = _wrap(hint, _width)
