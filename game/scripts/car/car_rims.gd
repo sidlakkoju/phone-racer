@@ -11,8 +11,6 @@ const GT3RS := {
 	"white": ["White", "OEM split seven-spoke"],
 	"black": ["Black", "OEM satin ten-spoke"],
 	"stock": ["Graphite", "Factory centre lock"],
-	"forge": ["Bronze", "Swept ten-spoke"],
-	"silver": ["Silver", "Forged five-spoke"],
 }
 
 const WHITE := Color("f9f9fa")

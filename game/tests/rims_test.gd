@@ -171,7 +171,7 @@ func _porsche() -> void:
 	var front := car.wheels[0]
 	var pick := Car.Rims.active(front).get_node("Pick") as StaticBody3D
 	var meshes := []
-	for style in ["white", "black", "stock", "forge", "silver"]:
+	for style in ["white", "black", "stock"]:
 		light.set_rims(style)
 		Graphics.apply_car(car, true)
 		var active := Car.Rims.active(front)
@@ -186,12 +186,16 @@ func _porsche() -> void:
 	await _key(KEY_SPACE)
 	await _key(KEY_RIGHT)
 	_check(not room.rim_detail and _porsche_wheels(car, "black"), "select Black in the whole-car view")
-	m.settings().gt3rs_rims = "retired"
-	await _wait()
-	_check(m.rim_index() == 0 and _porsche_wheels(car, "white"), "unknown Porsche wheels fall back to white")
-	_check(not m.set_value("rims", -1) and not m.set_value("rims", 5), "out-of-range rim choices are rejected")
-	m.set_value("rims", 1)
 	m.set_value("paint", 0)
+	for old_style in ["forge", "silver", "retired"]:
+		m.set_value("rims", 1)
+		await _wait()
+		m.settings().gt3rs_rims = old_style
+		await _wait()
+		_check(m.rim_index() == 0 and _porsche_wheels(car, "white") and m.paint_index() == 0,
+				old_style + " falls back to white wheels and keeps GT Silver paint")
+	_check(not m.set_value("rims", -1) and not m.set_value("rims", 3), "out-of-range rim choices are rejected")
+	m.set_value("rims", 1)
 	await _key(KEY_ESCAPE)
 	m.set_value("car", "classic")
 	await _key(KEY_R)
@@ -213,6 +217,11 @@ func _porsche() -> void:
 
 
 func _run() -> void:
+	for id: String in ["gt3rs", "roadster"]:
+		var icons: Texture2D = MenuUi.WHEEL_ICONS[id]
+		var count := Car.Rims.options(id).size() + (2 if id == "roadster" else 0)
+		_check(icons.get_height() > 0 and icons.get_width() == icons.get_height() * count,
+				id + " has a thumbnail for every wheel and brake layer")
 	await _wait(15)
 	var m := drive.menu
 	var room := drive.showroom
