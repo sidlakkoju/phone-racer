@@ -22,7 +22,7 @@ var _font: Font
 
 
 func _ready() -> void:
-	_font = get_theme_default_font()
+	_font = Graphite.mono()
 	var ips: PackedStringArray = []
 	for ip in IP.get_local_addresses():
 		if ip.contains(".") and not ip.begins_with("127.") and not ip.begins_with("169.254."):

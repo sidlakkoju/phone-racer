@@ -19,8 +19,8 @@ const RED := Color(1.0, 0.231, 0.188)
 const HAIRLINE := Color(1, 1, 1, 0.07)
 const GLASS := 0.7
 const GLASS_SOFT := 0.6
-const EXTRUDE := [Color(0.267, 0.267, 0.267), Color(0.227, 0.227, 0.227), Color(0.188, 0.188, 0.188), Color(0.149, 0.149, 0.149), Color(0.118, 0.118, 0.118)]
 
+static var _display: FontVariation
 static var _fonts := {}
 static var _widths := {}
 static var _dot_bars := {}
@@ -32,7 +32,7 @@ static var _shade: ImageTexture
 static var _soft: ImageTexture
 
 
-static func _variation(file: String, weight: int, spacing := 0, features := {}) -> Font:
+static func _variation(file: String, weight: int, spacing := 0) -> Font:
 	var by_file: Dictionary = _fonts.get(file, {})
 	if by_file.is_empty():
 		_fonts[file] = by_file
@@ -49,11 +49,6 @@ static func _variation(file: String, weight: int, spacing := 0, features := {}) 
 	fv.variation_opentype = {ts.name_to_tag("wght"): weight}
 	if spacing != 0:
 		fv.set_spacing(TextServer.SPACING_GLYPH, spacing)
-	if not features.is_empty():
-		var f := {}
-		for k: String in features:
-			f[ts.name_to_tag(k)] = features[k]
-		fv.opentype_features = f
 	by_file[key] = fv
 	if file == "JetBrainsMono":
 		_mono[fv] = {}
@@ -72,8 +67,25 @@ static func title(weight := 800) -> Font:
 	return _variation("InterTight", weight)
 
 
-static func display(weight := 900) -> Font:
-	return _variation("BigShouldersDisplay", weight, 0, {"tnum": 1})
+## Short titles, actions and instruments. Keep prose in title() and dense data in mono().
+static func display() -> Font:
+	if _display == null:
+		_display = FontVariation.new()
+		_display.base_font = load("res://ui/fonts/RoadsterDisplay.ttf")
+		# Inter Tight includes the symbol fallback used for keyboard prompts.
+		_display.fallbacks = [title()]
+	return _display
+
+
+static func display_size(s: String, px: int, max_w: float) -> int:
+	var w := width(display(), s, px)
+	if w <= max_w:
+		return px
+	# Rounded advances can still put a long label over the limit.
+	var fs := maxi(1, floori(px * max_w / w))
+	while fs > 1 and width(display(), s, fs) > max_w:
+		fs -= 1
+	return fs
 
 
 static func width(font: Font, s: String, size: int) -> float:
@@ -99,36 +111,26 @@ static func width(font: Font, s: String, size: int) -> float:
 	return w
 
 
-## The hit rectangle stays axis-aligned. Fill and border share the same
-## corners, including during press animations.
 static func tape(ci: CanvasItem, r: Rect2, col: Color, border := Color.TRANSPARENT, dashed := false) -> void:
 	if not r.has_area():
 		return
-	var dx := minf(r.size.y * 0.09, r.size.x * 0.2)
-	var p := r.position
-	var q := r.end
-	var corners := PackedVector2Array([
-		Vector2(p.x + dx, p.y), Vector2(q.x + dx, p.y),
-		Vector2(q.x - dx, q.y), Vector2(p.x - dx, q.y),
-	])
 	if col.a > 0.0:
-		ci.draw_colored_polygon(corners, col)
+		ci.draw_rect(r, col)
 	if border.a > 0.0:
-		corners.append(corners[0])
 		if dashed:
+			var corners := [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
 			for i in 4:
-				ci.draw_dashed_line(corners[i], corners[i + 1], border, 1.5, 5.0, true, true)
+				ci.draw_dashed_line(corners[i - 1], corners[i], border, 1.5, 5.0, true, true)
 		else:
-			ci.draw_polyline(corners, border, 2.0, true)
+			ci.draw_rect(r, border, false, 2.0)
 
 
-## Shear around the baseline, preserving a caller's transition transform.
-static func slant(ci: CanvasItem, pos: Vector2, s: String, f: Font, px: int, col: Color, parent := Transform2D.IDENTITY, shadow := 0.0) -> void:
-	ci.draw_set_transform_matrix(parent * Transform2D(Vector2.RIGHT, Vector2(-0.18, 1), pos))
-	if shadow > 0.0:
-		text(ci, Vector2.ONE * shadow, s, f, px, Color(BLACK, col.a))
-	text(ci, Vector2.ZERO, s, f, px, col)
-	ci.draw_set_transform_matrix(parent)
+## A soft edge keeps lettering legible over both bright skies and dark bodywork.
+static func over_scene(ci: CanvasItem, pos: Vector2, s: String, font: Font, px: int, col: Color) -> void:
+	var edge := maxi(1, roundi(px * 0.028))
+	ci.draw_string_outline(font, pos + Vector2.DOWN, s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, edge, Color(BLACK, col.a * 0.18))
+	text(ci, pos + Vector2(0, 2), s, font, px, Color(BLACK, col.a * 0.57))
+	text(ci, pos, s, font, px, col)
 
 
 static func glass_material() -> ShaderMaterial:
@@ -219,37 +221,6 @@ static func text_r(ci: CanvasItem, pos: Vector2, s: String, font: Font, size: in
 	text(ci, pos - Vector2(width(font, s, size), 0), s, font, size, col)
 
 
-# Big Shoulders has no tabular figures (a "1" is about half as wide as a "2"),
-# so a right-aligned readout slides sideways as its digits change. These lay
-# every digit in a cell as wide as a "0" and centre it there, so the string's
-# width depends only on how many characters it has.
-static func digit_cell(font: Font, size: int) -> float:
-	return font.get_char_size(48, size).x
-
-
-static func tabular_width(font: Font, s: String, size: int) -> float:
-	var cell := digit_cell(font, size)
-	var w := 0.0
-	for ch in s:
-		w += cell if ch >= "0" and ch <= "9" else font.get_char_size(ch.unicode_at(0), size).x
-	return w
-
-
-static func text_tabular(ci: CanvasItem, pos: Vector2, s: String, font: Font, size: int, col: Color) -> void:
-	if col.a <= 0.001 or s == "":
-		return
-	var cell := digit_cell(font, size)
-	var x := pos.x
-	for ch in s:
-		var adv := font.get_char_size(ch.unicode_at(0), size).x
-		if ch >= "0" and ch <= "9":
-			ci.draw_char(font, Vector2(x + (cell - adv) * 0.5, pos.y), ch, size, col)
-			x += cell
-		else:
-			ci.draw_char(font, Vector2(x, pos.y), ch, size, col)
-			x += adv
-
-
 static func text_c(ci: CanvasItem, pos: Vector2, s: String, font: Font, size: int, col: Color) -> void:
 	text(ci, pos - Vector2(width(font, s, size) * 0.5, 0), s, font, size, col)
 
@@ -261,24 +232,6 @@ static func fit(s: String, font: Font, size: int, max_w: float) -> String:
 	while cut.length() > 1 and width(font, cut + "…", size) > max_w:
 		cut = cut.left(cut.length() - 1)
 	return cut.strip_edges() + "…"
-
-
-static func hero(ci: CanvasItem, pos: Vector2, s: String, size: int, alpha := 1.0, depth := 5, shadows := 4) -> void:
-	var f := display()
-	var step := maxf(size / 120.0, 0.75)
-	var off := pos + Vector2(10, 13) * step
-	for k in shadows:
-		var j := k * 4.0 / shadows
-		ci.draw_string_outline(f, off, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, int((8 + j * 10) * step), Color(0, 0, 0, 0.045 * 4.0 / shadows * alpha))
-	ci.draw_string(f, off, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0, 0, 0, 0.14 * alpha))
-	for k in range(depth, 0, -1):
-		var c: Color = EXTRUDE[mini(k - 1, EXTRUDE.size() - 1)]
-		ci.draw_string(f, pos + Vector2(k, k) * step, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(c, alpha))
-	ci.draw_string(f, pos, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(TEXT, alpha))
-
-
-static func hero_width(s: String, size: int) -> float:
-	return width(display(), s, size)
 
 
 static func swatch(ci: CanvasItem, c: Vector2, radius: float, col: Color, lift: float, ring: float, alpha := 1.0) -> void:

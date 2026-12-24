@@ -138,7 +138,7 @@ func _draw() -> void:
 	var r := Rect2(Vector2(size.x * 0.5 - panel_width * 0.5, size.y * 0.5 - h * 0.5), Vector2(panel_width, h))
 	layer(k, Vector2(0, (1.0 - k) * 22.0), 0.95 + 0.05 * k, r.get_center())
 	panel(r, 0.76)
-	italic(r.position + Vector2(32, 62), "SETTINGS", 39, TEXT, 900)
+	heading(r.position + Vector2(32, 62), "SETTINGS", 35)
 	var y0 := r.position.y + 92.0
 	var x := r.position.x + PAD
 	var w := panel_width - PAD * 2.0

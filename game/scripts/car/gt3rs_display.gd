@@ -94,7 +94,7 @@ func _tachometer() -> void:
 		var p := _numbers[i]
 		_label(p.x, p.y + 10, str(i), 28, WHITE if i < 9 else RED)
 	var speed := roundi(SpeedUnits.from_mps(absf(car.speed)))
-	_label(504, 167, str(speed), 56 if speed >= 100 else 65)
+	Graphite.text_c(self, Vector2(504, 167), str(speed), Graphite.display(), 54 if speed >= 100 else 64, WHITE)
 	_label(504, 197, SpeedUnits.label(), 23, GREY)
 	_label(504, 106, "GT3 RS" if car.definition.show_branding else "RS", 18, GREY)
 	_label(504, 238, "× 1000", 19, GREY)
@@ -220,13 +220,11 @@ func _pcm() -> void:
 	draw_rect(Rect2(106, 382, 468, 2), RULE)
 	draw_rect(Rect2(106, 382, 156, 4), BLUE)
 	Graphite.text(self, Vector2(106, 446), "Lap", Graphite.title(600), 38, GREY)
-	var time := _time(lap) if lap >= 0 else "Ready"
-	var font := Graphite.title(600)
-	var size := 70 if time.length() <= 9 else 59
-	var width := Graphite.tabular_width(font, time, size)
-	Graphite.text_tabular(self, Vector2(574 - width, 451), time, font, size, WHITE)
-	Graphite.text(self, Vector2(106, 502), "Best", font, 34, GREY)
-	Graphite.text_r(self, Vector2(574, 502), _time(best) if best > 0 else "—", font, 42, GREY)
+	var time := _time(lap) if lap >= 0 else "READY"
+	var px := Graphite.display_size(time, 70, 366)
+	Graphite.text_r(self, Vector2(574, 451), time, Graphite.display(), px, WHITE)
+	Graphite.text(self, Vector2(106, 502), "Best", Graphite.title(600), 34, GREY)
+	Graphite.text_r(self, Vector2(574, 502), _time(best) if best > 0 else "—", Graphite.display(), 42, GREY)
 	_pedal(106, "Throttle", car.input_throttle, GREEN)
 	_pedal(356, "Brake", car.input_brake, RED)
 

@@ -236,7 +236,7 @@ func _draw_confirm(c: MenuDraw) -> void:
 	var box := Rect2((c.size - Vector2(w, h)) * 0.5, Vector2(w, h))
 	c.layer(k, Vector2(0, (1.0 - k) * 18.0), 0.96 + 0.04 * k, box.get_center())
 	c.panel(box, 0.8)
-	c.italic(box.position + Vector2(36, 66), "Reset everything?", 32)
+	c.heading(box.position + Vector2(36, 66), "Reset everything?", 29)
 	Graphite.text(c, box.position + Vector2(36, 106), "Every setting in every section goes back to its default.", Graphite.title(600), 18, c.a(Graphite.MUTED), w - 72)
 	Graphite.text(c, box.position + Vector2(36, 132), "Nothing is written to disk until you save.", Graphite.title(600), 18, c.a(Graphite.MUTED), w - 72)
 	var bw := (w - 72 - 14) * 0.5
@@ -336,7 +336,7 @@ func _draw_garage() -> void:
 	button(save, "Save", _save, true, not confirming, "save")
 	button(Rect2(save.position.x - 158, 30, 142, 58), "Reset all", func() -> void: confirming = true, false, _total_changed() > 0, "reset_all")
 	var title := status if status != "" else schema.car_name().to_upper() + ("   /   Unsaved" if schema.unsaved else "")
-	italic(Vector2(start, 68), Graphite.fit(title, Graphite.title(850), 24, avail - 460), 24, Graphite.RED if status.begins_with("Save failed") else TEXT, 850, 2)
+	headline(Vector2(start, 68), Graphite.fit(title.to_upper(), Graphite.display(), 21, avail - 460), 21, Graphite.RED if status.begins_with("Save failed") else TEXT)
 	_garage.parts(self)
 	_garage_menu(split - 58.0)
 	_garage_editor(start, end)
@@ -379,7 +379,7 @@ func _garage_menu(end: float) -> void:
 			pill(r, Color(1, 1, 1, 0.12))
 		var color := INK if on else TEXT
 		var base := y + pitch * 0.5
-		italic(Vector2(x, base + px * 0.36), name.to_upper() if on else name, px, color)
+		heading(Vector2(x, base + px * 0.33), name, roundi(px * 0.9), color, w - 60)
 		var list: Array = _garage.groups[name]
 		var changed := list.any(schema.changed)
 		var badge := ("* " if changed else "") + "%02d" % list.size()
@@ -446,12 +446,19 @@ func _garage_editor(x0: float, x1: float) -> void:
 	var w := x1 - x0
 	var y := size.y - 160.0
 	var value := _garage_value(row)
-	var px := 50
-	var f := Graphite.display()
-	var vw := Graphite.width(f, value, px)
-	Graphite.slant(self, Vector2(x1 - vw - 6, y), value, f, px, a(TEXT), _xf, 3)
-	var fs := mini(38, int(38 * (w - vw - 32) / maxf(1.0, Graphite.width(Graphite.title(850), schema.label(row), 38))))
-	italic(Vector2(x0, y), schema.label(row), fs, TEXT, 850, 3)
+	# Preserve the case of units such as kN/m and N·m beside the display digits.
+	var unit := schema.unit(row)
+	var unit_width := 0.0
+	if unit != "" and value.ends_with(" " + unit):
+		value = value.trim_suffix(" " + unit)
+		var font := Graphite.mono(700)
+		unit_width = Graphite.width(font, unit, 24) + 12.0
+		Graphite.over_scene(self, Vector2(x1 - unit_width + 6, y), unit, font, 24, a(TEXT))
+	var px := Graphite.display_size(value, 46, w * 0.48 - unit_width)
+	var vw := Graphite.width(Graphite.display(), value, px) + unit_width
+	headline(Vector2(x1 - vw - 6, y), value, px)
+	var title := schema.label(row).to_upper()
+	headline(Vector2(x0, y), title, Graphite.display_size(title, 34, w - vw - 32))
 	var cy := y + 49.0
 	if _fixed_shift(row):
 		Graphite.text(self, Vector2(x0, cy + 8), "Shift points apply to cars with multiple gears.", Graphite.title(550), 22, a(TEXT))

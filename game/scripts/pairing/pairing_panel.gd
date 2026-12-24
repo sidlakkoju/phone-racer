@@ -78,7 +78,7 @@ func _draw() -> void:
 	var r := Rect2(Vector2.ZERO, size)
 	_glass.panel(r, 32.0)
 	Graphite.outline(self, r, Graphite.HAIRLINE, 32.0)
-	Graphite.text(self, Vector2(PAD, 50), "Pair your iPhone", Graphite.title(), 26, Graphite.TEXT)
+	Graphite.text(self, Vector2(PAD, 50), "PAIR YOUR IPHONE", Graphite.display(), 24, Graphite.TEXT)
 	var origin := Vector2(PAD + (_width - qr_pixels) * 0.5, 70)
 	Graphite.pill(self, Rect2(origin, Vector2(qr_pixels, qr_pixels)), Color.WHITE, 18.0)
 	if _qr:

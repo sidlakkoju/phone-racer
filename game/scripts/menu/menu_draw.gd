@@ -144,12 +144,19 @@ func caps_c(pos: Vector2, s: String, color := DIM, size := 15) -> void:
 
 
 func heading(pos: Vector2, s: String, size: int, color := TEXT, max_w := -1.0) -> void:
+	var f := Graphite.display()
+	var text := s.to_upper()
+	Graphite.text(self, pos, Graphite.fit(text, f, size, max_w) if max_w > 0.0 else text, f, size, a(color))
+
+
+## Custom names, mixed-case units and explanatory messages use the text face.
+func caption(pos: Vector2, s: String, size: int, max_w: float, color := TEXT) -> void:
 	var f := Graphite.title()
-	Graphite.text(self, pos, Graphite.fit(s, f, size, max_w) if max_w > 0.0 else s, f, size, a(color))
+	Graphite.text(self, pos, Graphite.fit(s, f, size, max_w), f, size, a(color))
 
 
 func heading_width(s: String, size: int) -> float:
-	return Graphite.width(Graphite.title(), s, size)
+	return Graphite.width(Graphite.display(), s.to_upper(), size)
 
 
 func panel(r: Rect2, tint := Graphite.GLASS) -> void:
@@ -160,20 +167,19 @@ func pill(r: Rect2, col: Color) -> void:
 	Graphite.tape(self, r, a(col))
 
 
-func italic(pos: Vector2, text: String, px: int, color := TEXT, weight := 850, shadow := 0.0) -> void:
-	Graphite.slant(self, pos, text, Graphite.title(weight), px, a(color), _xf, shadow)
+func headline(pos: Vector2, s: String, px: int, color := TEXT) -> void:
+	Graphite.over_scene(self, pos, s.to_upper(), Graphite.display(), px, a(color))
 
 
 func stamp(r: Rect2, text: String, px: int, bg := TEXT, fg := INK) -> void:
 	pill(r, bg)
-	var f := Graphite.title(900)
-	var fs := mini(px, floori(px * (r.size.x - 16.0) / maxf(Graphite.width(f, text, px), 1.0)))
-	var base := r.get_center() + Vector2(-Graphite.width(f, text, fs) * 0.5 - fs * 0.06, fs * 0.36)
-	Graphite.slant(self, base, text, f, fs, a(fg), _xf)
+	var title := text.to_upper()
+	var fs := Graphite.display_size(title, roundi(px * 0.89), r.size.x - 16.0)
+	Graphite.text_c(self, r.get_center() + Vector2(0, fs * 0.36), title, Graphite.display(), fs, a(fg))
 
 
 func wordmark(at: Vector2) -> void:
-	italic(at, "ROADSTER RACING", 35, TEXT, 900, 2.0)
+	headline(at + Vector2(-1, -2), "ROADSTER RACING", 33, Color.WHITE)
 
 
 func screen_rect() -> Rect2:
@@ -237,7 +243,7 @@ func row(r: Rect2, left: String, right: String, on: float, enabled := true, righ
 	var max_left := r.end.x - x - 20.0 - right_w - 24.0
 	var l := Graphite.fit(left, fl, 17, max_left)
 	var lw := Graphite.width(fl, l, 17)
-	italic(Vector2(x, cy), l, 17, col, weight)
+	Graphite.text(self, Vector2(x, cy), l, fl, 17, a(col))
 	var rc := col if right_col.a <= 0.0 else right_col.lerp(Graphite.INK, on)
 	Graphite.text(self, Vector2(r.end.x - 20 - right_w, cy), right, fl, 17, a(rc))
 	if right != "":
@@ -316,7 +322,7 @@ func top_bar(step: int, sub := "", back_action := Callable()) -> void:
 		x += 70.0
 	else:
 		wordmark(Vector2(x, y + 38))
-		x += 370.0
+		x += heading_width("ROADSTER RACING", 33) + 34.0
 	if d != null and not d.receiver.local:
 		_pair_chip(y, d.receiver.connected, x)
 	var labels := ["Car", "Track" if sub == "" else sub, "Mode"]
@@ -325,14 +331,14 @@ func top_bar(step: int, sub := "", back_action := Callable()) -> void:
 	for i in labels.size():
 		var r := Rect2(first + pitch * i, y - 5.0, pitch, 60.0)
 		var over := hit(r, _pick_step.bind(i), "tabs:%d" % i)
-		var tw := Graphite.width(Graphite.title(850), labels[i], 29)
+		var tw := heading_width(labels[i], 22)
 		var tx := r.get_center().x - tw * 0.5
-		italic(Vector2(tx, y + 35), labels[i], 29, TEXT if i == step or over else Graphite.SOFT, 850, 2)
+		headline(Vector2(tx, y + 34), labels[i], 22, TEXT if i == step or over else Graphite.SOFT)
 		if i == step:
 			pill(Rect2(tx, y + 48, tw, 5), TEXT)
 	var gear := Rect2(size.x - MARGIN - 145.0, y - 5, 145, 60)
 	var hovered := hit(gear, _open_settings, "gear")
-	italic(Vector2(gear.position.x + 18, y + 35), "Settings", 28, Color.WHITE if hovered else TEXT, 850, 2)
+	headline(Vector2(gear.position.x + 18, y + 34), "Settings", 22, Color.WHITE if hovered else TEXT)
 
 
 func _back_chevron(r: Rect2, action: Callable) -> void:

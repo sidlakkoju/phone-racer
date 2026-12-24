@@ -172,12 +172,13 @@ func _draw() -> void:
 		return
 	Graphite.pill(self, Rect2(Vector2.ZERO, size), Color("#0c1119f5"), 16)
 	Graphite.outline(self, Rect2(Vector2.ZERO, size), Color(1, 1, 1, 0.14), 16)
-	Graphite.text(self, Vector2(PAD, 44), "Flight lab", Graphite.title(800), 32, INK)
+	Graphite.text(self, Vector2(PAD, 44), "FLIGHT LAB", Graphite.display(), 29, INK)
 	var held := drive.time.rewinding or drive.time.frozen
 	var state := "REPLAY" if held else "LIVE"
 	var color := GOLD if held else MINT
-	draw_circle(Vector2(183, 34), 4.5, color)
-	_caps(196, 39, state, color)
+	var status_x := PAD + Graphite.width(Graphite.display(), "FLIGHT LAB", 29) + 20.0
+	draw_circle(Vector2(status_x, 34), 4.5, color)
+	_caps(status_x + 13, 39, state, color)
 	_num(RIGHT, 40, "F2  ×", 17, DIM)
 	draw_line(Vector2(PAD, 63), Vector2(RIGHT, 63), GRID)
 	_caps(PAD, 91, "COPV  /  NITROGEN")
@@ -201,7 +202,7 @@ func _draw() -> void:
 		var x := PAD + TAB_W * i
 		if page == i:
 			Graphite.pill(self, Rect2(x + 3, TABS_Y + 3, TAB_W - 6, 36), INK, 5)
-		Graphite.text_c(self, Vector2(x + TAB_W / 2, TABS_Y + 27), TABS[i], Graphite.title(700), 16, Graphite.BLACK if page == i else DIM)
+		Graphite.text_c(self, Vector2(x + TAB_W / 2, TABS_Y + 27), TABS[i].to_upper(), Graphite.display(), 14, Graphite.BLACK if page == i else DIM)
 	_caps(PAD, 297, sample.phase.to_upper(), MINT)
 	match page:
 		Page.JETS:
@@ -240,7 +241,7 @@ func _draw_tune() -> void:
 	_label(PAD, 700, "More margin starts landing assist earlier. 0 = off.", 16)
 	for rect: Rect2 in [RESET, SAVE]:
 		Graphite.pill(self, rect, MINT if rect == SAVE else GRID, 7)
-		Graphite.text_c(self, rect.get_center() + Vector2(0, 6), "Save" if rect == SAVE else "Defaults", Graphite.title(700), 17, Graphite.BLACK if rect == SAVE else INK)
+		Graphite.text_c(self, rect.get_center() + Vector2(0, 6), "SAVE" if rect == SAVE else "DEFAULTS", Graphite.display(), 15, Graphite.BLACK if rect == SAVE else INK)
 	Graphite.text_c(self, Vector2(W / 2, 742), _save_state, Graphite.title(600), 15, DIM)
 
 

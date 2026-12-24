@@ -379,7 +379,7 @@ func _car_step(p: float, live: bool) -> void:
 	var wide := drive.showroom.lineup
 	_enter(_left(p), Vector2(MARGIN, TOP), live)
 	if wide:
-		Graphite.slant(self, Vector2(MARGIN, TOP + (62 if touch_ui() else 88)), "PICK A CAR", Graphite.display(), 74 if touch_ui() else 92, a(TEXT), _xf, 5)
+		headline(Vector2(MARGIN, TOP + (62 if touch_ui() else 88)), "PICK A CAR", 66 if touch_ui() else 82)
 		_lineup_choices()
 	else:
 		_poster(def)
@@ -416,11 +416,11 @@ func _rim_button(paint_end: float) -> void:
 	var over := hit(r, _open_rims, "rims")
 	pill(r, Color("#37383c") if over else INK)
 	_rim_icon(r.position + Vector2(32, 29), 26, i)
-	italic(r.position + Vector2(64, 39), "RIMS + BRAKES ↗" if roadster else "RIMS ↗", 24, TEXT, 900)
+	heading(r.position + Vector2(64, 38), "RIMS + BRAKES ↗" if roadster else "RIMS ↗", 21)
 	var finish: String = menu().rim_options().values()[i][0]
 	if roadster:
 		finish += " / " + Car.Brakes.IDS[menu().caliper_index()]
-	italic(r.position + Vector2(0, 86), finish.to_upper(), 19, TEXT, 750, 2)
+	Graphite.over_scene(self, r.position + Vector2(0, 86), finish.to_upper(), Graphite.title(750), 19, a(TEXT))
 
 
 func _rim_icon(c: Vector2, radius: float, i: int) -> void:
@@ -449,7 +449,7 @@ func _rim_picker() -> void:
 	# Reserve the caliper strip and the gap above the footer on short screens.
 	var pitch := minf(104.0, (y - top - (134.0 if roadster else 16.0)) / options.size())
 	stamp(Rect2(MARGIN + 10, 36, 172, 39), _model(def), 25)
-	Graphite.slant(self, Vector2(MARGIN, top - 21), "WHEELS", Graphite.display(), 84 if compact else 116, a(TEXT), _xf, 5)
+	headline(Vector2(MARGIN, top - 21), "WHEELS", 74 if compact else 99)
 	for j in options.size():
 		var r := Rect2(MARGIN, top + pitch * j, w, pitch - 8)
 		var over := hit(r, _pick.bind("rims", j), "rims:%d" % j)
@@ -457,7 +457,7 @@ func _rim_picker() -> void:
 		pill(r, TEXT if on else (Color("#37383c") if over else Color(INK, 0.94)))
 		var at := Vector2(r.position.x, r.get_center().y)
 		_rim_icon(at + Vector2(56, 0), r.size.y * 0.47, j)
-		italic(at + Vector2(111, -2), options[j][0].to_upper(), 34, INK if on else TEXT, 900)
+		heading(at + Vector2(111, -2), options[j][0], 30, INK if on else TEXT, w - 160)
 		label(at + Vector2(111, 24), options[j][1], 18, INK if on else Graphite.SOFT)
 		if on:
 			var check := at + Vector2(w - 34, -13)
@@ -478,7 +478,7 @@ func _caliper_swatches(y: float, w: float) -> void:
 	var selected := menu().caliper_index()
 	var sw := w / Car.Brakes.IDS.size()
 	pill(Rect2(MARGIN, y, w, 110), Color(INK, 0.92))
-	italic(Vector2(MARGIN + 23, y + 34), "CALIPERS", 24, TEXT, 850)
+	heading(Vector2(MARGIN + 23, y + 34), "CALIPERS", 21)
 	caps_r(Vector2(MARGIN + w - 18, y + 33), Car.Brakes.IDS[selected].to_upper(), TEXT, 17)
 	for i in Car.Brakes.IDS.size():
 		var cell := Rect2(MARGIN + i * sw, y + 43, sw, 65)
@@ -495,22 +495,18 @@ func _poster(def: CarDefinition) -> void:
 	var stats: Dictionary = _info(def).stats
 	var brand := def.name_shown().get_slice(" ", 0) if def.show_branding and " " in def.name_shown() else "Roadster Racing"
 	var model := _model(def)
-	var f := Graphite.display()
-	var fs := mini(154, floori(size.x * 0.385 * 154 / Graphite.width(f, model, 154)))
-	var base := _xf
+	var fs := Graphite.display_size(model, 144, size.x * 0.45)
 	var sc := minf(size.y / 900.0, 1.12)
-	_xf *= Transform2D(-0.065, Vector2.ONE * sc, 0.0, Vector2(MARGIN + 10, 154.0 * sc))
+	draw_set_transform_matrix(_xf * Transform2D(0.0, Vector2.ONE * sc, 0.0, Vector2(MARGIN, 157.0 * sc)))
+	headline(Vector2(-2, 40), brand, 52, Color.WHITE)
+	headline(Vector2(-fs * 0.05, 62 + fs * 0.72), model, fs, Color.WHITE)
+	var power := "%s  /  %s" % [String(stats.power).to_upper(), String(stats.top).to_upper()]
+	Graphite.over_scene(self, Vector2(-1, 118 + fs * 0.72), power, Graphite.title(680), 32, a(TEXT))
 	draw_set_transform_matrix(_xf)
-	var tw := Graphite.width(Graphite.title(900), brand.to_upper(), 32) + 40.0
-	stamp(Rect2(0, 0, tw, 47), brand.to_upper(), 32)
-	Graphite.slant(self, Vector2(-10, 180), model, f, fs, a(Color.WHITE), _xf, 6.0)
-	italic(Vector2(0, 230), "%s  /  %s" % [String(stats.power).to_upper(), String(stats.top).to_upper()], 32, TEXT, 850, 3.0)
-	_xf = base
-	draw_set_transform_matrix(base)
 	var specs := "%s   /   %s  %s" % [stats.weight, CarStats.zero_label(), stats.zero_100]
 	# On wide phones keep the stats close to the swatches, below the next grid box.
 	var gap := lerpf(12.0, 38.0, smoothstep(760.0, 900.0, size.y))
-	italic(Vector2(MARGIN, size.y - 238.0 - gap), specs.to_upper(), 23, TEXT, 800, 2)
+	Graphite.over_scene(self, Vector2(MARGIN, size.y - 238.0 - gap), specs.to_upper(), Graphite.title(680), 23, a(TEXT))
 
 
 func _paints(def: CarDefinition) -> float:
@@ -529,7 +525,7 @@ func _paints(def: CarDefinition) -> float:
 		if pi == i:
 			pill(chip.grow(-border), INK)
 		pill(chip.grow(-2.0 * border if pi == i else -1), def.paints[i])
-	italic(Vector2(MARGIN, y + 86), def.paint_name(pi).to_upper(), 19, TEXT, 750, 2)
+	Graphite.over_scene(self, Vector2(MARGIN, y + 86), def.paint_name(pi).to_upper(), Graphite.title(750), 19, a(TEXT))
 	if focus == 1:
 		pill(Rect2(MARGIN, y - 10, r.size.x, 4), TEXT)
 	return r.end.x
@@ -749,7 +745,11 @@ func _track_card(p: float, live: bool) -> void:
 	panel(r)
 	var x0 := r.position.x + 30.0
 	var x1 := r.end.x - 30.0
-	heading(Vector2(x0, r.position.y + 58.0), TrackCatalog.display_name(id), 34, TEXT, x1 - x0 - (52.0 if drawn else 0.0))
+	var track_title := TrackCatalog.display_name(id)
+	if drawn:
+		caption(Vector2(x0, r.position.y + 58), track_title, 32, x1 - x0 - 52)
+	else:
+		heading(Vector2(x0, r.position.y + 58), track_title, Graphite.display_size(track_title.to_upper(), 31, x1 - x0))
 	if drawn:
 		round_button(Vector2(x1 - 20.0, r.position.y + 46.0), 20.0, "…", open_dialog.bind("manage", id), "manage")
 	var detail := TrackCatalog.detail(id, drive.track if built else null)
@@ -922,8 +922,8 @@ func _mode_card(p: float, live: bool) -> void:
 		caps(Vector2(x0, y), "On the grid", DIM, 15)
 		var field := str(int(s.opponents) + 1)
 		var base := Vector2(x0, y + 120.0)
-		Graphite.hero(self, base, field, 138, _fade, 4)
-		var after := x0 + Graphite.hero_width(field, 138) + 14.0
+		heading(base, field, 124)
+		var after := x0 + heading_width(field, 124) + 14.0
 		caps(Vector2(after, base.y - 12.0), "Cars · %d laps" % int(s.laps), DIM, 16)
 		label(Vector2(x0, base.y + 32.0), "%s AI" % AiSkill.level_name(s.ai_level), 16, Graphite.MUTED)
 		y = base.y + 72.0
@@ -969,7 +969,7 @@ func _bottom_bar() -> void:
 	var text: String = NEXT_TEXT.get(m.screen, "")
 	if m.screen == "mode":
 		text = "Start %s →" % String(FrontEnd.MODE_NAMES[m.mode()]).to_lower()
-	var tw := Graphite.width(Graphite.title(), text, 25) + 88.0
+	var tw := heading_width(text, 23) + 64.0
 	var nw := spring("next_w", maxf(tw, 240.0), 16.0, 0.7)
 	button(Rect2(Vector2(size.x - MARGIN - nw, y), Vector2(nw, BAR_H)), text, m.next, true, not m.rebuilding(), "next")
 
@@ -986,14 +986,14 @@ func _building_card() -> void:
 	var prog := spring("build_p", clampf(drive.track_build_progress(), 0.0, 1.0) if on else 1.0, 12.0, 0.95)
 	var gap_x0 := MARGIN + LEFT_W
 	var gap_x1 := size.x - MARGIN - CARD_W
-	var w := minf(clampf(heading_width(text, 24) + 72.0, 440.0, 520.0), gap_x1 - gap_x0 - 24.0)
+	var w := minf(clampf(Graphite.width(Graphite.title(), text, 24) + 72.0, 440.0, 520.0), gap_x1 - gap_x0 - 24.0)
 	var r := Rect2(Vector2((gap_x0 + gap_x1) * 0.5 - w * 0.5, size.y - 42.0 - 128.0), Vector2(w, 128))
 	build_card = get_global_transform_with_canvas() * r
 	build_title = text
 	layer(k * _under, Vector2(0, (1.0 - k) * 18.0), 0.96 + 0.04 * k, r.get_center())
 	panel(r, 0.76)
 	caps(r.position + Vector2(30, 40), Graphite.fit((stage if stage != "" else "Track").to_upper(), Graphite.caps(), 14, w - 60), DIM, 14)
-	heading(r.position + Vector2(30, 76), text, 24, TEXT, w - 60)
+	caption(r.position + Vector2(30, 76), text, 24, w - 60)
 	var bar := Rect2(r.position + Vector2(30, 94), Vector2(w - 60 - 64, 12))
 	Graphite.dotted_bar(self, bar, a(Color(1, 1, 1, 0.3)), 12.0, 2.0)
 	pill(Rect2(Vector2(bar.position.x, bar.position.y + 2), Vector2(maxf(bar.size.x * prog, 8.0), 8)), TEXT)
@@ -1085,8 +1085,10 @@ func _dialog() -> void:
 		_manage_dialog(d, id)
 		end_layer()
 		return
-	heading(d.position + Vector2(30, 60), "Rename track" if rename else "Delete %s?" % TrackCatalog.display_name(id), 30, TEXT, d.size.x - 60)
-	if not rename:
+	if rename:
+		heading(d.position + Vector2(30, 60), "Rename track", 30)
+	else:
+		caption(d.position + Vector2(30, 60), "Delete %s?" % TrackCatalog.display_name(id), 30, d.size.x - 60)
 		label(d.position + Vector2(30, 104), "Its drawing and best laps go with it.", 16, Graphite.MUTED, 500, d.size.x - 60)
 		label(d.position + Vector2(30, 130), "This can't be undone.", 16, Graphite.MUTED, 500, d.size.x - 60)
 	var bw := 176.0
@@ -1100,7 +1102,7 @@ func _dialog() -> void:
 
 
 func _manage_dialog(d: Rect2, id: String) -> void:
-	heading(d.position + Vector2(30, 60), TrackCatalog.display_name(id), 30, TEXT, d.size.x - 60)
+	caption(d.position + Vector2(30, 60), TrackCatalog.display_name(id), 30, d.size.x - 60)
 	var detail := TrackCatalog.detail(id, drive.track if drive.built_track_id() == id else null)
 	label(d.position + Vector2(30, 98), detail, 16, Graphite.MUTED, 500, d.size.x - 60)
 	var by := d.end.y - 30.0 - 56.0

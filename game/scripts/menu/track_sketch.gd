@@ -361,9 +361,9 @@ func _status(c: Rect2) -> void:
 		text = "Drawing…" if drawing else "Draw a loop on the grid"
 	if error:
 		draw_circle(r.position + Vector2(33, 66), 5.0, a(ACCENT), true, -1.0, true)
-		heading(r.position + Vector2(48, 74), text, 20, ACCENT, r.size.x - 76)
+		caption(r.position + Vector2(48, 74), text, 20, r.size.x - 76, ACCENT)
 	else:
-		heading(r.position + Vector2(28, 74), text, 24, TEXT, r.size.x - 56)
+		caption(r.position + Vector2(28, 74), text, 24, r.size.x - 56)
 	var lx := r.position.x + 28
 	var ly := r.position.y + 108
 	for item: Array in [[MenuUi.BRIDGE, "Bridge"], [MenuUi.TUNNEL, "Tunnel"], [Graphite.RED, "Start line"]]:

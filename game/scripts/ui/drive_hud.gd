@@ -119,7 +119,7 @@ func _draw() -> void:
 	var details := show_details and not racing and not compact
 	var speed_r := speedo_rect()
 	if compact or racing:
-		var shade := Color(0, 0, 0, 0.26 if compact else 0.55)
+		var shade := Color(0, 0, 0, 0.65 if compact else 0.55)
 		var clear := Color(0, 0, 0, 0)
 		draw_polygon(PackedVector2Array([Vector2(-1000.0, -400.0), Vector2(size.x + 1000.0, -400.0), Vector2(size.x + 1000.0, TOP + 110.0), Vector2(-1000.0, TOP + 110.0)]), PackedColorArray([shade, shade, clear, clear]))
 	if showing_results():
@@ -277,7 +277,7 @@ func _draw_time(time: TimeControl) -> void:
 		var w := clampf(maxf(_width(detail, 15), _width(resume, 15)) + 64.0, 480.0, max_w)
 		var r := Rect2(Vector2(cx - w * 0.5, maxf(size.y * 0.18, _ai_bottom + 16.0)), Vector2(w, 150 if time.frozen else 118))
 		_card(r, Graphite.GLASS, 30.0)
-		Graphite.text_c(self, Vector2(cx, r.position.y + 48), title, Graphite.title(), 30, WARN if time.rewinding else TEXT)
+		Graphite.text_c(self, Vector2(cx, r.position.y + 48), title.to_upper(), Graphite.display(), 27, WARN if time.rewinding else TEXT)
 		Graphite.text_c(self, Vector2(cx, r.position.y + 76), _fit(detail, 15, w - 48.0), Graphite.mono(500), 15, MUTED)
 		var bar := Rect2(r.position + Vector2(32, 92), Vector2(r.size.x - 64, 10))
 		Graphite.dotted_bar(self, bar, Color(1, 1, 1, 0.28), 12.0, 2.0)
@@ -378,11 +378,11 @@ static func _rounded(r: Rect2, rad: float) -> PackedVector2Array:
 	return pts
 
 
-func _clock(at: Vector2, value: String, font: Font, px: int, color: Color) -> void:
-	draw_set_transform_matrix(_xf * Transform2D(Vector2.RIGHT, Vector2(-0.18, 1), at))
-	Graphite.text_tabular(self, Vector2(3, 3), value, font, px, Color(Graphite.BLACK, color.a))
-	Graphite.text_tabular(self, Vector2.ZERO, value, font, px, color)
-	draw_set_transform_matrix(_xf)
+func _clock(at: Vector2, value: String, px: int, color: Color) -> void:
+	if compact:
+		# The compact timer sits directly over the sky, without the desktop card.
+		draw_string_outline(Graphite.display(), at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, px, 4, Color(Graphite.BLACK, 0.46))
+	Graphite.over_scene(self, at, value, Graphite.display(), px, color)
 
 
 func _timer_card(caption: String, right: String, big: String, best: String, delta: float, foot: String, foot_col := MUTED, unit := "") -> void:
@@ -400,17 +400,18 @@ func _timer_card(caption: String, right: String, big: String, best: String, delt
 	var x1 := r.end.x - 24.0
 	_caps(Vector2(x0, r.position.y + 32), caption, 15, DIM, x1 - x0 - 110.0)
 	_caps_r(Vector2(x1, r.position.y + 32), right, 15, TEXT)
-	var f := Graphite.display(900)
+	var f := Graphite.display()
 	var idle := big.begins_with("-")
 	if idle:
 		big = "0:00.000"
-	var bw := Graphite.tabular_width(f, big, 74)
 	var ux := x1
 	if unit != "":
 		var uw := Graphite.width(Graphite.caps(), unit, 15)
 		_caps_r(Vector2(x1, r.position.y + 100), unit, 15, Graphite.SOFT)
 		ux = x1 - uw - 8.0
-	_clock(Vector2(ux - bw - 8, r.position.y + 104), big, f, 74, Color(TEXT, 0.5) if idle else TEXT)
+	var fs := Graphite.display_size(big, 74, ux - x0)
+	var bw := Graphite.width(f, big, fs)
+	_clock(Vector2(ux - bw, r.position.y + 104), big, fs, Color(TEXT, 0.5) if idle else TEXT)
 	var y := r.position.y + 134.0
 	var px := x1
 	if not is_nan(delta):
@@ -433,17 +434,17 @@ func _timer_card(caption: String, right: String, big: String, best: String, delt
 
 func _timer_compact(caption: String, right: String, big: String, best: String, delta: float, unit: String) -> void:
 	var cx := size.x * 0.5
-	var f := Graphite.display(800)
+	var f := Graphite.display()
 	var idle := big.begins_with("-")
 	if idle:
 		big = "0:00.000"
 	var fs := 60
-	var bw := Graphite.tabular_width(f, big, fs)
+	var bw := Graphite.width(f, big, fs)
 	var uw := Graphite.width(Graphite.caps(), unit, 16) + 8.0 if unit != "" else 0.0
 	var x := cx - (bw + uw) * 0.5
 	var y := TOP + 46.0
-	var col := Color(1, 1, 1, 0.55) if idle else TEXT
-	_clock(Vector2(x - 5, y), big, f, fs, col)
+	var col := Color(TEXT, 0.85) if idle else TEXT
+	_clock(Vector2(x, y), big, fs, col)
 	if unit != "":
 		Graphite.text(self, Vector2(x + bw + 8.0, y + 2.0), unit, Graphite.caps(), 16, Color(0, 0, 0, 0.4))
 		Graphite.text(self, Vector2(x + bw + 8.0, y), unit, Graphite.caps(), 16, Graphite.SOFT)
@@ -460,8 +461,7 @@ func _timer_compact(caption: String, right: String, big: String, best: String, d
 		if part.strip_edges() != "":
 			parts.append(part.to_upper())
 	var line := Graphite.fit(" · ".join(parts), Graphite.caps(), 17, size.x - 2.0 * M - 2.0 * COMPACT_MAP - 40.0)
-	Graphite.text_c(self, Vector2(cx, y + 26.0), line, Graphite.caps(), 17, Color(0, 0, 0, 0.45))
-	Graphite.text_c(self, Vector2(cx, y + 24.0), line, Graphite.caps(), 17, Color(1, 1, 1, 0.9))
+	Graphite.over_scene(self, Vector2(cx - Graphite.width(Graphite.caps(), line, 17) * 0.5, y + 24.0), line, Graphite.caps(), 17, TEXT)
 	_alert_bottom = y + 44.0
 
 
@@ -526,18 +526,18 @@ func _draw_race(race: RaceDirector, inspecting: bool) -> void:
 			var lap_text := "LAP %d / %d" % [lap, race.laps] if not me.finished else "FINISHED"
 			if not inspecting:
 				_widget("position", Rect2(M, TOP, 380, 96))
-				Graphite.slant(self, Vector2(M, TOP + 86), pos, Graphite.display(), 106, TEXT, _xf, 5)
-				var x := M + Graphite.width(Graphite.display(), pos, 106) + 40.0
+				var pos_px := Graphite.display_size(pos, 106, 380 - 194 - 24)
+				Graphite.over_scene(self, Vector2(M, TOP + 48 + pos_px * 0.36), pos, Graphite.display(), pos_px, TEXT)
+				var x := M + minf(Graphite.width(Graphite.display(), pos, pos_px) + 40.0, 380 - 194)
 				var badge := Rect2(x, TOP + 25, 194, 46)
 				Graphite.tape(self, badge, TEXT)
-				Graphite.slant(self, badge.get_center() + Vector2(-Graphite.width(Graphite.title(900), lap_text, 27) * 0.5, 10), lap_text, Graphite.title(900), 27, Graphite.BLACK, _xf)
+				Graphite.text_c(self, badge.get_center() + Vector2(0, 9), lap_text, Graphite.display(), 24, Graphite.BLACK)
 				_end_widget()
 			_widget("timer", Rect2(size.x - M - CARD_W, TOP, CARD_W, 100))
 			var clock := _lap_text(current) if current >= 0.0 else "0:00.000"
-			var f := Graphite.title(850)
-			var px := 56
-			var w := Graphite.tabular_width(f, clock, px)
-			_clock(Vector2(size.x - M - w - 10, TOP + 53), clock, f, px, TEXT)
+			var px := Graphite.display_size(clock, 53, CARD_W - 10)
+			var w := Graphite.width(Graphite.display(), clock, px)
+			_clock(Vector2(size.x - M - w - 10, TOP + 53), clock, px, TEXT)
 			if inspecting:
 				Graphite.text_r(self, Vector2(size.x - M, TOP + 88), pos + "  /  " + lap_text, Graphite.title(750), 19, TEXT)
 			elif show_details:
@@ -736,9 +736,9 @@ func _draw_lights(race: RaceDirector) -> void:
 		var k := springs.value("go", 1.0, 16.0, 0.45)
 		var s := "GO"
 		var fs := 72
-		var gw := Graphite.hero_width(s, fs)
+		var gw := Graphite.width(Graphite.display(), s, fs)
 		draw_set_transform(center + Vector2(0, 122), 0.0, Vector2(k, k))
-		Graphite.hero(self, Vector2(-gw * 0.5, 0), s, fs, 1.0, 4)
+		Graphite.over_scene(self, Vector2(-gw * 0.5, 0), s, Graphite.display(), fs, TEXT)
 		draw_set_transform(Vector2.ZERO)
 	else:
 		springs.snap("go", 0.6)
@@ -755,7 +755,7 @@ func _draw_results(race: RaceDirector) -> void:
 	_card(r, 0.78, 32.0)
 	var x0 := r.position.x + 30.0
 	var x1 := r.end.x - 30.0
-	Graphite.text(self, Vector2(x0, r.position.y + 54), "Results", Graphite.title(), 32, TEXT)
+	Graphite.text(self, Vector2(x0, r.position.y + 54), "RESULTS", Graphite.display(), 29, TEXT)
 	_caps_r(Vector2(x1, r.position.y + 50), "AI %s" % AiSkill.level_name(race.level), 15, DIM)
 	var f := Graphite.mono(500)
 	var fb := Graphite.mono(700)
@@ -804,25 +804,24 @@ func _draw_rpm(r: Rect2) -> void:
 func _draw_speedo(r: Rect2) -> void:
 	var vc := view_car()
 	var value := str(roundi(SpeedUnits.from_mps(absf(vc.speed))))
-	var px := 77 if compact else 134
+	var px := Graphite.display_size(value, 76 if compact else 112, r.size.x)
 	var f := Graphite.display()
 	var cx := r.get_center().x
 	var h := 32.0 if compact else 48.0
 	var y := r.end.y - h
-	var base := Vector2(cx - Graphite.width(f, value, px) * 0.5 - px * 0.07, y - 14)
-	Graphite.slant(self, base, value, f, px, Color.WHITE, _xf, 4.0)
+	var base := Vector2(cx - Graphite.width(f, value, px) * 0.5, y - 14)
+	Graphite.over_scene(self, base, value, f, px, Color.WHITE)
 	var gear := "R" if vc.gear < 0 else ("N" if vc.gear == 0 else str(vc.gear))
 	if vc.tuning.gear_ratios.size() == 1 and vc.gear > 0:
 		gear = "D"
 	var desc := "%s   /   %s" % [gear, SpeedUnits.label().to_upper()]
-	var label_size := 21 if compact else 29
-	var width := Graphite.width(Graphite.title(900), desc, label_size)
+	var label_size := 19 if compact else 26
 	var shift := vc.engine_rpm > vc.tuning.shift_up_rpm * 0.92
 	var bg := BAD if vc.limiter else (WARN if shift else TEXT)
 	var tape := Rect2(r.position.x, y, r.size.x, h)
 	Graphite.tape(self, Rect2(tape.position + Vector2(0, 4), tape.size), Graphite.BLACK)
 	Graphite.tape(self, tape, bg)
-	Graphite.slant(self, Vector2(cx - width * 0.5 - 2, y + h * 0.73), desc, Graphite.title(900), label_size, Graphite.BLACK, _xf)
+	Graphite.text_c(self, Vector2(cx, y + h * 0.73), desc, f, label_size, Graphite.BLACK)
 	var flags := []
 	if vc.tc_active:
 		flags.append("TC")

@@ -142,7 +142,7 @@ python3 "$root/tools/web/split_pck.py" "$root/tools/web/packs.json" "$out"/index
 "$editor" --headless --script "$root/tools/web/pack_check.gd" -- "$out/index.pck.split.json" 2>&1 | grep -E "^pack_check|^  " \
   || { echo "pack check failed" >&2; exit 1; }
 mkdir -p "$out/fonts"
-cp "$root/game/ui/fonts/InterTight.ttf" "$root/game/ui/fonts/JetBrainsMono.ttf" "$out/fonts/"
+cp "$root/game/ui/fonts/"{RoadsterDisplay,InterTight,JetBrainsMono}.ttf "$out/fonts/"
 cp "$root/art/env/brand/roadster_side.png" "$out/roadster.png"
 # This also writes config.js, which names the mobile pack and the pairing server
 # the phone link uses (web/signal; ?signal= overrides it).
