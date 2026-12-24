@@ -234,6 +234,8 @@ You can also jump, kickflip or launch from a standstill on level ground with ple
 
 The controller uses the ten fixed nozzle positions and directions from the model. At 120 Hz it uses measured height, velocity, orientation and spin to command each jet. Mass stays at the selected tune as gas drains. The shared 250 kg supply, 55 s specific impulse and valve limits are simulation assumptions. A regulator holds maximum thrust steady until half full, then it falls with the remaining gas. See the [Roadster engineering interview](https://www.youtube.com/watch?v=22rvpUecLts&t=1048s) and [Engineering Explained’s hover calculation](https://www.youtube.com/watch?v=hJSbro3EBnY&t=493s).
 
+**Roadster HUD** · COPV pressure and supply left are percentages of a full tank. They match because the simulation holds temperature and tank volume constant. Available thrust shows the maximum the regulator can deliver, even when the jets are idle. Move or resize the COPV panel in the HUD editor.
+
 **Flight lab** · While driving the Roadster on desktop, press **F2** and click a tab or press **F3**. The gauges show the shared COPV nitrogen supply, flow in kg/s, estimated pressure and maximum available thrust. The amber tick marks the hover landing reserve. Try these experiments on the Playground.
 
 - **Thrusters** · Hold **J** and compare the front and rear lift pairs. Each reading shows applied kN and a percentage of that nozzle’s rated thrust. Click a nozzle or its readout to see the turning moments it produces around the centre of gravity. Click again to return to the phase explanation.

@@ -39,9 +39,18 @@ func _check(ok: bool, description: String) -> void:
 		failures += 1
 
 
+func _check_copv() -> void:
+	var frame := drive.time.displayed_frame()
+	var lab := drive.car._core.flight_telemetry(frame, -1)
+	var levels := drive.car._core.copv_levels(frame)
+	_check(levels.is_equal_approx(Vector3(lab.pressure, lab.kg / lab.capacity, lab.limit)), "HUD matches displayed pressure, supply and available thrust at tick %d" % tick)
+
+
 func _physics_process(_dt: float) -> bool:
 	tick += 1
 	var panel := drive.hud.flight_panel
+	if tick in [190, 420, 705, 809, 970, 995]:
+		_check_copv()
 	match tick:
 		40:
 			drive.race.settings.car = float(CarCatalog.index_of("roadster"))
@@ -125,6 +134,10 @@ func _physics_process(_dt: float) -> bool:
 			_key(KEY_F2)
 		995:
 			_check(panel.visible and not panel.sample.is_empty(), "flight lab opens on the starting grid")
+			_check(drive.car._core.copv_levels(-1) == Vector3.ONE, "race starts with full tanks")
+			drive.race.settings.car = float(CarCatalog.index_of("gt3rs"))
+			drive._apply_car_choice()
+			_check(not drive.rocket_available(), "COPV hidden after switching to GT3 RS")
 			print("RESULT ", failures, " failures")
 			quit(1 if failures else 0)
 	return false

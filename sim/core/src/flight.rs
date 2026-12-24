@@ -43,6 +43,12 @@ pub fn thrust_limit(kg: f64) -> f64 {
     (kg / FULL_KG / REGULATOR_KNEE).clamp(0., 1.)
 }
 
+/// Fractions of full pressure, tank capacity and rated thrust, respectively.
+pub fn copv_levels(kg: f64) -> DVec3 {
+    let supply = kg / FULL_KG;
+    DVec3::new(supply, supply, thrust_limit(kg))
+}
+
 #[derive(Clone, Debug)]
 pub struct Flight {
     mounts: [DVec3; NOZZLES],
@@ -687,6 +693,14 @@ mod tests {
         assert_eq!(car.input_brake, 1.);
         car.start_flight(Maneuver::Kickflip, h.mounts, h.directions);
         assert!(car.flight.is_none());
+    }
+
+    #[test]
+    fn copv_readings_track_the_regulator() {
+        assert_eq!(copv_levels(FULL_KG), DVec3::ONE);
+        assert_eq!(copv_levels(0.75 * FULL_KG), DVec3::new(0.75, 0.75, 1.));
+        assert_eq!(copv_levels(0.25 * FULL_KG), DVec3::new(0.25, 0.25, 0.5));
+        assert_eq!(copv_levels(0.), DVec3::ZERO);
     }
 
     #[test]
