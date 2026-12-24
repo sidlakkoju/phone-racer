@@ -320,7 +320,8 @@ func _ready() -> void:
 		add_child(far_shadow)
 	_apply_lighting()
 	_apply_graphics()
-	if race.settings.metal_rays:
+	# The standalone rain film installs its own shaders and a mirror.
+	if race.settings.metal_rays and OS.get_environment("PHONE_RACER_BENCH") != "res://tools/rain/rain.gd":
 		set_metal_rays(true)
 	_build_menu()
 	if _wants_menu():
@@ -1481,12 +1482,11 @@ func view_3d() -> Viewport:
 	return view.viewport if view != null else get_viewport()
 
 
-## Native Metal is separate from the desktop Vulkan ray presets. The Mac
-## opt-in exercises this exact code with the Mobile renderer during testing.
+## Native Metal runs independently of the Vulkan-only desktop presets.
 func metal_rays_available() -> bool:
 	if _metal_support < 0:
-		var target := OS.has_feature("ios_metal") or (OS.has_feature("macos") and OS.get_environment("GFX_METAL_RAYS_TEST") == "1")
-		_metal_support = int(target and Graphics.mobile() and RenderingServer.get_current_rendering_method() == "mobile" \
+		var target := OS.has_feature("ios_metal") or OS.has_feature("macos")
+		_metal_support = int(target and RenderingServer.get_current_rendering_method() in ["mobile", "forward_plus"] \
 			and RenderingServer.get_current_rendering_driver_name() == "metal" and ClassDB.class_exists("NativeMetalRays") \
 			and ClassDB.class_call_static("NativeMetalRays", "supported"))
 	return _metal_support == 1

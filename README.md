@@ -48,6 +48,12 @@ For multi-bounce lighting, choose **Settings → Graphics → Path** or run `GFX
 
 Both presets require Forward+, ray query support and buffer device addresses. Unsupported devices keep their existing graphics options. The phone shows Max when the desktop uses either traced preset. Web, iPhone and the standalone experiment use their existing renderers.
 
+### Metal ray tracing on Mac, iPad and iPhone
+
+On devices with Metal ray tracing support, **Settings → Ray tracing** starts on and remembers your choice. Look for nearby cars reflected in wet asphalt and contact shading under the tires on dry roads. Try **Rain** in chase view with another car alongside.
+
+The [Metal pass](docs/GRAPHICS_MAX_SPEC.md#metal-ray-tracing-on-mac-ipad-and-iphone) works at every graphics tier. Older supported GPUs can run these queries without dedicated acceleration. The Vulkan Path preset is separate.
+
 ### Monkey Raceway after rain (desktop experiment)
 
 After building and importing the project, run `tools/rain.sh onboard gt3rs` for a wet drive from the cockpit. In free drive, press **1** for the Roadster, **2** for the GT3 RS or **3** for the Classic. Switching cars returns you to the start line and clears rewind history. Press **C** to switch cameras or **L** to race the selected car. Press **T** to return to free drive.
@@ -90,9 +96,9 @@ The game also runs in the browser at <https://sidlakkoju.github.io/phone-racer/>
 
 Free signing expires after 7 days; rerun the install script to refresh it.
 
-### The game on the iPhone
+### The game on iPhone and iPad
 
-The whole game also runs on the iPhone as its own app, **Roadster Racing** (`com.phoneracer.game.p3x24ujsh2`), separate from the controller. It is built from `game/` with Godot's iOS export.
+The game runs on iPhone and iPad as **Roadster Racing** (`com.phoneracer.game.p3x24ujsh2`), separate from the controller. It is built from `game/` with Godot's iOS export.
 
 **Controls:**
 - **Steering:** tilt the phone like a wheel. It re-centres at each race countdown, and Re-centre in the pause sheet does it any time.
@@ -105,11 +111,9 @@ The whole game also runs on the iPhone as its own app, **Roadster Racing** (`com
 
 Settings has the graphics tier and a 60 / 120 fps choice. Both start from defaults for the phone's model and are saved on the phone.
 
-On iPhones with hardware ray tracing, **Settings → Ray tracing** turns on reflections of nearby cars on wet asphalt and contact shading on dry pavement. Try **Rain** in chase view with another car alongside. The switch starts off, works with every mobile graphics tier and saves on the phone. Low Power Mode or serious thermal pressure pauses tracing until conditions improve. The simulator and unsupported devices keep their regular road materials.
+Low Power Mode or serious thermal pressure pauses [Metal ray tracing](#metal-ray-tracing-on-mac-ipad-and-iphone) until conditions improve. The simulator and unsupported devices keep their regular road materials.
 
-This uses [native Metal ray queries](docs/GRAPHICS_MAX_SPEC.md#iphone-metal-ray-tracing). The desktop Path preset remains exclusive to Vulkan.
-
-#### Installing on your iPhone
+#### Installing on your iPhone or iPad
 
 You need:
 - a Mac with Xcode, signed in to an Apple account in team **P3X24UJSH2** (Xcode → Settings → Accounts), the same as for the controller app;
@@ -125,9 +129,9 @@ tools/ios/install_templates.sh
 
 The second command installs the matching iOS template in `~/Library/Application Support/Godot/export_templates/4.8.stable/`.
 
-Once per iPhone: plug it in, tap **Trust**, and turn on **Settings → Privacy & Security → Developer Mode** (the phone restarts). If you installed the controller app this way, this is already done.
+Plug in your device, tap **Trust**, and turn on **Settings → Privacy & Security → Developer Mode**. The device restarts. You only need this step once per device.
 
-Then run the following from the repository root with the iPhone plugged in and unlocked.
+Run these commands from the repository root with the iPhone or iPad plugged in and unlocked.
 
 ```bash
 tools/build_native.sh
@@ -147,7 +151,7 @@ If command-line signing fails (for example "No Accounts" or "No profiles"):
 
 1. open `build/ios/PhoneRacerGame.xcodeproj` in Xcode;
 2. choose the **PhoneRacerGame** target → Signing & Capabilities → Team **P3X24UJSH2** ("Automatically manage signing" is already on);
-3. pick your iPhone as the run destination and press **Run**.
+3. pick your iPhone or iPad as the run destination and press **Run**.
 
 The first launch on the phone may ask you to trust the developer in **Settings → General → VPN & Device Management**. Free signing expires after 7 days; rerun the install script to refresh it.
 

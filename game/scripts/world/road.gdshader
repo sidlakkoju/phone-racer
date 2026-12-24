@@ -42,8 +42,10 @@ uniform float wet_time = 10.0;
 #endif
 #ifdef WET_ROAD
 uniform sampler2D wheel_paths : filter_linear, repeat_enable;
+#ifndef METAL_RAYS
 uniform sampler2D reflection : source_color, filter_linear, repeat_disable;
 uniform vec4 reflected_eye;
+#endif
 #endif
 #ifdef METAL_RAYS
 uniform sampler2D metal_rays : filter_linear, repeat_disable;
@@ -529,6 +531,7 @@ void fragment() {
 		n.xz += still * 0.028 * slope * q / max(length(q), 0.001);
 	}
 #endif
+#ifndef METAL_RAYS
 	// Restrict this pass to the matching camera. The rear-view display and
 	// the environment probes see the same asphalt from other viewpoints.
 	if (reflected_eye.w > 0.0 && distance(CAMERA_POSITION_WORLD, reflected_eye.xyz) < 0.03) {
@@ -556,22 +559,32 @@ void fragment() {
 		EMISSION += bottom.rgb * fresnel * cover * 1.18;
 	}
 #endif
+#endif
 #ifdef METAL_RAYS
 	// The native pass casts from the main eye in screen order. Other
 	// cameras sharing these materials must keep the ordinary sky light.
 	if (metal_eye.w > 0.0 && distance(CAMERA_POSITION_WORLD, metal_eye.xyz) < 0.03) {
-#ifdef AFTER_RAIN
+#if defined(WET_ROAD) || defined(AFTER_RAIN)
 		float polish = mix(film * film, 1.0, puddle);
+#ifdef WET_ROAD
+		polish *= 1.0 - trail;
+#endif
 		// Filter along the reflection and keep the distortion attached to
 		// the paving. At grazing angles a thin film still scatters sky light.
 		vec4 wave = textureGrad(noise_map, wp * 0.19, wx * 0.19, wy * 0.19);
 		vec2 ripple = (wave.ga - 0.5) * vec2(0.016, 0.043) * (1.0 - 0.55 * polish);
 		ripple += (nh.rg - 0.5) * vec2(0.019, 0.057) * ROUGHNESS;
 		vec2 uv = SCREEN_UV + ripple;
+#if defined(WET_ROAD) && defined(PAVEMENT_DETAIL)
+		uv += impacts.xy * 0.42;
+#endif
 		vec2 blur = vec2(0.0, mix(2.5, 0.72, polish) / float(textureSize(metal_rays, 0).y));
 		vec4 hit = 0.50 * textureLod(metal_rays, uv, 0.0)
 				+ 0.25 * (textureLod(metal_rays, uv - blur, 0.0) + textureLod(metal_rays, uv + blur, 0.0));
 		float weight = (0.20 + 0.68 * polish) * mix(0.76, 1.0, wave.r);
+#ifdef WET_ROAD
+		weight *= 1.0 - 0.66 * trail;
+#endif
 		float cover = hit.a * weight;
 		float grazing = 1.0 - clamp(dot(normalize(CAMERA_POSITION_WORLD - world_pos), n), 0.0, 1.0);
 		float fresnel = 0.021 + 0.979 * pow(grazing, 5.0);

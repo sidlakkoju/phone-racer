@@ -1,13 +1,22 @@
-//! Metal interop for the Mobile renderer. Keep all object handles native.
-//! The Godot render thread owns the texture and schedules both producers
-//! and consumers on the same tracked MTLCommandQueue.
-use godot::classes::{rendering_device::DriverResource, RenderingServer};
+//! Metal interop for Forward+ and Mobile. The render thread shares one
+//! tracked texture on Godot's own command queue. No handles enter script.
+use godot::classes::rendering_device::{
+    DataFormat, DriverResource, TextureSamples, TextureType, TextureUsageBits,
+};
+use godot::classes::RenderingServer;
 use godot::prelude::*;
 use std::ffi::c_void;
 
 extern "C" {
     fn pr_rays_supported() -> bool;
-    fn pr_rays_create(queue: u64, texture: u64, source: *const u8, size: usize) -> *mut c_void;
+    fn pr_rays_create(
+        queue: u64,
+        width: u32,
+        height: u32,
+        image: *mut u64,
+        source: *const u8,
+        size: usize,
+    ) -> *mut c_void;
     fn pr_rays_mesh(
         ctx: *mut c_void,
         vertices: *const Vector3,
@@ -43,26 +52,55 @@ impl NativeMetalRays {
     }
 
     #[func]
-    fn start(&mut self, texture: Rid) -> bool {
+    fn start(&mut self) -> Rid {
+        const WIDTH: u32 = 512;
+        const HEIGHT: u32 = 240;
         let server = RenderingServer::singleton();
         if self.context != 0
             || server.get_current_rendering_driver_name() != "metal"
             || !Self::supported()
         {
-            return false;
+            return Rid::Invalid;
         }
-        let Some(rd) = server.get_rendering_device() else {
-            return false;
+        let Some(mut rd) = server.get_rendering_device() else {
+            return Rid::Invalid;
         };
         let queue = rd.get_driver_resource(DriverResource::COMMAND_QUEUE, Rid::Invalid, 0);
-        let image = rd.get_driver_resource(DriverResource::TEXTURE, texture, 0);
-        if image == 0 || queue == 0 {
-            return false;
+        if queue == 0 {
+            return Rid::Invalid;
         }
+        let mut image = 0;
         let source = include_bytes!("road.metal");
-        self.context =
-            unsafe { pr_rays_create(queue, image, source.as_ptr(), source.len()) as usize };
-        self.context != 0
+        self.context = unsafe {
+            pr_rays_create(
+                queue,
+                WIDTH,
+                HEIGHT,
+                &mut image,
+                source.as_ptr(),
+                source.len(),
+            ) as usize
+        };
+        if self.context == 0 || image == 0 {
+            return Rid::Invalid;
+        }
+        // Godot retains the imported MTLTexture independently of the native
+        // context. The render thread frees the RID after disconnecting it.
+        let mut usage = TextureUsageBits::SAMPLING_BIT | TextureUsageBits::STORAGE_BIT;
+        if cfg!(target_os = "macos") {
+            usage |= TextureUsageBits::CAN_COPY_FROM_BIT;
+        }
+        rd.texture_create_from_extension(
+            TextureType::TYPE_2D,
+            DataFormat::R16G16B16A16_SFLOAT,
+            TextureSamples::SAMPLES_1,
+            usage,
+            image,
+            WIDTH.into(),
+            HEIGHT.into(),
+            1,
+            1,
+        )
     }
 
     #[func]

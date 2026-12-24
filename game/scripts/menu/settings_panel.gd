@@ -38,7 +38,8 @@ func rows() -> Array:
 		list = (MOBILE_ROWS if WebPage.display_hz() > 90 else ROWS).duplicate()
 		if MotionBlur.built():
 			list.insert(list.find("lighting") + 1, "motion_blur")
-	elif drive != null and drive.metal_rays_available():
+	# Forward+ on Mac has a Graphics panel and the same local switch as iOS.
+	if drive != null and drive.metal_rays_available():
 		list = list.duplicate()
 		list.insert(list.find("lighting"), "metal_rays")
 	if touch_ui():

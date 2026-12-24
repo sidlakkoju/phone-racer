@@ -14,7 +14,8 @@ extends Resource
 @export var lighting := 0.0
 @export var graphics := 2.0
 @export var native_resolution := false
-@export var metal_rays := false
+## Local preference. DriveScene activates it only on a capable Metal device.
+@export var metal_rays := true
 @export var frame_rate := 0.0
 @export var track := "circuit"
 @export var mode := "race"

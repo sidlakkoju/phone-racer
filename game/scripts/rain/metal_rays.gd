@@ -1,10 +1,8 @@
 extends Node
 ## One camera, one road texture. Native Metal runs on the same queue as
-## Godot, ahead of the mobile render pass. No screen copy or CPU readback.
+## Godot, ahead of the road render pass. No screen copy or CPU readback.
 
 const Geometry := preload("res://scripts/rain/metal_geometry.gd")
-const WIDTH := 512
-const HEIGHT := 240
 const MAX_CARS := 12
 
 var drive: DriveScene
@@ -31,19 +29,11 @@ class Worker:
 	var _announced := false
 
 	func _start() -> bool:
-		var rd := RenderingServer.get_rendering_device()
-		if rd == null:
-			return false
-		var format := RDTextureFormat.new()
-		format.width = WIDTH
-		format.height = HEIGHT
-		format.format = RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT
-		format.usage_bits = RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_STORAGE_BIT
-		if OS.has_feature("macos"):
-			format.usage_bits |= RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT
-		output = rd.texture_create(format, RDTextureView.new())
 		native = ClassDB.instantiate("NativeMetalRays")
-		return output.is_valid() and native != null and native.call("start", output)
+		if native == null:
+			return false
+		output = native.call("start")
+		return output.is_valid()
 
 	func draw(uploads: Array, frame: PackedFloat32Array, notify: Callable) -> void:
 		if failed:
