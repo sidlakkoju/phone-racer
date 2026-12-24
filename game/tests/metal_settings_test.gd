@@ -52,7 +52,7 @@ func _initialize() -> void:
 	OS.unset_environment("GFX_MOBILE")
 	drive.receiver.local = false
 	panel.graphics_panel = MenuDraw.new()
-	_check(panel.rows().slice(0, 3) == ["display", "metal_rays", "lighting"], "Mac keeps both the Graphics panel and the Metal switch")
+	_check(panel.rows().front() == "display" and "metal_rays" not in panel.rows(), "Mac keeps the Metal switch inside Graphics")
 	panel._act("metal_rays", 1)
 	_check(drive.menu.settings().metal_rays, "Keyboard navigation turns ray tracing back on")
 	drive.supported = false
