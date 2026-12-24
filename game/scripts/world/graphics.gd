@@ -1100,7 +1100,7 @@ static func apply_car(car: Node, watched: bool) -> void:
 		var mi := g as MeshInstance3D
 		if mi != null and mi.mesh != null:
 			if mi.name == "FittedWheel":
-				Car.Rims.sync_tyres(mi)
+				Car.Rims.sync_overrides(mi)
 			for i in mi.mesh.get_surface_count():
 				var m := mi.get_active_material(i) as BaseMaterial3D
 				if m == null:

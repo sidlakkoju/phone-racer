@@ -15,7 +15,7 @@ var _covered := false
 func _initialize() -> void:
 	var model := CarCatalog.find("roadster").model_scene().instantiate()
 	var selected := OS.get_cmdline_user_args()
-	for style in ["apex", "forge", "disc"]:
+	for style in ["open", "apex", "disc"]:
 		if not selected.is_empty() and style not in selected:
 			continue
 		var wheels := Resource.new()
@@ -41,11 +41,17 @@ func _build(stock: ArrayMesh, front: bool, style: String) -> ArrayMesh:
 	mesh.shadow_mesh = null
 	for i in range(mesh.get_surface_count() - 1, -1, -1):
 		var key := mesh.surface_get_material(i).resource_name
-		if key in ["rubber", "tyre_wall"]:
+		# All six white vanes share one surface. Leave the factory forks,
+		# cap, valve and barrel exactly as imported for Stock Open.
+		var keep := key != "rim_disc" if style == "open" else key in ["rubber", "tyre_wall"]
+		if keep:
 			mesh.surface_set_name(i, key)
 			mesh.surface_set_material(i, null)
 		else:
 			mesh.surface_remove(i)
+	if style == "open":
+		assert(mesh.get_surface_count() == stock.get_surface_count() - 1)
+		return mesh
 	assert(mesh.get_surface_count() == 2)
 	_dark = SurfaceTool.new()
 	_bright = SurfaceTool.new()
@@ -58,9 +64,8 @@ func _build(stock: ArrayMesh, front: bool, style: String) -> ArrayMesh:
 	var h := stock.get_aabb().size.x * 0.5
 	var r := 0.288 if front else 0.306
 	var x := h - 0.010
-	var bronze := style == "forge"
 	_covered = style == "disc"
-	_barrel(x, r, bronze)
+	_barrel(x, r)
 	if _covered:
 		_disc(stock, x, r)
 		_finish(mesh, _dark, "metal_dark", Color("202127"), 0.47, 0.48)
@@ -69,11 +74,11 @@ func _build(stock: ArrayMesh, front: bool, style: String) -> ArrayMesh:
 		_finish(mesh, _edge, "rim_edge", Color("56585c"), 0.62, 0.33)
 		return mesh
 	_hub(x - (0.041 if front else 0.056))
-	_spokes(x, r, bronze, front)
+	_spokes(x, r, front)
 	_finish(mesh, _dark, "metal_dark", Color("272831"), 0.61, 0.41)
 	_finish(mesh, _bright, "aluminium", Color("e4e6ed"), 0.89, 0.21)
-	_finish(mesh, _face, "rim_face", Color("d99a5e") if bronze else Color("50545d"), 0.76, 0.27)
-	_finish(mesh, _edge, "rim_edge", Color("f5c58b") if bronze else Color("8c8d94"), 0.87, 0.23)
+	_finish(mesh, _face, "rim_face", Color("50545d"), 0.76, 0.27)
+	_finish(mesh, _edge, "rim_edge", Color("8c8d94"), 0.87, 0.23)
 	return mesh
 
 
@@ -126,13 +131,12 @@ func _turn(profile: Array, bands: Array, count := 96, centre := Vector3.ZERO) ->
 			_quad(bands[j], x + u * p.y, x + v * p.y, y + v * q.y, y + u * q.y, count >= 32)
 
 
-func _barrel(x: float, r: float, bronze: bool) -> void:
-	var lip := _face if bronze else _bright
+func _barrel(x: float, r: float) -> void:
 	_turn([Vector2(x - 0.016, r + 0.002), Vector2(x - 0.003, r + 0.002),
 			Vector2(x, r), Vector2(x, r - 0.003), Vector2(x - 0.003, r - 0.006),
 			Vector2(x - 0.010, r - 0.009), Vector2(x - 0.023, r - 0.011),
 			Vector2(-x + 0.012, r - 0.011), Vector2(-x, r), Vector2(-x + 0.012, r + 0.002)],
-			[_dark, lip, lip, lip, _dark, _dark, _dark, _dark, _dark], 96 if _covered else 128)
+			[_dark, _bright, _bright, _bright, _dark, _dark, _dark, _dark, _dark], 96 if _covered else 128)
 
 
 func _disc(stock: ArrayMesh, x: float, r: float) -> void:
@@ -187,28 +191,19 @@ func _hub(x: float) -> void:
 				[_dark, _dark, _dark, _bright, _dark], 6, at)
 
 
-func _spokes(x: float, r: float, bronze: bool, front: bool) -> void:
-	# Apex has six pairs of folded blades. Forge has ten swept, single arms.
+func _spokes(x: float, r: float, front: bool) -> void:
+	# Apex has six pairs of folded blades.
 	# Each row gives radius, tangential offset, half-width and depth below lip.
 	var depth := 0.041 if front else 0.056
-	var count := 10 if bronze else 6
-	for i in count:
-		var angle := TAU * i / count
-		if bronze:
+	for i in 6:
+		var angle := TAU * i / 6
+		for sign in [-1.0, 1.0]:
 			_arm(angle, [
-				[0.052, 0.0, 0.016, x - depth - 0.004],
-				[0.090, 0.0, 0.018, x - depth + 0.008],
-				[r * 0.77, 0.028, 0.012, x - 0.012],
-				[r - 0.010, 0.035, 0.020, x - 0.016],
+				[0.052, sign * 0.013, 0.013, x - depth - 0.004],
+				[0.092, sign * 0.018, 0.016, x - depth + 0.012],
+				[r * 0.74, sign * 0.019, 0.013, x - 0.012],
+				[r - 0.008, sign * 0.026, 0.016, x - 0.015],
 			])
-		else:
-			for sign in [-1.0, 1.0]:
-				_arm(angle, [
-					[0.052, sign * 0.013, 0.013, x - depth - 0.004],
-					[0.092, sign * 0.018, 0.016, x - depth + 0.012],
-					[r * 0.74, sign * 0.019, 0.013, x - 0.012],
-					[r - 0.008, sign * 0.026, 0.016, x - 0.015],
-				])
 
 
 func _arm(angle: float, rows: Array) -> void:

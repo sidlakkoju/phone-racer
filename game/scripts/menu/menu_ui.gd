@@ -413,11 +413,11 @@ func _rim_button() -> void:
 
 
 func _rim_icon(c: Vector2, radius: float, i: int) -> void:
-	var bronze := i == 2
-	var edge := Color("#edb579") if bronze else Color("#d7d9df")
+	var style: String = Car.Rims.IDS[i]
+	var edge := Color("#d7d9df")
 	draw_circle(c, radius, a(INK), true, -1, true)
 	draw_circle(c, radius * 0.85, a(edge), false, radius * 0.057, true)
-	if Car.Rims.IDS[i] == "disc":
+	if style == "disc":
 		for pair in 6:
 			for offset in [-0.12, 0.12]:
 				var dir := Vector2.UP.rotated(TAU * pair / 6 + offset)
@@ -426,14 +426,14 @@ func _rim_icon(c: Vector2, radius: float, i: int) -> void:
 		draw_circle(c, radius * 0.20, a(INK), true, -1, true)
 		draw_circle(c, radius * 0.09, a(Color("#83868a")), true, -1, true)
 		return
-	if i == 0:
+	if style == "stock":
 		draw_circle(c, radius * 0.76, a(TEXT), true, -1, true)
-	var count := 10 if bronze else 6
-	for spoke in count:
-		var dir := Vector2.UP.rotated(TAU * spoke / count)
+	for spoke in 6:
+		var dir := Vector2.UP.rotated(TAU * spoke / 6)
 		var side := dir.orthogonal()
-		if bronze:
-			draw_line(c, c + (dir * 0.82 + side * 0.11) * radius, a(edge), radius * 0.10, true)
+		if style == "open":
+			for s in [-1, 1]:
+				draw_line(c + dir * radius * 0.18, c + (dir * 0.77 + side * s * 0.33) * radius, a(edge), radius * 0.05, true)
 		else:
 			draw_line(c, c + dir * radius * 0.82, a(INK), radius * 0.22, true)
 			for s in [-1, 1]:
