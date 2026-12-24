@@ -1538,7 +1538,8 @@ func _apply_frame_rate() -> void:
 func apply_resolution() -> void:
 	if Graphics.web() or Graphics.mobile() or Graphics.env("GFX_SCALE") != "":
 		return
-	view_3d().scaling_3d_scale = 1.0 if race.settings.native_resolution else Graphics.settings.scale
+	var native: bool = race.settings.native_resolution and Graphics.settings.aa != "fsr2"
+	view_3d().scaling_3d_scale = 1.0 if native else Graphics.settings.scale
 
 
 func _apply_graphics() -> void:

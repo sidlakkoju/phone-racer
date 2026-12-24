@@ -1,10 +1,37 @@
-# DLSS Quality and 2× Frame Generation experiment
+# DLSS Quality
 
-Try the Linux x86-64 Vulkan player on an NVIDIA RTX GPU. This is an opt-in
-experiment for the desktop Forward+ renderer. The installed Godot editor, saved
-graphics settings, CI and mobile and web builds stay unchanged.
+The Linux and Windows x86-64 downloads enable DLSS Super Resolution Quality
+when the active Vulkan device and NVIDIA driver support it. The first frame
+uses two thirds of the output width and height. Use the Graphics menu to
+switch between DLSS, FSR 2 and native TAA. Launch with `GFX_DLSS=0` to skip
+NGX discovery. A missing runtime or unsupported adapter keeps the normal
+renderer. If a dispatch fails, the next frame uses FSR 2.
 
-## Run
+## Building a release template
+
+Use Python 3.13, SCons 4.11.1, zstandard 0.26.0 and Git. Use MSVC x64 with
+the Windows SDK on Windows, or Clang, LLD and Godot's X11 and Wayland build
+dependencies on Linux. Review the [NVIDIA SDK terms](https://github.com/NVIDIA/DLSS/blob/v310.9.16/LICENSE.txt)
+before downloading or distributing the runtime.
+
+Run `python tools/dlss/release.py` from the repo root. Set
+`GODOT_CUSTOM_TEMPLATE` to the printed path when running
+`python tools/build_desktop.py`. The packager includes the release runtime
+and its license alongside the executable. CI caches all three files together.
+The pinned engine and SDK stay in `build/dlss-source`. Use a fresh source
+directory after changing the patches.
+
+The Linux template also bounds the Wayland event thread's wait. The main
+thread can complete its shutdown round trip before the event thread starts
+polling, leaving it blocked during exit.
+
+## Linux comparison and 2× Frame Generation experiment
+
+The separate Linux experiment lets you compare rendering modes and try
+2× interpolation. Frame generation is experimental and stays out of the
+release templates.
+
+### Run
 
 Use an X11 or XWayland session, an RTX driver with NGX, Godot 4.8 stable,
 the project's Rust toolchain, Git, Zsh, uv, Clang, LLD and the normal

@@ -2,8 +2,10 @@
 
 #include "rendering_device_driver_vulkan.h"
 #include "ngx_bridge.h"
+#ifndef RACER_DLSS_RELEASE
 #include "frame_generation.h"
 #include "fg_present.h"
+#endif
 
 #include <atomic>
 #include <cstdlib>
@@ -70,19 +72,20 @@ Dictionary RacerDLSS::status() {
 }
 
 void RacerDLSS::set_mode(int mask) {
-	wanted = mask & (SR | FG);
+	wanted = mask & available();
 }
 
 bool RacerDLSS::initialize() {
-	if (!NgxBridge::requested()) {
+	RD *rd = RD::get_singleton();
+	// Other Forward+ drivers expose different native handles. Never pass
+	// those pointers to Vulkan, even when an NVIDIA adapter is selected.
+	if (!rd || !rd->get_device_driver() || rd->get_device_api_name() != "Vulkan" ||
+			rd->get_device_vendor_name() != "NVIDIA" || !NgxBridge::requested()) {
 		return false;
 	}
-	const auto enabled = [](const char *key) {
-		const char *value = std::getenv(key);
-		return value && std::strcmp(value, "1") == 0;
-	};
-	set_mode((enabled("GFX_DLSS") ? SR : 0) | (enabled("GFX_DLSSG") ? FG : 0));
-	RD *rd = RD::get_singleton();
+	if (initialized) {
+		return true;
+	}
 	initialized = bridge.init(reinterpret_cast<VkInstance>(rd->get_driver_resource(RD::DRIVER_RESOURCE_TOPMOST_OBJECT)),
 			reinterpret_cast<VkPhysicalDevice>(rd->get_driver_resource(RD::DRIVER_RESOURCE_PHYSICAL_DEVICE)),
 			reinterpret_cast<VkDevice>(rd->get_driver_resource(RD::DRIVER_RESOURCE_LOGICAL_DEVICE)));
@@ -90,15 +93,27 @@ bool RacerDLSS::initialize() {
 		WARN_PRINT("DLSS initialization failed. Using stock rendering.");
 		return false;
 	}
+#ifdef RACER_DLSS_RELEASE
+	supported = SR;
+	set_mode(SR);
+#else
+	const auto enabled = [](const char *key) {
+		const char *value = std::getenv(key);
+		return value && std::strcmp(value, "1") == 0;
+	};
 	supported = SR | FG;
+	set_mode((enabled("GFX_DLSS") ? SR : 0) | (enabled("GFX_DLSSG") ? FG : 0));
+#endif
 	return true;
 }
 
 void RacerDLSS::begin_frame() {
 	mode = wanted.load() & available();
 	resolved = false;
+#ifndef RACER_DLSS_RELEASE
 	// A dropped present or a switch to native TAA must never reuse a mid-frame.
 	FgPresent::ready(VK_NULL_HANDLE, {});
+#endif
 }
 
 void RacerDLSS::presented(bool real, bool generated) {
@@ -144,9 +159,11 @@ void RacerDLSS::upscale(RendererRD::FSR2Effect *fsr, RendererRD::FSR2Effect::Par
 			return;
 		}
 	}
+#ifndef RACER_DLSS_RELEASE
 	if (mode & FG) {
 		FrameGeneration::begin(bridge.capabilities(), params, target, frame, cut || new_history);
 	}
+#endif
 	last_output = params.output;
 	last_frame = frame;
 	last_mode = mode;
@@ -158,11 +175,11 @@ void RacerDLSS::upscale(RendererRD::FSR2Effect *fsr, RendererRD::FSR2Effect::Par
 	dispatch = { image(rd, params.color, size), image(rd, params.depth, size),
 		image(rd, params.velocity, size), image(rd, params.output, target), params.jitter, params.delta_time, cut || new_history };
 	RD::CallbackResource resources[] = {
-		{ .rid = params.color, .usage = RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE },
-		{ .rid = params.depth, .usage = RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE },
-		{ .rid = params.velocity, .usage = RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE },
+		{ params.color, RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE },
+		{ params.depth, RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE },
+		{ params.velocity, RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE },
 		// NGX can clear via transfer as well as write via compute.
-		{ .rid = params.output, .usage = RD::CALLBACK_RESOURCE_USAGE_GENERAL }
+		{ params.output, RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_GENERAL }
 	};
 	if (rd->driver_callback_add(evaluate, nullptr, VectorView<RD::CallbackResource>(resources, 4)) != OK) {
 		supported &= ~SR;
@@ -175,7 +192,9 @@ void RacerDLSS::upscale(RendererRD::FSR2Effect *fsr, RendererRD::FSR2Effect::Par
 
 void RacerDLSS::shutdown() {
 	if (initialized) {
+#ifndef RACER_DLSS_RELEASE
 		FrameGeneration::shutdown();
+#endif
 		bridge.shutdown();
 		initialized = false;
 	}
