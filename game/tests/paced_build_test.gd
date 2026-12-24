@@ -72,9 +72,14 @@ func _rebuild(id: String, mode: String) -> String:
 	OS.set_environment("PHONE_RACER_PACED", "1" if mode == "paced" else "0")
 	var old := DriveScene.current
 	var t := Time.get_ticks_msec()
+	var staged := false
 	old.rebuild_for_track(id, "track")
 	while DriveScene.current == old or DriveScene.current == null:
+		if is_instance_valid(old) and old._pacer != null and old._paced_phase == 2:
+			staged = true
 		await process_frame
+	if not staged:
+		failures.append("%s: scenery did not yield before scene entry" % mode)
 	await _settle()
 	_lines.clear()
 	var h := _scene_hash(DriveScene.current)
