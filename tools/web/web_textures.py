@@ -48,8 +48,8 @@ RULES = [
     # Bridge and tunnel brick, stone and concrete: 512-975 texels/m at 2048, so at
     # 1024 still 256-487, as fine as the screen from 3-4 m.
     ("env/hd/textures/struct_*", {"limit": 1024}),
-    # Flags: 1045 texels/m at 4096x1024, high on poles.
-    ("env/hd/textures/flag_*", {"limit": 2048}),
+    # Keep 512 x 256 texels per print on the 3 x 3 flag sheet.
+    ("env/hd/textures/flag_*", {"limit": 1536}),
     # Sponsor boards, turn and braking boards: lettering and logos, so their colour
     # keeps full size (at 1024 the lettering goes blocky).
     ("env/hd/textures/signage_albedo.*", {"hq": True}),

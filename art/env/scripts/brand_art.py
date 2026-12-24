@@ -10,8 +10,8 @@ F_BOLD = (FONTS + "HelveticaNeue.ttc", 1)
 F_MONO = (FONTS + "Menlo.ttc", 1)
 
 BOARDS = ["MONKEY RACING", "PHOTOS SWIPE", "SIDLAKKOJU.GITHUB.IO", "MONKEY RACEWAY", "UVA COURSE EXPLORER", "ROADSTER"]
-FLAGS = ["CHEQUERED", "MONKEY RACEWAY", "MONKEY RACING", "ROADSTER", "GT3 RS", "UVA COURSE EXPLORER", "COURSE EXPLORER", "MONKEY RACEWAY NAME"]
-FLAG_GRID = (4, 2)
+FLAGS = ["CHEQUERED", "MONKEY RACEWAY", "MONKEY RACING", "ROADSTER", "GT3 RS BLACK", "UVA COURSE EXPLORER", "COURSE EXPLORER", "MONKEY RACEWAY NAME", "GT3 RS WHITE"]
+FLAG_GRID = (3, 3)
 FLAG_SIZE = (1024, 512)
 
 LAVENDER = (184, 163, 227)
@@ -155,9 +155,9 @@ def flag(k, out=FLAG_SIZE):
         f = font(F_BLACK, 300)
         d.text((800, H // 2 - 150), "MONKEY", font=f, fill=INK, anchor="lm")
         d.text((800, H // 2 + 150), "RACING", font=f, fill=INK, anchor="lm")
-    elif name in ("ROADSTER", "GT3 RS"):
+    elif name in ("ROADSTER", "GT3 RS BLACK", "GT3 RS WHITE"):
         roadster = name == "ROADSTER"
-        im = Image.new("RGB", (W, H), (0, 0, 0) if roadster else (22, 54, 114))
+        im = Image.new("RGB", (W, H), "white" if name == "GT3 RS WHITE" else "black")
         car = asset("roadster_side.png" if roadster else "gt3rs_side.png", width=1640)
         # The 2:1 atlas cell stretches over 2.4 x 1.6 m of cloth (build_buildings.flag_cloth).
         car = car.resize((car.width, round(car.height * 0.75)), Image.LANCZOS)
