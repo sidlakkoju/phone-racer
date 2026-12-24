@@ -26,8 +26,12 @@ func _initialize() -> void:
 			var shader := road.shader
 			var names := shader.get_shader_uniform_list().map(func(u: Dictionary) -> String: return u.name)
 			_check(names.has("metal_rays") and names.has("metal_eye"), "Road exposes both ray uniforms")
-			_check(shader.code.contains("#define AFTER_RAIN") == wet and not names.has("wheel_paths"),
-					"Only the portable wet variant uses the rain film")
+			var desktop := Graphics.realistic()
+			_check(shader.code.contains("#define AFTER_RAIN") == (wet and not desktop),
+					"Only the portable wet variant uses the mobile rain film")
+			_check(shader.code.contains("#define PAVEMENT_DETAIL") == desktop and names.has("wheel_paths") == (wet and desktop),
+					"Desktop keeps pavement detail and wet wheel tracks")
+			_check(not names.has("reflection"), "The mirror and Metal reflection do not stack")
 			_check(road.get_shader_parameter("metal_eye") == Vector4.ZERO, "Previous weather cannot light this frame")
 			road.set_shader_parameter("metal_rays", texture)
 			road.set_shader_parameter("metal_eye", eye)

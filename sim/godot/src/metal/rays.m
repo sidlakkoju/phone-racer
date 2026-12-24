@@ -1,4 +1,4 @@
-// Metal ray queries for the Mobile renderer. The output has its own tracked
+// Metal ray queries for Forward+ and Mobile. The output has its own tracked
 // texture. Commit on Godot's queue before the renderer draws the pavement.
 // Inputs are immutable uploads, never a deferred Godot depth or color pass.
 #import <Foundation/Foundation.h>
@@ -12,13 +12,11 @@ static bool capable(id<MTLDevice> device) {
 #if TARGET_OS_SIMULATOR
     (void)device;
     return false;
-#elif TARGET_OS_OSX
-    // Explicit development coverage on Apple silicon, including M1/M2.
-    const char *test = getenv("GFX_METAL_RAYS_TEST");
-    return test && !strcmp(test, "1") && device.supportsRaytracing;
 #else
-    if (@available(iOS 17, *)) {
-        return device.supportsRaytracing && [device supportsFamily:MTLGPUFamilyApple9];
+    // The kernel uses compute ray queries. Earlier Apple GPUs can run this
+    // pipeline too, even if traversal is not hardware accelerated.
+    if (@available(macOS 11.0, iOS 17.0, *)) {
+        return device.supportsRaytracing;
     }
     return false;
 #endif
@@ -60,16 +58,24 @@ static void submit(PRRays *r, id<MTLCommandBuffer> commands) {
     [commands commit];
 }
 
-void *pr_rays_create(uint64_t queueHandle, uint64_t imageHandle, const void *source, size_t length) {
+void *pr_rays_create(uint64_t queueHandle, uint32_t width, uint32_t height,
+                     uint64_t *imageHandle, const void *source, size_t length) {
     @autoreleasepool {
         PRRays *r = [PRRays new];
         r->queue = (__bridge id<MTLCommandQueue>)(void *)(uintptr_t)queueHandle;
-        r->image = (__bridge id<MTLTexture>)(void *)(uintptr_t)imageHandle;
         id<MTLDevice> device = r->queue.device;
-        if (!capable(device) || r->image.device != device ||
-            r->image.pixelFormat != MTLPixelFormatRGBA16Float ||
-            !(r->image.usage & MTLTextureUsageShaderWrite) ||
-            r->image.hazardTrackingMode == MTLHazardTrackingModeUntracked) return NULL;
+        if (!capable(device)) return NULL;
+        // Godot normally creates untracked heap textures. Its barriers can't
+        // see an external command buffer, so share a tracked texture instead.
+        MTLTextureDescriptor *desc = [MTLTextureDescriptor
+            texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float
+            width:width height:height mipmapped:NO];
+        desc.storageMode = MTLStorageModePrivate;
+        desc.hazardTrackingMode = MTLHazardTrackingModeTracked;
+        desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+        r->image = [device newTextureWithDescriptor:desc];
+        if (!r->image || r->image.hazardTrackingMode != MTLHazardTrackingModeTracked) return NULL;
+        *imageHandle = (uint64_t)(uintptr_t)(__bridge void *)r->image;
         r->meshes = [NSMutableArray new];
         r->faces = [NSMutableData new];
         atomic_init(&r->state, 0);

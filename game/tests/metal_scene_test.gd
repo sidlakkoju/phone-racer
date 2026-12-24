@@ -1,7 +1,6 @@
 extends SceneTree
-## GODOT_MTL_SYNC_MODE=none GFX_MOBILE=1 GFX_METAL_RAYS_TEST=1 PHONE_RACER_PORT=0 PHONE_RACER_NO_SAVE=1
-## godot --path game --rendering-driver metal --rendering-method mobile
-##       --script res://tests/metal_scene_test.gd
+## PHONE_RACER_PORT=0 PHONE_RACER_NO_SAVE=1 godot --path game --script res://tests/metal_scene_test.gd
+## Also run with GFX_MOBILE=1 and --rendering-method mobile for the iOS shader path.
 ## Optional METAL_SHOTS points to an existing directory for paired frames.
 
 var drive: DriveScene
@@ -13,7 +12,7 @@ func _initialize() -> void:
 	drive.open_menu = 0
 	drive.carried_settings = RaceSettings.new()
 	drive.carried_settings.car = CarCatalog.index_of("roadster")
-	drive.carried_settings.graphics = 0
+	drive.carried_settings.graphics = 0 if Graphics.mobile() else 2
 	drive.carried_settings.lighting = 3
 	drive.carried_settings.opponents = 1
 	root.add_child(drive)
@@ -52,9 +51,16 @@ func _read() -> Color:
 
 func _run() -> void:
 	if not drive.metal_rays_available():
-		push_error("Use macOS Metal Mobile with GFX_MOBILE=1 and GFX_METAL_RAYS_TEST=1")
+		push_error("Use a Mac with Metal ray tracing support")
 		quit(1)
 		return
+	_check(drive._metal_rays != null, "Supported hardware starts with tracing enabled")
+	_check("metal_rays" in drive.settings_panel.rows(), "Ray tracing is available in Settings")
+	if OS.get_environment("METAL_SHOTS") != "":
+		drive.settings_panel.open()
+		await _frames(45)
+		_shot("settings")
+		drive.settings_panel.close()
 	drive.get_node("UI").hide()
 	drive.line_view.hide()
 	drive.set_physics_process(false)
@@ -92,6 +98,7 @@ func _run() -> void:
 		for sky in [0, 1, 2, 3]:
 			drive.set_lighting(sky)
 			await _frames(14)
+			_check(drive.track.surfaces._metal_rays == on, "Road shader matches the switch")
 			_shot("%s-%s" % [drive.lighting().preset.key, "on" if on else "off"])
 			if on and sky == 0:
 				_check(_read().a > 0.0001, "Occlusion reaches the dry asphalt")

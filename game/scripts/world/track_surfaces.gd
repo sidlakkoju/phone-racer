@@ -155,7 +155,7 @@ static func pavement_shaders(wet: bool, far: String, metal_rays := false) -> Arr
 		# The desktop water pass binds the reflected car and recent tire
 		# contacts. Keep the portable shader within WebGL's sampler limit.
 		flags = "PAVEMENT_DETAIL WET_ROAD" if wet else "PAVEMENT_DETAIL"
-	var road := ("METAL_RAYS " + portable).strip_edges() if metal_rays else flags
+	var road := ("METAL_RAYS " + flags).strip_edges() if metal_rays else flags
 	return [
 		Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, road),
 		Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, ("NO_PIT " + road).strip_edges()),

@@ -43,6 +43,10 @@ func start(drive: DriveScene) -> void:
 
 
 func _process(_delta: float) -> void:
+	# Metal traces all visible cars. Keep this single-car mirror idle until
+	# the regular road shader returns, including during power suspension.
+	if car.track.surfaces._metal_rays:
+		return
 	var eye := get_viewport().get_camera_3d()
 	for road in asphalt:
 		road.set_shader_parameter("reflected_eye", Vector4.ZERO)
