@@ -987,11 +987,19 @@ func _furniture(track: RaceTrack, root: Node3D) -> void:
 		if asset == "flag_pole":
 			var cloth: Mesh = FurnitureCatalog.asset(asset).get("flag_cloth")
 			if cloth != null:
+				# SceneKit has no per-pole shader uniform. Bake the game's print into the UVs.
+				var rect := TrackFurniture.flag_rect(count.get(asset, 0))
+				count[asset] = count.get(asset, 0) + 1
 				for s in cloth.get_surface_count():
 					if not batches.has("flags"):
 						batches["flags"] = Batch.new()
 						mats["flags"] = _furniture_material("flags", cloth.surface_get_material(s))
-					(batches["flags"] as Batch).add_arrays(cloth.surface_get_arrays(s), xf)
+					var arrays := cloth.surface_get_arrays(s)
+					var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+					for i in uv.size():
+						uv[i] = Vector2(rect.x, rect.y) + uv[i].clampf(0.002, 0.998) * Vector2(rect.z, rect.w)
+					arrays[Mesh.ARRAY_TEX_UV] = uv
+					(batches["flags"] as Batch).add_arrays(arrays, xf)
 	var keys := batches.keys()
 	keys.sort()
 	for key: String in keys:

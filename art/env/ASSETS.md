@@ -536,7 +536,7 @@ The glazing uses whole-tile UV offsets per storey and a seed shared by the panes
 - **Materials and textures:** `env_signage` (signage atlas 2048x2048 (albedo, ORM, normal))
 - **Pivot:** start end, ground level, printed face on local Y=0 facing -Y (track side), frame and legs extend to +Y
 - **Tiling:** 6.0 m along +X
-- **Graphic:** the Roadster's flat side profile on black
+- **Graphic:** the silver Roadster in profile on black
 - **Special meshes:** `sponsor_board_6_col` (collision, 12 triangles)
 
 ## Family: buildings (`art/env/buildings.blend`)
