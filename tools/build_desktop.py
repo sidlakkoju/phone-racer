@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Build and test the native desktop ZIP for this host. See README.md."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+from web.split_pck import Pack
+
+ROOT = Path(__file__).resolve().parents[1]
+GAME = ROOT / "game"
+BUILD = ROOT / "build"
+OUT = BUILD / "desktop"
+NAME = "Roadster Racing"
+PRESET, SUFFIX, LIB, ARCHIVE = {
+    "linux": ("Linux", ".x86_64", "libracer_godot.so", "Linux-x86_64"),
+    "win32": ("Windows", ".exe", "racer_godot.dll", "Windows-x86_64"),
+    "darwin": ("macOS", ".app", "libracer_godot.dylib", "macOS"),
+}[sys.platform]
+MAC = PRESET == "macOS"
+EDITOR = os.environ.get("GODOT", "godot")
+PLAYER = OUT / (NAME + SUFFIX)
+
+
+def run(*args, cwd=ROOT, **kwargs):
+    print("+", *args, flush=True)
+    subprocess.run(args, cwd=cwd, check=True, **kwargs)
+
+
+def native():
+    sim = ROOT / "sim"
+    dest = GAME / "bin" / LIB
+    dest.parent.mkdir(exist_ok=True)
+    cargo = ["cargo", "build", "--locked", "--release", "-p", "racer_godot"]
+    if MAC:
+        # Xcode 27's strip can misalign __LINKEDIT in Rust's host proc macros.
+        cargo_env = dict(os.environ, MACOSX_DEPLOYMENT_TARGET="14.0", CARGO_PROFILE_RELEASE_STRIP="none")
+        targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+        run("rustup", "target", "add", *targets)
+        for target in targets:
+            run(*cargo, "--target", target, cwd=sim, env=cargo_env)
+        libs = [sim / "target" / target / "release" / LIB for target in targets]
+        run("lipo", "-create", *libs, "-output", dest)
+        run("codesign", "--force", "--sign", "-", dest)
+    else:
+        run(*cargo, cwd=sim)
+        shutil.copy2(sim / "target/release" / LIB, dest)
+
+
+def export():
+    # Only the dedicated build directory may contain the optional engine and
+    # redistributable runtime files. Never install it over a user's templates.
+    template = os.environ.get("GODOT_CUSTOM_TEMPLATE")
+    project = GAME
+    if template:
+        binary = Path(template).resolve(strict=True)
+        project = BUILD / "desktop-game"
+        if project.exists():
+            shutil.rmtree(project)
+        shutil.copytree(GAME, project, ignore=shutil.ignore_patterns(".godot"))
+        config = project / "export_presets.cfg"
+        index = {"Linux": 3, "Windows": 4, "macOS": 5}[PRESET]
+        key = f"[preset.{index}.options]"
+        options = f'{key}\ncustom_template/release="{binary.as_posix()}"'
+        config.write_text(config.read_text().replace(key, options))
+        for file in binary.parent.iterdir():
+            if file.is_file() and file != binary:
+                shutil.copy2(file, OUT / file.name)
+
+    run(EDITOR, "--headless", "--path", project, "--import")
+    run(EDITOR, "--headless", "--path", project, "--export-release", PRESET, PLAYER)
+
+
+def smoke_test():
+    base = PLAYER / "Contents/Resources" if MAC else OUT
+    lib = PLAYER / "Contents/Frameworks" / LIB if MAC else OUT / LIB
+    exe = PLAYER / "Contents/MacOS" / NAME if MAC else PLAYER
+    if not lib.is_file():
+        sys.exit(f"Missing native simulation library {lib}")
+    if MAC:
+        # Xcode 27 lipo accepts a single architecture per verification.
+        for binary in (lib, exe):
+            for arch in ("arm64", "x86_64"):
+                run("lipo", binary, "-verify_arch", arch)
+        run("codesign", "--verify", "--deep", "--strict", PLAYER)
+    # Headless startup cannot exercise the GPU. Verify that the raw sources
+    # loaded dynamically by the Vulkan compositor survived the Godot export.
+    pack = Pack(next(base.glob("*.pck")))
+    for file in (GAME / "tools/desktop/rt").glob("*.glslinc"):
+        path = "res://" + file.relative_to(GAME).as_posix()
+        if path not in pack.by_path or not pack.text(path):
+            sys.exit(f"Missing ray tracing shader {path}")
+    log = BUILD / "desktop-startup.log"
+    log.unlink(missing_ok=True)
+    run(exe, "--headless", "--audio-driver", "Dummy", "--quit-after", "10",
+        "--log-file", log, cwd=OUT, timeout=180)
+    startup = log.read_text(encoding="utf-8")
+    if "Godot Engine" not in startup or "ERROR:" in startup:
+        sys.exit(f"Desktop startup failed:\n{startup}")
+
+
+def package():
+    shutil.copy2(ROOT / "CREDITS.md", OUT)
+    for license in (GAME / "ui/fonts").glob("*.txt"):
+        shutil.copy2(license, OUT)
+    target = BUILD / f"Roadster-Racing-{ARCHIVE}.zip"
+    target.unlink(missing_ok=True)
+    if MAC:
+        run("ditto", "-c", "-k", "--norsrc", OUT, target)
+    else:
+        shutil.make_archive(str(target.with_suffix("")), "zip", OUT)
+    print(f"Ready: {target} ({target.stat().st_size:,} bytes)")
+
+
+if __name__ == "__main__":
+    os.environ.update(PHONE_RACER_PORT="0", PHONE_RACER_NO_SAVE="1")
+    if OUT.exists():
+        shutil.rmtree(OUT)
+    OUT.mkdir(parents=True)
+    native()
+    export()
+    smoke_test()
+    package()
