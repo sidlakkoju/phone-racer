@@ -155,13 +155,12 @@ def flag(k, out=FLAG_SIZE):
         f = font(F_BLACK, 300)
         d.text((800, H // 2 - 150), "MONKEY", font=f, fill=INK, anchor="lm")
         d.text((800, H // 2 + 150), "RACING", font=f, fill=INK, anchor="lm")
-    elif name == "ROADSTER":
-        im = Image.new("RGB", (W, H), (0, 0, 0))
-        car = asset("roadster_side.png", width=1640)
-        im.paste(car, ((W - car.width) // 2, (H - car.height) // 2), car)
-    elif name == "GT3 RS":
-        im = Image.new("RGB", (W, H), (242, 242, 240))
-        car = asset("gt3rs_side.png", width=1640)
+    elif name in ("ROADSTER", "GT3 RS"):
+        roadster = name == "ROADSTER"
+        im = Image.new("RGB", (W, H), (0, 0, 0) if roadster else (22, 54, 114))
+        car = asset("roadster_side.png" if roadster else "gt3rs_side.png", width=1640)
+        # The 2:1 atlas cell stretches over 2.4 x 1.6 m of cloth (build_buildings.flag_cloth).
+        car = car.resize((car.width, round(car.height * 0.75)), Image.LANCZOS)
         im.paste(car, ((W - car.width) // 2, (H - car.height) // 2), car)
     elif name == "UVA COURSE EXPLORER":
         im = Image.new("RGB", (W, H), (0, 0, 0))

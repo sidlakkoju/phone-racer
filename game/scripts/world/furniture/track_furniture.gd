@@ -1356,8 +1356,17 @@ func _build_garages() -> void:
 func _render(list: Array, root: Node3D, pacer: BuildPacer = null) -> void:
 	var groups := {}
 	var trims := {}
+	var flag_index := 0
 	for it: Array in list:
 		var xf: Transform3D = it[2]
+		# Pick prints in placement order. Restarting at each culling cell
+		# means short rows of poles never reach the GT3 RS in the atlas.
+		if it[0] == "flag_pole":
+			var cloth: Mesh = FurnitureCatalog.asset("flag_pole").get("flag_cloth")
+			if cloth != null:
+				var flag := _special(root, cloth, xf, 500.0)
+				InstanceParam.put(flag, "flag_rect", flag_rect(flag_index))
+			flag_index += 1
 		var cell := Vector2i(floori(xf.origin.x / CELL), floori(xf.origin.z / CELL))
 		var key := "%s|%s|%d|%d" % [it[0], it[1], cell.x, cell.y]
 		var trim := Color(0, 0, 0, 0)
@@ -1542,12 +1551,6 @@ func _specials(asset: String, xfs: Array, root: Node3D) -> void:
 			if door != null and garages != null:
 				var bay: Mesh = a.get("bay")
 				garages.add_visuals(root, func() -> MeshInstance3D: return _special(root, door, garages.building, 4000.0), func() -> MeshInstance3D: return _special(root, bay, garages.building, 4000.0) if bay != null else null)
-		"flag_pole":
-			var cloth: Mesh = a.get("flag_cloth")
-			if cloth != null:
-				for k in xfs.size():
-					var flag := _special(root, cloth, xfs[k], 500.0)
-					InstanceParam.put(flag, "flag_rect", flag_rect(k))
 
 
 static func flag_rect(k: int) -> Vector4:
