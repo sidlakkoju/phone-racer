@@ -24,7 +24,7 @@
     },
     {
       "name": "car-gt3rs",
-      "files": ["cars/gt3rs/hd/*.glb", "cars/gt3rs/hd/*.png"],
+      "files": ["cars/gt3rs/hd/*.glb", "cars/gt3rs/hd/*.png", "cars/gt3rs/hd/rims_*.res"],
       "phones_on_demand": true
     },
     {

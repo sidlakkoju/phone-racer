@@ -52,16 +52,14 @@ var _ai_cars: Array[Car] = []
 var _in := PackedFloat64Array()
 
 
-## A cold launch opens on pole. Keep the rest of the save, including the
-## Roadster's paint if it was the last car. Track changes carry settings
-## directly and never reset a selection made in this session.
+## A cold launch opens on pole. Park the last car with its saved paint.
+## Track changes carry settings directly and keep the current selection.
 static func load_settings(start_menu := false) -> RaceSettings:
 	var saved := SavePath.read(SETTINGS_PATH)
 	var s: RaceSettings = load(saved) if ResourceLoader.exists(saved) else RaceSettings.new()
 	if start_menu and roundi(s.car) != CarCatalog.LINEUP[0]:
-		s = s.duplicate()
-		s.car = CarCatalog.LINEUP[0]
-		s.paint = 0.0
+		s = s.duplicate(true)
+		s.select_car(CarCatalog.LINEUP[0])
 	# The web boot scene reads this before building the track. Request the
 	# right panorama then, so Rain doesn't first compile the Sunny shaders.
 	if Graphics.env("RAIN") == "1":
@@ -201,7 +199,7 @@ func _spawn(base_tuning: CarTuning, ghost: bool) -> void:
 		else:
 			var created := native.creation_index(i)
 			var def := _definition(base_tuning)
-			var p := int(roundf(settings.paint))
+			var p := settings.paint_for(roundi(settings.car))
 			if def != null:
 				c.color = def.paint(p) if c.is_player else def.paint(p + 1 + maxi(created, 0))
 			else:

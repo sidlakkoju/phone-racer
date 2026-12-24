@@ -1353,7 +1353,7 @@ func _engine_sound() -> EngineSound:
 
 func _apply_car_choice() -> bool:
 	var ci := clampi(int(roundf(race.settings.car)), 0, CarCatalog.count() - 1)
-	var pi := int(roundf(race.settings.paint))
+	var pi := race.settings.paint_for(ci)
 	var changed := false
 	if ci != _car_index:
 		var def := CarCatalog.get_car(ci)
@@ -1367,7 +1367,7 @@ func _apply_car_choice() -> bool:
 	if changed or pi != _paint_index:
 		_paint_index = pi
 		car.set_paint(car.definition.paint(pi))
-	car.set_roadster_rims(race.settings.roadster_rims)
+	car.set_rims(race.settings.rims_for(car.definition.id))
 	car.set_roadster_calipers(race.settings.roadster_calipers)
 	return changed
 

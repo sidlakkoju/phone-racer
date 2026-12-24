@@ -113,7 +113,7 @@ func _roadster_parts() -> void:
 	var stock := geometry.car_mesh(car)
 	var previous := stock
 	for style in ["open", "apex", "disc"]:
-		car.set_roadster_rims(style)
+		car.set_rims(style)
 		var mesh := geometry.car_mesh(car)
 		var bounds := _validate(mesh, "Roadster " + style)
 		_check(bounds.size() == 6 and mesh[2].size() < 60000, style + " stays within the compact palette and triangle budget")
@@ -131,7 +131,7 @@ func _roadster_parts() -> void:
 				_check(colors.get("rim") == face and face.a > 0.0, style + " rotating face reflects its finish")
 			_check(colors.get("brake") == coat.srgb_to_linear(), paint + " caliper follows the steering frame")
 			_check(is_same(mesh, geometry.car_mesh(car)), "Caliper colors share the Metal geometry")
-	car.set_roadster_rims("stock")
+	car.set_rims("stock")
 	car.set_paint(car.definition.paint(0))
 	colors.clear()
 	desktop.collect(car, receive)
@@ -142,6 +142,33 @@ func _roadster_parts() -> void:
 	colors.clear()
 	desktop.collect(car, receive)
 	_check(colors.get("body") == Cars.PAINT, "Switching paint restores glossy secondary rays")
+	car.free()
+
+
+func _porsche_parts() -> void:
+	var car := Car.new()
+	car.definition = CarCatalog.find("gt3rs")
+	car.freeze = true
+	root.add_child(car)
+	var desktop := Cars.new()
+	var wheel := car.wheels[3]
+	var colors := []
+	var receive := func(_v, _i, color, kind, frame, _xf):
+		if frame == wheel.spinner and kind == Cars.METAL:
+			colors.append(color)
+	var stock := geometry.car_mesh(car)
+	for style in ["white", "black", "forge", "silver"]:
+		car.set_rims(style)
+		var mesh := geometry.car_mesh(car)
+		var bounds := _validate(mesh, "GT3 RS " + style)
+		_check(bounds.size() == 6 and mesh[2].size() < 60000, style + " stays within the compact palette and triangle budget")
+		_check(is_same(stock, mesh) == (style == "white"), style + " uses the correct Porsche geometry")
+		colors.clear()
+		desktop.collect(car, receive)
+		var face := Car.Rims.WHITE.srgb_to_linear() if style == "white" else _face(Car.Rims.active(wheel).mesh, "rim_face")
+		_check(face in colors, style + " reflects the fitted face")
+	car.set_rims("stock")
+	_check(is_same(stock, geometry.car_mesh(car)), "Graphite restores the stock Porsche geometry")
 	car.free()
 
 
@@ -199,6 +226,7 @@ func _run() -> void:
 	for id in ["roadster", "gt3rs", "classic"]:
 		_car(id)
 	_roadster_parts()
+	_porsche_parts()
 	_road()
 	_camera()
 	print("Metal geometry failures ", failures)

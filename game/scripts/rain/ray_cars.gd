@@ -88,12 +88,10 @@ func collect(car: Car, emit: Callable) -> void:
 	for i in car.wheels.size():
 		var wheel := car.wheels[i]
 		var name := "wheel_" + String(CarModel.WHEEL_KEYS[i])
-		var rim := Car.Rims.active(wheel) if roadster else wheel.spinner.get_node_or_null(name) as MeshInstance3D
+		var rim := Car.Rims.active(wheel)
 		if rim == null or rim.mesh == null:
 			continue
-		var variant := key + "|" + name
-		if roadster:
-			variant += "|" + car.roadster_rims
+		var variant := key + "|" + name + "|" + car.rim_style
 		_emit_parts(wheel.spinner, variant, paint, emit, false, rim, caliper)
 
 
@@ -144,14 +142,17 @@ func _bake(root: Node3D, rim: MeshInstance3D) -> Array[Batch]:
 			# Separate the coated surfaces on desktop. Repainting can reuse
 			# the same geometry. Metal has a fixed six-material palette.
 			var enamel := not compact and mat.resource_name == "caliper_enamel"
-			var face := not compact and mat.resource_name in ["rim_disc", "rim_face"]
+			var white := not compact and mat.resource_name == "rim" and mi.get_active_material(i).resource_name == "rim_white"
+			var face := white or (not compact and mat.resource_name in ["rim_disc", "rim_face"])
 			var group := mat.resource_name if enamel or face else str(kind)
 			if not by_kind.has(group):
 				var batch := Batch.new()
 				batch.path = root.get_path_to(frame)
 				batch.kind = kind
 				batch.enamel = enamel
-				if face and mat is StandardMaterial3D:
+				if white:
+					batch.tint = Car.Rims.WHITE.srgb_to_linear()
+				elif face and mat is StandardMaterial3D:
 					batch.tint = mat.albedo_color.srgb_to_linear()
 				by_kind[group] = batch
 				out.append(batch)

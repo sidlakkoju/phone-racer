@@ -44,7 +44,8 @@ func car_key(car: Car) -> String:
 	var model := car.model()
 	var file := model.scene.scene_file_path if model != null else ""
 	var key := def.id + "|" + file + "|" + def.trim
-	return key + "|" + car.roadster_rims if def.id == "roadster" else key
+	# White is a finish on the factory GT3 RS mesh.
+	return key + "|" + ("stock" if car.rim_style == "white" else car.rim_style)
 
 
 func car_mesh(car: Car) -> Array:

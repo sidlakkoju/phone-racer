@@ -233,9 +233,11 @@ On the GT3 RS, select either door to open or close it independently. Select the 
 
 On the car screen, choose **Lineup** (G) to see the starting grid and click a car. The arrow keys also change the selection. Drag to rotate the selected car.
 
+The GT3 RS starts in **White** with matching factory split seven-spoke wheels. Choose **Rims** (R) beside the paint colours to switch between **White**, **Black** (satin ten-spoke), **Graphite** (the original finish), **Bronze** and **Silver**.
+
 With the Roadster selected, choose **Rims + Brakes** (R) beside the paint colours. Select **Stock** (white aero inserts), **Stock Open** (the same wheel with the inserts removed), **Apex** (graphite with a polished lip) or **Aero Disc** (the vented cover seen on the display car). The arrow keys cycle through the wheels. The first paint swatch is **Ano White**, a matte off-white. Pick a **Calipers** swatch or press C to cycle colours. **Brakes** (B) takes the rear wheel off for a close look at the caliper and carbon-ceramic disc. Press B again to refit it.
 
-Drag to orbit and scroll to zoom. **Whole car** or Space switches between the wheel and the full car. **Done**, Enter or Esc returns to the garage with all four wheels fitted. The rim and caliper choices are saved independently on this device and change only the appearance of your Roadster.
+Drag to orbit and scroll to zoom. **Whole car** or Space switches between the wheel and the full car. **Done**, Enter or Esc returns to the garage with all four wheels fitted. The game saves paint and rims for each car on this device, along with the Roadster’s caliper colour. These choices leave handling unchanged.
 
 **Tune** (T) and **Settings → Advanced tuning** open the same 3D inspector. Drag to orbit and scroll or use +/− to zoom. Click a part or select a setting on the left to bring it into view. Try **Front downforce** for the Roadster hood flap or a cutaway of the GT3 RS front ducts. Choose **Whole car** to pick another part. Click the rear wheels for rear steering and torque vectoring.
 
