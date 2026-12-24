@@ -302,6 +302,25 @@ func toggle_hover() -> void:
 	start_flight("hover")
 
 
+func _jet_nozzles() -> Array[Node3D]:
+	var nozzles: Array[Node3D] = []
+	for suffix in ["down_fl", "down_fr", "down_rl", "down_rr", "rear_1", "rear_2", "rear_3", "rear_4", "yaw_l", "yaw_r"]:
+		var jet := _model.scene.find_child("thruster_" + suffix, true, false) as Node3D
+		if jet == null or jet.get_meta("extras", {}).get("exhaust_axis_godot") != "+Z":
+			return []
+		nozzles.append(jet)
+	return nozzles
+
+
+func prepare_jets() -> void:
+	if not visuals or _gas != null or _model == null or definition.id != "roadster":
+		return
+	var nozzles := _jet_nozzles()
+	if not nozzles.is_empty():
+		_gas = ColdGas.new(nozzles)
+		_visual_root.add_child(_gas)
+
+
 func start_flight(request: String) -> void:
 	if definition.id != "roadster" or _model == null or freeze or hold:
 		return
@@ -309,23 +328,20 @@ func start_flight(request: String) -> void:
 		return
 	# Keep the same order as the native valve limits. Use the authored rigid
 	# mounts, excluding the visual suspension correction on the model node.
-	var nozzles: Array[Node3D] = []
+	var nozzles := _jet_nozzles()
+	if nozzles.is_empty():
+		return
 	var mounts := PackedVector3Array()
 	var directions := PackedVector3Array()
 	var rest := Transform3D(Basis.IDENTITY, Vector3.UP * _model.rest_y)
 	var to_body := rest * _model.global_transform.affine_inverse()
-	for suffix in ["down_fl", "down_fr", "down_rl", "down_rr", "rear_1", "rear_2", "rear_3", "rear_4", "yaw_l", "yaw_r"]:
-		var jet := _model.scene.find_child("thruster_" + suffix, true, false) as Node3D
-		if jet == null or jet.get_meta("extras", {}).get("exhaust_axis_godot") != "+Z":
-			return
-		nozzles.append(jet)
+	for jet in nozzles:
 		var mount := to_body * jet.global_transform
 		mounts.append(mount.origin)
 		directions.append(-mount.basis.z.normalized())
 	_core.start_flight(request, mounts, directions)
-	if visuals and _gas == null and not _core.jet_forces().is_empty():
-		_gas = ColdGas.new(nozzles)
-		_visual_root.add_child(_gas)
+	if _gas == null and _core.jet_active():
+		prepare_jets()
 
 
 func _show_jets(forces: PackedFloat64Array, delta := 0.0) -> void:

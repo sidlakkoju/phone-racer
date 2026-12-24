@@ -1059,6 +1059,9 @@ func goto(to: String) -> void:
 	time.clear()
 	_watch(null)
 	car.visible = true
+	# Register both exhaust shaders before the first driving frame.
+	if not ShaderWarmup.enabled():
+		car.prepare_jets()
 	# The test ground is gone, but an older phone app can still ask for it.
 	if to == "ground":
 		to = "track"

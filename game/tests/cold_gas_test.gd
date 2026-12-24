@@ -53,9 +53,13 @@ func _run() -> void:
 	drive.goto("runway")
 	await _wait(140)
 	var car := drive.car
+	var prepared := car._gas
+	_check(prepared != null and prepared.plumes.size() == 10 and not prepared.plumes.any(func(p): return p.visible), "all ten exhaust draws are ready and hidden before first boost")
+	_check(not car._core.jet_active() and car._jet_forces.is_empty(), "preparing exhaust leaves the controller idle")
 	_key(KEY_SPACE, true)
 	await _wait(30)
 	var gas := car._gas
+	_check(gas == prepared, "first boost reuses the prepared exhaust")
 	_check_outputs(car)
 	_check(gas.multimesh.visible_instance_count > 0 and drive.audio._had_jets, "live boost feeds wake and audio")
 	_key(KEY_SPACE, false)
