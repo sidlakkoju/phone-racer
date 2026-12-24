@@ -34,11 +34,12 @@ def native():
     dest.parent.mkdir(exist_ok=True)
     cargo = ["cargo", "build", "--locked", "--release", "-p", "racer_godot"]
     if MAC:
-        os.environ["MACOSX_DEPLOYMENT_TARGET"] = "14.0"
+        # Xcode 27's strip can misalign __LINKEDIT in Rust's host proc macros.
+        cargo_env = dict(os.environ, MACOSX_DEPLOYMENT_TARGET="14.0", CARGO_PROFILE_RELEASE_STRIP="none")
         targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
         run("rustup", "target", "add", *targets)
         for target in targets:
-            run(*cargo, "--target", target, cwd=sim)
+            run(*cargo, "--target", target, cwd=sim, env=cargo_env)
         libs = [sim / "target" / target / "release" / LIB for target in targets]
         run("lipo", "-create", *libs, "-output", dest)
         run("codesign", "--force", "--sign", "-", dest)
@@ -74,10 +75,14 @@ def export():
 def smoke_test():
     base = PLAYER / "Contents/Resources" if MAC else OUT
     lib = PLAYER / "Contents/Frameworks" / LIB if MAC else OUT / LIB
+    exe = PLAYER / "Contents/MacOS" / NAME if MAC else PLAYER
     if not lib.is_file():
         sys.exit(f"Missing native simulation library {lib}")
     if MAC:
-        run("lipo", lib, "-verify_arch", "arm64", "x86_64")
+        # Xcode 27 lipo accepts a single architecture per verification.
+        for binary in (lib, exe):
+            for arch in ("arm64", "x86_64"):
+                run("lipo", binary, "-verify_arch", arch)
         run("codesign", "--verify", "--deep", "--strict", PLAYER)
     # Headless startup cannot exercise the GPU. Verify that the raw sources
     # loaded dynamically by the Vulkan compositor survived the Godot export.
@@ -86,10 +91,10 @@ def smoke_test():
         path = "res://" + file.relative_to(GAME).as_posix()
         if path not in pack.by_path or not pack.text(path):
             sys.exit(f"Missing ray tracing shader {path}")
-    exe = PLAYER / "Contents/MacOS" / NAME if MAC else PLAYER
     log = BUILD / "desktop-startup.log"
     log.unlink(missing_ok=True)
-    run(exe, "--headless", "--quit-after", "10", "--log-file", log, cwd=OUT, timeout=180)
+    run(exe, "--headless", "--audio-driver", "Dummy", "--quit-after", "10",
+        "--log-file", log, cwd=OUT, timeout=180)
     startup = log.read_text(encoding="utf-8")
     if "Godot Engine" not in startup or "ERROR:" in startup:
         sys.exit(f"Desktop startup failed:\n{startup}")
