@@ -12,7 +12,7 @@ from pathlib import Path
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
 OUT = Path(__file__).resolve().parents[4] / "game/cars/roadster"
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -79,7 +79,9 @@ def part(verts, faces, mat, bevel=0):
     mesh.materials.append(mat)
     bm = bmesh.new()
     bm.from_mesh(mesh)
-    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    # The wordmark is an open sheet. Keep its outward winding on every stroke.
+    if mat != ink:
+        bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
     if not bevel:
         for edge in bm.edges:
             edge.smooth = edge.calc_face_angle(0) < 0.4
@@ -172,7 +174,35 @@ for i in range(5):
 join("Rotor")
 
 
-def caliper(name, sweep, bleeder, letter_step, letter_size):
+def tesla_wordmark(sweep):
+    # Flat ink on the raised spine. Each glyph is tangent to its own point
+    # on the arc, with the split bars of the E and A kept as separate faces.
+    def bar(y):
+        return [(-10, y), (-9, y - 1.8), (-7.5, y - 2.5), (7.5, y - 2.5), (9, y - 1.8), (10, y)]
+
+    letters = [
+        [bar(7), [(-2.5, 4.5), (-1.5, 3.5), (-1.5, -7), (1.5, -7), (1.5, 3.5), (2.5, 4.5)]],
+        [bar(7), bar(1.25), bar(-4.5)],
+        [[(-9, 7), (-9, -1.25), (6, -1.25), (6, -4.5), (-9, -4.5), (-8, -6.3),
+          (-6.5, -7), (9, -7), (9, 1.25), (-6, 1.25), (-6, 4.5), (9, 4.5),
+          (8, 6.3), (6.5, 7)]],
+        [[(-8, 7), (-8, -7), (7, -7), (9, -4.5), (-5, -4.5), (-5, 5)]],
+        [bar(7), [(-9, 1.25), (-9, -7), (-6, -7), (-6, -1.25),
+                  (6, -1.25), (6, -7), (9, -7), (9, 1.25)]],
+    ]
+    verts, faces = [], []
+    for i, glyph in enumerate(letters):
+        a = (i - 2) * 0.13 * sweep
+        for outline in glyph:
+            faces.append(list(range(len(verts), len(verts) + len(outline))))
+            for u, v in outline:
+                u, v = u * 0.82, v * 0.88
+                verts.append(point(126.35, (201 + v) * sin(a) + u * cos(a),
+                                   (201 + v) * cos(a) - u * sin(a)))
+    part(verts, faces, ink)
+
+
+def caliper(name, sweep, bleeder):
     # Extend the casting around the rotor without expanding its radius or depth.
     # The rear keeps the same pad clearance, bridge depth and round hardware as the front.
     def cast(outline, back, front, mat=coat, bevel=3):
@@ -210,24 +240,13 @@ def caliper(name, sweep, bleeder, letter_step, letter_size):
     # Broad raised spine for the enamel wordmark, flanked by relief channels.
     cast([(-88, 208), (-70, 187), (-30, 182), (30, 182), (70, 187),
           (88, 208), (58, 220), (0, 222), (-58, 220)], 101, 126, bevel=5)
-    for i, char in enumerate("ROADSTER"):
-        a = (i - 3.5) * letter_step
-        font = bpy.data.curves.new("Letter", "FONT")
-        font.body, font.size = char, letter_size
-        font.align_x, font.align_y = "CENTER", "CENTER"
-        font.resolution_u = 3
-        font.materials.append(ink)
-        obj = bpy.data.objects.new("Letter", font)
-        bpy.context.collection.objects.link(obj)
-        obj.location = point(126.35, 201 * sin(a), 201 * cos(a))
-        obj.rotation_euler = Matrix(((0, 0, 1), (sin(a), -cos(a), 0), (cos(a), sin(a), 0))).to_euler()
-        obj.select_set(True)
+    tesla_wordmark(sweep)
     join(name)
 
 
 # Bleed fittings follow the shoulders around the barrel, with the same axial clearance.
-caliper("FrontCaliper", 1.16, (151, 147), 0.085, 0.020)
-caliper("RearCaliper", 1.08, (143, 155), 0.080, 0.019)
+caliper("FrontCaliper", 1.16, (151, 147))
+caliper("RearCaliper", 1.08, (143, 155))
 
 bpy.ops.export_scene.gltf(filepath=str(OUT / "brakes.glb"), export_format="GLB",
                           export_animations=False, export_extras=False)

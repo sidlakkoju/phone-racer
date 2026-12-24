@@ -42,8 +42,9 @@ static func paint(car: Car) -> void:
 			var enamel := mesh.surface_get_material(coat).duplicate() as StandardMaterial3D
 			var ink := mesh.surface_get_material(letters).duplicate() as StandardMaterial3D
 			enamel.albedo_color = COLORS[IDS.find(id)]
-			if enamel.albedo_color.get_luminance() > 0.55:
+			if id == "red" or enamel.albedo_color.get_luminance() > 0.55:
 				ink.albedo_color = Color("141518")
 			_paints[id] = [enamel, ink]
-		caliper.set_surface_override_material(coat, _paints[id][0])
-		caliper.set_surface_override_material(letters, _paints[id][1])
+		var paint: Array = _paints[id]
+		caliper.set_surface_override_material(coat, paint[0])
+		caliper.set_surface_override_material(letters, paint[1] if car.definition.show_branding else paint[0])
