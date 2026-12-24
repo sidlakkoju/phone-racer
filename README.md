@@ -257,7 +257,7 @@ Drag to orbit and scroll to zoom. **Whole car** or Space switches between the wh
 
 The aero preview illustrates the selected load using the model’s available travel. **Replay** shows the movement again. During driving, speed, braking and the active aero controls determine the actual position. Opening tuning during a drive pauses the session. **Done** or Esc restores the previous view and pause state with adjustments applied. **Save** keeps the tune for future sessions.
 
-In a race, **F1** shows standings and the detailed HUD. **M** toggles the map overview. Settings (Tab in the menu) includes lighting, graphics and speed units.
+In a race, **F1** shows standings and the detailed HUD. **M** toggles the map overview. Click or tap the race map to alternate between the whole circuit and a close view that follows your car. Settings (Tab in the menu) includes lighting, graphics and speed units.
 
 **Settings → Steering sensitivity** adjusts tilt steering on the mobile game and when using a phone to steer on desktop. Drag toward **High** for more steering at the same tilt, or **Low** for gentler turns. Tap **Default** to restore your tuned response. With the row selected, use ← / → to adjust and Enter to reset. The slider leaves your Max tilt, Deadzone and Response curve settings intact.
 

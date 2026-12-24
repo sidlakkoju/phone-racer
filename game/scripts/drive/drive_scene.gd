@@ -915,6 +915,7 @@ func _build_menu() -> void:
 		touch.drive = self
 		ui.add_child(touch)
 		hud.show_details = false
+		hud.minimap_overview = true
 		TouchControls.apply_ui_scale(get_tree().root)
 		if OS.has_feature("mobile") or WebPage.touch():
 			Input.emulate_mouse_from_touch = false
@@ -1723,7 +1724,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			if hud.flight_panel != null and hud.flight_panel.visible:
 				hud.flight_panel.next_page()
 		KEY_M:
-			hud.minimap_overview = not hud.minimap_overview
+			hud.toggle_map()
 		_:
 			return
 	get_viewport().set_input_as_handled()

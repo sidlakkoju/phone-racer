@@ -30,6 +30,8 @@ var steer_input := 0.0
 var show_details := false
 var flight_panel: FlightPanel
 var minimap_overview := false
+var _local_map_pinned := false
+var _map_hit := Rect2()
 var minimap_zoom := 1.1
 var watched: Competitor
 var compact := false
@@ -96,6 +98,8 @@ func _widget(key: String, r: Rect2) -> void:
 	if drive != null and drive.hud_layout != null:
 		var base := Rect2(position + r.position * scale, r.size * scale)
 		var target := drive.hud_layout.place(key, base)
+		if key == "map":
+			_map_hit = target
 		if target != base:
 			var k := target.size / base.size
 			_xf = Transform2D(0, k, 0, (target.position - position) / scale - r.position * k)
@@ -107,7 +111,38 @@ func _end_widget() -> void:
 	draw_set_transform_matrix(_xf)
 
 
+func toggle_map() -> void:
+	if not _local_map_pinned or show_details or compact:
+		minimap_overview = not minimap_overview
+	_local_map_pinned = false
+	queue_redraw()
+
+
+func map_contains(point: Vector2) -> bool:
+	return _map_hit.has_point(point) and is_visible_in_tree() and drive != null \
+		and drive.race.in_race() and not drive.menu.active and not drive.time.paused \
+		and not drive.hud_layout.visible and not showing_results()
+
+
+func cycle_map() -> void:
+	minimap_overview = not minimap_overview
+	_local_map_pinned = not compact and not show_details and not minimap_overview
+	queue_redraw()
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.device == InputEvent.DEVICE_ID_EMULATION or Input.emulate_touch_from_mouse:
+			return
+	elif not event is InputEventScreenTouch or compact:
+		return
+	if event.pressed and map_contains(event.position):
+		cycle_map()
+		get_viewport().set_input_as_handled()
+
+
 func _draw() -> void:
+	_map_hit = Rect2()
 	if car == null:
 		return
 	# Don't leave countdown lights, key hints or gauges behind a modal.
@@ -147,9 +182,12 @@ func _draw() -> void:
 		if not playground:
 			map_r = Rect2(Vector2(size.x - M - COMPACT_MAP, TOP - 6.0), Vector2(COMPACT_MAP, COMPACT_MAP))
 			_widget("map", map_r)
-			_draw_minimap_compact(map_r)
+			if minimap_overview or not racing:
+				_draw_minimap_compact(map_r)
+			else:
+				_draw_minimap(map_r)
 			_end_widget()
-	elif not inspecting and not playground and (not racing or show_details or minimap_overview):
+	elif not inspecting and not playground and (not racing or show_details or minimap_overview or _local_map_pinned):
 		_widget("map", map_r)
 		_draw_minimap(map_r)
 		_end_widget()

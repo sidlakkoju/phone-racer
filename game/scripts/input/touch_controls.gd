@@ -614,6 +614,9 @@ func _down(index: int, p: Vector2) -> bool:
 			HapticsLink.tap()
 		_claim(index, "rewind", p)
 		return true
+	if drive.hud.map_contains(p):
+		_claim(index, "map", p)
+		return true
 	if _r("stick").has_point(p):
 		_claim(index, "released" if _owned("stick") else "stick", p)
 		return true
@@ -772,7 +775,10 @@ func _up(index: int, p: Vector2, canceled: bool) -> bool:
 	if not inside:
 		return true
 	var grow := 12.0 * u
-	if owner == "display" and p.distance_to(t["start"]) < TAP_TRAVEL * u:
+	if owner == "map":
+		if p.distance_to(t["start"]) < TAP_TRAVEL * u and drive.hud.map_contains(p):
+			drive.hud.cycle_map()
+	elif owner == "display" and p.distance_to(t["start"]) < TAP_TRAVEL * u:
 		drive.car_controls.tap(t["start"])
 	elif owner == "display_card" and p.distance_to(t["start"]) < TAP_TRAVEL * u:
 		if drive.car_controls.open_id == "display":
