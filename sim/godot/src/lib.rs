@@ -629,18 +629,30 @@ impl NativeCar {
         self.car.nitrogen_kg
     }
 
-    /// Read the same sample as the displayed car, without restoring or
-    /// truncating history. Only the open flight panel requests these values.
+    fn displayed_index(&self, frame: i64) -> Option<usize> {
+        if frame < 0 {
+            Some(self.history.len())
+        } else {
+            self.history.iter().rposition(|(f, _)| *f == frame)
+        }
+    }
+
+    /// Relative pressure, supply and available thrust. Avoid building the
+    /// flight lab's actuator arrays and trace on every HUD redraw.
+    #[func]
+    fn copv_levels(&self, frame: i64) -> Vector3 {
+        let Some(index) = self.displayed_index(frame) else {
+            return Vector3::ZERO;
+        };
+        let c = self.history.get(index).map_or(&self.car, |(_, car)| car);
+        vec3(racer_core::flight::copv_levels(c.nitrogen_kg))
+    }
+
     #[func]
     fn flight_telemetry(&self, frame: i64, trace_start: i64) -> VarDictionary {
         use racer_core::flight::{self, EXHAUST_SPEED, FULL_KG, LIMITS, NOZZLES};
-        let index = if frame < 0 {
-            self.history.len()
-        } else {
-            let Some(i) = self.history.iter().rposition(|(f, _)| *f == frame) else {
-                return VarDictionary::new();
-            };
-            i
+        let Some(index) = self.displayed_index(frame) else {
+            return VarDictionary::new();
         };
         let c = self.history.get(index).map_or(&self.car, |(_, car)| car);
         let h = c.flight.as_deref();

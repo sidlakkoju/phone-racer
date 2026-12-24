@@ -6,7 +6,7 @@ extends MenuDraw
 const NAMES := {
 	"brake_track": "Brake", "throttle_track": "Throttle", "pause": "Pause",
 	"boost": "Boost", "fly": "Fly", "rewind_pill": "Rewind",
-	"speedo": "Speedometer", "rpm": "Tachometer",
+	"speedo": "Speedometer", "rpm": "Tachometer", "copv": "COPV",
 	"map": "Minimap", "timer": "Timing", "position": "Position",
 	"wheels": "Tyres", "inputs": "Inputs", "link": "Telemetry",
 }

@@ -133,6 +133,13 @@ func _draw() -> void:
 	_widget("rpm", rpm)
 	_draw_rpm(rpm)
 	_end_widget()
+	if drive != null and drive.rocket_available():
+		var supply := Rect2(size.x - M - 250, speed_r.position.y - (290 if details else 144), 250, 96)
+		if compact:
+			supply.position = Vector2(size.x - M - 250, TOP + COMPACT_MAP + 10)
+		_widget("copv", supply)
+		_draw_copv(supply, car._core.copv_levels(drive.time.displayed_frame()))
+		_end_widget()
 	var map_r := Rect2(Vector2(M, size.y - 40.0 - MAP.y), MAP)
 	var playground := drive != null and drive.in_playground()
 	var left_bottom := size.y - 40.0
@@ -194,6 +201,16 @@ func _draw() -> void:
 		Graphite.text_c(self, Vector2(size.x * 0.5, size.y - 16), hint, Graphite.title(650), 16, Color(TEXT, 0.84))
 	if drive != null and drive.time != null:
 		_draw_time(drive.time)
+
+
+func _draw_copv(r: Rect2, levels: Vector3) -> void:
+	_card(r, 0.6)
+	var labels := ["COPV pressure", "Supply left", "Available thrust"]
+	for i in 3:
+		var y := r.position.y + 26 + 28 * i
+		var color := ACCENT if i == 2 else TEXT
+		_caps(Vector2(r.position.x + 14, y), labels[i], 15, color)
+		Graphite.text_r(self, Vector2(r.end.x - 14, y), "%d%%" % roundi(levels[i] * 100), Graphite.mono(650), 19, color)
 
 
 func speedo_rect() -> Rect2:
