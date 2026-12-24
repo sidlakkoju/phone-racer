@@ -1,16 +1,20 @@
 #include "ngx_bridge.h"
 
+#include "core/io/dir_access.h"
+#include "core/os/os.h"
+
+#ifndef RACER_DLSS_RELEASE
 #include <nvsdk_ngx_defs_dlssg.h>
+#endif
 #include <nvsdk_ngx_helpers.h>
 #include <nvsdk_ngx_helpers_vk.h>
-#include <unistd.h>
 
 #include <atomic>
-#include <climits>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <cwchar>
+#include <string>
+#ifdef WINDOWS_ENABLED
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -41,33 +45,78 @@ bool available(NVSDK_NGX_Parameter *caps) {
 	return supported || error("Super Resolution unavailable");
 }
 
-bool directory(const char *key, wchar_t *path, int access_mode) {
-	const char *src = std::getenv(key);
-	if (!src || *src != '/' || access(src, access_mode | X_OK) != 0) {
+std::wstring native_path(const String &path) {
+#ifdef WINDOWS_ENABLED
+	const Char16String utf16 = path.replace_char('/', '\\').utf16();
+	return { utf16.ptr(), utf16.ptr() + utf16.length() };
+#else
+	return { path.ptr(), path.ptr() + path.length() };
+#endif
+}
+
+bool prepare_cache(DirAccess *fs, const String &dir, std::wstring &path) {
+	if (!dir.is_absolute_path()) {
 		return false;
 	}
-	std::mbstate_t state{};
-	return std::mbsrtowcs(path, &src, PATH_MAX, &state) < PATH_MAX;
+	if (!fs->dir_exists(dir) && (fs->make_dir_recursive(dir) != OK || !fs->dir_exists(dir))) {
+		return false;
+	}
+	path = native_path(dir);
+#ifdef WINDOWS_ENABLED
+	// DirAccess::is_writable() is a stub on Windows. Check directory
+	// permissions without creating or truncating a file.
+	HANDLE handle = CreateFileW(path.c_str(), FILE_ADD_FILE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+			nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+	if (handle == INVALID_HANDLE_VALUE) {
+		return false;
+	}
+	CloseHandle(handle);
+	return true;
+#else
+	return fs->is_writable(dir);
+#endif
 }
 
 // Keep path storage alive across discovery, initialization and shutdown.
 struct Config {
-	wchar_t library[PATH_MAX]{}, cache[PATH_MAX]{};
-	const wchar_t *path = library;
+	std::wstring library, cache;
+	const wchar_t *path = nullptr;
 	NVSDK_NGX_FeatureCommonInfo common{};
 	NVSDK_NGX_FeatureDiscoveryInfo discovery{};
 
 	Config() {
-		if (!directory("PHONE_RACER_NGX_DIR", library, R_OK) || !directory("PHONE_RACER_NGX_CACHE", cache, W_OK)) {
-			error("Set PHONE_RACER_NGX_DIR and PHONE_RACER_NGX_CACHE to absolute SDK and writable cache directories");
+		OS *os = OS::get_singleton();
+#ifdef RACER_DLSS_RELEASE
+		// Exported games can be launched from an unrelated working directory
+		// and installed somewhere read-only. Only the experiment uses overrides.
+		const String runtime_dir = os->get_executable_path().get_base_dir();
+		const String cache_dir = os->get_cache_path().path_join("Roadster Racing/NGX");
+#else
+		const String runtime_dir = os->get_environment("PHONE_RACER_NGX_DIR");
+		const String cache_dir = os->get_environment("PHONE_RACER_NGX_CACHE");
+#endif
+#ifdef WINDOWS_ENABLED
+		const char *runtime = "nvngx_dlss.dll";
+#else
+		const char *runtime = "libnvidia-ngx-dlss.so";
+#endif
+		Ref<DirAccess> fs = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+		if (fs.is_null() || !runtime_dir.is_absolute_path() || !fs->file_exists(runtime_dir.path_join(runtime))) {
+			error("Super Resolution runtime missing");
 			return;
 		}
+		if (!prepare_cache(fs.ptr(), cache_dir, cache)) {
+			error("Cannot access the NGX cache");
+			return;
+		}
+		library = native_path(runtime_dir);
+		path = library.c_str();
 		common.PathListInfo = { &path, 1 };
 		discovery.SDKVersion = NVSDK_NGX_Version_API;
 		discovery.FeatureID = NVSDK_NGX_Feature_SuperSampling;
 		discovery.Identifier.IdentifierType = NVSDK_NGX_Application_Identifier_Type_Project_Id;
 		discovery.Identifier.v.ProjectDesc = project;
-		discovery.ApplicationDataPath = cache;
+		discovery.ApplicationDataPath = cache.c_str();
 		discovery.FeatureInfo = &common;
 	}
 };
@@ -87,20 +136,32 @@ NVSDK_NGX_Resource_VK resource(const NgxBridge::Image &image, bool writable = fa
 } // namespace
 
 bool NgxBridge::requested() {
+#ifdef RACER_DLSS_RELEASE
+	// A launch override also suppresses discovery and later script requests.
+	static const bool enabled = []() {
+		const String setting = OS::get_singleton()->get_environment("GFX_DLSS");
+		return setting.is_empty() || setting == "1";
+	}();
+#else
 	// The launcher opts into NGX discovery even when both effects start
 	// off. Vulkan device extensions cannot be added after device creation.
-	static const bool enabled = std::getenv("PHONE_RACER_NGX_DIR") != nullptr;
+	static const bool enabled = OS::get_singleton()->has_environment("PHONE_RACER_NGX_DIR");
+#endif
 	return enabled && !unavailable;
 }
 
 void NgxBridge::disable() {
 	if (!unavailable.exchange(true)) {
-		error("Extension discovery failed or a required extension is missing. Using FSR2.");
+		error("Extension discovery failed or a required extension is missing. Using stock rendering.");
 	}
 }
 
 bool NgxBridge::generate() {
+#ifdef RACER_DLSS_RELEASE
+	return false;
+#else
 	return requested() && !generation_disabled;
+#endif
 }
 
 void NgxBridge::disable_generation() {
@@ -113,6 +174,17 @@ bool NgxBridge::extensions(VkInstance instance, VkPhysicalDevice physical_device
 		uint32_t &count, const VkExtensionProperties *&properties, bool generation) {
 	count = 0;
 	properties = nullptr;
+	if (instance) {
+		if (!physical_device || !vkGetPhysicalDeviceProperties) {
+			disable();
+			return false;
+		}
+		VkPhysicalDeviceProperties gpu{};
+		vkGetPhysicalDeviceProperties(physical_device, &gpu);
+		if (gpu.vendorID != 0x10de) {
+			return false;
+		}
+	}
 	auto info = config().discovery;
 	if (generation) {
 		info.FeatureID = NVSDK_NGX_Feature_FrameGeneration;
@@ -125,7 +197,7 @@ bool NgxBridge::extensions(VkInstance instance, VkPhysicalDevice physical_device
 	const auto result = instance
 			? NVSDK_NGX_VULKAN_GetFeatureDeviceExtensionRequirements(instance, physical_device, &info, &count, &names)
 			: NVSDK_NGX_VULKAN_GetFeatureInstanceExtensionRequirements(&info, &count, &names);
-	if (!check(result, instance ? "Device extension query" : "Instance extension query")) {
+	if (!check(result, instance ? "Device extension query" : "Instance extension query") || (count && !names)) {
 		count = 0;
 		if (generation) {
 			disable_generation();
@@ -152,20 +224,22 @@ bool NgxBridge::init(VkInstance instance, VkPhysicalDevice physical_device, VkDe
 		return error("Requires an NVIDIA GPU");
 	}
 	if (!check(NVSDK_NGX_VULKAN_Init_with_ProjectID(project.ProjectId, project.EngineType, project.EngineVersion,
-					   cfg.cache, instance, physical_device, p_device, vkGetInstanceProcAddr, vkGetDeviceProcAddr, &cfg.common),
+					   cfg.cache.c_str(), instance, physical_device, p_device, vkGetInstanceProcAddr, vkGetDeviceProcAddr, &cfg.common),
 				"Init")) {
 		return false;
 	}
 	device = p_device;
-	if (!check(NVSDK_NGX_VULKAN_GetCapabilityParameters(&caps), "Capability query") || !available(caps) ||
-			!check(NVSDK_NGX_VULKAN_AllocateParameters(&params), "Parameter allocation")) {
+	if (!check(NVSDK_NGX_VULKAN_GetCapabilityParameters(&caps), "Capability query") || !caps || !available(caps) ||
+			!check(NVSDK_NGX_VULKAN_AllocateParameters(&params), "Parameter allocation") || !params) {
 		shutdown();
 		return false;
 	}
+#ifndef RACER_DLSS_RELEASE
 	unsigned fg = 0;
 	if (generate() && (NVSDK_NGX_FAILED(NVSDK_NGX_Parameter_GetUI(caps, NVSDK_NGX_Parameter_FrameGeneration_Available, &fg)) || !fg)) {
 		disable_generation();
 	}
+#endif
 	return true;
 }
 
@@ -197,7 +271,7 @@ bool NgxBridge::create(VkCommandBuffer cmd, const Image &color, const Image &out
 	desc.Feature.InPerfQualityValue = quality;
 	desc.InFeatureCreateFlags = NVSDK_NGX_DLSS_Feature_Flags_IsHDR | NVSDK_NGX_DLSS_Feature_Flags_AutoExposure |
 			NVSDK_NGX_DLSS_Feature_Flags_DepthInverted | NVSDK_NGX_DLSS_Feature_Flags_MVLowRes;
-	if (!check(NGX_VULKAN_CREATE_DLSS_EXT1(device, cmd, 1, 1, &feature, params, &desc), "Create")) {
+	if (!check(NGX_VULKAN_CREATE_DLSS_EXT1(device, cmd, 1, 1, &feature, params, &desc), "Create") || !feature) {
 		return false;
 	}
 	input_size = { color.width, color.height };

@@ -87,7 +87,7 @@ Use `RAIN_GRIP=dry tools/rain.sh onboard` for the standard grip and fan settings
 
 ### Linux
 
-For an optional NVIDIA RTX comparison on Linux, see the [DLSS Quality and 2× Frame Generation experiment](tools/dlss/README.md). It builds a separate Vulkan player and includes native and FSR2 controls.
+The Linux and Windows downloads enable [DLSS Quality](tools/dlss/README.md) on supported NVIDIA RTX systems. Select native TAA or FSR 2 in Graphics, or launch with `GFX_DLSS=0` to disable NVIDIA runtime discovery. A separate Linux experiment includes 2× frame generation.
 
 If your distribution packages Godot 4.8 stable, you can use that build (on Arch, `pacman -S godot`). Otherwise use the editor linked under [Quick start](#quick-start). The native build installs `game/bin/libracer_godot.so`. The game renders with Vulkan, and the MetalFX upscaler setting falls back to FSR2. The phone reaches the game on UDP port 47800, so allow that through the firewall from your LAN, for example `ufw allow from 192.168.0.0/24 to any port 47800 proto udp`. The Blender export scripts look for `blender` on `PATH`, or set `BLENDER`.
 

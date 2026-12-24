@@ -5,7 +5,7 @@
 struct NVSDK_NGX_Handle;
 struct NVSDK_NGX_Parameter;
 
-// One temporal history for the experiment's single upscaled viewport.
+// One temporal history for the main upscaled viewport.
 class NgxBridge {
 public:
 	struct Image {

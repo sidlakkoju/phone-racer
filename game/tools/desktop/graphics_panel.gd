@@ -26,6 +26,9 @@ func _init(scene: DriveScene) -> void:
 
 
 func _ready() -> void:
+	# A packaged player on unsupported hardware still offers preset/native.
+	if _player and not _status().available:
+		_player = false
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	hide()
@@ -110,9 +113,9 @@ func _selected(row_id: int, state: Dictionary) -> int:
 		UPSCALING:
 			if not _player:
 				return int(drive.menu.settings().native_resolution)
-			if state.requested & SR and state.available & SR:
-				return 2
-			return int(drive.view_3d().scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2)
+			if drive.view_3d().scaling_3d_mode != Viewport.SCALING_3D_MODE_FSR2:
+				return 0
+			return 2 if state.requested & state.available & SR else 1
 		GENERATION:
 			return int(bool(state.requested & FG))
 	return 0

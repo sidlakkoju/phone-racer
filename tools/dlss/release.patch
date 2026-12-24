@@ -1,0 +1,98 @@
+diff --git a/drivers/vulkan/SCsub b/drivers/vulkan/SCsub
+--- a/drivers/vulkan/SCsub
++++ b/drivers/vulkan/SCsub
+@@ -73,9 +73,21 @@
+ driver_obj = []
+ 
+ sdk = os.environ["PHONE_RACER_NGX_SDK"]
+-env.Append(LIBS=[env.File(os.path.join(sdk, "lib/Linux_x86_64/libnvsdk_ngx.a"))])
++if env["arch"] != "x86_64" or not env["use_volk"]:
++    raise RuntimeError("The DLSS templates require x86_64 and use_volk=yes.")
++if env["platform"] == "windows":
++    if not env.msvc or not env["use_static_cpp"] or env["debug_crt"]:
++        raise RuntimeError("Use MSVC with use_static_cpp=yes and debug_crt=no for the NGX /MT library.")
++    ngx_lib = "lib/Windows_x86_64/x64/nvsdk_ngx_s.lib"
++else:
++    ngx_lib = "lib/Linux_x86_64/libnvsdk_ngx.a"
++env.Append(LIBS=[env.File(os.path.join(sdk, ngx_lib))])
+ env_vulkan = env.Clone()
+-env_vulkan.Append(CCFLAGS=["-isystem", os.path.join(sdk, "include")])
++env_vulkan.Append(CPPDEFINES=["RACER_DLSS_RELEASE"])
++if env.msvc:
++    env_vulkan.Append(CPPPATH=[os.path.join(sdk, "include")])
++else:
++    env_vulkan.Append(CCFLAGS=["-isystem", os.path.join(sdk, "include")])
+ env_vulkan.add_source_files(driver_obj, "*.cpp")
+ env.drivers_sources += driver_obj
+ 
+diff --git a/drivers/vulkan/rendering_device_driver_vulkan.cpp b/drivers/vulkan/rendering_device_driver_vulkan.cpp
+--- a/drivers/vulkan/rendering_device_driver_vulkan.cpp
++++ b/drivers/vulkan/rendering_device_driver_vulkan.cpp
+@@ -35,6 +35,7 @@
+ #include "core/os/os.h"
+ #include "core/templates/fixed_vector.h"
+ #include "drivers/vulkan/ngx_bridge.h"
++#include "drivers/vulkan/racer_dlss.h"
+ #include "drivers/vulkan/vulkan_hooks.h"
+ 
+ #include <thirdparty/misc/smolv.h>
+@@ -3414,6 +3415,7 @@
+ #else
+ 		err = device_functions.QueuePresentKHR(device_queue.queue, &present_info);
+ #endif
++		RacerDLSS::presented(err == VK_SUCCESS || err == VK_SUBOPTIMAL_KHR, false);
+ 
+ 		device_queue.submit_mutex.unlock();
+ 
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+--- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+@@ -2320,7 +2320,7 @@
+ 		RD::get_singleton()->draw_command_end_label();
+ 
+ 		if (using_motion_pass) {
+-			if (scale_type == SCALE_MFX || (scale_type == SCALE_FSR2 && RacerDLSS::requested())) {
++			if (motion_vectors_store && (scale_type == SCALE_MFX || (scale_type == SCALE_FSR2 && rb->get_view_count() == 1 && RacerDLSS::requested()))) {
+ 				motion_vectors_store->process(rb,
+ 						p_render_data->scene_data->cam_projection, p_render_data->scene_data->cam_transform,
+ 						p_render_data->scene_data->prev_cam_projection, p_render_data->scene_data->prev_cam_transform);
+@@ -5399,7 +5399,7 @@
+ 	ss_effects = memnew(RendererRD::SSEffects);
+ 	// FSR2 understands the (-1,-1) placeholder for static objects. NGX
+ 	// needs their actual velocity from camera reprojection and depth.
+-	if (RacerDLSS::requested()) {
++	if (RacerDLSS::initialize()) {
+ 		motion_vectors_store = memnew(RendererRD::MotionVectorsStore);
+ 	}
+ #ifdef METAL_MFXTEMPORAL_ENABLED
+diff --git a/servers/rendering/renderer_rd/renderer_compositor_rd.cpp b/servers/rendering/renderer_rd/renderer_compositor_rd.cpp
+--- a/servers/rendering/renderer_rd/renderer_compositor_rd.cpp
++++ b/servers/rendering/renderer_rd/renderer_compositor_rd.cpp
+@@ -29,6 +29,7 @@
+ /**************************************************************************/
+ 
+ #include "renderer_compositor_rd.h"
++#include "drivers/vulkan/racer_dlss.h"
+ 
+ #include "core/config/engine.h"
+ #include "core/config/project_settings.h"
+@@ -122,6 +123,7 @@
+ }
+ 
+ void RendererCompositorRD::begin_frame(double frame_step) {
++	RacerDLSS::begin_frame();
+ 	frame++;
+ 	delta = frame_step;
+ 	time += frame_step;
+diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
+--- a/servers/rendering/rendering_device.cpp
++++ b/servers/rendering/rendering_device.cpp
+@@ -9329,6 +9329,8 @@
+ }
+ 
+ void RenderingDevice::_bind_methods() {
++	ClassDB::bind_static_method("RenderingDevice", D_METHOD("racer_dlss_status"), &RacerDLSS::status);
++	ClassDB::bind_static_method("RenderingDevice", D_METHOD("racer_set_dlss", "mask"), &RacerDLSS::set_mode);
+ 	ClassDB::bind_method(D_METHOD("texture_create", "format", "view", "data"), &RenderingDevice::_texture_create, DEFVAL(Array()));
+ 	ClassDB::bind_method(D_METHOD("texture_create_shared", "view", "with_texture"), &RenderingDevice::_texture_create_shared);
+ 	ClassDB::bind_method(D_METHOD("texture_create_shared_from_slice", "view", "with_texture", "layer", "mipmap", "mipmaps", "slice_type", "layers"), &RenderingDevice::_texture_create_shared_from_slice, DEFVAL(1), DEFVAL(TEXTURE_SLICE_2D), DEFVAL(0));

@@ -460,9 +460,8 @@ static var _preset := _env_tier()
 static var tier: String:
 	get:
 		return "max" if ray_traced() else _preset
-# The experimental desktop player lets the user override the launcher for this
-# session. Keep that choice when a new track or preset rebuilds the viewport.
-static var _desktop_aa := ""
+# The Vulkan player can replace FSR 2 with DLSS using the same viewport inputs.
+static var _desktop_aa := _initial_upscaling()
 static var settings := _load(_preset)
 static var _variants := {}
 # Native builds keep one ground shader across all three skies. flood_light()
@@ -479,6 +478,15 @@ static var guard_shadows := 0
 static var guard_msaa := false
 ## False from the web FrameGuard's last automatic level: no motion blur (MotionBlur).
 static var guard_blur := true
+
+
+static func _initial_upscaling() -> String:
+	if web() or mobile() or env("GFX_AA") != "" or env("GFX_SCALE") != "":
+		return ""
+	if not ClassDB.class_has_method(&"RenderingDevice", &"racer_dlss_status"):
+		return ""
+	var state: Dictionary = ClassDB.class_call_static(&"RenderingDevice", &"racer_dlss_status")
+	return "fsr2" if int(state.available) & int(state.requested) & 1 else ""
 
 
 static func _env_tier() -> String:
