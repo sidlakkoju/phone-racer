@@ -1,9 +1,14 @@
 # Web version
 
-The game also runs in the browser: <https://sidlakkoju.github.io/phone-racer/>. The
-`Web` workflow builds it with `tools/build_web.sh` and publishes it on GitHub Pages
-on every push to `main` that touches the game; pull requests build it without
-publishing.
+[Roadster Racing](https://sidlakkoju.github.io/roadster-racing/) has a
+[Play page](https://sidlakkoju.github.io/roadster-racing/play/) that embeds the
+[web build](https://sidlakkoju.github.io/phone-racer/index.html). Only the bare
+`/phone-racer/` bookmark in a browser tab redirects to the landing page. Installed
+apps, embeds and game links with a query or fragment still open the game.
+
+The `Web` workflow builds the game with `tools/build_web.sh` and publishes it on
+GitHub Pages on every push to `main` that touches the game. Pull requests build it
+without publishing.
 
 - **Desktop browsers** play with the keyboard, or with the iPhone controller app
   (scan the code under Pair phone in the menu).
@@ -217,6 +222,9 @@ gh variable set PHONE_RACER_SIGNAL --body "wss://<worker>.workers.dev"
 ```
 
 ## Tests
+
+Run `node tools/web/test_entry.mjs` to check the public URLs and installed app
+launches without exporting the game or installing a browser.
 
 CI launches the exported game in headless Chrome and waits for the car menu.
 This catches missing engine methods and script errors specific to the WebGL
