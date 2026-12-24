@@ -93,7 +93,7 @@ If your distribution packages Godot 4.8 stable, you can use that build (on Arch,
 
 ### Web
 
-The game also runs in the browser at <https://sidlakkoju.github.io/phone-racer/>, with the keyboard or the iPhone controller on a computer, and with tilt and touch on a phone. `tools/build_web.sh --serve` builds it locally; [tools/web/README.md](tools/web/README.md) has the details.
+[Visit Roadster Racing](https://sidlakkoju.github.io/roadster-racing/) or [play in your browser](https://sidlakkoju.github.io/roadster-racing/play/). Use the keyboard or the iPhone controller on a computer, or tilt and touch on a phone. Run `tools/build_web.sh --serve` to build locally. See the [web build guide](tools/web/README.md) for details.
 
 ### iPhone (first time)
 
