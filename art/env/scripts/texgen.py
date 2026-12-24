@@ -963,7 +963,7 @@ def build_flag():
     alb = pil_arr(brand_art.flag_sheet())
     wv = tiled("Fabric061", "Color", w, h, 0.25).mean(axis=2)
     alb *= (0.85 + (wv - wv.mean()) * 1.2)[..., None]
-    n1 = noise(w, h, 24, 6, 701, 4)
+    n1 = noise(w, h, 18, 9, 701, 4)
     alb = alb * (0.9 + n1[..., None] * 0.15) * 0.92 + 0.02
     A.put("flag", alb, np.full((h, w), 0.8, np.float32), None, ndec(tiled("Fabric061", "NormalGL", w, h, 0.25), 0.5))
     A.save(maps=("albedo", "normal"))

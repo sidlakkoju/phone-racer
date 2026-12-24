@@ -13,8 +13,10 @@ const SINK := 0.04
 const CELL := 40.0
 const SEED := 1307
 const CLEAR_MARGIN := 1.0
-const FLAG_GRID := Vector2i(4, 2)
-const FLAG_ORDER := [1, 2, 3, 6, 7, 4, 5, 0]
+const FLAG_GRID := Vector2i(3, 3)
+const FLAG_GT3_BLACK := 4
+const FLAG_GT3_WHITE := 8
+const FLAG_ORDER := [1, 2, 3, 6, 7, FLAG_GT3_BLACK, 5, 0]
 const BOUNDS_MARGIN := 4.0
 const FENCE_NEAR := 11.5
 const STRAIGHT_CURVATURE := 1.0 / 500.0
@@ -1357,6 +1359,8 @@ func _render(list: Array, root: Node3D, pacer: BuildPacer = null) -> void:
 	var groups := {}
 	var trims := {}
 	var flag_index := 0
+	# Keep cosmetic choices independent of the seeded track layout.
+	var flag_rng := RandomNumberGenerator.new()
 	for it: Array in list:
 		var xf: Transform3D = it[2]
 		# Pick prints in placement order. Restarting at each culling cell
@@ -1365,7 +1369,7 @@ func _render(list: Array, root: Node3D, pacer: BuildPacer = null) -> void:
 			var cloth: Mesh = FurnitureCatalog.asset("flag_pole").get("flag_cloth")
 			if cloth != null:
 				var flag := _special(root, cloth, xf, 500.0)
-				InstanceParam.put(flag, "flag_rect", flag_rect(flag_index))
+				InstanceParam.put(flag, "flag_rect", flag_rect(flag_index, flag_rng))
 			flag_index += 1
 		var cell := Vector2i(floori(xf.origin.x / CELL), floori(xf.origin.z / CELL))
 		var key := "%s|%s|%d|%d" % [it[0], it[1], cell.x, cell.y]
@@ -1553,8 +1557,11 @@ func _specials(asset: String, xfs: Array, root: Node3D) -> void:
 				garages.add_visuals(root, func() -> MeshInstance3D: return _special(root, door, garages.building, 4000.0), func() -> MeshInstance3D: return _special(root, bay, garages.building, 4000.0) if bay != null else null)
 
 
-static func flag_rect(k: int) -> Vector4:
+static func flag_rect(k: int, rng: RandomNumberGenerator = null) -> Vector4:
 	var cell: int = FLAG_ORDER[k % FLAG_ORDER.size()]
+	# The static phone export uses black. In game, pick once per GT3 RS pole.
+	if cell == FLAG_GT3_BLACK and rng != null and rng.randi_range(0, 1) == 1:
+		cell = FLAG_GT3_WHITE
 	var size := Vector2(1.0 / FLAG_GRID.x, 1.0 / FLAG_GRID.y)
 	return Vector4((cell % FLAG_GRID.x) * size.x, (cell / FLAG_GRID.x) * size.y, size.x, size.y)
 

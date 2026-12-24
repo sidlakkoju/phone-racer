@@ -616,7 +616,7 @@ The glazing uses whole-tile UV offsets per storey and a seed shared by the panes
 - **File:** `game/env/hd/flag_pole.glb`
 - **Size (X along track, Y depth, Z height in Blender):** 2.79 x 0.70 x 8.12 m
 - **Triangles:** LOD0 348, LOD1 118, LOD2 23
-- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)); `env_flag` (flag 4096x1024 (albedo, normal), two-sided: a 4 x 2 grid of flags; `TrackFurniture.flag_rect` picks one per pole through the `flag_rect` instance uniform)
+- **Materials and textures:** `env_buildings` (buildings atlas 4096x4096 (albedo, ORM, normal)), `env_flag` (3072x1536 albedo and normal maps, two-sided, 3 x 3 grid). `TrackFurniture.flag_rect` selects a print per pole and randomly chooses black or white for each GT3 RS flag.
 - **Pivot:** pole base centre on the ground; flag flies toward +X
 - **Tiling:** single prop
 - **Special meshes:** `flag_pole_col` (collision, 24 triangles), `flag_cloth` (320 triangles)
