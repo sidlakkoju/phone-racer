@@ -246,6 +246,7 @@ func _build_readout() -> void:
 	readout.name = "tach_readout"
 	readout.transform = xf.translated_local(Vector3(0, 0, 0.0004))
 	readout.pixel_size = 0.00005
+	readout.font = Graphite.display()
 	readout.font_size = 128
 	readout.outline_size = 0
 	readout.modulate = Color(0.9, 0.92, 0.95)

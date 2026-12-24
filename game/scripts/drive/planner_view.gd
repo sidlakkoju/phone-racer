@@ -85,6 +85,7 @@ func _ready() -> void:
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		l.fixed_size = true
 		l.pixel_size = 0.0009
+		l.font = Graphite.mono(700)
 		l.font_size = 22
 		l.outline_size = 6
 		l.no_depth_test = true

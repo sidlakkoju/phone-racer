@@ -124,7 +124,7 @@ func parts(panel: TuningPanel) -> void:
 		var kind: String = {"wing": "Wing", "flap": "Front flap", "fans": "Fan", "aero": "Linked aero"}[view.group]
 		title = ("Front aero cutaway" if view.cutaway() else kind + " preview") + "   /   Drag to orbit"
 		panel.button(Rect2(right - 423, 99, 130, 50), "Replay", view.replay, false, true, "replay")
-	panel.italic(Vector2(x, 132), title, 20, panel.TEXT, 700, 2)
+	Graphite.over_scene(panel, Vector2(x, 132), title, Graphite.title(700), 20, panel.a(panel.TEXT))
 	var focus := view.whole and view.can_focus()
 	var action := view.focus.bind(panel) if focus else view.overview
 	var label := "Focus" if focus else ("Reset view" if view.whole else "Whole car")
@@ -181,7 +181,7 @@ func _pin(panel: TuningPanel, world: Vector3, title: String, field: String, frac
 		return
 	var label := fraction * size
 	var fs := clampi(roundi(size.x * 0.016), 20, 28)
-	var box := Vector2(Graphite.width(Graphite.title(900), title, fs) + 34.0, 48.0)
+	var box := Vector2(panel.heading_width(title, roundi(fs * 0.89)) + 34.0, 48.0)
 	var r := Rect2(label - box * 0.5, box)
 	var area := Vector2(size.x * width, minf(size.y * 0.14, 136.0))
 	var pick := panel.select_field.bind(field)

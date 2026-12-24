@@ -11,25 +11,7 @@ const HEADER := 64.0
 const ROW_H := 52.0
 const ROWS := 6
 
-static var _font: Font
-
 var model := {}
-
-
-static func font() -> Font:
-	if _font != null:
-		return _font
-	var sys := SystemFont.new()
-	sys.font_names = PackedStringArray(["DIN Alternate", "DIN Condensed", "Arial Narrow", "Helvetica Neue", "Arial"])
-	sys.font_weight = 700
-	sys.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
-	sys.hinting = TextServer.HINTING_LIGHT
-	sys.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
-	var v := FontVariation.new()
-	v.base_font = sys
-	v.opentype_features = {TextServerManager.get_primary_interface().name_to_tag("tnum"): 1}
-	_font = v
-	return _font
 
 
 func _draw() -> void:
@@ -42,21 +24,15 @@ func _draw() -> void:
 
 
 func _text(pos: Vector2, s: String, px: int, col: Color) -> void:
-	draw_string(font(), pos, s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
+	Graphite.text(self, pos, s, Graphite.display(), px, col)
 
 
 func _text_r(right: Vector2, s: String, px: int, col: Color) -> void:
-	var w := font().get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-	draw_string(font(), right - Vector2(w, 0.0), s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
+	Graphite.text_r(self, right, s, Graphite.display(), px, col)
 
 
 func _text_c(centre: Vector2, s: String, px: int, col: Color) -> void:
-	var w := font().get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-	draw_string(font(), centre - Vector2(w * 0.5, 0.0), s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
-
-
-func _width(s: String, px: int) -> float:
-	return font().get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	Graphite.text_c(self, centre, s, Graphite.display(), px, col)
 
 
 func _chequer(pos: Vector2, cols: int, rows: int, cell: float) -> void:
@@ -76,7 +52,7 @@ func _draw_race() -> void:
 		_text(Vector2(106, 50), "FINISH", 42, WHITE)
 	else:
 		_text(Vector2(20, 50), "LAP", 42, AMBER)
-		_text(Vector2(20 + _width("LAP ", 42), 50), "%d / %d" % [model.get("lap", 1), model.get("laps", 1)], 42, WHITE)
+		_text(Vector2(20 + Graphite.width(Graphite.display(), "LAP ", 42), 50), "%d / %d" % [model.get("lap", 1), model.get("laps", 1)], 42, WHITE)
 	if state == "grid":
 		_text_c(Vector2(size.x * 0.5, 50), "GRID", 36, AMBER)
 	elif state == "race" and int(model.get("lap", 1)) == int(model.get("laps", 1)):
@@ -115,7 +91,8 @@ func _draw_timing() -> void:
 	var split := 612.0
 	draw_rect(Rect2(split - 1.5, HEADER + 10.0, 3.0, size.y - HEADER - 18.0), AMBER * Color(0.35, 0.35, 0.35))
 	_text(Vector2(20, 106), "LAP TIME", 28, DIM)
-	_text(Vector2(14, 222), model.get("current", ""), 128, WHITE)
+	var current: String = model.get("current", "")
+	_text(Vector2(14, 222), current, Graphite.display_size(current, 128, split - 30), WHITE)
 	var delta: String = model.get("delta", "")
 	_text(Vector2(20, 280), "DELTA", 28, DIM)
 	if delta != "":

@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://cblersicluuq6"
-path="res://.godot/imported/BigShouldersDisplay.ttf-33d848700082bce437e409131c374434.fontdata"
+uid="uid://ci3vrs8g02ee7"
+path="res://.godot/imported/RoadsterDisplay.ttf-fcbdfe2c7a818a6a5ef959b517d483b2.fontdata"
 
 [deps]
 
-source_file="res://ui/fonts/BigShouldersDisplay.ttf"
-dest_files=["res://.godot/imported/BigShouldersDisplay.ttf-33d848700082bce437e409131c374434.fontdata"]
+source_file="res://ui/fonts/RoadsterDisplay.ttf"
+dest_files=["res://.godot/imported/RoadsterDisplay.ttf-fcbdfe2c7a818a6a5ef959b517d483b2.fontdata"]
 
 [params]
 

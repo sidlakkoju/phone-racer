@@ -21,7 +21,7 @@ function build() {
 	for (const file of ['index.pck', 'index.mobile.pck']) write(file, 'GDPC' + file);
 	for (const file of ['index.js', 'index.audio.worklet.js', 'index.audio.position.worklet.js']) write(file, file);
 	mkdirSync(join(site, 'fonts'));
-	const pageFiles = ['fonts/InterTight.ttf', 'fonts/JetBrainsMono.ttf', 'roadster.png'];
+	const pageFiles = ['fonts/RoadsterDisplay.ttf', 'fonts/InterTight.ttf', 'fonts/JetBrainsMono.ttf', 'roadster.png'];
 	for (const file of pageFiles) write(file, file);
 	write('index.html', [
 		'<script src="index.js"></script><script src="config.js"></script>',

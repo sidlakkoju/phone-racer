@@ -94,7 +94,7 @@ func _draw() -> void:
 	hit(Rect2(Vector2.ZERO, size), func() -> void: pass)
 	layer(k, Vector2(0, (1.0 - k) * 22.0), 0.95 + 0.05 * k, r.get_center())
 	panel(r, 0.74)
-	italic(r.position + Vector2(32, 64), "PAUSED", 40, TEXT, 900)
+	heading(r.position + Vector2(32, 64), "PAUSED", 36)
 	var y0 := r.position.y + 94.0
 	var x := r.position.x + PAD
 	var w := WIDTH - PAD * 2.0
@@ -107,7 +107,7 @@ func _draw() -> void:
 			focus = i
 		var on := clampf(1.0 - absf(fy - rr.position.y) / pitch, 0.0, 1.0)
 		var col := Color(0.9, 0.9, 0.9).lerp(Graphite.INK, on)
-		caps(Vector2(rr.position.x + 20, rr.get_center().y + 7), list[i][1], col, 18)
+		heading(Vector2(rr.position.x + 20, rr.get_center().y + 7), list[i][1], 18, col, rr.size.x - 68)
 		label_c(Vector2(rr.end.x - 26, rr.get_center().y + 7), "›", 22, col, 700)
 	if not touch_ui():
 		caps(Vector2(r.position.x + 32, r.end.y - 24), "↑↓ select   ⏎ choose   P or esc resume", Color(1, 1, 1, 0.55), 13)

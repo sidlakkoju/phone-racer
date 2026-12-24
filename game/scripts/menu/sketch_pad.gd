@@ -131,7 +131,7 @@ func _draw() -> void:
 			draw_circle(m[0], 9.0, Color(0.29, 0.64, 1.0) if m[1] == 0 else Color(1.0, 0.48, 0.27))
 	if stroke.size() > 1:
 		draw_polyline(stroke, Color(0.96, 0.77, 0.26, 0.85), 2.0, true)
-	var font := ThemeDB.fallback_font
+	var font := Graphite.title(600)
 	draw_string(font, Vector2(20, 34), "Draw a circuit. Enter: drive  ·  Backspace: clear  ·  1/2/3: short/medium/long", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1, 1, 1, 0.85))
 	if info != "":
 		draw_string(font, Vector2(20, size.y - 24), info, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.75))

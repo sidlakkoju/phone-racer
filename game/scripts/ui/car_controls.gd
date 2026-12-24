@@ -12,7 +12,7 @@ extends MenuDraw
 
 const LEADER := Color(1, 1, 1, 0.4)
 const VERB := Color(0.733, 0.737, 0.745)
-const NAME_SIZE := 20
+const NAME_SIZE := 18
 const VERB_SIZE := 14
 const PILL_H := 40.0
 const PILL_GAP := 8.0
@@ -450,7 +450,7 @@ func _draw() -> void:
 		row_w += (pill_gap if row_w > 0.0 else 0.0) + w
 		widest = maxf(widest, row_w)
 		rows[-1].append([act, w])
-	var head_w := maxf(Graphite.width(Graphite.title(600), NAMES[id], name_size), Graphite.width(Graphite.title(500), _verb(id), verb_size))
+	var head_w := maxf(Graphite.width(Graphite.display(), NAMES[id].to_upper(), name_size), Graphite.width(Graphite.title(500), _verb(id), verb_size))
 	var w := maxf(widest, head_w) + pad * 2.0
 	var h := pad + verb_size + 6.0 * z + name_size + 14.0 * z + rows.size() * (pill_h + pill_gap) - pill_gap + pad
 	# Above the car where there is room, else below it; the leader drops to the part.
@@ -518,7 +518,7 @@ func _draw() -> void:
 		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
 		draw_circle(Vector2(tx + Graphite.width(Graphite.title(500), _verb(id), verb_size) + 9.0 * z, ty - verb_size * 0.35), 3.0 * z, a(Graphite.AMBER, 0.4 + 0.6 * pulse), true, -1.0, true)
 	ty += 6.0 * z + name_size
-	Graphite.text(self, Vector2(tx, ty), NAMES[id], Graphite.title(600), name_size, a(TEXT))
+	Graphite.text(self, Vector2(tx, ty), NAMES[id].to_upper(), Graphite.display(), name_size, a(TEXT))
 	var by := ty + 14.0 * z
 	for row: Array in rows:
 		var bx := tx

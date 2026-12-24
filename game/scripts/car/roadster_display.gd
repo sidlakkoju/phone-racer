@@ -128,7 +128,7 @@ func _tilt(p: Vector2) -> Vector2:
 
 
 func _text(x: float, y: float, s: String, px := 17, col := MID, align := 0.0) -> void:
-	var font := Graphite.title(550)
+	var font := Graphite.display() if px >= 22 else Graphite.title(550)
 	if align != 0:
 		x -= Graphite.width(font, s, px) * align
 	draw_string(font, Vector2(x, y), s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)

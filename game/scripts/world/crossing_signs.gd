@@ -160,7 +160,6 @@ class Badge extends Control:
 					lines = [first, second]
 		var px := mini(168 if lines.size() == 1 else 105, floori(100.0 * 660.0 / maxf(width, 1.0)))
 		var y := 128.0 + (font.get_ascent(px) - font.get_descent(px)) * 0.5 - 50.0 * (lines.size() - 1)
-		draw_set_transform_matrix(Transform2D(Vector2.RIGHT, Vector2(-0.12, 1.0), Vector2(16, 0)))
 		for line in lines:
 			draw_string(font, Vector2(295, y), line, HORIZONTAL_ALIGNMENT_CENTER, 667, px, Color("fffdf4"))
 			y += 100.0

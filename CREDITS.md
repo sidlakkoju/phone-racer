@@ -55,13 +55,14 @@ The branch and ground cover atlas in `game/tools/woodland/branches.webp` contain
 
 ## Fonts
 
-The interface fonts are licensed under the SIL Open Font License 1.1 (https://openfontlicense.org). They are the variable TTFs from the Google Fonts repository (https://github.com/google/fonts) and are bundled unmodified in `game/ui/fonts/`, each with its licence text (`OFL-<name>.txt`).
+Roadster Display is an original uppercase face drawn for Roadster Racing. The game and web launch page share `game/ui/fonts/RoadsterDisplay.ttf` for the wordmark, headings, actions and tabular numerals.
 
-- Big Shoulders Display, copyright 2019 The Big Shoulders Project Authors (https://github.com/xotypeco/big_shoulders), from https://github.com/google/fonts/tree/main/ofl/bigshouldersdisplay. Hero numbers (power, grid size, speed).
-- Inter Tight, copyright 2022 The Inter Project Authors (https://github.com/rsms/inter-tight), from https://github.com/google/fonts/tree/main/ofl/intertight. Titles and buttons.
+The supporting fonts below are licensed under the SIL Open Font License 1.1 (https://openfontlicense.org). They are the variable TTFs from Google Fonts (https://github.com/google/fonts) and are bundled unmodified in `game/ui/fonts/`, each with its licence text (`OFL-<name>.txt`).
+
+- Inter Tight, copyright 2022 The Inter Project Authors (https://github.com/rsms/inter-tight), from https://github.com/google/fonts/tree/main/ofl/intertight. Supporting text, names and mixed-case labels.
 - JetBrains Mono, copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono), from https://github.com/google/fonts/tree/main/ofl/jetbrainsmono. Data rows, labels and hints.
 
-The iPhone app bundles static Black/ExtraBold, Medium/Bold and Bold/ExtraBold weights cut from the same three fonts in `controller/PhoneRacer/Fonts/`, with the same licence texts.
+The iPhone controller bundles static Medium/Bold weights of JetBrains Mono, Bold/ExtraBold weights of Inter Tight and Black/ExtraBold weights of [Big Shoulders Display](https://github.com/google/fonts/tree/main/ofl/bigshouldersdisplay) in `controller/PhoneRacer/Fonts/`, with their licence texts.
 
 ## Code
 

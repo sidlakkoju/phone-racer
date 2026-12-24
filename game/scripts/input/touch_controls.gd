@@ -1084,7 +1084,7 @@ func _draw_pedal(owner: String, value: float, col: Color) -> void:
 			var dir := 1.0 if owner == "brake" else -1.0
 			badge.position += Vector2(dir * (w * 0.5 + track.size.x * 0.5 + 8.0 * u), 32.0 * u)
 		Graphite.pill(self, badge, Color(INK, 0.8))
-		label_c(badge.get_center() + Vector2(0, 4.0 * u), "%d%%" % roundi(value * 100.0), _px(11), Color.WHITE, 800)
+		Graphite.text_c(self, badge.get_center() + Vector2(0, 4.0 * u), "%d%%" % roundi(value * 100.0), Graphite.display(), _px(11), a(Color.WHITE))
 
 
 func _draw_rewind_pill() -> void:
@@ -1171,7 +1171,7 @@ func _draw_coach() -> void:
 			var button := _r(key)
 			if button.intersects(Rect2(c - Vector2(65, 22) * u, Vector2(130, 46) * u)):
 				c.y = button.position.y - 38 * u
-		_shadow_text(c, "Brake" if side == 0 else "Throttle", Graphite.title(), _px(22), Color.WHITE)
+		_shadow_text(c, "BRAKE" if side == 0 else "THROTTLE", Graphite.display(), _px(20), Color.WHITE)
 		_shadow_text(c + Vector2(0, 19.0 * u), "TOUCH HIGHER FOR MORE", Graphite.caps(), _px(9), Color.WHITE)
 	var mid := _r("center").get_center().x
 	_shadow_text(Vector2(mid, size.y * 0.52), "MIDDLE", Graphite.caps(), _px(9), Color(1, 1, 1, 0.9))
@@ -1194,7 +1194,7 @@ func _draw_sheet() -> void:
 	caps_r(Vector2(inner.end.x, inner.position.y + 24.0 * u), _sheet_detail(), DIM, _px(9))
 	var rr := _scaled(_r("resume"), press("resume"))
 	pill(rr, Color.WHITE)
-	Graphite.text_c(self, Vector2(rr.get_center().x, rr.get_center().y + 6.5 * u), "Resume", Graphite.title(), _px(18), a(Graphite.INK))
+	Graphite.text_c(self, Vector2(rr.get_center().x, rr.get_center().y + 6.5 * u), "RESUME", Graphite.display(), _px(17), a(Graphite.INK))
 	for key: String in ["look", "layout"]:
 		var lr := _scaled(_r(key), press(key))
 		pill(lr, Color(1, 1, 1, 0.12))
@@ -1225,7 +1225,7 @@ func _draw_inspect() -> void:
 	var k := 5.0 * u
 	var cx := dr.position.x + 22.0 * u
 	draw_polyline(PackedVector2Array([Vector2(cx + k * 0.45, c.y - k), Vector2(cx - k * 0.55, c.y), Vector2(cx + k * 0.45, c.y + k)]), a(Color.WHITE), 2.0 * u, true)
-	Graphite.text(self, Vector2(cx + 12.0 * u, c.y + 5.0 * u), "Done", Graphite.title(600), _px(14), a(Color.WHITE))
+	Graphite.text(self, Vector2(cx + 12.0 * u, c.y + 5.0 * u), "DONE", Graphite.display(), _px(13), a(Color.WHITE))
 	var parts := drive.car_controls != null and drive.car_controls.picker != null
 	var hint := "DRAG TO LOOK AROUND · PINCH TO ZOOM · " + ("TAP A PART TO WORK IT" if parts else "DOUBLE-TAP TO RESET")
 	_shadow_text(Vector2(size.x * 0.5, size.y - 18.0 * u), hint, Graphite.caps(), _px(9), Color(1, 1, 1, 0.85))

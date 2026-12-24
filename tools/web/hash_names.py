@@ -36,7 +36,7 @@ LIB = "racer_godot.wasm"
 SPLIT_VARIANTS = [("desktop", "index"), ("mobile", "index.mobile"), ("etc2", "index.etc2")]
 ENGINE = ["wasm", "side.wasm", "js", "audio.worklet.js", "audio.position.worklet.js"]
 # Files shell.html refers to by name.
-PAGE_FILES = ["fonts/InterTight.ttf", "fonts/JetBrainsMono.ttf", "roadster.png"]
+PAGE_FILES = ["fonts/RoadsterDisplay.ttf", "fonts/InterTight.ttf", "fonts/JetBrainsMono.ttf", "roadster.png"]
 # Only initial downloads. Keep in sync with BOOT in game/web/sw.js.
 BOOT = re.compile(r"(?:index\.[0-9a-f]{16}\.(?:side\.)?wasm|racer_godot\.[0-9a-f]{16}\.wasm|index\.(?:mobile\.)?[0-9a-f]{16}\.pck)")
 
