@@ -105,8 +105,11 @@ func _brakes(car: Car, color: Color) -> bool:
 		var ink := _surface(caliper.mesh, "caliper_ink")
 		if ink < 0:
 			return false
+		for normal: Vector3 in caliper.mesh.surface_get_arrays(ink)[Mesh.ARRAY_NORMAL]:
+			if normal.x < 0.99:
+				return false
 		var dark_letters: bool = caliper.get_active_material(ink).albedo_color.get_luminance() < 0.5
-		if dark_letters != (color.get_luminance() > 0.55):
+		if dark_letters != (car.roadster_calipers in ["red", "yellow", "lime", "silver"]):
 			return false
 	return true
 

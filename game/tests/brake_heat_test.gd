@@ -178,5 +178,13 @@ func _binding_test() -> void:
 	var slot := (caliper.mesh as ArrayMesh).surface_find_by_name("caliper")
 	_check(caliper.get_surface_override_material(slot) == null and car._brake_heat._rings.size() == 4,
 			"unbranded GT3 keeps the ceramics without a caliper mark")
+	plain = CarCatalog.find("roadster").duplicate()
+	plain.show_branding = false
+	car.set_definition(plain)
+	caliper = car.wheels[0].steered.find_child("caliper_*", false, false) as MeshInstance3D
+	var mesh := caliper.mesh as ArrayMesh
+	_check(caliper.get_active_material(mesh.surface_find_by_name("caliper_ink")) ==
+			caliper.get_active_material(mesh.surface_find_by_name("caliper_enamel")),
+			"unbranded Roadster uses plain enamel across the caliper")
 	car.free()
 	other.free()
