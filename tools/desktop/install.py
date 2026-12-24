@@ -2,6 +2,7 @@
 import hashlib
 import os
 from pathlib import Path
+import platform
 import subprocess
 import sys
 from zipfile import ZipFile
@@ -16,7 +17,8 @@ URL = f"https://github.com/godotengine/godot/releases/download/{TAG}/Godot_v{TAG
 EDITORS = {
     "linux": ("linux.x86_64", "df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893"),
     "win32": ("win64.exe", "a7e86c1dcbf8a1846f5f26c3d35a2bdd222459b5fc74c52f13f4422941e38001"),
-    "darwin": ("macos.arm64", "dfeed8673bc0795672fd895cec7ec0b0a7fe11185b1bff75cfe9883af6f1868a"),
+    "darwin-arm64": ("macos.arm64", "dfeed8673bc0795672fd895cec7ec0b0a7fe11185b1bff75cfe9883af6f1868a"),
+    "darwin-x86_64": ("macos.x86_64", "257f25b6b488a922db01ada7bb417284d77b8655cde27bb7f52a2835db39fdde"),
 }
 TEMPLATES = {
     "linux": ("linux_release.x86_64", "b82e14a8372e07ac58abf333459175bbe2c156e2c66258390dcc7adb4900a535"),
@@ -33,7 +35,9 @@ def verify(path, expected):
 def install():
     dest = Path(os.environ["RUNNER_TEMP"]) / "godot"
     dest.mkdir(exist_ok=True)
-    name, digest = EDITORS[sys.platform]
+    # Only the editor is host-specific. The macOS export template is universal.
+    host = f"darwin-{platform.machine()}" if sys.platform == "darwin" else sys.platform
+    name, digest = EDITORS[host]
     archive = dest / "editor.zip"
     subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", archive, URL + name + ".zip"], check=True)
     verify(archive, digest)

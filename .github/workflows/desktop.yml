@@ -27,7 +27,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-2025, macos-26]
+        # The ARM runner pool can time out before checkout. The Intel host
+        # builds and verifies both slices of the same universal Mac app.
+        os: [ubuntu-22.04, windows-2025, macos-26-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     env:
