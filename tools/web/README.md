@@ -1,14 +1,15 @@
 # Web version
 
-[Roadster Racing](https://sidlakkoju.github.io/roadster-racing/) has a
-[Play page](https://sidlakkoju.github.io/roadster-racing/play/) that embeds the
-[web build](https://sidlakkoju.github.io/phone-racer/index.html). Only the bare
-`/phone-racer/` bookmark in a browser tab redirects to the landing page. Installed
-apps, embeds and game links with a query or fragment still open the game.
+The [landing page](https://sidlakkoju.github.io/roadster-racing/) and
+[game](https://sidlakkoju.github.io/roadster-racing/play/) share a GitHub Pages
+deployment. The repository owns the entire `/roadster-racing/` path, including
+the landing page assets. The portfolio redirects old `/phone-racer/` bookmarks.
 
-The `Web` workflow builds the game with `tools/build_web.sh` and publishes it on
-GitHub Pages on every push to `main` that touches the game. Pull requests build it
-without publishing.
+The `Web` workflow builds the landing page from the portfolio's `main` branch
+with `ROADSTER_PAGES=1` and puts the export from `tools/build_web.sh` in
+`play/`. It publishes on pushes to `main` that touch the game. Pull requests
+build without publishing. After a landing-only change in the portfolio, run
+the `Web` workflow on `main` to publish it immediately.
 
 - **Desktop browsers** play with the keyboard, or with the iPhone controller app
   (scan the code under Pair phone in the menu).
@@ -223,8 +224,8 @@ gh variable set PHONE_RACER_SIGNAL --body "wss://<worker>.workers.dev"
 
 ## Tests
 
-Run `node tools/web/test_entry.mjs` to check the public URLs and installed app
-launches without exporting the game or installing a browser.
+Run `node tools/web/test_entry.mjs` after the packaging step to verify the
+landing page, game, and installed app paths in the Pages artifact.
 
 CI launches the exported game in headless Chrome and waits for the car menu.
 This catches missing engine methods and script errors specific to the WebGL

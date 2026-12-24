@@ -4,17 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#111111">
-<script id="web-entry">
-// Only the old public bookmark moves. The installed app still starts at ./,
-// and the Play page embeds index.html with the game's query and fragment.
-const redirectToLanding = window === window.top &&
-	location.href === 'https://sidlakkoju.github.io/phone-racer/' &&
-	!navigator.standalone && matchMedia('(display-mode: browser)').matches;
-if (redirectToLanding) {
-	document.documentElement.hidden = true;
-	location.replace('/roadster-racing/');
-}
-</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -700,8 +689,6 @@ const engine = new Engine(GODOT_CONFIG);
 }());
 
 (function () {
-	// Navigation can still be pending. Don't start downloading the game.
-	if (redirectToLanding) return;
 	const loading = document.getElementById('loading');
 	const ready = document.getElementById('ready');
 	const failed = document.getElementById('failed');
