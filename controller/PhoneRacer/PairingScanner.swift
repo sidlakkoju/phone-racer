@@ -20,7 +20,7 @@ struct PairingScannerSheet: View {
                 VStack(spacing: 12) {
                     Text("Camera unavailable")
                         .font(.title2.bold())
-                    Text("Allow camera access in Settings → Phone Racer, or scan the code with the Camera app.")
+                    Text("Allow camera access in Settings → Roadster Racing Controller, or scan the code with the Camera app.")
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
                 }

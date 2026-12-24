@@ -173,11 +173,7 @@ func stamp(r: Rect2, text: String, px: int, bg := TEXT, fg := INK) -> void:
 
 
 func wordmark(at: Vector2) -> void:
-	italic(at, "PHONE RACER", 35, TEXT, 900, 2.0)
-	var start := at.x + Graphite.width(Graphite.title(900), "PHONE RACER", 35) + 17.0
-	for i in 5:
-		var p := Vector2(start + i * 19.0, at.y - 1.0)
-		draw_line(p, p + Vector2(10, -23), a(TEXT), 10.0, true)
+	italic(at, "ROADSTER RACING", 35, TEXT, 900, 2.0)
 
 
 func screen_rect() -> Rect2:

@@ -67,8 +67,8 @@ Several people and agents work on this repo at the same time, so every change go
 
 When you merge a PR that changes what ships on iOS, upload the affected app using the Mac configured for team `P3X24UJSH2`. Use the SHA of the **squash commit on main**. Verify the PR number and changes on that commit, especially if another merge has landed since.
 
-- For Racer, run `tools/ios/testflight.sh game <merge-sha> --upload`. Include shared gameplay, rendering, native simulation, assets and iOS packaging changes.
-- For the Phone Racer controller, run `tools/ios/testflight.sh controller <merge-sha> --upload`. Include changes to its generated models and catalog.
+- For Roadster Racing, run `tools/ios/testflight.sh game <merge-sha> --upload`. Include shared gameplay, rendering, native simulation, assets and iOS packaging changes.
+- For Roadster Racing Controller, run `tools/ios/testflight.sh controller <merge-sha> --upload`. Include changes to its generated models and catalog.
 - Run both when both apps change. Skip web-only, desktop-only, test-only, documentation and workflow changes that leave the apps unchanged.
 
 The script stages tracked files from that commit, includes the main checkout's optional HD sky and ground, and builds a Release archive without touching a paired device. The controller also needs XcodeGen and Blender. Omit `--upload` for a local archive only. Xcode handles signing and build numbering. Archives stay in Xcode Organizer.

@@ -1,7 +1,7 @@
 {
-	"name": "Phone Racer",
-	"short_name": "Phone Racer",
-	"description": "A racing game you can play in the browser, by keyboard, by touch and tilt, or with the Phone Racer iPhone app as a steering wheel.",
+	"name": "Roadster Racing",
+	"short_name": "Roadster Racing",
+	"description": "Play Roadster Racing, a browser racing simulator with keyboard, touch and tilt controls. Pair Roadster Racing Controller to steer with your iPhone.",
 	"start_url": "./",
 	"scope": "./",
 	"display": "fullscreen",

@@ -18,6 +18,6 @@ xcodegen generate -q
 xcodebuild -project PhoneRacer.xcodeproj -scheme PhoneRacer -destination "id=$device" \
   -derivedDataPath build -allowProvisioningUpdates -allowProvisioningDeviceRegistration -quiet build
 
-app="build/Build/Products/Debug-iphoneos/Phone Racer.app"
+app="build/Build/Products/Debug-iphoneos/Roadster Racing Controller.app"
 xcrun devicectl device install app --device "$device" "$app"
 xcrun devicectl device process launch --device "$device" com.phoneracer.controller.p3x24ujsh2

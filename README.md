@@ -1,6 +1,6 @@
-# Phone Racer
+# Roadster Racing
 
-A racing game for the Mac and Linux, driven by an iPhone held like a steering wheel. You race a Porsche 911 GT3 RS against up to 11 AI opponents on a generated circuit, with live tuning, synthesized engine sound, 3D audio and haptics on the phone.
+Roadster Racing is a racing simulator for desktop, iPhone and the web. You can steer with an iPhone held like a wheel. You race a Porsche 911 GT3 RS against up to 11 AI opponents on a generated circuit, with live tuning, synthesized engine sound, 3D audio and haptics on the phone.
 
 ## Quick start
 
@@ -86,13 +86,13 @@ The game also runs in the browser at <https://sidlakkoju.github.io/phone-racer/>
 1. Plug in the iPhone, tap Trust, and turn on Settings → Privacy & Security → Developer Mode.
 2. Run `tools/install_phone.sh`.
 3. Trust the developer in Settings → General → VPN & Device Management.
-4. Open Phone Racer and scan the QR code the game shows.
+4. Open Roadster Racing Controller and scan the QR code the game shows.
 
 Free signing expires after 7 days; rerun the install script to refresh it.
 
 ### The game on the iPhone
 
-The whole game also runs on the iPhone as its own app, **Racer** (`com.phoneracer.game.p3x24ujsh2`), separate from the controller. It is built from `game/` with Godot's iOS export.
+The whole game also runs on the iPhone as its own app, **Roadster Racing** (`com.phoneracer.game.p3x24ujsh2`), separate from the controller. It is built from `game/` with Godot's iOS export.
 
 **Controls:**
 - **Steering:** tilt the phone like a wheel. It re-centres at each race countdown, and Re-centre in the pause sheet does it any time.

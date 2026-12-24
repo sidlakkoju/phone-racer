@@ -31,7 +31,7 @@ projects. Path and script overrides are enabled to run from a source checkout.
 
 The launcher defaults to Path lighting and disables saving. Use `GFX_TIER=max`
 for raster lighting. To pair a phone, connect it to the same LAN and scan
-the desktop game's QR code in Phone Racer. Interactive play uses UDP 47800.
+the desktop game's QR code in Roadster Racing Controller. Interactive play uses UDP 47800.
 Close any other desktop game using that port. Headless and script runs default
 to an ephemeral port. An explicit `PHONE_RACER_PORT` overrides either default.
 

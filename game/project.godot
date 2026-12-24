@@ -2,8 +2,14 @@ config_version=5
 
 [application]
 
-config/name="Phone Racer"
-config/name.ios="Racer"
+config/name="Roadster Racing"
+config/description="Racing Simulator"
+; Keep desktop saves and custom tracks in their original Godot directories.
+config/use_custom_user_dir.linux=true
+config/use_custom_user_dir.macos=true
+config/use_custom_user_dir.windows=true
+config/custom_user_dir_name="Godot/app_userdata/Phone Racer"
+config/custom_user_dir_name.linux="godot/app_userdata/Phone Racer"
 run/main_scene="res://scenes/drive.tscn"
 run/main_scene.ios_metal="res://scenes/boot_ios.tscn"
 run/main_scene.web="res://scenes/boot_web.tscn"

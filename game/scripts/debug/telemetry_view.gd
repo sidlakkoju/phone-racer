@@ -47,7 +47,7 @@ func _process(_delta: float) -> void:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), BG)
-	_text(Vector2(40, 56), "Phone Racer · controller spike", 30, TEXT)
+	_text(Vector2(40, 56), "Roadster Racing · controller spike", 30, TEXT)
 	_text(Vector2(40, 92), "Mac address: %s    UDP port %d" % [_addresses, receiver.port], 18, DIM)
 	if receiver.connected:
 		_text(Vector2(40, 124), "CONNECTED  %s" % receiver.peer_address, 18, GOOD)

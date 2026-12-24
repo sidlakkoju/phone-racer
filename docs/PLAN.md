@@ -1,4 +1,4 @@
-# Phone Racer plan
+# Roadster Racing plan
 
 A sim-cade racing game for the Mac (M1 Max) with an iPhone 18 Pro Max as the controller.
 

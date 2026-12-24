@@ -81,7 +81,7 @@ mod macos {
 
     pub fn declare_user_activity() -> bool {
         unsafe {
-            let name = CFStringCreateWithCString(std::ptr::null(), c"Phone Racer controller".as_ptr(), UTF8);
+            let name = CFStringCreateWithCString(std::ptr::null(), c"Roadster Racing Controller".as_ptr(), UTF8);
             if name.is_null() {
                 return false;
             }
