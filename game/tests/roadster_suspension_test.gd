@@ -79,8 +79,8 @@ func _run() -> void:
 	var writes := rig.writes
 	car.set_parked_suspension(car.tuning)
 	_check(writes == rig.writes, "Stationary geometry was uploaded twice")
-	for style in Car.Rims.IDS:
-		car.set_roadster_rims(style)
+	for style in Car.Rims.ROADSTER:
+		car.set_rims(style)
 		car.set_rain(style == "disc")
 		for angle in [-60, -32, 0, 32, 60]:
 			car.steer_angle = deg_to_rad(angle)

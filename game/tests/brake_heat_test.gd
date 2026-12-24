@@ -149,8 +149,8 @@ func _binding_test() -> void:
 	for i in 120:
 		heat.step(car.wheels, 60.0, dt)
 	var ring := heat._rings[0]
-	for style in Car.Rims.IDS:
-		car.set_roadster_rims(style)
+	for style in Car.Rims.ROADSTER:
+		car.set_rims(style)
 		var rotor := wheel.spinner.find_child("disc_*", false, false) as MeshInstance3D
 		var slot := (rotor.mesh as ArrayMesh).surface_find_by_name("ceramic_track")
 		_check(rotor.get_active_material(slot) == ring and ring.get_shader_parameter("heat") > 0.0,

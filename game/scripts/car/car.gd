@@ -4,7 +4,7 @@ extends RigidBody3D
 const ColdGas := preload("res://scripts/car/cold_gas.gd")
 const BrakeHeat := preload("res://scripts/car/brake_heat.gd")
 const Brakes := preload("res://scripts/car/roadster_brakes.gd")
-const Rims := preload("res://scripts/car/roadster_rims.gd")
+const Rims := preload("res://scripts/car/car_rims.gd")
 const WHEEL_INERTIA := 1.2
 const AIR_DENSITY := 1.225
 const NOMINAL_LOAD := 3500.0
@@ -68,7 +68,7 @@ var wall_hits := 0
 var wall_speed := 0.0
 
 var wheels: Array[Wheel] = []
-var roadster_rims := "stock"
+var rim_style := "stock"
 var roadster_calipers := "red"
 var gear := 1
 var engine_rpm := 900.0
@@ -192,6 +192,7 @@ func apply_tuning() -> void:
 func set_definition(def: CarDefinition) -> void:
 	_definition_gen += 1
 	_brake_heat = BrakeHeat.new()
+	rim_style = "stock"
 	definition = def
 	tuning = def.load_tuning()
 	_build_visuals()
@@ -210,6 +211,7 @@ func set_definition_paced(def: CarDefinition) -> void:
 	if not is_inside_tree() or gen != _definition_gen:
 		return
 	_brake_heat = BrakeHeat.new()
+	rim_style = "stock"
 	definition = def
 	tuning = t
 	_lights_later = true
@@ -244,14 +246,18 @@ func set_roadster_calipers(id: String) -> void:
 		Brakes.paint(self)
 
 
-func set_roadster_rims(style: String) -> void:
-	if not style in Rims.IDS:
-		style = "stock"
-	if style == roadster_rims:
+func set_rims(style: String) -> void:
+	if style == rim_style:
 		return
-	roadster_rims = style
-	if _model != null and definition.id == "roadster":
-		Rims.fit(self)
+	var options := Rims.options(definition.id)
+	if options.is_empty():
+		return
+	if not options.has(style):
+		style = options.keys()[0]
+	if style != rim_style:
+		rim_style = style
+		if _model != null:
+			Rims.fit(self)
 
 
 func downforce_kg() -> Vector2:
@@ -637,8 +643,8 @@ func _build_visuals() -> void:
 		_model.build(definition, tuning, wheels, body_color, solid_shadow)
 		if definition.id == "roadster":
 			Brakes.fit(self)
-			if roadster_rims != "stock":
-				Rims.fit(self)
+		if rim_style != "stock":
+			Rims.fit(self)
 		_brake_heat.fit(wheels, definition)
 		if _lights_later:
 			return

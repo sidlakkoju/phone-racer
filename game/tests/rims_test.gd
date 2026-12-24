@@ -111,6 +111,107 @@ func _brakes(car: Car, color: Color) -> bool:
 	return true
 
 
+func _porsche_wheels(car: Car, style: String) -> bool:
+	if car.rim_style != style or car.wheels.size() != 4:
+		return false
+	for w in car.wheels:
+		var stock := w.spinner.find_child("wheel_*", false, false) as MeshInstance3D
+		var active := Car.Rims.active(w)
+		if not active.visible or stock.visible != (style == "stock"):
+			return false
+		if style == "stock":
+			if active != stock:
+				return false
+			continue
+		var rubber := _surface(active.mesh, "rubber")
+		if active.get_active_material(rubber) != stock.get_active_material(_surface(stock.mesh, "rubber")):
+			return false
+		if style == "white":
+			if active.mesh != stock.mesh or active.transform != stock.transform:
+				return false
+			var white := active.get_active_material(_surface(active.mesh, "rim")) as ShaderMaterial
+			if white == null or white.get_shader_parameter("enamel") != Car.Rims.WHITE:
+				return false
+			if white.get_shader_parameter("outward") != (-1.0 if w.left else 1.0):
+				return false
+			if white.get_shader_parameter("branded") != car.definition.show_branding:
+				return false
+			continue
+		var face := _surface(active.mesh, "rim_face")
+		if face < 0 or not active.mesh.has_meta("pick_shape") or _tyres(active.mesh) != _tyres(stock.mesh):
+			return false
+		# The HD tyre is offset along the axle. Compare bounds after turning
+		# the right-hand bake around to fit the left wheel.
+		if not (active.transform * active.get_aabb()).is_equal_approx(stock.transform * stock.get_aabb()):
+			return false
+		var color: Color = active.get_active_material(face).albedo_color
+		if style == "black" and color.get_luminance() > 0.18:
+			return false
+	return true
+
+
+func _porsche() -> void:
+	var m := drive.menu
+	var room := drive.showroom
+	var car := room.display
+	_check(car.definition.paint_name(m.paint_index()) == "White" and car.body_color == car.definition.paint(m.paint_index())
+			and _porsche_wheels(car, "white"), "GT3 RS defaults to white paint and four white wheels")
+	_check(car.definition.paint_name(0) == "GT Silver" and car.model().paint_material.metallic < 0.1,
+			"the portable finish uses solid White without renumbering GT Silver")
+	_check(not room.rims_open and not m.set_value("calipers", 5), "switching to the Porsche closes the Roadster controls")
+	await _key(KEY_R)
+	_check(room.rims_open and room.rim_detail, "R opens the Porsche rim preview")
+	var light := Car.new()
+	light.freeze = true
+	light.definition = car.definition.duplicate()
+	light.definition.detailed_model_path = ""
+	light.definition.show_branding = false
+	root.add_child(light)
+	CarPicker.for_car(car)
+	var front := car.wheels[0]
+	var pick := Car.Rims.active(front).get_node("Pick") as StaticBody3D
+	var meshes := []
+	for style in ["white", "black", "stock", "forge", "silver"]:
+		light.set_rims(style)
+		Graphics.apply_car(car, true)
+		var active := Car.Rims.active(front)
+		var mesh := active.mesh
+		_check(pick.get_parent() == active, style + " keeps the pick shape on the visible Porsche wheel")
+		_check(_porsche_wheels(car, style) and _porsche_wheels(light, style) and (mesh in meshes) == (style == "stock"),
+				style + " fits both GT3 RS models with their own tyres")
+		meshes.append(mesh)
+		await _key(KEY_RIGHT)
+	light.free()
+	_check(m.rim_index() == 0 and _porsche_wheels(car, "white"), "the Porsche picker wraps to white")
+	await _key(KEY_SPACE)
+	await _key(KEY_RIGHT)
+	_check(not room.rim_detail and _porsche_wheels(car, "black"), "select Black in the whole-car view")
+	m.settings().gt3rs_rims = "retired"
+	await _wait()
+	_check(m.rim_index() == 0 and _porsche_wheels(car, "white"), "unknown Porsche wheels fall back to white")
+	_check(not m.set_value("rims", -1) and not m.set_value("rims", 5), "out-of-range rim choices are rejected")
+	m.set_value("rims", 1)
+	m.set_value("paint", 0)
+	await _key(KEY_ESCAPE)
+	m.set_value("car", "classic")
+	await _key(KEY_R)
+	_check(not room.rims_open and not m.set_value("rims", 2), "the Classic has no rim selector")
+	m.set_value("car", "gt3rs")
+	await _wait()
+	_check(m.paint_index() == 0 and room.display.model().paint_material.metallic > 0.5 and _porsche_wheels(room.display, "black"),
+			"returning restores metallic GT Silver and Black")
+	m.set_value("opponents", 1)
+	m.set_value("mode", "race")
+	m.start()
+	await _wait()
+	_check(drive.car.body_color == car.definition.paint(0) and _porsche_wheels(drive.car, "black"),
+			"the Porsche starts the race in the selected paint and rims")
+	var ai := drive.race.ai_cars()
+	_check(ai.size() == 1 and _porsche_wheels(ai[0], "stock"), "Porsche opponents keep the original wheels")
+	drive.menu.open("car")
+	await _wait()
+
+
 func _run() -> void:
 	await _wait(15)
 	var m := drive.menu
@@ -137,7 +238,7 @@ func _run() -> void:
 	await _key(KEY_RIGHT)
 	_check(not rear.visible and Car.Rims.active(room.display.wheels[3]).visible and not room.brakes_visible(), "picking a rim refits the wheel")
 	var opened := _wheels(room.display)
-	_check(room.display.roadster_rims == "open" and _stock_open(opened, stock), "Stock Open removes only the white inserts on both axles")
+	_check(room.display.rim_style == "open" and _stock_open(opened, stock), "Stock Open removes only the white inserts on both axles")
 	var fitted := Car.Rims.active(room.display.wheels[2])
 	_check(pick.get_parent() == fitted and pick.get_child(0).shape == fitted.mesh.get_meta("pick_shape"),
 			"the picker follows the visible rim and uses its baked shape")
@@ -164,13 +265,13 @@ func _run() -> void:
 	_check(m.caliper_index() == 0, "caliper colours wrap")
 	await _key(KEY_RIGHT)
 	var apex := _wheels(room.display)
-	_check(room.display.roadster_rims == "apex" and _custom(apex, stock) and apex[0].get_faces() != opened[0].get_faces(),
+	_check(room.display.rim_style == "apex" and _custom(apex, stock) and apex[0].get_faces() != opened[0].get_faces(),
 			"Apex keeps its own spokes and the stock tyres")
 	var face := _surface(fitted.mesh, "rim_face")
 	_check(face >= 0 and fitted.get_surface_override_material(face) == null, "Apex does not inherit the Stock Open finish")
 	await _key(KEY_RIGHT)
 	var discs := _wheels(room.display)
-	_check(room.display.roadster_rims == "disc" and _custom(discs, stock) and discs[0].get_faces() != apex[0].get_faces(),
+	_check(room.display.rim_style == "disc" and _custom(discs, stock) and discs[0].get_faces() != apex[0].get_faces(),
 			"the Aero Disc has its own geometry and keeps all four stock tyre profiles")
 	_check(pick.get_parent() == fitted and fitted.mesh.has_meta("pick_shape"), "the disc has a baked pick shape")
 	await _key(KEY_RIGHT)
@@ -198,14 +299,15 @@ func _run() -> void:
 	m.set_value("car", "gt3rs")
 	await _wait()
 	_check(parked.visible and not room.brakes_visible(), "switching cars closes brake detail")
-	await _key(KEY_R)
-	_check(not room.rims_open and room.display.definition.id == "gt3rs", "other cars have no Roadster rim selector")
-	_check(not m.set_value("rims", 2) and not m.set_value("calipers", 5), "other cars cannot overwrite the Roadster choice")
+	await _porsche()
 	var path := "user://rims_test_%d.tres" % OS.get_process_id()
 	_check(ResourceSaver.save(m.settings(), path) == OK, "save while a different car is selected")
 	var saved := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as RaceSettings
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	_check(saved != null and saved.roadster_rims == "open" and saved.roadster_calipers == "blue", "the Roadster style survives a settings round trip")
+	saved.select_car(CarCatalog.LINEUP[0])
+	saved.select_car(CarCatalog.index_of("gt3rs"))
+	_check(saved.paint == 0.0 and saved.gt3rs_rims == "black", "a cold start on pole keeps saved GT Silver and Black")
 	m.set_value("car", "roadster")
 	await _wait()
 	_check(m.rim_index() == 1 and _wheels(room.display) == opened, "returning to the Roadster restores Stock Open")
@@ -215,7 +317,7 @@ func _run() -> void:
 	m.set_value("opponents", 1)
 	m.start()
 	await _wait()
-	_check(drive.car.roadster_rims == "open" and _wheels(drive.car) == opened, "the player races on the selected rims")
+	_check(drive.car.rim_style == "open" and _wheels(drive.car) == opened, "the player races on the selected rims")
 	_check(parked.visible and _brakes(drive.car, Car.Brakes.COLORS[4]), "starting from brake detail keeps the paint and refits the wheel")
 	var ai := drive.race.ai_cars()
 	_check(ai.size() == 1 and _wheels(ai[0]) == stock, "a newly spawned opponent still has stock rims")

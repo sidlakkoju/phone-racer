@@ -35,8 +35,6 @@ var active := false
 
 var _beat := 0.0
 var _save_in := -1.0
-# Each parked car keeps the colour it had when the camera left it.
-var _paints := {}
 var _sender_ip := ""
 var _sender_port := 0
 var _rebuild_in := -1.0
@@ -202,15 +200,19 @@ func car_def() -> CarDefinition:
 
 
 func paint_index() -> int:
-	return roundi(settings().paint)
+	return settings().paint_for(car_index())
 
 
 func caliper_index() -> int:
 	return maxi(Car.Brakes.IDS.find(settings().roadster_calipers), 0)
 
 
+func rim_options() -> Dictionary:
+	return Car.Rims.options(car_def().id)
+
+
 func rim_index() -> int:
-	return maxi(Car.Rims.IDS.find(settings().roadster_rims), 0)
+	return maxi(rim_options().keys().find(settings().rims_for(car_def().id)), 0)
 
 
 func track_id() -> String:
@@ -260,9 +262,8 @@ func set_value(key: String, value: Variant) -> bool:
 				return false
 			if i == car_index():
 				return true
-			_paints[car_index()] = paint_index()
-			s.car = float(i)
-			s.paint = float(_paints.get(i, 0))
+			drive.showroom.rims_open = false
+			s.select_car(i)
 		"paint":
 			var n := maxi(car_def().paints.size(), 1)
 			s.paint = float(clampi(int(value), 0, n - 1))
@@ -271,10 +272,14 @@ func set_value(key: String, value: Variant) -> bool:
 				return false
 			s.roadster_calipers = Car.Brakes.IDS[int(value)]
 		"rims":
-			if car_def().id != "roadster" or int(value) < 0 or int(value) >= Car.Rims.IDS.size():
+			var ids := rim_options().keys()
+			if int(value) < 0 or int(value) >= ids.size():
 				return false
 			drive.showroom.show_brakes(false)
-			s.roadster_rims = Car.Rims.IDS[int(value)]
+			if car_def().id == "gt3rs":
+				s.gt3rs_rims = ids[int(value)]
+			else:
+				s.roadster_rims = ids[int(value)]
 		"track":
 			var id := String(value) if value is String else TrackCatalog.id_at(int(value))
 			if TrackCatalog.index_of(id) < 0:
@@ -339,7 +344,8 @@ func step(key: String, dir: int) -> void:
 		"calipers":
 			set_value("calipers", posmod(caliper_index() + dir, Car.Brakes.IDS.size()))
 		"rims":
-			set_value("rims", posmod(rim_index() + dir, Car.Rims.IDS.size()))
+			if not rim_options().is_empty():
+				set_value("rims", posmod(rim_index() + dir, rim_options().size()))
 		"track":
 			set_value("track", TrackCatalog.id_at(posmod(TrackCatalog.index_of(track_id()) + dir, TrackCatalog.count())))
 		"lighting":
@@ -589,7 +595,7 @@ func _fix_choices() -> void:
 	if not CarCatalog.available(car_index()):
 		for i in CarCatalog.LINEUP:
 			if CarCatalog.available(i):
-				settings().car = float(i)
+				settings().select_car(i)
 				break
 	settings().paint = float(clampi(paint_index(), 0, maxi(car_def().paints.size() - 1, 0)))
 	settings().track = track_id()

@@ -36,6 +36,7 @@ var paint_material: StandardMaterial3D
 var matte_paint := false
 var _roadster_paint: StandardMaterial3D
 var _ano_white: Color
+var _gt3rs_white: Color
 var brake_material: StandardMaterial3D
 var reverse_material: StandardMaterial3D
 var tail_material: StandardMaterial3D
@@ -98,11 +99,17 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color, s
 			var n := _find(scene, prefix + key)
 			if n != null:
 				_attach(n, w.spinner, centre)
-		if def.id == "roadster":
+		if not Car.Rims.options(def.id).is_empty():
 			Car.Rims.prepare(w)
 		var caliper := _find(scene, "caliper_" + key)
 		if caliper != null:
 			_attach(caliper, w.steered, centre)
+			if def.id == "gt3rs" and scene.scene_file_path != def.detailed_model_path:
+				# The lightweight model's brakes intersect the backs of the
+				# factory spokes, especially in the deeper rear dish.
+				var inset := (0.034 if w.front else 0.062) * (1.0 if w.left else -1.0)
+				caliper.position.x += inset
+				w.spinner.get_node("disc_" + key).position.x += inset
 	steering_wheel = _find(scene, "steering_wheel")
 	if steering_wheel != null:
 		_steering_rest = steering_wheel.transform
@@ -126,6 +133,7 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color, s
 		_ano_white = def.paint(0)
 		_screen = _find(scene, "screen") as MeshInstance3D
 	elif def.id == "gt3rs":
+		_gt3rs_white = def.paint(def.default_paint)
 		_screen = _find(scene, "screen_gt3rs") as MeshInstance3D
 	if tach_needle != null and _screen == null:
 		_build_readout()
@@ -147,6 +155,8 @@ func set_paint(color: Color) -> void:
 		return
 	paint_material.albedo_color = color
 	if _roadster_paint == null:
+		# Match the desktop lacquer's solid White on the portable renderers.
+		paint_material.metallic = 0.06 if color.is_equal_approx(_gt3rs_white) else 0.6
 		return
 	# A single per-car material backs every panel, including moving ones.
 	# Restore the imported finish when switching away from Ano White.
@@ -320,7 +330,6 @@ func _setup_materials(paint: Color, roadster: bool) -> void:
 						_roadster_paint = m
 					else:
 						# Legacy models rely on the original shared paint defaults.
-						paint_material.metallic = 0.6
 						paint_material.roughness = 0.32
 						paint_material.clearcoat_enabled = true
 						paint_material.clearcoat = 1.0

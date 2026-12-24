@@ -137,7 +137,7 @@ func _process(_delta: float) -> void:
 	var id := []
 	for car: Car in cars:
 		id.append([car.get_node_or_null("Visuals"), car.body_color, car._finish_watched,
-				car.roadster_rims, car.roadster_calipers])
+				car.rim_style, car.roadster_calipers])
 	var rebuild := signature != id
 	if rebuild:
 		signature = id

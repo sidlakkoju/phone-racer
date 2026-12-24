@@ -22,6 +22,9 @@ extends Resource
 # rear axles (degrees). 0 keeps a flat floor out to the bumpers.
 @export var approach_angle_deg := 0.0
 @export var departure_angle_deg := 0.0
+## The first selection in the garage. Keep paint indices stable for saved
+## choices and the controller's catalog.
+@export var default_paint := 0
 @export var paints: Array[Color] = []
 @export var paint_names: PackedStringArray = []
 # Low-beam headlights: the colour of their light, how far ahead the cut-off

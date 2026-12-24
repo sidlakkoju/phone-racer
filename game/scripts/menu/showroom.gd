@@ -191,7 +191,7 @@ func _sync_display() -> void:
 		if shown != ci:
 			ci = shown
 			def = CarCatalog.get_car(ci)
-			pi = 0
+			pi = menu.settings().paint_for(ci)
 		display = _make_car(def, def.paint(pi))
 		display.name = "DisplayCar"
 		_car_index = ci
@@ -245,7 +245,7 @@ func _show_car(def: CarDefinition) -> void:
 		display = _parked[_car_index]
 		_parked.erase(_car_index)
 	else:
-		display = _make_car(def, def.paint(0))
+		display = _make_car(def, def.paint(def.default_paint))
 	Graphics.apply_car(display, true)
 
 
@@ -307,13 +307,13 @@ func _process(delta: float) -> void:
 	_sync_display()
 	if display != null:
 		display.set_roadster_calipers(drive.menu.settings().roadster_calipers if drive.menu.active else drive.car.roadster_calipers)
-		display.set_roadster_rims(drive.menu.settings().roadster_rims if drive.menu.active else drive.car.roadster_rims)
+		display.set_rims(drive.menu.settings().rims_for(display.definition.id) if drive.menu.active else drive.car.rim_style)
 	if display != null and display.visible:
 		display.animate_parked(delta)
 	var screen := "car" if drive.tuning_panel.visible else drive.menu.screen
 	var target := camera.global_transform
 	var at_cars := screen == "car"
-	if not at_cars or drive.tuning_panel.visible or drive.menu.car_def().id != "roadster":
+	if not at_cars or drive.tuning_panel.visible or drive.menu.rim_options().is_empty():
 		rims_open = false
 	if not at_cars:
 		lineup = false
@@ -354,8 +354,8 @@ func _add_parked(index: int) -> void:
 			return
 		def = def.duplicate()
 		def.detailed_model_path = ""
-	var c := _make_car(def, def.paint(0))
-	c.set_roadster_rims(drive.menu.settings().roadster_rims)
+	var c := _make_car(def, def.paint(drive.menu.settings().paint_for(index)))
+	c.set_rims(drive.menu.settings().rims_for(def.id))
 	c.set_roadster_calipers(drive.menu.settings().roadster_calipers)
 	Graphics.apply_car(c, true)
 	c.visible = false
@@ -389,12 +389,18 @@ func _rim_view(delta: float) -> void:
 	var t := display.tuning
 	var aim := Vector3(t.track_rear * 0.5 + t.wheel_width_rear * 0.5, t.wheel_radius_rear, t.wheelbase * 0.5)
 	var distance := 2.04
+	var fov := 32.0
 	if brakes_visible():
 		aim.x = t.track_rear * 0.5
 		distance = 1.21
 	elif not rim_detail:
 		aim = GarageInspection.CENTER
 		distance = 7.05
+		if display.definition.id == "gt3rs":
+			# The Porsche's grid slot is near the catch fence. Widen the
+			# lens to frame the wing while keeping the orbit inside it.
+			distance = 5.25
+			fov = 57.5
 	var eye := Vector2(aim.x, aim.z) + Vector2.from_angle(_rim_angle) * distance
 	var orbit := Vector3(PI * 0.5 + eye.angle(), eye.length(), 0.59 if rim_detail else 1.21)
 	var k := 1.0 - exp(-delta * 12.0)
@@ -402,7 +408,7 @@ func _rim_view(delta: float) -> void:
 	inspection.orbit.y = lerpf(inspection.orbit.y, orbit.y, k)
 	inspection.orbit.z = lerpf(inspection.orbit.z, orbit.z, k)
 	inspection.aim = inspection.aim.lerp(aim, k)
-	inspection.fov = lerpf(inspection.fov, 32.0 * _rim_zoom, k)
+	inspection.fov = lerpf(inspection.fov, fov * _rim_zoom, k)
 
 
 func _garage(delta: float) -> Transform3D:
