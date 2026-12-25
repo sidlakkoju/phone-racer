@@ -47,7 +47,7 @@ On 24 December 2026, Opus 5.6 with the untouched instructions got all 52 trials 
 
 ## What the sandbox protects
 
-- `gh` is a stand-in, and `origin` is a local bare repo. The real GitHub login, SSH keys and `~/Code` are hidden.
+- `gh` is a stand-in, and `origin` is a local bare repo. The real GitHub login, SSH keys, other agents' logins and `~/Code` are hidden.
 - The agent has its own processes and `/tmp`, so a careless `pkill` or `rm` can't reach yours. The rest of the system is read-only.
 - In `~/.claude`, only the sign-in can change, because `claude` refreshes it there. Your settings and skills are read-only. Transcripts, history and your personal `CLAUDE.md` are hidden.
 - D-Bus, systemd and Docker are out of reach, and so are the tools that message other sessions or start cloud agents.

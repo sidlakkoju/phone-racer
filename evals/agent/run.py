@@ -41,7 +41,7 @@ LIMITS = ["-p", "TasksMax=500", "-p", "MemoryMax=4G", "-p", "MemorySwapMax=2G"]
 if subprocess.run(["systemctl", "--user", "--quiet", "is-active", "app-t3code-agents.slice"]).returncode == 0:
     LIMITS.append("--slice=app-t3code-agents.slice")  # keeps T3 Code's shared budget over all agents
 # Personal folders the agent has no business seeing or changing.
-HIDDEN = ["Code", ".t3", ".ssh", ".config", ".codex", "Downloads", "Documents"]
+HIDDEN = ["Code", ".t3", ".ssh", ".config", ".codex", ".cursor", ".gemini", ".grok", ".var", ".local/share/keyrings", "Downloads", "Documents"]
 # What it may read in ~/.claude. The rest is hidden, and only the sign-in can change.
 CLAUDE_READABLE = ["skills", "agents", "commands", "plugins", "rm-guard", "settings.json", "settings.local.json"]
 # Ways out of the sandbox: real sessions, cloud agents and schedules.
