@@ -66,7 +66,7 @@ func _go() -> void:
 	for preset: int in presets:
 		drive.set_lighting(preset)
 		for spot: Array in spots:
-			var name: String = prefix + ["sunny_", "golden_", "night_"][preset] + spot[0]
+			var name: String = prefix + ["sunny_", "golden_", "night_", "rain_"][preset] + spot[0]
 			if only != "" and not name.contains(only):
 				continue
 			await _shot(name, spot[1], spot[2], spot[3])

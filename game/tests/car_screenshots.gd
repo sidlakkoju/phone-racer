@@ -47,8 +47,8 @@ func _process(_delta: float) -> bool:
 		_contact_report()
 		quit()
 		return false
-	_setup(s)
 	wait = 20
+	_setup(s)
 	return false
 
 

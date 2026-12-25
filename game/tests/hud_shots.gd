@@ -50,8 +50,13 @@ func _place(index: int, speed: float, side := 0.0) -> void:
 	drive.car.linear_velocity = tan * speed
 	for w in drive.car.wheels:
 		w.spin = speed / w.radius
-	drive.car.gear = 5 if speed > 40 else 3
+	_gear(5 if speed > 40 else 3)
 	drive.camera.snap()
+
+
+# The Roadster has one forward gear.
+func _gear(want: int) -> void:
+	drive.car.gear = mini(want, drive.car.tuning.gear_ratios.size())
 
 
 func _until(cond: Callable, limit := 6000) -> void:
@@ -80,7 +85,7 @@ func _go() -> void:
 	drive.set_lighting(1)
 	_place(300, 30.0)
 	await _wait(30)
-	await _sequence("gear", 24, func() -> void: drive.car.gear = 4)
+	await _sequence("gear", 24, _gear.bind(4))
 	_place(640, 20.0, RaceTrack.HALF_WIDTH + 30.0)
 	await _sequence("off_track", 30, func() -> void: pass)
 	await _shot("off_track")

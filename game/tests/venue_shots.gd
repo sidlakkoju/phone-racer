@@ -31,7 +31,7 @@ func _go() -> void:
 	if OS.get_environment("PRESETS") != "":
 		presets = Array(OS.get_environment("PRESETS").split(",", false)).map(func(v: String) -> int: return v.to_int())
 	for preset: int in presets:
-		var prefix: String = venue.to_lower() + "_" + ["sunny_", "golden_", "night_"][preset]
+		var prefix: String = venue.to_lower() + "_" + ["sunny_", "golden_", "night_", "rain_"][preset]
 		drive.set_lighting(preset)
 		for spot: Array in _spots():
 			var name: String = prefix + spot[0]

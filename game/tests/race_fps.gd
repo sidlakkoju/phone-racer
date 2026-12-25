@@ -158,7 +158,7 @@ func _report() -> void:
 		print("GPU avg %.2f ms  p99 %.2f ms  max %.2f ms  (%.0f / %.0f fps if GPU-bound)" % [_avg(gpu), gs[int(gs.size() * 0.99)], gs[gs.size() - 1], 1000.0 / maxf(_avg(gpu), 0.01), 1000.0 / maxf(gs[int(gs.size() * 0.99)], 0.01)])
 	var cars := drive.race.competitors.size()
 	print("BREAKDOWN physics monitor avg %.2f ms" % _avg(phys_mon))
-	print("BREAKDOWN render cpu %.2f ms  process %.2f ms  physics %.2f ms  draws %.0f  prims %.0f" % [_avg(cpu), _avg(proc), Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, _avg(draws), _avg(prims)])
+	print("BREAKDOWN render cpu %.2f ms  process %.2f ms  physics %.2f ms  draws %.0f  prims %.0f" % [_avg(cpu), _avg(proc), _avg(phys_mon), _avg(draws), _avg(prims)])
 	var pv := drive.planner_view
 	if pv.visible:
 		print("OVERLAY following %s builds %d avg %.2f ms max %.2f ms" % [pv.competitor.name if pv.competitor != null else "-", pv.builds, pv.build_total_usec / 1000.0 / maxf(pv.builds, 1), pv.build_max_usec / 1000.0])

@@ -30,7 +30,7 @@ func _run(name: String, index: int, speed: float) -> void:
 	drive.car.linear_velocity = tan * speed
 	for w in drive.car.wheels:
 		w.spin = speed / w.radius
-	drive.car.gear = 4 if speed > 30 else 2
+	drive.car.gear = mini(4 if speed > 30 else 2, drive.car.tuning.gear_ratios.size())
 	drive.camera.snap()
 	await _wait(12)
 	print("%s speed %.1f m/s" % [name, drive.car.speed])
