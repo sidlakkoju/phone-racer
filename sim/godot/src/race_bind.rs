@@ -369,6 +369,12 @@ impl NativeRace {
 
     #[func]
     fn start_race(&mut self, seed: i64, laps: f64, level: f64, opponents: f64, bot_level: i64, with_player: bool) -> i64 {
+        self.start_race_with(seed, laps, level, opponents, bot_level, i64::from(with_player))
+    }
+
+    /// A race with several people at this computer.
+    #[func]
+    fn start_race_with(&mut self, seed: i64, laps: f64, level: f64, opponents: f64, bot_level: i64, humans: i64) -> i64 {
         let tuning = self.tuning.clone();
         let Some(r) = self.race.as_mut() else {
             return 0;
@@ -379,7 +385,8 @@ impl NativeRace {
         r.settings.opponents = opponents;
         r.bot_level = bot_level as i32;
         r.draft_enabled = true;
-        r.start_race(if with_player { Some(Car::new(tuning)) } else { None });
+        let others = (1..humans).map(|_| Car::new(tuning.clone())).collect();
+        r.start_race_with((humans > 0).then(|| Car::new(tuning)), others);
         let n = r.competitors.len() as i64;
         self.mark_all();
         n
@@ -423,6 +430,12 @@ impl NativeRace {
     #[func]
     fn player(&self) -> i64 {
         self.race.as_ref().and_then(|r| r.player).map_or(-1, |p| p as i64)
+    }
+
+    /// 0 for player 1, 1 for player 2 and so on, -1 for the AI.
+    #[func]
+    fn human_index(&self, i: i64) -> i64 {
+        self.race.as_ref().and_then(|r| r.humans.iter().position(|&h| h as i64 == i)).map_or(-1, |k| k as i64)
     }
 
     #[func]

@@ -24,6 +24,8 @@ const RESULTS := [["race", "Race again"], ["track", "Free drive"], ["menu", "Mai
 const RESULTS_DELAY := 1.0
 const RESULTS_GUARD := 0.8
 
+## Whose HUD this is while the screen is split (LocalPlayers). Null for the drive's own.
+var player: LocalPlayer
 var car: Car
 var receiver: PhoneReceiver
 var drive: DriveScene

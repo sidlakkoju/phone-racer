@@ -63,6 +63,11 @@ var last_packet_age_usec := -1
 var link := ""
 var local := OS.has_feature("ios") or OS.get_environment("PHONE_RACER_TOUCH") == "1" or WebPage.touch()
 
+## The receiver that owns the socket and passes this one its phone's packets. Null for
+## player 1's, which is that receiver.
+var hub: PhoneReceiver
+var _seats: Array[PhoneReceiver] = [self]
+
 var _udp := PacketPeerUDP.new()
 var _waker := PacketPeerUDP.new()
 var _links: RefCounted
@@ -105,6 +110,9 @@ var _last_activity := -ACTIVITY_INTERVAL_USEC
 
 
 func _ready() -> void:
+	if hub != null:
+		local = false
+		return
 	var log_path := OS.get_environment("PHONE_RACER_LOG")
 	if not log_path.is_empty():
 		_log = FileAccess.open(log_path, FileAccess.WRITE)
@@ -182,6 +190,18 @@ func _physics_process(delta: float) -> void:
 		brake = 0.0
 
 
+## Player `i + 1`'s phone. Each has its own input, connection and replies.
+func seat(i: int) -> PhoneReceiver:
+	while _seats.size() <= i:
+		var next := PhoneReceiver.new()
+		next.name = "Seat%d" % (_seats.size() + 1)
+		next.hub = self
+		next.process_physics_priority = process_physics_priority
+		_seats.append(next)
+		add_child(next)
+	return _seats[i]
+
+
 func drain_samples() -> PackedInt64Array:
 	_mutex.lock()
 	var samples := _pending_samples
@@ -207,6 +227,9 @@ func push_command(body: Dictionary) -> void:
 
 
 func send_message(ip: String, to_port: int, type: int, payload: PackedByteArray) -> void:
+	if hub != null:
+		hub.send_message(ip, to_port, type, payload)
+		return
 	if not _running:
 		return
 	var packet := PackedByteArray()

@@ -29,6 +29,8 @@ extends Resource
 @export var track := "circuit"
 @export var mode := "race"
 @export var units := "mph"
+## How the screen divides between players, one of SplitLayout.DIRECTIONS.
+@export var split_direction := "auto"
 @export_range(-10, 10) var steering_sensitivity := 0
 ## The web's motion blur (MotionBlur): 1 on, 0 off, -1 not chosen yet, which defaults
 ## to off on touch screens and for browsers asking for reduced motion.

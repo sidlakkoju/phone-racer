@@ -23,6 +23,8 @@ var remote: TuningRemote
 var feedback: CarFeedback
 var audio: CarAudio
 var haptics: HapticsLink
+var players: LocalPlayers
+var split: SplitView
 var race: RaceDirector
 var recorder: LapRecorder
 var time: TimeControl
@@ -282,6 +284,13 @@ func _ready() -> void:
 	hud.receiver = receiver
 	hud.drive = self
 	tuning_panel.schema = schema
+	players = LocalPlayers.new()
+	players.name = "LocalPlayers"
+	players.drive = self
+	add_child(players)
+	split = SplitView.new()
+	split.drive = self
+	add_child(split)
 	rig = GraphicsRig.new()
 	rig.cars_source = _marking_cars
 	rig.furniture = track.furniture
@@ -1010,6 +1019,7 @@ func enter_menu() -> void:
 	time.clear()
 	_watch(null)
 	race.end_race()
+	players.leave_all()
 	solo_hot_lap = false
 	show_planner(false)
 	_line_was = line_view.visible
@@ -1121,12 +1131,15 @@ func goto(to: String) -> void:
 	_lap_start = -1.0
 	_track_index = -1
 	if to == "hotlap" or to == "hotlap_level":
+		players.leave_all()
 		var lvl := HOT_LAP_LEVEL if to == "hotlap" else clampf(race.settings.ai_level, 1.0, 5.0)
 		start_hot_lap(lvl)
 		return
+	players.gather()
 	if to == "solo":
 		race.end_race()
 		car.reset_to(_solo_start())
+		players.place(_solo_start())
 		camera.snap()
 		_trace = PackedFloat32Array()
 		solo_hot_lap = true
@@ -1136,14 +1149,17 @@ func goto(to: String) -> void:
 		race.end_race()
 		car.reset_to(Playground.runway_start() if to == "runway" else Playground.spawn_transform())
 		playground.reset_lineup()
+		players.place(car.global_transform)
 		camera.snap()
 		return
 	if to == "race":
-		race.start_race(car)
+		race.start_race(car, null, players.cars())
+		players.take_competitors()
 		camera.snap()
 		return
 	race.end_race()
 	car.reset_to(track.start_transform())
+	players.place(track.start_transform())
 	camera.snap()
 
 
@@ -1436,8 +1452,10 @@ func _marking_cars() -> Array:
 	if showroom != null and showroom.active:
 		return showroom.cars()
 	var out := [car]
+	if players != null:
+		out.append_array(players.cars())
 	for c: Competitor in race.competitors:
-		if c.car != null and c.car != car:
+		if c.car != null and not out.has(c.car):
 			out.append(c.car)
 	return out
 
@@ -1644,6 +1662,7 @@ func restore_state(s: Array) -> void:
 func _process(delta: float) -> void:
 	if _poll_build():
 		return
+	split.refresh()
 	if warmup != null:
 		_poll_warmup()
 	elif _after_bake.is_valid():

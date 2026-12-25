@@ -120,6 +120,8 @@ pub struct Race {
     pub drivers: Vec<Option<AiDriver>>,
     pub driver_order: Vec<usize>,
     pub player: Option<usize>,
+    /// Everyone playing at this computer, player 1 first.
+    pub humans: Vec<usize>,
     pub state: State,
     pub race_clock: f64,
     pub laps: i32,
@@ -203,6 +205,7 @@ impl Race {
             drivers: Vec::new(),
             driver_order: Vec::new(),
             player: None,
+            humans: Vec::new(),
             state: State::Practice,
             race_clock: 0.0,
             laps: 3,
@@ -239,6 +242,7 @@ impl Race {
         self.drivers.clear();
         self.driver_order.clear();
         self.player = None;
+        self.humans.clear();
         self.finish_order.clear();
         self.touching.clear();
         self.contacts = 0;
@@ -278,6 +282,12 @@ impl Race {
     }
 
     pub fn start_race(&mut self, player_car: Option<Car>) {
+        self.start_race_with(player_car, Vec::new());
+    }
+
+    /// `others` are the cars of players 2 and up. They start behind player 1, and the
+    /// AI grid is the one a race without them gets.
+    pub fn start_race_with(&mut self, player_car: Option<Car>, others: Vec<Car>) {
         self.end_race();
         let base_tuning = player_car.as_ref().map(|c| c.tuning.clone()).unwrap_or_else(|| self.base_tuning.clone());
         self.laps = self.settings.laps as i32;
@@ -324,6 +334,14 @@ impl Race {
             grid.insert(slot, (p, pc, autopilot));
             grid_creation.insert(slot, usize::MAX);
             self.player = Some(slot);
+            self.humans.push(slot);
+            for (k, car) in others.into_iter().enumerate() {
+                let mut o = Competitor::new(&format!("Player {}", k + 2));
+                o.is_player = true;
+                grid.insert(slot + 1 + k, (o, car, None));
+                grid_creation.insert(slot + 1 + k, usize::MAX);
+                self.humans.push(slot + 1 + k);
+            }
         }
         let mut by_creation: Vec<(usize, usize)> = Vec::new();
         for (k, (c, car, dr)) in grid.into_iter().enumerate() {
@@ -458,7 +476,7 @@ impl Race {
         if self.state == State::Racing && self.finish_order.len() == self.competitors.len() {
             self.state = State::Done;
         }
-        let waiting_for_player = self.player.map_or(false, |p| !self.competitors[p].finished);
+        let waiting_for_player = self.humans.iter().any(|&p| !self.competitors[p].finished);
         if self.finished_at >= 0.0 && self.race_clock - self.finished_at > COOLDOWN_TIME && !waiting_for_player {
             self.state = State::Done;
         }
