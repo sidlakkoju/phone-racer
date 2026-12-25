@@ -348,7 +348,9 @@ func prebuild() -> void:
 	var rt := get_node("RaceTrack") as RaceTrack
 	var settings := RaceDirector.load_settings(_wants_menu())
 	var chosen := CarCatalog.get_car(clampi(roundi(settings.car), 0, CarCatalog.count() - 1))
-	var limits := CarLimits.new(chosen.load_tuning())
+	# Plan with wet grip like RaceDirector.build_line, which keeps this line.
+	var plan := RaceDirector.planning_tuning(chosen.load_tuning(), _wet_pavement(roundi(settings.lighting)))
+	var limits := CarLimits.new(plan)
 	var line: Array[RacingLine] = []
 	var tasks := [WorkerThreadPool.add_task(func() -> void:
 		rt.prepare()
