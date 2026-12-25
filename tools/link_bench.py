@@ -219,10 +219,10 @@ def play(args, mode, link):
 
     while events:
         at, _, what = heapq.heappop(events)
-        # Sleeping alone wakes up to 0.1 ms late, which would count as delay.
+        # A sleep can end almost 1 ms late on a Mac, which would count as delay.
         while (left := at - now_us()) > 0:
-            if left > 300:
-                time.sleep((left - 200) / 1e6)
+            if left > 3000:
+                time.sleep((left - 2700) / 1e6)
         if what == "touch":
             touch += 1
             event_at = at
@@ -250,12 +250,13 @@ def main():
     args = parser.parse_args()
     args.scratch = str(root / "logs")
     Path(args.scratch).mkdir(exist_ok=True)
-    modes = ["tick", "now"] if args.send == "both" else [args.send]
-    runs = [threading.Thread(target=run, args=(args, mode)) for mode in modes]
-    for r in runs:
-        r.start()
-    for r in runs:
-        r.join()
+    if args.send == "both":
+        # Two processes, as threads of one would hold each other up.
+        runs = [subprocess.Popen([sys.executable, __file__, *sys.argv[1:], "--send", mode]) for mode in ["tick", "now"]]
+        sys.exit(max([r.wait() for r in runs]))
+    # Lets the thread that reads replies in quickly while the sender waits.
+    sys.setswitchinterval(1e-5)
+    run(args, args.send)
 
 
 if __name__ == "__main__":
