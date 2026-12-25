@@ -180,6 +180,18 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   without gzip support and failed transfers use the ordinary files. Both
   paths share the same cache key. Run `node tools/web/test_boot_delivery.mjs`
   to check decoding, repeat loads and fallback without building the game.
+- After a deploy, a returning player downloads only the changed parts of the core
+  pack. `hash_names.py` cuts each core pack where its files start: a file of 32 KB or
+  more is a part of its own, small neighbours share one. The `.gz.bin` stays an
+  ordinary gzip file, with a zlib full flush after each part, so any run of parts
+  decompresses on its own. `<pack>.parts.json` lists their sizes and SHA-256
+  prefixes. The worker keeps that list with the pack, copies the parts both versions
+  share and requests the rest with HTTP Range. It checks every part's hash, copied
+  ones too. If anything doesn't match, or more than half the pack changed, it
+  downloads the whole file as on a first visit. `serve.py` and `http.server`
+  ignore Range, so there it always does. GitHub Pages compresses `.gz.bin` again
+  for clients that accept gzip; browsers ask for ranges uncompressed, and the
+  worker refuses a range whose `Content-Range` total isn't the plain file's size.
 - The big files are named after their content (`index.<hash>.pck`,
   `index.<hash>.side.wasm`, `racer_godot.<hash>.wasm`, `config.<hash>.js`, the
   fonts...; `hash_names.py`), and a service worker (`game/web/sw.js`) keeps them on

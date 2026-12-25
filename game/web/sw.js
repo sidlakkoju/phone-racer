@@ -57,8 +57,7 @@ async function keep(cache, url, response) {
 	if (!HASHED.test(new URL(url).pathname)) return true;
 	const mine = family(url);
 	for (const old of await cache.keys()) {
-		// Not this file, nor its own part list.
-		if (!old.url.startsWith(url) && HASHED.test(new URL(old.url).pathname) && family(old.url) === mine) await cache.delete(old);
+		if (old.url !== url && HASHED.test(new URL(old.url).pathname) && family(old.url) === mine) await cache.delete(old);
 	}
 	return true;
 }
@@ -75,21 +74,22 @@ function readParts(text) {
 	return { size: at, gzSize: gz + GZIP_END, parts };
 }
 
+// A pack's part list, or an empty one from a deployment that has none.
 async function fetchParts(url) {
-	const response = await fetch(url + PARTS, { cache: 'no-store' });
+	const response = await fetch(url + PARTS, { cache: 'no-store', priority: 'low' });
+	if (response.status === 404) return '{}';
 	if (response.status !== 200) throw new Error('No part list');
-	const text = await response.text();
-	readParts(text);
-	return text;
+	return response.text();
 }
 
-// Keeps the part list of a pack that is in the cache, for the next deploy. Without
-// one (an older deployment, no space) that deploy downloads the whole pack.
+// Keeps the part list of a pack that is in the cache, for the next deploy. It is
+// checked when used: with a bad or empty one, that deploy downloads the whole pack.
+// Keeping those too means no visit asks for the same list again.
 async function keepParts(cache, url, text) {
 	try {
 		if (await cache.match(url + PARTS, { ignoreVary: true })) return;
 		await cache.put(url + PARTS, new Response(text || await fetchParts(url), { headers: { 'Content-Type': 'application/json' } }));
-	} catch (e) { /* The next visit tries again. */ }
+	} catch (e) { /* Offline or out of space: the next visit tries again. */ }
 }
 
 // Builds a core pack from the parts it shares with the cached older version and the
@@ -127,9 +127,7 @@ async function patchPack(cache, url) {
 		const packed = await response.blob();
 		// A part ends on a flush, not a final block: 03 00 is an empty one.
 		const stream = new Blob([packed, new Uint8Array([3, 0])]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-		const raw = await new Response(stream).blob();
-		if (raw.size !== run.end - run.at) throw new Error('Wrong range size');
-		return raw;
+		return new Response(stream).blob();
 	}
 	const checked = [];
 	async function check() {
@@ -196,8 +194,8 @@ async function cacheFirst(event) {
 	const hit = await cache.match(url, { ignoreVary: true });
 	const core = CORE.test(new URL(url).pathname);
 	if (hit) {
-		// The list may be missing: an earlier version of this worker kept the pack, or
-		// the page closed first.
+		// The list is missing if an earlier version of this worker kept the pack, as on
+		// the first visit after it changed, or if the page closed first.
 		if (core) event.waitUntil(keepParts(cache, url));
 		return hit;
 	}
@@ -208,8 +206,10 @@ async function cacheFirst(event) {
 			loading.set(url, download);
 			event.waitUntil(download.then(async ({ respond, parts }) => {
 				const response = respond();
-				if (response.status === 200 && await keep(cache, url, response) && core) await keepParts(cache, url, parts);
-			}, () => {}).finally(() => loading.delete(url)));
+				const kept = response.status === 200 && await keep(cache, url, response);
+				loading.delete(url);
+				if (kept && core) await keepParts(cache, url, parts);
+			}).catch(() => {}).finally(() => loading.delete(url)));
 		}
 		const { respond } = await loading.get(url);
 		return respond();
