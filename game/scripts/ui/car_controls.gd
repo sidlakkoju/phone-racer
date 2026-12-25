@@ -66,7 +66,7 @@ var picker: CarPicker
 ## The part whose card is showing, "" for none.
 var open_id := ""
 var hover_id := ""
-## Where the card is drawn, and each of its buttons by setting, for tests.
+## Where the card is drawn, and each of its buttons by setting.
 var card_rect := Rect2()
 var buttons := {}
 var _act: CarActuators
@@ -95,8 +95,6 @@ func _ready() -> void:
 ## The car whose parts can be worked now, or null: the turntable car on the
 ## menu's car step, else the watched car, while no panel is in the way.
 func target() -> Car:
-	if drive == null:
-		return null
 	if drive.roadster_console != null or drive.settings_panel.visible or drive.tuning_panel.visible or drive.pause_menu.visible or drive.hud_layout.visible:
 		return null
 	if drive.touch != null and drive.touch.active() and not drive.touch.inspecting():
@@ -111,7 +109,7 @@ func target() -> Car:
 
 
 func in_menu() -> bool:
-	return drive != null and drive.menu.active
+	return drive.menu.active
 
 
 func _select(c: Car) -> void:
@@ -205,8 +203,6 @@ func _set_glow(id: String, level := 1.0, source: CarPicker = null) -> void:
 
 
 func _glow_meshes(id: String, g: float) -> void:
-	if _glow_picker == null:
-		return
 	for mi: MeshInstance3D in _glow_picker.meshes.get(id, []):
 		if not is_instance_valid(mi):
 			continue
@@ -247,18 +243,13 @@ static func apply_control(act: CarActuators, id: String, value: String) -> void:
 		saved[id] = value
 
 
-## Shows a part's card, or hides it when it is already showing. The leader
-## points at the given spot on the part (a mesh and a point in its frame), or
-## at the part's middle.
-func reveal(id: String, spot: Node3D = null, local := Vector3.ZERO) -> void:
-	if open_id == id and spot == null:
-		open_id = ""
-		return
-	if open_id != id:
-		springs.snap("card", 0.0)
-		_driven = 0.0
-		if touch_ui():
-			HapticsLink.tap()
+## Shows a part's card. The leader points at the given spot on the part (a mesh
+## and a point in its frame).
+func reveal(id: String, spot: Node3D, local: Vector3) -> void:
+	springs.snap("card", 0.0)
+	_driven = 0.0
+	if touch_ui():
+		HapticsLink.tap()
 	open_id = id
 	_spot = spot
 	_spot_local = local
@@ -272,11 +263,11 @@ func toggle(id: String) -> void:
 
 
 func touch_driving() -> bool:
-	return drive != null and drive.touch != null and drive.touch.visible
+	return drive.touch != null and drive.touch.visible
 
 
 func _display() -> RoadsterDisplay:
-	if drive == null or drive.roadster_console != null or drive.time.paused:
+	if drive.roadster_console != null or drive.time.paused:
 		return null
 	if not drive.camera.is_inside() or not drive.can_open_roadster():
 		return null
@@ -453,7 +444,6 @@ func _draw() -> void:
 	var head_w := maxf(Graphite.width(Graphite.display(), NAMES[id].to_upper(), name_size), Graphite.width(Graphite.title(500), _verb(id), verb_size))
 	var w := maxf(widest, head_w) + pad * 2.0
 	var h := pad + verb_size + 6.0 * z + name_size + 14.0 * z + rows.size() * (pill_h + pill_gap) - pill_gap + pad
-	# Above the car where there is room, else below it; the leader drops to the part.
 	var inside := cam is ChaseCamera and (cam as ChaseCamera).is_inside()
 	# The car at rest and the part as it is now, so a raised door or lid stays clear.
 	var outline := Rect2() if inside or picker == null else picker.screen_rect(cam).merge(picker.part_rect(id, cam))
@@ -573,7 +563,7 @@ func _right_edge() -> float:
 
 
 func _bounds() -> Rect2:
-	if drive != null and drive.touch != null:
+	if drive.touch != null:
 		return drive.touch.safe_rect()
 	return Rect2(Vector2.ZERO, size)
 
@@ -581,7 +571,7 @@ func _bounds() -> Rect2:
 # --- state text --------------------------------------------------------------
 
 func _moving(id: String) -> bool:
-	if _act == null or not id in BINARY:
+	if not id in BINARY:
 		return false
 	var s := _act.state(id)
 	return s > 0.0 and s < 1.0
@@ -590,8 +580,6 @@ func _moving(id: String) -> bool:
 func _verb(id: String) -> String:
 	if id == "display":
 		return "Cockpit"
-	if _act == null:
-		return ""
 	var c := _act.get_control(id)
 	if id in BINARY:
 		if _moving(id):

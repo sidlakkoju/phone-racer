@@ -27,13 +27,12 @@ func process() -> void:
 		if typeof(msg) != TYPE_DICTIONARY:
 			continue
 		if String(msg.get("op", "")).begins_with("menu_"):
-			if on_menu.is_valid():
-				on_menu.call(msg, command["ip"], command["port"])
+			on_menu.call(msg, command["ip"], command["port"])
 			continue
 		# Older controllers omit the target. A delayed slider event must
 		# never edit the next car after the menu selection changes.
 		var target := String(msg.get("target_car", ""))
-		if target != "" and prepare_car.is_valid() and not prepare_car.call(target, msg.get("op") == "schema"):
+		if target != "" and not prepare_car.call(target, msg.get("op") == "schema"):
 			continue
 		var index := int(msg.get("i", -1))
 		var valid_index := index >= 0 and index < schema.rows.size()
@@ -59,23 +58,18 @@ func process() -> void:
 			"goto":
 				on_goto.call(String(msg.get("to", "track")))
 			"racing_line":
-				if on_racing_line.is_valid():
-					on_racing_line.call()
+				on_racing_line.call()
 			"watch":
-				if on_watch.is_valid():
-					on_watch.call(int(msg.get("dir", 1)))
+				on_watch.call(int(msg.get("dir", 1)))
 			"overlay":
-				if on_overlay.is_valid():
-					on_overlay.call()
+				on_overlay.call()
 			"garage_close":
-				if on_garage_close.is_valid():
-					on_garage_close.call()
+				on_garage_close.call()
 			_:
 				continue
-		var full := schema.schema_dict()
 		if reply_schema:
-			_send_chunks(command, "schema", "rows", full["rows"])
-		_send_chunks(command, "values", "v", full["v"])
+			_send_chunks(command, "schema", "rows", schema.schema_dict()["rows"])
+		_send_chunks(command, "values", "v", schema.values())
 
 
 func _send_chunks(command: Dictionary, kind: String, key: String, items: Array) -> void:

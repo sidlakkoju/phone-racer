@@ -139,7 +139,8 @@ func cars() -> Array:
 	return out
 
 
-func _make_car(def: CarDefinition, paint: Color) -> Car:
+## A car that only stands there to be looked at. ShaderWarmup prepares the same one.
+static func parked_car(def: CarDefinition, paint: Color) -> Car:
 	var c := Car.new()
 	c.definition = def
 	c.tuning = def.load_tuning()
@@ -150,6 +151,11 @@ func _make_car(def: CarDefinition, paint: Color) -> Car:
 	c.freeze = true
 	c.collision_layer = 0
 	c.collision_mask = 0
+	return c
+
+
+func _make_car(def: CarDefinition, paint: Color) -> Car:
+	var c := parked_car(def, paint)
 	add_child(c)
 	_settle(c)
 	return c
@@ -254,30 +260,9 @@ func _place(c: Car, ground: Vector3, forward: Vector3) -> void:
 	c.global_transform = Transform3D(basis, ground - Vector3(0, c.visual_ground_offset(), 0))
 
 
-func _track_frame(s: float) -> Array:
-	return track_frame(drive.track, s)
-
-
 static func track_frame(track: RaceTrack, s: float) -> Array:
-	var n := track.points.size()
-	var s_at := track.surfaces.s_at
-	var t := fposmod(s, s_at[n])
-	var lo := 0
-	var hi := n
-	while hi - lo > 1:
-		var mid := (lo + hi) >> 1
-		if s_at[mid] <= t:
-			lo = mid
-		else:
-			hi = mid
-	var f := clampf((t - s_at[lo]) / maxf(s_at[lo + 1] - s_at[lo], 0.001), 0.0, 1.0)
-	var p := track.points[lo].lerp(track.points[(lo + 1) % n], f)
-	var tan := track.tangents[lo].lerp(track.tangents[(lo + 1) % n], f).normalized()
-	return [p, tan, tan.cross(Vector3.UP).normalized()]
-
-
-func _surface(p: Vector3) -> Vector3:
-	return surface_point(drive.track, p)
+	var fr := track.surfaces.frame_at_fi(track.surfaces.fi_at_s(s))
+	return [fr[0], fr[2], fr[1]]
 
 
 static func surface_point(track: RaceTrack, p: Vector3) -> Vector3:
@@ -437,9 +422,9 @@ func _garage(delta: float) -> Transform3D:
 	# over the centre line for the overview, without crossing the catch fence.
 	var middle := (CarCatalog.LINEUP.size() - 1) * 0.5
 	var station := GRID_NOSE - GRID_FIRST - lerpf(_pan, middle, _wide) * GRID_STEP
-	var fr := _track_frame(station)
+	var fr := track_frame(drive.track, station)
 	var lateral := -cos(_pan * PI) * GRID_SIDE * (1.0 - _wide)
-	var ground := _surface(fr[0] + fr[2] * lateral)
+	var ground := surface_point(drive.track, fr[0] + fr[2] * lateral)
 	var fwd: Vector3 = fr[1]
 	var side: Vector3 = fr[2]
 	key_light.global_transform = Transform3D(Basis.looking_at(Vector3.DOWN, fwd), ground + Vector3.UP * 9.0 - side * 2.0)
@@ -495,13 +480,12 @@ func _grid() -> Transform3D:
 	camera.h_offset = lerpf(camera.h_offset, -1.2, 1.0 - exp(-get_process_delta_time() * CAMERA_EASE))
 	if drive.menu.track_id() == "playground":
 		return _playground_start()
-	var length := drive.track.surfaces.s_at[drive.track.points.size()]
 	var slots := 1 + (int(drive.menu.settings().opponents) if drive.menu.mode() == "race" else 0)
-	var pole := _slot(length, 0)
+	var pole := grid_slot(drive.track, 0)
 	_place(display, pole[0], pole[1])
 	_show_grid(slots - 1)
 	for k in mini(slots - 1, grid_cars.size()):
-		var slot := _slot(length, k + 1)
+		var slot := grid_slot(drive.track, k + 1)
 		_place(grid_cars[k], slot[0], slot[1])
 	var view := grid_view(drive.track, sin(_t * 0.15) * 0.8)
 	return Transform3D(Basis.looking_at(view[1] - view[0], Vector3.UP), view[0])
@@ -517,10 +501,6 @@ func _playground_start() -> Transform3D:
 	var eye := ground + start.basis.z * 9.0 + start.basis.x * (5.0 + sin(_t * 0.15) * 0.8) + Vector3(0, 2.4, 0)
 	var look := ground - start.basis.z * 40.0 + Vector3(0, 6.0, 0)
 	return Transform3D(Basis.looking_at(look - eye, Vector3.UP), eye)
-
-
-func _slot(_length: float, k: int) -> Array:
-	return grid_slot(drive.track, k)
 
 
 func _show_grid(count: int) -> void:

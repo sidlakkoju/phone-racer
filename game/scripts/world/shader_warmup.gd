@@ -278,16 +278,7 @@ func _add_spares() -> void:
 			_kept_scenes[def.id] = def.model_scene()
 		if warmed_cars.get(def.id, "") == state_key():
 			continue
-		var c := Car.new()
-		c.definition = def
-		c.tuning = def.load_tuning()
-		c.body_color = def.paint(0)
-		c.contact_shadow = false
-		c.process_mode = Node.PROCESS_MODE_DISABLED
-		c.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		c.freeze = true
-		c.collision_layer = 0
-		c.collision_mask = 0
+		var c := Showroom.parked_car(def, def.paint(0))
 		# A frame for each car's scene and one for its graphics: the loading card or
 		# the busy card gets drawn in between.
 		_spares.add_child(c)

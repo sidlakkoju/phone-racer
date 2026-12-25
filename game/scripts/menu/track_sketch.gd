@@ -19,7 +19,6 @@ var result := {}
 
 var _name_edit: LineEdit
 var _shown := false
-var _touch_mouse := true
 var _remote_scale := 1.0
 var _remote_offset := Vector2.ZERO
 
@@ -28,7 +27,6 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
-	_touch_mouse = ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch", true)
 	_name_edit = MenuUi.name_field()
 	_name_edit.placeholder_text = "Track name"
 	_name_edit.text_submitted.connect(func(_t: String) -> void: save())
@@ -93,14 +91,10 @@ func clean() -> void:
 		error = true
 		return
 	var world: PackedVector2Array = result["outline"]
-	var src := _bounds(stroke)
-	var dst := _bounds(world)
-	var k := minf(src.size.x / maxf(dst.size.x, 1.0), src.size.y / maxf(dst.size.y, 1.0))
-	var off := src.get_center() - dst.get_center() * k
-	for p in world:
-		cleaned.append(p * k + off)
+	var xf := TrackCatalog.fit(TrackCatalog.bounds(world), TrackCatalog.bounds(stroke))
+	cleaned = xf * world
 	for m: Array in result["crossings"]:
-		crossing_marks.append([Vector2(m[0], m[1]) * k + off, int(m[2])])
+		crossing_marks.append([xf * Vector2(m[0], m[1]), int(m[2])])
 	var bridges := crossing_marks.filter(func(m: Array) -> bool: return m[1] == 0).size()
 	var tunnels := crossing_marks.size() - bridges
 	var parts := PackedStringArray(["%.1f km" % (float(result["length"]) / 1000.0)])
@@ -116,11 +110,7 @@ func clean() -> void:
 	springs.snap("reveal", 0.0)
 
 
-func save() -> void:
-	_save()
-
-
-func _save() -> Dictionary:
+func save() -> Dictionary:
 	if result.is_empty() or not result.get("ok", false):
 		_flash("Draw a loop first" if stroke.is_empty() else message)
 		return {"error": message}
@@ -135,7 +125,7 @@ func _save() -> Dictionary:
 func save_as(track_name: String) -> Dictionary:
 	if track_name.strip_edges() != "":
 		_name_edit.text = track_name
-	return _save()
+	return save()
 
 
 func load_stroke(points: PackedVector2Array, source: Vector2) -> void:
@@ -186,7 +176,7 @@ func back() -> void:
 func _flash(s: String) -> void:
 	message = s
 	error = true
-	springs.kick("shake", 1.0, 0.0)
+	springs.kick("shake", 1.0)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -209,21 +199,6 @@ func _gui_input(event: InputEvent) -> void:
 		hover = mm.position
 		if drawing:
 			_extend(mm.position)
-		accept_event()
-		return
-	if _touch_mouse:
-		return
-	var st := event as InputEventScreenTouch
-	if st != null and st.index == 0:
-		if st.pressed:
-			if not click_at(st.position) and canvas().has_point(st.position):
-				_start_stroke(st.position)
-		elif drawing:
-			_end_stroke()
-		accept_event()
-	var sd := event as InputEventScreenDrag
-	if sd != null and sd.index == 0 and drawing:
-		_extend(sd.position)
 		accept_event()
 
 
@@ -280,13 +255,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_:
 			return
 	get_viewport().set_input_as_handled()
-
-
-static func _bounds(p: PackedVector2Array) -> Rect2:
-	var r := Rect2(p[0], Vector2.ZERO)
-	for q in p:
-		r = r.expand(q)
-	return r
 
 
 func _seg_x() -> float:

@@ -10,8 +10,6 @@ const MAX_TEXT_WIDTH := 448.0
 const PAD := 26.0
 
 var _qr: QrCode
-var _url := ""
-var _hosts := ""
 var _font: Font
 var _hint_lines: PackedStringArray = []
 var _host_lines: PackedStringArray = []
@@ -35,41 +33,20 @@ func _ready() -> void:
 
 
 func refresh() -> void:
-	_url = PairingInfo.pairing_url(port)
-	_qr = QrCode.encode(_url)
+	_qr = QrCode.encode(PairingInfo.pairing_url(port))
 	var hosts := PairingInfo.local_hosts()
-	_hosts = ", ".join(hosts) if not hosts.is_empty() else "no network address"
 	var hint := "Scan with Roadster Racing Controller or Camera"
-	var host_text := "%s  port %d" % [_hosts, port]
+	var host_text := "%s  port %d" % [", ".join(hosts) if not hosts.is_empty() else "no network address", port]
 	if OS.has_feature("web"):
 		hint = "Scan with Roadster Racing Controller on your iPhone. The phone connects straight to this browser, so use the same Wi-Fi."
 		host_text = "Room %s" % WebPhoneLink.room
 	_width = maxf(qr_pixels, MAX_TEXT_WIDTH)
-	_hint_lines = _wrap(hint, _width)
-	_host_lines = _wrap(host_text, _width)
+	_hint_lines = Graphite.wrap(hint, _font, TEXT_SIZE, _width)
+	_host_lines = Graphite.wrap(host_text, _font, TEXT_SIZE, _width)
 	var lines := _hint_lines.size() + _host_lines.size()
 	custom_minimum_size = Vector2(_width + PAD * 2.0, qr_pixels + 104 + LINE_H * lines)
 	size = custom_minimum_size
 	queue_redraw()
-
-
-func _text_width(s: String) -> float:
-	return _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x
-
-
-func _wrap(s: String, max_w: float) -> PackedStringArray:
-	var lines: PackedStringArray = []
-	var line := ""
-	for word: String in s.split(" ", false):
-		var candidate := word if line == "" else line + " " + word
-		if line != "" and _text_width(candidate) > max_w:
-			lines.append(line)
-			line = word
-		else:
-			line = candidate
-	if line != "" or lines.is_empty():
-		lines.append(line)
-	return lines
 
 
 func _draw() -> void:
@@ -111,15 +88,3 @@ func _draw_qr(origin: Vector2) -> void:
 
 static func _in_eye(x: int, y: int, n: int) -> bool:
 	return (x < 7 and y < 7) or (x >= n - 7 and y < 7) or (x < 7 and y >= n - 7)
-
-
-func save_png(path: String, module_pixels := 8) -> Error:
-	var quiet := 4
-	var dim := (_qr.size + quiet * 2) * module_pixels
-	var image := Image.create(dim, dim, false, Image.FORMAT_L8)
-	image.fill(Color.WHITE)
-	for y in _qr.size:
-		for x in _qr.size:
-			if _qr.is_dark(x, y):
-				image.fill_rect(Rect2i((x + quiet) * module_pixels, (y + quiet) * module_pixels, module_pixels, module_pixels), Color.BLACK)
-	return image.save_png(path)

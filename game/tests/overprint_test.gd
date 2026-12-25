@@ -130,7 +130,6 @@ func _run() -> void:
 		_click(panel._overlay, "confirm_cancel")
 		_check(not panel.confirming and panel.visible, "Cancel dismisses only the reset dialog")
 	panel.visible = false
-	_check(panel._categories() == schema.categories(), "the driving panel retains the standard categories")
 	if rendered:
 		m.set_screen("track")
 		await _wait(75)

@@ -162,7 +162,7 @@ func _pick_car_before_ready() -> void:
 ## enters the tree, to build the track first.
 func resolve_track() -> void:
 	var id := track_choice
-	# The prototype pad and SKETCH_TRACK hand over a drawing directly; they win over
+	# Tests and SKETCH_TRACK hand over a drawing directly; they win over
 	# the saved choice when nothing picked a track explicitly. The saved choice only
 	# applies when the front end opens, so scripts and tests that drive straight away
 	# stay on the circuit.
@@ -280,7 +280,6 @@ func _ready() -> void:
 	camera.time = time
 	hud.car = car
 	hud.receiver = receiver
-	hud.camera = camera
 	hud.drive = self
 	tuning_panel.schema = schema
 	rig = GraphicsRig.new()
@@ -378,7 +377,7 @@ func prebuild() -> void:
 
 
 ## Which catalogue track this scene was built with: "circuit", "user:<id>", or
-## "sketch" for a drawing from the prototype pad or SKETCH_TRACK.
+## "sketch" for a drawing from a test or SKETCH_TRACK.
 func built_track_id() -> String:
 	return track.built_id
 
@@ -482,7 +481,7 @@ func _begin_build(id: String, screen: String, mode: String) -> void:
 	fresh.track_choice = id
 	var rt := fresh.get_node("RaceTrack") as RaceTrack
 	rt.track_id = id
-	# A track picked in the menu replaces a drawing handed over by the prototype pad.
+	# A track picked in the menu replaces a drawing handed over directly.
 	RaceTrack.sketch_stroke = PackedVector2Array()
 	var limits := CarLimits.new(car.tuning)
 	_next = fresh

@@ -74,7 +74,6 @@ The track step lists the built-in circuit, the player's saved tracks (name, leng
 ## Trying it
 
 - **In the game:** Track step → Draw a new track.
-- **Desktop drawing prototype:** `godot --path game res://scenes/sketch_pad.tscn`. Drag to draw, Enter to drive, 1/2/3 for 1.6/2.4/3.4 km.
 - **From a file:** `SKETCH_TRACK=stroke.json` (a JSON array of `[x, y]`) builds that drawing in place of the circuit, in the game or any test.
 - **Tuning the AI for it:** `SKETCH=stroke.json WORK=… INSTALL=0 racer_tune pipeline`, then `TRACK_TUNE=…/track_tune.tres` loads the tune in the game.
 

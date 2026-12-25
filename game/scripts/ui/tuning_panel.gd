@@ -1,7 +1,6 @@
 class_name TuningPanel
 extends MenuDraw
 
-const TOP := 40.0
 const TAP_SLOP := 12.0
 
 
@@ -68,39 +67,27 @@ func _notification(what: int) -> void:
 		hover = Vector2(-1, -1)
 
 
-func _has_point(point: Vector2) -> bool:
-	return _garage != null or panel_rect().has_point(point)
-
-
-func panel_rect() -> Rect2:
-	return Rect2(Vector2(MARGIN, TOP), Vector2(maxf(size.x - MARGIN * 2.0, 0.0), maxf(size.y - TOP - 24.0, 0.0)))
+# Touch insets the panel, but clicks in its margins are still the panel's.
+func _has_point(_point: Vector2) -> bool:
+	return true
 
 
 func _categories() -> Array:
-	if _garage != null:
-		return _garage.groups.keys()
-	return schema.categories() if schema != null else []
+	return _garage.groups.keys()
 
 
 func _category_name() -> String:
 	var cats := _categories()
-	if cats.is_empty():
-		return ""
 	category = clampi(category, 0, cats.size() - 1)
 	return cats[category]
 
 
 func _rows() -> Array:
-	var c := _category_name()
-	if _garage != null:
-		return _garage.groups.get(c, [])
-	return schema.rows_in(c) if c != "" else []
+	return _garage.groups[_category_name()]
 
 
 func selected_row() -> int:
 	var rows := _rows()
-	if rows.is_empty():
-		return -1
 	selected = clampi(selected, 0, rows.size() - 1)
 	return rows[selected]
 
@@ -109,30 +96,24 @@ func select_field(field_name: String) -> void:
 	var i := schema.find_row(field_name)
 	if i < 0:
 		return
-	category = _garage.section_of(i) if _garage != null else _categories().find(schema.category(i))
+	category = _garage.section_of(i)
 	selected = _rows().find(i)
-	if _garage != null:
-		_garage.room.inspection.focus(self)
+	_garage.room.inspection.focus(self)
 
 
 func set_category(index: int) -> void:
-	var count := _categories().size()
-	if count == 0:
-		return
-	category = posmod(index, count)
+	category = posmod(index, _categories().size())
 	selected = 0
-	if _garage != null:
-		_garage.room.inspection.focus(self)
+	_garage.room.inspection.focus(self)
 
 
 func _select(pos: int) -> void:
 	selected = pos
-	if _garage != null:
-		_garage.room.inspection.focus(self)
+	_garage.room.inspection.focus(self)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not visible or not event.is_pressed() or schema == null:
+	if not visible or not event.is_pressed():
 		return
 	var key := event as InputEventKey
 	if confirming:
@@ -146,14 +127,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var count := _rows().size()
 	match key.physical_keycode:
 		KEY_UP:
-			if count > 0:
-				_select(wrapi(selected - 1, 0, count))
+			_select(wrapi(selected - 1, 0, count))
 		KEY_DOWN:
-			if count > 0:
-				_select(wrapi(selected + 1, 0, count))
+			_select(wrapi(selected + 1, 0, count))
 		KEY_LEFT, KEY_RIGHT:
 			var row := selected_row()
-			if row >= 0 and not _fixed_shift(row):
+			if not _fixed_shift(row):
 				var scale := 10.0 if key.shift_pressed else (0.1 if key.alt_pressed else 1.0)
 				schema.nudge(row, -1.0 if key.physical_keycode == KEY_LEFT else 1.0, scale)
 				status = ""
@@ -179,7 +158,7 @@ func _save() -> void:
 
 
 func _reset_row(row: int) -> void:
-	if row >= 0 and not _fixed_shift(row):
+	if not _fixed_shift(row):
 		schema.reset(row)
 		status = ""
 
@@ -205,22 +184,12 @@ func _update(_delta: float) -> void:
 	_overlay.size = size
 
 
-func _total_changed() -> int:
-	var total := 0
-	for c: String in schema.categories():
-		total += schema.changed_count(c)
-	return total
-
-
 func _draw() -> void:
 	_begin()
-	if schema == null:
-		return
 	var k := spring("open", 1.0, 15.0, 0.75)
 	_fade = clampf(k, 0.0, 1.0)
-	if _garage != null:
-		_live = not confirming
-		_draw_garage()
+	_live = not confirming
+	_draw_garage()
 
 
 func _draw_confirm(c: MenuDraw) -> void:
@@ -269,7 +238,7 @@ func _gui_input(event: InputEvent) -> void:
 			_set_from_x(mm.position.x)
 		accept_event()
 		return
-	if _garage != null and not confirming and _garage.pointer(self, event):
+	if not confirming and _garage.pointer(self, event):
 		accept_event()
 		return
 	super._gui_input(event)
@@ -277,7 +246,7 @@ func _gui_input(event: InputEvent) -> void:
 
 func _set_from_x(x: float) -> void:
 	var i := selected_row()
-	if i < 0 or not _track.has_area():
+	if not _track.has_area():
 		return
 	var lo := schema.min_value(i)
 	var hi := schema.max_value(i)
@@ -300,21 +269,6 @@ func _set_toggle(v: int, i: int) -> void:
 	status = ""
 
 
-func _wrap(s: String, font: Font, font_size: int, max_w: float) -> PackedStringArray:
-	var lines: PackedStringArray = []
-	var line := ""
-	for word in s.split(" ", false):
-		var next := word if line == "" else line + " " + word
-		if Graphite.width(font, next, font_size) > max_w and line != "":
-			lines.append(line)
-			line = word
-		else:
-			line = next
-	if line != "":
-		lines.append(line)
-	return lines
-
-
 func _draw_garage() -> void:
 	var full := screen_rect()
 	var dark := a(Color(INK, 0.98))
@@ -334,7 +288,7 @@ func _draw_garage() -> void:
 	var save := Rect2(end - 276, 30, 142, 58)
 	button(Rect2(end - 118, 30, 118, 58), "Done", func() -> void: visible = false, false, true, "close")
 	button(save, "Save", _save, true, not confirming, "save")
-	button(Rect2(save.position.x - 158, 30, 142, 58), "Reset all", func() -> void: confirming = true, false, _total_changed() > 0, "reset_all")
+	button(Rect2(save.position.x - 158, 30, 142, 58), "Reset all", func() -> void: confirming = true, false, range(schema.rows.size()).any(schema.changed), "reset_all")
 	var title := status if status != "" else schema.car_name().to_upper() + ("   /   Unsaved" if schema.unsaved else "")
 	headline(Vector2(start, 68), Graphite.fit(title.to_upper(), Graphite.display(), 21, avail - 460), 21, Graphite.RED if status.begins_with("Save failed") else TEXT)
 	_garage.parts(self)
@@ -345,8 +299,6 @@ func _draw_garage() -> void:
 func _garage_menu(end: float) -> void:
 	var cats := _categories()
 	var row := selected_row()
-	if row < 0:
-		return
 	var fields := _rows()
 	var tabs := {}
 	if _category_name() == "Feedback":
@@ -424,7 +376,7 @@ func _garage_menu(end: float) -> void:
 
 
 func _fixed_shift(row: int) -> bool:
-	return _garage != null and schema.car.tuning.gear_ratios.size() == 1 and schema.field(row) in ["shift_up_rpm", "shift_down_rpm"]
+	return schema.car.tuning.gear_ratios.size() == 1 and schema.field(row) in ["shift_up_rpm", "shift_down_rpm"]
 
 
 func _garage_value(row: int) -> String:
@@ -441,8 +393,6 @@ func _garage_editor(x0: float, x1: float) -> void:
 	var row := selected_row()
 	_grab = Rect2()
 	_track = Rect2()
-	if row < 0:
-		return
 	var w := x1 - x0
 	var y := size.y - 160.0
 	var value := _garage_value(row)
@@ -478,7 +428,7 @@ func _garage_editor(x0: float, x1: float) -> void:
 		pill(Rect2(dx - 7, cy - 19, 14, 38), Color.WHITE)
 		button(Rect2(x0, cy - 26, 62, 52), "−", _step.bind(row, -1.0), false, true, "less")
 		button(Rect2(x1 - 62, cy - 26, 62, 52), "+", _step.bind(row, 1.0), false, true, "more")
-	var lines := _wrap(schema.help(row), Graphite.title(550), 21, w - 290)
+	var lines := Graphite.wrap(schema.help(row), Graphite.title(550), 21, w - 290)
 	for i in mini(2, lines.size()):
 		Graphite.text(self, Vector2(x0, y + 110 + i * 25), lines[i], Graphite.title(550), 21, a(TEXT))
 	button(Rect2(x1 - 267, y + 89, 100, 48), "Reset", _reset_row.bind(row), false, schema.changed(row), "reset")

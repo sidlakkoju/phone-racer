@@ -428,8 +428,8 @@ func frame_at_fi(fi: float) -> Array:
 	var i0 := posmod(int(f), n)
 	var i1 := (i0 + 1) % n
 	var p := track.points[i0].lerp(track.points[i1], t)
-	var side := track.tangents[i0].lerp(track.tangents[i1], t).cross(Vector3.UP).normalized()
-	return [p, side]
+	var tangent := track.tangents[i0].lerp(track.tangents[i1], t)
+	return [p, tangent.cross(Vector3.UP).normalized(), tangent.normalized()]
 
 
 func _load_pit() -> void:

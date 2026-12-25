@@ -90,6 +90,19 @@ static func outline(id: String) -> PackedVector2Array:
 	return _builtin_outline
 
 
+static func bounds(points: PackedVector2Array) -> Rect2:
+	var r := Rect2(points[0], Vector2.ZERO)
+	for p in points:
+		r = r.expand(p)
+	return r
+
+
+## Scales `from` to fit inside `to`, centred. For drawing a track in a rectangle.
+static func fit(from: Rect2, to: Rect2) -> Transform2D:
+	var k := minf(to.size.x / maxf(from.size.x, 1.0), to.size.y / maxf(from.size.y, 1.0))
+	return Transform2D(0.0, Vector2(k, k), 0.0, to.get_center() - from.get_center() * k)
+
+
 static func start(id: String, track: RaceTrack) -> Vector3:
 	if id == "playground":
 		return Playground.spawn_transform().origin - Vector3(0, 0.7, 0)

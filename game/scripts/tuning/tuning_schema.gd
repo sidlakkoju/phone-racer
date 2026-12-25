@@ -183,42 +183,32 @@ func max_value(i: int) -> float:
 
 
 func _meta(i: int) -> Array:
-	return META.get(field(i), [])
+	return META[field(i)]
 
 
 func category(i: int) -> String:
-	var m := _meta(i)
-	return String(m[0]) if m.size() > 0 else group(i)
+	return String(_meta(i)[0])
 
 
 func label(i: int) -> String:
-	var m := _meta(i)
-	return String(m[1]) if m.size() > 1 else pretty(field(i))
+	return String(_meta(i)[1])
 
 
 func unit(i: int) -> String:
-	var m := _meta(i)
-	return String(m[2]) if m.size() > 2 else ""
+	return String(_meta(i)[2])
 
 
 func help(i: int) -> String:
-	var m := _meta(i)
-	return String(m[3]) if m.size() > 3 else ""
+	return String(_meta(i)[3])
 
 
 func display_scale(i: int) -> float:
-	var m := _meta(i)
-	return float(m[4]) if m.size() > 4 else 1.0
+	return float(_meta(i)[4])
 
 
 func precision(i: int) -> int:
 	var m := _meta(i)
 	return int(m[5]) if m.size() > 5 else decimals(step(i) * display_scale(i))
-
-
-static func pretty(name: String) -> String:
-	var s := name.replace("_", " ").strip_edges()
-	return s.left(1).to_upper() + s.substr(1)
 
 
 static func decimals(display_step: float) -> int:
@@ -255,9 +245,6 @@ func categories() -> Array:
 			if category(i) == c:
 				out.append(c)
 				break
-	for i in rows.size():
-		if not out.has(category(i)):
-			out.append(category(i))
 	return out
 
 
@@ -289,20 +276,16 @@ func _target(i: int) -> Resource:
 
 
 func value(i: int) -> float:
-	var target := _target(i)
-	return float(target.get(rows[i][2])) if target else 0.0
+	return float(_target(i).get(rows[i][2]))
 
 
 func default_value(i: int) -> float:
-	var d: Resource = _defaults.get(rows[i][1])
-	return float(d.get(rows[i][2])) if d else 0.0
+	return float(_defaults[rows[i][1]].get(rows[i][2]))
 
 
 func set_value(i: int, v: float) -> void:
 	var row: Array = rows[i]
 	var target := _target(i)
-	if target == null:
-		return
 	if is_toggle(i):
 		v = 1.0 if v > 0.5 else 0.0
 	else:
@@ -330,11 +313,6 @@ func reset_all() -> void:
 		reset(i)
 
 
-func reset_category(cat: String) -> void:
-	for i in rows_in(cat):
-		reset(i)
-
-
 func save() -> String:
 	var failed: PackedStringArray = []
 	for key in _targets:
@@ -349,7 +327,7 @@ func save() -> String:
 
 
 func car_name() -> String:
-	return car.definition.name_shown() if car != null and car.definition != null else ""
+	return car.definition.name_shown()
 
 
 func row_dict(i: int) -> Dictionary:
@@ -363,9 +341,7 @@ func row_dict(i: int) -> Dictionary:
 		out["k"] = display_scale(i)
 	if _meta(i).size() > 5:
 		out["p"] = precision(i)
-	var order := CATEGORIES.find(category(i))
-	if order >= 0:
-		out["co"] = order
+	out["co"] = CATEGORIES.find(category(i))
 	return out
 
 

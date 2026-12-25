@@ -94,7 +94,7 @@ func _draw() -> void:
 	_fade = 1.0
 	var list := items()
 	var pitch := 62.0
-	var h := 100.0 + list.size() * pitch + (16.0 if touch_ui() else 52.0)
+	var h := 100.0 + list.size() * pitch + 52.0
 	var r := Rect2(Vector2(size.x * 0.5 - WIDTH * 0.5, size.y * 0.5 - h * 0.5), Vector2(WIDTH, h))
 	hit(Rect2(Vector2.ZERO, size), func() -> void: pass)
 	layer(k, Vector2(0, (1.0 - k) * 22.0), 0.95 + 0.05 * k, r.get_center())
@@ -114,6 +114,5 @@ func _draw() -> void:
 		var col := Color(0.9, 0.9, 0.9).lerp(Graphite.INK, on)
 		heading(Vector2(rr.position.x + 20, rr.get_center().y + 7), list[i][1], 18, col, rr.size.x - 68)
 		label_c(Vector2(rr.end.x - 26, rr.get_center().y + 7), "›", 22, col, 700)
-	if not touch_ui():
-		caps(Vector2(r.position.x + 32, r.end.y - 24), "↑↓ select   ⏎ choose   P or esc resume", Color(1, 1, 1, 0.55), 13)
+	caps(Vector2(r.position.x + 32, r.end.y - 24), "↑↓ select   ⏎ choose   P or esc resume", Color(1, 1, 1, 0.55), 13)
 	end_layer()

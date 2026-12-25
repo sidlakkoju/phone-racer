@@ -4,13 +4,6 @@ extends MenuDraw
 enum FlightMode { ABSOLUTE, RELATIVE, IMU }
 
 const BUTTON_RESET := 1
-const BUTTON_PAUSE := 2
-const BUTTON_REWIND := 4
-const BUTTON_CAMERA_RESET := 16
-const BUTTON_ORBIT := 32
-const BUTTON_GLANCE := 64
-const BUTTON_NEXT_VIEW := 128
-const BUTTON_LOOK_BACK := 256
 const PULSE := 0.2
 const PULSE_GAP := 0.05
 const LOST_RELEASE := 40.0
@@ -105,8 +98,7 @@ var _inspect_mode := -1
 
 
 static func apply_ui_scale(root: Window) -> void:
-	var height := int(OS.get_environment("PHONE_RACER_UI_HEIGHT")) if OS.get_environment("PHONE_RACER_UI_HEIGHT").is_valid_int() else UI_HEIGHT
-	root.content_scale_size = Vector2i(roundi(height * 16.0 / 9.0), height)
+	root.content_scale_size = Vector2i(roundi(UI_HEIGHT * 16.0 / 9.0), UI_HEIGHT)
 
 
 func _ready() -> void:
@@ -117,18 +109,16 @@ func _ready() -> void:
 
 
 func active() -> bool:
-	if drive == null or drive.menu == null:
-		return false
 	return drive.roadster_console == null and not drive.menu.active and not drive.settings_panel.visible and not drive.tuning_panel.visible
 
 
 func paused() -> bool:
-	return drive != null and drive.time != null and drive.time.paused
+	return drive.time.paused
 
 
 func sheet_open() -> bool:
-	var t := drive.time if drive != null else null
-	return t != null and t.paused and not t.rewinding and not t.frozen
+	var t := drive.time
+	return t.paused and not t.rewinding and not t.frozen
 
 
 func inspecting() -> bool:
@@ -140,7 +130,7 @@ func look_around() -> void:
 	submenu = ""
 	inspect = true
 	var cam := drive.camera
-	if cam != null and cam.mode in [ChaseCamera.HOOD, ChaseCamera.COCKPIT, ChaseCamera.BUMPER]:
+	if cam.mode in [ChaseCamera.HOOD, ChaseCamera.COCKPIT, ChaseCamera.BUMPER]:
 		_inspect_mode = cam.mode
 		cam.set_mode(ChaseCamera.CHASE)
 
@@ -150,7 +140,7 @@ func end_look_around() -> void:
 		return
 	inspect = false
 	springs.snap("sheet", 0.0)
-	if _inspect_mode >= 0 and drive.camera != null:
+	if _inspect_mode >= 0:
 		drive.camera.set_mode(_inspect_mode)
 	_inspect_mode = -1
 
@@ -159,12 +149,8 @@ func recenter() -> void:
 	_center = _raw
 
 
-func tilt_degrees() -> float:
-	return rad_to_deg(steer)
-
-
 func rewind_offered() -> bool:
-	if sheet_open() or drive == null or drive.time == null:
+	if sheet_open():
 		return false
 	return drive.time.frozen or drive.time.rewinding or _clock < _incident_until
 
@@ -199,21 +185,19 @@ func _update(delta: float) -> void:
 
 
 func _inset_menus() -> void:
-	if drive == null or size.x <= 0.0:
+	if size.x <= 0.0:
 		return
-	var safe := _safe()
+	var safe := safe_rect()
 	var side := maxf(safe.position.x, size.x - safe.end.x)
 	side = maxf(side - MenuDraw.MARGIN * 0.5, 0.0)
 	for c: Control in [drive.menu_ui, drive.track_sketch, drive.pause_menu, drive.settings_panel, drive.tuning_panel]:
-		if c != null and not is_equal_approx(c.offset_left, side):
+		if not is_equal_approx(c.offset_left, side):
 			c.offset_left = side
 			c.offset_right = -side
 
 
 func _inset_hud(on: bool) -> void:
-	var hud := drive.hud if drive != null else null
-	if hud == null:
-		return
+	var hud := drive.hud
 	if not on or _l.is_empty():
 		hud.compact = false
 		if hud.scale != Vector2.ONE:
@@ -251,20 +235,20 @@ func _read_tilt(delta: float) -> float:
 
 
 func _watch_countdown() -> void:
-	var race := drive.race if drive != null else null
-	var counting := race != null and race.in_race() and race.state == RaceDirector.State.COUNTDOWN
+	var race := drive.race
+	var counting := race.in_race() and race.state == RaceDirector.State.COUNTDOWN
 	if counting and not _countdown_seen:
 		recenter()
 	_countdown_seen = counting
 
 
 func _watch_incidents(delta: float) -> void:
-	var car := drive.car if drive != null else null
-	var race := drive.race if drive != null else null
-	var fresh := drive == null or drive.time == null or drive.time.history_seconds() < 1.0
-	if fresh or (race != null and race.in_race() and race.state == RaceDirector.State.COUNTDOWN):
+	var car := drive.car
+	var race := drive.race
+	var fresh := drive.time.history_seconds() < 1.0
+	if fresh or (race.in_race() and race.state == RaceDirector.State.COUNTDOWN):
 		_incident_until = -1.0
-	if car == null or not _active or paused() or delta <= 0.0:
+	if not _active or paused() or delta <= 0.0:
 		_prev_speed = 0.0
 		return
 	var v := car.linear_velocity
@@ -295,11 +279,11 @@ func _feed() -> void:
 			if _owned("fly"):
 				held |= PhoneReceiver.FLY
 		if _owned("rewind"):
-			held |= BUTTON_REWIND
+			held |= TimeControl.BUTTON_REWIND
 		if _owned("look_back"):
-			held |= BUTTON_LOOK_BACK
+			held |= ChaseCamera.BUTTON_LOOK_BACK
 		if _held:
-			held |= BUTTON_ORBIT
+			held |= ChaseCamera.BUTTON_ORBIT
 		for bit: int in _pulse_queue.keys():
 			if _clock >= float(_pulses.get(bit, -1.0)) + PULSE_GAP:
 				_pulse_queue.erase(bit)
@@ -317,9 +301,8 @@ func _feed() -> void:
 		throttle = 0.0
 		brake = 0.0
 	buttons = held
-	if drive != null and drive.receiver != null:
-		drive.receiver.flight_stick = _stick_input()
-		drive.receiver.feed(steer, throttle, brake, held, _yaw if _held else 0.0, _pitch if _held else 0.0, _zoom if _held else 1.0)
+	drive.receiver.flight_stick = _stick_input()
+	drive.receiver.feed(steer, throttle, brake, held, _yaw if _held else 0.0, _pitch if _held else 0.0, _zoom if _held else 1.0)
 
 
 func _stick_input() -> Vector2:
@@ -384,10 +367,6 @@ func _unit() -> float:
 
 
 func safe_rect() -> Rect2:
-	return _safe()
-
-
-func _safe() -> Rect2:
 	var win := Vector2(DisplayServer.window_get_size())
 	var full := Rect2(Vector2.ZERO, size)
 	var fake := OS.get_environment("PHONE_RACER_SAFE_INSET")
@@ -407,7 +386,7 @@ func _safe() -> Rect2:
 func _layout() -> Dictionary:
 	var s := size
 	var u := _unit()
-	var safe := _safe()
+	var safe := safe_rect()
 	var left := maxf(safe.position.x, 12.0 * u)
 	var right := maxf(s.x - safe.end.x, 12.0 * u)
 	var top := maxf(safe.position.y, 12.0 * u)
@@ -484,9 +463,7 @@ func _layout() -> Dictionary:
 
 
 func _speedo_rect() -> Rect2:
-	var hud := drive.hud if drive != null else null
-	if hud == null:
-		return Rect2(size.x * 0.5 - 80.0, size.y - 70.0, 160.0, 64.0)
+	var hud := drive.hud
 	var r := hud.speedo_rect()
 	return Rect2(hud.position + r.position * hud.scale, r.size * hud.scale)
 
@@ -505,7 +482,6 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _notification(what: int) -> void:
-	super._notification(what)
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
 		_release_all()
 		_mouse_index = -1
@@ -607,7 +583,7 @@ func _down(index: int, p: Vector2) -> bool:
 		return _sheet_down(index, p)
 	if _r("pause").grow(8.0 * _l["u"]).has_point(p):
 		_claim(index, "btn:pause", p)
-		springs.kick("press:pause", 0.9, 0.0)
+		springs.kick("press:pause", 0.9)
 		return true
 	if rewind_offered() and _r("rewind_pill").grow(6.0 * _l["u"]).has_point(p):
 		if not _owned("rewind"):
@@ -626,7 +602,7 @@ func _down(index: int, p: Vector2) -> bool:
 			HapticsLink.tap()
 			return true
 	var cards := drive.car_controls
-	if cards != null and drive.camera.is_inside():
+	if drive.camera.is_inside():
 		if cards.open_id == "display" and cards.card_rect.has_point(p):
 			_claim(index, "display_card", p)
 			return true
@@ -673,15 +649,15 @@ func _sheet_down(index: int, p: Vector2) -> bool:
 			return true
 	if _r("resume").has_point(p):
 		_claim(index, "btn:resume", p)
-		springs.kick("press:resume", 0.95, 0.0)
+		springs.kick("press:resume", 0.95)
 		return true
 	if _r("layout").has_point(p):
 		_claim(index, "btn:layout", p)
-		springs.kick("press:layout", 0.95, 0.0)
+		springs.kick("press:layout", 0.95)
 		return true
 	if _r("look").has_point(p):
 		_claim(index, "btn:look", p)
-		springs.kick("press:look", 0.95, 0.0)
+		springs.kick("press:look", 0.95)
 		return true
 	for it: Array in TILES:
 		var key := String(it[0])
@@ -696,24 +672,21 @@ func _sheet_down(index: int, p: Vector2) -> bool:
 		_claim(index, "none", p)
 		return true
 	submenu = ""
-	if _view.is_empty() and _clock - _last_look_tap < DOUBLE_TAP and p.distance_to(_last_look_at) < TAP_TRAVEL * 2.0 * float(_l["u"]):
-		_reset_look()
-		_claim(index, "none", p)
-		return true
-	_claim(index, "look", p)
-	_view[index] = p
-	_held = true
-	return true
+	return _look_down(index, p)
 
 
 func _inspect_down(index: int, p: Vector2) -> bool:
 	if _r("done").grow(8.0 * _l["u"]).has_point(p):
 		_claim(index, "btn:done", p)
-		springs.kick("press:done", 0.95, 0.0)
+		springs.kick("press:done", 0.95)
 		return true
-	if drive.car_controls != null and drive.car_controls.press_card(p):
+	if drive.car_controls.press_card(p):
 		_claim(index, "card", p)
 		return true
+	return _look_down(index, p)
+
+
+func _look_down(index: int, p: Vector2) -> bool:
 	if _view.is_empty() and _clock - _last_look_tap < DOUBLE_TAP and p.distance_to(_last_look_at) < TAP_TRAVEL * 2.0 * float(_l["u"]):
 		_reset_look()
 		_claim(index, "none", p)
@@ -756,12 +729,11 @@ func _up(index: int, p: Vector2, canceled: bool) -> bool:
 	var t: Dictionary = _touches[index]
 	_touches.erase(index)
 	var owner: String = t["owner"]
-	var inside := not canceled
 	var u: float = _l.get("u", 1.0)
 	if owner == "look":
 		_view.erase(index)
 		if not _view_live and (t["start"] as Vector2).distance_to(p) < TAP_TRAVEL * u and not canceled:
-			if inspecting() and drive.car_controls != null and drive.car_controls.tap(t["start"]):
+			if inspecting() and drive.car_controls.tap(t["start"]):
 				_last_look_tap = -10.0
 			else:
 				_last_look_tap = _clock
@@ -772,7 +744,7 @@ func _up(index: int, p: Vector2, canceled: bool) -> bool:
 			_pending_move = Vector2.ZERO
 			_pending_scale = 1.0
 		return true
-	if not inside:
+	if canceled:
 		return true
 	var grow := 12.0 * u
 	if owner == "map":
@@ -786,7 +758,7 @@ func _up(index: int, p: Vector2, canceled: bool) -> bool:
 	elif owner == "center":
 		if p.distance_to(t["start"]) < TAP_TRAVEL * u:
 			HapticsLink.tap()
-			_pulse(BUTTON_NEXT_VIEW)
+			_pulse(ChaseCamera.BUTTON_NEXT_VIEW)
 			_show_toast("camera")
 	elif owner.begins_with("btn:"):
 		var key := owner.substr(4)
@@ -810,7 +782,7 @@ func _press(key: String) -> void:
 	HapticsLink.tap()
 	match key:
 		"pause", "resume":
-			_pulse(BUTTON_PAUSE)
+			_pulse(TimeControl.BUTTON_PAUSE)
 		"layout":
 			drive.hud_layout.open()
 		"look":
@@ -825,17 +797,17 @@ func _tile(key: String) -> void:
 		"restart":
 			drive.goto(drive.place)
 		"reset":
-			_pulse(BUTTON_PAUSE)
+			_pulse(TimeControl.BUTTON_PAUSE)
 			_pulse(BUTTON_RESET)
 		"camera":
-			_pulse(BUTTON_NEXT_VIEW)
+			_pulse(ChaseCamera.BUTTON_NEXT_VIEW)
 		"line":
 			drive.toggle_racing_line()
 		"center":
 			recenter()
 			_show_toast("centered")
 		"modes":
-			submenu = "" if submenu == "modes" else "modes"
+			submenu = "modes"
 		"tune":
 			drive.tuning_panel.visible = true
 		"settings":
@@ -897,7 +869,7 @@ func _view_drag(move: Vector2, scale: float) -> void:
 
 func _reset_look() -> void:
 	_end_look()
-	_pulse(BUTTON_CAMERA_RESET)
+	_pulse(ChaseCamera.BUTTON_CAMERA_RESET)
 	HapticsLink.tap()
 
 
@@ -1011,15 +983,11 @@ func _draw_stick(u: float) -> void:
 	draw_circle(c + offset * radius * 0.68, radius * 0.32, Graphite.CREAM if offset.is_zero_approx() else Graphite.AMBER, true, -1, true)
 
 
-func _shadow_text(pos: Vector2, s: String, font: Font, size_px: int, col: Color, centered := true) -> void:
+func _shadow_text(pos: Vector2, s: String, font: Font, size_px: int, col: Color) -> void:
 	var u: float = _l["u"]
 	var shade := Color(0, 0, 0, 0.45 * col.a)
-	if centered:
-		Graphite.text_c(self, pos + Vector2(0, 1.5 * u), s, font, size_px, a(shade))
-		Graphite.text_c(self, pos, s, font, size_px, a(col))
-	else:
-		Graphite.text(self, pos + Vector2(0, 1.5 * u), s, font, size_px, a(shade))
-		Graphite.text(self, pos, s, font, size_px, a(col))
+	Graphite.text_c(self, pos + Vector2(0, 1.5 * u), s, font, size_px, a(shade))
+	Graphite.text_c(self, pos, s, font, size_px, a(col))
 
 
 func _draw_pause_button() -> void:
@@ -1027,7 +995,7 @@ func _draw_pause_button() -> void:
 	var u := r.size.y / PAUSE_SIZE
 	var c := r.get_center()
 	var rad := 20.0 * u * press("pause")
-	var moving := drive != null and drive.car != null and drive.car.linear_velocity.length() > 8.0
+	var moving := drive.car.linear_velocity.length() > 8.0
 	var k := spring("pause_a", 0.7 if moving else 1.0, 6.0, 1.0)
 	var saved := _fade
 	_fade = k
@@ -1101,7 +1069,7 @@ func _draw_rewind_pill() -> void:
 	u *= factor
 	if k < 0.01:
 		return
-	var holding := _owned("rewind") or (drive.time != null and drive.time.rewinding)
+	var holding := _owned("rewind") or drive.time.rewinding
 	var r := _scaled(_r("rewind_pill"), 0.8 + 0.2 * k)
 	r.position.y += (1.0 - k) * 16.0 * u
 	var saved := _fade
@@ -1131,7 +1099,7 @@ func _draw_toast() -> void:
 	elif _clock < _toast_until:
 		match _toast:
 			"camera":
-				text = "Camera · " + (drive.camera.mode_name() if drive != null and drive.camera != null else "")
+				text = "Camera · " + drive.camera.mode_name()
 			"centered":
 				text = "Steering centred"
 	var k := spring("toast", 1.0 if text != "" else 0.0, 20.0, 0.7)
@@ -1151,7 +1119,7 @@ func _draw_toast() -> void:
 func _draw_coach() -> void:
 	var k := spring("coach", 1.0 if coach_showing() and not _r("stick").has_area() else 0.0, 8.0, 1.0)
 	# A cockpit card can sit over the throttle hint as well as the centre.
-	var card := drive.car_controls != null and drive.car_controls.open_id != ""
+	var card := drive.car_controls.open_id != ""
 	k *= 1.0 - spring("coach_card", 1.0 if card else 0.0, 20.0, 1.0)
 	if k < 0.01:
 		return
@@ -1232,15 +1200,13 @@ func _draw_inspect() -> void:
 	var cx := dr.position.x + 22.0 * u
 	draw_polyline(PackedVector2Array([Vector2(cx + k * 0.45, c.y - k), Vector2(cx - k * 0.55, c.y), Vector2(cx + k * 0.45, c.y + k)]), a(Color.WHITE), 2.0 * u, true)
 	Graphite.text(self, Vector2(cx + 12.0 * u, c.y + 5.0 * u), "DONE", Graphite.display(), _px(13), a(Color.WHITE))
-	var parts := drive.car_controls != null and drive.car_controls.picker != null
+	var parts := drive.car_controls.picker != null
 	var hint := "DRAG TO LOOK AROUND · PINCH TO ZOOM · " + ("TAP A PART TO WORK IT" if parts else "DOUBLE-TAP TO RESET")
 	_shadow_text(Vector2(size.x * 0.5, size.y - 18.0 * u), hint, Graphite.caps(), _px(9), Color(1, 1, 1, 0.85))
 
 
 func _sheet_detail() -> String:
-	if drive == null:
-		return ""
-	if drive.race != null and drive.race.in_race():
+	if drive.race.in_race():
 		var me := drive.race.player
 		if drive.race.hot_lap:
 			return "AI hot lap"
@@ -1258,7 +1224,7 @@ func _draw_tile(key: String, title: String) -> void:
 	var u: float = _l["u"]
 	var r := _r("tile:" + key)
 	var held := _touches.values().any(func(t: Dictionary) -> bool: return t["owner"] == "tile:" + key or (key == "rewind" and t["owner"] == "rewind"))
-	var on := (key == "line" and drive.line_view != null and drive.line_view.visible) or (key == "modes" and submenu == "modes")
+	var on := key == "line" and drive.line_view.visible
 	var rr := _scaled(r, 0.95 if held else 1.0)
 	pill(rr, Color.WHITE if on else Color(1, 1, 1, 0.16 if held else 0.08))
 	var fg := Graphite.INK if on else Color.WHITE
@@ -1276,9 +1242,9 @@ func _tile_sub(key: String) -> String:
 		"restart":
 			return "race" if drive.place == "race" else ("lap" if drive.place in ["solo", "hotlap", "hotlap_level"] else "to start")
 		"camera":
-			return drive.camera.mode_name() if drive.camera != null else ""
+			return drive.camera.mode_name()
 		"line":
-			return "on" if drive.line_view != null and drive.line_view.visible else "off"
+			return "on" if drive.line_view.visible else "off"
 		"center":
 			return "tilt"
 		"modes":
@@ -1293,7 +1259,7 @@ func _tile_icon(key: String, c: Vector2, s: float, col: Color) -> void:
 		"rewind":
 			_icon_rewind(c, s, col)
 		"restart":
-			_icon_reset(c, s, col, 0.0)
+			_icon_reset(c, s, col)
 		"reset":
 			draw_rect(Rect2(c + Vector2(-s, -s * 0.2), Vector2(s * 2.0, s * 0.8)), k, false, w)
 			draw_circle(c + Vector2(-s * 0.55, s * 0.75), s * 0.28, k, true, -1.0, true)
@@ -1352,10 +1318,10 @@ func _icon_camera(c: Vector2, s: float, col: Color) -> void:
 	draw_rect(Rect2(c + Vector2(-s * 0.35, -s * 0.85), Vector2(s * 0.7, s * 0.25)), a(col))
 
 
-func _icon_reset(c: Vector2, s: float, col: Color, turn: float) -> void:
+func _icon_reset(c: Vector2, s: float, col: Color) -> void:
 	var w := maxf(s * 0.24, 1.5)
-	draw_arc(c, s * 0.85, turn + PI * 0.15, turn + PI * 1.75, 24, a(col), w, true)
-	var tip := c + Vector2.from_angle(turn + PI * 0.15) * s * 0.85
-	var dir := Vector2.from_angle(turn + PI * 0.15 + PI * 0.5)
-	var side := Vector2.from_angle(turn + PI * 0.15)
+	draw_arc(c, s * 0.85, PI * 0.15, PI * 1.75, 24, a(col), w, true)
+	var tip := c + Vector2.from_angle(PI * 0.15) * s * 0.85
+	var dir := Vector2.from_angle(PI * 0.15 + PI * 0.5)
+	var side := Vector2.from_angle(PI * 0.15)
 	draw_colored_polygon(PackedVector2Array([tip - dir * s * 0.45, tip + side * s * 0.4 + dir * s * 0.1, tip - side * s * 0.4 + dir * s * 0.1]), a(col))
