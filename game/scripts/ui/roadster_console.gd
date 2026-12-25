@@ -180,6 +180,35 @@ func _input(event: InputEvent) -> void:
 		_move(event.index + 1, to_local(event.position))
 
 
+## Step to the nearest control in a direction, from a controller without a pointer.
+func navigate(action: String) -> void:
+	if action == "back":
+		close()
+		return
+	if action == "select":
+		if hits.has(_hover):
+			activate(_hover)
+		return
+	var directions := {"up": Vector2.UP, "down": Vector2.DOWN, "left": Vector2.LEFT, "right": Vector2.RIGHT}
+	if not directions.has(action) or hits.is_empty():
+		return
+	if not hits.has(_hover):
+		_hover = "page/" + page if hits.has("page/" + page) else String(hits.keys()[0])
+		return
+	var way: Vector2 = directions[action]
+	var from := (hits[_hover] as Rect2).get_center()
+	var best := INF
+	for id: String in hits:
+		var to := (hits[id] as Rect2).get_center() - from
+		var ahead := to.dot(way)
+		if ahead < 1.0:
+			continue
+		var cost := ahead + 2.5 * absf(to.dot(way.orthogonal()))
+		if cost < best:
+			best = cost
+			_hover = id
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
 		_pointer = -1

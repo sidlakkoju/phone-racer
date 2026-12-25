@@ -555,10 +555,97 @@ func _send_sketch(ip: String, port: int, extra := {}) -> void:
 	drive.receiver.send_message(ip, port, TYPE_TRACKS, JSON.stringify(body).to_utf8_buffer())
 
 
+# The phone follows the topmost panel. An empty screen means driving.
+func phone_screen() -> String:
+	if drive.roadster_console != null:
+		return "display"
+	if drive.hud_layout.visible:
+		return "layout"
+	if drive.settings_panel.visible:
+		var graphics := drive.settings_panel.graphics_panel
+		return "graphics" if graphics != null and graphics.visible else "settings"
+	if drive.tuning_panel.visible:
+		return "confirm" if drive.tuning_panel.confirming else "tuning"
+	if active:
+		if not drive.menu_ui.dialog.is_empty():
+			return String(drive.menu_ui.dialog["kind"])
+		if drive.showroom.rims_open:
+			return "rims"
+		if drive.showroom.lineup:
+			return "lineup"
+		return screen
+	if drive.pause_menu.wanted():
+		return "pause"
+	if drive.hud.results_ready():
+		return "results"
+	return ""
+
+
+const PHONE_KEYS := {
+	"up": KEY_UP, "down": KEY_DOWN, "left": KEY_LEFT, "right": KEY_RIGHT,
+	"select": KEY_ENTER, "back": KEY_ESCAPE, "settings": KEY_TAB,
+	"rims": KEY_R, "lineup": KEY_G, "tune": KEY_T, "category": KEY_TAB,
+	"brakes": KEY_B, "color": KEY_C, "view": KEY_SPACE,
+	"rename": KEY_F2, "delete": KEY_DELETE, "reset": KEY_DELETE,
+}
+
+
+func _navigate(msg: Dictionary) -> void:
+	var panel := phone_screen()
+	var action := String(msg.get("action", ""))
+	# A delayed Select must never activate the next screen or reach driving.
+	if panel.is_empty() or panel != msg.get("panel", ""):
+		return
+	if panel == "layout":
+		drive.hud_layout.navigate(action)
+		return
+	if panel == "display":
+		drive.roadster_console.navigate(action)
+		return
+	if panel == "results":
+		drive.hud.navigate_results(action)
+		return
+	if panel == "pause" and action == "display":
+		drive.open_roadster()
+		return
+	# Every car sits in one row here, and the paint row is hidden.
+	if panel == "lineup":
+		action = {"up": "left", "down": "right"}.get(action, action)
+	if panel == DRAW:
+		if action == "back":
+			drive.track_sketch.back()
+		return
+	if not PHONE_KEYS.has(action):
+		return
+	# Dispatch only to the active UI. Never press global keys or steering inputs.
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.physical_keycode = PHONE_KEYS[action]
+	match panel:
+		"pause":
+			if action == "back":
+				drive.time.resume()
+			else:
+				drive.pause_menu._unhandled_key_input(key)
+		"graphics":
+			drive.settings_panel.graphics_panel._unhandled_key_input(key)
+		"settings":
+			drive.settings_panel._unhandled_key_input(key)
+		"tuning":
+			drive.tuning_panel._unhandled_key_input(key)
+		_:
+			drive.menu_ui._unhandled_key_input(key)
+			# On a phone, deleting takes a deliberate move off Cancel.
+			if action == "delete" and not drive.menu_ui.dialog.is_empty():
+				drive.menu_ui.dialog_focus = 0
+
+
 func handle_command(msg: Dictionary, ip: String, port: int) -> void:
 	_sender_ip = ip
 	_sender_port = port
 	match String(msg.get("op", "")):
+		"menu_nav":
+			_navigate(msg)
 		"menu_set":
 			if active:
 				set_value(String(msg.get("key", "")), msg.get("value"))
@@ -591,8 +678,9 @@ func handle_command(msg: Dictionary, ip: String, port: int) -> void:
 				else:
 					_send_sketch(ip, port, {"saved": UserTracks.catalog_id(rec)})
 		"menu_track_rename":
-			if active:
-				rename_track(String(msg.get("id", "")), String(msg.get("name", "")))
+			if active and rename_track(String(msg.get("id", "")), String(msg.get("name", ""))) \
+					and drive.menu_ui.dialog.get("kind", "") == "rename" and drive.menu_ui.dialog["id"] == msg["id"]:
+				drive.menu_ui.close_dialog()
 		"menu_track_delete":
 			if active:
 				delete_track(String(msg.get("id", "")))
@@ -622,11 +710,9 @@ func _bump() -> void:
 
 func _broadcast() -> void:
 	var r := drive.receiver
-	var sent := false
 	if r.connected and r.peer_ip != "":
 		_send_to(r.peer_ip, r.peer_port)
-		sent = r.peer_ip == _sender_ip and r.peer_port == _sender_port
-	if not sent and _sender_ip != "":
+	elif _sender_ip != "":
 		_send_to(_sender_ip, _sender_port)
 
 

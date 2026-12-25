@@ -8,10 +8,14 @@ var at := 0
 var wait := 0
 var failures: PackedStringArray = []
 var phone := PacketPeerUDP.new()
+var simulator := PacketPeerUDP.new()
 var menus: Array = []
 var tracks: Array = []
 var sketches: Array = []
 var biggest := 0
+var nav := ""
+var seq := 0
+var _hold_finish := false
 var saved_id := ""
 var rev_before := 0
 var saved_at := 0
@@ -35,13 +39,33 @@ func _initialize() -> void:
 	dir = "user://phone_menu_test_%d" % OS.get_process_id()
 	OS.set_environment("PHONE_RACER_TRACKS_DIR", dir)
 	phone.bind(0, "127.0.0.1")
+	simulator.bind(0, "127.0.0.1")
 	var d: DriveScene = load("res://scenes/drive.tscn").instantiate()
 	d.open_menu = 1
 	get_root().add_child(d)
 	_queue(30, func() -> void:
+		_pedals(0, 0, simulator)
+	)
+	_queue(6, func() -> void:
+		_check(drive().receiver.peer_port == simulator.get_local_port(), "Simulator can control an idle game")
+		_pedals(0, 0)
+	)
+	_queue(6, func() -> void:
+		_check(drive().receiver.peer_port == phone.get_local_port(), "a physical phone takes over from Simulator")
+		while simulator.get_available_packet_count() > 0:
+			simulator.get_packet()
+		_pedals(1, 1, simulator)
+		var command := PackedByteArray([0x52, 0x50, 1, 4])
+		command.append_array('{"op":"menu_screen","to":"mode"}'.to_utf8_buffer())
+		simulator.put_packet(command)
 		_send({"op": "menu_tracks"})
 	)
 	_queue(20, func() -> void:
+		var busy := false
+		while simulator.get_available_packet_count() > 0:
+			var reply := simulator.get_packet()
+			busy = busy or reply[3] == PhoneReceiver.TYPE_BUSY
+		_check(busy and drive().receiver.throttle == 0 and drive().menu.screen == "car", "inactive Simulator gets a busy reply and cannot drive or navigate")
 		var list := _track_list()
 		var ids := list.map(func(t: Dictionary) -> String: return t["id"])
 		_check(ids.has("circuit") and ids.has("playground"), "the track list has the built-in tracks (%s)" % ", ".join(ids))
@@ -52,7 +76,19 @@ func _initialize() -> void:
 		var m := _last_menu()
 		_check(m.has("tracks_rev") and m.has("build") and m.has("info"), "the menu state carries tracks_rev, build and info")
 		rev_before = int(m.get("tracks_rev", 0))
-		_send({"op": "menu_screen", "to": "draw"})
+		_pedals(0, 0)
+		_nav("car", "settings")
+	)
+	_queue(8, func() -> void:
+		_check(nav == "settings", "the game advertises the topmost panel")
+		_nav("settings", "back")
+		_nav("car", "select")
+		_nav("car", "select")
+	)
+	_queue(8, func() -> void:
+		_check(nav == "track", "a stale Select cannot skip the track step")
+		_nav("track", "down")
+		_nav("track", "select")
 	)
 	_queue(10, func() -> void:
 		var m := _last_menu()
@@ -131,6 +167,139 @@ func _initialize() -> void:
 		_check(is_equal_approx(drive().car.tuning.downforce_front, 75), "a delayed edit for another car is ignored")
 		_check(biggest <= LIMIT, "largest packet %d bytes (limit %d)" % [biggest, LIMIT])
 	)
+	_queue(8, func() -> void:
+		drive().menu.close()
+		drive().time.pause()
+	)
+	_queue(8, func() -> void:
+		_nav("pause", "down")
+	)
+	_queue(8, func() -> void:
+		_check(drive().pause_menu.focus == 1, "phone moves the pause selection")
+		_nav("pause", "back")
+	)
+	_queue(8, func() -> void:
+		_check(not paused, "Back resumes the drive")
+		_pedals(0.75, 0)
+	)
+	_queue(6, func() -> void:
+		_check(drive().car.input_throttle == 0.75 and drive().car.input_brake == 0, "UDP throttle reaches the car")
+		_pedals(0, 0.5)
+	)
+	_queue(6, func() -> void:
+		_check(drive().car.input_throttle == 0 and drive().car.input_brake == 0.5, "UDP brake and throttle release reach the car")
+		_pedals(0, 0)
+	)
+	_dialogs()
+	_dashboard()
+	_results()
+
+
+func _dialogs() -> void:
+	var id := [""]
+	_queue(8, func() -> void:
+		var side := PackedVector2Array()
+		for i in 60:
+			side.append(Vector2(400, 300) + Vector2.from_angle(TAU * i / 60.0) * Vector2(220, 130))
+		id[0] = UserTracks.catalog_id(UserTracks.create(side, 1600.0, "Phone loop"))
+		drive().menu.open("track")
+		drive().menu.settings().track = id[0]
+	)
+	_queue(8, func() -> void: _nav("track", "rename"))
+	_queue(8, func() -> void:
+		_check(nav == "rename", "the phone opens the rename dialog")
+		_send({"op": "menu_track_rename", "id": id[0], "name": "Typed on the phone"})
+	)
+	_queue(8, func() -> void:
+		_check(nav == "track" and TrackCatalog.display_name(id[0]) == "Typed on the phone", "a name typed on the phone renames the track and closes the dialog")
+		_nav("track", "delete")
+	)
+	_queue(8, func() -> void:
+		_check(nav == "delete", "the phone opens the delete dialog")
+		_nav("delete", "select")
+	)
+	_queue(8, func() -> void:
+		_check(nav == "track" and TrackCatalog.index_of(id[0]) >= 0, "Select starts on Cancel")
+		_nav("track", "delete")
+		_nav("delete", "right")
+		_nav("delete", "select")
+	)
+	_queue(8, func() -> void:
+		_check(TrackCatalog.index_of(id[0]) < 0, "moving to Delete and pressing Select deletes the track")
+		drive().menu.set_value("car", "roadster")
+	)
+
+
+func _dashboard() -> void:
+	_queue(90, func() -> void: drive().goto("track"))
+	_queue(30, func() -> void: drive().time.pause())
+	_queue(8, func() -> void: _nav("pause", "display"))
+	_queue(30, func() -> void:
+		_check(nav == "display", "the phone opens the Roadster display from Pause")
+		var console := drive().roadster_console
+		if console == null:
+			return
+		# Headless runs don't draw, so there are no buttons to find.
+		console.hits = {"page/Home": Rect2(0, 500, 90, 60), "page/Vehicle": Rect2(100, 500, 90, 60), "close": Rect2(900, 0, 60, 60)}
+		console.navigate("right")
+		_check(console._hover == "page/Home", "the first press focuses the current page")
+		console.navigate("right")
+		console.navigate("select")
+		_check(console.page == "Vehicle", "a direction and Select change the page")
+		_nav("display", "back")
+	)
+	_queue(8, func() -> void:
+		_check(nav == "pause", "Back returns to Pause")
+		_nav("pause", "down")
+		_nav("pause", "display")
+	)
+	_queue(20, func() -> void: _nav("display", "back"))
+	_queue(8, func() -> void: _check(drive().pause_menu.focus == 1, "and keeps the row it was on"))
+
+
+func _results() -> void:
+	_queue(8, func() -> void: drive().goto("race"))
+	_queue(30, func() -> void:
+		drive().race.player.finished = true
+		_check(nav == "", "the phone keeps its pedals while racing")
+	)
+	_queue(5, func() -> void: _hold_finish = true)
+	_queue(150, func() -> void:
+		_check(drive().menu.phone_screen() == "results", "the results bring up the pad")
+		drive().hud._results_for = DriveHud.RESULTS_DELAY + 0.1
+		_nav("results", "select")
+	)
+	_queue(3, func() -> void:
+		_check(drive().hud.showing_results(), "a thumb leaving the throttle cannot dismiss the results")
+	)
+	_queue(150, func() -> void:
+		_nav("results", "right")
+		_nav("results", "right")
+		_nav("results", "select")
+	)
+	_queue(8, func() -> void:
+		_hold_finish = false
+		_check(drive().menu.active and drive().menu.screen == "car", "Main menu opens from the results")
+	)
+
+
+func _nav(panel: String, action: String) -> void:
+	_send({"op": "menu_nav", "panel": panel, "action": action})
+
+
+func _pedals(throttle: float, brake: float, sender: PacketPeerUDP = phone) -> void:
+	var packet := PackedByteArray([0x52, 0x50, 1, 1])
+	packet.resize(44)
+	seq += 1
+	packet.encode_u32(4, seq)
+	packet.encode_u64(8, Time.get_ticks_usec())
+	packet.encode_float(20, throttle)
+	packet.encode_float(24, brake)
+	packet.encode_float(40, 1.0)
+	if sender == simulator:
+		packet.encode_u32(28, PhoneReceiver.SIMULATOR)
+	sender.set_dest_address("127.0.0.1", drive().receiver._udp.get_local_port())
+	sender.put_packet(packet)
 
 
 func _send(msg: Dictionary) -> void:
@@ -159,15 +328,20 @@ func _send_stroke(sid: int, pts: PackedVector2Array, size: Vector2, order: Array
 
 
 func _pump() -> void:
+	# The simulation owns this flag and nobody drives a whole race here.
+	if _hold_finish and drive().race.player != null:
+		drive().race.player.finished = true
 	while phone.get_available_packet_count() > 0:
 		var p := phone.get_packet()
 		biggest = maxi(biggest, p.size())
-		if p.size() < 5 or p.decode_u16(0) != 0x5052:
+		if p.size() < 5 or p.decode_u16(0) != 0x5052 or p[3] not in [6, 7, 8]:
 			continue
 		var body = JSON.parse_string(p.slice(4).get_string_from_utf8())
 		if typeof(body) != TYPE_DICTIONARY:
 			continue
 		match int(p[3]):
+			6:
+				nav = body.get("nav", "")
 			7:
 				menus.append(body)
 			8:

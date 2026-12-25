@@ -5,11 +5,53 @@ struct DrawView: View {
     let sketch: SketchStore
     let haptics: HapticsPlayer
     let panelWidth: CGFloat
+    var compact = false
     @State private var live: [CGPoint] = []
     @State private var reveal: CGFloat = 1
     @FocusState private var naming: Bool
 
     var body: some View {
+        Group {
+            if compact {
+                VStack(spacing: 6) {
+                    HStack {
+                        BackButton {
+                            haptics.tap()
+                            store.go(to: "track")
+                        }
+                        GrSegmented(options: SketchStore.lengths, selected: sketch.length, height: 40) {
+                            haptics.tap()
+                            sketch.setLength($0)
+                        }
+                        .frame(maxWidth: 260)
+                        Spacer(minLength: 0)
+                        Button("Clear") { sketch.clear() }
+                            .font(Gr.title(15))
+                            .frame(minHeight: 44)
+                            .disabled(!sketch.hasDrawing)
+                        PrimaryButton(title: sketch.saving ? "Saving…" : "Save", enabled: sketch.canSave) {
+                            haptics.tap()
+                            sketch.save()
+                        }
+                    }
+                    canvas
+                        .disabled(sketch.saving)
+                    status
+                }
+                .foregroundStyle(.white)
+            } else {
+                detailed
+            }
+        }
+        .onChange(of: sketch.outline) { old, new in
+            guard !new.isEmpty, old != new else { return }
+            reveal = 0
+            withAnimation(.easeOut(duration: 0.55)) { reveal = 1 }
+            haptics.tap()
+        }
+    }
+
+    private var detailed: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 10) {
                 panel
@@ -37,12 +79,6 @@ struct DrawView: View {
             }
         }
         .padding(.top, 8)
-        .onChange(of: sketch.outline) { old, new in
-            guard !new.isEmpty, old != new else { return }
-            reveal = 0
-            withAnimation(.easeOut(duration: 0.55)) { reveal = 1 }
-            haptics.tap()
-        }
     }
 
     private var panel: some View {

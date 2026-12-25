@@ -32,7 +32,14 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            if menu.visible {
+            if game.navigation == "draw" {
+                DrawView(store: menu, sketch: menu.sketch, haptics: haptics, panelWidth: 0, compact: true)
+                    .padding(10)
+                    .onDisappear { menu.sketch.begin(name: "") }
+            } else if let panel = game.navigation, (!panel.isEmpty || rewindHeld && game.rewinding), !game.garage {
+                NavigationPad(panel: panel.isEmpty ? "pause" : panel, store: menu, roadster: game.rocket >= 0, link: link, haptics: haptics, onSettings: { showingSettings = true },
+                              onRewind: setRewinding)
+            } else if game.navigation == nil && menu.visible {
                 MenuView(store: menu, tuning: tuning, haptics: haptics) { showingSettings = true }
                     .transition(.opacity)
             } else {
@@ -54,6 +61,9 @@ struct ContentView: View {
         }
         .onChange(of: menu.visible) { _, visible in
             if visible { releaseInputs() }
+        }
+        .onChange(of: game.navigation) { _, panel in
+            if let panel, !panel.isEmpty { releaseInputs() }
         }
         .onChange(of: game.paused) { _, paused in
             if paused { moreOpen = false }

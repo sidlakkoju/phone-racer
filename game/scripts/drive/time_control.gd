@@ -242,6 +242,7 @@ func _send_state(delta: float) -> void:
 		"flight_stick": true,
 		"absolute_roll": true,
 		"paused": paused,
+		"nav": drive.menu.phone_screen() if drive.menu != null else "",
 		"rewinding": rewinding,
 		"history": snappedf(history_seconds(), 0.1),
 		"race": drive.race.in_race(),

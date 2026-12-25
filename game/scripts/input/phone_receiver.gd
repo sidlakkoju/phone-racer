@@ -5,6 +5,7 @@ const MAGIC := 0x5052
 const VERSION := 1
 const TYPE_INPUT := 1
 const TYPE_ECHO := 2
+const TYPE_BUSY := 9
 const TYPE_TUNING := 3
 const TYPE_COMMAND := 4
 const INPUT_SIZE := 32
@@ -16,6 +17,7 @@ const BOOST := 512
 const FLY := 1024
 const STICK := 2048
 const ABSOLUTE_ROLL := 4096
+const SIMULATOR := 8192
 const ECHO_SIZE := 24
 const SEQ_MOD := 0x100000000
 const SEQ_HALF := 0x80000000
@@ -67,6 +69,7 @@ var _orbit_yaw := 0.0
 var _orbit_pitch := 0.0
 var _orbit_zoom := 1.0
 var _peer := ""
+var _simulator := false
 var _peer_ip := ""
 var _peer_port := 0
 var _last_arrival := 0
@@ -234,8 +237,9 @@ func _receive_loop() -> void:
 				dest_ip = ip
 				dest_port = from_port
 				_udp.set_dest_address(dest_ip, dest_port)
+			var owns_input := _take_input(packet, ip, from_port, arrival)
+			echo[3] = TYPE_ECHO if owns_input else TYPE_BUSY
 			_udp.put_packet(_echo(echo, packet, arrival))
-			_take_input(packet, ip, from_port, arrival)
 
 
 func _poll_web(delta: float) -> void:
@@ -264,11 +268,13 @@ func _take_command(packet: PackedByteArray, ip: String, from_port: int) -> void:
 	if not _is_command_packet(packet):
 		return
 	_mutex.lock()
-	_commands.append({"ip": ip, "port": from_port, "body": packet.slice(4).get_string_from_utf8()})
+	# Only the active controller may change menus or tuning during a drive.
+	if _seq < 0 or Time.get_ticks_usec() - _last_arrival > timeout_usec or (ip == _peer_ip and from_port == _peer_port):
+		_commands.append({"ip": ip, "port": from_port, "body": packet.slice(4).get_string_from_utf8()})
 	_mutex.unlock()
 
 
-func _take_input(packet: PackedByteArray, ip: String, from_port: int, arrival: int) -> void:
+func _take_input(packet: PackedByteArray, ip: String, from_port: int, arrival: int) -> bool:
 	var seq := packet.decode_u32(4)
 	var phone_time := packet.decode_u64(8)
 	var peer := "%s:%d" % [ip, from_port]
@@ -278,7 +284,9 @@ func _take_input(packet: PackedByteArray, ip: String, from_port: int, arrival: i
 	if _ingest(packet, seq, phone_time, arrival, peer):
 		_peer_ip = ip
 		_peer_port = from_port
+	var owns_input := _peer == peer
 	_mutex.unlock()
+	return owns_input
 
 
 func _is_command_packet(packet: PackedByteArray) -> bool:
@@ -297,6 +305,9 @@ func _is_input_packet(packet: PackedByteArray) -> bool:
 
 func _ingest(packet: PackedByteArray, seq: int, phone_time: int, arrival: int, peer: String) -> bool:
 	var peer_alive := _seq >= 0 and arrival - _last_arrival <= timeout_usec
+	var simulator := (packet.decode_u32(28) & SIMULATOR) != 0
+	if _simulator and not simulator:
+		peer_alive = false
 	if peer_alive and peer != _peer:
 		_ignored += 1
 		return false
@@ -320,12 +331,13 @@ func _ingest(packet: PackedByteArray, seq: int, phone_time: int, arrival: int, p
 		_received = 0
 	_seq = seq
 	_peer = peer
+	_simulator = simulator
 	_last_arrival = arrival
 	_received += 1
 	_steer = packet.decode_float(16)
 	_throttle = clampf(packet.decode_float(20), 0.0, 1.0)
 	_brake = clampf(packet.decode_float(24), 0.0, 1.0)
-	_buttons = packet.decode_u32(28)
+	_buttons = packet.decode_u32(28) & ~SIMULATOR
 	_flight_angles = Vector2.ZERO
 	if packet.size() >= INPUT_FLIGHT_SIZE:
 		var angles := Vector2(packet.decode_float(44), packet.decode_float(48))

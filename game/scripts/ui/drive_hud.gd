@@ -20,6 +20,10 @@ const SPEED := Vector2(210, 174)
 const SPEED_BOTTOM := 22.0
 const R := 28.0
 const COMPACT_MAP := 132.0
+## What the phone can choose from the results, as [DriveScene.goto place, label].
+const RESULTS := [["race", "Race again"], ["track", "Free drive"], ["menu", "Main menu"]]
+const RESULTS_DELAY := 1.0
+const RESULTS_GUARD := 0.8
 
 var car: Car
 var receiver: PhoneReceiver
@@ -48,6 +52,8 @@ var _widths := {}
 var _map_of: RaceTrack
 var _map_pts := PackedVector2Array()
 var _map_hint := -1
+var results_focus := 0
+var _results_for := 0.0
 
 
 func _ready() -> void:
@@ -56,6 +62,9 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	springs.step(delta)
+	_results_for = _results_for + delta if showing_results() else 0.0
+	if _results_for == 0.0:
+		results_focus = 0
 	_track_hot_lap()
 	if flight_panel != null and flight_panel.visible:
 		if not _can_inspect_flight() or drive.menu.active or showing_results():
@@ -89,6 +98,28 @@ func view_car() -> Car:
 func showing_results() -> bool:
 	var race := drive.race if drive != null else null
 	return race != null and race.in_race() and not race.hot_lap and race.player != null and race.player.finished and not drive.time.paused
+
+
+## The phone keeps its pedals for a moment after the line, then gets the menu pad.
+func results_ready() -> bool:
+	return _results_for > RESULTS_DELAY and showing_results()
+
+
+func navigate_results(action: String) -> void:
+	match action:
+		"left", "up":
+			results_focus = posmod(results_focus - 1, RESULTS.size())
+		"right", "down":
+			results_focus = posmod(results_focus + 1, RESULTS.size())
+		"select", "back":
+			# A thumb coming off the throttle must not dismiss the results.
+			if _results_for < RESULTS_DELAY + RESULTS_GUARD:
+				return
+			var id: String = RESULTS[results_focus][0] if action == "select" else "track"
+			if id == "menu":
+				drive.menu.open("car")
+			else:
+				drive.goto(id)
 
 
 # Draw in the existing HUD coordinate system. The editor and touch controls
@@ -803,9 +834,11 @@ func _draw_results(race: RaceDirector) -> void:
 	var order := race.standings()
 	var top := _ai_bottom + 16.0
 	var bottom := size.y - 24.0
-	var pitch := minf(40.0, floorf((bottom - top - 120.0) / maxi(order.size(), 1)))
+	var pad := drive.receiver.connected
+	var foot := 40.0 if pad else 0.0
+	var pitch := minf(40.0, floorf((bottom - top - 120.0 - foot) / maxi(order.size(), 1)))
 	var w := 640.0
-	var h := 120.0 + pitch * order.size()
+	var h := 120.0 + foot + pitch * order.size()
 	var r := Rect2(Vector2((size.x - w) * 0.5, clampf(size.y * 0.2, top, bottom - h)), Vector2(w, h))
 	_card(r, 0.78, 32.0)
 	var x0 := r.position.x + 30.0
@@ -835,6 +868,14 @@ func _draw_results(race: RaceDirector) -> void:
 		var tx := rr.end.x - 16 - bw - 28 - tw
 		Graphite.text(self, Vector2(tx, cy), t, ff, 17, col if c.finished else DIM)
 		Graphite.leader(self, rr.position.x + 82 + Graphite.width(ff, name, 17) + 12, tx - 12, cy - 1, Graphite.LEADER_ON if me else Graphite.LEADER)
+	if pad:
+		var bw := (w - 32.0 - 24.0) / RESULTS.size()
+		for i in RESULTS.size():
+			var b := Rect2(Vector2(r.position.x + 16 + (bw + 12) * i, r.end.y - 16 - 50), Vector2(bw, 50))
+			var on := i == results_focus
+			draw_rect(b, TEXT if on else Color(1, 1, 1, 0.11))
+			Graphite.text_c(self, b.get_center() + Vector2(0, 6), RESULTS[i][1], Graphite.title(750), 17, Graphite.INK if on else TEXT)
+		return
 	_caps(Vector2(x0, r.end.y - 18), "Pause › Modes to race again" if compact else "L race again   ·   esc free drive", 13, Color(1, 1, 1, 0.55))
 
 

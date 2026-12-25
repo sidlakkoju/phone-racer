@@ -259,6 +259,20 @@ func _up(index: int, p: Vector2, canceled: bool) -> void:
 		_act(_action)
 
 
+func navigate(action: String) -> void:
+	if action in ["back", "select"]:
+		_close(action == "select")
+	elif bases.has(selected):
+		if action in ["next", "plus", "minus"]:
+			_act(action)
+		elif action == "reset":
+			_act("default")
+		else:
+			var directions := {"up": Vector2.UP, "down": Vector2.DOWN, "left": Vector2.LEFT, "right": Vector2.RIGHT}
+			if directions.has(action):
+				_place_at(selected, widget(selected).get_center() + directions[action] * 12, _factor(selected))
+
+
 func _input(event: InputEvent) -> void:
 	if not visible:
 		return
