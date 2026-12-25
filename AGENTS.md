@@ -18,11 +18,11 @@ The short version:
 
 ## Tools that save you a failed attempt
 
-- **Throwaway scripts and single tests:** `tools/gd.sh /tmp/probe.gd` or `tools/gd.sh garage_test`. It imports when a class or asset is new, sets the port, stops hung scripts and fails on `SCRIPT ERROR`, which Godot itself reports with exit code 0.
+- **Throwaway scripts, and a test of a new class:** `tools/gd.sh logs/probe.gd` or `tools/gd.sh my_new_test`. It imports when a class or asset is new, sets the port, stops hung scripts and fails on `SCRIPT ERROR`, which Godot itself reports with exit code 0. For the standard tests use `tools/test.sh`, which runs them side by side.
 - **PR images:** `tools/evidence.sh shots/*.png` adds them to the evidence branch and prints the Markdown.
 - **Images in Python:** `tools/py.sh script.py` has Pillow and NumPy. The system Python has neither, and ImageMagick isn't installed. `ffmpeg` is.
 - **Stopping a server or job:** find its PID by port (`lsof -ti TCP:8060 -sTCP:LISTEN`) and kill that. `pkill -f <pattern>` also matches your own shell and other agents' processes.
-- **Waiting:** run the job in the background and let it notify you, or use `until grep -q done log; do sleep 2; done`. A bare `sleep 60` is refused.
+- **Waiting:** run the job in the background and let it notify you, or use `tools/wait_for.sh`. A bare `sleep 60` is refused.
 
 Claude Code runs commands in bash here (`.claude/settings.json`). If your shell is zsh, quote globs that may match nothing (`--include='*.gd'`), write `"${commit}:refs/..."` with braces, and don't name a variable `status`. In any shell, use `tail -n 3` rather than `tail -3` for several files.
 

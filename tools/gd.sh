@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Runs a headless Godot script or test and fails if anything went wrong.
 #
-#   tools/gd.sh /tmp/probe.gd                       any script, inside or outside the repo
-#   tools/gd.sh garage_test menu_test               tests by name, from game/tests/
+#   tools/gd.sh logs/probe.gd                       any script, inside or outside the repo
+#   tools/gd.sh stint_plan_test                     a test by name, from game/tests/
 #   GD_TIMEOUT=300 tools/gd.sh ai_test              the default is 120 seconds per script
+#
+# tools/test.sh runs the standard tests side by side, but doesn't import new classes.
 #
 # Compared with calling godot yourself:
 # - the exit code is 1 for a SCRIPT ERROR too. Godot reports those and still exits 0.
@@ -13,7 +15,7 @@
 set -uo pipefail
 
 if (($# == 0)); then
-  sed -n '2,13s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,15s/^# \{0,1\}//p' "$0" >&2
   exit 2
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -21,8 +23,10 @@ source "$root/tools/godot.sh"
 godot=$(racer_godot) || exit 1
 export PHONE_RACER_PORT=0 PHONE_RACER_NO_SAVE=1
 
-if ! compgen -G "$root/game/bin/libracer_godot.*" > /dev/null; then
-  echo "game/bin has no native library. Run tools/build_native.sh first." >&2
+# Godot looks classes up in this cache, and only --import refreshes it.
+cache=$root/game/.godot/global_script_class_cache.cfg
+if ! compgen -G "$root/game/bin/libracer_godot.*" > /dev/null || [[ ! -s $cache ]]; then
+  echo "This checkout has no native library or import cache. Run tools/setup_worktree.sh first." >&2
   exit 1
 fi
 
@@ -53,14 +57,8 @@ limited() {
   return "$code"
 }
 
-# Godot looks classes up in this cache, and only --import refreshes it.
-cache=$root/game/.godot/global_script_class_cache.cfg
 stamp=$root/game/.godot/gd-sh-imported
 why_import() {
-  if [[ ! -s $cache ]]; then
-    echo "there is no import cache"
-    return
-  fi
   local file line name
   while IFS=: read -r file line; do
     name=$(sed -E 's/^class_name +([A-Za-z0-9_]+).*/\1/' <<< "$line")
@@ -96,7 +94,7 @@ if [[ -n $(why_import) ]]; then
   if [[ -n $why ]]; then
     echo "Importing first: $why" >&2
     before=$(git -C "$root" diff --name-only)
-    if ! limited 900 "$godot" --headless --path "$root/game" --import; then
+    if ! limited 900 "$root/tools/heavy.py" --gb 3 --wait 600 "$godot" --headless --path "$root/game" --import; then
       tail -n 5 "$work/log" >&2
       echo "The import failed." >&2
       exit 1
@@ -148,6 +146,9 @@ for script in "$@"; do
     failed=1
   elif ((errors)); then
     echo "== $name FAILED: $errors script errors, although Godot exited with 0"
+    failed=1
+  elif [[ $path == */tests/* ]] && grep -qE '(^|[^A-Za-z])FAIL(ED)?([^A-Za-z]|$)' "$work/log"; then
+    echo "== $name FAILED: it printed FAIL, although Godot exited with 0"
     failed=1
   else
     echo "== $name passed"
