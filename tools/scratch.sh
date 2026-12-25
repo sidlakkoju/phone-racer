@@ -15,6 +15,9 @@ home="${PHONE_RACER_CACHE:-$HOME/.cache/phone-racer}/scratch"
 # True if anything in the folder, or the folder itself, changed in the last $2 days.
 recent() { [[ -n $(find "$1" -mtime "-$2" -print 2>/dev/null | head -1) ]]; }
 
+# Sizes of the given folders, largest first. du fails on files it can't read; list the rest.
+largest() { { du -xsh "$@" 2>/dev/null || true; } | sort -rh | sed -n '1,20p'; }
+
 case ${1:-} in
   new)
     name=${2:-scratch}
@@ -23,13 +26,16 @@ case ${1:-} in
     mktemp -d "$home/$name.XXXXXX"
     ;;
   list)
-    if [[ -d $home ]]; then
+    shopt -s nullglob
+    dirs=("$home"/*/)
+    if (( ${#dirs[@]} )); then
       echo "On disk, $home:"
-      du -sh "$home"/*/ 2>/dev/null | sort -rh | head -20
+      largest "${dirs[@]}"
     fi
     if [[ $(uname -s) == Linux && $(findmnt -no FSTYPE /tmp) == tmpfs ]]; then
       echo "In RAM, /tmp ($(df -h --output=used /tmp | tail -1 | tr -d ' ') used):"
-      find /tmp -mindepth 1 -maxdepth 1 -user "$(id -un)" -exec du -xsh {} + 2>/dev/null | sort -rh | head -20
+      mapfile -d '' -t files < <(find /tmp -mindepth 1 -maxdepth 1 -user "$(id -un)" -print0)
+      if (( ${#files[@]} )); then largest "${files[@]}"; fi
     fi
     ;;
   clean)
@@ -40,7 +46,7 @@ case ${1:-} in
       dir=${dir%/}
       [[ -d $dir && ! -L $dir ]] || continue
       recent "$dir" "$days" && continue
-      if [[ -n $(find "$dir" -maxdepth 4 -name .git -print -quit) ]]; then
+      if [[ -n $(find "$dir" -name .git -print -quit) ]]; then
         echo "kept $dir: it has a git checkout, which may hold unsaved work"
         continue
       fi
