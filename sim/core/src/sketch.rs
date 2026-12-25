@@ -21,7 +21,7 @@
 //! tunnel), found again on the sampled track by `find_crossings`.
 
 use crate::rng::Rng;
-use crate::track::{Track, CURB_WIDTH, HALF_WIDTH, SAMPLE_SPACING, START_SHIFT, STRAIGHT_CURVATURE};
+use crate::track::{wrapi as wrap, Track, CURB_WIDTH, HALF_WIDTH, SAMPLE_SPACING, START_SHIFT, STRAIGHT_CURVATURE};
 use glam::DVec2;
 
 #[derive(Clone, Debug)]
@@ -36,8 +36,6 @@ pub struct SketchParams {
     pub min_cross_angle_deg: f64,
     /// A loop shorter than this is treated as a scribble and cut out.
     pub min_loop: f64,
-    /// Shortest distance along the track between a crossing and another crossing.
-    pub cross_spacing: f64,
     /// Length of the straightened start/finish section.
     pub start_straight: f64,
     pub control_spacing: f64,
@@ -52,7 +50,6 @@ impl Default for SketchParams {
             min_separation: 2.0 * (HALF_WIDTH + 1.4 + 3.0) + 12.0,
             min_cross_angle_deg: 40.0,
             min_loop: 260.0,
-            cross_spacing: 220.0,
             start_straight: 300.0,
             control_spacing: 16.0,
             iterations: 800,
@@ -64,8 +61,6 @@ impl Default for SketchParams {
 pub struct CleanSketch {
     /// Control points for `Track::new`, in metres, first one at the start of the start straight.
     pub control_points: Vec<(f64, f64)>,
-    /// The cleaned centre line every 5 m (for drawing the result back to the player).
-    pub outline: Vec<(f64, f64)>,
     pub notes: Vec<String>,
 }
 
@@ -76,10 +71,6 @@ pub enum SketchError {
 }
 
 const STEP: f64 = 5.0;
-
-fn wrap(i: i64, n: usize) -> usize {
-    i.rem_euclid(n as i64) as usize
-}
 
 fn perimeter(p: &[DVec2]) -> f64 {
     (0..p.len()).map(|i| p[i].distance(p[(i + 1) % p.len()])).sum()
@@ -220,7 +211,8 @@ fn cut_small_loops(mut p: Vec<DVec2>, min_loop: f64, notes: &mut Vec<String>) ->
 }
 
 /// Finds the stretch that makes the best start/finish straight and lays it straight.
-/// Returns the index of its first point.
+/// Returns the index of its first point and its length in steps, which is 0 if the drawing
+/// was left as drawn.
 fn straighten_start(p: &mut [DVec2], length: f64, avoid: &[usize]) -> (usize, usize) {
     let n = p.len();
     let blend = (40.0 / STEP) as usize;
@@ -467,20 +459,18 @@ pub fn clean_sketch(stroke: &[(f64, f64)], params: &SketchParams) -> Result<Clea
     let straight = w as f64 * STEP;
     let line = straight - (0.45 * straight).min(120.0);
     let lead = ((line - START_SHIFT) / STEP).round() as i64;
-    let mut lap = p.clone();
-    let k = lead.rem_euclid(lap.len() as i64) as usize;
-    lap.rotate_left(k);
-    let mut cps = resample(&lap, params.control_spacing);
+    let k = wrap(lead, p.len());
+    p.rotate_left(k);
+    let mut cps = resample(&p, params.control_spacing);
     // Centre the drawing on x = 0 and start it at z = 0, so the game can place it away
     // from the proving ground the same way whatever the drawing's units were.
     let (lo, hi) = cps.iter().fold((DVec2::splat(f64::MAX), DVec2::splat(f64::MIN)), |(lo, hi), q| (lo.min(*q), hi.max(*q)));
     let shift = DVec2::new(-0.5 * (lo.x + hi.x), -lo.y);
-    for q in cps.iter_mut().chain(p.iter_mut()) {
+    for q in &mut cps {
         *q += shift;
     }
     Ok(CleanSketch {
         control_points: cps.iter().map(|q| (q.x, q.y)).collect(),
-        outline: p.iter().map(|q| (q.x, q.y)).collect(),
         notes,
     })
 }

@@ -28,15 +28,7 @@ impl Trace {
     }
 
     fn w(&self, k: usize, i: usize, c: &str) -> f64 {
-        let key1 = format!("w{i}_{c}");
-        let key2 = format!("{c}{i}");
-        let key3 = format!("w{i}{c}");
-        for key in [key1, key2, key3] {
-            if let Some(ix) = self.cols.get(&key) {
-                return self.rows[k][*ix];
-            }
-        }
-        panic!("no wheel column {c} {i}: {:?}", self.cols.keys().filter(|k| k.contains(c)).collect::<Vec<_>>());
+        self.get(k, &format!("w{i}_{c}"))
     }
 
     fn pos(&self, k: usize) -> DVec3 {

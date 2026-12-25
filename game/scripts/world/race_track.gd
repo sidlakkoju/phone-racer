@@ -373,7 +373,7 @@ func nearest(p: Vector3, hint: int) -> int:
 	return best
 
 
-## Matches Track::nearest_layered in sim/core: a stretch of road far above or below
+## Matches Track::nearest in sim/core: a stretch of road far above or below
 ## does not count as near, so a car on a bridge never snaps to the road under it.
 func _nearest_layered(p: Vector3, hint: int) -> int:
 	var n := points.size()

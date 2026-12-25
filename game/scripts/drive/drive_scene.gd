@@ -354,7 +354,7 @@ func prebuild() -> void:
 	var tasks := [WorkerThreadPool.add_task(func() -> void:
 		rt.prepare()
 		var solved := RacingLine.new(rt, limits)
-		solved.build(true, false)
+		solved.build()
 		line.append(solved)
 	, false, "Build launch track"),
 	# The garage grid and playground show the whole lineup.
@@ -499,7 +499,7 @@ func _begin_build(id: String, screen: String, mode: String) -> void:
 		_next_line = line
 		# Loads the line saved for this layout, or solves it and saves it for next time.
 		# The new scene refreshes it for its car (RaceDirector.build_line).
-		line.build(true, false)
+		line.build()
 	, false, "Build track")
 
 
@@ -513,7 +513,7 @@ func _paced_build(rt: RaceTrack, limits: CarLimits, pacer: BuildPacer) -> void:
 	var line := RacingLine.new(rt, limits)
 	_next_line = line
 	_paced_phase = 1
-	await line.build(true, false, pacer)
+	await line.build(pacer)
 	await _finish_track(rt, pacer)
 
 

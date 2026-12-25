@@ -1,6 +1,5 @@
 use crate::car::{looking_at, Car};
 use crate::driver::{AiDriver, Mode, RaceView};
-use crate::limits::CarLimits;
 use crate::line::RacingLine;
 use crate::rng::Rng;
 use crate::skill::AiSkill;
@@ -8,7 +7,6 @@ use crate::track::Track;
 use crate::track_tune::TrackTune;
 use crate::tuning::{lerp, CarTuning};
 use glam::{DVec2, DVec3};
-use std::path::Path;
 use std::sync::Arc;
 
 pub const NAMES: [&str; 11] = ["Vega", "Kato", "Reyes", "Novak", "Lind", "Okafor", "Moreau", "Sato", "Brandt", "Ilic", "Costa"];
@@ -73,7 +71,6 @@ pub struct Competitor {
     pub prev_s: Option<f64>,
     pub spins: u32,
     pub spinning: bool,
-    pub contact_count: u32,
 }
 
 impl Competitor {
@@ -107,12 +104,7 @@ impl Competitor {
             prev_s: None,
             spins: 0,
             spinning: false,
-            contact_count: 0,
         }
-    }
-
-    pub fn lap_number(&self, total: i32) -> i32 {
-        self.crossings.clamp(1, total.max(1))
     }
 }
 
@@ -129,28 +121,20 @@ pub struct Race {
     pub driver_order: Vec<usize>,
     pub player: Option<usize>,
     pub state: State,
-    pub clock: f64,
     pub race_clock: f64,
     pub laps: i32,
-    pub level: f64,
     pub finish_order: Vec<usize>,
     pub racing: bool,
-    pub lights: i32,
     pub seed_value: u64,
     pub finished_at: f64,
     pub bot_level: i32,
     pub draft_enabled: bool,
-    pub collisions: bool,
     pub contacts: u64,
-    pub spin_slip_deg: f64,
     touching: Vec<bool>,
     order: Vec<usize>,
 }
 
 fn randi_range(rng: &mut Rng, from: i64, to: i64) -> i64 {
-    if from == to {
-        return from;
-    }
     let bound = (to - from + 1) as u32;
     let threshold = bound.wrapping_neg() % bound;
     loop {
@@ -187,31 +171,18 @@ fn boxes_overlap(a: &Car, b: &Car) -> bool {
 }
 
 pub fn ghost_skill(tune: Option<&TrackTune>, apexes: usize) -> AiSkill {
+    let default = TrackTune::default();
+    let t = tune.unwrap_or(&default);
     let mut s = AiSkill::make(5.0, 0.0, None);
-    match tune {
-        Some(t) => {
-            s.mu = t.mu;
-            s.brake = t.brake;
-            s.omega = t.omega;
-            s.kr = t.kr;
-            s.slip_ok = t.slip_ok;
-            s.front_alpha = if t.front_alpha > 0.0 { t.front_alpha } else { 1.05 };
-            s.edge_grip = if t.edge_grip > 0.0 { t.edge_grip } else { 0.95 };
-            s.corner_speed = (0..apexes).map(|a| t.corner_speed.get(a).copied().unwrap_or(1.0)).collect();
-            s.corner_brake = (0..apexes).map(|a| t.corner_brake.get(a).copied().unwrap_or(1.0)).collect();
-        }
-        None => {
-            s.mu = 0.99;
-            s.brake = 1.0;
-            s.omega = 2.6;
-            s.kr = 0.12;
-            s.slip_ok = 1.0;
-            s.front_alpha = 1.05;
-            s.edge_grip = 0.95;
-            s.corner_speed = vec![1.0; apexes];
-            s.corner_brake = vec![1.0; apexes];
-        }
-    }
+    s.mu = t.mu;
+    s.brake = t.brake;
+    s.omega = t.omega;
+    s.kr = t.kr;
+    s.slip_ok = t.slip_ok;
+    s.front_alpha = t.front_alpha;
+    s.edge_grip = t.edge_grip;
+    s.corner_speed = (0..apexes).map(|a| t.corner_speed.get(a).copied().unwrap_or(1.0)).collect();
+    s.corner_brake = (0..apexes).map(|a| t.corner_brake.get(a).copied().unwrap_or(1.0)).collect();
     s.noise = 0.0;
     s.mistakes = 0.0;
     s.racecraft = false;
@@ -233,36 +204,18 @@ impl Race {
             driver_order: Vec::new(),
             player: None,
             state: State::Practice,
-            clock: 0.0,
             race_clock: 0.0,
             laps: 3,
-            level: 3.0,
             finish_order: Vec::new(),
             racing: false,
-            lights: 0,
             seed_value: 1,
             finished_at: -1.0,
             bot_level: 0,
             draft_enabled: true,
-            collisions: false,
             contacts: 0,
-            spin_slip_deg: SPIN_SLIP_DEG,
             touching: Vec::new(),
             order: Vec::new(),
         }
-    }
-
-    pub fn build_line(track: Arc<Track>, tuning: &CarTuning, cache: Option<&Path>, tune_path: Option<&Path>) -> (Arc<RacingLine>, Option<TrackTune>) {
-        let limits = Arc::new(CarLimits::new(tuning));
-        let mut line = RacingLine::new(track, limits);
-        line.build(cache);
-        let tune = tune_path.and_then(|p| TrackTune::load_for(&line, p));
-        if let Some(t) = &tune {
-            line.set_margins(t.edge_margin, t.curb_reach);
-            line.line_d = t.line_offsets.clone();
-            line.refresh();
-        }
-        (Arc::new(line), tune)
     }
 
     pub fn add(&mut self, competitor: Competitor, car: Car, driver: Option<AiDriver>) -> usize {
@@ -309,7 +262,6 @@ impl Race {
         let mut c = Competitor::new(name);
         c.idx = idx as i64;
         c.s = start_s;
-        c.crossings = 0;
         c.progress = start_s - base.length;
         c.prev_s = Some(start_s);
         let id = self.competitors.len();
@@ -318,14 +270,10 @@ impl Race {
     }
 
     pub fn begin_ghost_run(&mut self) {
-        for c in self.competitors.iter_mut() {
-            c.prev_s = Some(c.s);
-        }
         self.state = State::Racing;
         self.racing = true;
         self.race_clock = 100.0;
         self.laps = 99;
-        self.finish_order.clear();
         self.draft_enabled = false;
     }
 
@@ -333,7 +281,6 @@ impl Race {
         self.end_race();
         let base_tuning = player_car.as_ref().map(|c| c.tuning.clone()).unwrap_or_else(|| self.base_tuning.clone());
         self.laps = self.settings.laps as i32;
-        self.level = self.settings.ai_level;
         let count = self.settings.opponents as usize;
         let mut rng = Rng::new(self.seed_value);
         let mut ai: Vec<(Competitor, Car, Option<AiDriver>)> = Vec::new();
@@ -341,11 +288,10 @@ impl Race {
             let c = Competitor::new(NAMES[i % NAMES.len()]);
             let car = Car::new(base_tuning.clone());
             let spread = if count <= 1 { PACE_SPREAD } else { (i as f64 / (count - 1) as f64 - 0.5) * 2.0 * PACE_SPREAD };
-            let skill = AiSkill::make(self.level, spread, self.tune.as_ref());
+            let skill = AiSkill::make(self.settings.ai_level, spread, self.tune.as_ref());
             let dr = AiDriver::setup(0, &c, skill, rng.randi() as u64, self.line.clone());
             ai.push((c, car, Some(dr)));
         }
-        let mut creation: Vec<usize> = (0..ai.len()).collect();
         let mut perm: Vec<usize> = (0..ai.len()).collect();
         for i in (1..ai.len()).rev() {
             let j = randi_range(&mut rng, 0, i as i64) as usize;
@@ -361,10 +307,9 @@ impl Race {
             let mut bot_skill = AiSkill::make(self.bot_level as f64, 0.0, self.tune.as_ref());
             bot_skill.racecraft = false;
             let dr = AiDriver::setup(0, &b, bot_skill, rng.randi() as u64, self.line.clone());
-            let slot = grid.len().min((grid.len() + 1) / 2);
+            let slot = grid.len().div_ceil(2);
             grid.insert(slot, (b, car, Some(dr)));
-            grid_creation.insert(slot, creation.len());
-            creation.push(creation.len());
+            grid_creation.insert(slot, count);
         }
         if let Some(pc) = player_car {
             let mut p = Competitor::new("You");
@@ -375,7 +320,7 @@ impl Race {
             } else {
                 None
             };
-            let slot = grid.len().min((grid.len() + 1) / 2);
+            let slot = grid.len().div_ceil(2);
             grid.insert(slot, (p, pc, autopilot));
             grid_creation.insert(slot, usize::MAX);
             self.player = Some(slot);
@@ -400,13 +345,7 @@ impl Race {
         }
         self.state = State::Countdown;
         self.race_clock = -COUNTDOWN;
-        self.racing = false;
-        self.lights = 0;
-        self.finish_order.clear();
         self.finished_at = -1.0;
-        for car in self.cars.iter_mut() {
-            car.hold = true;
-        }
     }
 
     pub fn place(&mut self, id: usize, slot: usize) {
@@ -426,31 +365,14 @@ impl Race {
         c.idx = idx as i64;
         c.s = line.s_of(pos, idx);
         c.d = lateral;
-        c.crossings = 0;
         c.progress = c.s - line.length;
-        c.finished = false;
-        c.lap_start = -1.0;
-        c.last_lap = -1.0;
-        c.best_lap = -1.0;
-        c.lap_times.clear();
-        c.off_track_count = 0;
-        c.resets = 0;
-        c.pace = 0.0;
-        c.rescue_pending = false;
         c.prev_s = Some(c.s);
     }
 
     pub fn end_race(&mut self) {
-        if let Some(p) = self.player {
-            self.cars[p].hold = false;
-        }
         self.clear();
         self.state = State::Practice;
         self.racing = false;
-    }
-
-    pub fn in_race(&self) -> bool {
-        self.state != State::Practice
     }
 
     pub fn step(&mut self, delta: f64) {
@@ -486,7 +408,7 @@ impl Race {
 
     fn track_events(&mut self) {
         let n = self.cars.len();
-        let slip = self.spin_slip_deg.to_radians();
+        let slip = SPIN_SLIP_DEG.to_radians();
         for (c, car) in self.competitors.iter_mut().zip(self.cars.iter()) {
             let slipping = car.body_slip.abs() > slip && car.linear_velocity.length() > 8.0;
             if slipping && !c.spinning {
@@ -504,8 +426,6 @@ impl Race {
                 let was = self.touching[a * n + b];
                 if hit && !was {
                     self.contacts += 1;
-                    self.competitors[a].contact_count += 1;
-                    self.competitors[b].contact_count += 1;
                 }
                 self.touching[a * n + b] = hit;
             }
@@ -513,17 +433,14 @@ impl Race {
     }
 
     pub fn director_process(&mut self, delta: f64) {
-        self.clock += delta;
         if self.state == State::Practice {
             return;
         }
         self.race_clock += delta;
         if self.state == State::Countdown {
-            self.lights = (((self.race_clock + COUNTDOWN) / 1.0) as i32).clamp(0, 3);
             if self.race_clock >= 0.0 {
                 self.state = State::Racing;
                 self.racing = true;
-                self.lights = 4;
                 for car in self.cars.iter_mut() {
                     car.hold = false;
                 }
@@ -649,12 +566,6 @@ impl Race {
             self.competitors[id].position = i + 1;
         }
         self.order = order;
-    }
-
-    pub fn standings(&self) -> Vec<usize> {
-        let mut order: Vec<usize> = (0..self.competitors.len()).collect();
-        order.sort_by_key(|&i| self.competitors[i].position);
-        order
     }
 
     pub fn gap_seconds(&self, ahead: usize, behind: usize) -> f64 {

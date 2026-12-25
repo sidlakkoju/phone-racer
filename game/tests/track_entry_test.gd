@@ -91,7 +91,6 @@ func _enter(id: String) -> void:
 		await process_frame
 	var fresh := DriveScene.current
 	_check(not fresh.race.in_race(), "the scene enters the tree before the race starts")
-	_check(fresh.race.line.lane_v.is_empty(), "the side lanes are left out")
 	_check(fresh.playground == playground and playground.get_parent() == fresh, "the playground moves to the new scene")
 	await _wait(3)
 	_check(fresh.race.in_race() and not fresh.menu.active, "the race starts")

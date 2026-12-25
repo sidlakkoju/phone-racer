@@ -1,6 +1,7 @@
 use crate::rng::Rng;
 use crate::sketch::{crossing_span, Crossing, Structure};
-use crate::track::DECK_HALF;
+use crate::track::{wrapi as wrap, DECK_HALF};
+use crate::tuning::smoothstep;
 use glam::{DVec2, DVec3};
 
 pub const G: f64 = 9.81;
@@ -55,7 +56,6 @@ pub struct Profile {
     pub grade: Vec<f64>,
     pub vcurv: Vec<f64>,
     pub bank: Vec<f64>,
-    pub speed: Vec<f64>,
 }
 
 #[derive(Clone, Debug)]
@@ -106,10 +106,6 @@ impl Landscape {
         }
         h
     }
-}
-
-fn wrap(i: i64, n: usize) -> usize {
-    i.rem_euclid(n as i64) as usize
 }
 
 pub fn speed_estimate(curvature: &[f64], seg: &[f64], grip: f64) -> Vec<f64> {
@@ -466,9 +462,6 @@ impl Separation {
 
     /// One round of humps and dips; true once the gaps are all clear or the rounds run out.
     fn round(&mut self, h: &mut [f64], cross: &[Crossing], overlaps: &[Overlap], speed: &[f64], ds: f64, p: &ElevationParams) -> bool {
-        if self.round >= 60 {
-            return true;
-        }
         self.round += 1;
         let mut any = false;
         for (c, overlap) in cross.iter().zip(overlaps) {
@@ -537,15 +530,9 @@ pub fn bank_profile(points: &[DVec3], tangents: &[DVec3], sides: &[DVec3], speed
     (0..n).map(|i| smooth[i] * fade[i] * (1.0 - flat_weight(i, n, ds, p))).collect()
 }
 
-pub fn build_profile(points: &[DVec3], tangents: &[DVec3], sides: &[DVec3], curvature: &[f64], bounds: (f64, f64, f64, f64), p: &ElevationParams, crossings: &mut [Crossing]) -> Profile {
-    let mut search = ProfileSearch::new(points, tangents, sides, curvature, bounds, p, crossings);
-    while !search.step() {}
-    search.finish(crossings)
-}
-
-/// `build_profile` in steps: it tries `p.candidates` landscapes and keeps the best, and a
-/// step is one candidate, or one round of lifting the roads apart at the crossings when
-/// the track has any. The web build has no threads, so it runs a few steps a frame
+/// The search for a height profile, in steps: it tries `p.candidates` landscapes and keeps
+/// the best, and a step is one candidate, or one round of lifting the roads apart at the
+/// crossings when the track has any. The web build has no threads, so it runs a few steps a frame
 /// (`track::ElevationBuild`). The results are the same as one call, step for step.
 pub struct ProfileSearch {
     p: ElevationParams,
@@ -653,9 +640,8 @@ impl ProfileSearch {
     }
 
     /// The best profile, with its grade, curvature and banking, and the crossings as it
-    /// separated them. Finishes the search first if steps are left.
+    /// separated them. Only once `step` has returned true.
     pub fn finish(mut self, crossings: &mut [Crossing]) -> Profile {
-        while !self.step() {}
         let (mut prof, chosen) = self.best.take().unwrap();
         crossings.copy_from_slice(&chosen);
         let n = self.points.len();
@@ -683,12 +669,11 @@ impl ProfileSearch {
         prof.grade = grade;
         prof.vcurv = vcurv;
         prof.bank = bank_profile(&self.points, &self.tangents, &self.sides, &self.speed, &cross, self.ds, &self.p);
-        prof.speed = self.speed;
         prof
     }
 }
 
-fn blended_base(points: &[DVec3], sides: &[DVec3], heights: &[f64], bank: &[f64], offset: &[f64], skip: &[bool], blend_joint: bool, near: usize, x: f64, z: f64, band: f64) -> Option<(f64, f64, f64)> {
+fn blended_base(points: &[DVec3], sides: &[DVec3], heights: &[f64], bank: &[f64], offset: &[f64], skip: &[bool], blend_joint: bool, near: usize, x: f64, z: f64, band: f64) -> (f64, f64, f64) {
     let n = points.len();
     let p = DVec2::new(x, z);
     const REACH: i64 = 40;
@@ -715,9 +700,8 @@ fn blended_base(points: &[DVec3], sides: &[DVec3], heights: &[f64], bank: &[f64]
         cands.push((dist, h, o));
     }
     let best = cands.iter().map(|c| c.0).fold(f64::INFINITY, f64::min);
-    if !best.is_finite() {
-        return None;
-    }
+    // `skip` never drops every segment: `find_crossings` keeps decks apart.
+    debug_assert!(best.is_finite());
     let sigma = 1.0 + 0.3 * (best - band).max(0.0);
     let mut num = 0.0;
     let mut num_o = 0.0;
@@ -728,7 +712,7 @@ fn blended_base(points: &[DVec3], sides: &[DVec3], heights: &[f64], bank: &[f64]
         num_o += w * o;
         den += w;
     }
-    Some((best, num / den, num_o / den))
+    (best, num / den, num_o / den)
 }
 
 pub const PAD_FADE: f64 = 32.0;
@@ -740,7 +724,6 @@ pub struct RectPad {
     pub across: DVec2,
     pub a0: f64,
     pub a1: f64,
-    pub c0: f64,
     pub c1: f64,
     pub height_index: usize,
     pub own_from: usize,
@@ -800,11 +783,6 @@ pub fn rolls(x: f64, z: f64, seed: u64) -> f64 {
 
 pub fn micro_relief(x: f64, z: f64, seed: u64) -> f64 {
     0.32 * value_noise(x, z, 21.0, seed ^ 0x51) + 0.07 * value_noise(x, z, 8.5, seed ^ 0x93)
-}
-
-fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
-    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 /// The terrain around a height profile, in steps like `ProfileSearch`: a step is a few track points of the
@@ -898,10 +876,6 @@ impl TerrainBuild {
     }
 
     /// Does the next piece of work; true once only `finish` is left.
-    pub fn step(&mut self) -> bool {
-        self.step_with_workers(1)
-    }
-
     pub(crate) fn step_with_workers(&mut self, workers: usize) -> bool {
         match self.stage {
             0 => self.stamp(),
@@ -972,14 +946,7 @@ impl TerrainBuild {
                     continue;
                 }
                 let k = self.nearest_k[idx];
-                let (ad, base, off) = match blended_base(points, sides, &prof.heights, &prof.bank, &self.offset_at, skip, !self.flyovers.is_empty(), k, x, z, band) {
-                    Some(v) => v,
-                    None => {
-                        let q = points[k];
-                        let ad = ((q.x - x).powi(2) + (q.z - z).powi(2)).sqrt();
-                        (ad, prof.heights[k], self.offset_at[k])
-                    }
-                };
+                let (ad, base, off) = blended_base(points, sides, &prof.heights, &prof.bank, &self.offset_at, skip, !self.flyovers.is_empty(), k, x, z, band);
                 dist[i] = ad;
                 let lat = (DVec2::new(x - points[k].x, z - points[k].z)).dot(DVec2::new(sides[k].x, sides[k].z));
                 let pad = pad_weight(&self.pads, n, k, lat);
@@ -1091,8 +1058,7 @@ impl TerrainBuild {
     }
 
     /// The terrain, lifted profile and nearest non-deck track point within the stamp radius.
-    pub fn finish(mut self) -> (Terrain, Profile, Vec<usize>) {
-        while !self.step() {}
+    pub fn finish(self) -> (Terrain, Profile, Vec<usize>) {
         let TerrainBuild { points, sides, mut prof, road_half, p, skip, flyovers, x0, z0, nx, nz, mut h, dist, nearest_k, .. } = self;
         let n = points.len();
         let lo = h.iter().cloned().fold(f64::INFINITY, f64::min);
@@ -1193,16 +1159,6 @@ impl TerrainBuild {
 }
 
 impl Terrain {
-
-    pub fn block_triangles(&self, bi: usize, bj: usize) -> [[DVec3; 3]; 2] {
-        let (i, j) = (bi * BLOCK, bj * BLOCK);
-        let v00 = self.vertex(i, j);
-        let v10 = self.vertex(i + BLOCK, j);
-        let v01 = self.vertex(i, j + BLOCK);
-        let v11 = self.vertex(i + BLOCK, j + BLOCK);
-        [[v00, v01, v11], [v00, v11, v10]]
-    }
-
     /// TerrainBuild marks partial and mixed blocks entirely solid. Each solid cell
     /// contributes two triangles, as does each whole block of non-solid cells.
     pub fn collision_triangle_count(&self) -> usize {
@@ -1215,9 +1171,9 @@ impl Terrain {
         for j in 0..self.nz - 1 {
             for i in 0..self.nx - 1 {
                 let pair = if self.is_solid(i, j) {
-                    self.cell_triangles(i, j)
+                    self.triangles(i, j, 1)
                 } else if i % BLOCK == 0 && j % BLOCK == 0 {
-                    self.block_triangles(i / BLOCK, j / BLOCK)
+                    self.triangles(i, j, BLOCK)
                 } else {
                     continue;
                 };
@@ -1239,11 +1195,12 @@ impl Terrain {
         DVec3::new(self.x0 + i as f64 * self.cell, self.h[j * self.nx + i] as f64, self.z0 + j as f64 * self.cell)
     }
 
-    pub fn cell_triangles(&self, i: usize, j: usize) -> [[DVec3; 3]; 2] {
+    /// The two triangles of a square `step` cells wide.
+    fn triangles(&self, i: usize, j: usize, step: usize) -> [[DVec3; 3]; 2] {
         let v00 = self.vertex(i, j);
-        let v10 = self.vertex(i + 1, j);
-        let v01 = self.vertex(i, j + 1);
-        let v11 = self.vertex(i + 1, j + 1);
+        let v10 = self.vertex(i + step, j);
+        let v01 = self.vertex(i, j + step);
+        let v11 = self.vertex(i + step, j + step);
         [[v00, v01, v11], [v00, v11, v10]]
     }
 
@@ -1267,14 +1224,14 @@ impl Terrain {
             for i in i0.max(0)..=i1.min(self.nx as i64 - 2) {
                 let (iu, ju) = (i as usize, j as usize);
                 let tris = if self.is_solid(iu, ju) {
-                    self.cell_triangles(iu, ju)
+                    self.triangles(iu, ju, 1)
                 } else {
                     let block = (iu / BLOCK, ju / BLOCK);
                     if blocks.contains(&block) {
                         continue;
                     }
                     blocks.push(block);
-                    self.block_triangles(block.0, block.1)
+                    self.triangles(block.0 * BLOCK, block.1 * BLOCK, BLOCK)
                 };
                 for tri in tris {
                     if let Some((t, nrm)) = ray_triangle(origin, dir, &tri) {

@@ -105,7 +105,7 @@ func _physics_process(delta: float) -> bool:
 				for o in director.competitors:
 					if o != c and absf(director.line.ds(c.s, o.s)) < 15.0:
 						near += " %s(gap %.1f d %.1f)" % [o.name, director.line.ds(c.s, o.s), o.d]
-				print("OFF t=%.1f %s s=%.0f d=%.1f v=%.0f tgt=%.0f lane=%d mistake=%s defend=%d near:%s" % [director.race_clock, c.name, c.s, c.d, c.car.speed * 3.6, c.driver.target_speed * 3.6, c.driver.plan_lane, str(c.driver.mistake_zone == director.line.zone_of[c.idx]), c.driver.defend_side, near])
+				print("OFF t=%.1f %s s=%.0f d=%.1f v=%.0f tgt=%.0f lane=%d mistake=%d defend=%d near:%s" % [director.race_clock, c.name, c.s, c.d, c.car.speed * 3.6, c.driver.target_speed * 3.6, c.driver.plan_lane, c.driver.mistake_zone, c.driver.defend_side, near])
 			off_seen[c] = c.off_track
 			if not c.finished:
 				for o in director.competitors:

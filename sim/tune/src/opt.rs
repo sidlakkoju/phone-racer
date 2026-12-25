@@ -21,8 +21,6 @@ impl Bounds {
 pub trait Optimizer {
     fn ask(&mut self, rng: &mut Rng) -> Vec<Vec<f64>>;
     fn tell(&mut self, samples: &[Vec<f64>], fitness: &[f64]);
-    fn mean(&self) -> &[f64];
-    fn spread(&self) -> Vec<f64>;
 }
 
 fn order_of(fitness: &[f64]) -> Vec<usize> {
@@ -77,20 +75,11 @@ impl Optimizer for Cem {
             self.sigma[i] = (self.sigma[i] + (sd - self.sigma[i]) * 0.5).max(self.bounds.span(i) * 0.004);
         }
     }
-
-    fn mean(&self) -> &[f64] {
-        &self.mean
-    }
-
-    fn spread(&self) -> Vec<f64> {
-        self.sigma.clone()
-    }
 }
 
 pub struct CmaEs {
     n: usize,
     lambda: usize,
-    mu: usize,
     weights: Vec<f64>,
     mueff: f64,
     cc: f64,
@@ -141,7 +130,6 @@ impl CmaEs {
         CmaEs {
             n,
             lambda,
-            mu,
             weights,
             mueff,
             cc,
@@ -272,16 +260,6 @@ impl Optimizer for CmaEs {
             self.update_eigen();
         }
         self.bounds.clamp(&mut self.mean);
-        let _ = self.mu;
-    }
-
-    fn mean(&self) -> &[f64] {
-        &self.mean
-    }
-
-    fn spread(&self) -> Vec<f64> {
-        let n = self.n;
-        (0..n).map(|i| self.sigma * self.scale[i] * self.c[i * n + i].sqrt()).collect()
     }
 }
 

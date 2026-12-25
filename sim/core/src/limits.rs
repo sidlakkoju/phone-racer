@@ -24,7 +24,6 @@ pub struct CarLimits {
     pub rolling: f64,
     pub brake_full: f64,
     pub top_speed: f64,
-    pub mass: f64,
     pub accel_table: Vec<f64>,
 }
 
@@ -88,7 +87,6 @@ impl CarLimits {
             rolling,
             brake_full: t.brake_torque / (0.5 * (t.wheel_radius_front + t.wheel_radius_rear)) / t.mass,
             top_speed,
-            mass: t.mass,
             accel_table: table,
         }
     }

@@ -2,7 +2,7 @@ use godot::classes::Resource;
 use godot::prelude::*;
 use racer_core::aero::AeroMode;
 use racer_core::car::Car;
-use racer_core::track::{CoordsBuild, ElevationBuild, SurfaceField, Surface, Track, Zone};
+use racer_core::track::{CoordsBuild, ElevationBuild, SurfaceField, Surface, Track, Zone, PIT_ROAD_WIDTH};
 use racer_core::tuning::CarTuning;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -84,7 +84,7 @@ impl NativeTrack {
         n
     }
 
-    /// The web export runs the normal generator once, for the built-in circuit only.
+    /// The web and iOS exports run the normal generator once, for the built-in circuit only.
     /// Keep the original precision of the profile and terrain, including the solid mask.
     #[func]
     fn bake_elevation(&self) -> VarArray {
@@ -137,10 +137,11 @@ impl NativeTrack {
         true
     }
 
-    /// `build_elevated` in steps, for the web build, which has no threads: `elevate_begin`,
-    /// then `elevate_step` (a frame's worth each) until it returns true, then
-    /// `elevate_finish`, which returns what `build_elevated` does. The track is the same
-    /// as `build_elevated`'s.
+    /// `build_elevated` in steps, for builds on the main thread: the web, which has no
+    /// threads, and the iPhone, which leaves its threads to shader compilation.
+    /// `elevate_begin`, then `elevate_step` (a frame's worth each) until it returns true,
+    /// then `elevate_finish`, which returns what `build_elevated` does. The track is the
+    /// same as `build_elevated`'s.
     #[func]
     fn elevate_begin(&mut self, control_points: PackedVector2Array, origin_offset: Vector3, seed: i64) {
         let cps: Vec<(f64, f64)> = control_points.as_slice().iter().map(|p| (p.x as f64, p.y as f64)).collect();
@@ -232,16 +233,6 @@ impl NativeTrack {
             return PackedByteArray::new();
         };
         PackedByteArray::from(t.on_deck().iter().map(|&b| b as u8).collect::<Vec<u8>>().as_slice())
-    }
-
-    #[func]
-    fn length(&self) -> f64 {
-        self.track.as_ref().map(|t| t.length).unwrap_or(0.0)
-    }
-
-    #[func]
-    fn has_terrain(&self) -> bool {
-        self.track.as_ref().is_some_and(|t| t.terrain.is_some())
     }
 
     #[func]
@@ -340,8 +331,8 @@ impl NativeTrack {
         };
         PackedFloat64Array::from(
             &[
-                p.side, p.entry, p.lane_from, p.lane_to, p.exit, p.wall, p.lane_inner, p.lane_outer, p.pad_outer, p.stand_outer, p.entry_full, p.entry_swing, p.entry_join, p.entry_nose, p.exit_swing, p.exit_join,
-                p.exit_nose, p.exit_merge, p.road_width, p.nose_lat(), p.building_length, p.size as f64,
+                p.side, p.entry, p.lane_from, p.lane_to, p.exit, p.wall, p.lane_inner, p.lane_outer, p.pad_outer, p.stand_outer, p.entry_swing, p.entry_swing, p.entry_join, p.entry_nose, p.exit_swing, p.exit_join,
+                p.exit_nose, p.exit_join, PIT_ROAD_WIDTH, p.nose_lat(), p.building_length, p.size as f64,
             ][..],
         )
     }
@@ -380,12 +371,7 @@ impl NativeTrack {
         let Some(t) = self.track.as_ref() else {
             return 0;
         };
-        match t.surface_kind(dvec(p), (index.max(0) as usize).min(t.n() - 1)) {
-            Surface::Road => 0,
-            Surface::Curb => 1,
-            Surface::Grass => 2,
-            Surface::Gravel => 3,
-        }
+        surface_code(t.surface_kind(dvec(p), (index.max(0) as usize).min(t.n() - 1)))
     }
 
     #[func]
@@ -396,7 +382,7 @@ impl NativeTrack {
         field_array(&t.surface_coords(cell))
     }
 
-    /// `surface_coords` in steps, for the web build, which has no threads:
+    /// `surface_coords` in steps, for builds on the main thread (see `elevate_begin`):
     /// `surface_coords_begin`, then `surface_coords_step` (a frame's worth each) until it
     /// returns true, then `surface_coords_finish`, which returns what `surface_coords` does.
     #[func]
@@ -436,25 +422,15 @@ impl NativeTrack {
         let Some(t) = self.track.as_ref() else {
             return 0;
         };
-        match t.surface_at(lateral, (index.max(0) as usize).min(t.n() - 1), inside) {
-            Surface::Road => 0,
-            Surface::Curb => 1,
-            Surface::Grass => 2,
-            Surface::Gravel => 3,
-        }
+        surface_code(t.surface_at(lateral, (index.max(0) as usize).min(t.n() - 1), inside))
     }
 
     #[func]
     fn surface_field(&self, cell: f64) -> VarArray {
-        let mut out = VarArray::new();
         let Some(t) = self.track.as_ref() else {
-            return out;
+            return VarArray::new();
         };
-        let f = t.surface_field(cell);
-        out.push(&Vector4::new(f.x0 as f32, f.z0 as f32, f.cell as f32, 0.0).to_variant());
-        out.push(&Vector2i::new(f.nx as i32, f.nz as i32).to_variant());
-        out.push(&PackedFloat32Array::from(f.data.as_slice()).to_variant());
-        out
+        field_array(&t.surface_field(cell))
     }
 
     #[func]
@@ -513,7 +489,7 @@ pub fn read_tuning(res: &Gd<Resource>) -> CarTuning {
         mass, com_height, com_forward, drag_area, downforce_front, downforce_rear, fan_downforce, aero_ride_sensitivity, rolling_resistance, spring_front, spring_rear,
         damper_bump, damper_rebound, rest_length, max_compression, bump_travel_front, bump_travel_rear, anti_roll_front, anti_roll_rear, tire_grip,
         rear_grip_scale, peak_slip_ratio, peak_slip_angle_deg, tire_falloff, load_sensitivity, low_speed_slip_floor,
-        max_steer_deg, high_speed_steer_deg, steer_speed_ref, steer_smoothing, countersteer_assist, keyboard_steer_rate,
+        max_steer_deg, high_speed_steer_deg, steer_speed_ref, steer_smoothing, countersteer_assist,
         idle_rpm, redline_rpm, peak_torque, peak_torque_rpm, engine_braking, launch_rpm, final_drive, reverse_ratio,
         drivetrain_efficiency, shift_time, shift_up_rpm, shift_down_rpm, lsd_stiffness, lsd_preload, torque_vectoring, reverse_engage_kmh,
         brake_torque, brake_bias_front, abs_enabled, tc_enabled, tc_slip_limit, tc_min_speed, rear_steer_low, rear_steer_high,
@@ -861,12 +837,7 @@ impl NativeCar {
             o[b + 13] = w.tc_cut;
             o[b + 14] = w.abs_cut;
             o[b + 15] = w.surface;
-            o[b + 16] = match w.surface_kind {
-                Surface::Road => 0.0,
-                Surface::Curb => 1.0,
-                Surface::Grass => 2.0,
-                Surface::Gravel => 3.0,
-            };
+            o[b + 16] = surface_code(w.surface_kind) as f64;
             o[b + 17] = w.track_hint as f64;
             o[b + 18] = w.contact.x;
             o[b + 19] = w.contact.y;
@@ -877,10 +848,15 @@ impl NativeCar {
         }
         self.out.clone()
     }
+}
 
-    #[func]
-    fn torque_at(&self, rpm: f64) -> f64 {
-        racer_core::tuning::torque_at(&self.car.tuning, rpm)
+/// The numbers of RaceTrack.Surface.
+fn surface_code(s: Surface) -> i64 {
+    match s {
+        Surface::Road => 0,
+        Surface::Curb => 1,
+        Surface::Grass => 2,
+        Surface::Gravel => 3,
     }
 }
 

@@ -1,4 +1,3 @@
-use crate::convert::{basis_from_dquat, dquat_from_basis, dvec, vec3};
 use crate::{read_tuning, NativeTrack};
 use glam::{DMat3, DQuat, DVec3};
 use godot::classes::Resource;
@@ -81,6 +80,7 @@ pub struct NativeRace {
     teleport: Vec<bool>,
     out: PackedFloat64Array,
     history: VecDeque<(i64, Option<Race>, Vec<u32>)>,
+    #[init(val = 900)]
     history_capacity: usize,
     view_buf: Vec<f32>,
 }
@@ -166,7 +166,6 @@ impl NativeRace {
         let o = self.out.as_mut_slice();
         o[0] = state_code(r.state);
         o[1] = r.race_clock;
-        o[3] = r.lights as f64;
         o[4] = flag(r.racing);
         o[5] = r.finished_at;
         o[6] = r.finish_order.len() as f64;
@@ -238,9 +237,6 @@ impl NativeRace {
     #[func]
     fn set_history_capacity(&mut self, capacity: i64) {
         self.history_capacity = capacity.max(1) as usize;
-        while self.history.len() > self.history_capacity {
-            self.history.pop_front();
-        }
     }
 
     #[func]
@@ -249,8 +245,7 @@ impl NativeRace {
             self.history.pop_back();
         }
         self.history.push_back((frame, self.race.clone(), self.seen_resets.clone()));
-        let cap = if self.history_capacity == 0 { 900 } else { self.history_capacity };
-        while self.history.len() > cap {
+        while self.history.len() > self.history_capacity {
             self.history.pop_front();
         }
     }
@@ -360,27 +355,11 @@ impl NativeRace {
     }
 
     #[func]
-    fn line_sides(&self) -> PackedVector3Array {
-        let mut out = PackedVector3Array::new();
-        if let Some(r) = &self.race {
-            for s in &r.line.side2 {
-                out.push(Vector3::new(s.x as f32, 0.0, s.y as f32));
-            }
-        }
-        out
-    }
-
-    #[func]
     fn line_speeds(&self, mu_scale: f64, brake_scale: f64) -> PackedFloat64Array {
         match &self.race {
             Some(r) => PackedFloat64Array::from(r.line.speed_profile(&r.line.line_kappa, mu_scale, brake_scale, 1.0).as_slice()),
             None => PackedFloat64Array::new(),
         }
-    }
-
-    #[func]
-    fn is_built(&self) -> bool {
-        self.race.is_some()
     }
 
     #[func]
@@ -404,22 +383,6 @@ impl NativeRace {
         let n = r.competitors.len() as i64;
         self.mark_all();
         n
-    }
-
-    #[func]
-    fn start_ghost(&mut self, seed: i64, back: f64) -> i64 {
-        let tuning = self.tuning.clone();
-        let Some(r) = self.race.as_mut() else {
-            return -1;
-        };
-        r.end_race();
-        let line = r.line.clone();
-        let skill = ghost_skill(r.tune.as_ref(), line.apexes.len());
-        let mut rng = Rng::new(seed as u64);
-        let id = r.add_ghost("Ghost", line.clone(), skill, rng.randi() as u64, line.length - back, &tuning);
-        r.begin_ghost_run();
-        self.mark_all();
-        id as i64
     }
 
     #[func]
@@ -550,22 +513,6 @@ impl NativeRace {
             a.push(v);
         }
         a
-    }
-
-    #[func]
-    fn car_transform(&self, i: i64) -> Transform3D {
-        let Some(car) = self.race.as_ref().and_then(|r| r.cars.get(i as usize)) else {
-            return Transform3D::IDENTITY;
-        };
-        Transform3D::new(basis_from_dquat(car.rotation), vec3(car.position))
-    }
-
-    #[func]
-    fn set_car_transform(&mut self, i: i64, xform: Transform3D) {
-        if let Some(car) = self.race.as_mut().and_then(|r| r.cars.get_mut(i as usize)) {
-            car.position = dvec(xform.origin);
-            car.rotation = dquat_from_basis(&xform.basis);
-        }
     }
 
     #[func]

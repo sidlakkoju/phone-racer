@@ -12,23 +12,19 @@ var normal_g := G
 var downforce_k := 0.0
 var drag_k := 0.0
 var rolling := 0.0
-var brake_full := 15.0
 var top_speed := 80.0
-var mass := 1450.0
 
 var _accel_table := PackedFloat32Array()
 const TABLE_STEP := 1.0
 
 
 func _init(t: CarTuning) -> void:
-	mass = t.mass
 	mu_lat = t.tire_grip * LAT_FACTOR
 	mu_brake = t.tire_grip * BRAKE_FACTOR
 	downforce_k = 0.5 * Car.AIR_DENSITY * t.downforce_area() / t.mass
 	drag_k = 0.5 * Car.AIR_DENSITY * t.total_drag_area() / t.mass
 	rolling = t.rolling_resistance * G
 	normal_g = G * pow(1.0 + t.fan_downforce / t.mass, t.load_sensitivity)
-	brake_full = t.brake_torque / (0.5 * (t.wheel_radius_front + t.wheel_radius_rear)) / t.mass
 	_accel_table.resize(121)
 	top_speed = 0.0
 	for i in _accel_table.size():

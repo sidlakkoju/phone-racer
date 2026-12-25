@@ -283,7 +283,6 @@ fn cut_sun(hdr: &mut Hdr, sun: &Sun) -> usize {
 }
 
 fn resample(hdr: &Hdr, out_w: usize, out_h: usize, row0: f64, row1: f64) -> Vec<[f32; 3]> {
-    let fetch = |x: usize, y: usize| hdr.texel(x, y);
     let sx = hdr.w as f64 / out_w as f64;
     let sy = (row1 - row0) / out_h as f64;
     let spans = |a: f64, b: f64| -> Vec<(i64, f64)> {
@@ -304,7 +303,6 @@ fn resample(hdr: &Hdr, out_w: usize, out_h: usize, row0: f64, row1: f64) -> Vec<
     std::thread::scope(|scope| {
         for (t, part) in out.chunks_mut(chunk * out_w).enumerate() {
             let xs = &xs;
-            let fetch = &fetch;
             scope.spawn(move || {
                 for (r, row) in part.chunks_mut(out_w).enumerate() {
                     let j = t * chunk + r;
@@ -316,7 +314,7 @@ fn resample(hdr: &Hdr, out_w: usize, out_h: usize, row0: f64, row1: f64) -> Vec<
                             let y = yy.clamp(0, hdr.h as i64 - 1) as usize;
                             for &(xx, wx) in &xs[i] {
                                 let x = xx.rem_euclid(hdr.w as i64) as usize;
-                                let c = fetch(x, y);
+                                let c = hdr.texel(x, y);
                                 let w = wx * wy;
                                 for k in 0..3 {
                                     acc[k] += c[k] as f64 * w;

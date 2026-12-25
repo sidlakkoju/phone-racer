@@ -27,7 +27,7 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	_clock += delta
 	var pos := car.global_position
-	_idx = line.locate(pos, _idx)
+	_idx = line.track.nearest(pos, _idx)
 	var s := line.s_of(pos, _idx)
 	var d := line.d_of(pos, _idx)
 	if _prev_s > line.length * 0.8 and s < line.length * 0.2:

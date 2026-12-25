@@ -138,9 +138,9 @@ impl J {
     }
 }
 
-fn load(name: &str) -> Option<J> {
+fn load(name: &str) -> J {
     let text = common::data(name);
-    Some(P { b: text.as_bytes(), i: 0 }.val())
+    P { b: text.as_bytes(), i: 0 }.val()
 }
 
 fn rel_err(a: f64, b: f64) -> f64 {
@@ -262,10 +262,7 @@ fn compare_line(tag: &str, line: &RacingLine, j: &J, tol: f64) {
 
 #[test]
 fn track_matches_godot() {
-    let Some(j) = load("line_track.json") else {
-        println!("skipped: run game/tests/line_dump.gd first");
-        return;
-    };
+    let j = load("line_track.json");
     let track = Track::default();
     assert_eq!(track.n(), j.get("n").f() as usize, "track n");
     println!("track n {} length rust {:.6} godot {:.6}", track.n(), track.length, j.get("length").f());
@@ -286,10 +283,7 @@ fn track_matches_godot() {
 
 #[test]
 fn limits_match_godot() {
-    let Some(j) = load("line_limits.json") else {
-        println!("skipped");
-        return;
-    };
+    let j = load("line_limits.json");
     let (_, l) = setup();
     assert_eq!(l.top_speed, j.get("top_speed").f());
     for k in ["mu_lat", "mu_brake", "downforce_k", "drag_k", "rolling", "brake_full"] {
@@ -316,16 +310,12 @@ fn limits_match_godot() {
 
 #[test]
 fn base_line_matches_godot() {
-    let Some(j) = load("line_base.json") else {
-        println!("skipped");
-        return;
-    };
+    let j = load("line_base.json");
     let (track, limits) = setup();
     let mut line = RacingLine::new(track, limits);
     let cache = common::file("reference_racing_line.tres");
     assert!(line.load_cache(&cache), "cache signature mismatch: {}", line.signature());
     line.build(Some(&cache));
-    assert_eq!(line.lambda_used, j.get("lambda_used").f());
     compare_line("base", &line, &j, 1e-3);
     let centre = vec![0.0; line.n];
     let c = line.lap_time_for(&centre);
@@ -333,25 +323,16 @@ fn base_line_matches_godot() {
     assert!(rel_err(c, j.get("centre_lap").f()) < 1e-4);
     let knots: Vec<f64> = (0..28).map(|k| ((k as f64 * 0.9).sin() * 2.5) as f32 as f64).collect();
     check("expand", &line.expand(&knots, line.n / 28), &j.get("expand").fv(), 1e-6);
-    assert!(rel_err(line.knot_cost(&knots, line.n / 28, 0.002), j.get("knot_cost").f()) < 1e-4);
     let mut sm = vec![0.0; line.n];
     for h in [48usize, 32, 20, 12, 7, 4, 2] {
         line.smooth(&mut sm, h, if h > 4 { 400 } else { 200 });
     }
     check("smoothed", &sm, &j.get("smoothed").fv(), 1e-3);
-    let out = common::scratch("racer_line_cache_roundtrip.tres");
-    line.save_cache(&out).unwrap();
-    let a = std::fs::read_to_string(&out).unwrap();
-    let b = std::fs::read_to_string(&cache).unwrap();
-    assert_eq!(a.trim_end(), b.trim_end(), "racing_line.tres round trip");
 }
 
 #[test]
 fn tuned_line_matches_godot() {
-    let Some(j) = load("line_tuned.json") else {
-        println!("skipped");
-        return;
-    };
+    let j = load("line_tuned.json");
     let (track, limits) = setup();
     let path = common::file("reference_track_tune.tres");
     let tune = TrackTune::read_tres(&path).unwrap();
@@ -361,7 +342,6 @@ fn tuned_line_matches_godot() {
     line.line_d = tune.line_offsets.clone();
     line.refresh();
     compare_line("tuned", &line, &j, 1e-3);
-    assert_eq!(TrackTune::load_for(&line, &path).is_some(), j.get("load_for_ok").f() == 1.0);
     let text = std::fs::read_to_string(&path).unwrap();
     assert_eq!(tune.to_tres().trim_end(), text.trim_end(), "track_tune.tres round trip");
 }
@@ -380,10 +360,7 @@ fn tres_float_format_matches_godot() {
 
 #[test]
 fn skill_matches_godot() {
-    let Some(j) = load("line_skill.json") else {
-        println!("skipped");
-        return;
-    };
+    let j = load("line_skill.json");
     let tune = TrackTune::read_tres(&common::file("reference_track_tune.tres")).unwrap();
     let mut worst = 0.0f64;
     for e in j.get("skills").arr() {
@@ -415,16 +392,6 @@ fn skill_matches_godot() {
     assert!(worst < 1e-12);
     let lvls = [0.5, 1.0, 1.004, 1.3, 2.5, 3.0, 3.75, 4.49, 4.5, 5.0, 6.0];
     for (k, &lvl) in lvls.iter().enumerate() {
-        assert_eq!(AiSkill::level_name(lvl), j.get("names").arr()[k].s());
-        let r = j.get("refs").arr()[k].fv();
-        assert!(rel_err(AiSkill::reference_lap(lvl), r[0]) < 1e-12);
-        assert!(rel_err(tune.reference_lap(lvl), r[1]) < 1e-12);
         assert!(rel_err(tune.level_factor(lvl), j.get("factors").arr()[k].f()) < 1e-12);
-    }
-    let laps = [75.0, 68.9, 67.0, 65.9, 64.2, 62.0, 61.7, 60.5, 59.9, 58.0];
-    for (k, &lap) in laps.iter().enumerate() {
-        let w = j.get("suggest").arr()[k].fv();
-        assert_eq!(AiSkill::suggest(lap, &[]), w[0], "suggest {lap}");
-        assert_eq!(AiSkill::suggest(lap, &tune.reference_laps), w[1], "suggest tuned {lap}");
     }
 }

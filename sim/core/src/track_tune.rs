@@ -1,9 +1,7 @@
 use crate::limits::clampf;
-use crate::line::RacingLine;
 use std::collections::HashMap;
 use std::path::Path;
 
-pub const PATH: &str = "res://ai/track_tune.tres";
 const HEADER: &str = "[gd_resource type=\"Resource\" script_class=\"TrackTune\" format=3]";
 const SCRIPT_PATH: &str = "res://scripts/ai/track_tune.gd";
 const SCRIPT_ID: &str = "1_3ccw0";
@@ -63,35 +61,12 @@ impl Default for TrackTune {
 }
 
 impl TrackTune {
-    pub fn new() -> TrackTune {
-        TrackTune::default()
-    }
-
     pub fn level_factor(&self, lvl: f64) -> f64 {
         let x = clampf(lvl, 1.0, self.level_factors.len() as f64) - 1.0;
         let lo = x.floor() as usize;
         let hi = (lo + 1).min(self.level_factors.len() - 1);
         let a = self.level_factors[lo];
         a + (self.level_factors[hi] - a) * (x - lo as f64)
-    }
-
-    pub fn reference_lap(&self, lvl: f64) -> f64 {
-        if self.reference_laps.len() < self.level_factors.len() {
-            return 0.0;
-        }
-        let x = clampf(lvl, 1.0, self.reference_laps.len() as f64) - 1.0;
-        let lo = x.floor() as usize;
-        let hi = (lo + 1).min(self.reference_laps.len() - 1);
-        let a = self.reference_laps[lo];
-        a + (self.reference_laps[hi] - a) * (x - lo as f64)
-    }
-
-    pub fn load_for(line: &RacingLine, path: &Path) -> Option<TrackTune> {
-        let t = TrackTune::read_tres(path).ok()?;
-        if t.signature != line.signature() || t.line_offsets.len() != line.n {
-            return None;
-        }
-        Some(t)
     }
 
     pub fn read_tres(path: &Path) -> std::io::Result<TrackTune> {

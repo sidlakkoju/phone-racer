@@ -63,10 +63,8 @@ fn finish(status: &Arc<Mutex<Status>>, ok: bool, phase: &str, lap: f64) {
     s.best_lap = lap;
 }
 
-fn run(ctx: Ctx, base: TrackTune, out: PathBuf, budget: f64, status: Arc<Mutex<Status>>) {
+fn run(ctx: Ctx, base: TrackTune, out: PathBuf, line_gens: usize, robust_gens: usize, status: Arc<Mutex<Status>>) {
     let mut log = Log::quiet();
-    let line_gens = ((30.0 * budget).round() as usize).max(4);
-    let robust_gens = ((25.0 * budget).round() as usize).max(4);
     let line_stage = stage("adapt_line", line_gens, 1, 1, Vec::new(), 0, 0.0, 2.0);
     let robust_stage = stage("adapt_robust", robust_gens, 2, 3, vec![0.75, 0.88], 4, 0.005, 4.0);
     set_phase(&status, &ctx.control, "line");
@@ -129,7 +127,7 @@ impl NativeTuner {
         self.status = Arc::new(Mutex::new(Status { phase: "starting".to_string(), phases, ..Default::default() }));
         let status = self.status.clone();
         self.control = Some(control);
-        self.handle = Some(std::thread::spawn(move || run(ctx, base, out, budget, status)));
+        self.handle = Some(std::thread::spawn(move || run(ctx, base, out, line_gens, robust_gens, status)));
         true
     }
 
@@ -175,9 +173,6 @@ impl NativeTuner {
         let Some(c) = &self.control else {
             return 0.0;
         };
-        if s.phases.is_empty() {
-            return 0.0;
-        }
         let before: f64 = s.phases[..s.current].iter().map(|p| p.1).sum();
         let (_, weight, items) = &s.phases[s.current];
         let frac = ((c.done() - s.phase_start) as f64 / (*items).max(1) as f64).min(1.0);

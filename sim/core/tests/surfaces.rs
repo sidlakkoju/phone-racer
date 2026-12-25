@@ -1,7 +1,7 @@
 use glam::{DQuat, DVec3};
 use racer_core::car::{looking_at, Car};
 use racer_core::track::{
-    grip_of, Surface, Track, Zone, CURB_GRIP, CURB_WIDTH, GRASS_GRIP, GRAVEL_GAP, GRAVEL_GRIP, HALF_WIDTH, ROAD_GRIP, RUNOFF_DEPTH, WET_CURB_GRIP, WET_ROAD_GRIP,
+    grip_of, Surface, Track, Zone, CURB_GRIP, CURB_WIDTH, GRASS_GRIP, GRAVEL_GAP, GRAVEL_GRIP, HALF_WIDTH, PIT_ROAD_WIDTH, ROAD_GRIP, RUNOFF_DEPTH, WET_CURB_GRIP, WET_ROAD_GRIP,
 };
 use racer_core::tuning::CarTuning;
 
@@ -211,7 +211,7 @@ fn surface_field_matches_the_physics() {
             let k = t.nearest(p, -1) as usize;
             let q = DVec3::new(p.x, t.points[k].y, p.z);
             let kind = t.surface_kind(q, k);
-            if (f.data[o] - t.lateral_offset(q, k) as f32).abs() > 1e-3 {
+            if (f.data[o] - (q - t.points[k]).dot(t.sides[k]) as f32).abs() > 1e-3 {
                 continue;
             }
             let co = (j * c.nx + i) * 2;
@@ -339,7 +339,7 @@ fn pit_entry_and_exit_are_separate_roads() {
         assert!((b.road_outer - last.road_outer).abs() < 1.2 && (b.road_inner - last.road_inner).abs() < 0.8, "pit road edge jumps at s {s:.1}");
         assert!(b.road_outer - b.road_inner <= p.lane_outer - p.lane_inner + 1e-6);
         if s > p.entry_nose && s < p.exit_nose {
-            assert!(b.road_outer - b.road_inner >= p.road_width - 0.15, "pit road narrower than {} m at s {s:.1}", p.road_width);
+            assert!(b.road_outer - b.road_inner >= PIT_ROAD_WIDTH - 0.15, "pit road narrower than {PIT_ROAD_WIDTH} m at s {s:.1}");
             assert_eq!(at(s, b.road_outer - 0.5), Surface::Road, "s {s:.1}");
         }
         let (c, side) = t.frame_at(s);
@@ -365,11 +365,7 @@ fn stepped_surface_coords_match_the_field() {
     let t = Track::default_elevated();
     let f = t.surface_field(2.0);
     let mut build = t.surface_coords_build(2.0);
-    let mut last = 0.0;
-    while !build.step(&t) {
-        assert!(build.progress() > last);
-        last = build.progress();
-    }
+    while !build.step(&t) {}
     let c = build.finish();
     assert_eq!((c.nx, c.nz, c.x0.to_bits(), c.z0.to_bits()), (f.nx, f.nz, f.x0.to_bits(), f.z0.to_bits()));
     for k in 0..c.nx * c.nz {
