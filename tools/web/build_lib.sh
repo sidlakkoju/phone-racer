@@ -4,10 +4,41 @@
 #
 # Its output depends only on sim/, this script and tools/godot.sh: the Web workflow
 # caches the library by their hash, so list any new input there too.
+#
+# Outside CI a finished build is also kept in ~/.cache/phone-racer/wasm
+# (PHONE_RACER_CACHE moves it), keyed by those files and the environment cargo and
+# Emscripten read, and any checkout with the same inputs copies it.
+# PHONE_RACER_NO_CACHE=1 always builds.
 set -euo pipefail
 root=${0:A:h:h:h}
 source "$root/tools/godot.sh"
 em_version=$RACER_EM_VERSION
+digest() { if (( $+commands[sha256sum] )); then sha256sum; else shasum -a 256; fi }
+# Read once, before emsdk_env.sh adds its own variables.
+build_env=$(env | LC_ALL=C grep -E '^(CARGO_(PROFILE|BUILD|TARGET|ENCODED)|RUSTFLAGS|RUSTC|EMCC|EMSDK=|BINARYEN)' \
+  | grep -vE '^(CARGO_TARGET_DIR|CARGO_BUILD_(JOBS|TARGET_DIR)|BINARYEN_CORES)=' | LC_ALL=C sort || true)
+key() {
+  {
+    print -r -- "$build_env"
+    cat "$root/tools/web/build_lib.sh" "$root/tools/godot.sh" "${CARGO_HOME:-$HOME/.cargo}"/config{,.toml}(N)
+    cd "$root/sim"
+    find . -path ./target -prune -o -type f -print | LC_ALL=C sort | while IFS= read -r f; do
+      print -r -- "$f $(wc -c < "$f")"
+      cat "$f"
+    done
+  } | digest | cut -c1-32
+}
+store="${PHONE_RACER_CACHE:-$HOME/.cache/phone-racer}/wasm"
+entry=
+[[ -z ${PHONE_RACER_NO_CACHE:-}${CI:-} ]] && entry="$store/$(key)"
+mkdir -p "$root/game/bin"
+if [[ -n $entry && -f $entry/racer_godot.wasm ]]; then
+  cp "$entry/racer_godot.wasm" "$root/game/bin/racer_godot.wasm"
+  touch "$entry"
+  echo "web library installed in game/bin/racer_godot.wasm (cached build)"
+  exit 0
+fi
+
 # -Zbuild-std needs nightly; a fixed one keeps the build from changing under us.
 rust_nightly=nightly-2026-12-09
 
@@ -68,6 +99,18 @@ if ! "$root/tools/heavy.py" --gb 4 cargo +$rust_nightly build -Zbuild-std=std,pa
 fi
 grep -E "^warning|Finished" "$log" | grep -v "was not used in the crate graph" || true
 wasm="$root/sim/target/wasm32-unknown-emscripten/release/racer_godot.wasm"
-mkdir -p "$root/game/bin"
 cp "$wasm" "$root/game/bin/racer_godot.wasm"
 echo "web library installed in game/bin/racer_godot.wasm"
+
+# Keep it, unless a source changed while it was building. The key is of the real
+# Cargo.lock, so put that back first.
+if [[ -n $entry ]]; then
+  cp "$root/sim/target/web-patch/Cargo.lock" "$root/sim/Cargo.lock"
+  if [[ "$store/$(key)" == "$entry" ]]; then
+    mkdir -p "$store"
+    part=$(mktemp -d "$store/.part.XXXXXX")
+    cp "$wasm" "$part/racer_godot.wasm"
+    if [[ -e $entry ]]; then rm -rf "$part"; else mv "$part" "$entry"; fi
+    rm -rf "$store"/*(N/om[13,-1])
+  fi
+fi
