@@ -83,6 +83,23 @@ func _initialize() -> void:
 	for i in 120:
 		link.tick_with(r, dt)
 	_check(r.transients.size() == 10, "curbs at 40 Hz rumble as 10 pulses a second (%d)" % r.transients.size())
+	for knob: String in ["master", "bump_feel"]:
+		link.tuning.set(knob, 0.0)
+		f.curb = 0.0
+		link.tick_with(r, dt)
+		r.transients.clear()
+		r.thuds.clear()
+		f.bump = 1.0
+		f.bump_count += 1
+		f.landing_count += 1
+		link.tick_with(r, dt)
+		_check(r.transients.is_empty() and r.thuds.is_empty(), "bumps and landings are silent with %s at 0" % knob)
+		link.tuning.set(knob, 1.0)
+		link.tick_with(r, dt)
+		_check(r.transients.is_empty() and r.thuds.is_empty(), "and none is replayed when %s comes back" % knob)
+		f.bump_count += 1
+		link.tick_with(r, dt)
+		_check(r.transients.size() == 1 and r.transients[0][0] == 1.0, "the next bump is felt again")
 	link.free()
 	f.free()
 	print("haptics_local_test: %d failures" % failures)
