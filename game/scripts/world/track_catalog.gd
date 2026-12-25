@@ -10,20 +10,31 @@ const CORNER_CURVATURE := 1.0 / 400.0
 const CORNER_TURN_DEG := 15.0
 
 static var _builtin_outline := PackedVector2Array()
+static var _ids := PackedStringArray()
+static var _ids_at := -1
 
 
 ## The built-in tracks, then the player's saved ones (see UserTracks), in list order.
 static func ids() -> PackedStringArray:
-	var out := PackedStringArray()
-	for t: Dictionary in TRACKS:
-		out.append(t["id"])
-	for rec: Dictionary in UserTracks.list():
-		out.append(UserTracks.catalog_id(rec))
-	return out
+	return _all().duplicate()
+
+
+## The menus ask for this many times a frame, so it is only built again when the saved
+## tracks change. Shared: ids() hands out copies.
+static func _all() -> PackedStringArray:
+	var now := UserTracks.revision()
+	if _ids_at != now:
+		_ids = PackedStringArray()
+		for t: Dictionary in TRACKS:
+			_ids.append(t["id"])
+		for rec: Dictionary in UserTracks.list():
+			_ids.append(UserTracks.catalog_id(rec))
+		_ids_at = now
+	return _ids
 
 
 static func count() -> int:
-	return ids().size()
+	return _all().size()
 
 
 static func builtin_count() -> int:
@@ -31,11 +42,11 @@ static func builtin_count() -> int:
 
 
 static func index_of(id: String) -> int:
-	return ids().find(id)
+	return _all().find(id)
 
 
 static func id_at(i: int) -> String:
-	var all := ids()
+	var all := _all()
 	return all[clampi(i, 0, all.size() - 1)]
 
 

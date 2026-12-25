@@ -20,6 +20,12 @@ const MIN_STROKE := 8
 
 static var _cache := {}
 static var _cache_dir := ""
+static var _revision := 0
+## The records in list order, sorted again once the revision has moved on.
+static var _sorted: Array = []
+static var _sorted_at := -1
+## Counts the sorts, for tests/track_list_test.gd.
+static var sorts := 0
 
 
 static func dir() -> String:
@@ -39,13 +45,22 @@ static func file_id(catalog: String) -> String:
 	return catalog.substr(PREFIX.length()) if is_user_id(catalog) else catalog
 
 
-## Every saved track, oldest first.
-static func list() -> Array:
+## Moves on whenever a track is saved or deleted or the folder is read again, so
+## callers can keep what they derive from the list until then.
+static func revision() -> int:
 	_refresh()
-	var out := _cache.values()
-	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return [String(a.get("created", "")), String(a.get("id", ""))] < [String(b.get("created", "")), String(b.get("id", ""))])
-	return out
+	return _revision
+
+
+## Every saved track, oldest first. The array is the caller's own.
+static func list() -> Array:
+	if _sorted_at != revision():
+		_sorted = _cache.values()
+		_sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return [String(a.get("created", "")), String(a.get("id", ""))] < [String(b.get("created", "")), String(b.get("id", ""))])
+		_sorted_at = _revision
+		sorts += 1
+	return _sorted.duplicate()
 
 
 static func find(id: String) -> Dictionary:
@@ -178,6 +193,7 @@ static func remove(id: String) -> bool:
 		return false
 	var err := DirAccess.remove_absolute(ProjectSettings.globalize_path(_path(String(rec["id"]))))
 	_cache.erase(String(rec["id"]))
+	_revision += 1
 	return err == OK
 
 
@@ -280,6 +296,7 @@ static func _write(rec: Dictionary) -> bool:
 	f.store_string(JSON.stringify(rec, "\t", false, true))
 	f.close()
 	_cache[String(rec["id"])] = rec
+	_revision += 1
 	return true
 
 
@@ -294,6 +311,7 @@ static func _refresh() -> void:
 
 static func reload() -> void:
 	_cache.clear()
+	_revision += 1
 	_cache_dir = dir()
 	if not DirAccess.dir_exists_absolute(_cache_dir):
 		return
