@@ -21,6 +21,7 @@ var _limit_labels := []
 var _auto := preload("auto_quality.gd").new()
 var _last_frame := 0
 var _last_size := Vector2i.ZERO
+var _initial_window_size := Vector2i.ZERO
 
 
 func _init(scene: DriveScene) -> void:
@@ -140,6 +141,7 @@ func _update(_delta: float) -> void:
 
 
 func open() -> void:
+	_initial_window_size = Vector2i.ZERO
 	focus = PRESET
 	springs.snap("open", 0.0)
 	show()
@@ -165,6 +167,12 @@ func _resolution_list() -> Array[Vector2i]:
 				sizes.append(Vector2i(roundi(float(native.x) * h / native.y), h))
 		sizes.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y)
 		return sizes
+	# Keep a custom starting size selectable after stepping away from it.
+	if _initial_window_size == Vector2i.ZERO:
+		_initial_window_size = get_window().size
+	var initial := _initial_window_size
+	if initial.x <= screen.size.x and initial.y <= screen.size.y and initial not in sizes:
+		sizes.append(initial)
 	# Include the display's own aspect ratio alongside standard 16:9 sizes.
 	var monitor := DisplayServer.screen_get_size(get_window().current_screen)
 	for h in [540, 720, 900, 1080, 1440, 1800, 2160]:

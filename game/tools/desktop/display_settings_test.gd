@@ -36,11 +36,16 @@ func _run() -> void:
 	panel.open()
 	panel._select(0, panel.DISPLAY)
 	await _frames()
+	panel._window_size(Vector2i(836, 472))
+	await _frames()
 	var old := root.size
 	panel._step(panel.RESOLUTION, -1)
 	await _frames()
 	var prefs := drive.race.settings
 	_check(root.size != old and prefs.window_size == root.size, "windowed size applied")
+	panel._step(panel.RESOLUTION, 1)
+	await _frames()
+	_check(root.size == old, "stepping back restores the original custom window size")
 	panel._select(1, panel.DISPLAY)
 	await _frames()
 	panel._step(panel.RESOLUTION, -1)
