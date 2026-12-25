@@ -193,6 +193,8 @@ func _start(key: String) -> void:
 			base = TrackTune.new()
 			base.signature = race.line.signature()
 			base.line_offsets = PackedFloat32Array()
+	elif not FileAccess.file_exists(cache) and not OS.has_feature("mobile"):
+		cache = unpack_line(race.line.cache_path)
 	if base == null or (cache != "" and not FileAccess.file_exists(cache)):
 		_done_keys[key] = true
 		return
@@ -212,6 +214,15 @@ func _start(key: String) -> void:
 	else:
 		# The web build has no worker threads to tune on. Don't ask again every frame.
 		_done_keys[key] = true
+
+
+## Copies a line out of an exported game's pack, for the native tuner to read as a file.
+static func unpack_line(path: String) -> String:
+	var copy := CACHE_DIR.path_join("line_" + path.get_file())
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CACHE_DIR))
+	if ResourceSaver.save(load(path), copy) != OK:
+		push_warning("could not copy %s for the AI tuner" % path)
+	return ProjectSettings.globalize_path(copy)
 
 
 func _finish() -> void:

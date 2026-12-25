@@ -17,6 +17,10 @@ func _process(delta: float) -> bool:
 	match phase:
 		"setup":
 			if t > 0.5:
+				var line := drive.race.line
+				var copy: RacingLineData = load(AiTuner.unpack_line(line.cache_path))
+				if copy.signature != line.signature() or copy.offsets != load(line.cache_path).offsets:
+					print("FAIL the line copied out of an exported pack differs from the packed one")
 				tuner.budget = float(OS.get_environment("BUDGET")) if OS.get_environment("BUDGET") != "" else 0.3
 				drive.car.tuning.peak_torque = 620.0
 				drive.car.tuning.mass = 1350.0
