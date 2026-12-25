@@ -156,6 +156,13 @@ func _run() -> void:
 	var id := PairingInfo.host_id()
 	_check(id.size() == 8 and PairingInfo.host_key().size() == 8 and id != PairingInfo.host_key(), "the computer has an id and a key")
 	_check(info.contains("&id=" + id.hex_encode()) and info.contains("&key=" + PairingInfo.host_key().hex_encode()), "the QR code carries both")
+	var windows: Array = []
+	for ip: String in ["172.28.48.1", "192.168.56.1", "192.168.137.1", "100.90.1.2", "192.168.1.20"]:
+		windows.append({"name": "{%s}" % ip.md5_text(), "friendly": "", "addresses": ["fe80::1", ip]})
+	var hosts := PairingInfo.pick_hosts(windows)
+	_check(hosts.size() == 3 and hosts[0] == "192.168.1.20", "a Windows PC gives its Wi-Fi address before its virtual adapters' (%s)" % ", ".join(hosts))
+	hosts = PairingInfo.pick_hosts([{"name": "docker0", "addresses": ["172.17.0.1"]}, {"name": "wlan0", "addresses": ["10.0.0.1"]}])
+	_check(hosts == PackedStringArray(["10.0.0.1", "172.17.0.1"]), "Linux and macOS go by the adapter's name")
 	var longest := "phoneracer://pair?hosts=192.168.100.100,192.168.200.200,100.100.100.100&port=47800&id=%s&key=%s" % ["f".repeat(16), "f".repeat(16)]
 	_check(QrCode.encode(longest) != null, "the longest pairing address fits the QR code")
 
