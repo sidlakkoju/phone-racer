@@ -35,6 +35,8 @@ const LAYOUT := [
 const RUNWAY_LENGTH := 6437.4
 const RUNWAY_WIDTH := 45.0
 const RUNWAY_SHOULDER := 7.5
+# Paved past each end (playground_runway.gdshader).
+const RUNWAY_OVERRUN := 60.0
 const RUNWAY_Z := -240.0
 const TAXIWAY_X := 60.0
 const TAXIWAY_WIDTH := 18.0
@@ -270,6 +272,15 @@ static func runway_start() -> Transform3D:
 # The start box behind the parked cars, facing along the row (north).
 static func lineup_start() -> Transform3D:
 	return Transform3D(Basis(), CENTER + LINEUP_AT + Vector3(0, 0.7, LINEUP_RUN_UP))
+
+
+# Where the tarmac is drawn, in world x and z. Tyres have grass grip beyond it.
+static func paved() -> Array[Rect2]:
+	var runway := Vector2(RUNWAY_LENGTH * 0.5 + RUNWAY_OVERRUN, RUNWAY_WIDTH * 0.5 + RUNWAY_SHOULDER)
+	var lot := Rect2(LOT - PAD_SIZE * 0.5, PAD_SIZE)
+	var strip := Rect2(LOT + Vector2(0, RUNWAY_Z) - runway, runway * 2.0)
+	var taxiway := Rect2(LOT.x + TAXIWAY_X - TAXIWAY_WIDTH * 0.5, strip.end.y, TAXIWAY_WIDTH, lot.position.y - strip.end.y)
+	return [lot, strip, taxiway]
 
 
 # Whether p is on the lot or the runway (plus margin). The taxiway between them
