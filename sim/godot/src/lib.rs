@@ -41,7 +41,13 @@ pub(crate) fn spawn_detached(job: impl FnOnce() + Send + 'static) {
 }
 
 #[gdextension]
-unsafe impl ExtensionLibrary for RacerExtension {}
+unsafe impl ExtensionLibrary for RacerExtension {
+    fn on_stage_deinit(stage: InitStage) {
+        if stage == InitStage::Core {
+            tuner_bind::join_stopping();
+        }
+    }
+}
 
 #[derive(GodotClass)]
 #[class(base=RefCounted, init)]
