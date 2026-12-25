@@ -2,7 +2,8 @@
 # Requires an RTX GPU, a window large enough for 1080p and the imported game.
 set -euo pipefail
 here=${0:A:h}
-out=${1:-$(mktemp -d)}
+mkdir -p "$here/../../logs"
+out=${1:-$(mktemp -d "$here/../../logs/dlss-test.XXXXXX")}
 out=${out:A}
 modes=(fsr2 dlss)
 if [[ ${TEST_DLSSG:-0} == 1 ]]; then modes+=(2x); fi

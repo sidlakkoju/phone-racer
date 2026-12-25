@@ -21,6 +21,8 @@ Several people and agents work on this repo at the same time, so every change go
 
    A new worktree has no native library or Godot import cache yet. Run `tools/build_native.sh` and `godot --headless --path game --import` in it first.
 
+   Put builds, captures, exports, test profiles and extra checkouts in `logs/` or in a folder from `tools/scratch.sh new <topic>`, never in `/tmp`. On Linux `/tmp` is usually RAM, and what you leave there takes memory from everyone until it is deleted. Remove your folder when you finish. `tools/scratch.sh list` shows what is taking space, and `tools/scratch.sh clean` deletes scratch folders idle for three days.
+
 3. **Keep one change per branch.** Small, focused PRs merge quickly and rarely conflict. Don't mix a refactor, a feature and a fix in one PR.
 
 4. **Check your change before opening the PR.**
