@@ -90,8 +90,11 @@ func _setting() -> void:
 
 func _pairing() -> void:
 	var ui := drive.menu_ui
+	var code := drive.pairing._qr
 	ui._toggle_pairing()
 	await _frames(40)
+	_check(drive.pairing._qr != code, "opening the card looks up this computer's addresses again")
+	_check(drive.pairing.port == drive.receiver.port, "and gives the port the game listens on")
 	_check(ui.pair_open and drive.pairing.visible and drive.pairing.players == null, "the first phone gets the plain card")
 	_phone(0, true)
 	await _frames(60)

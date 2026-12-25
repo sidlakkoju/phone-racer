@@ -1,7 +1,8 @@
 class_name PairingPanel
 extends Control
 
-@export var port := 47800
+## Where the game listens for phones (PhoneReceiver.port).
+var port := 47800
 @export var qr_pixels := 300.0
 
 const TEXT_SIZE := 13
@@ -32,6 +33,9 @@ func _init() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and _glass != null:
 		_glass.release()
+	# This computer may have joined another network since the last time.
+	elif what == NOTIFICATION_VISIBILITY_CHANGED and is_node_ready() and is_visible_in_tree():
+		refresh()
 
 
 func _ready() -> void:
