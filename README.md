@@ -6,7 +6,7 @@ Roadster Racing is a racing simulator for desktop, iPhone and the web. You can s
 
 [Linux x86-64](https://github.com/sidlakkoju/roadster-racing/releases/download/desktop/Roadster-Racing-Linux-x86_64.zip) · [Windows x86-64](https://github.com/sidlakkoju/roadster-racing/releases/download/desktop/Roadster-Racing-Windows-x86_64.zip) · [macOS 14+ universal](https://github.com/sidlakkoju/roadster-racing/releases/download/desktop/Roadster-Racing-macOS.zip) · [SHA-256 checksums](https://github.com/sidlakkoju/roadster-racing/releases/download/desktop/SHA256SUMS)
 
-Extract the full ZIP before launching Roadster Racing. Keep the executable, pack and native library together. Check the [release notes](https://github.com/sidlakkoju/roadster-racing/releases/tag/desktop) for the signing and notarization status of the current Mac build. On Linux and Windows, a fresh install selects Ultra RT when the Vulkan driver supports ray queries. Saved settings and explicit graphics overrides take priority.
+Extract the full ZIP before launching Roadster Racing. Keep the executable, pack and native library together. Check the [release notes](https://github.com/sidlakkoju/roadster-racing/releases/tag/desktop) for the signing and notarization status of the current Mac build. Fresh desktop installs use **Settings → Graphics → Quality → Auto**. Auto starts at Ultra RT on Vulkan drivers with ray queries and adjusts quality during races to target 60 FPS. Choose a named preset to keep quality fixed. Resolution changes the window size in windowed mode and the scene output in fullscreen, keeping the HUD at native resolution. If Auto still falls below 60 FPS at Low, select a lower resolution. Saved settings and explicit graphics overrides take priority.
 
 The [Desktop workflow](.github/workflows/desktop.yml) builds on each push to main. It tests all three exports and publishes Linux and Windows to the rolling `desktop` release. The Mac ZIP stays at the last published version until a maintainer [signs and notarizes its replacement](tools/desktop/README.md). The release notes identify the source commits. To package the current platform locally, install Python 3.10+, Rust, the matching Godot editor and its export templates. Run `python3 tools/build_desktop.py` from a clean checkout. macOS also requires Xcode and rustup. The ZIP lands in `build/`. For a custom player, set `GODOT_CUSTOM_TEMPLATE` to the engine binary in a dedicated directory containing only that player and its redistributable runtime files.
 
@@ -58,7 +58,7 @@ Both presets require Forward+, ray query support and buffer device addresses. Un
 
 ### Metal ray tracing on Mac, iPad and iPhone
 
-On devices with Metal ray tracing support, **Settings → Ray tracing** starts on and remembers your choice. Look for nearby cars reflected in wet asphalt and contact shading under the tires on dry roads. Try **Rain** in chase view with another car alongside.
+On devices with Metal ray tracing support, ray tracing (under **Settings → Graphics** on Mac and **Settings** on iOS) starts on and remembers your choice. Look for nearby cars reflected in wet asphalt and contact shading under the tires on dry roads. Try **Rain** in chase view with another car alongside.
 
 The [Metal pass](docs/GRAPHICS_MAX_SPEC.md#metal-ray-tracing-on-mac-ipad-and-iphone) works at every graphics tier. Older supported GPUs can run these queries without dedicated acceleration. The Vulkan Path preset is separate.
 

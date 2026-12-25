@@ -293,8 +293,10 @@ func _ready() -> void:
 	elif carried_settings == null and not ResourceLoader.exists(SavePath.of(RaceDirector.SETTINGS_PATH)):
 		if Graphics.mobile():
 			race.settings.graphics = float(Graphics.TIERS.find(Graphics.mobile_default_tier()))
-		elif Graphics.tier_count() > Graphics.TIERS.size():
-			race.settings.graphics = float(Graphics.ALL_TIERS.find("rt"))
+		elif not Graphics.web() and DisplayServer.get_name() != "headless":
+			race.settings.auto_quality = true
+			if Graphics.tier_count() > Graphics.TIERS.size():
+				race.settings.graphics = float(Graphics.ALL_TIERS.find("rt"))
 	# The web always draws the 3D through a View3D: its size is how the web scales
 	# the 3D, in one upscale (see Graphics.view_output and FrameGuard.WEB_STEPS).
 	if Graphics.mobile() or Graphics.web() or Graphics.settings.output < 1.0:
@@ -1567,7 +1569,7 @@ func _apply_graphics() -> void:
 		_desktop.restore()
 		_desktop.free()
 		_desktop = null
-	if view != null:
+	if view != null and (Graphics.mobile() or Graphics.web() or Graphics.env("GFX_OUTPUT") != ""):
 		view.refresh()
 	Graphics.apply(view_3d())
 	apply_resolution()

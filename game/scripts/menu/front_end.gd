@@ -249,8 +249,14 @@ func motion_blur_index() -> int:
 func set_metal_rays(enabled: bool) -> void:
 	if not drive.metal_rays_available() or settings().metal_rays == enabled:
 		return
+	settings().auto_quality = false
 	drive.set_metal_rays(enabled)
 	_save_in = SAVE_DELAY
+
+
+func save_display() -> void:
+	_save_in = SAVE_DELAY
+	_flush_save()
 
 
 func set_value(key: String, value: Variant) -> bool:
@@ -304,10 +310,12 @@ func set_value(key: String, value: Variant) -> bool:
 		"laps":
 			s.laps = float(clampi(int(value), 1, MAX_LAPS))
 		"graphics":
+			s.auto_quality = false
 			drive.set_graphics(clampi(int(value), 0, Graphics.tier_count() - 1))
 		"native_resolution":
 			if Graphics.web() or Graphics.mobile():
 				return false
+			s.auto_quality = false
 			s.native_resolution = bool(value)
 			drive.apply_resolution()
 		"frame_rate":

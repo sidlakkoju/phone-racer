@@ -14,6 +14,15 @@ extends Resource
 @export var lighting := 0.0
 @export var graphics := 2.0
 @export var native_resolution := false
+# Unset display preferences respect launcher flags and older saved games.
+@export var desktop_mode := -1
+@export var window_size := Vector2i.ZERO
+@export var fullscreen_height := 0
+@export var auto_quality := false
+@export var desktop_vsync := -1
+@export var desktop_limit := -1
+@export var desktop_upscaling := -1
+@export var desktop_generation := false
 ## Local preference. DriveScene activates it only on a capable Metal device.
 @export var metal_rays := true
 @export var frame_rate := 0.0
