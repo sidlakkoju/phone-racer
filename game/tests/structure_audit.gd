@@ -99,9 +99,12 @@ func _build(name: String, variant_set: String, length: float) -> void:
 	world.add_child(track)
 	get_root().add_child(world)
 	await process_frame
-	if name != "circuit" and name != "SKETCH_TRACK" and not track.custom:
-		_fail("build", "the stroke %s was rejected" % name, 1.0)
+	if name != "circuit" and not track.custom:
+		print("\n== %s: the stroke was rejected" % (OS.get_environment("SKETCH_TRACK") if name == "SKETCH_TRACK" else name))
+		failures += 1
 		track = null
+		world.queue_free()
+		await process_frame
 		return
 	_boxes.clear()
 	for body: Node in [track.structures.get_node("StructureWalls") if track.structures != null else null, track.furniture.get_node_or_null("Walls")]:

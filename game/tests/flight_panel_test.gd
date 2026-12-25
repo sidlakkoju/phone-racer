@@ -9,6 +9,7 @@ var after_burn := 0.0
 
 
 func _initialize() -> void:
+	OS.set_environment("PHONE_RACER_NO_SAVE", "1")  # the default flight tune, not a saved one
 	drive = load("res://scenes/drive.tscn").instantiate()
 	drive.open_menu = 0
 	root.add_child(drive)

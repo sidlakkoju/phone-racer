@@ -72,6 +72,8 @@ func _physics_process(_delta: float) -> bool:
 			if f == replay_end:
 				var d := _diff(_poses(), recorded[f])
 				print("REPLAY to frame %d: max divergence from original %.4f m" % [f, d])
+				if d > 0.001:
+					errors += 1
 				time.pause()
 				phase = "paused"
 				hold_ticks = 0
@@ -80,6 +82,8 @@ func _physics_process(_delta: float) -> bool:
 			if hold_ticks == 60:
 				var moved := _diff(_poses(), recorded[replay_end])
 				print("PAUSED 0.5 s: frame %d, cars moved %.4f m" % [time.frame, moved])
+				if moved > 0.001:
+					errors += 1
 				time.resume()
 				print("RESULT %s" % ("ok" if errors == 0 else "%d errors" % errors))
 				quit(1 if errors > 0 else 0)
