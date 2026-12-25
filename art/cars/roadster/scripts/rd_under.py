@@ -3,7 +3,6 @@ import bmesh
 import math
 from mathutils import Vector
 from rd_common import *
-import rd_lines as RL
 import rd_rear as RR_
 
 HALF = [(0.0, 1.19), (0.12, 1.155), (0.28, 1.095), (0.44, 1.015), (0.58, 0.92), (0.70, 0.80), (0.78, 0.66), (0.81, 0.50), (0.82, -0.80), (0.36, -1.52)]
@@ -116,11 +115,6 @@ def pack_outline(k):
     pts = right + [(-x, y) for x, y in right[::-1] if x > 0]
     cy = 0.1
     return [(x * k, cy + (y - cy) * k) for x, y in pts]
-
-
-def scaled(k, dy=0.0):
-    cy = 0.2
-    return [(x * k, cy + (y - cy) * k + dy) for x, y in outline()]
 
 
 def slab(bm, pts, z0, z1, mi, chamfer=0.0):

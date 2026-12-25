@@ -12,7 +12,6 @@ SPEC = {
     # no diffuse part, so sunlight cannot light it up as an orange haze, and what it mirrors comes back gold
     "glass": dict(color=(0.125, 0.068, 0.030), rough=0.05, metal=0.92, alpha=0.94, coat=0.7, coat_rough=0.02, view=(0.10, 0.06, 0.035)),
     "glass_ws": dict(color=(0.11, 0.062, 0.030), rough=0.04, metal=0.88, alpha=0.76, coat=0.7, coat_rough=0.02, view=(0.10, 0.06, 0.035)),
-    "screen": dict(color=(0.010, 0.010, 0.012), rough=0.08, metal=0.0, emit=(0.0, 0.0, 0.0), estr=0.0, coat=0.5, coat_rough=0.05),
     "satin": dict(color=(.060, .065, .081), rough=.35, metal=.82),
     "light_guide": dict(emit=(.90, .001, .006), estr=.16),
     "glass_dark": dict(color=(0.012, 0.010, 0.010), rough=0.06, metal=0.0, coat=0.5, coat_rough=0.05),
@@ -32,10 +31,8 @@ SPEC = {
 
 def split_windshield():
     import rd_lines as RL
-    o = bpy.data.objects.get("glass")
-    g = bpy.data.materials.get("glass")
-    if o is None or g is None:
-        return
+    o = bpy.data.objects["glass"]
+    g = bpy.data.materials["glass"]
     w = bpy.data.materials.get("glass_ws")
     if w is None:
         w = g.copy()
@@ -59,12 +56,8 @@ def apply():
     split_windshield()
     bpy.data.materials["sunshade"].use_backface_culling = True
     for name, p in SPEC.items():
-        m = bpy.data.materials.get(name)
-        if m is None or not m.use_nodes:
-            continue
-        b = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
-        if b is None:
-            continue
+        m = bpy.data.materials[name]
+        b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
         if "color" in p and not b.inputs["Base Color"].is_linked:
             b.inputs["Base Color"].default_value = (*p["color"], 1)
         if "rough" in p:

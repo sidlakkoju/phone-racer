@@ -1,18 +1,10 @@
 import bpy
 import bmesh
 import math
-import numpy as np
 from mathutils import Vector
 from rd_common import *
 import rd_lines as RL
-from rd_details import fan, nozzle, mirror_x, body_bvh, ribbon, patch, thruster_obj, project, cut_side_poly
-
-
-def front_chain():
-    pts = []
-    for n in ("C", "L7", "L6", "L5", "L4"):
-        pts.append(Vector(RL.line_at(n, 9.0)))
-    return pts
+from rd_details import body_bvh, project, cut_side_poly
 
 
 def strip(bm, a, b, mi):
@@ -124,9 +116,7 @@ def build_headlights():
     lb = bmesh.new()
     kb = bmesh.new()
     for sx, tag in ((-1, "l"), (1, "r")):
-        cov = bpy.data.objects.get("headlight_cover_" + tag)
-        if cov is None:
-            continue
+        cov = bpy.data.objects["headlight_cover_" + tag]
         A = Vector((sx * float(sec[6][0]), float(sec[6][1]), float(sec[6][2])))
         B = Vector((sx * float(sec[5][0]), float(sec[5][1]), float(sec[5][2])))
         ws = [cov.matrix_world @ v.co for v in cov.data.vertices]
@@ -173,7 +163,6 @@ def build_headlights():
             if best is None or z < best[0]:
                 best = (z, sgn)
         h["open_deg"] = 14.0 * best[1]
-        h["motion"] = "cover drops at its rear edge to reveal the LED row"
         parent(cov, h)
     bmesh.ops.recalc_face_normals(lb, faces=lb.faces)
     bmesh.ops.recalc_face_normals(kb, faces=kb.faces)
@@ -183,9 +172,7 @@ def build_headlights():
 
 def build_wing_parts():
     wipe(["wing_well", "wing_strut", "wing_rod", "wing_arm", "wing_knuckle", "wing_slat", "wing_link", "wing_carrier", "wing_mount", "wing_pivot"])
-    w = bpy.data.objects.get("wing_main")
-    if w is None:
-        return
+    w = bpy.data.objects["wing_main"]
     bm = bmesh.new()
     bm.from_mesh(w.data)
     bm.normal_update()
@@ -329,8 +316,7 @@ def build_wing_parts():
         b.faces.new(ra[::-1]).material_index = mi
         b.faces.new(rb2).material_index = mi
 
-    # Cut the two swept passages through the deck. The previous closed
-    # floor and solid boots went straight through the moving struts.
+    # Cut two passages through the deck so the struts can swing without hitting it.
     half_slot = .047
     slot_end = head.y + .061
     for sx in (-1, 1):
@@ -463,134 +449,6 @@ def build_repeater():
     new_obj("body_marker", hb, ["glass_dark", "trim_black", "silver_dark"], smooth=False)
 
 
-def side_patch(bm, tree, sx, poly, d, lift=0.003, mat_index=0, n=4):
-    a, b, c, e = [Vector(p) for p in poly]
-    grid = []
-    for i in range(n + 1):
-        row = []
-        for j in range(n + 1):
-            p = a.lerp(b, i / n).lerp(e.lerp(c, i / n), j / n)
-            zc = max(p.z, 0.652)
-            h, nrm = project(tree, (p.x, p.y, zc), d)
-            if h is None or h.x * sx < 0.5:
-                row.append(None)
-                continue
-            row.append(bm.verts.new((h.x + sx * (0.12 * (zc - p.z) + lift), p.y, p.z)))
-        grid.append(row)
-    for i in range(n):
-        for j in range(n):
-            q = (grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1])
-            if all(q):
-                bm.faces.new(q).material_index = mat_index
-
-
-def wp(sx, y, z):
-    return (sx * 1.2, RL.warp_y(1.0, y), RL.warp_z(1.0, z))
-
-
-def yc(x, y0=-2.30, bow=0.085):
-    return y0 + bow * min(abs(x) / 0.95, 1.0) ** 2
-
-
-def band(bm, xs, z0, z1, dy0, dy1, mi):
-    a = [bm.verts.new((x, yc(x) + dy0, z0)) for x in xs]
-    b = [bm.verts.new((x, yc(x) + dy1, z1)) for x in xs]
-    strip(bm, a, b, mi)
-    return a, b
-
-
-def build_rear():
-    wipe(["body_rear", "light_tail", "light_brake", "branding_plate", "thruster_rear", "bumper_rear", "fan_"])
-    xs = [-0.93, -0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4, 0.6, 0.8, 0.93]
-    deck = [Vector(RL.line_at(n, -9.0)) for n in ("L4", "L5", "L7", "C")]
-    bm = bmesh.new()
-    top = []
-    for x in xs:
-        zt = float(np.interp(abs(x), [p.x for p in deck][::-1], [p.z for p in deck][::-1]))
-        top.append(bm.verts.new((x, RL.Y_REAR - 0.002, zt - 0.002)))
-    lip = [bm.verts.new((x, yc(x) + 0.015, 0.885)) for x in xs]
-    strip(bm, top, lip, 0)
-    lip2 = [bm.verts.new((x, yc(x) + 0.035, 0.872)) for x in xs]
-    strip(bm, lip, lip2, 0)
-    a, b = band(bm, xs, 0.790, 0.575, 0.03, 0.02, 0)
-    edge = [bm.verts.new((x, yc(x) + 0.045, 0.795)) for x in xs]
-    strip(bm, edge, a, 0)
-    und = [bm.verts.new((x, yc(x) + 0.09, 0.565)) for x in xs]
-    strip(bm, b, und, 0)
-    for s in (0, -1):
-        q = [top[s], lip[s], lip2[s], edge[s], a[s], b[s], bm.verts.new((xs[s] * 1.0, RL.Y_REAR, 0.70))]
-        bm.faces.new(q).material_index = 0
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    new_obj("bumper_rear", bm, ["paint"], angle=30)
-
-    bm = bmesh.new()
-    xl = [-0.91, -0.6, -0.3, 0.0, 0.3, 0.6, 0.91]
-    a = [bm.verts.new((x, yc(x) + 0.04, 0.872)) for x in xl]
-    b = [bm.verts.new((x, yc(x) + 0.05, 0.795)) for x in xl]
-    strip(bm, a, b, 1)
-    r0 = [bm.verts.new((x, yc(x) + 0.038, 0.847)) for x in xl]
-    r1 = [bm.verts.new((x, yc(x) + 0.040, 0.829)) for x in xl]
-    strip(bm, r0, r1, 0)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    new_obj("light_tail", bm, ["light_tail", "trim_black"], smooth=False)
-
-    y0 = -2.30
-    bm = bmesh.new()
-    box(bm, (-0.66, y0 + 0.14, 0.14), (0.66, y0 + 0.18, 0.575), 1)
-    box(bm, (-0.64, y0 + 0.0, 0.535), (0.64, y0 + 0.16, 0.56), 0)
-    box(bm, (-0.62, y0 + 0.01, 0.405), (0.62, y0 + 0.16, 0.42), 0)
-    box(bm, (-0.64, y0 - 0.01, 0.13), (0.64, y0 + 0.16, 0.15), 0)
-    for x in (-0.31, 0.0, 0.31):
-        box(bm, (x - 0.006, y0 + 0.005, 0.15), (x + 0.006, y0 + 0.16, 0.405), 0)
-    for sx in (-1, 1):
-        box(bm, (sx * 0.635 - 0.012, y0 - 0.01, 0.13), (sx * 0.635 + 0.012, y0 + 0.16, 0.56), 0)
-        x0, x1 = sx * 0.66, sx * 0.995
-        pts = [(x0, y0 + 0.02, 0.33), (x0, y0 + 0.02, 0.565), (x1, RL.Y_REAR + 0.01, 0.70), (x1, RL.Y_REAR + 0.01, 0.42)]
-        vs = [bm.verts.new(p) for p in pts]
-        bm.faces.new(vs).material_index = 0
-        inner = [bm.verts.new(p) for p in ((x0, y0 + 0.02, 0.33), (x0, y0 + 0.02, 0.565), (x0, y0 + 0.30, 0.565), (x0, y0 + 0.30, 0.33))]
-        bm.faces.new(inner).material_index = 0
-        sidew = [bm.verts.new(p) for p in ((x1, RL.Y_REAR + 0.01, 0.42), (x1, RL.Y_REAR + 0.01, 0.70), (x1, RA - RR - 0.03, 0.62), (x1, RA - RR - 0.03, 0.42))]
-        bm.faces.new(sidew).material_index = 0
-        lowf = [bm.verts.new(p) for p in ((x0, y0 + 0.02, 0.33), (x1, RL.Y_REAR + 0.01, 0.42), (x1, RA - RR - 0.03, 0.42), (x0, RA - RR - 0.03, 0.33))]
-        bm.faces.new(lowf).material_index = 0
-    fl = [bm.verts.new(p) for p in ((-0.66, RA - 0.2, 0.125), (0.66, RA - 0.2, 0.125), (0.66, y0, 0.135), (-0.66, y0, 0.135))]
-    bm.faces.new(fl).material_index = 0
-    for x in (-0.48, -0.17, 0.17, 0.48):
-        fan(bm, (x, y0 + 0.10, 0.285), 0.108, part="duct")
-    for x in (-0.245, 0.0, 0.245, -0.50, 0.50):
-        lathe(bm, [(y0 + 0.05, 0.022), (y0 + 0.14, 0.026), (y0 + 0.14, 0.015), (y0 + 0.05, 0.013)], segs=12, axis="y", center=(x, 0, 0.487), mat_index=1)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    new_obj("body_rear", bm, ["carbon", "trim_black", "metal_dark"])
-
-    for k, x in enumerate((-0.48, -0.17, 0.17, 0.48)):
-        fb = bmesh.new()
-        fan(fb, (0, 0, 0), 0.108, part="rotor")
-        bmesh.ops.recalc_face_normals(fb, faces=fb.faces)
-        fo = new_obj("fan_%d" % (k + 1), fb, ["carbon", "trim_black", "metal_dark"], angle=40)
-        fo.location = (x, y0 + 0.10, 0.285)
-        fo["spin_axis_blender"] = "Y"
-    for k, x in enumerate((-0.37, -0.123, 0.123, 0.37)):
-        thruster_obj("thruster_rear_%d" % (k + 1), (x, y0 + 0.03, 0.487), (0, -1, 0), 0.046, 0.12, ["titanium", "trim_black"])
-
-    bm = bmesh.new()
-    for sx in (-1, 1):
-        v = [bm.verts.new(p) for p in ((sx * 0.70, y0 + 0.022, 0.535), (sx * 0.90, y0 + 0.065, 0.56), (sx * 0.90, y0 + 0.065, 0.575), (sx * 0.70, y0 + 0.022, 0.55))]
-        bm.faces.new(v if sx > 0 else v[::-1]).material_index = 0
-    new_obj("light_brake", bm, ["light_tail"], smooth=False)
-
-    bm = bmesh.new()
-    c = Vector((0, y0 + 0.018, 0.645))
-    w, h = 0.155, 0.078
-    vs = [bm.verts.new(c + Vector((sx * w, -0.012, sz * h))) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    bm.faces.new(vs).material_index = 0
-    vb = [bm.verts.new(c + Vector((sx * (w + 0.008), 0.0, sz * (h + 0.008)))) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    for k in range(4):
-        bm.faces.new((vb[k], vb[(k + 1) % 4], vs[(k + 1) % 4], vs[k])).material_index = 0
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    new_obj("branding_plate", bm, ["plate"], smooth=False)
-
-
 def hinges():
     from rd_split import empty, parent
     ob = bpy.data.objects
@@ -599,37 +457,28 @@ def hinges():
         h["open_axis"] = "Y"
         h["open_deg"] = -66.0
         for n in ("door_" + side, "glass_door_" + side, "door_card_" + side):
-            if n in ob:
-                parent(ob[n], h)
+            parent(ob[n], h)
     # Put the effective hinge just above the crown. A pivot down in the
     # shut line drives the hatch lip through the stowed wing as it opens.
     h = empty("trunk_hinge", (0, RL.Y_DECK, RL.warp_z(0, 0.955) + .017))
     h["open_axis"] = "X"
     h["open_deg"] = 48.0
     for n in ("trunk", "glass_trunk"):
-        if n in ob:
-            parent(ob[n], h)
+        parent(ob[n], h)
     # Both edges move in the reveal footage. The front tucks below
     # the hood while the trailing edge rises in front of the glass.
     fh = empty("flap_front_hinge", (0, RL.Y_HOOD_SEAM - .058, .725))
     fh["open_axis"] = "X"
     fh["open_deg"] = -26.0
-    fh["pivot_edge"] = "near the leading edge"
-    fh["moving_edge"] = "rear rises and front drops, opening the duct at both ends"
-    if "flap_front" in ob:
-        parent(ob["flap_front"], fh)
+    parent(ob["flap_front"], fh)
     for side, sx in (("l", -1), ("r", 1)):
-        bo = ob.get("bargeboard_" + side)
-        if bo is None:
-            continue
+        bo = ob["bargeboard_" + side]
         ys = [v.co.y for v in bo.data.vertices]
         xs = [abs(v.co.x) for v in bo.data.vertices if v.co.y > max(ys) - 0.02]
         zs = [v.co.z for v in bo.data.vertices]
         bh = empty("bargeboard_hinge_" + side, (sx * max(xs), max(ys), (min(zs) + max(zs)) / 2))
         bh["open_axis"] = "Z"
         bh["open_deg"] = sx * 12.0
-        bh["pivot_edge"] = "leading"
-        bh["moving_edge"] = "trailing, swings outboard"
         bh["deploys_with"] = "wing_pivot"
         parent(bo, bh)
         # The blister is trim on the fender, separate from the fixed unit below.

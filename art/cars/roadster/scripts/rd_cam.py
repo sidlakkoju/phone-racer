@@ -34,22 +34,6 @@ class Cam:
         v = self.cy - self.f * q[:, 2] / d
         return np.c_[u, v], d
 
-    def ray(self, uv):
-        uv = np.atleast_2d(np.asarray(uv, float))
-        q = np.c_[(uv[:, 0] - self.cx) / self.f, np.ones(len(uv)), -(uv[:, 1] - self.cy) / self.f]
-        return q @ self.R().T
-
-    def backproject(self, uv, axis, value):
-        dirs = self.ray(uv)
-        t = (value - self.pos[axis]) / dirs[:, axis]
-        return self.pos + dirs * t[:, None]
-
-    def params(self):
-        return [*self.pos, self.yaw, self.pitch, self.roll, self.f, self.cx, self.cy]
-
-    def to_dict(self):
-        return dict(pos=list(map(float, self.pos)), yaw=self.yaw, pitch=self.pitch, roll=self.roll, f=self.f, cx=self.cx, cy=self.cy, w=self.w, h=self.h, name=self.name)
-
     @staticmethod
     def from_dict(d):
         return Cam(d["pos"], d["yaw"], d["pitch"], d["roll"], d["f"], d["cx"], d["cy"], d["w"], d["h"], d.get("name", ""))
@@ -60,46 +44,6 @@ def load_cams():
         return {k: Cam.from_dict(v) for k, v in json.load(open(CAMS)).items()}
     except FileNotFoundError:
         return {}
-
-
-def save_cam(name, cam):
-    try:
-        d = json.load(open(CAMS))
-    except FileNotFoundError:
-        d = {}
-    cam.name = name
-    d[name] = cam.to_dict()
-    json.dump(d, open(CAMS, "w"), indent=1)
-
-
-def lm(fun, x0, iters=60, lam=1e-3):
-    x = np.asarray(x0, float).copy()
-    r = fun(x)
-    cost = float(r @ r)
-    for _ in range(iters):
-        J = np.zeros((len(r), len(x)))
-        for i in range(len(x)):
-            h = 1e-6 * max(1.0, abs(x[i]))
-            xp = x.copy(); xp[i] += h
-            J[:, i] = (fun(xp) - r) / h
-        A = J.T @ J
-        g = J.T @ r
-        ok = False
-        for _ in range(12):
-            try:
-                dx = np.linalg.solve(A + lam * np.diag(np.diag(A) + 1e-12), -g)
-            except np.linalg.LinAlgError:
-                lam *= 10; continue
-            rn = fun(x + dx)
-            cn = float(rn @ rn)
-            if cn < cost:
-                x, r, cost = x + dx, rn, cn
-                lam = max(lam / 3, 1e-9); ok = True
-                break
-            lam *= 4
-        if not ok:
-            break
-    return x, cost
 
 
 def to_blender(cam, name):

@@ -33,7 +33,6 @@ NOTCH_FO, NOTCH_FI = 0.034, 0.080   # how far each wall flares out by the dash e
 NOTCH_D = 0.165                 # how far the slot reaches into the dash
 NOTCH_RC, NOTCH_RF = 0.035, 0.025   # radius of its inner corners, and of the fillets where it meets the dash edge
 NOTCH_BZ = 0.015                # width of the carbon lip round it
-EYE = (DX, -0.4974, 0.9932)
 HOOP_Y = -0.63
 PART_T = 0.004                  # thickness of the glass partition and of the fixed roof ahead of it
 CANOPY_SIDE = 0.035             # the fixed roof runs this far past the trunk lid's side edges, into the cant rails
@@ -81,27 +80,20 @@ def pt(axis, u, v, a):
     return Vector((u, v, a))
 
 
-def prism(bm, poly, axis, a0, a1, mi=0, side=None):
+def prism(bm, poly, axis, a0, a1, mi=0):
     return loft(bm, [[pt(axis, u, v, a0) for u, v in poly], [pt(axis, u, v, a1) for u, v in poly]],
-                mi=(lambda k, i: side[i]) if side else (lambda k, i: mi), caps=(mi, mi))
-
-
-def ring_loop(bm, ring, mi=0):
-    f = bm.faces.new(ring)
-    f.material_index = mi
-    return f
+                mi=lambda k, i: mi, caps=(mi, mi))
 
 
 def quad(bm, pts, mi=0):
-    return ring_loop(bm, [bm.verts.new(Vector(p)) for p in pts], mi)
+    bm.faces.new([bm.verts.new(Vector(p)) for p in pts]).material_index = mi
 
 
-def bevel(bm, off=0.006, segs=2, ang=25.0, profile=0.6):
+def bevel(bm, off=0.006, segs=2, ang=25.0):
     bm.normal_update()
     es = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0.0) > math.radians(ang)]
     if es:
-        bmesh.ops.bevel(bm, geom=es, offset=off, segments=segs, profile=profile, affect="EDGES", material=-1, clamp_overlap=True)
-    return bm
+        bmesh.ops.bevel(bm, geom=es, offset=off, segments=segs, profile=0.6, affect="EDGES", material=-1, clamp_overlap=True)
 
 
 def merge(dst, src):
@@ -132,10 +124,7 @@ def crease_rings(bm, rings, idx, val=1.0, caps=0.0):
                 e[cl] = val
     if caps:
         for r in (rings[0], rings[-1]):
-            for i in range(n):
-                e = bm.edges.get((r[i], r[(i + 1) % n]))
-                if e:
-                    e[cl] = caps
+            crease_ring(bm, r, caps)
 
 
 def crease_ring(bm, ring, val):
@@ -156,10 +145,7 @@ def subsurf(bm, levels=1):
     m = o.modifiers.new("ss", "SUBSURF")
     m.levels = levels
     m.render_levels = levels
-    try:
-        m.boundary_smooth = "PRESERVE_CORNERS"
-    except Exception:
-        pass
+    m.boundary_smooth = "PRESERVE_CORNERS"
     dg = bpy.context.evaluated_depsgraph_get()
     me2 = bpy.data.meshes.new_from_object(o.evaluated_get(dg))
     out = bmesh.new()
@@ -192,11 +178,9 @@ class Probe:
     def __init__(self):
         dg = bpy.context.evaluated_depsgraph_get()
         vs, ps, self.kind = [], [], []
-        gv, gp, ep = [], [], []
+        gp, ep = [], []
         for n in self.SHELL:
-            o = bpy.data.objects.get(n)
-            if not o or o.type != "MESH":
-                continue
+            o = bpy.data.objects[n]
             e = o.evaluated_get(dg)
             m = e.to_mesh()
             k = len(vs)
@@ -211,15 +195,12 @@ class Probe:
                 if n not in ("body_under", "drive_unit"):
                     ep.append(tuple(i + k for i in p.vertices))
             e.to_mesh_clear()
-        self.all = BVHTree.FromPolygons(vs, ps) if ps else None
-        self.glass = BVHTree.FromPolygons(vs, gp) if gp else None
-        self.ext = BVHTree.FromPolygons(vs, ep) if ep else None
+        self.all = BVHTree.FromPolygons(vs, ps)
+        self.glass = BVHTree.FromPolygons(vs, gp)
+        self.ext = BVHTree.FromPolygons(vs, ep)
 
     def tuck(self, bm, clear=0.007, zmin=0.62):
         """Pull any vertex that sits on or outside the outer skin back inside it."""
-        if not self.ext:
-            return 0
-        n = 0
         for v in bm.verts:
             if v.co.z < zmin:
                 continue
@@ -233,35 +214,25 @@ class Probe:
             d = (v.co - loc).dot(out)
             if d > -clear:
                 v.co -= out * (d + clear)
-                n += 1
-        return n
 
     def cast(self, o, d, dist=3.0):
-        if not self.all:
-            return None, None, None
         h = self.all.ray_cast(Vector(o), Vector(d).normalized(), dist)
         if h[0] is None:
             return None, None, None
         return h[0], h[1], self.kind[h[2]]
 
     def gz(self, x, y):
-        if self.glass:
-            h = self.glass.ray_cast(Vector((x, y, 0.80)), Vector((0, 0, 1)), 1.0)
-            if h[0] is not None:
-                return h[0].z
+        h = self.glass.ray_cast(Vector((x, y, 0.80)), Vector((0, 0, 1)), 1.0)
+        if h[0] is not None:
+            return h[0].z
         return 1.20 - 0.35 * max(0.0, y - 0.25) ** 1.2 - 0.04 * x * x
 
     def gn(self, x, y):
-        if self.glass:
-            h = self.glass.ray_cast(Vector((x, y, 0.80)), Vector((0, 0, 1)), 1.0)
-            if h[0] is not None:
-                n = h[1].normalized()
-                return -n if n.z > 0 else n
+        h = self.glass.ray_cast(Vector((x, y, 0.80)), Vector((0, 0, 1)), 1.0)
+        if h[0] is not None:
+            n = h[1].normalized()
+            return -n if n.z > 0 else n
         return Vector((0, 0, -1))
-
-    def side(self, sx, y, z):
-        p, n, k = self.cast((sx * 0.45, y, z), (sx, 0, 0), 1.2)
-        return abs(p.x) if p is not None else 0.975
 
     def rail(self, y, z0=0.80):
         o = Vector((0.0, y, z0))
@@ -301,8 +272,8 @@ def frames(pts, nrm):
     return out
 
 
-def beam_prof(w, d, embed=0.012, r=None):
-    r = r if r is not None else min(w, d) * 0.32
+def beam_prof(w, d, embed=0.012):
+    r = min(w, d) * 0.32
     h = w / 2
     return [(-h, -embed), (-h, d - r), (-h + r * 0.3, d - r * 0.3), (-h + r, d), (h - r, d), (h - r * 0.3, d - r * 0.3), (h, d - r), (h, -embed)]
 
@@ -331,14 +302,14 @@ def refine(vals):
     return out
 
 
-def beam(bm, pts, nrm, w, d, mi=0, embed=-0.004, r=None, caps=(None, None), mi_fn=None, rnd=False):
+def beam(bm, pts, nrm, w, d, mi=0, embed=-0.004, caps=(None, None), rnd=False):
     fr = frames(pts, nrm)
     secs = []
     for k, (p, t, n, u) in enumerate(fr):
         wk = w[k] if isinstance(w, (list, tuple)) else w
         dk = d[k] if isinstance(d, (list, tuple)) else d
-        secs.append([p + u * a + n * b for a, b in (beam_round(wk, dk, embed) if rnd else beam_prof(wk, dk, embed, r))])
-    return loft(bm, secs, mi=mi_fn or (lambda k, i: mi), caps=caps)
+        secs.append([p + u * a + n * b for a, b in (beam_round(wk, dk, embed) if rnd else beam_prof(wk, dk, embed))])
+    return loft(bm, secs, mi=lambda k, i: mi, caps=caps)
 
 
 def resample(pts, n):
@@ -376,18 +347,12 @@ def round_rect(hw, hh, r, n=5):
     return out
 
 
-def slab(bm, c, ux, uz, nrm, hw, hh, r, thick, mi_face=0, mi_edge=1, lip=0.0, n=5):
+def slab(bm, c, ux, uz, nrm, hw, hh, r, thick, mi_face=0, mi_edge=1, n=5):
     c, ux, uz, nrm = Vector(c), Vector(ux), Vector(uz), Vector(nrm)
     out = round_rect(hw, hh, r, n)
     f0 = [c + ux * u + uz * v for u, v in out]
-    secs = [f0]
-    if lip:
-        secs.append([p + nrm * lip + (p - c).normalized() * lip for p in f0])
-    secs.append([p - nrm * thick for p in (secs[-1] if lip else f0)])
-    rings = loft(bm, secs[::-1], mi=lambda k, i: mi_edge, caps=(mi_edge, None))
-    f = bm.faces.new(rings[-1])
-    f.material_index = mi_face
-    return f
+    rings = loft(bm, [[p - nrm * thick for p in f0], f0], mi=lambda k, i: mi_edge, caps=(mi_edge, None))
+    bm.faces.new(rings[-1]).material_index = mi_face
 
 
 def tube(bm, pts, r, segs=10, mi=0, caps=True):
@@ -472,12 +437,12 @@ def seat_prof(w, b, d):
 SEAT_N = 24
 
 
-def seat_mat(i, grey, cushion=False):
+def seat_mat(i, grey):
     e = i if i < SEAT_N // 2 else SEAT_N - 1 - i
     if e in (0, 1):
         return 0
     if e in (2, 3, 4, 5):
-        return 2 if (grey or cushion) else 1
+        return 2 if grey else 1
     return 5
 
 
@@ -516,7 +481,7 @@ def build_seat(name, xs):
     crease_rings(bm, rings, [10, SEAT_N - 10], 0.5)
 
     secs = [[p0 + ex * x + uc * c + nc * t for x, t in seat_prof(w, b, d)] for (c, w, b, d) in CUSHION]
-    rings = loft(bm, secs, mi=lambda k, i: seat_mat(i, True, True), caps=(5, 5))
+    rings = loft(bm, secs, mi=lambda k, i: seat_mat(i, True), caps=(5, 5))
     crease_rings(bm, rings, hard, 1.0, caps=0.9)
     crease_rings(bm, rings, seam, 0.75)
 
@@ -528,12 +493,7 @@ def build_seat(name, xs):
     rings = loft(bm, [[bp(cs + (s_ - cs) * k, x * k, t + 0.010 * max(0.0, 0.72 - s_)) for x, s_ in hp] for k, t in lv], mi=lambda k, i: 1, caps=(None, 1))
     crease_ring(bm, rings[1], 0.7)
     crease_ring(bm, rings[2], 0.55)
-    for i in range(len(hp)):
-        cl = bm.edges.layers.float.get("crease_edge")
-        for ra, rb in zip(rings, rings[1:]):
-            e = bm.edges.get((ra[i], rb[i]))
-            if e and cl:
-                e[cl] = 0.5
+    crease_rings(bm, rings, range(len(hp)), 0.5)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm = subsurf(bm, 2)
@@ -794,7 +754,7 @@ def build_screen():
     nrm = Vector((0, -math.cos(t), math.sin(t)))
 
     def panel(b):
-        f = slab(b, c, ux, uz, nrm, SCR_W / 2 + 0.006, SCR_H / 2 + 0.006, 0.012, 0.011, 1, 1, n=4)
+        slab(b, c, ux, uz, nrm, SCR_W / 2 + 0.006, SCR_H / 2 + 0.006, 0.012, 0.011, 1, 1, n=4)
         rr = round_rect(SCR_W / 2, SCR_H / 2, 0.008, 3)
         vs = [b.verts.new(c + ux * u + uz * v + nrm * 0.0006) for u, v in rr]
         fc = b.faces.new(vs)
@@ -911,7 +871,7 @@ def build_yoke():
         loft(b, rows, mi=lambda k,i: Y_TRIM if k == 1 else Y_DK, caps=(Y_DK,Y_DK))
         outline = [(-.005,.008),(-.003,.011),(.003,.011),(.005,.008),
                    (.003,-.008),(.001,-.011),(-.001,-.011),(-.003,-.008)]
-        prism(b, outline, "y", -.0565, -.055, Y_TRIM, side=[Y_TRIM]*len(outline))
+        prism(b, outline, "y", -.0565, -.055, Y_TRIM)
         for i in range(-2,3):
             x = i*.0029
             box(b, (x-.00042,-.0563,-.015), (x+.00042,-.055,-.012+abs(i)*.0008), Y_TRIM)
@@ -958,8 +918,8 @@ def build_yoke():
 
 # ---------------------------------------------------------------- tub, console, structure
 
-C, TB, LW, GR, SU, AL, GB, RD, HL, PS, GD, GUIDE, TINT = range(13)
-TUB_MATS = ["carbon", "trim_black", "leather_white", "seat_grey", "cabin_suede", "aluminium", "gloss_black", "ambient_red", "headliner", "pillar_suede", "glass_dark", "mark", "sunshade"]
+C, TB, LW, GR, SU, AL, GB, HL, PS, GD, GUIDE, TINT = range(12)
+TUB_MATS = ["carbon", "trim_black", "leather_white", "seat_grey", "cabin_suede", "aluminium", "gloss_black", "headliner", "pillar_suede", "glass_dark", "mark", "sunshade"]
 
 
 def pedal(b, x, w, h, lean=28.0, y0=0.855):
@@ -1089,9 +1049,7 @@ def build_tub(pr):
 
     def door_seam(sx):
         """The leading edge of the door glass, bottom to top: (point on the glass, inward normal)."""
-        o = bpy.data.objects.get("glass_door_l")
-        if o is None:
-            return []
+        o = bpy.data.objects["glass_door_l"]
         vs = [o.matrix_world @ v.co for v in o.data.vertices]
         vs = [Vector((-v.x if sx > 0 else v.x, v.y, v.z)) for v in vs]
         tree = BVHTree.FromPolygons(vs, [tuple(p.vertices) for p in o.data.polygons])
@@ -1364,7 +1322,7 @@ def build_tub(pr):
         uz = nrm.cross(ux).normalized()
         uz = -uz if uz.z < 0 else uz
         c = Vector((CAM_OFF, y0 - 0.020, zu + CAM_PH + 0.004))
-        slab(b, c, ux, uz, nrm, CAM_PW, CAM_PH, 0.007, 0.020, GB, AL, lip=0.0, n=4)
+        slab(b, c, ux, uz, nrm, CAM_PW, CAM_PH, 0.007, 0.020, GB, AL, n=4)
         # the neck: a wide stub out of the roof spine, narrowing to the plate
         zr = pr.gz(0.0, HEAD_Y) - 0.040
         zh = c.z + CAM_PH * 0.5
@@ -1408,13 +1366,10 @@ def build_tub(pr):
         and runs sideways into the cant rails. Dark glass on top, headliner underneath."""
         lid_v, lid_p = [], []
         for n in ("trunk", "glass_trunk"):
-            o = bpy.data.objects.get(n)
-            if o and o.type == "MESH":
-                k = len(lid_v)
-                lid_v += [o.matrix_world @ v.co for v in o.data.vertices]
-                lid_p += [tuple(i + k for i in pl.vertices) for pl in o.data.polygons]
-        if not lid_p:
-            return
+            o = bpy.data.objects[n]
+            k = len(lid_v)
+            lid_v += [o.matrix_world @ v.co for v in o.data.vertices]
+            lid_p += [tuple(i + k for i in pl.vertices) for pl in o.data.polygons]
         lid = BVHTree.FromPolygons(lid_v, lid_p)
         y0, y1 = BULK_Y - 0.07 - PART_T - 0.004, HOOP_Y - 0.015
         ny, nx = 8, 22
@@ -1582,10 +1537,8 @@ def glass_surround(name, win=0.030, wout=0.060, inset=0.006, wide=None, skirt=No
     """A dark band round the edge of every pane in a glass object, just inside the glass: the printed border of a real car's glass.
 
     From the cabin it hides the painted edge of the body's opening, which otherwise shows as a bright line round every
-    window. Returns quads that face into the car. wide(point, outward) may return a broader inner width for some edges."""
-    o = bpy.data.objects.get(name)
-    if not o or o.type != "MESH":
-        return []
+    window. Returns quads that face into the car. wide(point) may return a broader inner width for some edges."""
+    o = bpy.data.objects[name]
     bm = bmesh.new()
     bm.from_mesh(o.data)
     bm.transform(o.matrix_world)
@@ -1627,10 +1580,10 @@ def glass_surround(name, win=0.030, wout=0.060, inset=0.006, wide=None, skirt=No
         for _ in range(2):
             T = [(T[i - 1] + T[i] * 2 + T[(i + 1) % n]).normalized() for i in range(n)]
             N = [(N[i - 1] + N[i] * 2 + N[(i + 1) % n]).normalized() for i in range(n)]
-        ws = [(wide(P[i], T[i]) if wide else None) or win for i in range(n)]
+        ws = [(wide(P[i]) if wide else None) or win for i in range(n)]
         for _ in range(6):
             ws = [max(win, (ws[i - 1] + ws[i] * 2 + ws[(i + 1) % n]) / 4) for i in range(n)]
-        wo = [(skirt(P[i], T[i]) if skirt else None) or wout for i in range(n)]
+        wo = [(skirt(P[i]) if skirt else None) or wout for i in range(n)]
         for _ in range(6):
             wo = [max(wout, (wo[i - 1] + wo[i] * 2 + wo[(i + 1) % n]) / 4) for i in range(n)]
         rows = []
@@ -1679,14 +1632,12 @@ def glass_surround(name, win=0.030, wout=0.060, inset=0.006, wide=None, skirt=No
     return quads
 
 
-def add_quads(o, quads, mat):
+def add_quads(o, quads, mat_name):
     """Add loose quads to an object's mesh in one of its materials."""
-    if not o or not quads:
-        return
     names = [m.name for m in o.data.materials]
-    if mat not in names:
-        o.data.materials.append(bpy.data.materials.get(mat) or globals()["mat"](mat))
-        names.append(mat)
+    if mat_name not in names:
+        o.data.materials.append(mat(mat_name))
+        names.append(mat_name)
     bm = bmesh.new()
     bm.from_mesh(o.data)
     inv = o.matrix_world.inverted()
@@ -1701,22 +1652,22 @@ def add_quads(o, quads, mat):
     for q in quads:
         vs = [vert(p) for p in q]
         if len(set(vs)) == len(vs) and bm.faces.get(vs) is None:
-            bm.faces.new(vs).material_index = names.index(mat)
+            bm.faces.new(vs).material_index = names.index(mat_name)
     bm.to_mesh(o.data)
     bm.free()
 
 
 def glass_surrounds():
     """Dark surrounds for the fixed glass (windscreen, quarter lights, roof panes) and the trunk lid's glass."""
-    def base(pt, out):
+    def base(pt):
         # the foot of the windscreen: a deep band, as on any car, hiding the scuttle ahead of the dash
         return 0.125 if pt.y > 1.30 and pt.z < 0.84 else None
 
-    def foot(pt, out):
+    def foot(pt):
         # along the foot of the quarter lights and the windscreen's ends the band hangs down behind the dash's ends
         return 0.11 if pt.y > 0.80 and pt.z < 0.90 else None
-    add_quads(bpy.data.objects.get("interior"), glass_surround("glass", wide=base, skirt=foot), "trim_black")
-    add_quads(bpy.data.objects.get("trunk"), glass_surround("glass_trunk"), "trim_black")
+    add_quads(bpy.data.objects["interior"], glass_surround("glass", wide=base, skirt=foot), "trim_black")
+    add_quads(bpy.data.objects["trunk"], glass_surround("glass_trunk"), "trim_black")
 
 
 # ---------------------------------------------------------------- door cards
@@ -1728,9 +1679,7 @@ def door_probe(sx):
     vs, ps = [], []
     nd = 0
     for n in ("door_" + tag, "glass_door_" + tag):
-        o = bpy.data.objects.get(n)
-        if not o or o.type != "MESH":
-            continue
+        o = bpy.data.objects[n]
         e = o.evaluated_get(dg)
         m = e.to_mesh()
         k = len(vs)
@@ -1739,13 +1688,12 @@ def door_probe(sx):
         if n.startswith("door_"):
             nd = len(ps)
         e.to_mesh_clear()
-    t = BVHTree.FromPolygons(vs, ps) if ps else None
+    t = BVHTree.FromPolygons(vs, ps)
 
     def dx(y, z, kind=False):
-        if t:
-            h = t.ray_cast(Vector((sx * 0.5, y, z)), Vector((sx, 0, 0)), 1.0)
-            if h[0] is not None:
-                return (abs(h[0].x), h[2] < nd) if kind else abs(h[0].x)
+        h = t.ray_cast(Vector((sx * 0.5, y, z)), Vector((sx, 0, 0)), 1.0)
+        if h[0] is not None:
+            return (abs(h[0].x), h[2] < nd) if kind else abs(h[0].x)
         return (0.975, False) if kind else 0.975
     return dx
 
@@ -1763,7 +1711,7 @@ CARD = [
     (0.880, 0.285, 0.74, 0.2),
 ]
 
-K_GR, K_TB, K_RD, K_CA, K_LW, K_GB, K_SU, K_GL = range(8)
+K_TB, K_CA, K_SU, K_GL = range(4)
 
 # The door card's trim, drawn on the door's inner face in (y, z), front is +y. Measured off Tesla's interior
 # animation (reference/DOOR.md): the card is about 0.30 tall from the light pad's lower ledge to the glass line,
@@ -1939,9 +1887,7 @@ def door_outline(sx):
     The door is a leaning four-sided panel with a kink at the front of the belt line. Its top edge, under the glass,
     is left out: the liner deals with that."""
     from mathutils.geometry import convex_hull_2d
-    o = bpy.data.objects.get("door_" + ("l" if sx < 0 else "r"))
-    if not o or o.type != "MESH":
-        return []
+    o = bpy.data.objects["door_" + ("l" if sx < 0 else "r")]
     pts = [(o.matrix_world @ v.co).yz for v in o.data.vertices]
     hull = [pts[i] for i in convex_hull_2d(pts)]
     # drop the corners that only round off a straight run
@@ -1971,13 +1917,10 @@ def door_outline(sx):
 def door_fit(bm, sx):
     """Make the card and the liner one solid with the door. Returns what is left over, for the body.
 
-    The card was a loose sheet standing 1 to 6 cm off the door and reaching up to 11 cm past the door's front and
-    rear edges. With the door up, the slot between the two showed daylight, and from outside the overhang was not
-    there at all, because the game draws one side of each face.
-
-    Now the card is cut off just inside the door's outline, and every free edge of the card and of the liner gets
-    a shut face: a strip from that edge straight back into the door's panel, facing out of the solid. The pieces
-    cut off stay on the body as jamb trim (the caller adds them to interior), so the closed cabin looks as before."""
+    The card is cut off just inside the door's outline, and every free edge of the card and of the liner gets
+    a shut face: a strip from that edge straight back into the door's panel, facing out of the solid. The game draws
+    one side of each face, so an open slot or an overhang would show daylight with the door up. The pieces cut off
+    stay on the body as jamb trim (the caller adds them to interior)."""
     jamb = None
     for a, n in door_outline(sx):
         co = Vector((0.0, a.x, a.y)) - Vector((0.0, n.x, n.y)) * DOOR_EDGE_IN
@@ -1997,62 +1940,55 @@ def door_fit(bm, sx):
             jamb = cut
         else:
             merge(jamb, cut)
-    o = bpy.data.objects.get("door_" + ("l" if sx < 0 else "r"))
-    if o and o.type == "MESH":
-        db = bmesh.new()
-        db.from_mesh(o.data)
-        db.transform(o.matrix_world)
-        tree = BVHTree.FromBMesh(db)
-        bm.normal_update()
-        made = {}
+    o = bpy.data.objects["door_" + ("l" if sx < 0 else "r")]
+    db = bmesh.new()
+    db.from_mesh(o.data)
+    db.transform(o.matrix_world)
+    tree = BVHTree.FromBMesh(db)
+    bm.normal_update()
+    made = {}
 
-        def sunk(v):
-            if v not in made:
-                loc, nor, _, dist = tree.find_nearest(v.co)
-                d = (loc - v.co).normalized() if dist > 1e-5 else -nor
-                made[v] = bm.verts.new(loc + d * DOOR_SHUT_SINK)
-            return made[v]
+    def sunk(v):
+        if v not in made:
+            loc, nor, _, dist = tree.find_nearest(v.co)
+            d = (loc - v.co).normalized() if dist > 1e-5 else -nor
+            made[v] = bm.verts.new(loc + d * DOOR_SHUT_SINK)
+        return made[v]
 
-        for e in [e for e in bm.edges if len(e.link_faces) == 1 and e.link_faces[0].material_index != K_GL]:
-            l = e.link_loops[0]
-            a, c = l.link_loop_next.vert, l.vert
-            try:
-                bm.faces.new((a, c, sunk(c), sunk(a))).material_index = K_TB
-            except ValueError:
-                pass
-        db.free()
-        bm.normal_update()
+    for e in [e for e in bm.edges if len(e.link_faces) == 1 and e.link_faces[0].material_index != K_GL]:
+        l = e.link_loops[0]
+        a, c = l.link_loop_next.vert, l.vert
+        try:
+            bm.faces.new((a, c, sunk(c), sunk(a))).material_index = K_TB
+        except ValueError:
+            pass
+    db.free()
+    bm.normal_update()
     return jamb
 
 
 def add_trim(o, src, mats):
     """Add the faces of a bmesh to an object's mesh, keeping each face's material by name."""
-    if not o or src is None:
-        return
     names = [m.name for m in o.data.materials]
     bm = bmesh.new()
     bm.from_mesh(o.data)
     inv = o.matrix_world.inverted()
-    uv = bm.loops.layers.uv.verify()
     vs = {v: bm.verts.new(inv @ v.co) for v in src.verts}
     for f in src.faces:
         mn = mats[f.material_index]
         if mn not in names:
-            o.data.materials.append(bpy.data.materials.get(mn) or mat(mn))
+            o.data.materials.append(mat(mn))
             names.append(mn)
         g = bm.faces.new([vs[v] for v in f.verts])
         g.material_index = names.index(mn)
         g.smooth = True
-        ax = max(range(3), key=lambda i: abs(f.normal[i]))
-        i, j = [(1, 2), (0, 2), (0, 1)][ax]
-        for lp in g.loops:
-            lp[uv].uv = (lp.vert.co[i] * UV_TILES, lp.vert.co[j] * UV_TILES)
+    box_uv(bm)
     bm.to_mesh(o.data)
     bm.free()
     src.free()
 
 
-def build_door_card(name, sx, pr=None):
+def build_door_card(name, sx, pr):
     bm = bmesh.new()
     dx = door_probe(sx)
     glow_textures()
@@ -2235,13 +2171,11 @@ def build_door_card(name, sx, pr=None):
             run = []
     part(bm, frame, 0.0, 1)
     face_toward(bm, lambda c: Vector((-sx, 0.0, 0.0)))
-    if pr:
-        pr.tuck(bm, clear=0.004)
-    mats = ["cabin_grey", "trim_black", "ambient_red", "carbon", "leather_white", "gloss_black", "cabin_suede", "door_glow"]
+    pr.tuck(bm, clear=0.004)
+    mats = ["trim_black", "carbon", "cabin_suede", "door_glow"]
     jamb = door_fit(bm, sx)
     if jamb is not None:
-        jamb.normal_update()
-        add_trim(bpy.data.objects.get("interior"), jamb, mats)
+        add_trim(bpy.data.objects["interior"], jamb, mats)
     o = new_obj(name, bm, mats, angle=35)
     # the pad reads its light and its own colour off the two ramps: v says how much light reaches each point
     me = o.data
@@ -2268,4 +2202,3 @@ def build_cabin():
     build_door_card("door_card_l", -1, pr)
     build_door_card("door_card_r", 1, pr)
     glass_surrounds()
-    return EYE

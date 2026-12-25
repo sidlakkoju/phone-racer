@@ -8,18 +8,15 @@ import rd_lines as RL
 
 OFF = [sum(RL.SEGS[:j]) for j in range(len(RL.SEGS) + 1)]
 NC = OFF[-1] + 1
-ARCH_F = FR + 0.033
 ARCH_R = RR + 0.030
 ELL_F = (0.392, 0.366)
 ELL_R = (RR + 0.030, RR + 0.030)
 GAP = 0.0018
 P_DOOR, P_TRUNK, P_HOOD, P_COWL, P_FENDER, P_QUARTER, P_RAIL, P_WING, P_ROCKER = 1, 2, 3, 4, 5, 6, 7, 8, 9
-P_WINDSHIELD, P_ROOF, P_REARGLASS, P_QGLASS_F, P_QGLASS_R, P_SPINE, P_LENS, P_SLOT = 11, 12, 13, 14, 15, 16, 17, 18
+P_WINDSHIELD, P_ROOF, P_QGLASS_F, P_QGLASS_R, P_SPINE, P_LENS, P_SLOT = 11, 12, 14, 15, 16, 17, 18
 P_RAIL_F, P_RAIL_R = 19, 20
 P_BARGE = 21
 BARGE_Z = .634
-FIXED_PAINT = (P_HOOD, P_COWL, P_FENDER, P_QUARTER, P_RAIL, P_RAIL_F, P_RAIL_R, P_ROCKER)
-FIXED_GLASS = (P_WINDSHIELD, P_ROOF, P_REARGLASS, P_QGLASS_F, P_QGLASS_R, P_SPINE)
 
 
 def row(s, crown=True):
@@ -72,51 +69,15 @@ def row(s, crown=True):
         d = P0 - P1
         L = np.linalg.norm(d)
         if L > 1e-4 and np.linalg.norm(P3 - P1) > 1e-4:
-            Pb = P1 + d / L * min(0.12, L * 0.5)
-            M1, M2 = (Pb + P1) / 2, (P1 + P2) / 2
-            cur = []
-            for q0, q1, q2 in ((P0, Pb, M1), (M1, P1, M2), (M2, P2, P3)):
-                for t in np.linspace(0, 1, 25)[:-1]:
-                    cur.append(q0 * (1 - t) ** 2 + q1 * 2 * t * (1 - t) + q2 * t * t)
-            cur.append(P3)
-            cur = np.array(cur)
-            cl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(cur, axis=0), axis=1))])
             org = np.array(pts[a:b + 1])
             ol = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(org, axis=0), axis=1))])
-            cur2 = []
-            rf = 0.04
-            d2 = P2 - P1
-            L2 = np.linalg.norm(d2)
-            Pa = P1 + d / L * min(rf, L * 0.4)
-            Pc = P1 + d2 / max(L2, 1e-9) * min(rf, L2 * 0.4)
-            for t in np.linspace(0, 1, 12)[:-1]:
-                cur2.append(P0 + (Pa - P0) * t)
-            for t in np.linspace(0, 1, 25)[:-1]:
-                cur2.append(Pa * (1 - t) ** 2 + P1 * 2 * t * (1 - t) + Pc * t * t)
-            for t in np.linspace(0, 1, 12)[:-1]:
-                cur2.append(Pc + (P2 - Pc) * t)
-            cur2.append(P2)
-            cur2 = np.array(cur2)
-            sg2 = np.diff(cur2, axis=0)
-            ln2 = np.maximum(np.linalg.norm(sg2, axis=1), 1e-9)
-            cl2 = np.concatenate([[0], np.cumsum(ln2)])
-            un2 = sg2 / ln2[:, None]
-            tn2 = np.arccos(np.clip(np.sum(un2[1:] * un2[:-1], axis=1), -1, 1))
-            ct2 = np.concatenate([[0], np.cumsum(np.concatenate([[0], tn2]))])
-            qm2 = 0.5 * cl2 / max(cl2[-1], 1e-9) + 0.5 * ct2 / max(ct2[-1], 1e-9)
             m = OFF[5] - a
-            wa = 1.0
-            if ol[-1] > 1e-4 and cl[-1] > 1e-4 and ol[m] > 1e-4 and cl2[-1] > 1e-4:
-                for k in range(1, b - a):
-                    f = ol[k] / ol[-1] * cl[-1]
-                    q = np.array([np.interp(f, cl, cur[:, c]) for c in range(3)])
-                    if k < m:
-                        tt = ol[k] / ol[m]
-                        den = (1 - tt) ** 2 + 2 * FENDER_W * tt * (1 - tt) + tt * tt
-                        qc = ((1 - tt) ** 2 * P0 + 2 * FENDER_W * tt * (1 - tt) * P1 + tt * tt * P2) / den
-                    else:
-                        qc = org[k]
-                    pts[a + k] = org[k] * (1 - w) + (q * (1 - wa) + qc * wa) * w
+            if ol[m] > 1e-4:
+                for k in range(1, m):
+                    tt = ol[k] / ol[m]
+                    den = (1 - tt) ** 2 + 2 * FENDER_W * tt * (1 - tt) + tt * tt
+                    qc = ((1 - tt) ** 2 * P0 + 2 * FENDER_W * tt * (1 - tt) * P1 + tt * tt * P2) / den
+                    pts[a + k] = org[k] * (1 - w) + qc * w
     return pts
 
 
@@ -423,15 +384,14 @@ def build_normals(S, P):
                     continue
                 q00, q01, q10, q11 = P[i, k0 + c], P[i, k0 + c + 1], P[i + 1, k0 + c], P[i + 1, k0 + c + 1]
                 n00, n01, n10, n11 = arr[i, c], arr[i, c + 1], arr[i + 1, c], arr[i + 1, c + 1]
-                Bc = B
                 inner = False
                 if j == 6 and i in RIDGE_IN and (i + 1) in RIDGE_IN:
                     cm = RL.SEGS[6] // 2
                     inner = c >= cm
                     if c == cm:
                         n00, n10 = RIDGE_IN[i], RIDGE_IN[i + 1]
-                pp = (q00 * (1 - A) * (1 - Bc) + q01 * (1 - A) * Bc + q10 * A * (1 - Bc) + q11 * A * Bc).reshape(-1, 3)
-                nn = (n00 * (1 - A) * (1 - Bc) + n01 * (1 - A) * Bc + n10 * A * (1 - Bc) + n11 * A * Bc).reshape(-1, 3)
+                pp = (q00 * (1 - A) * (1 - B) + q01 * (1 - A) * B + q10 * A * (1 - B) + q11 * A * B).reshape(-1, 3)
+                nn = (n00 * (1 - A) * (1 - B) + n01 * (1 - A) * B + n10 * A * (1 - B) + n11 * A * B).reshape(-1, 3)
                 nn = nn / np.maximum(np.linalg.norm(nn, axis=1)[:, None], 1e-9)
                 tp, tn = (pts2, nls2) if inner else (pts, nls)
                 for q in range(len(pp)):
@@ -453,7 +413,7 @@ def apply_normals(o):
     me = o.data
     att = me.attributes.get("strip")
     if att is None or not NRM:
-        return False
+        return
     cn = [c.vector.copy() for c in me.corner_normals]
     out = []
     for p in me.polygons:
@@ -475,7 +435,6 @@ def apply_normals(o):
                             use = t
             out.append(use)
     me.normals_split_custom_set(out)
-    return True
 
 
 def pin_stations(name):
@@ -736,9 +695,7 @@ def emit(name, src, pred, mats, rim=0.012, full=False, glass=False, thick=0.022,
     for p in o.data.polygons:
         p.use_smooth = True
     o.data.set_sharp_from_angle(angle=math.radians(38))
-    if not apply_normals(o):
-        w = o.modifiers.new("wn", "WEIGHTED_NORMAL")
-        w.keep_sharp = True
+    apply_normals(o)
     return o
 
 
@@ -773,7 +730,6 @@ def build():
     bmesh.ops.delete(bm, geom=kill, context="FACES")
     M = ["paint", "glass", "carbon", "lens", "trim_black"]
     gi = 1
-    out = {}
     X = lambda f: f.calc_center_median().x
     preds = []
     for pid in (P_HOOD, P_SLOT):
@@ -781,25 +737,25 @@ def build():
     for pid in (P_FENDER, P_QUARTER, P_RAIL, P_RAIL_F, P_RAIL_R, P_ROCKER):
         for sx in (1, -1):
             preds.append(lambda f, p, pid=pid, sx=sx: p == pid and f.material_index != gi and X(f) * sx > 0)
-    out["body"] = emit_group("body", bm, preds, M)
-    preds = [lambda f, p: p == P_WINDSHIELD, lambda f, p: p == P_REARGLASS, lambda f, p: p == P_SPINE]
+    emit_group("body", bm, preds, M)
+    preds = [lambda f, p: p == P_WINDSHIELD, lambda f, p: p == P_SPINE]
     for pid in (P_ROOF, P_QGLASS_F, P_QGLASS_R):
         for sx in (1, -1):
             preds.append(lambda f, p, pid=pid, sx=sx: p == pid and X(f) * sx > 0)
-    out["glass"] = emit_group("glass", bm, preds, M, glass=True)
+    emit_group("glass", bm, preds, M, glass=True)
     for side, sx in (("l", -1), ("r", 1)):
-        out["door_" + side] = emit("door_" + side, bm, lambda f, p: p == P_DOOR and f.material_index != gi and X(f) * sx > 0, M, full=True)
-        out["glass_door_" + side] = emit("glass_door_" + side, bm, lambda f, p: p == P_DOOR and f.material_index == gi and X(f) * sx > 0, M, glass=True)
-    out["trunk"] = emit("trunk", bm, lambda f, p: p == P_TRUNK and f.material_index != gi, M, full=True)
-    out["glass_trunk"] = emit("glass_trunk", bm, lambda f, p: p == P_TRUNK and f.material_index == gi, M, glass=True)
-    out["wing_main"] = emit("wing_main", bm, lambda f, p: p == P_WING, M, full=True, thick=0.034, lining="carbon")
-    out["flap_front"] = emit("flap_front", bm, lambda f, p: p == P_COWL, M, full=True, thick=.014, lining="carbon")
+        emit("door_" + side, bm, lambda f, p: p == P_DOOR and f.material_index != gi and X(f) * sx > 0, M, full=True)
+        emit("glass_door_" + side, bm, lambda f, p: p == P_DOOR and f.material_index == gi and X(f) * sx > 0, M, glass=True)
+    emit("trunk", bm, lambda f, p: p == P_TRUNK and f.material_index != gi, M, full=True)
+    emit("glass_trunk", bm, lambda f, p: p == P_TRUNK and f.material_index == gi, M, glass=True)
+    emit("wing_main", bm, lambda f, p: p == P_WING, M, full=True, thick=0.034, lining="carbon")
+    flap = emit("flap_front", bm, lambda f, p: p == P_COWL, M, full=True, thick=.014, lining="carbon")
     # Leave room for the trailing seal and the front edge that dives
     # below the hood. Preserve the existing crown of the paint surface.
-    for v in out["flap_front"].data.vertices:
+    for v in flap.data.vertices:
         v.co.y += (1.73 - v.co.y) * .042
     for side, sx in (("l", -1), ("r", 1)):
-        out["bargeboard_" + side] = emit("bargeboard_" + side, bm, lambda f, p: p == P_BARGE and X(f) * sx > 0, M, full=True, thick=.010, lining="carbon")
+        emit("bargeboard_" + side, bm, lambda f, p: p == P_BARGE and X(f) * sx > 0, M, full=True, thick=.010, lining="carbon")
     for side, sx in (("l", -1), ("r", 1)):
         o = emit("headlight_cover_" + side, bm, lambda f, p: p == P_LENS and X(f) * sx > 0, M, full=True, thick=.006, lining="trim_black")
         if o:
@@ -810,19 +766,8 @@ def build():
             for pl in o.data.polygons:
                 if pl.material_index == 3:
                     pl.material_index = 0
-        out["headlight_cover_" + side] = o
     bm.free()
     under()
-    return out
-
-
-def body_x(y, z):
-    sec = RL.section(RL.unwarp_y(0.97, y))
-    zs = [sec[k][2] for k in (3, 4, 5)]
-    xs = [sec[k][0] for k in (3, 4, 5)]
-    if zs[1] <= zs[0]:
-        return xs[0]
-    return float(np.interp(z, zs if zs[2] > zs[1] else zs[:2], xs if zs[2] > zs[1] else xs[:2]))
 
 
 def under():
@@ -838,7 +783,5 @@ def under():
         v.co -= v.normal * 0.014
     for f in bm.faces:
         f.material_index = 0
-    # Fit the liners after the floor, cabin and ducts are in place.
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
-    o = new_obj("body_under", bm, ["trim_black"], smooth=True, angle=40)
-    return o
+    new_obj("body_under", bm, ["trim_black"], smooth=True, angle=40)

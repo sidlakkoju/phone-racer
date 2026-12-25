@@ -9,8 +9,8 @@ def load(path):
     return np.asarray(Image.open(path).convert("RGB"), np.float32) / 255.0
 
 
-def grid_crop(path, x0, y0, x1, y1, out, scale=1.0, step=50, gamma=1.0, pts=None, polys=None):
-    a = load(path) if isinstance(path, str) else path
+def grid_crop(path, x0, y0, x1, y1, out, scale=1.0, step=50, gamma=1.0):
+    a = load(path)
     c = a[y0:y1, x0:x1].copy()
     if gamma != 1.0:
         c = np.clip(c, 0, 1) ** gamma
@@ -35,13 +35,6 @@ def grid_crop(path, x0, y0, x1, y1, out, scale=1.0, step=50, gamma=1.0, pts=None
             if major:
                 d.text((2, py + 2), str(gy), fill=(255, 80, 80))
             gy += step
-    cols = [(255, 0, 0), (0, 255, 0), (255, 0, 255), (0, 128, 255), (255, 128, 0)]
-    for i, p in enumerate(polys or []):
-        d.line([((x - x0) * scale, (y - y0) * scale) for x, y in p], fill=cols[i % len(cols)], width=1)
-    for (ax, ay) in (pts or []):
-        px, py = (ax - x0) * scale, (ay - y0) * scale
-        d.line([(px - 6, py), (px + 6, py)], fill=(0, 255, 0))
-        d.line([(px, py - 6), (px, py + 6)], fill=(0, 255, 0))
     im.save(out, quality=88)
 
 

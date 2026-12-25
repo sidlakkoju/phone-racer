@@ -18,20 +18,16 @@ def face(bm, vs, mi, want):
     return f
 
 
-def rev(bm, prof, segs, mats, phase=0.0):
-    if isinstance(segs, int):
-        angs = [2 * math.pi * i / segs + phase for i in range(segs)]
-    else:
-        angs = list(segs)
-    n = len(angs)
+def rev(bm, prof, segs, mats):
+    angs = [2 * math.pi * i / segs for i in range(segs)]
     rings = []
     for (a, r) in prof:
         rings.append([bm.verts.new((a, r * math.cos(t), r * math.sin(t))) for t in angs])
     out = []
     for k in range(len(rings) - 1):
         mi = mats[k] if isinstance(mats, (list, tuple)) else mats
-        for i in range(n):
-            j = (i + 1) % n
+        for i in range(segs):
+            j = (i + 1) % segs
             f = bm.faces.new((rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i]))
             f.material_index = mi
             out.append((k, f))
@@ -82,11 +78,6 @@ def rim_build(bm, h, Rr, Rf, xF, segs):
             (xF + 0.0025, Rf + 0.0012), (xF, Rf), (-h + 0.020, Rf), (-h + 0.013, Rr - 0.006), (-h + 0.010, Rr - 0.002),
             (-h + 0.013, Rr + 0.001), (-h + 0.026, Rr + 0.001)]
     rev(bm, prof, segs, M_RIM)
-
-
-def pt(phi, rho, o):
-    c, s = math.cos(phi), math.sin(phi)
-    return (rho * c - o * s, rho * s + o * c)
 
 
 # The outer crest stays on the xF plane inside the rim lip. In radial
@@ -190,7 +181,7 @@ def face_build(bm, Rf, xF):
                 band(last, row, M_HUB if r > .90 else M_RIM, forward)
             last = row
         if valve:
-            y, z = pt(phi, .935*Rf, 0)
+            y, z = .935*Rf*math.cos(phi), .935*Rf*math.sin(phi)
             stem = [(xF-.021,.009), (xF-.009,.009), (xF-.008,.006),
                     (xF+.001,.006), (xF+.002,.005)]
             lathe(bm, stem, 12, "x", (0,y,z), M_BLADE, cap=True)
