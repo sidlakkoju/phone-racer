@@ -1,8 +1,34 @@
 # Publishing Roadster Racing for Mac
 
-The universal Mac ZIP from the Desktop workflow has an ad-hoc signature for testing. Do not distribute that export directly. The Linux and Windows publication job retains the existing Mac asset and carries its GitHub digest into SHA256SUMS.
+## Automatic releases
 
-On the release Mac, use a Developer ID Application identity for team P3X24UJSH2. This ZIP workflow does not need a Developer ID Installer certificate. Configure a notarytool keychain profile in NOTARY_PROFILE or use the existing team key in ~/.config/phone-racer/testflight. Keep the private key on the Mac.
+The [Desktop workflow](../../.github/workflows/desktop.yml) runs on pushes to `main` and on manual dispatch. The build jobs produce test exports with an ad-hoc signature on Mac. After the three builds pass, Linux and Windows publish first. Their release keeps the current Mac download and checksum.
+
+When enabled, [Sign Mac export](../../.github/workflows/sign-mac.yml) takes the tested Mac ZIP from the same run on the tip of `main`. A GitHub-hosted Mac imports the signing identity into a temporary keychain. It signs the native library and app, submits them to Apple, staples the accepted ticket, verifies the repacked ZIP and removes the credentials. This job has read-only repository access. A separate Mac runner checks the signed artifact's ID and digest, team, bundle ID, signature, stapled ticket and Gatekeeper verdict before updating the download and checksums. Pull requests only build and test.
+
+### One-time setup and rotation
+
+1. In GitHub Settings → Environments, restrict `mac-signing` to the selected **branch** `main`. Keep tags and other branches out. Review changes to workflows and release scripts before merging. Anyone able to run their own workflow on main can access these credentials.
+2. Use a dedicated [Developer ID Application certificate](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) for team `P3X24UJSH2`. Export that identity and its matching private key as a password-protected PKCS#12 file. The local fallback identity can remain in the release Mac's Keychain.
+3. Set these **environment secrets** using [GitHub's secret controls](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets). For file inputs pipe single-line base64 from `openssl base64 -A -in "$FILE"` to `gh secret set NAME --env mac-signing --repo sidlakkoju/roadster-racing`. Keep credentials out of command arguments, logs and source control.
+
+| Secret | Value |
+| --- | --- |
+| `MAC_CERTIFICATE_P12` | Base64 of the dedicated signing identity (.p12) |
+| `MAC_CERTIFICATE_PASSWORD` | Password for that .p12 |
+| `NOTARY_KEY_P8` | Base64 of the App Store Connect team API private key (.p8) |
+| `NOTARY_KEY_ID` | API key ID |
+| `NOTARY_ISSUER_ID` | Team API issuer UUID |
+
+4. Set the **repository variable** `MACOS_SIGNING_ENABLED` to `true`. Run Desktop on main and check the Mac asset label and SHA256SUMS on the [desktop release](https://github.com/sidlakkoju/roadster-racing/releases/tag/desktop). No personal Mac needs to be online. Disable the variable before rotating credentials, then enable it after replacing the matching secrets.
+
+A failed or disabled signing job leaves the previous Mac ZIP available. Check the submission ID with `xcrun notarytool log` for Apple rejections. Retry a failed job for the same main commit while its artifacts are available, or dispatch Desktop again on the latest main. A newer commit supersedes an older run. The workflow never submits an iOS build or publishes an installer.
+
+## Manual fallback
+
+Disable automated signing and wait for running releases to finish before promoting a ZIP manually.
+
+On the release Mac, use a Developer ID Application identity for team P3X24UJSH2. This ZIP workflow does not need a Developer ID Installer certificate. Configure a notarytool keychain profile in NOTARY_PROFILE or use the existing team key in ~/.config/phone-racer/testflight. Keep the fallback signing key on the Mac.
 
 1. Use a clean checkout at the latest main commit. Wait for the Desktop workflow for that commit to finish. Download its Mac artifact from the trusted main run into an empty directory. Check the run's repository, branch, commit and artifact digest. Never sign a pull request artifact.
 2. Record the SHA-256 of the extracted ZIP. Run the following commands from the repository root with the ZIP path and digest set in the shell.
@@ -25,9 +51,9 @@ GITHUB_SHA=$(git rev-parse HEAD) bash tools/desktop/publish.sh --mac-only "$(dir
 
 The installer and the per-user maintenance helper are the same Go program. Setup uses the public desktop release's exact platform ZIP, size and GitHub SHA-256 digest over HTTPS. This trusts GitHub and repository release permissions. On macOS the extracted bundle must also pass the project Developer ID requirement and Gatekeeper. Restrict release writes accordingly.
 
-From tools/desktop/setup run `go test ./...`, `go vet ./...` and `python3 package.py` on each host. The Desktop installers workflow builds test artifacts only. For a release run it from trusted main, check its SHA and artifact digests, and test each download on a clean machine before promoting it.
+From tools/desktop/setup run `go test ./...`, `go vet ./...` and `python3 package.py` on each host. The Desktop installers workflow produces test artifacts only. A manual run on main with Mac signing enabled also creates a `notarized-Roadster-Setup-macOS.zip-*` artifact. Check the source commit and artifact digests and test each download on a clean machine before promoting it.
 
-- Mac — run `tools/desktop/notarize.sh --setup build/installers/Roadster-Setup-macOS.zip <verified-sha256>` on the release Mac. Publish only the notarized output. Unzip and open Roadster Setup. The account needs write access to /Applications. A read-only translocated installer may need manual cleanup.
+- Mac — use the notarized setup artifact. For manual signing, run `tools/desktop/notarize.sh --setup build/installers/Roadster-Setup-macOS.zip <verified-sha256>` on the release Mac and use its notarized output. Unzip and open Roadster Setup. The account needs write access to /Applications. A read-only translocated installer may need manual cleanup.
 - Windows — sign the GUI EXE using the release publisher's Authenticode certificate and verify the signature. Setup installs in %LOCALAPPDATA%/Programs/Roadster Racing and creates a Start menu shortcut.
 - Linux — extract the tarball and run Roadster Setup. Requires Zenity for dialogs and gio for Trash. Setup installs under ~/.local/share/roadster-racing and creates a desktop entry.
 

@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/desktop.yml"
+      - ".github/workflows/sign-mac.yml"
       - "tools/build_desktop.py"
       - "tools/desktop/**"
       - "tools/dlss/**"
@@ -37,7 +38,7 @@ jobs:
       PHONE_RACER_PORT: 0
       PHONE_RACER_NO_SAVE: 1
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - uses: actions/setup-python@v6
@@ -80,22 +81,29 @@ jobs:
         run: python tools/dlss/release.py --cached
       - name: Test desktop release safeguards
         if: runner.os == 'Linux'
-        run: python tools/desktop/test_publish.py
+        run: |
+          python tools/desktop/test_publish.py
+          python tools/desktop/test_sign_ci.py
       - name: Godot and release template
         run: python tools/desktop/install.py
       - name: Export and smoke-test
         run: python tools/build_desktop.py
-      - uses: actions/upload-artifact@v7
+      - name: Record the tested Mac export digest
+        if: runner.os == 'macOS'
+        run: shasum -a 256 build/Roadster-Racing-macOS.zip > build/Roadster-Racing-macOS.zip.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: desktop-${{ matrix.os }}
-          path: build/Roadster-Racing-*.zip
+          path: build/Roadster-Racing-*.zip*
           if-no-files-found: error
           compression-level: 0
           retention-days: 2
 
   publish:
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: >-
+      github.repository_id == '1477415229' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -104,10 +112,10 @@ jobs:
       group: desktop-publish
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: desktop-*
           merge-multiple: true
@@ -116,3 +124,37 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash tools/desktop/publish.sh
+
+  notarize:
+    needs: publish
+    if: vars.MACOS_SIGNING_ENABLED == 'true'
+    uses: ./.github/workflows/sign-mac.yml
+
+  publish-mac:
+    needs: notarize
+    if: needs.notarize.outputs.artifact != ''
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: desktop-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/desktop
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.notarize.outputs.artifact }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: dist
+      - name: Verify and promote the notarized Mac ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA256: ${{ needs.notarize.outputs.sha256 }}
+        run: |
+          printf '%s  %s\n' "$EXPECTED_SHA256" dist/Roadster-Racing-macOS.zip | shasum -a 256 -c -
+          bash tools/desktop/publish.sh --mac-only dist
