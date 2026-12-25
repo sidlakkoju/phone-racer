@@ -144,8 +144,9 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
     @Locked private var detail = ""
     var hinges: [Hinge] = []
     var preview: TuningPreview? {
-        didSet { if let preview { rig?.apply(preview) } }
+        didSet { applyPreview() }
     }
+    private var firstCar: SCNNode?
     private var rig: PreviewRig?
     private var turn: Float = 0
     private var gridRequest = 0
@@ -560,6 +561,7 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
     }
 
     private func clearGrid() {
+        firstCar = nil
         rig = nil
         gridRequest += 1
         let had = grid != nil
@@ -607,6 +609,7 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
         grid = venue
         cameraNode.camera?.zNear = 0.08
         if old?.cars == venue.cars && old?.layout == venue.layout && gridNode.parent != nil { return }
+        firstCar = nil
         rig = nil
         gridRequest += 1
         let ticket = gridRequest
@@ -629,12 +632,19 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
                 shadow.position.y = 0.035
                 c.addChildNode(shadow)
                 self.gridNode.addChildNode(c)
-                if let preview = self.preview, k == 0 {
-                    self.rig = PreviewRig(car: c, hinges: self.hinges)
-                    self.rig?.apply(preview)
+                if k == 0 {
+                    self.firstCar = c
+                    self.applyPreview()
                 }
             }
         }
+    }
+
+    // The car and the selected tuning row can arrive in either order.
+    private func applyPreview() {
+        guard let preview, let firstCar else { return }
+        if rig == nil { rig = PreviewRig(car: firstCar, hinges: hinges) }
+        rig?.apply(preview)
     }
 
     private static func paintableClone(_ source: SCNNode) -> SCNNode {

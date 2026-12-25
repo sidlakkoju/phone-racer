@@ -235,9 +235,9 @@ struct DrawView: View {
                     }
             )
         }
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.black.opacity(0.35)))
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.black.opacity(0.35)))
         .grGlass(opacity: 0.45)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         .animation(.easeOut(duration: 0.2), value: sketch.stroke.isEmpty)
     }
 }

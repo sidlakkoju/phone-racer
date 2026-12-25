@@ -187,6 +187,7 @@ final class ControllerLink: @unchecked Sendable {
         busy = false
         gameAt = 0
         rttFilled = 0
+        rttIndex = 0
         let oldWeb = web
         web = nil
         if !payload.isWeb { state = "Looking for your computer…" }
