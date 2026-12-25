@@ -35,6 +35,10 @@ var _phone_here := false
 var _offered_at := 0.0
 var _offer_at := -1.0
 var _offer_retry := RETRY_MIN
+## The phone has answered the current offer.
+var _answered := false
+## The server said the phone left while an offer was under way.
+var _left := false
 
 
 static func pairing_url() -> String:
@@ -63,6 +67,9 @@ func poll(delta: float) -> Array[PackedByteArray]:
 			var lost := state == WebRTCPeerConnection.STATE_FAILED or state == WebRTCPeerConnection.STATE_CLOSED
 			if lost or _clock - _offered_at > OFFER_TIMEOUT:
 				# Gone, or never answered: try again while the phone is still around.
+				if _left and not _answered:
+					_phone_here = false
+					_left = false
 				_drop_peer()
 				_offer_later()
 	if _peer == null and _phone_here and _offer_at >= 0.0 and _clock >= _offer_at:
@@ -146,6 +153,7 @@ func _on_signal(msg: Dictionary) -> void:
 		"peer":
 			if str(msg.get("role", "")) == "phone":
 				_phone_here = true
+				_left = false
 				# A phone that has just (re)joined needs a fresh connection. When it is
 				# this page that reconnected to the server, the phone may still be
 				# talking to it directly, and that connection is kept.
@@ -155,14 +163,22 @@ func _on_signal(msg: Dictionary) -> void:
 		"answer":
 			if _peer != null:
 				_peer.set_remote_description("answer", str(msg.get("sdp", "")))
+			_phone_here = true
+			_answered = true
+			_left = false
 		"candidate":
 			if _peer != null:
 				_peer.add_ice_candidate(str(msg.get("mid", "0")), int(msg.get("index", 0)), str(msg.get("candidate", "")))
 		"left":
 			if str(msg.get("role", "")) == "phone":
-				_phone_here = false
-				if not connected():
-					_drop_peer()
+				if not connected() and _clock - _offered_at <= OFFER_TIMEOUT:
+					# This can be about a connection the phone has already replaced, so
+					# let the offer decide: the phone is gone if it isn't answered.
+					_left = true
+				else:
+					_phone_here = false
+					if not connected():
+						_drop_peer()
 
 
 func _offer_later() -> void:
@@ -174,6 +190,7 @@ func _start_peer() -> void:
 	_drop_peer()
 	_offer_at = -1.0
 	_offered_at = _clock
+	_answered = false
 	_peer = WebRTCPeerConnection.new()
 	var servers := []
 	for url: String in STUN:
