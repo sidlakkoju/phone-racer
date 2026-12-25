@@ -36,6 +36,8 @@ if [[ ! -e "$cache" && -z ${PHONE_RACER_NO_CACHE:-} && -d "$store/current" ]]; t
   if clone "$store/current" "$part"; then
     mv "$part" "$cache"
     seeded=1
+  else
+    rm -rf "$part"
   fi
 fi
 
