@@ -82,8 +82,11 @@ export class Room {
   webSocketClose(ws, code) {
     const [role] = this.state.getTags(ws);
     const other = role === 'game' ? 'phone' : 'game';
-    // A replaced socket's role is still present, so don't report it leaving.
-    if (code !== 4000) {
+    // A replaced socket's role is still present, so don't report it leaving. The
+    // old connection can also end with its own code after the new one has joined.
+    // A socket that is itself closing doesn't count as present.
+    const present = this.state.getWebSockets(role).some((s) => s !== ws && s.readyState === 1);
+    if (code !== 4000 && !present) {
       for (const peer of this.state.getWebSockets(other)) {
         send(peer, { type: 'left', role });
       }
