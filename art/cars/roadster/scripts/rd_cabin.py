@@ -1839,12 +1839,12 @@ def glow_textures():
     """The door light's two ramps, read by the same v: full light at v = 0, none by v = 1.
 
     door_glow.png is the light itself and door_pad.png the pad's own colour under it, which goes from grey to a dark red
-    toward the lip. Each vertex of the pad picks its place on the ramps by how much light reaches it."""
+    toward the lip. Each vertex of the pad picks its place on the ramps by how much light reaches it.
+
+    A ramp's file is only written when the constants above no longer give what is in it."""
     import os
     import numpy as np
     td = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/"
-    if os.path.exists(td + "door_glow.png") and os.path.exists(td + "door_pad.png"):
-        return
     W, H = 8, 256
     v = ((np.arange(H) + 0.5) / H)[:, None, None]
     f = np.clip(1.0 - (v - 0.02) / 0.96, 0.0, 1.0) ** GLOW_GAMMA
@@ -1854,6 +1854,13 @@ def glow_textures():
     for nm, lin in (("door_glow.png", glow), ("door_pad.png", pad)):
         px = np.ones((H, W, 4), dtype=np.float32)
         px[..., :3] = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * np.maximum(lin, 1e-9) ** (1 / 2.4) - 0.055)   # the file holds sRGB
+        if os.path.exists(td + nm):
+            im = bpy.data.images.load(td + nm)
+            old = np.empty(len(im.pixels), dtype=np.float32)
+            im.pixels.foreach_get(old)
+            bpy.data.images.remove(im)
+            if old.size == px.size and np.abs(old - px.ravel()).max() < 1 / 255:
+                continue
         im = bpy.data.images.new("_glow_tmp", W, H, alpha=False)
         im.pixels.foreach_set(px.ravel())
         im.filepath_raw = td + nm
