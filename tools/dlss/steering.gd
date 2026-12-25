@@ -31,7 +31,7 @@ func _initialize() -> void:
 		quit(1)
 		return
 	seed(241)
-	OS.set_environment("RACER_STEER_EVENT", "0")
+	OS.set_environment("GODOT_DLSS_FG_EVENT", "0")
 	drive = load("res://scenes/drive.tscn").instantiate()
 	drive.open_menu = 0
 	drive.carried_settings = RaceSettings.new()
@@ -131,7 +131,7 @@ func _sample() -> void:
 	elif (yaw - resting_yaw) * pending > 0.00001:
 		times.append(Time.get_ticks_usec())
 		frames.append(Engine.get_frames_drawn())
-		OS.set_environment("RACER_STEER_EVENT", str(times.size()))
+		OS.set_environment("GODOT_DLSS_FG_EVENT", str(times.size()))
 		pending = 0.0
 
 

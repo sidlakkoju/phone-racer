@@ -291,14 +291,14 @@ func _resume_desktop() -> void:
 	if drive.drizzle != null:
 		drive.drizzle.extra_cull_margin = 0.0
 	if _dlss != 0:
-		ClassDB.class_call_static(&"RenderingDevice", &"racer_set_dlss", _dlss)
+		ClassDB.class_call_static(&"RenderingDevice", &"dlss_set_mode", _dlss)
 		_dlss = 0
 
 
 # DLSS and its frame generation serve one view. The panes use TAA.
 func _stop_dlss() -> void:
-	if ClassDB.class_has_method(&"RenderingDevice", &"racer_dlss_status"):
-		var state: Dictionary = ClassDB.class_call_static(&"RenderingDevice", &"racer_dlss_status")
+	if ClassDB.class_has_method(&"RenderingDevice", &"dlss_get_status"):
+		var state: Dictionary = ClassDB.class_call_static(&"RenderingDevice", &"dlss_get_status")
 		_dlss = int(state.requested) & int(state.available)
 		if _dlss != 0:
-			ClassDB.class_call_static(&"RenderingDevice", &"racer_set_dlss", 0)
+			ClassDB.class_call_static(&"RenderingDevice", &"dlss_set_mode", 0)

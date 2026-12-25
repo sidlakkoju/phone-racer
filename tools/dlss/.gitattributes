@@ -1,2 +1,0 @@
-# Context lines in unified diffs start with a single space.
-*.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab

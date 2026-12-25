@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "${0:A:h:h:h}"
 cache=${PHONE_RACER_DLSS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/phone-racer/dlss}
-player="${cache:A}/engine/bin/godot.linuxbsd.template_release.x86_64.llvm"
+player="${cache:A}/godot-dlss/bin/godot.linuxbsd.template_release.x86_64.llvm"
 if [[ ! -x "$player" ]]; then
   echo 'Build the experimental player with tools/dlss/build.sh first.' >&2
   exit 1
@@ -13,7 +13,8 @@ if [[ ! -f game/bin/libracer_godot.so || ! -f game/.godot/extension_list.cfg ]];
   exit 1
 fi
 export PHONE_RACER_NO_SAVE=1
-export PHONE_RACER_NGX_DIR="${cache:A}/runtime" PHONE_RACER_NGX_CACHE="${cache:A}/ngx-cache"
+# Load NVIDIA's runtime in every mode, so the Graphics menu can switch between them.
+export GODOT_DLSS=1 GODOT_DLSS_FRAME_GENERATION=1
 export GFX_TIER=${GFX_TIER:-path}
 export GFX_DLSSG=0
 case ${1:-dlss} in

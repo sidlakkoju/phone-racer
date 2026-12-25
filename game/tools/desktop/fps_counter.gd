@@ -102,7 +102,7 @@ func _process(_delta: float) -> void:
 		show()
 	if samples.record(now) or first:
 		var state: Dictionary = presentation_status.call()
-		samples.record_output(now, state.get("presents", 0), state.get("midpoints", 0))
+		samples.record_output(now, state.get("presented_frames", 0), state.get("generated_frames", 0))
 		queue_redraw()
 
 

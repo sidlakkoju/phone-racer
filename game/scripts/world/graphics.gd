@@ -399,11 +399,14 @@ static func forced(key: String) -> bool:
 
 
 static func _initial_upscaling() -> String:
-	if web() or mobile() or forced("aa") or forced("scale"):
+	if web() or mobile() or not ClassDB.class_has_method(&"RenderingDevice", &"dlss_get_status"):
 		return ""
-	if not ClassDB.class_has_method(&"RenderingDevice", &"racer_dlss_status"):
+	# tools/dlss/run.sh picks what the player starts with.
+	if env("GFX_DLSS") != "" or env("GFX_DLSSG") != "":
+		ClassDB.class_call_static(&"RenderingDevice", &"dlss_set_mode", int(env("GFX_DLSS")) | int(env("GFX_DLSSG")) << 1)
+	if forced("aa") or forced("scale"):
 		return ""
-	var state: Dictionary = ClassDB.class_call_static(&"RenderingDevice", &"racer_dlss_status")
+	var state: Dictionary = ClassDB.class_call_static(&"RenderingDevice", &"dlss_get_status")
 	return "fsr2" if int(state.available) & int(state.requested) & 1 else ""
 
 

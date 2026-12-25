@@ -3,9 +3,26 @@
 The Linux and Windows x86-64 downloads enable DLSS Super Resolution Quality
 when the active Vulkan device and NVIDIA driver support it. The first frame
 uses two thirds of the output width and height. Use the Graphics menu to
-switch between DLSS, FSR 2 and native TAA. Launch with `GFX_DLSS=0` to skip
+switch between DLSS, FSR 2 and native TAA. Launch with `GODOT_DLSS=0` to skip
 NGX discovery. A missing runtime or unsupported adapter keeps the normal
 renderer. If a dispatch fails, the next frame uses FSR 2.
+
+The engine is [godot-dlss](https://github.com/sidlakkoju/godot-dlss), our public
+fork of Godot 4.8 stable. Its README covers how the integration behaves and its
+limits. `release.py` pins the release and commit we build. The project turns DLSS
+on with `rendering/dlss/enabled` in `game/project.godot`.
+
+## Changing the engine
+
+Change the fork, not this repo:
+
+1. Open a pull request against its `4.8-dlss` branch and wait for its CI.
+2. Tag the merged commit with the next release, such as `4.8-dlss.2`.
+3. Set `TAG` and `COMMIT` in `release.py`, then run the checks under
+   [Verify](#verify).
+
+To try a local change first, point `ENGINE` at your clone and `TAG` and `COMMIT` at
+a tag in it.
 
 ## Building a release template
 
@@ -19,13 +36,8 @@ Run `python tools/dlss/release.py` from the repo root. Set
 `python tools/build_desktop.py`. The packager includes the release runtime
 and its license alongside the executable. CI caches all three files together.
 Set `PHONE_RACER_DLSS_OBJECTS` to a directory to keep the compiled objects there.
-CI does, so a change to the patches recompiles only the files it affects.
-The pinned engine and SDK stay in `build/dlss-source`. Use a fresh source
-directory after changing the patches.
-
-The Linux template also bounds the Wayland event thread's wait. The main
-thread can complete its shutdown round trip before the event thread starts
-polling, leaving it blocked during exit.
+CI does, so a new engine release recompiles only the files it affects.
+The engine and the SDK stay in `build/dlss-source`.
 
 ## Linux comparison and 2× Frame Generation experiment
 
@@ -39,7 +51,7 @@ Use an X11 or XWayland session, an RTX driver with NGX, Godot 4.8 stable,
 the project's Rust toolchain, Git, Zsh, uv, Clang, LLD and the normal
 [Godot Linux build dependencies](https://docs.godotengine.org/en/4.8/engine_details/development/compiling/compiling_for_linuxbsd.html).
 Review the [NVIDIA SDK terms](https://github.com/NVIDIA/DLSS/blob/v310.9.16/LICENSE.txt)
-before downloading. The script downloads Godot and NVIDIA's SDK to a private
+before downloading. The script downloads the engine and NVIDIA's SDK to a private
 build directory. No SDK library or engine binary is checked in.
 
 From the repo root, run the following once and repeat after relevant changes.
@@ -51,12 +63,13 @@ tools/dlss/build.sh
 RAIN=1 tools/dlss/run.sh dlss --fullscreen
 ```
 
-The script builds a release player from 4.8-stable with two source patches,
-using four compile jobs by default. Set `PHONE_RACER_DLSS_JOBS` to change that.
+The script builds a release player from the same godot-dlss release, with its
+`dlss_frame_generation` option, using four compile jobs by default. Set
+`PHONE_RACER_DLSS_JOBS` to change that.
 Both scripts use `PHONE_RACER_DLSS_CACHE` or `~/.cache/phone-racer/dlss` under
-the XDG cache directory. If the local checkout has a different engine revision
-or conflicting patch, choose a fresh cache. Only use this player with trusted
-projects. Path and script overrides are enabled to run from a source checkout.
+the XDG cache directory. If the engine checkout there has local changes that
+conflict with a new release, choose a fresh cache. Only use this player with
+trusted projects. Path and script overrides are enabled to run from a source checkout.
 
 The launcher defaults to Path lighting and disables saving. Use `GFX_TIER=max`
 for raster lighting. To pair a phone, connect it to the same LAN and scan
@@ -168,7 +181,7 @@ separate thread to an ephemeral loopback port in a wet 12-car race.
 TEST_DLSSG=1 tools/dlss/test.sh
 out=$(mktemp -d)
 for mode in dlss 2x; do
-  PHONE_RACER_PORT=0 RACER_FG_TIMING=1 tools/dlss/run.sh "$mode" --fullscreen \
+  PHONE_RACER_PORT=0 GODOT_DLSS_FG_TIMING=1 tools/dlss/run.sh "$mode" --fullscreen \
     --audio-driver Dummy --script "$PWD/tools/dlss/steering.gd" >"$out/$mode.log" 2>&1
 done
 python3 tools/dlss/analyze.py --expect 1x "$out/dlss.log"
@@ -186,7 +199,7 @@ latency. The normal launcher disables this instrumentation.
 
 ## Integration
 
-The patch uses Godot's FSR2 viewport mode to provide full-resolution output,
+The engine uses Godot's FSR2 viewport mode to provide full-resolution output,
 camera jitter, reverse-Z depth, HDR color and motion vectors before tone mapping.
 Godot normally leaves a (-1, -1) marker in the motion buffer for static geometry.
 FSR2 resolves that marker internally. The experiment uses Godot's depth-based

@@ -45,6 +45,9 @@ common/physics_interpolation=true
 
 [rendering]
 
+; Read by the godot-dlss player on Linux and Windows. Other builds ignore these.
+dlss/enabled=true
+dlss/project_id="112f5b8c-ec7e-4665-9a34-0187f543ff7b"
 rendering_device/pipeline_cache/save_chunk_size_mb.linux=64.0
 driver/depth_prepass/enable.web=false
 limits/global_shader_variables/buffer_size=131072
