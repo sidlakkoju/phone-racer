@@ -5,16 +5,14 @@ const BLOCK := 400
 
 
 func _initialize() -> void:
-	var def := CarCatalog.find("gt3rs")
+	var car_id := OS.get_environment("AUDIO_CAR") if OS.get_environment("AUDIO_CAR") != "" else "gt3rs"
+	var def := CarCatalog.find(car_id)
 	var tuning := def.factory_tuning
 	var bank := AudioBank.new()
 	bank.start(AudioBank.engine_params(def.engine_sound, tuning.idle_rpm, tuning.redline_rpm), true)
 	bank.finish()
 	var mixer := NativeSpatialMixer.new()
 	mixer.set_rate(RATE)
-	var car_id := OS.get_environment("AUDIO_CAR") if OS.get_environment("AUDIO_CAR") != "" else "gt3rs"
-	def = CarCatalog.find(car_id)
-	tuning = def.factory_tuning
 	mixer.configure_engine(AudioBank.engine_params(def.engine_sound, tuning.idle_rpm, tuning.redline_rpm))
 	for slot in 2:
 		var clip: AudioClip = bank.clips[["tire_squeal", "road"][slot]]

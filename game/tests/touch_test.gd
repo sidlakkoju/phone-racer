@@ -73,10 +73,6 @@ func _horizon_degrees() -> float:
 	return rad_to_deg(atan2(-view.x.y, view.y.y))
 
 
-func _hold_frames(n: int) -> void:
-	await _wait(n)
-
-
 func _check_pedal_layout() -> void:
 	# Heights in landscape points, independent of display density and UI scale.
 	for height: float in [320.0, 375.0, 440.0, 450.0, 768.0, 1024.0]:

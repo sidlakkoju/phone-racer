@@ -16,7 +16,6 @@ var build_n := 0
 var last_builds := 0
 var checks := 0
 var check_fail := 0
-var hot_t := 0.0
 
 
 func _initialize() -> void:

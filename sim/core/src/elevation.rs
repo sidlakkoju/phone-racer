@@ -1184,12 +1184,6 @@ impl Terrain {
         }
     }
 
-    pub fn collision_triangles(&self) -> Vec<[DVec3; 3]> {
-        let mut out = Vec::with_capacity(self.collision_triangle_count());
-        self.visit_collision_triangles(|tri| out.push(tri));
-        out
-    }
-
     #[inline]
     pub fn vertex(&self, i: usize, j: usize) -> DVec3 {
         DVec3::new(self.x0 + i as f64 * self.cell, self.h[j * self.nx + i] as f64, self.z0 + j as f64 * self.cell)

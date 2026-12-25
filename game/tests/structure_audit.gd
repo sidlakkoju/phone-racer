@@ -463,9 +463,8 @@ func _lining(run: Dictionary, where: String) -> void:
 			for k in 11:
 				var p := RunBend.point(Vector3(sd * (TrackStructures.TUNNEL_HALF + 0.06), 0.0, -2.0 * k / 10.0), piece[1], piece[2], piece[3], 2.0)
 				var crown := p.y
-				var road := track.surface_height(p.x - 0.0, p.z)
 				var inner := RunBend.point(Vector3(sd * (TrackStructures.TUNNEL_HALF - 0.5), 0.0, -2.0 * k / 10.0), piece[1], piece[2], piece[3], 2.0)
-				road = track.surface_height(inner.x, inner.z)
+				var road := track.surface_height(inner.x, inner.z)
 				if crown + _aabb(piece[0]).position.y > road - 0.1:
 					_fail("ground: tunnel wall foot above the road", "%s, at (%.0f, %.0f)" % [where, p.x, p.z], crown + _aabb(piece[0]).position.y - road + 0.1)
 				p.y = road + 0.5

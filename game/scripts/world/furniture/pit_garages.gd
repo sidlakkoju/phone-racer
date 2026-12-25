@@ -1,8 +1,6 @@
 class_name PitGarages
 extends Node3D
 
-signal entered(index: int)
-
 const OPEN_DIST := 18.0
 const CLOSE_DIST := 22.0
 const OPEN_TIME := 2.0
@@ -163,7 +161,6 @@ func _physics_process(delta: float) -> void:
 		armed = false
 		opened_panel = true
 		panel.visible = true
-		entered.emit(inside)
 	elif opened_panel and (inside < 0 or not panel.visible):
 		if inside < 0:
 			panel.visible = false

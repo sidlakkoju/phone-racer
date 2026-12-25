@@ -3,7 +3,6 @@ extends SceneTree
 const SETTLE := 3.0
 const BASELINE := 25.0
 const TUNE_WAIT := 4.0
-const TUNING := 45.0
 
 var drive: DriveScene
 var t := 0.0
@@ -60,7 +59,6 @@ func _process(delta: float) -> bool:
 		"baseline":
 			samples["baseline"].append(frame_ms)
 			if phase_t > BASELINE:
-				drive.ai_tuner.budget = 0.5
 				drive.car.tuning.peak_torque = 600.0
 				drive.car.apply_tuning()
 				phase = "wait"

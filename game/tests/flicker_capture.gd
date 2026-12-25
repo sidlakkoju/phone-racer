@@ -137,13 +137,10 @@ func _grid() -> void:
 	drive.line_view.visible = false
 	drive.goto("race")
 	await _wait(90)
-	var cars: Array = []
-	for c: Car in drive._marking_cars():
-		cars.append(c)
 	var back := drive.car.global_position
 	var ahead := drive.car.global_position
 	var far := -1.0
-	for c: Car in cars:
+	for c: Car in drive._marking_cars():
 		var d := c.global_position.distance_to(drive.car.global_position)
 		if d > far:
 			far = d
@@ -243,8 +240,6 @@ func _garage_static(f: TrackFurniture) -> void:
 	drive.line_view.visible = false
 	_free_cam()
 	for v: Array in [["garage_static_near", -55.0, -1.0, 1.3], ["garage_static_far", -110.0, 4.0, 1.2]]:
-		if not _want("garage_static") and not _want(v[0]):
-			continue
 		var fr := f.frame_at(sp + float(v[1]))
 		cam.global_position = _ground(fr[0] + (fr[2] as Vector3) * ps * float(v[2]), float(v[3]))
 		cam.look_at(_ground(pit[1], 4.0), Vector3.UP)
@@ -311,10 +306,9 @@ func _race() -> void:
 	drive.goto("race")
 	drive.camera.set_mode(ChaseCamera.CHASE)
 	await _wait(60 * 16)
-	if _want("race") or _want("race_chase"):
-		var dir := _begin("race_chase")
-		for k in 300:
-			await _save(dir, k, false)
+	var dir := _begin("race_chase")
+	for k in 300:
+		await _save(dir, k, false)
 	drive.camera.set_mode(ChaseCamera.COCKPIT)
 	await _wait(60)
 	var dir2 := _begin("race_cockpit")

@@ -97,20 +97,10 @@ func _finish() -> void:
 		names.append("%s->%s(%d fx)" % [AudioServer.get_bus_name(i), AudioServer.get_bus_send(i), AudioServer.get_bus_effect_count(i)])
 	print("buses: ", ", ".join(names))
 	if pcm.size() > 0:
-		var file := FileAccess.open(ProjectSettings.globalize_path(OUT), FileAccess.WRITE)
-		var rate := int(AudioServer.get_mix_rate())
-		file.store_string("RIFF")
-		file.store_32(36 + pcm.size())
-		file.store_string("WAVEfmt ")
-		file.store_32(16)
-		file.store_16(1)
-		file.store_16(2)
-		file.store_32(rate)
-		file.store_32(rate * 4)
-		file.store_16(4)
-		file.store_16(16)
-		file.store_string("data")
-		file.store_32(pcm.size())
-		file.store_buffer(pcm)
-		file.close()
+		var wav := AudioStreamWAV.new()
+		wav.format = AudioStreamWAV.FORMAT_16_BITS
+		wav.stereo = true
+		wav.mix_rate = int(AudioServer.get_mix_rate())
+		wav.data = pcm
+		wav.save_to_wav(ProjectSettings.globalize_path(OUT))
 	drive.queue_free()

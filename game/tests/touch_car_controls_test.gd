@@ -68,13 +68,11 @@ func _wait_for(cond: Callable, seconds: float) -> bool:
 	return true
 
 
-func _visible_part(area := Rect2()) -> Array:
+func _visible_part() -> Array:
 	var c := cc()
 	var cam := c.camera()
 	for id: String in c.picker.controls():
 		var at := cam.unproject_position(c.picker.anchor(id, cam))
-		if area.has_area() and not area.has_point(at):
-			continue
 		if c.picker.pick_hit(cam, at).get("control") == id:
 			return [id, at]
 	return []

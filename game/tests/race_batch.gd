@@ -1,7 +1,6 @@
 extends SceneTree
 
 var director: RaceDirector
-var mode := "race"
 var max_time := 600.0
 var sim_time := 0.0
 var overtakes := 0
@@ -15,7 +14,6 @@ var verbose := false
 var pending := {}
 var battle_time := {}
 var race_time := 0.0
-var bot_hits := 0
 var ai_fault := 0
 var bot_fault := 0
 var side_hits := 0
@@ -46,7 +44,6 @@ func _env(key: String, fallback: String) -> String:
 
 
 func _setup() -> void:
-	mode = _env("MODE", "race")
 	verbose = _env("VERBOSE", "0") == "1"
 	var world := Node3D.new()
 	var ground := ProvingGround.new()
@@ -64,7 +61,7 @@ func _setup() -> void:
 	await process_frame
 	director.settings.ai_level = float(_env("LEVEL", "3"))
 	director.settings.laps = float(_env("LAPS", "3"))
-	director.settings.opponents = float(_env("CARS", "1" if mode == "solo" else "7"))
+	director.settings.opponents = float(_env("CARS", "7"))
 	director.seed_value = int(_env("SEED", "1"))
 	director.bot_level = int(_env("BOT", "0"))
 	max_time = float(_env("MAX_TIME", "900"))
@@ -229,11 +226,9 @@ func _competitor_of(car: Car) -> Competitor:
 
 func _report() -> void:
 	var wall := (Time.get_ticks_usec() - started_usec) / 1e6
-	var contacts := 0
 	print("sim %.0f s in %.1f s wall (%.1fx)" % [sim_time, wall, sim_time / maxf(wall, 0.01)])
 	print("%-3s %-8s %-6s %-8s %-8s %-8s %-5s %-5s %-5s %-6s %-6s %-6s" % ["pos", "name", "lvl", "best", "avg", "finish", "off", "reset", "hits", "errmx", "errrms", "slip"])
 	for c in director.standings():
-		contacts += c.car.contact_count
 		var avg := 0.0
 		for lt in c.lap_times:
 			avg += lt
@@ -286,6 +281,5 @@ func _report() -> void:
 		laps_driven += c.lap_times.size()
 	print("METRICS pace_corr=%.2f reversals_per_lap=%.0f" % [pace_corr, reversals / maxf(laps_driven, 1)])
 	print("EXTRA late_passes=%d corr=%.2f spins=%d bot_company=%.0f%% pass_tried=%d done=%d aborted=%d" % [late_passes, corr, spins, bot_company / maxf(bot_time, 0.01) * 100.0, tried, done_p, aborted])
-	contacts = (ai_fault + bot_fault + side_hits) * 2
 	print("WALLS hits=%d fastest=%.0f km/h" % [walls, wall_speed * 3.6])
-	print("SUMMARY level=%s seed=%d contacts=%d ai_rear=%d bot_rear=%d side=%d overtakes=%d late=%d corr=%.2f spins=%d offs=%d resets=%d mistakes=%d battle=%.0f%% spread=%.1f" % [AiSkill.level_name(director.level), director.seed_value, contacts / 2, ai_fault, bot_fault, side_hits, overtakes, late_passes, corr, spins, offs, resets, mistakes, battle * 100.0, spread])
+	print("SUMMARY level=%s seed=%d contacts=%d ai_rear=%d bot_rear=%d side=%d overtakes=%d late=%d corr=%.2f spins=%d offs=%d resets=%d mistakes=%d battle=%.0f%% spread=%.1f" % [AiSkill.level_name(director.level), director.seed_value, ai_fault + bot_fault + side_hits, ai_fault, bot_fault, side_hits, overtakes, late_passes, corr, spins, offs, resets, mistakes, battle * 100.0, spread])

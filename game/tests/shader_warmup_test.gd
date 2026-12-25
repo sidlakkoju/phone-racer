@@ -107,7 +107,7 @@ func _go() -> void:
 	_check(WebContent._wanted.is_empty(), "showing the row doesn't request the detail pack")
 	_check(not d.playground.complete and d.playground.lineup.is_empty() and d.playground.pieces.is_empty(), "the playground's pieces and parked cars wait")
 	_check(ShaderWarmup.car_warm(shown), "the chosen car is warm")
-	_check(_car_covered(d, d.showroom.display), "%s's shaders were all drawn, as the watched car" % shown.id)
+	_check(_car_covered(d.showroom.display), "%s's shaders were all drawn, as the watched car" % shown.id)
 
 	# Picking another car shows it behind a held frame and the busy card while it's
 	# warmed up, once; after that it switches straight away.
@@ -126,7 +126,7 @@ func _go() -> void:
 	await _frames(1)
 	_check(d.cover == null and d.showroom.display.definition == other, "then the menu shows %s (%d frames)" % [other.id, waited])
 	_check(d.showroom.cars().size() == 3 and d.showroom.display.definition.model_path() == gt.detailed_model_path, "the full Porsche replaces its preview without losing the Roadster")
-	_check(ShaderWarmup.car_warm(other) and _car_covered(d, d.showroom.display), "%s's shaders were all drawn" % other.id)
+	_check(ShaderWarmup.car_warm(other) and _car_covered(d.showroom.display), "%s's shaders were all drawn" % other.id)
 	d.menu.set_value("car", shown.id)
 	await _frames(1)
 	_check(d.warmup == null and d.showroom.display.definition == shown, "switching back to %s needs no warm-up" % shown.id)
@@ -191,7 +191,7 @@ func _go() -> void:
 		d.add_child(c)
 		# As the graphics rig does for every car it shows.
 		Graphics.apply_car(c, false)
-		if _car_covered(d, c):
+		if _car_covered(c):
 			others += 1
 		else:
 			_check(false, "%s's shaders were all drawn" % def.id)
@@ -282,7 +282,7 @@ func _check_once(what: String, ok: bool) -> void:
 
 
 ## Whether every material of a car shares the shader of one the warm-up drew.
-func _car_covered(_d: DriveScene, c: Car) -> bool:
+func _car_covered(c: Car) -> bool:
 	for n in c.find_children("*", "GeometryInstance3D", true, false):
 		for m in _materials(n as GeometryInstance3D):
 			# A car's own copy of a material shares the shader of the one drawn.
