@@ -150,7 +150,8 @@ fn request(path: &Path, kind: &str, fields: &str, stop: &Stop) -> io::Result<(Un
     (&*stream).write_all(&message)?;
     let reply = receive(&stream)?;
     let result = number(&reply, "Number").ok_or(io::ErrorKind::InvalidData)?;
-    stream.set_read_timeout(None)?;
+    // macOS refuses this once usbmuxd has hung up, as it does after an error.
+    let _ = stream.set_read_timeout(None);
     drop(hook);
     // Shared only with the hook, which is gone unless a stop is running it now.
     let stream = Arc::try_unwrap(stream).map_err(|_| io::ErrorKind::Interrupted)?;
