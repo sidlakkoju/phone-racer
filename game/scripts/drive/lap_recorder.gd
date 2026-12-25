@@ -2,6 +2,8 @@ class_name LapRecorder
 extends Node
 
 const OUT_DIR := "res://../logs/laps"
+# Metres along the track in one tick. The fastest car covers about 1.
+const JUMP := 10.0
 
 var car: Car
 var line: RacingLine
@@ -30,11 +32,14 @@ func _physics_process(delta: float) -> void:
 	_idx = line.track.nearest(pos, _idx)
 	var s := line.s_of(pos, _idx)
 	var d := line.d_of(pos, _idx)
-	if _prev_s > line.length * 0.8 and s < line.length * 0.2:
-		_finish_lap()
-	elif _prev_s >= 0.0 and _prev_s < line.length * 0.2 and s > line.length * 0.8:
+	var backwards := _prev_s < line.length * 0.2 and s > line.length * 0.8
+	var moved := wrapf(s - _prev_s, -line.length * 0.5, line.length * 0.5)
+	if _prev_s >= 0.0 and (backwards or absf(moved) > JUMP):
+		# Reversed over the line, or a restart put the car somewhere else.
 		_lap_start = -1.0
 		_rows.clear()
+	elif _prev_s > line.length * 0.8 and s < line.length * 0.2:
+		_finish_lap()
 	_prev_s = s
 	var surface := 1.0
 	for w in car.wheels:
