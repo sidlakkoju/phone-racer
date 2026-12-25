@@ -58,6 +58,20 @@ check((s.received.haptics || 0) > 30, `haptics stream while driving (${s.receive
 check(s.state && s.state.menu === '', `state says driving (${JSON.stringify(s.state).slice(0, 120)})`);
 await game.screenshot({ path: process.env.SHOT || '/tmp/phone_link.png' });
 
+// Only the phone's socket to the pairing server reconnects, as after a deploy:
+// the link that carries the input must stay up.
+await phone.evaluate(async () => {
+  window.linkBefore = dc;
+  const { url, onmessage } = ws;
+  ws.close();
+  await new Promise((r) => setTimeout(r, 500));
+  ws = new WebSocket(url);
+  ws.onmessage = onmessage;
+});
+await sleep(3000);
+const kept = await phone.evaluate(() => dc === window.linkBefore && dc.readyState === 'open');
+check(kept, 'the link outlives a signalling reconnect');
+
 // The phone drops out and comes back, as when the app is backgrounded.
 await phone.close();
 await sleep(1500);
