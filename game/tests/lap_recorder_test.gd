@@ -2,6 +2,7 @@ extends SceneTree
 ## A lap is saved only when the car has driven all of it since the start line.
 
 var drive: DriveScene
+var dir := ProjectSettings.globalize_path(LapRecorder.OUT_DIR)
 var failures := 0
 
 
@@ -48,10 +49,10 @@ func _run() -> void:
 	rec._wait_for_save()
 	for file in _saved():
 		if file not in before:
-			DirAccess.remove_absolute(ProjectSettings.globalize_path(LapRecorder.OUT_DIR.path_join(file)))
+			DirAccess.remove_absolute(dir.path_join(file))
 	print("lap_recorder_test: %d failures" % failures)
 	quit(int(failures > 0))
 
 
 func _saved() -> PackedStringArray:
-	return DirAccess.get_files_at(LapRecorder.OUT_DIR)
+	return DirAccess.get_files_at(dir)
