@@ -105,6 +105,10 @@ func _initialize() -> void:
 	_queue(20, _shot.bind("pause_menu"))
 	_queue(5, func() -> void:
 		_check(drive.pause_menu.visible, "pause menu shows when paused")
+		var shown := drive.line_view.visible
+		drive.pause_menu.choose("line")
+		_check(drive.line_view.visible != shown and drive.time.paused, "pause -> Racing line switches it and stays paused")
+		drive.pause_menu.choose("line")
 		drive.pause_menu.choose("menu")
 	)
 	_queue(30, func() -> void:
