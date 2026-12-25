@@ -13,10 +13,10 @@ The v1 body (boolean-cut subdivision cage) was dropped; v1 objects are kept hidd
 
 `rebuild.py` only rebuilds the body and `parts2`. Inside Blender, with `gt3rs.blend` open and `scripts/v2` on `sys.path`, the full order is `rebuild.build()`, `wheels2.build()`, `interior2.build()`, `branding2.build()`, then `export2.export()`. `branding2` needs the side photo from `reference/`, which is not in git.
 
-A few shipped parts still come from the v1 scripts in `scripts/`. They are already in `gt3rs.blend`, so run these only to change them, in a session without `scripts/v2` on `sys.path`:
+A few shipped parts still come from the v1 scripts in `scripts/`. They are already in `gt3rs.blend`, so run these only to change them, with `scripts/` on `sys.path`:
 
 - `wheels.py`: discs and calipers (`build()`).
-- `branding.py`: the crest and colour swatches in `textures/decals_atlas.png` and the wheel-centre crests (`build_all()`), and `textures/carbon_weave.png` (`carbon_texture()`). `build_all()` writes a new atlas without the door script, so run `branding2.build()` afterwards.
+- `branding.py`: the crest and colour swatches in `textures/decals_atlas.png` and the wheel-centre crests (`build_all()`), and `textures/carbon_weave.png` (`carbon_texture()`). `build_all()` writes a new atlas without the door script, so run `branding2.build_atlas()` from `scripts/v2` afterwards to add it again.
 
 ## Objects for the rig
 - `steering_wheel`: origin at the hub on the column axis, tilted 23 degrees; rotate about its local Y axis in Blender terms (local Z after the glTF axis conversion).
@@ -44,7 +44,7 @@ Masks: `blueprint/*_mask_raw.png` (edge-bounded flood fill; the side mask has th
 ## Scores
 Silhouette IoU and contour distance through the matched cameras. "Shell" is the bare body surface in the regions where only the body forms the outline; "full" is the whole model.
 
-Targets were IoU >= 0.985 side and >= 0.98 elsewhere, mean <= 8 mm, max <= 25 mm. They are not met for the full model. Values in brackets are dominated by mask artefacts (backdrop edge and floor shadow in the high view, the dark lower half of the rear photo), not by the model. Max distances are not quoted for the same reason. No top-view mask exists, so there is no top score.
+Targets were IoU >= 0.985 side and >= 0.98 elsewhere, mean <= 8 mm, max <= 25 mm. They are not met for the full model. Mask artefacts (backdrop edge and floor shadow in the high view, the dark lower half of the rear photo) distort some distances, so the last measured round, under Round 8, gives none for the high view and no maximums. No top-view mask exists, so there is no top score.
 
 ## Dimensions
 In the exported `gt3rs.glb`: length 4.572, body width 1.898, width over mirrors 2.027, wing top 1.312 (target 1.322), roof 1.301 (taken from the photos). Wheel centres, radii and tyre widths are the rig values.
