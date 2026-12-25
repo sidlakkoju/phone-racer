@@ -9,7 +9,7 @@ The short version:
 - Every change goes through a pull request. Keep it to one topic.
 - Before merging, rebase onto `main` and rerun the build and headless tests (with `PHONE_RACER_PORT=0`). Then squash-merge with `gh pr merge --squash --delete-branch`.
 - Several agents share this computer. Run captures, builds and imports through `tools/heavy.py --gb <peak>`, which waits for free memory. See [step 4](CONTRIBUTING.md#workflow).
-- After you merge an iOS PR, upload each affected app to **internal TestFlight** from the squash commit on `main`. Follow [the TestFlight steps](CONTRIBUTING.md#internal-testflight) and report the upload result.
+- After you merge an iOS PR, upload each affected app to **TestFlight** from the squash commit on `main`. Follow [the TestFlight steps](CONTRIBUTING.md#testflight) and report the upload result.
 - After a confirmed merge, remove your own temporary worktree from another checkout with `git worktree remove <path>`. Follow the safety checks in CONTRIBUTING.md first. Never force removal.
 - Leave risky changes open for review: handling, AI tuning and the phone protocol.
 - For clean settings or saves in a test, use `tools/isolated.sh <command>` instead of a temporary `XDG_DATA_HOME`, which recompiles every shader.

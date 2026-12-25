@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Build one merged app in isolation. Only --upload sends it to internal TestFlight.
+# Build one merged app in isolation. Only --upload sends it to TestFlight,
+# where internal testers get it and external groups can use it after Beta App Review.
 set -euo pipefail
 umask 077
 if [[ $# -lt 2 || $# -gt 3 || ( $# -eq 3 && "$3" != --upload ) || ( "$1" != game && "$1" != controller ) ]]; then
@@ -126,7 +127,7 @@ if [[ -z "$build" ]]; then
   plutil -insert destination -string upload "$upload_plist"
   plutil -insert signingStyle -string automatic "$upload_plist"
   plutil -insert manageAppVersionAndBuildNumber -bool true "$upload_plist"
-  plutil -insert testFlightInternalTestingOnly -bool true "$upload_plist"
+  plutil -insert testFlightInternalTestingOnly -bool false "$upload_plist"
   xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$upload_plist" \
     -exportPath "$work/export" -allowProvisioningUpdates "${auth[@]}"
   build=$(uploaded_build)
@@ -136,4 +137,4 @@ if [[ -z "$build" ]]; then
   fi
 fi
 version=$(plutil -extract ApplicationProperties.CFBundleShortVersionString raw "$info")
-echo "Internal TestFlight upload confirmed: $bundle $version ($build) from $commit"
+echo "TestFlight upload confirmed: $bundle $version ($build) from $commit"
