@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <clipPath id="shell"><path d="M76 108c0-32 22-52 52-52s52 20 52 52v72c0 32-22 52-52 52s-52-20-52-52z"/></clipPath>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path d="M112 58V38h32v20M96 28h64M128 28v10" fill="none" stroke="#062048" stroke-width="28"/>
+    <path d="M76 108c0-32 22-52 52-52s52 20 52 52v72c0 32-22 52-52 52s-52-20-52-52z" fill="#062048" stroke="#062048" stroke-width="28"/>
+    <path d="M112 58V38h32v20z" fill="#d6ecff"/>
+    <path d="M96 28h64M128 28v10" fill="none" stroke="#d6ecff" stroke-width="12"/>
+    <path d="M76 108c0-32 22-52 52-52s52 20 52 52v72c0 32-22 52-52 52s-52-20-52-52z" fill="#3d9eff"/>
+    <g clip-path="url(#shell)" fill="none" stroke="#d6ecff" stroke-width="7">
+      <path d="M60 134l136-56M60 172l136-56M60 210l136-56M60 78l136 56M60 116l136 56M60 154l136 56"/>
+    </g>
+    <path d="M76 108c0-32 22-52 52-52s52 20 52 52v72c0 32-22 52-52 52s-52-20-52-52z" fill="none" stroke="#d6ecff" stroke-width="10"/>
+  </g>
+</svg>

@@ -7,7 +7,6 @@ extends Node3D
 ## track without one gets a lay-by on the verge after the start straight (see lay_by).
 
 const SECONDS := 5.0
-const BLUE := Color(0.1, 0.5, 1.0)
 const HALF_LENGTH := 6.0
 ## Laterals from the centre line: the working lane in front of the garages, which starts
 ## 6.5 m into the pit lane and ends at the doors.
@@ -19,7 +18,14 @@ const LAY_BY_CURVATURE := 1.0 / 100.0
 ## Another stretch of road closer than this pulls the barrier in over a lay-by.
 const LAY_BY_CLEAR := 26.0
 const LIFT := 0.02
-const WALL_HEIGHT := 9.0
+const GLOW_HEIGHT := 6.0
+## How far the floor's glow spreads past the pad.
+const HALO := 0.8
+const SIGN_HEIGHT := 3.0
+const SIGN_FROM := 14.0
+const BOUNCE := 0.22
+const BOUNCE_SECONDS := 0.95
+const TANK := preload("res://ui/copv_tank.svg")
 ## A car counts as on the pad with its middle this far inside the edges (across, along).
 const MARGIN := Vector2(0.9, 1.8)
 const MIX_RATE := 22050
@@ -30,6 +36,8 @@ var place := Transform3D()
 var half := Vector2(BOX_WIDTH * 0.5, HALF_LENGTH)
 
 var _paint: ShaderMaterial
+var _sign: Node3D
+var _time := 0.0
 var _hiss: AudioStreamPlayer
 var _chime: AudioStreamPlayer
 var _last := {}
@@ -161,10 +169,13 @@ func _physics_process(delta: float) -> void:
 	_paint.set_shader_parameter("progress", progress)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var shown := serves(drive.car)
 	if visible != shown:
 		visible = shown
+	if shown:
+		_time = fposmod(_time + delta, BOUNCE_SECONDS)
+		_bounce(_time)
 
 
 func _play(player: AudioStreamPlayer) -> void:
@@ -183,10 +194,10 @@ func _build(surfaces: TrackSurfaces, s: float, lateral: float) -> void:
 	var flat := PackedVector2Array()
 	var uvs := PackedVector2Array()
 	for r in ROWS:
-		var along := lerpf(-half.y, half.y, float(r) / (ROWS - 1))
+		var along := lerpf(-half.y - HALO, half.y + HALO, float(r) / (ROWS - 1))
 		var fr := surfaces.frame_at_fi(surfaces.fi_at_s(s + along))
 		for c in COLUMNS:
-			var across := lerpf(-half.x, half.x, float(c) / (COLUMNS - 1))
+			var across := lerpf(-half.x - HALO, half.x + HALO, float(c) / (COLUMNS - 1))
 			var q: Vector3 = fr[0] + (fr[1] as Vector3) * (lateral + across)
 			flat.append(Vector2(q.x, q.z))
 			uvs.append(Vector2(across, along))
@@ -204,50 +215,39 @@ func _build(surfaces: TrackSurfaces, s: float, lateral: float) -> void:
 	_paint = ShaderMaterial.new()
 	_paint.shader = preload("res://scripts/world/refill_pad.gdshader")
 	_paint.set_shader_parameter("half_size", half)
+	_paint.set_shader_parameter("halo", HALO)
 	# Under the cars' contact shadows (CarContactShadow).
 	_paint.render_priority = -11
 	_mesh("Paint", verts, normals, uvs, index, _paint)
 
-	# A curtain of light around the edge, tall enough to see over the pit wall.
-	var ring: Array[int] = []
-	for r in ROWS:
-		ring.append(r * COLUMNS)
-	for c in range(1, COLUMNS):
-		ring.append((ROWS - 1) * COLUMNS + c)
-	for r in range(ROWS - 2, -1, -1):
-		ring.append(r * COLUMNS + COLUMNS - 1)
-	for c in range(COLUMNS - 2, -1, -1):
-		ring.append(c)
-	verts = PackedVector3Array()
-	uvs = PackedVector2Array()
-	normals = PackedVector3Array()
-	index = PackedInt32Array()
-	for k in ring.size():
-		var foot := Vector3(flat[ring[k]].x, ys[ring[k]], flat[ring[k]].y)
-		for h: float in [0.0, 1.0]:
-			verts.append(foot + Vector3.UP * h * WALL_HEIGHT)
-			uvs.append(Vector2(k, h * WALL_HEIGHT))
-			normals.append(Vector3.UP)
-		if k > 0:
-			var i := k * 2
-			index.append_array([i - 2, i - 1, i, i, i - 1, i + 1])
-	var glow := ShaderMaterial.new()
-	glow.shader = preload("res://scripts/world/refill_glow.gdshader")
-	glow.set_shader_parameter("height", WALL_HEIGHT)
-	glow.set_shader_parameter("middle", place.origin)
-	_mesh("Glow", verts, normals, uvs, index, glow)
+	_build_glow(surfaces, s, lateral)
 
-	var sign_text := _label("COPV REFILL", 0.0085)
-	sign_text.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	sign_text.position = place.origin + Vector3.UP * 3.4
-	sign_text.outline_size = 24
-	sign_text.outline_modulate = Color(0.0, 0.08, 0.25, 0.9)
-	sign_text.visibility_range_begin = 14.0
-	var ground := _label("COPV", 0.014)
-	# Flat on the pad, reading towards a car that drives in.
-	ground.transform = place * Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(0.0, 0.05, half.y - 1.5))
-	ground.outline_size = 0
-	ground.render_priority = -10
+	_sign = Node3D.new()
+	_sign.name = "Sign"
+	add_child(_sign)
+	var title := Label3D.new()
+	title.text = "COPV REFILL"
+	title.font = Graphite.display()
+	title.font_size = 96
+	title.pixel_size = 0.0085
+	title.modulate = Color(0.8, 0.93, 1.0)
+	title.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	title.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	title.outline_size = 24
+	title.outline_modulate = Color(0.0, 0.08, 0.25, 0.9)
+	title.visibility_range_begin = SIGN_FROM
+	_sign.add_child(title)
+	var tank := Sprite3D.new()
+	tank.name = "Tank"
+	tank.texture = TANK
+	tank.pixel_size = 0.0085
+	tank.position.y = 1.45
+	tank.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tank.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	tank.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tank.visibility_range_begin = SIGN_FROM
+	_sign.add_child(tank)
+	_bounce(0.0)
 
 	_hiss = AudioStreamPlayer.new()
 	_hiss.volume_db = -14.0
@@ -255,6 +255,51 @@ func _build(surfaces: TrackSurfaces, s: float, lateral: float) -> void:
 	_chime = AudioStreamPlayer.new()
 	_chime.volume_db = -8.0
 	add_child(_chime)
+
+
+## Light rising from a rounded outline just inside the pad's edge, high enough to see over
+## the pit wall.
+func _build_glow(surfaces: TrackSurfaces, s: float, lateral: float) -> void:
+	const TURN := 8
+	var radius := minf(2.0, half.x - 0.4)
+	var core := half - Vector2.ONE * (radius + 0.25)
+	var flat := PackedVector2Array()
+	var facing := PackedVector3Array()
+	for corner in 4:
+		var middle := Vector2(core.x if corner in [0, 3] else -core.x, core.y if corner < 2 else -core.y)
+		for k in TURN + 1:
+			var out := Vector2.from_angle(PI * 0.5 * (corner + float(k) / TURN))
+			var at := middle + out * radius
+			var fr := surfaces.frame_at_fi(surfaces.fi_at_s(s + at.y))
+			var q: Vector3 = fr[0] + (fr[1] as Vector3) * (lateral + at.x)
+			flat.append(Vector2(q.x, q.z))
+			facing.append(((fr[1] as Vector3) * out.x + (fr[2] as Vector3) * out.y).normalized())
+	flat.append(flat[0])
+	facing.append(facing[0])
+	var ys := drive.track.native.heights_at(flat)
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var index := PackedInt32Array()
+	for k in flat.size():
+		for h: float in [0.0, GLOW_HEIGHT]:
+			verts.append(Vector3(flat[k].x, ys[k] + h, flat[k].y))
+			normals.append(facing[k])
+			uvs.append(Vector2(k, h))
+		if k > 0:
+			var i := k * 2
+			index.append_array([i - 2, i - 1, i, i, i - 1, i + 1])
+	var glow := ShaderMaterial.new()
+	glow.shader = preload("res://scripts/world/refill_glow.gdshader")
+	glow.set_shader_parameter("height", GLOW_HEIGHT)
+	glow.set_shader_parameter("middle", place.origin)
+	_mesh("Glow", verts, normals, uvs, index, glow)
+
+
+## The sign hops in place, like a light ball.
+func _bounce(time: float) -> void:
+	var hop := absf(sin(time * PI / BOUNCE_SECONDS))
+	_sign.position = place.origin + Vector3.UP * (SIGN_HEIGHT + BOUNCE * hop)
 
 
 func _mesh(title: String, verts: PackedVector3Array, normals: PackedVector3Array, uvs: PackedVector2Array, index: PackedInt32Array, material: Material) -> void:
@@ -272,18 +317,6 @@ func _mesh(title: String, verts: PackedVector3Array, normals: PackedVector3Array
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
-
-
-func _label(text: String, pixel: float) -> Label3D:
-	var l := Label3D.new()
-	l.text = text
-	l.font = Graphite.display()
-	l.font_size = 96
-	l.pixel_size = pixel
-	l.modulate = Color(0.8, 0.93, 1.0)
-	l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(l)
-	return l
 
 
 static func _wav(samples: PackedFloat32Array, loop: bool) -> AudioStreamWAV:

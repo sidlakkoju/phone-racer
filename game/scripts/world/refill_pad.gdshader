@@ -1,32 +1,35 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_never;
-// The painted, glowing floor of a refill pad (RefillPad). UV is metres from its centre,
-// y along the track.
+// The softly glowing floor of a refill pad (RefillPad). UV is metres from its centre, y
+// along the track. The mesh reaches `halo` metres past the pad for the glow to die out in.
 
 uniform vec2 half_size = vec2(3.0, 6.0);
+uniform float halo = 0.8;
 uniform float progress = 0.0;
 
-float line(float d, float from, float to, float w) {
-	return smoothstep(from - w, from + w, d) * (1.0 - smoothstep(to - w, to + w, d));
-}
+const float CORNER = 1.3;
 
 void fragment() {
 	vec2 p = UV;
-	vec2 inset = half_size - abs(p);
-	float d = min(inset.x, inset.y);
+	// Distance to the rounded edge: negative inside.
+	vec2 q = abs(p) - (half_size - 0.25) + CORNER;
+	float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - CORNER;
 	float w = max(fwidth(p.x) + fwidth(p.y), 0.004) * 0.7;
-	float border = line(d, 0.08, 0.38, w);
+	float inside = 1.0 - smoothstep(-0.35, 0.2, d);
+	float rim = exp(-d * d / 0.09);
+	float glow = exp(-abs(d) * 2.2) * (1.0 - smoothstep(0.3, halo + 0.2, d));
 	// Arrows drifting forward, faded out before they can alias.
 	float a = fract((p.y + abs(p.x) * 0.7) / 2.4 - TIME * 0.35);
-	float aw = w / 2.4;
-	float arrows = smoothstep(0.0, aw + 0.02, a) * (1.0 - smoothstep(0.32 - aw, 0.34 + aw, a));
-	arrows *= smoothstep(1.7 + w, 1.7 - w, abs(p.x)) * smoothstep(0.6, 0.9, inset.y) * (1.0 - smoothstep(0.3, 1.0, w));
+	float arrows = smoothstep(0.0, 0.12, a) * (1.0 - smoothstep(0.22, 0.42, a));
+	arrows *= 1.0 - smoothstep(1.1, 1.8, abs(p.x));
+	arrows *= (1.0 - smoothstep(-1.4, -0.7, d)) * (1.0 - smoothstep(0.3, 1.0, w));
 	// The floor fills from the back as the tanks do.
-	float fill = step(0.001, progress) * smoothstep(w, -w, p.y - mix(-half_size.y, half_size.y, progress));
-	float light = max(border, max(arrows * 0.35, fill * 0.55));
-	ALBEDO = mix(vec3(0.004, 0.05, 0.22), vec3(0.05, 0.38, 1.0), light);
-	EMISSION = vec3(0.02, 0.28, 1.0) * (0.12 + 1.5 * light);
+	float level = mix(-half_size.y, half_size.y + 0.6, progress);
+	float fill = smoothstep(0.0, 0.03, progress) * (1.0 - smoothstep(level - 0.6, level, p.y));
+	float light = max(rim * 0.7, max(arrows * 0.22, fill * 0.4));
+	ALBEDO = mix(vec3(0.015, 0.08, 0.24), vec3(0.08, 0.4, 0.9), light);
+	EMISSION = vec3(0.04, 0.3, 0.85) * (0.08 + 1.0 * light);
 	ROUGHNESS = 0.6;
 	SPECULAR = 0.3;
-	ALPHA = max(0.86, border) * smoothstep(-w, w, d - 0.03);
+	ALPHA = clamp(max(inside * (0.5 + 0.25 * fill + 0.15 * arrows), max(rim * 0.75, glow * 0.4)), 0.0, 1.0);
 }
