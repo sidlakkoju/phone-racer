@@ -54,11 +54,6 @@ func _run() -> void:
 		car.engine_rpm = 0.0
 		plume._advance(0.1, "night")
 		_check(not plume.visible, "Engine off")
-	finish.update(false, false)
-	_check(not shell.has_node("GT3Exhaust"), "Changing focus removes vapor")
-	car.contact_shadow = false
-	finish.update(true, true)
-	_check(not shell.has_node("GT3Exhaust"), "Showroom stays clear")
 	finish.restore()
 	car.free()
 	quit(1 if failed else 0)

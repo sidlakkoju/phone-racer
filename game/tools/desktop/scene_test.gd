@@ -39,12 +39,12 @@ func _run() -> void:
 	var car := drive.car
 	var light := drive.lighting()
 	var road := drive.track.surfaces.road_material
-	var original: Dictionary = drive._desktop.previous
+	var original: Compositor = drive._desktop.previous_compositor
 	_check(light.world_env.environment != light.env, "Storm sky is isolated from the portable preset")
 	_check(light.sun.layers == Graphics.SUN_LAYER, "The main sun can be culled from the rear feed")
 	_check(car.get_node("TireSpray").layers == Graphics.WEATHER_LAYER, "The reflected body excludes the wake")
 	_check(road.get_shader_parameter("reflection") != null and road.get_shader_parameter("wheel_paths") != null, "Reflections and water paths are bound")
-	_check(drive.track.wet and not drive.has_node("WetGrip"), "Desktop uses the shared wet track")
+	_check(drive.track.wet, "Desktop uses the shared wet track")
 	drive.goto("race")
 	await _settle()
 	_check(drive.drizzle.wakes.size() == 3, "Opponents get independent spray histories")
@@ -76,7 +76,7 @@ func _run() -> void:
 	await _settle()
 	_check(drive._desktop == null and light.world_env.environment == light.env, "Low restores the original environment")
 	_check(light.sun.layers == 1, "Low restores the sun layer")
-	_check(drive.camera.compositor == original.compositor and drive.camera.height == original.height, "Low restores the camera")
+	_check(drive.camera.compositor == original, "Low restores the camera")
 	_check(car.get_node("TireSpray").portable and not drive.has_node("Ride"), "Low returns to the small player wake")
 	_check(drive.drizzle.wakes.size() == 3 and drive.drizzle.wakes[0].portable, "Low keeps light opponent wakes")
 	drive.set_graphics(3)

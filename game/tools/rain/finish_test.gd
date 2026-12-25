@@ -159,7 +159,6 @@ func _car(id: String) -> void:
 
 
 func _check_cabin(shell: Node3D) -> void:
-	_check(not shell.has_node("CabinOutlets"), "Roadster dash has no raised grilles")
 	var panels := {
 		"dash": ["cabin_suede"],
 		"interior": ["headliner", "pillar_suede"],

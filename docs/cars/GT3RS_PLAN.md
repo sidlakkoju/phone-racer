@@ -64,7 +64,7 @@ The physics hard-codes one car's geometry in constants. Move it into the car def
 4. **Checks.**
    - `cargo test --release` in `sim/` passes.
    - `cargo run --release -p racer_core --example aero_check` and `--example rollover` still look sane at grips up to 1.7.
-   - `godot --headless --fixed-fps 120 --path game --script res://tests/handling_test.gd` reports the 0–100, braking and skidpad figures. Compare them with the old car and report the differences.
+   - `godot --headless --fixed-fps 120 --path game --script res://tests/handling_report.gd` reports the 0–100, braking and skidpad figures. Compare them with the old car and report the differences.
 5. **Retune the AI** for the new car:
    - the base tune with `GRIP=1.15` (see `docs/AI_TUNING.md`; the recipe is the pipeline at `GEN_SCALE=3 TRAFFIC=4`, then the s5 stage, verify and levels);
    - then `tools/tune_grip_table.sh`;

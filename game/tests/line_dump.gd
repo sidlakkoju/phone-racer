@@ -220,8 +220,4 @@ func _run() -> void:
 	copy.edge_grip = 1e-7
 	ResourceSaver.save(copy, out_dir.path_join("tune_format.tres"))
 
-	if OS.get_environment("DUMP_SOLVE") != "":
-		var t1 := Time.get_ticks_msec()
-		var solved := line.solve(0.002)
-		_write("line_solve.json", {"line_d": _arr(solved), "ms": Time.get_ticks_msec() - t1, "lap": line.lap_time_for(solved)})
 	quit()

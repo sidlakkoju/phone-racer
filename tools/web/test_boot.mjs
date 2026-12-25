@@ -9,7 +9,8 @@ const browser = await chromium.launch({
 	args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
 });
 try {
-	const page = await browser.newPage({ viewport: { width: 800, height: 450 } });
+	// Small, because CI draws it in software.
+	const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
 	const failed = new Promise((_, reject) => {
 		page.on('pageerror', reject);
 		page.on('crash', () => reject(new Error('Web game crashed on startup')));
@@ -26,6 +27,8 @@ try {
 	};
 	await Promise.race([boot(), failed]);
 	console.log('PASS  Exported game reached the car menu in Chrome');
+	// A normal close waits 6 to 8 s for the game's frame. On exit Playwright kills Chrome.
+	process.exit(0);
 } finally {
 	await browser.close();
 }

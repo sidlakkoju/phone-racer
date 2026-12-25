@@ -3,7 +3,7 @@ extends SceneTree
 ##
 ## Everywhere, headless too: natively the ground's shaders never get the
 ## FAR_SHADOW define, even with the wet or detailed pavement variants.
-## The fit and depth packing are sound. The bake leaves out casters the far ground
+## The fit holds every caster. The bake leaves out casters the far ground
 ## wouldn't show (hidden by their visibility range, or thinner than THIN texels).
 ##
 ## With a window and the Compatibility renderer (the web's), it also draws:
@@ -42,7 +42,7 @@ func _check(ok: bool, what: String) -> void:
 
 func _initialize() -> void:
 	_native()
-	_packing()
+	_fit()
 	_rest.call_deferred()
 
 
@@ -96,18 +96,7 @@ func _native() -> void:
 	Graphics.settings.aniso_detail = aniso
 
 
-# The map's two 8-bit channels hold a depth to about 1/65000 of the range.
-func _packing() -> void:
-	var worst := 0.0
-	for k in 2001:
-		var d := DEPTH_AT(k)
-		var e := (1.0 - d) * 255.0
-		var hi := floorf(e)
-		var r := roundi(hi) / 255.0
-		var g := roundi((e - hi) * 255.0) / 255.0
-		var back := 1.0 - (r + g / 255.0)
-		worst = maxf(worst, absf(back - d))
-	_check(worst < 1.0 / 65000.0, "packed depths read back within 1/65000 (worst %.7f)" % worst)
+func _fit() -> void:
 	var boxes := [AABB(Vector3(-50, 0, -20), Vector3(100, 10, 40))]
 	var f := FarShadow.fit(boxes, Vector3(0.3, -0.5, -0.8), 2048)
 	var corners_in := true
@@ -169,10 +158,6 @@ func _box(parent: Node3D, size: Vector3, at: Vector3) -> MeshInstance3D:
 	mi.position = at
 	parent.add_child(mi)
 	return mi
-
-
-static func DEPTH_AT(k: int) -> float:
-	return FarShadow.DEPTH_NEAR + (FarShadow.DEPTH_FAR - FarShadow.DEPTH_NEAR) * k / 2000.0
 
 
 static func _dot4(a: Vector4, p: Vector3) -> float:

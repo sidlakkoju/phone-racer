@@ -116,7 +116,6 @@ func _initialize() -> void:
 	_queue(10, func() -> void:
 		_check(not UserTracks.exists(saved_id), "the phone deletes it")
 		_check(_last_menu().get("track") == "circuit", "the choice falls back to the circuit")
-		_check(biggest <= LIMIT, "largest packet %d bytes (limit %d)" % [biggest, LIMIT])
 	)
 	_queue(10, func() -> void:
 		_send({"op": "menu_set", "key": "car", "value": "classic"})
@@ -130,7 +129,7 @@ func _initialize() -> void:
 	)
 	_queue(10, func() -> void:
 		_check(is_equal_approx(drive().car.tuning.downforce_front, 75), "a delayed edit for another car is ignored")
-		_check(biggest <= LIMIT, "tuning packets fit the phone budget")
+		_check(biggest <= LIMIT, "largest packet %d bytes (limit %d)" % [biggest, LIMIT])
 	)
 
 

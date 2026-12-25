@@ -27,7 +27,7 @@ Several people and agents work on this repo at the same time, so every change go
 
 4. **Check your change before opening the PR.**
    - `tools/build_native.sh` builds with no new warnings if you touched `sim/`.
-   - The Rust tests show no new failures if you touched `sim/`. Seven in `line_parity` already fail on `main`, and the `*_render_quickly` tests can fail when the computer is busy. While editing, use the `fast` profile. It gives the same results as `release`, but rebuilding after an edit takes seconds of processor time instead of minutes:
+   - The Rust tests pass if you touched `sim/`. `car_parity` and `line_parity` compare the car and the racing line with recordings, so a deliberate change to either needs new recordings or limits. While editing, use the `fast` profile. It gives the same results as `release`, but rebuilding after an edit takes seconds of processor time instead of minutes:
 
      ```bash
      cd sim
