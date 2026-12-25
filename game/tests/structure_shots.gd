@@ -58,7 +58,6 @@ func _go() -> void:
 	if OS.get_environment("PRESETS") != "":
 		presets = Array(OS.get_environment("PRESETS").split(",", false)).map(func(v: String) -> int: return v.to_int())
 	var spots := _spots()
-	# SPOT=name:x,y,z:x,y,z adds a camera at the first point looking at the second.
 	for spec in OS.get_environment("SPOT").split(";", false):
 		var parts := spec.split(":")
 		var a := parts[1].split_floats(",")
@@ -101,11 +100,9 @@ func _spots() -> Array:
 		for j in range(-reach + 3, reach - 3):
 			if absf(t.curvature[posmod(over + j, n)]) > absf(t.curvature[posmod(tight, n)]):
 				tight = over + j
-		var out := -1.0 if t.curvature[posmod(tight, n)] > 0.0 else 1.0
-		if _side(posmod(tight, n)).dot(t.points[posmod(tight + 3, n)] - t.points[posmod(tight - 3, n)]) != 0.0:
-			# The outside of the bend is the side the road turns away from.
-			var turn := (t.points[posmod(tight + 4, n)] - t.points[posmod(tight, n)]).dot(_side(posmod(tight, n)))
-			out = -1.0 if turn > 0.0 else 1.0
+		# The outside of the bend is the side the road turns away from.
+		var turn := (t.points[posmod(tight + 4, n)] - t.points[posmod(tight, n)]).dot(_side(posmod(tight, n)))
+		var out := -1.0 if turn > 0.0 else 1.0
 		spots.append([tag + "deck_outside", _at(tight - 5, out * 4.6, 1.7), _at(tight + 3, out * 7.9, 0.0), 62.0])
 		spots.append([tag + "deck_inside", _at(tight - 5, -out * 4.6, 1.7), _at(tight + 3, -out * 7.9, 0.0), 62.0])
 		spots.append([tag + "parapet_outside_back", _at(tight - 4, out * 12.5, 2.4), _at(tight + 1, out * 8.9, 0.3), 55.0])

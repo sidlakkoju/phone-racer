@@ -38,36 +38,15 @@ func _s_of(i: int) -> float:
 	return drive.track.surfaces.s_at[posmod(i, drive.track.points.size())]
 
 
-func _frame(s: float) -> Array:
-	var t := drive.track
-	var n := t.points.size()
-	var s_at: PackedFloat32Array = t.surfaces.s_at
-	var u := fposmod(s, s_at[n])
-	var lo := 0
-	var hi := n
-	while hi - lo > 1:
-		var mid := (lo + hi) >> 1
-		if s_at[mid] <= u:
-			lo = mid
-		else:
-			hi = mid
-	var f := clampf((u - s_at[lo]) / maxf(s_at[lo + 1] - s_at[lo], 0.001), 0.0, 1.0)
-	var p := t.points[lo].lerp(t.points[(lo + 1) % n], f)
-	var tan := t.tangents[lo].lerp(t.tangents[(lo + 1) % n], f).normalized()
-	return [p, tan, tan.cross(Vector3.UP).normalized()]
-
-
 func _world(s: float, lateral: float, up: float) -> Vector3:
-	var fr := _frame(s)
+	var fr := Showroom.track_frame(drive.track, s)
 	var p: Vector3 = fr[0] + (fr[2] as Vector3) * lateral
 	return Vector3(p.x, drive.track.surface_height(p.x, p.z) + up, p.z)
 
 
-func _place(s: float, lateral: float, reverse: bool) -> void:
-	var fr := _frame(s)
+func _place(s: float, lateral: float) -> void:
+	var fr := Showroom.track_frame(drive.track, s)
 	var tan: Vector3 = fr[1]
-	if reverse:
-		tan = -tan
 	var p: Vector3 = fr[0] + (fr[2] as Vector3) * lateral
 	var y := drive.track.surface_height(p.x, p.z) + 0.7
 	drive.car.reset_to(Transform3D(Basis.looking_at(tan, Vector3.UP), Vector3(p.x, y, p.z)))
@@ -81,29 +60,29 @@ func _spots() -> Array:
 	var pad: PackedFloat64Array = t.native.paddock()
 	var ps := pad[0] if pad.size() >= 10 else -1.0
 	var spots := []
-	spots.append(["chase_kerb_end_tarmac", "chase", _s_of(298), -1.0, false])
+	spots.append(["chase_kerb_end_tarmac", "chase", _s_of(298), -1.0])
 	spots.append(["top_kerb_end_tarmac", "free", _world(_s_of(305), 9.0, 22.0), _world(_s_of(305), 9.0, 0.0), 50.0])
 	spots.append(["top_kerb_end_hairpin", "free", _world(_s_of(622), 6.0, 24.0), _world(_s_of(622), 6.0, 0.0), 50.0])
-	spots.append(["chase_gravel_t1", "chase", _s_of(132), -2.0, false])
-	spots.append(["chase_gravel_exit", "chase", _s_of(205), 0.5, false])
+	spots.append(["chase_gravel_t1", "chase", _s_of(132), -2.0])
+	spots.append(["chase_gravel_exit", "chase", _s_of(205), 0.5])
 	spots.append(["low_gravel_edge", "free", _world(_s_of(150), 4.0, 1.6), _world(_s_of(166), 14.0, 0.0), 55.0])
 	spots.append(["top_gravel_t1_end", "free", _world(_s_of(232), 22.0, 45.0), _world(_s_of(232), 18.0, 0.0), 60.0])
 	spots.append(["top_gravel_t1_start", "free", _world(_s_of(100), 16.0, 40.0), _world(_s_of(100), 14.0, 0.0), 60.0])
 	spots.append(["close_gravel", "free", _world(_s_of(160), 11.0, 1.4), _world(_s_of(163), 15.0, 0.0), 55.0])
 	spots.append(["gravel_1m", "free", _world(_s_of(160), 12.0, 0.9), _world(_s_of(161), 13.2, 0.0), 50.0])
 	spots.append(["top_gravel_close", "free", _world(_s_of(170), 15.0, 9.0), _world(_s_of(170), 14.0, 0.0), 55.0])
-	spots.append(["chase_hairpin_kerbs", "chase", _s_of(586), -1.5, false])
-	spots.append(["chase_runoff", "chase", _s_of(598), 10.0, false])
-	spots.append(["chase_esses_kerbs", "chase", _s_of(272), 0.0, false])
+	spots.append(["chase_hairpin_kerbs", "chase", _s_of(586), -1.5])
+	spots.append(["chase_runoff", "chase", _s_of(598), 10.0])
+	spots.append(["chase_esses_kerbs", "chase", _s_of(272), 0.0])
 	spots.append(["kerb_closeup", "free", _world(_s_of(262), -4.0, 1.3), _world(_s_of(268), -7.5, 0.0), 55.0])
 	spots.append(["asphalt_closeup", "free", _world(_s_of(40), -2.0, 1.4), _world(_s_of(46), 1.0, 0.0), 60.0])
-	spots.append(["chase_start", "chase", _s_of(n - 30), 0.0, false])
-	spots.append(["chase_pit_entry", "chase", -205.0, 0.0, false])
-	spots.append(["chase_pit_entry_close", "chase", -160.0, ps * 1.5, false])
-	spots.append(["chase_pit_entry_road", "chase", -140.0, ps * 9.5, false])
-	spots.append(["chase_pit_exit", "chase", 60.0, ps * 14.5, false])
-	spots.append(["chase_pit_exit_merge", "chase", 115.0, ps * 7.0, false])
-	spots.append(["chase_pit_exit_track", "chase", 70.0, -ps * 1.0, false])
+	spots.append(["chase_start", "chase", _s_of(n - 30), 0.0])
+	spots.append(["chase_pit_entry", "chase", -205.0, 0.0])
+	spots.append(["chase_pit_entry_close", "chase", -160.0, ps * 1.5])
+	spots.append(["chase_pit_entry_road", "chase", -140.0, ps * 9.5])
+	spots.append(["chase_pit_exit", "chase", 60.0, ps * 14.5])
+	spots.append(["chase_pit_exit_merge", "chase", 115.0, ps * 7.0])
+	spots.append(["chase_pit_exit_track", "chase", 70.0, -ps * 1.0])
 	spots.append(["top_pit_entry", "free", _world(-150.0, ps * 10.0, 75.0), _world(-128.0, ps * 10.0, 0.0), 60.0])
 	spots.append(["top_pit_exit", "free", _world(100.0, ps * 10.0, 75.0), _world(122.0, ps * 10.0, 0.0), 60.0])
 	spots.append(["top_pit_complex", "free", _world(-30.0, ps * 10.0, 260.0), _world(-20.0, ps * 10.0, 0.0), 60.0])
@@ -123,10 +102,6 @@ func _go() -> void:
 		await process_frame
 		guard += 1
 	print("line ready after %d frames" % guard)
-	if OS.get_environment("DEBUG_LINE") == "1":
-		var img: Image = drive.track.surfaces.data_image
-		for i in [0, 40, 120, 300, 650]:
-			print("line %d: %s" % [i, img.get_pixel(i, 0)])
 	if OS.get_environment("NO_MARKS") == "1" and drive.track.surfaces.marks != null:
 		drive.track.surfaces.marks.visible = false
 	await _wait(5)
@@ -134,15 +109,14 @@ func _go() -> void:
 	drive.get_node("UI").visible = false
 	drive.line_view.visible = false
 	var preset := int(OS.get_environment("PRESET")) if OS.get_environment("PRESET") != "" else 0
-	if drive.has_method("set_lighting"):
-		drive.set_lighting(preset)
+	drive.set_lighting(preset)
 	for spot: Array in _spots():
 		var name: String = spot[0]
 		if only != "" and not only.split(",").has(name) and not name.contains(only):
 			continue
 		if spot[1] == "chase":
 			drive.camera.set_mode(ChaseCamera.CHASE)
-			_place(spot[2], spot[3], spot[4])
+			_place(spot[2], spot[3])
 			await _wait(SHOT_FRAMES)
 			await _shot(name)
 		else:
@@ -152,7 +126,7 @@ func _go() -> void:
 
 func _free(name: String, pos: Vector3, look: Vector3, fov: float) -> void:
 	drive.camera.set_mode(ChaseCamera.CHASE)
-	_place(0.0, 0.0, false)
+	_place(0.0, 0.0)
 	drive.car.visible = false
 	var cam := Camera3D.new()
 	drive.add_child(cam)

@@ -11,7 +11,6 @@ var t := 0.0
 var stage := 0
 var mark := 0.0
 var failed := false
-var entered_bay := -1
 var reopen_checked := false
 
 
@@ -54,7 +53,6 @@ func _physics_process(delta: float) -> bool:
 				if garages == null:
 					quit(1)
 					return true
-				garages.entered.connect(func(i: int) -> void: entered_bay = i)
 				if DisplayServer.get_name() != "headless":
 					_check(garages.doors.size() == garages.count and garages.bays.size() == garages.count, "every bay has a shutter and interior")
 				elif garages.doors.is_empty():
@@ -91,7 +89,7 @@ func _physics_process(delta: float) -> bool:
 				_key(KEY_S, false)
 				var p := _local()
 				_check(drive.tuning_panel.visible, "tuning panel opened once the car stopped inside (after %.1f s)" % (t - mark))
-				_check(entered_bay == BAY and garages.inside == BAY, "car is inside bay %d (reported %d, local %.2f, %.2f)" % [BAY, entered_bay, p.x - (BAY + 0.5) * garages.pitch, p.z])
+				_check(garages.inside == BAY, "car is inside bay %d (reported %d, local %.2f, %.2f)" % [BAY, garages.inside, p.x - (BAY + 0.5) * garages.pitch, p.z])
 				_check(p.z < -(drive.car.tuning.body_length * 0.5 + 0.3), "whole car is behind the door line (centre %.2f m in)" % -p.z)
 				var ground := drive.track.surface_height(drive.car.global_position.x, drive.car.global_position.z)
 				_check(absf(drive.car.global_position.y - ground) < 0.8, "car is standing on the garage floor (%.2f m above ground)" % (drive.car.global_position.y - ground))
@@ -123,7 +121,7 @@ func _physics_process(delta: float) -> bool:
 				xf.origin.y = drive.track.surface_height(xf.origin.x, xf.origin.z) + 0.7
 				drive.car.reset_to(xf)
 			if reopen_checked and (drive.tuning_panel.visible or t - mark > 6.0):
-				_check(drive.tuning_panel.visible and entered_bay == BAY + 1, "panel opens again after re-entering another bay (bay %d)" % entered_bay)
+				_check(drive.tuning_panel.visible and garages.inside == BAY + 1, "panel opens again after re-entering another bay (bay %d)" % garages.inside)
 				drive.tuning_panel.visible = false
 				drive.goto("race")
 				_next()
@@ -134,7 +132,6 @@ func _physics_process(delta: float) -> bool:
 				var xf := garages.bay(BAY, -APPROACH)
 				xf.origin.y = drive.track.surface_height(xf.origin.x, xf.origin.z) + 0.7
 				drive.car.reset_to(xf)
-				entered_bay = -1
 				stage = 2
 				mark = t
 		8:

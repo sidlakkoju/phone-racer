@@ -1,7 +1,6 @@
 extends SceneTree
 
 var drive: DriveScene
-var frame := 0
 var steps: Array[Callable] = []
 var waits: Array[int] = []
 var at := 0
@@ -20,14 +19,9 @@ func _initialize() -> void:
 	drive = load("res://scenes/drive.tscn").instantiate()
 	drive.open_menu = 1
 	get_root().add_child(drive)
-	var port_file := OS.get_environment("PORT_FILE")
 	_queue(30, func() -> void:
 		_check(drive.menu.active and drive.menu.screen == "car", "launch opens the menu on the car step")
 		_check(drive.menu.car_def().id == "roadster", "the Roadster is first on launch")
-		if port_file != "":
-			var f := FileAccess.open(port_file, FileAccess.WRITE)
-			f.store_string(str(drive.receiver._udp.get_local_port()))
-			f.close()
 	)
 	_queue(5, func() -> void:
 		_key(KEY_RIGHT)
@@ -73,9 +67,6 @@ func _initialize() -> void:
 			_check(drive.menu.screen == "track", "clicking NEXT moves on to the track step")
 			drive.menu.set_screen("car")
 	)
-	if OS.get_environment("SERVE") != "":
-		_queue(int(OS.get_environment("SERVE")) * 60, func() -> void: pass)
-		return
 	for lighting in Lighting.count():
 		var preset := load(Lighting.PRESETS[lighting]) as SkyPreset
 		_queue(5, func() -> void:
@@ -214,7 +205,6 @@ func _shot(name: String) -> void:
 
 
 func _process(_delta: float) -> bool:
-	frame += 1
 	if at >= steps.size():
 		print("menu_test: %d failures" % failures.size())
 		quit(1 if failures.size() > 0 else 0)

@@ -58,8 +58,6 @@ func _go() -> void:
 			await _wait(2)
 			print("lights %s hud %d gantry %d" % [key, drive.race.start_lights(), f.lit_count])
 			await _shot("start_lights_" + key)
-		if drive.race.state == RaceDirector.State.RACING and seen.has("go"):
-			break
 	drive.goto("track")
 	cam.queue_free()
 	if not f.marshal_panels.is_empty():

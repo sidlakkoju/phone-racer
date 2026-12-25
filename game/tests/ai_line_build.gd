@@ -23,28 +23,17 @@ func _run() -> void:
 	var centre := PackedFloat32Array()
 	centre.resize(line.n)
 	print("centre line lap %.3f s" % line.lap_time_for(centre))
-	var best := INF
-	var best_d := PackedFloat32Array()
-	var best_lam := 0.0
-	var lams := [0.0]
-	for lam: float in lams:
-		var t0 := Time.get_ticks_msec()
-		var d := line.solve(lam)
-		var lap := line.lap_time_for(d)
-		print("lambda %.3f  lap %.3f s  solve %d ms" % [lam, lap, Time.get_ticks_msec() - t0])
-		if lap < best:
-			best = lap
-			best_d = d
-			best_lam = lam
-	line.line_d = best_d
-	line.lambda_used = best_lam
+	var t0 := Time.get_ticks_msec()
+	line.line_d = line.solve()
+	line.lambda_used = 0.0
+	print("solve %d ms" % (Time.get_ticks_msec() - t0))
 	line.refresh()
 	var v_min := INF
 	var v_max := 0.0
 	for v in line.line_v:
 		v_min = minf(v_min, v)
 		v_max = maxf(v_max, v)
-	print("best lambda %.3f  lap %.3f s  min %.0f km/h  max %.0f km/h" % [best_lam, line.lap_time, v_min * 3.6, v_max * 3.6])
+	print("lap %.3f s  min %.0f km/h  max %.0f km/h" % [line.lap_time, v_min * 3.6, v_max * 3.6])
 	var mx := 0.0
 	for x in line.line_d:
 		mx = maxf(mx, absf(x))

@@ -42,8 +42,6 @@ func _process(_delta: float) -> bool:
 		if wait == 0:
 			_capture()
 		return false
-	if step_i >= steps.size():
-		return false
 	var s: Dictionary = steps[step_i]
 	if s["name"] == "done":
 		_contact_report()

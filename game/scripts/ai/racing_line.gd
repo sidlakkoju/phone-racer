@@ -114,7 +114,7 @@ func build(pacer: BuildPacer = null) -> void:
 			lambda_used = data.get("lambda")
 			loaded = line_d.size() == n
 	if not loaded:
-		await _solve(DEFAULT_LAMBDA, pacer)
+		await _solve(pacer)
 		line_d = _solved
 		lambda_used = DEFAULT_LAMBDA
 		if track.custom and OS.get_environment("LINE_FILE") == "":
@@ -153,13 +153,13 @@ func _find_apexes() -> void:
 			apexes.append(i)
 
 
-func solve(lam: float) -> PackedFloat32Array:
-	_solve(lam, null)
+func solve() -> PackedFloat32Array:
+	_solve(null)
 	return _solved
 
 
 ## Leaves the line in _solved. Without a pacer it never suspends.
-func _solve(lam: float, pacer: BuildPacer) -> void:
+func _solve(pacer: BuildPacer) -> void:
 	var d := PackedFloat32Array()
 	d.resize(n)
 	var search := NativeLineSearch.new()

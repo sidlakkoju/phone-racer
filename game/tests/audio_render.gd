@@ -457,21 +457,12 @@ func _write_clip(clip: AudioClip) -> void:
 
 
 func _write_wav(path: String, pcm: PackedByteArray, rate: int, channels: int) -> void:
-	var file := FileAccess.open(path, FileAccess.WRITE)
-	file.store_string("RIFF")
-	file.store_32(36 + pcm.size())
-	file.store_string("WAVEfmt ")
-	file.store_32(16)
-	file.store_16(1)
-	file.store_16(channels)
-	file.store_32(rate)
-	file.store_32(rate * channels * 2)
-	file.store_16(channels * 2)
-	file.store_16(16)
-	file.store_string("data")
-	file.store_32(pcm.size())
-	file.store_buffer(pcm)
-	file.close()
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.stereo = channels == 2
+	wav.mix_rate = rate
+	wav.data = pcm
+	wav.save_to_wav(path)
 
 
 func _pan_matrix(bus: String, pan: float) -> PackedFloat32Array:

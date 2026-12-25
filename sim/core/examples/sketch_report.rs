@@ -120,12 +120,10 @@ fn svg(stroke: &[(f64, f64)], t: &Track) -> String {
     let raw: Vec<(f64, f64)> = stroke.iter().map(|(x, y)| (x0 + (x - sx0) * k, z0 + (y - sy0) * k)).collect();
     write!(s, r##"<path d="{}" fill="none" stroke="#f5c542" stroke-width="2" stroke-dasharray="6 4" opacity="0.8"/>"##, path(&raw)).unwrap();
     for c in &t.crossings {
-        let p = t.points[c.over];
         let col = if matches!(c.kind, racer_core::sketch::Structure::Tunnel) { "#ff7a45" } else { "#4aa3ff" };
         let k0 = (c.over + t.n() - c.span) % t.n();
         let k1 = (c.over + c.span) % t.n();
         write!(s, r##"<line x1="{:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}" stroke="{col}" stroke-width="{}"/>"##, t.points[k0].x, t.points[k0].z, t.points[k1].x, t.points[k1].z, HALF_WIDTH * 2.0 + 4.0).unwrap();
-        let _ = p;
     }
     let st = t.points[0];
     let side = t.sides[0];

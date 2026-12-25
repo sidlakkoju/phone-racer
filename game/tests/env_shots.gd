@@ -49,8 +49,7 @@ func _place(i: int, back: float, lateral: float) -> void:
 
 
 func _preset(i: int) -> void:
-	if drive.has_method("set_lighting"):
-		drive.set_lighting(i)
+	drive.set_lighting(i)
 	if OS.get_environment("PRESET_PATH") != "":
 		var p: SkyPreset = load(OS.get_environment("PRESET_PATH"))
 		drive.lighting().apply_preset(p)
@@ -109,10 +108,7 @@ func _go() -> void:
 
 
 func _frame(s: float, lateral: float, up: float) -> Vector3:
-	var f := drive.track.furniture
-	if f == null:
-		return Vector3.ZERO
-	var fr := f.frame_at(s)
+	var fr := drive.track.furniture.frame_at(s)
 	var p: Vector3 = fr[0] + (fr[2] as Vector3) * lateral
 	return Vector3(p.x, drive.track.surface_height(p.x, p.z) + up, p.z)
 
@@ -256,6 +252,20 @@ func _garage_spots() -> Array:
 	]
 
 
+func _camera_shot(name: String, pos: Vector3, look: Vector3, fov: float, frames := SHOT_FRAMES, far := 6000.0) -> void:
+	var cam := Camera3D.new()
+	drive.add_child(cam)
+	cam.position = pos
+	cam.look_at(look, Vector3.UP)
+	cam.fov = fov
+	cam.far = far
+	cam.make_current()
+	await _wait(frames)
+	await _shot(name)
+	drive.camera.make_current()
+	cam.queue_free()
+
+
 func _garage_shot(name: String, bay: int, depth: float, pos: Vector3, look: Vector3, fov: float) -> void:
 	var g := drive.track.furniture.garages
 	var xf := g.bay(bay, depth, depth < 0.0)
@@ -264,109 +274,51 @@ func _garage_shot(name: String, bay: int, depth: float, pos: Vector3, look: Vect
 	drive.car.reset_to(xf)
 	drive.car.hold = true
 	drive.car.visible = true
-	var cam := Camera3D.new()
-	drive.add_child(cam)
-	cam.position = g.building * pos
-	cam.look_at(g.building * look, Vector3.UP)
-	cam.fov = fov
-	cam.far = 6000
-	cam.make_current()
-	await _wait(170)
-	await _shot(name)
-	drive.camera.make_current()
-	cam.queue_free()
+	await _camera_shot(name, g.building * pos, g.building * look, fov, 170)
 
 
 func _free_shot(name: String, pos: Vector3, look: Vector3, fov: float) -> void:
 	drive.camera.set_mode(ChaseCamera.CHASE)
 	_place(0, 0.0, 0.0)
 	drive.car.visible = false
-	var cam := Camera3D.new()
-	drive.add_child(cam)
-	cam.position = pos
-	cam.look_at(look, Vector3.UP)
-	cam.fov = fov
-	cam.far = 6000
-	cam.make_current()
-	await _wait(SHOT_FRAMES)
-	await _shot(name)
-	drive.camera.make_current()
+	await _camera_shot(name, pos, look, fov)
 	drive.car.visible = true
-	cam.queue_free()
 
 
 func _overhead(name: String) -> void:
 	drive.camera.set_mode(ChaseCamera.CHASE)
 	_place(600, 0.0, 0.0)
 	await _wait(5)
-	var cam := Camera3D.new()
-	drive.add_child(cam)
 	var hp: Vector3 = drive.track.points[600]
-	cam.position = hp + Vector3(-60, 95, 80)
-	cam.look_at(hp + Vector3(10, 0, -10), Vector3.UP)
-	cam.far = 6000
-	cam.make_current()
-	await _wait(SHOT_FRAMES)
-	await _shot(name)
-	drive.camera.make_current()
-	cam.queue_free()
+	await _camera_shot(name, hp + Vector3(-60, 95, 80), hp + Vector3(10, 0, -10), 75.0)
 
 
 func _cockpit_zoom(name: String) -> void:
 	drive.camera.set_mode(ChaseCamera.COCKPIT)
 	_place(drive.track.points.size() - 40, 0.0, 0.0)
 	await _wait(5)
-	var cam := Camera3D.new()
-	drive.add_child(cam)
 	var p := drive.car.global_position + Vector3(0, 1.1, 0)
 	var fwd := -drive.car.global_transform.basis.z
-	cam.position = p
-	cam.look_at(p + fwd * 100.0 + Vector3(0, 9, 0), Vector3.UP)
-	cam.fov = 20.0
-	cam.far = 6000
-	cam.make_current()
-	await _wait(SHOT_FRAMES)
-	await _shot(name)
-	drive.camera.make_current()
-	cam.queue_free()
+	await _camera_shot(name, p, p + fwd * 100.0 + Vector3(0, 9, 0), 20.0)
 
 
 func _skyline(name: String) -> void:
 	_place(drive.track.points.size() - 30, 0.0, 0.0)
-	var cam := Camera3D.new()
-	drive.add_child(cam)
 	var sun := _sun_dir()
 	var p := drive.car.global_position + Vector3(0, 1.5, 0)
 	var look := Vector3(sun.x, 0.0, sun.z).normalized()
 	if look.length() < 0.1:
 		look = Vector3.FORWARD
-	cam.position = p
-	cam.look_at(p + look * 100.0 + Vector3(0, 18, 0), Vector3.UP)
-	cam.fov = 75.0
-	cam.far = 6000
-	cam.make_current()
-	await _wait(SHOT_FRAMES)
-	await _shot(name)
-	drive.camera.make_current()
-	cam.queue_free()
+	await _camera_shot(name, p, p + look * 100.0 + Vector3(0, 18, 0), 75.0)
 
 
 func _closeup(name: String) -> void:
 	drive.camera.set_mode(ChaseCamera.CHASE)
 	_place(drive.track.points.size() - 30, 0.0, 0.0)
 	await _wait(5)
-	var cam := Camera3D.new()
-	drive.add_child(cam)
 	var xf := drive.car.global_transform
-	var target := xf.origin + Vector3(0, 0.55, 0)
-	cam.position = xf.origin + xf.basis.x * 3.6 - xf.basis.z * 3.4 + Vector3(0, 1.05, 0)
-	cam.look_at(target, Vector3.UP)
-	cam.fov = 45.0
-	cam.make_current()
-	await _wait(SHOT_FRAMES)
-	await _shot(name)
-	drive.camera.make_current()
-	cam.queue_free()
+	var pos := xf.origin + xf.basis.x * 3.6 - xf.basis.z * 3.4 + Vector3(0, 1.05, 0)
+	await _camera_shot(name, pos, xf.origin + Vector3(0, 0.55, 0), 45.0, SHOT_FRAMES, 4000.0)
 
 
 func _sun_dir() -> Vector3:

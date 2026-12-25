@@ -109,22 +109,12 @@ func _finish() -> void:
 	var name := _env("TUNNEL_OUT", "tunnel_%s%s" % [view, "_off" if off else ""])
 	var base := ProjectSettings.globalize_path(OUT_DIR)
 	DirAccess.make_dir_recursive_absolute(base)
-	var rate := int(AudioServer.get_mix_rate())
-	var file := FileAccess.open(base + "/" + name + ".wav", FileAccess.WRITE)
-	file.store_string("RIFF")
-	file.store_32(36 + pcm.size())
-	file.store_string("WAVEfmt ")
-	file.store_32(16)
-	file.store_16(1)
-	file.store_16(2)
-	file.store_32(rate)
-	file.store_32(rate * 4)
-	file.store_16(4)
-	file.store_16(16)
-	file.store_string("data")
-	file.store_32(pcm.size())
-	file.store_buffer(pcm)
-	file.close()
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.stereo = true
+	wav.mix_rate = int(AudioServer.get_mix_rate())
+	wav.data = pcm
+	wav.save_to_wav(base + "/" + name + ".wav")
 	var csv := FileAccess.open(base + "/" + name + ".csv", FileAccess.WRITE)
 	for row in log_rows:
 		csv.store_line(row)

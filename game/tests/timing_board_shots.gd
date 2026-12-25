@@ -59,23 +59,8 @@ func _normal() -> Vector3:
 
 
 func _free(name: String, back: float, down: float, side: float, fov: float) -> void:
-	var cam := Camera3D.new()
-	drive.add_child(cam)
 	var right := _normal().cross(Vector3.UP).normalized()
-	cam.global_position = _face() + _normal() * back - Vector3.UP * down + right * side
-	cam.look_at(_face(), Vector3.UP)
-	cam.fov = fov
-	cam.far = 6000.0
-	cam.make_current()
-	var ts := Engine.time_scale
-	Engine.time_scale = 1.0
-	drive.get_node("UI").visible = false
-	await _wait(4)
-	await _shot(name)
-	drive.get_node("UI").visible = true
-	Engine.time_scale = ts
-	drive.camera.make_current()
-	cam.queue_free()
+	await _shot_from(name, _face() + _normal() * back - Vector3.UP * down + right * side, fov)
 
 
 func _far(name: String, s: float, fov: float) -> void:
@@ -84,9 +69,13 @@ func _far(name: String, s: float, fov: float) -> void:
 	var side := (t.tangents[i] as Vector3).cross(Vector3.UP).normalized()
 	var p: Vector3 = t.points[i] - side * 3.0
 	p.y = t.surface_height(p.x, p.z) + 1.6
+	await _shot_from(name, p, fov)
+
+
+func _shot_from(name: String, pos: Vector3, fov: float) -> void:
 	var cam := Camera3D.new()
 	drive.add_child(cam)
-	cam.global_position = p
+	cam.global_position = pos
 	cam.look_at(_face(), Vector3.UP)
 	cam.fov = fov
 	cam.far = 6000.0
@@ -132,19 +121,13 @@ func _go() -> void:
 	drive.camera.set_mode(ChaseCamera.CHASE)
 	if OS.get_environment("HOTLAP_ONLY") == "1":
 		await _hot_lap()
-		Engine.time_scale = 1.0
-		quit()
-		return
-	if OS.get_environment("PRACTICE_ONLY") == "1":
+	elif OS.get_environment("PRACTICE_ONLY") == "1":
 		await _practice()
-		Engine.time_scale = 1.0
-		quit()
-		return
-	await _race()
-	if OS.get_environment("QUICK") != "1" and OS.get_environment("RACE_ONLY") != "1":
-		await _hot_lap()
-		await _practice()
-	Engine.time_scale = 1.0
+	else:
+		await _race()
+		if OS.get_environment("QUICK") != "1" and OS.get_environment("RACE_ONLY") != "1":
+			await _hot_lap()
+			await _practice()
 	quit()
 
 

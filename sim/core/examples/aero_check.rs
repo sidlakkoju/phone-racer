@@ -1,19 +1,8 @@
 use glam::DVec3;
 use racer_core::car::{looking_at, Car};
-use racer_core::tuning::{CarTuning, WING_LD_FRONT, WING_LD_REAR};
+use racer_core::tuning::CarTuning;
 
 const DT: f64 = 1.0 / 120.0;
-
-fn legacy() -> CarTuning {
-    let mut t = CarTuning::classic();
-    t.aero_ride_sensitivity = 0.0;
-    let per_kg = t.front_area() / t.downforce_front;
-    let wf = t.front_weight();
-    t.downforce_front = 0.35 * wf / per_kg;
-    t.downforce_rear = 0.35 * (1.0 - wf) / per_kg;
-    t.drag_area = 0.72 - (t.front_area() / WING_LD_FRONT + t.rear_area() / WING_LD_REAR);
-    t
-}
 
 fn launch(t: &CarTuning, v0: f64) -> Car {
     let mut car = Car::new(t.clone());
@@ -104,11 +93,11 @@ fn rollover(t: &CarTuning, v0: f64) -> (f64, bool) {
 }
 
 fn main() {
-    let cars = [("old", legacy()), ("classic", CarTuning::classic()), ("gt3rs", CarTuning::default())];
+    let cars = [("classic", CarTuning::classic()), ("gt3rs", CarTuning::default())];
     for (name, t) in &cars {
         println!("{name}: total drag area {:.3} m2  downforce area {:.3} m2  front weight {:.1}%", t.total_drag_area(), t.downforce_area(), 100.0 * t.front_weight());
     }
-    for (name, t) in &cars[1..] {
+    for (name, t) in &cars {
         for kmh in [100.0, 200.0, 285.0] {
             let car = hold(t, kmh);
             let (mf, mr) = car.ride_multipliers();

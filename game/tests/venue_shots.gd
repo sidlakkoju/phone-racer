@@ -1,44 +1,17 @@
-extends SceneTree
+extends "res://tests/env_shots.gd"
 
-const SETTLE_FRAMES := 60
-const SHOT_FRAMES := 45
 const STAND_GAP := 6.2
 const STAND_STAIR := 1.4
 
-var drive: DriveScene
-var out_dir := ""
-var only := ""
 var venue := "M"
 
 
 func _initialize() -> void:
-	out_dir = OS.get_environment("OUT")
-	if out_dir == "":
-		out_dir = ProjectSettings.globalize_path("res://../logs/venues/latest")
-	DirAccess.make_dir_recursive_absolute(out_dir)
-	only = OS.get_environment("ONLY")
+	if OS.get_environment("OUT") == "":
+		OS.set_environment("OUT", ProjectSettings.globalize_path("res://../logs/venues/latest"))
 	if OS.get_environment("VENUE") != "":
 		venue = OS.get_environment("VENUE")
-	if OS.get_environment("WINDOWED") == "":
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
-	if OS.get_environment("RES") != "":
-		var wh := OS.get_environment("RES").split("x")
-		DisplayServer.window_set_size(Vector2i(int(wh[0]), int(wh[1])))
-	drive = load("res://scenes/drive.tscn").instantiate()
-	get_root().add_child(drive)
-	_go.call_deferred()
-
-
-func _wait(n: int) -> void:
-	for i in n:
-		await process_frame
-
-
-func _shot(name: String) -> void:
-	await RenderingServer.frame_post_draw
-	var img := get_root().get_texture().get_image()
-	img.save_png(out_dir + "/" + name + ".png")
-	print("shot %s %dx%d" % [name, img.get_width(), img.get_height()])
+	super()
 
 
 func _go() -> void:
@@ -227,28 +200,6 @@ func _add(spots: Array, name: String, kind: String, pos: Vector3, look: Vector3,
 	spots.append([name, p, xf * look, fov])
 
 
-func _free_shot(name: String, pos: Vector3, look: Vector3, fov: float) -> void:
-	drive.camera.set_mode(ChaseCamera.CHASE)
-	var k := drive.track.points.size() - 30
-	var tan: Vector3 = drive.track.tangents[k]
-	var p: Vector3 = drive.track.points[k]
-	drive.car.reset_to(Transform3D(Basis.looking_at(tan, Vector3.UP), Vector3(p.x, drive.track.surface_height(p.x, p.z) + 0.7, p.z)))
-	drive.car.hold = true
-	drive.car.visible = false
-	var cam := Camera3D.new()
-	drive.add_child(cam)
-	cam.position = pos
-	cam.look_at(look, Vector3.UP)
-	cam.fov = fov
-	cam.far = 6000
-	cam.make_current()
-	await _wait(SHOT_FRAMES)
-	await _shot(name)
-	drive.camera.make_current()
-	drive.car.visible = true
-	cam.queue_free()
-
-
 func _garage_shots(prefix: String) -> void:
 	var g := drive.track.furniture.garages
 	if g == null:
@@ -259,20 +210,4 @@ func _garage_shots(prefix: String) -> void:
 		["garage_closeup", -6.5, Vector3(cx - 9.0, 1.5, 11.0), Vector3(cx + 1.0, 1.7, -3.0), 55.0],
 		["garage_interior", 4.6, Vector3(cx + 1.8, 1.7, 3.8), Vector3(cx - 0.4, 1.0, -6.0), 60.0],
 	]:
-		var xf := g.bay(bay, spot[1], float(spot[1]) < 0.0)
-		xf.origin.y = drive.track.surface_height(xf.origin.x, xf.origin.z) + 0.7
-		drive.camera.set_mode(ChaseCamera.CHASE)
-		drive.car.reset_to(xf)
-		drive.car.hold = true
-		drive.car.visible = true
-		var cam := Camera3D.new()
-		drive.add_child(cam)
-		cam.position = g.building * (spot[2] as Vector3)
-		cam.look_at(g.building * (spot[3] as Vector3), Vector3.UP)
-		cam.fov = spot[4]
-		cam.far = 6000
-		cam.make_current()
-		await _wait(170)
-		await _shot(prefix + spot[0])
-		drive.camera.make_current()
-		cam.queue_free()
+		await _garage_shot(prefix + spot[0], bay, spot[1], spot[2], spot[3], spot[4])

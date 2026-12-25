@@ -15,7 +15,6 @@ var failures: PackedStringArray = []
 ## HASH_DUMP=<dir> writes each build's per-node hashes there, to find what differs.
 var _dump := OS.get_environment("HASH_DUMP")
 var _lines: PackedStringArray = []
-var _paced_available := ResourceLoader.exists("res://scripts/world/build_pacer.gd")
 
 
 func _initialize() -> void:
@@ -35,7 +34,7 @@ func _run() -> void:
 	await _settle()
 	print("HASH startup circuit %s" % _scene_hash(DriveScene.current))
 	var circuit := {}
-	for mode in _modes():
+	for mode in ["worker", "paced"]:
 		circuit[mode] = await _rebuild("circuit", mode)
 	_same(circuit, "circuit")
 	var rec := UserTracks.create(_eight(), 2400.0, EIGHT_NAME)
@@ -44,7 +43,7 @@ func _run() -> void:
 	else:
 		var id := UserTracks.catalog_id(rec)
 		var eight := {}
-		for mode in _modes():
+		for mode in ["worker", "paced"]:
 			# Solve the line each time rather than load the first run's.
 			_drop_line_cache()
 			eight[mode] = await _rebuild(id, mode)
@@ -55,13 +54,7 @@ func _run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 
-func _modes() -> Array:
-	return ["worker", "paced"] if _paced_available else ["worker"]
-
-
 func _same(hashes: Dictionary, what: String) -> void:
-	if hashes.size() < 2:
-		return
 	if hashes["worker"] != hashes["paced"]:
 		failures.append("%s: the paced build differs from the worker build" % what)
 	else:

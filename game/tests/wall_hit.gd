@@ -52,7 +52,6 @@ func _go() -> void:
 		var max_rise := 0.0
 		var max_lat := 0.0
 		var max_spin := 0.0
-		var base_y := start.y
 		for k in 360:
 			await physics_frame
 			var p := car.global_position

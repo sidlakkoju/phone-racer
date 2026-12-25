@@ -21,7 +21,6 @@ var spike_ms := 25.0
 var _file: FileAccess
 var _first: Stamp
 var _last: Stamp
-var _phys_first: Stamp
 var _phys_usec := 0
 var _sub := 0
 var _sub_t := 0.0
@@ -279,8 +278,6 @@ func _race(d: DriveScene) -> void:
 		if OS.get_environment("BENCH_CAMERA").is_valid_int():
 			d.camera.set_mode(OS.get_environment("BENCH_CAMERA").to_int())
 		_log("RACE started, %d cars" % d.race.competitors.size())
-		if OS.get_environment("BENCH_FIX") != "":
-			_fix(d, OS.get_environment("BENCH_FIX").split(",", false))
 		return
 	if _sub == 1:
 		if step_t > warmup:
@@ -349,50 +346,6 @@ func _pipelines(delta: float) -> void:
 	if changed:
 		_log("PIPES t=%.1f %s canvas %d mesh %d surface %d draw %d spec %d" % [Time.get_ticks_msec() / 1000.0, step_name, now[0] - _pipe_last[0], now[1] - _pipe_last[1], now[2] - _pipe_last[2], now[3] - _pipe_last[3], now[4] - _pipe_last[4]])
 	_pipe_last = now
-
-
-func _fix(d: DriveScene, keys: PackedStringArray) -> void:
-	var done := {}
-	for c in d.find_children("*", "Car", true, false):
-		for n in c.find_children("*", "MeshInstance3D", true, false):
-			var mi := n as MeshInstance3D
-			if mi.mesh == null:
-				continue
-			for i in mi.mesh.get_surface_count():
-				var m := mi.get_active_material(i) as BaseMaterial3D
-				if m == null or done.has(m):
-					continue
-				done[m] = true
-				if "ccount" in keys and m.clearcoat_enabled:
-					_log("CLEARCOAT %s on %s" % [m.resource_name, mi.name])
-				if "nocc" in keys:
-					m.clearcoat_enabled = false
-				if "vcsrgb" in keys:
-					m.vertex_color_is_srgb = not m.vertex_color_is_srgb
-				if "touch" in keys:
-					m.metallic = m.metallic
-				for k in keys:
-					if k.begins_with("paint=") and m.resource_name.to_lower().begins_with("paint"):
-						var v := k.trim_prefix("paint=").split("/")
-						m.clearcoat_enabled = false
-						m.roughness = v[0].to_float()
-						if v.size() > 1:
-							m.metallic_specular = v[1].to_float()
-				if "ccrough" in keys:
-					m.clearcoat_roughness = 0.3
-				if "nonormal" in keys:
-					m.normal_enabled = false
-				if "rough" in keys:
-					m.roughness = maxf(m.roughness, 0.45)
-				if "nometal" in keys:
-					m.metallic = 0.0
-				if "nospec" in keys:
-					m.metallic_specular = 0.0
-				if "noaniso" in keys:
-					m.anisotropy_enabled = false
-				if "nofilter" in keys:
-					m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	_log("FIX %s on %d materials" % [",".join(keys), done.size()])
 
 
 func _shots(d: DriveScene) -> void:
