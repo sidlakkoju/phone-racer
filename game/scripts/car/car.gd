@@ -5,14 +5,11 @@ const ColdGas := preload("res://scripts/car/cold_gas.gd")
 const BrakeHeat := preload("res://scripts/car/brake_heat.gd")
 const Brakes := preload("res://scripts/car/roadster_brakes.gd")
 const Rims := preload("res://scripts/car/car_rims.gd")
-const WHEEL_INERTIA := 1.2
 const AIR_DENSITY := 1.225
 const NOMINAL_LOAD := 3500.0
 const GROUND_LAYER := 1
 const CAR_LAYER := 2
 const WALL_LAYER := 4
-const TOW_ACCEL := 2.2
-const TOW_FULL_SPEED := 50.0
 const OUT_HEADER := 23
 const OUT_WHEEL := 24
 
@@ -83,7 +80,6 @@ var engine_load := 0.0
 var shift_count := 0
 var last_shift_up := true
 
-var visuals := true
 ## Driving cars get contact shadows and a solid sun shadow. Display cars
 ## (showroom and shader warm-up) never tick physics and skip the contact pass.
 var contact_shadow := true
@@ -313,7 +309,7 @@ func _jet_nozzles() -> Array[Node3D]:
 
 
 func prepare_jets() -> void:
-	if not visuals or _gas != null or _model == null or definition.id != "roadster":
+	if _gas != null or _model == null or definition.id != "roadster":
 		return
 	var nozzles := _jet_nozzles()
 	if not nozzles.is_empty():
@@ -401,9 +397,8 @@ func _physics_process(delta: float) -> void:
 	_mirror(o)
 	if _gas != null:
 		_show_jets(_core.jet_forces(), delta)
-	if visuals:
-		_brake_heat.step(wheels, speed, delta)
-		_update_wheel_visuals(delta)
+	_brake_heat.step(wheels, speed, delta)
+	_update_wheel_visuals(delta)
 
 
 func _mirror(o: PackedFloat64Array) -> void:
@@ -459,7 +454,6 @@ func save_state(frame: int, capacity: int) -> void:
 
 func restore_state(frame: int, s: Array) -> void:
 	_core.load_state(frame)
-	global_transform = s[0]
 	linear_velocity = s[1]
 	angular_velocity = s[2]
 	input_steer = s[3]
@@ -468,14 +462,7 @@ func restore_state(frame: int, s: Array) -> void:
 	hold = s[6]
 	draft = s[7]
 	_last_out = s[8]
-	if _last_out.size() > 0:
-		_mirror(_last_out)
-	_show_jets(s[9])
-	_brake_heat.restore(s[10], s[11])
-	reset_physics_interpolation()
-	_snap_shadow(true)
-	if visuals:
-		_update_wheel_visuals(0.0)
+	show_state(s[0], s)
 
 
 func show_state(xform: Transform3D, s: Array) -> void:
@@ -487,8 +474,7 @@ func show_state(xform: Transform3D, s: Array) -> void:
 	_brake_heat.restore(s[10], s[11])
 	reset_physics_interpolation()
 	_snap_shadow(true)
-	if visuals:
-		_update_wheel_visuals(0.0)
+	_update_wheel_visuals(0.0)
 
 
 func _cast_wheels() -> void:
@@ -648,8 +634,6 @@ func _build_visuals() -> void:
 		w.pivot.add_child(w.steered)
 		w.spinner = Node3D.new()
 		w.steered.add_child(w.spinner)
-	if not visuals:
-		return
 	if definition != null and definition.model_scene() != null:
 		_model = CarModel.new()
 		_model.name = "Model"

@@ -70,7 +70,7 @@ func apply(light: Lighting) -> Environment:
 		sun.light_angular_distance = 4.0
 		sun.light_specular = 0.06
 		sun.shadow_normal_bias = 1.05
-		CarLights.set_beam(0.44)
+		CarLights.beam_level = 0.44
 	elif not night:
 		env.tonemap_agx_contrast = 1.37
 		env.adjustment_contrast = 1.085

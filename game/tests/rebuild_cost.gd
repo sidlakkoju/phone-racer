@@ -39,7 +39,7 @@ func _process(_d: float) -> bool:
 		AiTuner.tuning_key(tuning)
 	print("  tuning_key per call %.3f ms" % ((Time.get_ticks_usec() - t0) / 100000.0))
 	t0 = Time.get_ticks_usec()
-	AiTuner.covered(tuning)
+	AiTuner.covered(tuning, race.line)
 	print("  covered check %s" % _ms(t0))
 	quit()
 	return false

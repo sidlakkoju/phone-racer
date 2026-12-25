@@ -3,40 +3,28 @@ extends RefCounted
 
 const RATE := 24000
 const EXHAUST_FORMANTS := [[95.0, 4.0, 2.2], [185.0, 4.5, 1.6], [345.0, 5.0, 1.8], [610.0, 5.0, 1.3], [1080.0, 5.0, 1.0], [1900.0, 4.0, 0.7], [3100.0, 3.0, 0.45]]
-const SCREAM_FORMANTS := [[2600.0, 6.0, 1.4], [4300.0, 6.0, 0.9]]
 
 
-static func pulse(n: int, rise: float, decay: float, spike := 0.0) -> PackedFloat32Array:
+static func pulse(n: int, rise: float, decay: float) -> PackedFloat32Array:
 	var p := PackedFloat32Array()
 	p.resize(n)
 	var peak := 0.0
-	var spike_decay := decay * 0.22
 	for i in n:
 		var t := float(i) / RATE
-		var v := (1.0 - exp(-t / rise)) * (exp(-t / decay) + spike * exp(-t / spike_decay))
+		var v := (1.0 - exp(-t / rise)) * exp(-t / decay)
 		p[i] = v
 		peak = maxf(peak, v)
 	AudioDsp.scale(p, 1.0 / maxf(peak, 1e-6))
 	return p
 
 
-static func shaped(p: PackedFloat32Array, formants: Array, tone: float, direct: float, top_scale: float, low := 0.0, scream := 0.0) -> PackedFloat32Array:
+static func shaped(p: PackedFloat32Array, formants: Array, tone: float) -> PackedFloat32Array:
 	var n := p.size()
 	var w := PackedFloat32Array()
 	w.resize(n)
-	AudioDsp.filter_add(p, w, AudioDsp.highpass(55.0, 0.7, RATE), direct)
+	AudioDsp.filter_add(p, w, AudioDsp.highpass(55.0, 0.7, RATE), 1.0)
 	for f in formants:
-		var gain: float = f[2] * (top_scale if f[0] > 1500.0 else 1.0)
-		if f[0] > 500.0:
-			gain *= 1.0 - 0.85 * low
-		elif f[0] < 150.0:
-			gain *= 1.0 + 0.5 * low
-		else:
-			gain *= 1.0 + 0.9 * low
-		AudioDsp.filter_add(p, w, AudioDsp.bandpass(f[0] * tone, f[1], RATE), gain)
-	if scream > 0.0:
-		for f in SCREAM_FORMANTS:
-			AudioDsp.filter_add(p, w, AudioDsp.bandpass(f[0] * lerpf(1.0, tone, 0.3), f[1], RATE), f[2] * scream * (1.0 - low))
+		AudioDsp.filter_add(p, w, AudioDsp.bandpass(f[0] * tone, f[1], RATE), f[2])
 	AudioDsp.fade_tail(w, 0.3)
 	return w
 
@@ -74,7 +62,7 @@ static func render_pop(index: int, tone: float) -> AudioClip:
 	var n := int(0.16 * RATE)
 	var wavelet_n := int(0.07 * RATE)
 	var p := pulse(wavelet_n, 0.00009, rng.randf_range(0.0006, 0.0014))
-	var w := shaped(p, EXHAUST_FORMANTS, tone * rng.randf_range(0.95, 1.15), 1.0, 1.0)
+	var w := shaped(p, EXHAUST_FORMANTS, tone * rng.randf_range(0.95, 1.15))
 	var bursts := noise_bursts(3, int(0.012 * RATE), 0.003, 2200.0 * tone, rng)
 	var buf := PackedFloat32Array()
 	buf.resize(n + wavelet_n + 64)

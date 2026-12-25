@@ -17,7 +17,6 @@ var drive: DriveScene
 var view: TimingBoardView
 var screen: MeshInstance3D
 var model := {}
-var renders := 0
 
 var _viewport: SubViewport
 var _notifier: VisibleOnScreenNotifier3D
@@ -125,7 +124,6 @@ func _tick() -> void:
 	view.model = _drawn
 	view.queue_redraw()
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-	renders += 1
 
 
 func _wanted() -> bool:
@@ -138,10 +136,7 @@ func _wanted() -> bool:
 
 
 func race() -> RaceDirector:
-	if furniture != null and furniture.race != null:
-		return furniture.race
-	var d := _drive()
-	return d.race if d != null else null
+	return furniture.race
 
 
 func _drive() -> DriveScene:
@@ -340,18 +335,3 @@ static func _lookup(trace: PackedFloat32Array, i: int) -> float:
 	if a >= 0 and b >= 0 and trace[b] >= trace[a]:
 		return lerpf(trace[a], trace[b], float(i - a) / float(b - a))
 	return -1.0
-
-
-func lines(m: Dictionary = model) -> PackedStringArray:
-	var out := PackedStringArray()
-	if m.get("kind", "") == "race":
-		out.append("%s LAP %d / %d %s" % [m["state"], m["lap"], m["laps"], m["clock"]])
-		for r: Array in m["rows"]:
-			out.append("%d %s %s%s" % [r[0], r[1], r[2], " *" if r[3] else ""])
-	elif m.get("kind", "") == "timing":
-		out.append("%s LAP %d" % [m["title"], m["lap"]])
-		out.append("CURRENT %s DELTA %s" % [m["current"], m["delta"]])
-		out.append("LAST %s BEST %s" % [m["last"], m["best"]])
-		for r: Array in m["recent"]:
-			out.append("L%d %s" % [r[0], r[1]])
-	return out

@@ -66,7 +66,7 @@ static func strength() -> float:
 	return _strength
 
 
-func _init(for_car: Car = null) -> void:
+func _init(for_car: Car) -> void:
 	car = for_car
 	name = "ContactShadow"
 	top_level = true
@@ -88,8 +88,6 @@ func _init(for_car: Car = null) -> void:
 
 
 func _ready() -> void:
-	if car == null:
-		return
 	_footprint = _measure()
 	snap()
 
@@ -98,7 +96,7 @@ func _ready() -> void:
 ## fresh_contacts says the wheels' contacts already describe the new place, as after
 ## a rewind restores them; after reset_to they still describe the old one.
 func snap(fresh_contacts := false) -> void:
-	if car == null or not car.is_inside_tree():
+	if not car.is_inside_tree():
 		return
 	_have = false
 	_snapped = true

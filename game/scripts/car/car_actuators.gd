@@ -206,10 +206,6 @@ func has_group(group: String) -> bool:
 	return false
 
 
-func is_empty() -> bool:
-	return _parts.is_empty() and _fans.is_empty()
-
-
 ## The controls this model has parts for, in CONTROLS order.
 func controls() -> Array:
 	var out := []
@@ -384,18 +380,6 @@ func _update_mode(v: float, braking: float, steer: float, lat_g: float, delta: f
 		mode = "low"
 	else:
 		mode = "high"
-
-
-# Sets every group to its open state at once, in one wing position, for
-# previews and tests.
-func pose(amount: float, wing_mode := "high") -> void:
-	mode = wing_mode
-	for m in MODES:
-		_weight[m] = 1.0 if m == wing_mode else 0.0
-	for g in TRAVEL:
-		_state[g] = amount
-		_target[g] = amount
-	_apply_all()
 
 
 ## Showroom only. Draw a sample of the authored travel without writing control

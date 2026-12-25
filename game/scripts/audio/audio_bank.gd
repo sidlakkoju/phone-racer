@@ -54,10 +54,6 @@ static func engine_params(sound: EngineSound, idle: float, redline: float) -> Di
 	}
 
 
-func busy() -> bool:
-	return _inline or not _threads.is_empty()
-
-
 func start(params: Dictionary, include_sfx: bool) -> void:
 	finish()
 	_jobs = []
@@ -90,8 +86,6 @@ func start(params: Dictionary, include_sfx: bool) -> void:
 	if not keep_float:
 		_reuse()
 	var workers := clampi(OS.get_processor_count() - 3, 2, 7)
-	if OS.get_environment("AUDIO_THREADS") != "":
-		workers = int(OS.get_environment("AUDIO_THREADS"))
 	for i in workers:
 		var thread := Thread.new()
 		thread.start(AudioBank._worker.bind(self), Thread.PRIORITY_LOW)

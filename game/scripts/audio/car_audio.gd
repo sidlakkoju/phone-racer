@@ -126,9 +126,6 @@ var enclosure := 0.0
 var opponent_enclosure := 0.0
 var _acoustics_track: RaceTrack
 var _subject_index := -1
-var _listener_cover := -1
-var _listener_along := 0.0
-var _listener_lateral := 0.0
 var _listener_height := 2.0
 var _tunnel_open := true
 var _opponents_open := true
@@ -274,35 +271,33 @@ func _stream(clip_name: String) -> AudioStreamWAV:
 	return _streams[clip_name]
 
 
+## A player that keeps running while the tree is paused (see PAUSE_FADE_OUT).
+func _add_player(stream: AudioStream, bus: String) -> AudioStreamPlayer:
+	var player := AudioStreamPlayer.new()
+	player.stream = stream
+	player.bus = bus
+	player.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(player)
+	return player
+
+
 func _start_players() -> void:
 	for clip_name in bank.clips:
 		_stream(clip_name)
 	for i in AudioDirector.COUNT:
-		var player := AudioStreamPlayer.new()
-		player.stream = _stream(director.clip_names[i])
-		player.bus = director.bus_names[i]
+		var player := _add_player(_stream(director.clip_names[i]), director.bus_names[i])
 		player.volume_linear = 0.0
-		player.process_mode = Node.PROCESS_MODE_ALWAYS
-		add_child(player)
 		_players.append(player)
 	for bus in EVENT_BUSES:
-		var player := AudioStreamPlayer.new()
 		var poly := AudioStreamPolyphonic.new()
 		poly.polyphony = 12
-		player.stream = poly
-		player.bus = bus
-		player.process_mode = Node.PROCESS_MODE_ALWAYS
-		add_child(player)
+		var player := _add_player(poly, bus)
 		player.play()
 		_event_playbacks[bus] = player.get_stream_playback()
 	for i in AudioDirector.COUNT:
 		var clip: AudioClip = bank.clips[director.clip_names[i]]
 		_players[i].play(director.offsets[i] * clip.frames / clip.rate)
-	_engine_player = AudioStreamPlayer.new()
-	_engine_player.stream = _engine_synth
-	_engine_player.bus = "Engine"
-	_engine_player.process_mode = Node.PROCESS_MODE_ALWAYS
-	add_child(_engine_player)
+	_engine_player = _add_player(_engine_synth, "Engine")
 	_engine_player.play()
 	_start_opponents()
 	add_child(PauseGate.new())
@@ -314,24 +309,18 @@ func _start_opponents() -> void:
 		var clip: AudioClip = bank.clips.get(["tire_squeal", "road"][slot])
 		if clip != null:
 			_mixer.set_clip(slot, clip.bytes, clip.rate, clip.stereo)
-	_opponent_player = AudioStreamPlayer.new()
-	_opponent_player.stream = _mixer
-	_opponent_player.bus = "Opponents"
-	_opponent_player.process_mode = Node.PROCESS_MODE_ALWAYS
-	add_child(_opponent_player)
+	_opponent_player = _add_player(_mixer, "Opponents")
 	_opponent_player.play()
 
 
 func _update_opponents(delta: float) -> void:
-	if _opponent_player == null:
-		return
 	_mixer.set_volume(tuning.opponent_volume)
 	var camera := get_viewport().get_camera_3d()
 	var others: Array[Car] = []
 	var indices := PackedInt32Array()
 	if race != null and camera != null:
 		for c in race.competitors:
-			if c.car != null and c.car != subject and is_instance_valid(c.car):
+			if c.car != subject and is_instance_valid(c.car):
 				others.append(c.car)
 				indices.append(c.idx)
 	if camera != null:
@@ -355,7 +344,7 @@ func _update_opponents(delta: float) -> void:
 		var basis_inv := camera.global_transform.basis.inverse()
 		for i in others.size():
 			var other := others[i]
-			var source := other.global_transform * Vector3(0, 0.45, other.tuning.wheelbase * 0.5)
+			var source := other.global_transform * Vector3(0, SOURCE_HEIGHT, other.tuning.wheelbase * 0.5)
 			var rel := basis_inv * (other.linear_velocity - _listener_velocity)
 			var local := inv * source
 			_mixer.set_voice(i, local, rel, other.engine_rpm, other.engine_load, other.input_throttle, other.limiter, _squeal(other), absf(other.speed), other.visible)
@@ -397,11 +386,11 @@ func _follow_subject() -> Car:
 
 
 func _update_own(camera: ChaseCamera, delta: float) -> void:
-	if camera == null or subject == null or not is_instance_valid(subject):
+	if camera == null or not is_instance_valid(subject):
 		return
 	var inside := camera.is_inside()
 	var xf := subject.global_transform
-	var engine_at := xf * Vector3(0, 0.45, subject.tuning.wheelbase * 0.5)
+	var engine_at := xf * Vector3(0, SOURCE_HEIGHT, subject.tuning.wheelbase * 0.5)
 	var local := camera.global_transform.affine_inverse() * engine_at
 	var azimuth := atan2(local.x, -local.z)
 	var pan := clampf(sin(azimuth) * (OWN_PAN_INSIDE if inside else OWN_PAN_OUTSIDE), -1.0, 1.0)
@@ -450,9 +439,8 @@ func _resolve_acoustics() -> void:
 ## is at the followed car's nose (see LISTENER_LEAD); across and above, at the camera.
 func _update_tunnel(camera: ChaseCamera) -> void:
 	_resolve_acoustics()
-	_listener_cover = -1
 	enclosure = 0.0
-	if acoustics == null or camera == null or subject == null or not is_instance_valid(subject):
+	if acoustics == null or camera == null or not is_instance_valid(subject):
 		return
 	var t := acoustics.track
 	_subject_index = t.nearest(subject.global_position, _subject_index)
@@ -468,14 +456,12 @@ func _update_tunnel(camera: ChaseCamera) -> void:
 			tunnel_own.open_air()
 		return
 	_tunnel_open = false
-	_listener_cover = at[0]
-	_listener_along = at[1]
-	_listener_lateral = (camera.global_position - t.points[i]).dot(side)
+	var lateral := (camera.global_position - t.points[i]).dot(side)
 	_listener_height = clampf(camera.global_position.y - t.points[i].y, 0.5, 6.0)
 	var engine_at := subject.global_transform * Vector3(0, SOURCE_HEIGHT, subject.tuning.wheelbase * 0.5)
 	var source_distance := maxf((camera.global_position - engine_at).length(), SOURCE_SPREAD)
 	var cabin := camera.is_inside()
-	enclosure = tunnel_own.place(acoustics.fields[_listener_cover], _listener_along, _listener_lateral, source_distance, _listener_height, SOURCE_HEIGHT, 1.0, COCKPIT_WET if cabin else 1.0)
+	enclosure = tunnel_own.place(acoustics.fields[at[0]], at[1], lateral, source_distance, _listener_height, SOURCE_HEIGHT, 1.0, COCKPIT_WET if cabin else 1.0)
 
 
 ## While the listener is in the open (or less enclosed than the loudest opponent), the
@@ -557,7 +543,7 @@ func _process(delta: float) -> void:
 			_players[i].pitch_scale = p
 	_surface_panner.pan = director.surface_pan
 	_engine_synth.set_control(director.rpm, director.load_mix, director.engine_throttle, director.limit, director.engine_gain, maxf(director.hood, 0.45 * director.bumper), director.cabin)
-	var model := subject.model() if subject != null and is_instance_valid(subject) else null
+	var model := subject.model() if is_instance_valid(subject) else null
 	_engine_synth.set_fans(model.actuators.fan_level() if model != null else 1.0)
 	_update_own(camera, delta)
 	_update_tunnel(camera)
@@ -608,8 +594,6 @@ func _watch_tuning(delta: float) -> void:
 		_engine_synth.configure_async(params)
 		_mixer.configure_engine_async(params)
 		if pops:
-			if _pending != null:
-				_pending.finish()
 			_pending = AudioBank.new()
 			_pending.start(params, false)
 

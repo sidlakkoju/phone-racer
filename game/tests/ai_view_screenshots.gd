@@ -46,7 +46,7 @@ func _check_overlay(name: String) -> void:
 	var parts := []
 	for k in range(0, samples, maxi(samples / 8, 1)):
 		var a := pv.accel_at_sample(k)
-		var col := pv.colour_at_sample(k)
+		var col := PlannerView.accel_colour(a)
 		var hue := "red" if col.r > col.g + 0.2 else ("green" if col.g > col.r + 0.2 else "yellow")
 		var ok := true
 		if a < -6.0 and hue != "red":

@@ -37,7 +37,7 @@ func _prints(bank: AudioBank) -> Dictionary:
 	var out := {}
 	for n: String in bank.clips:
 		var c: AudioClip = bank.clips[n]
-		out[n] = [hash(c.bytes), c.bytes.size(), c.rate, c.stereo, c.loop, c.frames, c.anchor]
+		out[n] = [hash(c.bytes), c.bytes.size(), c.rate, c.stereo, c.loop, c.frames]
 	return out
 
 

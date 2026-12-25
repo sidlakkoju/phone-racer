@@ -74,8 +74,6 @@ func refresh() -> void:
 
 
 func _rebuild() -> void:
-	if race == null or race.native == null:
-		return
 	var raw := race.native.line_positions()
 	var speeds := race.native.line_speeds(TARGET_GRIP, TARGET_BRAKE)
 	var n := raw.size()
@@ -109,7 +107,7 @@ func _rebuild() -> void:
 		while cum[j + 1] < s:
 			j += 1
 		var u := (s - cum[j]) / maxf(cum[j + 1] - cum[j], 1e-4)
-		var p := _catmull(smooth[posmod(j - 1, n)], smooth[j], smooth[(j + 1) % n], smooth[(j + 2) % n], u)
+		var p := smooth[j].cubic_interpolate(smooth[(j + 1) % n], smooth[posmod(j - 1, n)], smooth[(j + 2) % n], u)
 		_pos[m] = Vector3(p.x, raw[j].y, p.y)
 		_speed[m] = lerpf(speeds[j], speeds[(j + 1) % n], u)
 	var probes := PackedVector2Array()
@@ -133,12 +131,6 @@ func _rebuild() -> void:
 	_shown.fill(GO)
 	_idx = -1
 	_scan.configure(_speed, HORIZON, STEP, MAX_BRAKE, ACCEL_MAX, ACCEL_FALL, ACCEL_MIN, RISE)
-
-
-static func _catmull(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, t: float) -> Vector2:
-	var t2 := t * t
-	var t3 := t2 * t
-	return 0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
 
 
 static func colour(r: float, at_limit: bool) -> Color:

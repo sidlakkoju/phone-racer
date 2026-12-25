@@ -93,11 +93,10 @@ func _sessions() -> void:
 	_check(race.ai_cars().size() == 2 and race.tune != null and is_equal_approx(race.tune.tire_grip, setup * 0.82),
 			"The grid uses a wet grip table entry")
 	var leader := race.ai_cars()[0]
-	var snapshot := race.capture_state()
 	race.save_state(90000)
 	drive.set_lighting(1)
 	var live_dry := race.line.lap_time
-	race.restore_state(90000, snapshot)
+	race.restore_state(90000)
 	await physics_frame
 	await physics_frame
 	_check(race.ai_cars()[0] == leader and race.native.model_lap() == live_dry and leader._inputs[11] == 0.0,

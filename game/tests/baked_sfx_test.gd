@@ -71,7 +71,7 @@ func _compare(baked: BakedSfx, tones: Array[float], label: String) -> void:
 			_check(got.flac.is_empty(), "%s: %s unpacks once" % [label, key])
 			if not e.has("bytes"):
 				_check(stored < got.bytes.size(), "%s: %s is smaller as FLAC (%d of %d bytes)" % [label, key, stored, got.bytes.size()])
-			var same := got.rate == clip.rate and got.stereo == clip.stereo and got.loop == clip.loop and got.frames == clip.frames and got.anchor == clip.anchor and got.bytes == clip.bytes
+			var same := got.rate == clip.rate and got.stereo == clip.stereo and got.loop == clip.loop and got.frames == clip.frames and got.bytes == clip.bytes
 			_check(same, "%s: %s matches the render" % [label, key])
 	_check(count == baked.clips.size(), "%s has %d clips, the render %d" % [label, baked.clips.size(), count])
 	var pcm := 0

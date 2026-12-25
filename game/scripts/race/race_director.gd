@@ -7,22 +7,12 @@ const ROWS := [
 	["Race", "race", "opponents", 1.0, 0.0, 11.0],
 	["Race", "race", "laps", 1.0, 1.0, 20.0],
 ]
-const NAMES := ["Vega", "Kato", "Reyes", "Novak", "Lind", "Okafor", "Moreau", "Sato", "Brandt", "Ilic", "Costa"]
-const COLORS := [
-	Color(0.15, 0.45, 0.95), Color(0.95, 0.75, 0.1), Color(0.1, 0.7, 0.4), Color(0.6, 0.25, 0.85),
-	Color(0.95, 0.45, 0.1), Color(0.1, 0.75, 0.85), Color(0.9, 0.9, 0.92), Color(0.2, 0.2, 0.25),
-	Color(0.85, 0.3, 0.55), Color(0.55, 0.7, 0.15), Color(0.45, 0.3, 0.2),
-]
-const BOT_COLOR := Color(0.85, 0.2, 0.15)
 const GHOST_BACK := 70.0
 const COUNTDOWN := 3.5
-const COOLDOWN_TIME := 40.0
 
 enum State { PRACTICE, COUNTDOWN, RACING, DONE }
 
 signal race_started
-signal race_finished
-signal competitor_finished(c: Competitor)
 signal line_built
 
 var track: RaceTrack
@@ -32,7 +22,6 @@ var competitors: Array[Competitor] = []
 var player: Competitor
 var player_car: Car
 var state := State.PRACTICE
-var clock := 0.0
 var race_clock := 0.0
 var laps := 3
 var level := 3.0
@@ -42,7 +31,6 @@ var lights := 0
 var seed_value := 1
 var finished_at := -1.0
 var bot_level := 0
-var draft_enabled := true
 var tune: TrackTune
 var built_grip := -1.0
 var hot_lap := false
@@ -153,7 +141,7 @@ func start_race(player_target: Car, ai_tuning: CarTuning = null) -> void:
 	build_line(base_tuning)
 	laps = int(settings.laps)
 	level = settings.ai_level
-	native.start_race(seed_value, settings.laps, settings.ai_level, settings.opponents, bot_level, player_car != null, draft_enabled)
+	native.start_race(seed_value, settings.laps, settings.ai_level, settings.opponents, bot_level, player_car != null)
 	_spawn(base_tuning, false)
 	race_started.emit()
 
@@ -200,10 +188,7 @@ func _spawn(base_tuning: CarTuning, ghost: bool) -> void:
 			var created := native.creation_index(i)
 			var def := _definition(base_tuning)
 			var p := settings.paint_for(roundi(settings.car))
-			if def != null:
-				c.color = def.paint(p) if c.is_player else def.paint(p + 1 + maxi(created, 0))
-			else:
-				c.color = BOT_COLOR if c.is_player else COLORS[maxi(created, 0) % COLORS.size()]
+			c.color = def.paint(p) if c.is_player else def.paint(p + 1 + maxi(created, 0))
 			var car := Car.new()
 			car.definition = def
 			car.tuning = base_tuning.duplicate()
@@ -228,26 +213,10 @@ func _spawn(base_tuning: CarTuning, ghost: bool) -> void:
 func _skill_of(i: int) -> AiSkill:
 	var a := native.skill(i)
 	var s := AiSkill.new()
-	if a.size() < 18:
-		return s
 	s.level = int(a[0])
 	s.level_value = a[1]
 	s.mu = a[2]
-	s.brake = a[3]
-	s.accel = a[4]
-	s.noise = a[5]
-	s.mistakes = a[6]
-	s.steer_rate = a[7]
-	s.omega = a[8]
-	s.aggression = a[9]
-	s.defend = a[10]
-	s.replan = a[11]
-	s.slip_ok = a[12]
-	s.racecraft = a[13] > 0.5
-	s.kr = a[14]
-	s.front_alpha = a[15]
-	s.edge_grip = a[16]
-	s.follows = a[17] > 0.5
+	s.replan = a[3]
 	return s
 
 
@@ -277,7 +246,6 @@ func in_race() -> bool:
 
 
 func _physics_process(delta: float) -> void:
-	clock += delta
 	if state == State.PRACTICE or competitors.is_empty():
 		return
 	_pack()
@@ -331,7 +299,6 @@ func _pack() -> void:
 
 
 func _apply(o: PackedFloat64Array) -> void:
-	var was := state
 	state = int(o[0]) as State
 	race_clock = o[1]
 	lights = int(o[3])
@@ -370,8 +337,6 @@ func _apply(o: PackedFloat64Array) -> void:
 		c.off_track = o[b + 20] > 0.5
 		c.off_track_count = int(o[b + 21])
 		c.resets = int(o[b + 22])
-		c.heading_error = o[b + 23]
-		c.rescue_pending = o[b + 24] > 0.5
 		var lap_count := int(o[b + 25])
 		while c.lap_times.size() < lap_count:
 			c.lap_times.append(native.lap_time(c.id, c.lap_times.size()))
@@ -395,12 +360,7 @@ func _apply(o: PackedFloat64Array) -> void:
 			dr.following = _at(int(o[b + 41]))
 			dr.mode = "cooldown" if o[b + 42] > 0.5 else "race"
 	while finish_order.size() < finished_count:
-		var c := _at(native.finish_order_at(finish_order.size()))
-		finish_order.append(c)
-		if c != null:
-			competitor_finished.emit(c)
-	if state == State.DONE and was != State.DONE:
-		race_finished.emit()
+		finish_order.append(_at(native.finish_order_at(finish_order.size())))
 
 
 func _at(i: int) -> Competitor:
@@ -426,17 +386,12 @@ func ai_cars() -> Array[Car]:
 	return _ai_cars
 
 
-func capture_state() -> Array:
-	return [clock]
-
-
 func save_state(frame: int) -> void:
 	if in_race():
 		native.save_state(frame)
 
 
-func restore_state(frame: int, s: Array) -> void:
-	clock = s[0]
+func restore_state(frame: int) -> void:
 	if not in_race() or not native.load_state(frame):
 		return
 	var o := native.snapshot()

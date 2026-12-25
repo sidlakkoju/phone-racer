@@ -34,17 +34,15 @@ static var _orphans: Array[Dictionary] = []
 
 static func tuning_key(t: CarTuning) -> String:
 	var parts := PackedStringArray()
-	for p in t.get_property_list():
-		if p["usage"] & PROPERTY_USAGE_SCRIPT_VARIABLE == 0:
-			continue
-		var v = t.get(p["name"])
+	for p in _key_props(t):
+		var v: Variant = t.get(p)
 		if v is float:
-			parts.append("%s=%.4f" % [p["name"], v])
+			parts.append("%s=%.4f" % [p, v])
 		elif v is PackedFloat32Array:
 			var items := PackedStringArray()
 			for x in v:
 				items.append("%.4f" % x)
-			parts.append("%s=[%s]" % [p["name"], ",".join(items)])
+			parts.append("%s=[%s]" % [p, ",".join(items)])
 	return ";".join(parts)
 
 
@@ -92,7 +90,7 @@ static func cached_tune(line: RacingLine, t: CarTuning) -> TrackTune:
 	return tune
 
 
-static func covered(t: CarTuning, line: RacingLine = null) -> bool:
+static func covered(t: CarTuning, line: RacingLine) -> bool:
 	var def := CarCatalog.find(t.car_id)
 	if def == null:
 		return false
@@ -101,13 +99,9 @@ static func covered(t: CarTuning, line: RacingLine = null) -> bool:
 	defaults.tire_grip = grip
 	if tuning_key(defaults) != tuning_key(t):
 		return false
-	# The shipped tune at grip 1.15 covers the built-in circuit only; a drawn track has none.
-	if absf(grip - 1.15) < 0.001 and (line == null or not line.track.custom):
-		return true
-	if line != null:
-		for tune in TrackTune.grip_table(line, t.car_id):
-			if absf(tune.tire_grip - grip) < 0.001:
-				return true
+	for tune in TrackTune.grip_table(line, t.car_id):
+		if absf(tune.tire_grip - grip) < 0.001:
+			return true
 	return false
 
 

@@ -109,16 +109,6 @@ static func peak(buf: PackedFloat32Array) -> float:
 	return p
 
 
-static func remove_dc(buf: PackedFloat32Array) -> void:
-	var sum := 0.0
-	var n := buf.size()
-	for i in n:
-		sum += buf[i]
-	var mean := sum / maxi(n, 1)
-	for i in n:
-		buf[i] -= mean
-
-
 static func scale(buf: PackedFloat32Array, g: float) -> void:
 	for i in buf.size():
 		buf[i] *= g

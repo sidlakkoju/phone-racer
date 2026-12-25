@@ -25,10 +25,8 @@ var front_slip := 0.0
 var rear_slip := 0.0
 var wheelspin := 0.0
 var lock := 0.0
-var tire_squeal := 0.0
 var abs_active := false
 var tc_active := false
-var tc_amount := 0.0
 
 var curb := 0.0
 var curb_hz := 0.0
@@ -82,7 +80,6 @@ func _physics_process(delta: float) -> void:
 	var peak_tan := tan(deg_to_rad(t.peak_slip_angle_deg))
 	var front_usage := (_lateral_usage(wheels[0], peak_tan) + _lateral_usage(wheels[1], peak_tan)) * 0.5
 	var rear_usage := (_lateral_usage(wheels[2], peak_tan) + _lateral_usage(wheels[3], peak_tan)) * 0.5
-	tc_amount = maxf(wheels[2].tc_cut, wheels[3].tc_cut)
 	var moving := clampf(spd / 8.0, 0.0, 1.0)
 	steer_weight = _aligning_feel(front_usage) * moving * float(wheels[0].grounded or wheels[1].grounded)
 	understeer = clampf((front_usage - 1.0) / 0.8, 0.0, 1.0) * moving
@@ -95,7 +92,6 @@ func _physics_process(delta: float) -> void:
 	var on_grass := 0
 	var on_gravel := 0
 	var grounded := 0
-	var on_road_slip := 0.0
 	for w in wheels:
 		var ratio := w.slip_ratio / t.peak_slip_ratio
 		if w.driven:
@@ -109,11 +105,8 @@ func _physics_process(delta: float) -> void:
 				on_grass += 1
 			elif w.surface_kind == RaceTrack.Surface.GRAVEL:
 				on_gravel += 1
-			else:
-				on_road_slip = maxf(on_road_slip, clampf((w.grip_usage - 0.9) / 1.0, 0.0, 1.0))
 	wheelspin = spin * clampf(spd / 2.0 + 0.3, 0.0, 1.0)
 	lock = locked * moving
-	tire_squeal = on_road_slip * clampf(spd / 6.0, 0.0, 1.0)
 	curb = float(on_curb) / 4.0 * clampf(spd / 5.0, 0.0, 1.0)
 	curb_hz = spd / CURB_RIDGE_SPACING
 	grass = float(on_grass) / 4.0 * clampf(spd / 4.0, 0.0, 1.0)

@@ -114,15 +114,6 @@ static func tap() -> void:
 		Input.vibrate_handheld(10, 0.45)
 
 
-static func lock_click() -> void:
-	var n := native()
-	if n != null and (n.is_ready() or n.start()):
-		n.transient(0.85, 0.9, 0.0)
-		n.transient(0.55, 0.6, 0.07)
-	elif OS.has_feature("mobile"):
-		Input.vibrate_handheld(18, 0.8)
-
-
 func _quiet() -> void:
 	var n := _shared
 	if n != null and n.is_ready():

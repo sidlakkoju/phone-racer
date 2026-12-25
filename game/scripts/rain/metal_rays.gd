@@ -154,7 +154,7 @@ func _process(_delta: float) -> void:
 	var frame := camera_packet(eye, drive.lighting().preset.key == "rain")
 	var count := 0
 	for car: Car in drive._marking_cars():
-		if not is_instance_valid(car) or not car.visuals or not car.is_visible_in_tree():
+		if not is_instance_valid(car) or not car.is_visible_in_tree():
 			continue
 		var pose := car.get_global_transform_interpolated()
 		if pose.origin.distance_squared_to(camera) > 72.0 * 72.0:

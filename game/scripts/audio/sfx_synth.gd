@@ -5,13 +5,12 @@ const RATE := 24000
 const CURB_RATES := [14.0, 36.0, 90.0]
 
 
-static func _clip(data: PackedFloat32Array, stereo: bool, loop: bool, anchor := 1.0) -> AudioClip:
+static func _clip(data: PackedFloat32Array, stereo: bool, loop: bool) -> AudioClip:
 	var clip := AudioClip.new()
 	clip.rate = RATE
 	clip.stereo = stereo
 	clip.loop = loop
 	clip.frames = data.size() / (2 if stereo else 1)
-	clip.anchor = anchor
 	clip.data = data
 	return clip
 
@@ -22,7 +21,7 @@ static func _rng(seed_value: int) -> RandomNumberGenerator:
 	return rng
 
 
-static func _stereo_noise_loop(seconds: float, seed_value: int, shape: Callable, shared := 0.35) -> PackedFloat32Array:
+static func _stereo_noise_loop(seconds: float, seed_value: int, shape: Callable, level: float, shared := 0.35) -> AudioClip:
 	var frames := int(seconds * RATE)
 	var extra := int(0.4 * RATE)
 	var rng := _rng(seed_value)
@@ -34,7 +33,15 @@ static func _stereo_noise_loop(seconds: float, seed_value: int, shape: Callable,
 		AudioDsp.add_scaled(raw, common, shared)
 		var out: PackedFloat32Array = shape.call(raw, rng)
 		channels.append(AudioDsp.seamless(out, frames))
-	return AudioDsp.interleave(channels[0], channels[1])
+	var data := AudioDsp.interleave(channels[0], channels[1])
+	AudioDsp.normalize_rms(data, level)
+	return _clip(data, true, true)
+
+
+static func _one_shot(buf: PackedFloat32Array, peak: float) -> AudioClip:
+	AudioDsp.fade_tail(buf, 0.3)
+	AudioDsp.normalize_peak(buf, peak)
+	return _clip(buf, false, false)
 
 
 static func wind_low() -> AudioClip:
@@ -45,9 +52,7 @@ static func wind_low() -> AudioClip:
 		for i in out.size():
 			out[i] *= 1.0 + 0.22 * gust[i] + 0.12 * buffet[i]
 		return out
-	var data := _stereo_noise_loop(5.2, 11, shape)
-	AudioDsp.normalize_rms(data, 0.16)
-	return _clip(data, true, true)
+	return _stereo_noise_loop(5.2, 11, shape, 0.16)
 
 
 static func wind_high() -> AudioClip:
@@ -58,9 +63,7 @@ static func wind_high() -> AudioClip:
 		for i in out.size():
 			out[i] *= 1.0 + 0.18 * flutter[i] + 0.2 * gust[i]
 		return out
-	var data := _stereo_noise_loop(4.7, 12, shape, 0.2)
-	AudioDsp.normalize_rms(data, 0.12)
-	return _clip(data, true, true)
+	return _stereo_noise_loop(4.7, 12, shape, 0.12, 0.2)
 
 
 static func road() -> AudioClip:
@@ -80,9 +83,7 @@ static func road() -> AudioClip:
 			var whirr := sin(TAU * phase) + 0.35 * sin(2.0 * TAU * phase)
 			out[i] = out[i] * (1.0 + 0.2 * rough[i] + 0.15 * slow[i]) + whirr * level * 0.16 * (1.0 + 0.4 * slow[i])
 		return out
-	var data := _stereo_noise_loop(4.3, 13, shape, 0.5)
-	AudioDsp.normalize_rms(data, 0.16)
-	return _clip(data, true, true)
+	return _stereo_noise_loop(4.3, 13, shape, 0.16, 0.5)
 
 
 static func hiss() -> AudioClip:
@@ -93,9 +94,7 @@ static func hiss() -> AudioClip:
 		for i in out.size():
 			out[i] *= 1.0 + 0.2 * grain[i] + 0.2 * slow[i]
 		return out
-	var data := _stereo_noise_loop(3.3, 14, shape, 0.2)
-	AudioDsp.normalize_rms(data, 0.12)
-	return _clip(data, true, true)
+	return _stereo_noise_loop(3.3, 14, shape, 0.12, 0.2)
 
 
 static func grass() -> AudioClip:
@@ -112,9 +111,7 @@ static func grass() -> AudioClip:
 			var lump := maxf(0.0, 0.35 + 0.9 * lumps[i] + 0.5 * wide[i])
 			out[i] = out[i] * (0.35 + 1.3 * lump * lump) + rustle[i] * (low_level / high_level) * 0.22 * grain[i] * grain[i] * 2.0
 		return out
-	var data := _stereo_noise_loop(4.9, 15, shape, 0.3)
-	AudioDsp.normalize_rms(data, 0.17)
-	return _clip(data, true, true)
+	return _stereo_noise_loop(4.9, 15, shape, 0.17, 0.3)
 
 
 # Gravel, after real recordings of cars on gravel roads and in circuit gravel traps
@@ -141,9 +138,7 @@ static func gravel_spray() -> AudioClip:
 		for i in n:
 			out[i] *= db_to_linear(4.0 * surge[i] + 3.5 * dig[i] + 1.2 * chatter[i])
 		return out
-	var data := _stereo_noise_loop(3.9, 18, shape, 0.25)
-	AudioDsp.normalize_rms(data, 0.15)
-	return _clip(data, true, true)
+	return _stereo_noise_loop(3.9, 18, shape, 0.15, 0.25)
 
 
 static func _gravel_roll(seconds: float, seed_value: int, bed_hz: float, grain_rate: float, grain_tau_ms: float, ping_rate: float) -> AudioClip:
@@ -232,9 +227,7 @@ static func _gravel_roll(seconds: float, seed_value: int, bed_hz: float, grain_r
 			var level := db_to_linear(0.6 * patches[k]) * (0.65 + 0.55 * l * l) * (1.0 + minf(activity[k], 1.5) * 0.3)
 			out[k] = bed[k] / bed_level * 0.55 * level + grains[k] / grain_level * 0.55 + thumps[k] / thump_level * 0.22 + air[k] / air_level * 0.025 * level + pings[k] / ping_level * 1.1
 		return out
-	var data := _stereo_noise_loop(seconds, seed_value, shape, 0.3)
-	AudioDsp.normalize_rms(data, 0.15)
-	return _clip(data, true, true)
+	return _stereo_noise_loop(seconds, seed_value, shape, 0.15, 0.3)
 
 
 static func _squeal(seconds: float, seed_value: int, partials: Array, flutter: float, tonal_mix: float, bed_low: float, bed_high: float, grain_hz: float, grain_depth: float, top: float) -> AudioClip:
@@ -342,7 +335,7 @@ static func curb(index: int) -> AudioClip:
 		AudioDsp.ola(buf, rear, thumps[rng.randi() % 5], amp * 0.6)
 	var data := AudioDsp.fold(buf, frames)
 	AudioDsp.normalize_rms(data, 0.17)
-	return _clip(data, false, true, rate_hz)
+	return _clip(data, false, true)
 
 
 static func _sweep(n: int, f_start: float, f_end: float, decay: float, attack: float) -> PackedFloat32Array:
@@ -374,9 +367,7 @@ static func bump(index: int) -> AudioClip:
 	var click := _slap(rng, 900.0, 0.004, 0.03)
 	AudioDsp.ola(buf, 0.0, click, 0.5 / maxf(AudioDsp.peak(click), 1e-9))
 	_rattle(buf, rng, 3, 0.01, 0.05, 0.12)
-	AudioDsp.fade_tail(buf, 0.3)
-	AudioDsp.normalize_peak(buf, 0.85)
-	return _clip(buf, false, false)
+	return _one_shot(buf, 0.85)
 
 
 static func land(index: int) -> AudioClip:
@@ -388,9 +379,7 @@ static func land(index: int) -> AudioClip:
 	var whump := _slap(rng, 320.0, 0.05, 0.25)
 	AudioDsp.ola(buf, 0.0, whump, 0.6 / maxf(AudioDsp.peak(whump), 1e-9))
 	_rattle(buf, rng, 7, 0.01, 0.16, 0.14)
-	AudioDsp.fade_tail(buf, 0.3)
-	AudioDsp.normalize_peak(buf, 0.9)
-	return _clip(buf, false, false)
+	return _one_shot(buf, 0.9)
 
 
 static func curb_hit(index: int) -> AudioClip:
@@ -401,9 +390,7 @@ static func curb_hit(index: int) -> AudioClip:
 	AudioDsp.add_scaled(buf, _sweep(n, 236.0, 228.0, 0.035, 0.0005), 0.5)
 	var crack := _slap(rng, 1700.0, 0.0035, 0.025)
 	AudioDsp.ola(buf, 0.0, crack, 0.8 / maxf(AudioDsp.peak(crack), 1e-9))
-	AudioDsp.fade_tail(buf, 0.3)
-	AudioDsp.normalize_peak(buf, 0.85)
-	return _clip(buf, false, false)
+	return _one_shot(buf, 0.85)
 
 
 static func offtrack() -> AudioClip:
@@ -416,9 +403,7 @@ static func offtrack() -> AudioClip:
 	var dirt := _slap(rng, 500.0, 0.09, 0.4)
 	AudioDsp.ola(buf, 0.02 * RATE, dirt, 0.45 / maxf(AudioDsp.peak(dirt), 1e-9))
 	_rattle(buf, rng, 8, 0.0, 0.22, 0.12)
-	AudioDsp.fade_tail(buf, 0.3)
-	AudioDsp.normalize_peak(buf, 0.9)
-	return _clip(buf, false, false)
+	return _one_shot(buf, 0.9)
 
 
 static func rejoin() -> AudioClip:
@@ -427,9 +412,7 @@ static func rejoin() -> AudioClip:
 	var buf := _sweep(n, 150.0, 90.0, 0.03, 0.0008)
 	var slap := _slap(rng, 1100.0, 0.006, 0.04)
 	AudioDsp.ola(buf, 0.0, slap, 0.6 / maxf(AudioDsp.peak(slap), 1e-9))
-	AudioDsp.fade_tail(buf, 0.3)
-	AudioDsp.normalize_peak(buf, 0.8)
-	return _clip(buf, false, false)
+	return _one_shot(buf, 0.8)
 
 
 static func shift(up: bool) -> AudioClip:
@@ -440,9 +423,7 @@ static func shift(up: bool) -> AudioClip:
 	for gap in gaps:
 		var click := _slap(rng, rng.randf_range(2000.0, 2900.0), 0.0018, 0.012)
 		AudioDsp.ola(buf, gap * RATE, click, 0.7 / maxf(AudioDsp.peak(click), 1e-9))
-	AudioDsp.fade_tail(buf, 0.3)
-	AudioDsp.normalize_peak(buf, 0.7)
-	return _clip(buf, false, false)
+	return _one_shot(buf, 0.7)
 
 
 static func chirp(index: int) -> AudioClip:
@@ -466,9 +447,7 @@ static func chirp(index: int) -> AudioClip:
 	for i in n:
 		var t := float(i) / RATE
 		out[i] *= (1.0 - exp(-t / 0.004)) * exp(-t / (0.05 + 0.02 * index))
-	AudioDsp.fade_tail(out, 0.3)
-	AudioDsp.normalize_peak(out, 0.75)
-	return _clip(out, false, false)
+	return _one_shot(out, 0.75)
 
 
 static func grip_tick() -> AudioClip:
@@ -476,6 +455,4 @@ static func grip_tick() -> AudioClip:
 	var n := int(0.06 * RATE)
 	var buf := _slap(rng, 1300.0, 0.008, 0.06)
 	AudioDsp.add_scaled(buf, _sweep(n, 260.0, 180.0, 0.012, 0.0008), AudioDsp.peak(buf) * 0.6)
-	AudioDsp.fade_tail(buf, 0.3)
-	AudioDsp.normalize_peak(buf, 0.6)
-	return _clip(buf, false, false)
+	return _one_shot(buf, 0.6)

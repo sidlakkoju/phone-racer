@@ -19,8 +19,6 @@ const TACH_DEG_PER_RPM := 0.0233
 const TACH_MAX_RPM := 10200.0
 const NEEDLE_FREQ := 55.0
 const NEEDLE_DAMPING := 0.6
-const READOUT_OFFSET := Vector3(-0.0016, 0.0025, 0.0187)
-const READOUT_SIZE := Vector2(0.0245, 0.0092)
 const REACH_FADE := 0.15
 const LOD_BIAS_OTHER := 0.5
 const CABIN_PARTS := ["interior", "steering", "tach", "seat_", "dash", "screen", "door_card", "copv_cabin"]
@@ -46,7 +44,6 @@ var drl_material: StandardMaterial3D
 var steering_wheel: Node3D
 var tach_needle: Node3D
 var needle_rpm := 0.0
-var readout: Label3D
 var actuators: Actuators
 var suspension: Suspension
 var _steering_rest: Transform3D
@@ -59,14 +56,12 @@ var _steer_smoothing := 0.035
 var _tach_rest: Transform3D
 var _tach_axis := Vector3.UP
 var _needle_vel := 0.0
-var _readout_key := -1
 var interior_view := false
 var _brake_lit := -1
 var _reverse_lit := -1
 var _screen: MeshInstance3D
 var _instruments: SubViewport
 var _cabin: Array[MeshInstance3D] = []
-var _cabin_reach := PackedFloat32Array()
 var _glass: Array[MeshInstance3D] = []
 # The web's paint coat (car_finish.gd): wanted on the watched car, and on now.
 var _coat_watched := true
@@ -135,8 +130,6 @@ func build(def: CarDefinition, tuning: CarTuning, wheels: Array, paint: Color, s
 	elif def.id == "gt3rs":
 		_gt3rs_white = def.paint(def.default_paint)
 		_screen = _find(scene, "screen_gt3rs") as MeshInstance3D
-	if tach_needle != null and _screen == null:
-		_build_readout()
 	_setup_materials(paint, def.id == "roadster")
 	_setup_visibility()
 	if solid_shadow:
@@ -221,58 +214,6 @@ func update(car: Car, delta: float) -> void:
 		steering_wheel.transform = Transform3D(Basis(_steering_axis, angle) * _steering_rest.basis, _steering_rest.origin)
 	if tach_needle != null:
 		_update_needle(car.engine_rpm, delta)
-	if readout != null:
-		_update_readout(car)
-
-
-func _build_readout() -> void:
-	var b := _tach_rest.basis.orthonormalized()
-	var face := Basis(b.x, -b.z, b.y)
-	var xf := Transform3D(face, _tach_rest.origin + b * READOUT_OFFSET)
-	var parent := tach_needle.get_parent()
-	var back := MeshInstance3D.new()
-	back.name = "tach_readout_back"
-	var quad := QuadMesh.new()
-	quad.size = READOUT_SIZE
-	var dark := StandardMaterial3D.new()
-	dark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dark.albedo_color = Color(0.015, 0.016, 0.02)
-	quad.material = dark
-	back.mesh = quad
-	back.transform = xf
-	back.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(back)
-	readout = Label3D.new()
-	readout.name = "tach_readout"
-	readout.transform = xf.translated_local(Vector3(0, 0, 0.0004))
-	readout.pixel_size = 0.00005
-	readout.font = Graphite.display()
-	readout.font_size = 128
-	readout.outline_size = 0
-	readout.modulate = Color(0.9, 0.92, 0.95)
-	readout.shaded = false
-	readout.double_sided = false
-	readout.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
-	readout.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	readout.text = ""
-	parent.add_child(readout)
-	for n in [back, readout]:
-		n.set_meta("gfx_reach", 45.0)
-		_reach(n)
-
-
-func _update_readout(car: Car) -> void:
-	if not interior_view:
-		if _readout_key != -2:
-			_readout_key = -2
-			readout.text = ""
-		return
-	var shown := int(roundf(SpeedUnits.from_mps(absf(car.speed))))
-	var key := (shown * 16 + clampi(car.gear + 1, 0, 15)) * 2 + int(SpeedUnits.metric)
-	if key == _readout_key:
-		return
-	_readout_key = key
-	readout.text = "%s   %d" % ["R" if car.gear < 0 else ("N" if car.gear == 0 else str(car.gear)), shown]
 
 
 func _update_needle(rpm: float, delta: float) -> void:
@@ -330,7 +271,7 @@ func _setup_materials(paint: Color, roadster: bool) -> void:
 					if roadster:
 						_roadster_paint = m
 					else:
-						# Legacy models rely on the original shared paint defaults.
+						# The GT3 RS paint's finish. The Roadster's comes from its model.
 						paint_material.roughness = 0.32
 						paint_material.clearcoat_enabled = true
 						paint_material.clearcoat = 1.0
@@ -440,7 +381,6 @@ func _setup_visibility() -> void:
 			reach = 120.0
 		if cabin and not n.begins_with("tach"):
 			_cabin.append(mi)
-			_cabin_reach.append(reach)
 		if reach > 0.0:
 			mi.set_meta("gfx_reach", reach)
 			_reach(mi)

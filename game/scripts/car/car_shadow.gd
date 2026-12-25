@@ -188,24 +188,7 @@ static func _hull_points(points: PackedVector3Array) -> PackedVector3Array:
 	var corners := shape.points
 	if corners.size() <= DIRECTIONS:
 		return corners
-	var picked := {}
-	var golden := PI * (3.0 - sqrt(5.0))
-	for i in DIRECTIONS:
-		var y := 1.0 - 2.0 * (float(i) + 0.5) / float(DIRECTIONS)
-		var r := sqrt(maxf(0.0, 1.0 - y * y))
-		var d := Vector3(cos(golden * i) * r, y, sin(golden * i) * r)
-		var best := 0
-		var best_dot := -INF
-		for k in corners.size():
-			var v := corners[k].dot(d)
-			if v > best_dot:
-				best_dot = v
-				best = k
-		picked[best] = true
-	var out := PackedVector3Array()
-	for k: int in picked:
-		out.append(corners[k])
-	return out
+	return CarHull._support_points(corners, DIRECTIONS)
 
 
 ## The points drawn INSET in from the sides and the top of their bounds.
@@ -225,7 +208,7 @@ static func _inset(points: PackedVector3Array) -> PackedVector3Array:
 
 
 ## The faces of the points' convex hull, each wound counter-clockwise seen from
-## outside (incremental hull; the points are the hull's ~100 support points).
+## outside (incremental hull; the points are at most DIRECTIONS support points).
 static func convex_hull(points: PackedVector3Array) -> Array[Vector3i]:
 	var out: Array[Vector3i] = []
 	var n := points.size()

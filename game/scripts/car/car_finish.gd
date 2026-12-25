@@ -16,20 +16,12 @@ extends RefCounted
 # Compatibility draws all six faces in one frame, which costs the web version
 # whole frames each time it updates.
 #
-# The values are matched to the desktop's Forward+ paint on white, red and
-# black under the sunny and golden skies.
+# The coat's values (the defaults in car_coat.gdshader) and the glass below are
+# matched to the desktop's Forward+ paint on white, red and black under the
+# sunny and golden skies.
 #
 # The desktop and iOS apps keep the asset's paint and window tint.
 
-const COAT := 1.0
-const COAT_ROUGHNESS := 0.05
-# The coat's sky reflection as a fraction of a plain 4% dielectric's: low,
-# because Compatibility blends each pass in sRGB (see car_coat.gdshader).
-const SKY_GAIN := 0.25
-# The reflection's height (sine of its elevation) from all road to all sky.
-const HORIZON := Vector2(-0.1, 0.8)
-# How far the paint gives way to the road where its reflection looks down.
-const GROUND := 0.25
 # Dark, glossy glass in place of the model's bronze-tinted mirror glass. Its
 # reflection is weak for the same reason as the coat's.
 const GLASS_TINT := Color(0.018, 0.02, 0.024)
@@ -46,11 +38,10 @@ static func active() -> bool:
 	return Graphics.web()
 
 
-## Turns a car's paint into the web paint, with the coat pass on or off.
-static func paint(m: BaseMaterial3D, coated := true) -> void:
-	if not m.has_meta("finish_clearcoat"):
-		m.set_meta("finish_clearcoat", m.clearcoat_enabled)
-	set_coat(m, coated)
+## Turns a car's paint into the web paint, with the coat pass on.
+static func paint(m: BaseMaterial3D) -> void:
+	m.set_meta("finish_clearcoat", m.clearcoat_enabled)
+	set_coat(m, true)
 
 
 ## Puts the coat pass on a paint material, or takes it off. The coat takes over
@@ -66,11 +57,6 @@ static func coat() -> ShaderMaterial:
 		_coat = ShaderMaterial.new()
 		_coat.resource_name = "paint_coat"
 		_coat.shader = load("res://scripts/car/car_coat.gdshader")
-		_coat.set_shader_parameter("coat", COAT)
-		_coat.set_shader_parameter("coat_roughness", COAT_ROUGHNESS)
-		_coat.set_shader_parameter("sky_gain", SKY_GAIN)
-		_coat.set_shader_parameter("horizon", HORIZON)
-		_coat.set_shader_parameter("ground", GROUND)
 	return _coat
 
 

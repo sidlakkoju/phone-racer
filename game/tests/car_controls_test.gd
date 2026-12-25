@@ -114,14 +114,14 @@ func _physics_process(delta: float) -> bool:
 				_check(picker.controls().size() == 8, "picker finds every part's meshes")
 				for id: String in ["wing", "door_l", "trunk", "headlights", "bargeboards"]:
 					var at := cam.unproject_position(picker.anchor(id, cam))
-					var got: Variant = picker.pick(cam, at)
+					var got: Variant = picker.pick_hit(cam, at).get("control")
 					_check(got == id, "click on %s picks %s" % [id, got])
-				_check(picker.pick(cam, Vector2(5, 5)) == null, "click on the sky picks nothing")
+				_check(picker.pick_hit(cam, Vector2(5, 5)).is_empty(), "click on the sky picks nothing")
 				# The fans sit in the duct at the tail, seen from behind.
 				var tail := car.global_transform * Vector3(1.5, 0.9, 6.0)
 				cam.global_transform = Transform3D(Basis.looking_at(car.global_transform * Vector3(0, 0.3, 2.0) - tail, Vector3.UP), tail)
 				var fans := cam.unproject_position(picker.anchor("fans", cam))
-				_check(picker.pick(cam, fans) == "fans", "click on the fan duct picks the fans")
+				_check(picker.pick_hit(cam, fans).get("control") == "fans", "click on the fan duct picks the fans")
 				var r := picker.screen_rect(cam)
 				_check(r.size.x > 100.0 and r.size.y > 40.0, "car outline on screen %s" % r)
 				_next("done")

@@ -123,7 +123,7 @@ func _check() -> void:
 		_fail("clock %s vs %.1f" % [m["clock"], director.race_clock])
 	if not last_codes.is_empty() and codes != last_codes:
 		order_changes += 1
-		print("t=%5.1f  %s" % [director.race_clock, " ".join(board.lines(m))])
+		print("t=%5.1f  %s" % [director.race_clock, m])
 	last_codes = codes
 	var live := board.model
 	if live.get("kind", "") == "race" and (live["rows"] as Array).size() != rows.size():
@@ -145,7 +145,7 @@ func _finish() -> void:
 	for s in ["grid", "race", "finish"]:
 		if not seen_states.has(s):
 			_fail("never saw state %s" % s)
-	print("\n".join(board.lines(m)))
+	print(m)
 	print("checks %d, order changes on the board %d, failures %d" % [checks, order_changes, failures])
 	print("PASS" if failures == 0 else "FAILED")
 	quit(0 if failures == 0 else 1)

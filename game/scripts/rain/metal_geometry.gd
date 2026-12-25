@@ -49,7 +49,7 @@ func car_key(car: Car) -> String:
 
 
 func car_mesh(car: Car) -> Array:
-	if not car.visuals or car.definition == null or not car.is_inside_tree():
+	if car.definition == null or not car.is_inside_tree():
 		return []
 	var key := car_key(car)
 	if not _cars.has(key):

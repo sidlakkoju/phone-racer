@@ -107,13 +107,13 @@ static func _collect(node: Node, parent: Transform3D, out: PackedVector3Array) -
 		_collect(child, xf, out)
 
 
-static func _support_points(points: PackedVector3Array) -> PackedVector3Array:
+static func _support_points(points: PackedVector3Array, count := DIRECTIONS) -> PackedVector3Array:
 	if points.is_empty():
 		return points
 	var picked := {}
 	var golden := PI * (3.0 - sqrt(5.0))
-	for i in DIRECTIONS:
-		var y := 1.0 - 2.0 * (float(i) + 0.5) / float(DIRECTIONS)
+	for i in count:
+		var y := 1.0 - 2.0 * (float(i) + 0.5) / float(count)
 		var r := sqrt(maxf(0.0, 1.0 - y * y))
 		var d := Vector3(cos(golden * i) * r, y, sin(golden * i) * r)
 		var best := 0

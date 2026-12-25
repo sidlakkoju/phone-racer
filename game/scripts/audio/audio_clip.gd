@@ -6,7 +6,6 @@ var rate := 32000
 var stereo := false
 var loop := true
 var frames := 0
-var anchor := 1.0
 var data := PackedFloat32Array()
 var bytes := PackedByteArray()
 ## Baked clips (rain on all platforms and other effects on web) arrive as FLAC.
