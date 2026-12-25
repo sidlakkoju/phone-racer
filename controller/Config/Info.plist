@@ -14,8 +14,7 @@
 	<true/>
 	<key>UIAppFonts</key>
 	<array>
-		<string>BigShouldersDisplay-Black.ttf</string>
-		<string>BigShouldersDisplay-ExtraBold.ttf</string>
+		<string>RoadsterDisplay.ttf</string>
 		<string>JetBrainsMono-Medium.ttf</string>
 		<string>JetBrainsMono-Bold.ttf</string>
 		<string>InterTight-Bold.ttf</string>

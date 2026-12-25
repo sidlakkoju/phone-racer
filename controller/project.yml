@@ -24,6 +24,8 @@ targets:
         excludes:
           - Models
           - Models/**
+      - path: ../game/ui/fonts/RoadsterDisplay.ttf
+        buildPhase: resources
       - path: PhoneRacer/Models
         type: folder
         buildPhase: resources

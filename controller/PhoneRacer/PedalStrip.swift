@@ -63,7 +63,9 @@ final class PedalStripView: UIView {
         fill.isHidden = true
         layer.addSublayer(track)
         track.addSublayer(fill)
-        number.font = UIFont(name: "BigShouldersDisplay-Black", size: 46) ?? .systemFont(ofSize: 46, weight: .black)
+        number.font = UIFont(name: Gr.displayName, size: 40) ?? .monospacedDigitSystemFont(ofSize: 40, weight: .bold)
+        number.adjustsFontSizeToFitWidth = true
+        number.minimumScaleFactor = 0.6
         number.textAlignment = .center
         number.text = "0%"
         label.text = kind.title

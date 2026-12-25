@@ -116,7 +116,7 @@ struct MenuView: View {
     private var topBar: some View {
         HStack(spacing: 10) {
             Text("ROADSTER RACING")
-                .font(Gr.title(17)).slanted()
+                .font(Gr.display(16))
                 .grLegible()
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
@@ -146,7 +146,7 @@ struct MenuView: View {
                     store.go(to: s)
                 } label: {
                     Text(s.uppercased())
-                        .font(Gr.title(14)).slanted()
+                        .font(Gr.display(13))
                         .foregroundStyle(i == step ? Gr.ink : Color(white: 0.81))
                         .frame(width: w, height: 28)
                         .contentShape(Rectangle())
@@ -351,12 +351,13 @@ struct PrimaryButton: View {
     var body: some View {
         Button(action: action) {
             Text(title.uppercased())
-                .font(Gr.title(19)).slanted()
+                .font(Gr.display(17))
                 .foregroundStyle(Gr.ink)
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .padding(.horizontal, 24)
                 .frame(height: height)
-                .background(Capsule().fill(enabled ? Gr.cream : Color(white: 0.5)))
+                .background(Rectangle().fill(enabled ? Gr.cream : Color(white: 0.5)))
                 .shadow(color: .black.opacity(0.4), radius: 12, y: 8)
                 .contentTransition(.interpolate)
                 .animation(Gr.spring, value: title)
@@ -432,21 +433,24 @@ struct CarStepPanel: View {
         if let car = store.car {
             VStack(alignment: .leading, spacing: 5) {
                 Text(car.name.contains(" ") ? String(car.name.prefix { $0 != " " }).uppercased() : "ROADSTER RACING")
-                    .stamp(13, selected: true)
+                    .font(Gr.display(17))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .grLegible()
                 Text(car.shortName)
-                    .font(Gr.title(48)).slanted()
+                    .font(Gr.display(45))
                     .minimumScaleFactor(0.6)
                     .lineLimit(1)
-                    .grExtruded()
+                    .grLegible()
                 Spacer(minLength: 4)
                 Text(car.stats.map { $0.1.uppercased() }.joined(separator: "  /  "))
-                    .font(Gr.title(14)).slanted()
+                    .font(Gr.title(14, heavy: false))
                     .minimumScaleFactor(0.65)
                     .lineLimit(1)
                     .grLegible()
                 if car.paints.indices.contains(store.state.paint) {
                     Text(car.paints[store.state.paint].name.uppercased())
-                        .font(Gr.title(13)).slanted().grLegible()
+                        .font(Gr.title(13, heavy: false)).grLegible()
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
@@ -640,8 +644,8 @@ struct TrackHero: View {
         if let track = store.track {
             VStack(alignment: .trailing, spacing: 8) {
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(track.name.uppercased())
-                        .font(Gr.title(26)).slanted()
+                    Text(track.drawn ? track.name : track.name.uppercased())
+                        .font(track.drawn ? Gr.title(24) : Gr.display(24))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                         .grLegible()
@@ -829,11 +833,11 @@ struct ModeHero: View {
                 .grLegible()
             HStack(alignment: .lastTextBaseline, spacing: 6) {
                 Text("\(field)")
-                    .font(Gr.title(48)).slanted()
-                    .grExtruded()
+                    .font(Gr.display(45))
+                    .grLegible()
                     .contentTransition(.numericText(value: Double(field)))
                 Text(race ? "CARS · \(s.laps) LAPS" : "CAR · \(subtitle(s.mode, lot: store.modes.contains("topspeed")))")
-                    .font(Gr.title(13)).slanted().grLegible()
+                    .font(Gr.title(13, heavy: false)).grLegible()
                     .foregroundStyle(Gr.cream)
                     .contentTransition(.numericText())
             }
@@ -881,7 +885,7 @@ struct TrackDialogView: View {
                 .onTapGesture { onFinish(nil) }
             VStack(alignment: .leading, spacing: 12) {
                 Text(dialog.kind == .rename ? "Rename track" : "Delete \(dialog.name)?")
-                    .font(Gr.title(20))
+                    .font(dialog.kind == .rename ? Gr.display(18) : Gr.title(18))
                 if dialog.kind == .rename {
                     TextField("Track name", text: $text)
                         .font(Gr.mono(14))
@@ -904,8 +908,7 @@ struct TrackDialogView: View {
                         onFinish(nil)
                     } label: {
                         Text("CANCEL")
-                            .font(Gr.mono(12))
-                            .tracking(1)
+                            .font(Gr.display(14))
                             .frame(maxWidth: .infinity)
                             .frame(height: 40)
                             .background(Capsule().fill(Color.white.opacity(0.12)))
@@ -915,8 +918,8 @@ struct TrackDialogView: View {
                         haptics.tap()
                         onFinish(dialog.kind == .rename ? text : dialog.trackID)
                     } label: {
-                        Text(dialog.kind == .rename ? "Rename" : "Delete")
-                            .font(Gr.title(15))
+                        Text(dialog.kind == .rename ? "RENAME" : "DELETE")
+                            .font(Gr.display(14))
                             .foregroundStyle(dialog.kind == .rename ? Gr.ink : .white)
                             .frame(maxWidth: .infinity)
                             .frame(height: 40)

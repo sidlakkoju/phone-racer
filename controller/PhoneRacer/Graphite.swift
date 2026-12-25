@@ -22,8 +22,11 @@ enum Gr {
     static let glide = Animation.spring(response: 0.55, dampingFraction: 0.86)
     static let snap = Animation.spring(response: 0.26, dampingFraction: 0.62)
 
-    static func display(_ size: CGFloat, black: Bool = true) -> Font {
-        .custom(black ? "BigShouldersDisplay-Black" : "BigShouldersDisplay-ExtraBold", fixedSize: size)
+    // Same file as the game and web launch screen. UIKit needs its PostScript name.
+    static let displayName = "RoadsterDisplay-Bold"
+
+    static func display(_ size: CGFloat) -> Font {
+        .custom(displayName, fixedSize: size)
     }
 
     static func mono(_ size: CGFloat, bold: Bool = true) -> Font {
@@ -65,42 +68,22 @@ struct GrGlass: ViewModifier {
     }
 }
 
-struct GrExtruded: ViewModifier {
-    var depth = 3
-
-    func body(content: Content) -> some View {
-        content
-            .shadow(color: Color(white: 0.27), radius: 0, x: 1, y: 1)
-            .shadow(color: Color(white: depth > 1 ? 0.2 : 0), radius: 0, x: depth > 1 ? 1 : 0, y: depth > 1 ? 1 : 0)
-            .shadow(color: Color(white: depth > 2 ? 0.13 : 0), radius: 0, x: depth > 2 ? 1 : 0, y: depth > 2 ? 1 : 0)
-            .shadow(color: .black.opacity(0.55), radius: 9, x: 5, y: 8)
-    }
-}
-
 extension View {
-    func slanted() -> some View {
-        transformEffect(CGAffineTransform(a: 1, b: 0, c: -0.17, d: 1, tx: 3, ty: 0))
-    }
-
     func stamp(_ size: CGFloat = 14, selected: Bool = false) -> some View {
-        font(Gr.title(size)).slanted()
+        font(Gr.display(size))
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .foregroundStyle(selected ? Gr.ink : Gr.cream)
             .padding(.horizontal, 14)
             .frame(height: 36)
             .background {
-                Capsule().fill(selected ? Gr.cream : Gr.ink)
+                Rectangle().fill(selected ? Gr.cream : Gr.ink)
                     .shadow(color: .black.opacity(0.5), radius: 0, y: 3)
             }
     }
 
     func grGlass(_ radius: CGFloat = 20, opacity: Double = 0.62) -> some View {
         modifier(GrGlass(radius: radius, opacity: opacity))
-    }
-
-    func grExtruded(_ depth: Int = 3) -> some View {
-        modifier(GrExtruded(depth: depth))
     }
 
     func grLegible() -> some View {
@@ -142,7 +125,7 @@ struct LeaderRow: View {
                 .lineLimit(1)
                 .layoutPriority(2)
         }
-        .font(Gr.title(size + 1, heavy: on).italic())
+        .font(Gr.title(size + 1, heavy: on))
         .foregroundStyle(on ? Gr.ink : Gr.soft)
     }
 }
