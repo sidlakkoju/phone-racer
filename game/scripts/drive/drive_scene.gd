@@ -556,6 +556,7 @@ func _poll_build() -> bool:
 		WorkerThreadPool.wait_for_task_completion(_next_task)
 		_next_task = -1
 		if _queued.is_empty():
+			_next_track.prepare_terrain_space()
 			# Keep the loading card live while the main thread places the scenery.
 			_pacer = BuildPacer.new()
 			_finish_track(_next_track, _pacer)

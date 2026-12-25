@@ -540,14 +540,19 @@ func build_terrain_collision() -> void:
 	var col := CollisionShape3D.new()
 	col.shape = shape
 	body.add_child(col)
-	if not Thread.is_main_thread():
-		# Jolt cooks the terrain mesh when it first enters a space. Use a
-		# private space on the build worker so the live race is unaffected.
-		var space := PhysicsServer3D.space_create()
-		PhysicsServer3D.body_set_space(body.get_rid(), space)
-		PhysicsServer3D.body_set_space(body.get_rid(), RID())
-		PhysicsServer3D.free_rid(space)
 	add_child(body)
+
+
+## Cook the detached terrain on the main thread in its own frame before scenery
+## and tree entry. The project runs the physics server on the main thread.
+func prepare_terrain_space() -> void:
+	var body := get_node_or_null("TerrainBody") as StaticBody3D
+	if body == null:
+		return
+	var space := PhysicsServer3D.space_create()
+	PhysicsServer3D.body_set_space(body.get_rid(), space)
+	PhysicsServer3D.body_set_space(body.get_rid(), RID())
+	PhysicsServer3D.free_rid(space)
 
 
 func _build_shadow_caster() -> void:
