@@ -60,13 +60,13 @@ def build_struct_concrete():
     joint = np.exp(-(np.minimum(fx, 1 - fx) * 1024 / 3.0) ** 2)
     alb = mix(alb, (0.24, 0.23, 0.22), joint * 0.7)
     hm -= joint * 3.5
-    pts = [(256 + 512 * i, 256 + 512 * j, 9.0) for i in range(4) for j in range(4)]
+    pts = [(256 + 512 * i, 256 + 512 * j) for i in range(4) for j in range(4)]
     hole = discs(W, W, pts, 9, 1.2)
     rim = np.clip(discs(W, W, pts, 14, 2.5) - hole, 0, 1)
     alb = mix(alb, (0.14, 0.135, 0.13), hole * 0.9)
     alb = mix(alb, (0.7, 0.69, 0.66), rim * 0.25)
     hm -= hole * 4.0
-    pores = discs(W, W, [(rng.uniform(0, W), rng.uniform(0, W), 0) for _ in range(900)], 2, 0.6)
+    pores = discs(W, W, [(rng.uniform(0, W), rng.uniform(0, W)) for _ in range(900)], 2, 0.6)
     alb = mix(alb, (0.25, 0.24, 0.23), pores * 0.7)
     hm -= pores * 1.5
     n1 = noise(W, W, 4, 4, 413, 5)
@@ -176,9 +176,9 @@ def build_structures():
         rough = 0.42 + n1 * 0.2
         metal = np.zeros((h, W), np.float32)
         hm = np.zeros((h, W), np.float32)
-        pts = [(64 + 128 * i, (1 - r) * h, 0) for i in range(16) for r in rows]
+        pts = [(64 + 128 * i, (1 - r) * h) for i in range(16) for r in rows]
         head = discs(W, h, pts, 11, 1.0)
-        shade = np.clip(discs(W, h, [(p[0], p[1] + 5, 0) for p in pts], 14, 2.5) - head, 0, 1)
+        shade = np.clip(discs(W, h, [(p[0], p[1] + 5) for p in pts], 14, 2.5) - head, 0, 1)
         alb = mix(alb, alb * 0.55, shade * 0.6)
         alb = mix(alb, alb * 1.25, head * 0.5)
         hm += discs(W, h, pts, 11, 2.2) * 5.0
