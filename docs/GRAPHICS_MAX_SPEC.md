@@ -38,7 +38,7 @@ Choose **Path** after Ultra RT or use `GFX_TIER=path`. It uses the same hardware
 
 - **Cloud shadows.** The clouds cast no shadows on the hills, so they are lit perfectly evenly. Use a scrolling soft mask sampled in world space by the terrain, road and furniture shaders, multiplying direct sun only.
 - **Tyre smoke and dust.** Lock-ups and slides leave marks but nothing in the air. Feed one shared `GPUParticles3D` per effect from every car's wheels, with strength from the same slip and lock values that drive the tyre marks.
-- **Gravel parallax.** The gravel is a flat plane. Its height is already packed in `gravel_nh`, which could drive parallax occlusion mapping within 20 m (8 to 32 layers, an estimated 0.5–1 ms where gravel fills the view).
+- **Gravel parallax.** The pebbles and ruts are only shading on a smooth surface. Their height is already packed in `gravel_nh`, which could drive parallax occlusion mapping within 20 m (8 to 32 layers, an estimated 0.5–1 ms where gravel fills the view).
 - **Persistent rubber.** Marks fade after 90 s, where real rubber stays for the session and the line builds up. Drawing them into track-space textures (`DrawableTexture2D`, about 2 cm per texel) that the road shader reads would let rubber change roughness and normals too, and cost nothing per mark.
 - **HDR output.** On displays that support it (`display/window/hdr/request_hdr_output`, `use_hdr_2d`), sun glints and brake lights could exceed paper white. The engine documents the Soft Light glow blend as incompatible with it. Check the HUD's brightness.
 - **Heat haze.** A refraction layer over the road beyond 60 m in the sunny preset, and behind exhausts.

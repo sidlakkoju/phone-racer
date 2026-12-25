@@ -12,4 +12,5 @@
 - Manual shifting with a gesture that does not lift a thumb off the pedals.
 - A flat, half-transparent racing line. The raised chevrons cover the road and the curb the player is aiming at, most of all in the bumper and cockpit views.
 - A crowd in the grandstands and marshals at the marshal posts. Both are empty, so the circuit doesn't look like a race day.
+- More overtaking after lap 1. Races are still somewhat processional.
 - A less bunched first corner. In the December 2026 review the field took the first hairpin at 12 to 50 km/h nose to tail, more like traffic than a race start.
