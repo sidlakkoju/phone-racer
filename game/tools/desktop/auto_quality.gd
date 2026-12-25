@@ -44,7 +44,7 @@ func observe(seconds: float, tier: int) -> int:
 	if too_slow:
 		ceiling = maxi(0, tier - 1)
 		next = ceiling
-	elif tier < ceiling and fps >= 60.0:
+	elif tier < ceiling:
 		next += 1
 	pause()
 	return next
