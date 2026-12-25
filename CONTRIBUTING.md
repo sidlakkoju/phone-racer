@@ -19,7 +19,7 @@ Several people and agents work on this repo at the same time, so every change go
    git worktree add ../phone-racer-<topic> -b <your-name>/<topic> origin/main
    ```
 
-   A new worktree has no native library or Godot import cache yet. Run `tools/build_native.sh` and `godot --headless --path game --import` in it first.
+   A new worktree has no native library or Godot import cache yet. Run `tools/setup_worktree.sh` in it first, and again after a rebase. It builds the library and imports the assets, reusing what other checkouts already built, so it usually takes seconds.
 
    Put builds, captures, exports, test profiles and extra checkouts in `logs/` or in a folder from `tools/scratch.sh new <topic>`, never in `/tmp`. On Linux `/tmp` is usually RAM, and what you leave there takes memory from everyone until it is deleted. Remove your folder when you finish. `tools/scratch.sh list` shows what is taking space, and `tools/scratch.sh clean` deletes scratch folders idle for three days.
 
