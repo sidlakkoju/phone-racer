@@ -26,6 +26,7 @@ static var _thumbs := {}
 var drive: DriveScene
 var focus := 0
 var dialog := {}
+var dialog_focus := 0
 var _dragging := false
 var _drag_moved := 0.0
 var _scroll_drag := false
@@ -153,9 +154,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		match key.physical_keycode:
 			KEY_ESCAPE:
 				close_dialog()
+			KEY_LEFT, KEY_UP:
+				dialog_focus = maxi(dialog_focus - 1, 0)
+			KEY_RIGHT, KEY_DOWN:
+				dialog_focus = mini(dialog_focus + 1, dialog_actions().size() - 1)
 			KEY_ENTER, KEY_KP_ENTER:
 				if not key.is_echo():
-					confirm_dialog()
+					(dialog_actions()[dialog_focus] as Callable).call()
 		get_viewport().set_input_as_handled()
 		return
 	if pair_open and key.physical_keycode in [KEY_ESCAPE, KEY_BACKSPACE, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_A, KEY_D, KEY_R, KEY_F2, KEY_DELETE, KEY_X]:
@@ -1018,6 +1023,7 @@ func open_dialog(kind: String, id: String) -> void:
 	if not TrackCatalog.is_drawn(id):
 		return
 	dialog = {"kind": kind, "id": id}
+	dialog_focus = 1
 	springs.snap("dialog", 0.0)
 	if kind == "rename":
 		if _name_edit == null:
@@ -1036,6 +1042,19 @@ func close_dialog() -> void:
 	if _name_edit != null:
 		_name_edit.release_focus()
 		_name_edit.visible = false
+
+
+## What each button of the open dialog does, from left to right.
+func dialog_actions() -> Array[Callable]:
+	if dialog["kind"] == "manage":
+		return [close_dialog, open_dialog.bind("rename", dialog["id"]), open_dialog.bind("delete", dialog["id"])]
+	return [close_dialog, confirm_dialog]
+
+
+## A ring around the button that Enter or the phone's Select will press.
+func _dialog_ring(i: int, r: Rect2) -> void:
+	if i == dialog_focus and (not touch_ui() or drive.receiver.connected):
+		draw_rect(r.grow(6), a(TEXT), false, 3.0)
 
 
 func confirm_dialog() -> void:
@@ -1093,6 +1112,8 @@ func _dialog() -> void:
 		label(d.position + Vector2(30, 130), "This can't be undone.", 16, Graphite.MUTED, 500, d.size.x - 60)
 	var bw := 176.0
 	var by := d.end.y - 30.0 - 56.0
+	for i in 2:
+		_dialog_ring(i, Rect2(Vector2(d.end.x - 30 - bw * (2 - i) - 12 * (1 - i), by), Vector2(bw, 56)))
 	button(Rect2(Vector2(d.end.x - 30 - bw * 2 - 12, by), Vector2(bw, 56)), "CANCEL", close_dialog, false, true, "cancel")
 	if rename:
 		button(Rect2(Vector2(d.end.x - 30 - bw, by), Vector2(bw, 56)), "Save", confirm_dialog, true, true, "save")
@@ -1107,6 +1128,8 @@ func _manage_dialog(d: Rect2, id: String) -> void:
 	label(d.position + Vector2(30, 98), detail, 16, Graphite.MUTED, 500, d.size.x - 60)
 	var by := d.end.y - 30.0 - 56.0
 	var bw := (d.size.x - 60.0 - 24.0) / 3.0
+	for i in 3:
+		_dialog_ring(i, Rect2(Vector2(d.position.x + 30 + (bw + 12) * i, by), Vector2(bw, 56)))
 	button(Rect2(Vector2(d.position.x + 30, by), Vector2(bw, 56)), "CLOSE", close_dialog, false, true, "manage_close")
 	button(Rect2(Vector2(d.position.x + 30 + bw + 12, by), Vector2(bw, 56)), "RENAME", open_dialog.bind("rename", id), false, true, "rename")
 	warn_button(Rect2(Vector2(d.position.x + 30 + (bw + 12) * 2.0, by), Vector2(bw, 56)), "Delete", open_dialog.bind("delete", id), "delete")

@@ -265,6 +265,8 @@ func navigate(action: String) -> void:
 	elif bases.has(selected):
 		if action in ["next", "plus", "minus"]:
 			_act(action)
+		elif action == "reset":
+			_act("default")
 		else:
 			var directions := {"up": Vector2.UP, "down": Vector2.DOWN, "left": Vector2.LEFT, "right": Vector2.RIGHT}
 			if directions.has(action):

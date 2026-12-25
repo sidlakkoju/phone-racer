@@ -557,14 +557,18 @@ func _send_sketch(ip: String, port: int, extra := {}) -> void:
 
 # The phone follows the topmost panel. An empty screen means driving.
 func phone_screen() -> String:
+	if drive.roadster_console != null:
+		return "display"
 	if drive.hud_layout.visible:
 		return "layout"
 	if drive.settings_panel.visible:
 		var graphics := drive.settings_panel.graphics_panel
 		return "graphics" if graphics != null and graphics.visible else "settings"
 	if drive.tuning_panel.visible:
-		return "tuning"
+		return "confirm" if drive.tuning_panel.confirming else "tuning"
 	if active:
+		if not drive.menu_ui.dialog.is_empty():
+			return String(drive.menu_ui.dialog["kind"])
 		if drive.showroom.rims_open:
 			return "rims"
 		if drive.showroom.lineup:
@@ -572,6 +576,8 @@ func phone_screen() -> String:
 		return screen
 	if drive.pause_menu.wanted():
 		return "pause"
+	if drive.hud.results_ready():
+		return "results"
 	return ""
 
 
@@ -580,6 +586,7 @@ const PHONE_KEYS := {
 	"select": KEY_ENTER, "back": KEY_ESCAPE, "settings": KEY_TAB,
 	"rims": KEY_R, "lineup": KEY_G, "tune": KEY_T, "category": KEY_TAB,
 	"brakes": KEY_B, "color": KEY_C, "view": KEY_SPACE,
+	"rename": KEY_F2, "delete": KEY_DELETE, "reset": KEY_DELETE,
 }
 
 
@@ -592,6 +599,18 @@ func _navigate(msg: Dictionary) -> void:
 	if panel == "layout":
 		drive.hud_layout.navigate(action)
 		return
+	if panel == "display":
+		drive.roadster_console.navigate(action)
+		return
+	if panel == "results":
+		drive.hud.navigate_results(action)
+		return
+	if panel == "pause" and action == "display":
+		drive.open_roadster()
+		return
+	# Every car sits in one row here, and the paint row is hidden.
+	if panel == "lineup":
+		action = {"up": "left", "down": "right"}.get(action, action)
 	if panel == DRAW:
 		if action == "back":
 			drive.track_sketch.back()
@@ -616,6 +635,9 @@ func _navigate(msg: Dictionary) -> void:
 			drive.tuning_panel._unhandled_key_input(key)
 		_:
 			drive.menu_ui._unhandled_key_input(key)
+			# On a phone, deleting takes a deliberate move off Cancel.
+			if action == "delete" and not drive.menu_ui.dialog.is_empty():
+				drive.menu_ui.dialog_focus = 0
 
 
 func handle_command(msg: Dictionary, ip: String, port: int) -> void:
@@ -656,8 +678,9 @@ func handle_command(msg: Dictionary, ip: String, port: int) -> void:
 				else:
 					_send_sketch(ip, port, {"saved": UserTracks.catalog_id(rec)})
 		"menu_track_rename":
-			if active:
-				rename_track(String(msg.get("id", "")), String(msg.get("name", "")))
+			if active and rename_track(String(msg.get("id", "")), String(msg.get("name", ""))) \
+					and drive.menu_ui.dialog.get("kind", "") == "rename" and drive.menu_ui.dialog["id"] == msg["id"]:
+				drive.menu_ui.close_dialog()
 		"menu_track_delete":
 			if active:
 				delete_track(String(msg.get("id", "")))

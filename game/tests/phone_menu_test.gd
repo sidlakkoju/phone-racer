@@ -15,6 +15,7 @@ var sketches: Array = []
 var biggest := 0
 var nav := ""
 var seq := 0
+var _hold_finish := false
 var saved_id := ""
 var rev_before := 0
 var saved_at := 0
@@ -187,6 +188,92 @@ func _initialize() -> void:
 	)
 	_queue(6, func() -> void:
 		_check(drive().car.input_throttle == 0 and drive().car.input_brake == 0.5, "UDP brake and throttle release reach the car")
+		_pedals(0, 0)
+	)
+	_dialogs()
+	_dashboard()
+	_results()
+
+
+func _dialogs() -> void:
+	var id := [""]
+	_queue(8, func() -> void:
+		var side := PackedVector2Array()
+		for i in 60:
+			side.append(Vector2(400, 300) + Vector2.from_angle(TAU * i / 60.0) * Vector2(220, 130))
+		id[0] = UserTracks.catalog_id(UserTracks.create(side, 1600.0, "Phone loop"))
+		drive().menu.open("track")
+		drive().menu.settings().track = id[0]
+	)
+	_queue(8, func() -> void: _nav("track", "rename"))
+	_queue(8, func() -> void:
+		_check(nav == "rename", "the phone opens the rename dialog")
+		_send({"op": "menu_track_rename", "id": id[0], "name": "Typed on the phone"})
+	)
+	_queue(8, func() -> void:
+		_check(nav == "track" and TrackCatalog.display_name(id[0]) == "Typed on the phone", "a name typed on the phone renames the track and closes the dialog")
+		_nav("track", "delete")
+	)
+	_queue(8, func() -> void:
+		_check(nav == "delete", "the phone opens the delete dialog")
+		_nav("delete", "select")
+	)
+	_queue(8, func() -> void:
+		_check(nav == "track" and TrackCatalog.index_of(id[0]) >= 0, "Select starts on Cancel")
+		_nav("track", "delete")
+		_nav("delete", "right")
+		_nav("delete", "select")
+	)
+	_queue(8, func() -> void:
+		_check(TrackCatalog.index_of(id[0]) < 0, "moving to Delete and pressing Select deletes the track")
+		drive().menu.set_value("car", "roadster")
+	)
+
+
+func _dashboard() -> void:
+	_queue(90, func() -> void: drive().goto("track"))
+	_queue(30, func() -> void: drive().time.pause())
+	_queue(8, func() -> void: _nav("pause", "display"))
+	_queue(30, func() -> void:
+		_check(nav == "display", "the phone opens the Roadster display from Pause")
+		var console := drive().roadster_console
+		if console == null:
+			return
+		# Headless runs don't draw, so there are no buttons to find.
+		console.hits = {"page/Home": Rect2(0, 500, 90, 60), "page/Vehicle": Rect2(100, 500, 90, 60), "close": Rect2(900, 0, 60, 60)}
+		console.navigate("right")
+		_check(console._hover == "page/Home", "the first press focuses the current page")
+		console.navigate("right")
+		console.navigate("select")
+		_check(console.page == "Vehicle", "a direction and Select change the page")
+		_nav("display", "back")
+	)
+	_queue(8, func() -> void: _check(nav == "pause", "Back returns to Pause"))
+
+
+func _results() -> void:
+	_queue(8, func() -> void: drive().goto("race"))
+	_queue(30, func() -> void:
+		drive().race.player.finished = true
+		_check(nav == "", "the phone keeps its pedals while racing")
+	)
+	_queue(5, func() -> void: _hold_finish = true)
+	_queue(150, func() -> void:
+		_check(drive().menu.phone_screen() == "results", "the results bring up the pad")
+		drive().hud._results_for = DriveHud.RESULTS_DELAY + 0.1
+		_nav("results", "select")
+	)
+	_queue(3, func() -> void:
+		_check(drive().hud.showing_results(), "a thumb leaving the throttle cannot dismiss the results")
+	)
+	_queue(150, func() -> void:
+		_nav("results", "right")
+		_nav("results", "right")
+		_nav("results", "select")
+	)
+	_queue(8, func() -> void:
+		_hold_finish = false
+		_check(drive().menu.active and drive().menu.screen == "car", "Main menu opens from the results")
 	)
 
 
@@ -235,6 +322,9 @@ func _send_stroke(sid: int, pts: PackedVector2Array, size: Vector2, order: Array
 
 
 func _pump() -> void:
+	# The simulation owns this flag and nobody drives a whole race here.
+	if _hold_finish and drive().race.player != null:
+		drive().race.player.finished = true
 	while phone.get_available_packet_count() > 0:
 		var p := phone.get_packet()
 		biggest = maxi(biggest, p.size())
