@@ -140,7 +140,7 @@ func _fill_first_seat(delta: float) -> void:
 
 func _watch_throttle() -> void:
 	var throttle := drive.receiver.throttle if drive.receiver.connected else 0.0
-	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
+	if Input.is_physical_key_pressed(KEY_W) or (Input.is_physical_key_pressed(KEY_UP) and not drive.split_debug.visible):
 		throttle = 1.0
 	if throttle < ARM_THROTTLE:
 		_throttle_armed = true
