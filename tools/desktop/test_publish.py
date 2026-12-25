@@ -32,9 +32,24 @@ def test_publish():
 
         mock("gh", """
 echo "$@" >> "$PWD/log"
+if [[ -n ${FAIL_RENAME:-} && "$*" == *"/assets/8 -f name=SHA256SUMS"* ]]; then exit 1; fi
 case "$*" in
-  *releases/tags/desktop*) cat assets;;
-  *commits/main*|*git/ref/tags*) echo "$GITHUB_SHA";;
+  *releases/tags/desktop*)
+    python3 - <<'PY'
+import hashlib, json, os
+from pathlib import Path
+assets = json.loads(Path("assets").read_text())
+for asset in assets:
+    if asset["name"].startswith("next-") and not os.environ.get("CORRUPT"):
+        path = Path(asset["name"].split("-", 3)[-1])
+        if path.exists():
+            asset["digest"] = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+print(json.dumps(assets))
+PY
+    ;;
+  *commits/main*)
+    if [[ -n ${STALE:-} ]] && grep -q 'release upload' log; then echo newer; else echo "$GITHUB_SHA"; fi;;
+  *git/ref/tags*) echo "${DESKTOP_SHA:-$GITHUB_SHA}";;
 esac
 """)
         for name in NAMES[:-1]:
@@ -60,6 +75,23 @@ esac
         assert "label=Notarized" in log and "next-232-1-" + MAC in log
         assert "next-232-1-" + NAMES[0] not in log
         assert hashlib.sha256((dist / MAC).read_bytes()).hexdigest() in (dist / "SHA256SUMS").read_text()
+        for name, value, success in [("CORRUPT", "yes", False), ("STALE", "yes", True),
+                                     ("DESKTOP_SHA", "e"*40, False)]:
+            env[name] = value
+            (dist / "log").write_text("")
+            run("publish.sh", "--mac-only", dist, success=success)
+            log = (dist / "log").read_text()
+            assert "PATCH" not in log and "release edit" not in log
+            if name == "STALE":
+                assert log.count("DELETE") == 2
+            del env[name]
+        (dist / "log").write_text("")
+        env["FAIL_RENAME"] = "1"
+        run("publish.sh", "--mac-only", dist, success=False)
+        log = (dist / "log").read_text()
+        assert "DELETE" not in log and "release edit" not in log
+        assert "/assets/4 -f name=SHA256SUMS" in log and "/assets/3 -f name=" + MAC in log
+        del env["FAIL_RENAME"]
         mock("spctl", "exit 1")
         (dist / "log").unlink()
         run("publish.sh", "--mac-only", dist, success=False)

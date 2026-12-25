@@ -4,6 +4,7 @@ on:
     paths:
       - tools/desktop/setup/**
       - .github/workflows/installers.yml
+      - .github/workflows/sign-mac.yml
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,8 +30,21 @@ jobs:
       - run: go test ./...
       - run: go vet ./...
       - run: python3 package.py
-      - uses: actions/upload-artifact@v7
+      - name: Record the Mac setup digest
+        if: runner.os == 'macOS'
+        working-directory: build/installers
+        run: shasum -a 256 Roadster-Setup-macOS.zip > Roadster-Setup-macOS.zip.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: setup-${{ matrix.os }}
           path: build/installers/Roadster-Setup-*
           if-no-files-found: error
+
+  notarize:
+    needs: package
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      vars.MACOS_SIGNING_ENABLED == 'true'
+    uses: ./.github/workflows/sign-mac.yml
+    with:
+      setup: true

@@ -12,7 +12,7 @@ digest() {
   jq -er --arg name "$1" '.[] | select(.name == $name) | .digest | select(test("^sha256:[0-9a-f]{64}$")) | ltrimstr("sha256:")' <<<"$assets"
 }
 
-# CI has no signing key. Only the release Mac can promote a new Mac ZIP.
+# The cross-platform job must never promote the ad-hoc Mac export.
 if [[ ${1:-} == --mac-only ]]; then
   desktop_sha=$(gh api "$repo/git/ref/tags/desktop" --jq .object.sha)
   cd "$2"
@@ -49,10 +49,12 @@ fi
 notes="Linux and Windows built from $desktop_sha. macOS universal: $mac_status. Unzip the entire archive before launching."
 
 # Builds may finish out of order. Serialize publication and only promote HEAD.
-if [[ $(gh api "$repo/commits/main" --jq .sha) != "$GITHUB_SHA" ]]; then
+head=$(gh api "$repo/commits/main" --jq .sha)
+if [[ $head != "$GITHUB_SHA" ]]; then
   echo "A newer merge is already on main. Skipping stale builds."
   exit 0
 fi
+[[ $desktop_sha == "$GITHUB_SHA" ]] || { echo "Wait for this commit's desktop release." >&2; exit 1; }
 # Finish all large transfers before moving a single permanent download URL.
 prefix="next-${GITHUB_RUN_ID:-local-$$}-${GITHUB_RUN_ATTEMPT:-1}"
 uploads=()
@@ -72,8 +74,30 @@ assets=$current
 asset_id() {
   jq -er --arg name "$1" '.[] | select(.name == $name) | .id' <<<"$assets"
 }
+for file in "${files[@]}"; do
+  [[ $(digest "$prefix-$file") == "$(shasum -a 256 "$file" | awk '{print $1}')" ]] ||
+    { echo "Staged $file differs from the verified copy" >&2; exit 1; }
+done
+head=$(gh api "$repo/commits/main" --jq .sha)
+if [[ $head != "$GITHUB_SHA" ]]; then
+  echo "A new commit landed during the upload. Keeping the existing downloads."
+  for file in "${uploads[@]}"; do
+    gh api -X DELETE "$repo/releases/assets/$(asset_id "$file")" --silent
+  done
+  exit 0
+fi
 rename() {
   gh api -X PATCH "$repo/releases/assets/$1" -f name="$2" --silent
+}
+# Keep backups until the entire set, including SHA256SUMS, is in place.
+swapped=0
+restore() {
+  local i name
+  for ((i=swapped-1; i>=0; i--)); do
+    name=${files[$i]}
+    rename "$(asset_id "$prefix-$name")" "$prefix-$name"
+    rename "$(asset_id "$name")" "$name"
+  done
 }
 for file in "${files[@]}"; do
   old=$(asset_id "$file")
@@ -81,14 +105,21 @@ for file in "${files[@]}"; do
   if [[ $file == "$mac" ]]; then
     gh api -X PATCH "$repo/releases/assets/$new" -f label="$mac_status" --silent
   fi
-  rename "$old" "previous-$old-$file"
-  if ! rename "$new" "$file"; then
-    rename "$old" "$file"
+  if ! rename "$old" "previous-$old-$file"; then
+    restore
     exit 1
   fi
-  gh api -X DELETE "$repo/releases/assets/$old" --silent
+  if ! rename "$new" "$file"; then
+    rename "$old" "$file"
+    restore
+    exit 1
+  fi
+  swapped=$((swapped + 1))
 done
 if [[ ${1:-} != --mac-only ]]; then
   gh api -X PATCH "$repo/git/refs/tags/desktop" -f sha="$GITHUB_SHA" -F force=true --silent
 fi
 gh release edit desktop --title "$title" --notes "$notes"
+for file in "${files[@]}"; do
+  gh api -X DELETE "$repo/releases/assets/$(asset_id "$file")" --silent
+done
