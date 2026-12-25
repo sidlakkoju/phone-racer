@@ -6,6 +6,7 @@
 """
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -122,6 +123,12 @@ def smoke_test():
             for arch in ("arm64", "x86_64"):
                 run("lipo", binary, "-verify_arch", arch)
         run("codesign", "--verify", "--deep", "--strict", PLAYER)
+        info = plistlib.loads((PLAYER / "Contents/Info.plist").read_bytes())
+        for key in ("NSLocalNetworkUsageDescription", "NSBluetoothAlwaysUsageDescription"):
+            if not info.get(key):
+                sys.exit(f"Missing {key} in Info.plist")
+        if "_roadster-link._tcp" not in info.get("NSBonjourServices", []):
+            sys.exit("Missing _roadster-link._tcp in NSBonjourServices")
     # Headless startup cannot exercise the GPU. Verify that the raw sources
     # loaded dynamically by the Vulkan compositor survived the Godot export.
     pack = Pack(next(base.glob("*.pck")))
