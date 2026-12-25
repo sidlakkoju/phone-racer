@@ -80,7 +80,7 @@ def cue_at(cues, t):
     return cues[i]
 
 
-def comb_rpm(mag, bin_hz, cylinders, lo=700.0, hi=7700.0):
+def comb_rpm(mag, bin_hz, cylinders, hi, lo=700.0):
     best = 0.0
     best_rpm = 0.0
     rpm = lo
@@ -134,6 +134,10 @@ def analyze(path, cylinders, png):
     window = [0.5 - 0.5 * math.cos(2 * math.pi * i / N) for i in range(N)]
     bin_hz = rate2 / N
     cues = load_cues(base)
+    if cylinders is None:
+        # audio_render.gd records the engine it rendered. 6 is its default car, the GT3 RS.
+        cylinders = cues[0].get("cylinders", 6.0) if cues else 6.0
+    top_rpm = max([7000.0] + [c["audio_rpm"] for c in cues]) * 1.1
     spectra = []
     errors = []
     harsh = []
@@ -170,7 +174,7 @@ def analyze(path, cylinders, png):
             if steady and off > 0.0:
                 prominence.append(10.0 * math.log10(max(on, 1e-12) / off))
             if steady:
-                est = comb_rpm(mag, bin_hz, cylinders)
+                est = comb_rpm(mag, bin_hz, cylinders, hi=top_rpm)
                 tracked.append((t, cue["audio_rpm"], est))
                 errors.append(abs(est - cue["audio_rpm"]) / cue["audio_rpm"])
         pos += HOP
@@ -190,7 +194,7 @@ def analyze(path, cylinders, png):
         print("  firing harmonics 1-4 at the cue rpm vs quarter-order gaps: median %.1f dB, 10th percentile %.1f dB (%d frames)" % (
             prominence[len(prominence) // 2], prominence[len(prominence) // 10], len(prominence)))
     if harsh:
-        bands = [(0, 2000), (2000, 3500), (3500, 5000), (5000, 6200), (6200, 8000)]
+        bands = [(0, 2000), (2000, 3500), (3500, 5000), (5000, 6200), (6200, 8000), (8000, 10000), (10000, 25000)]
         parts = []
         for lo, hi in bands:
             sel = [h for h in harsh if lo <= h[0] < hi]
@@ -307,7 +311,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("paths", nargs="*")
     parser.add_argument("--dir", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "logs", "audio"))
-    parser.add_argument("--cylinders", type=int, default=8)
+    parser.add_argument("--cylinders", type=float, help="default: read from the render's cue file")
     parser.add_argument("--no-png", action="store_true")
     args = parser.parse_args()
     paths = args.paths or sorted(os.path.join(args.dir, f) for f in os.listdir(args.dir) if f.endswith(".wav"))

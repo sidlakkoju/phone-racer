@@ -65,7 +65,10 @@ func _initialize() -> void:
 	audio.tuning = AudioTuning.new()
 	var car_id := OS.get_environment("AUDIO_CAR") if OS.get_environment("AUDIO_CAR") != "" else "gt3rs"
 	car.tuning = CarCatalog.find(car_id).factory_tuning.duplicate()
-	audio.engine = CarCatalog.find(car_id).engine_sound.duplicate()
+	car.definition = CarCatalog.find(car_id)
+	# CarAudio loads the car's own sound, tuned or not, unless it already has one for this car.
+	audio.engine = car.definition.engine_sound.duplicate()
+	audio._engine_def = car.definition
 	for key in ["cylinders", "flat", "engine_burble", "exhaust_tone", "engine_rasp", "intake_roar", "overrun_crackle", "scream"]:
 		var value := OS.get_environment("AUDIO_" + key.to_upper())
 		if value != "":
@@ -250,7 +253,7 @@ func _physics_process(delta: float) -> bool:
 			f.speed_norm = f.speed_kmh / 250.0
 			f.road_texture = f.speed_kmh / 3.6 / 60.0
 			f.rpm = 5300.0 + 500.0 * sin(t * 1.3) + 200.0 * sin(t * 3.1)
-			f.rpm_norm = f.rpm / 7200.0
+			f.rpm_norm = f.rpm / car.tuning.redline_rpm
 			f.throttle = 0.65 + 0.25 * sin(t * 1.3 + 0.5)
 			f.engine_load = f.throttle * 0.9
 			f.rear_slip = clampf(0.75 + 0.2 * sin(t * 2.1) + 0.1 * sin(t * 5.3), 0.0, 1.0) if sliding else 0.0
@@ -314,7 +317,7 @@ func _physics_process(delta: float) -> bool:
 		var at := acoustics.locate(here, 0.0 if OS.get_environment("AUDIO_VIEW") == "cockpit" else -CHASE_BACK)
 		tunnel_ticks.append([at[0], at[1], track.lateral_offset(car.global_position, here)])
 	var f: CarFeedback = audio.feedback
-	rows.append("%.4f,%.1f,%.1f,%d,%.3f,%.3f,%.1f,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.1f,%.3f,%.3f,%.3f" % [t, f.rpm, audio.director.rpm, f.gear, f.engine_load, f.throttle, f.speed_kmh, int(f.limiter), f.front_slip, f.rear_slip, f.wheelspin, f.lock, f.curb, f.curb_hz, f.grass, audio.director.slide, rad_to_deg(slip)])
+	rows.append("%.4f,%.1f,%.1f,%d,%.3f,%.3f,%.1f,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.1f,%.3f,%.3f,%.3f,%.0f" % [t, f.rpm, audio.director.rpm, f.gear, f.engine_load, f.throttle, f.speed_kmh, int(f.limiter), f.front_slip, f.rear_slip, f.wheelspin, f.lock, f.curb, f.curb_hz, f.grass, audio.director.slide, rad_to_deg(slip), audio.engine.cylinders])
 	if t >= SCENARIOS[index][1]:
 		_next()
 	return false
@@ -386,7 +389,7 @@ func _gravel_script(delta: float) -> void:
 	f.road_texture = clampf(v / 3.6 / 60.0, 0.0, 1.0)
 	f.gear = 1 if v < 40.0 else (2 if v < 75.0 else 3)
 	f.rpm = clampf(1800.0 + v * 55.0, 900.0, 7000.0)
-	f.rpm_norm = f.rpm / 7200.0
+	f.rpm_norm = f.rpm / car.tuning.redline_rpm
 	f.throttle = 0.0 if t < 8.0 else 0.6
 	f.engine_load = -0.06 if t < 8.0 else 0.5
 	f.curb = 0.0
@@ -413,7 +416,7 @@ func _surface_script(delta: float) -> void:
 	f.road_texture = clampf(speed / 60.0, 0.0, 1.0)
 	f.gear = 3
 	f.rpm = 2200.0 + speed * 70.0
-	f.rpm_norm = f.rpm / 7200.0
+	f.rpm_norm = f.rpm / car.tuning.redline_rpm
 	f.throttle = 0.3
 	f.engine_load = 0.25
 	f.curb_hz = speed / 0.5
@@ -618,7 +621,7 @@ func _finish(name: String) -> void:
 	var per_tick := OUT_RATE * TICK
 	var synth := NativeEngineSynth.new()
 	synth.set_rate(OUT_RATE)
-	synth.configure(audio._params())
+	synth.configure(AudioBank.engine_params(audio.engine, car.tuning.idle_rpm, car.tuning.redline_rpm))
 	var engine_l: PackedFloat32Array = lefts[0]
 	var engine_r: PackedFloat32Array = rights[0]
 	for k in tl.ticks:
@@ -747,7 +750,7 @@ func _finish(name: String) -> void:
 	var base := ProjectSettings.globalize_path(OUT_DIR) + "/" + prefix + name
 	_write_wav(base + ".wav", pcm, OUT_RATE, 2)
 	var cues := FileAccess.open(base + "_cues.csv", FileAccess.WRITE)
-	cues.store_line("t,rpm,audio_rpm,gear,load,throttle,speed_kmh,limiter,front_slip,rear_slip,wheelspin,lock,curb,curb_hz,grass,slide,body_slip_deg")
+	cues.store_line("t,rpm,audio_rpm,gear,load,throttle,speed_kmh,limiter,front_slip,rear_slip,wheelspin,lock,curb,curb_hz,grass,slide,body_slip_deg,cylinders")
 	for row in rows:
 		cues.store_line(row)
 	cues.close()
