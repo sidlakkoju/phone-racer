@@ -17,6 +17,9 @@ const CHANNEL_ID := 0
 const STUN := ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"]
 const RETRY_MIN := 1.0
 const RETRY_MAX := 15.0
+## The server closed this socket because another window of this browser, which has the
+## same room, connected after it (web/signal).
+const CLOSE_REPLACED := 4000
 ## An offer the phone hasn't answered by then is made again.
 const OFFER_TIMEOUT := 10.0
 ## The phone sends input at 100 Hz, in menus too, until the app is suspended or
@@ -30,6 +33,9 @@ var _ws: WebSocketPeer
 var _ws_open := false
 var _retry_at := 0.0
 var _retry := RETRY_MIN
+## Another window has the room. Taking it straight back would make two visible windows
+## replace each other forever, so wait until the player is at this one.
+var _replaced := false
 var _peer: WebRTCPeerConnection
 var _channel: WebRTCDataChannel
 var _clock := 0.0
@@ -136,7 +142,13 @@ func _poll_signal() -> void:
 	if signal_url == "":
 		return
 	if _ws == null:
+		# A click counts even where the page never reports focus.
+		if _replaced and Input.get_mouse_button_mask() != 0:
+			_replaced = false
 		if _clock < _retry_at:
+			return
+		if _replaced and not WebPage.focused():
+			_retry_at = _clock + RETRY_MIN
 			return
 		_ws = WebSocketPeer.new()
 		_ws_open = false
@@ -157,6 +169,7 @@ func _poll_signal() -> void:
 			if msg is Dictionary:
 				_on_signal(msg)
 	elif state == WebSocketPeer.STATE_CLOSED:
+		_replaced = _ws.get_close_code() == CLOSE_REPLACED
 		_ws = null
 		_back_off()
 
