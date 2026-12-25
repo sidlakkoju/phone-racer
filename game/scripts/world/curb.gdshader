@@ -26,11 +26,6 @@ void vertex() {
 	world_nrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
-float square_cum(float x) {
-	float f = floor(x * 0.5);
-	return f + clamp(x - 2.0 * f - 1.0, 0.0, 1.0);
-}
-
 #if defined(GROUND_AA) || defined(PAVEMENT_DETAIL)
 // How much of a dark edge strip lies on the kerb (in units of the kerb's width), when
 // it fades out with a smoothstep centred c from the edge and h either side: c while
@@ -53,7 +48,7 @@ void fragment() {
 	float bl = run_len / blocks;
 	float u = s / bl;
 	float uw = max(fwidth(u), 1e-4) * 1.2;
-	float red = clamp((square_cum(u + 0.5 * uw) - square_cum(u - 0.5 * uw)) / uw, 0.0, 1.0);
+	float red = square_box(u, uw);
 	vec3 paint = mix(white_paint, red_paint, red);
 	vec4 grain = lin4(texture(asphalt_ar, wp / 0.9));
 	vec4 gnh = texture(asphalt_nh, wp / 0.9);

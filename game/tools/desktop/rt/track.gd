@@ -38,10 +38,6 @@ func _ground(track: RaceTrack, emit: Callable) -> void:
 			var box := tile.mesh.get_aabb()
 			if area.intersects(Rect2(box.position.x, box.position.z, box.size.x, box.size.z)):
 				_surface(tile, GRASS, emit)
-	else:
-		for child in track.get_children():
-			if child is MeshInstance3D and child.mesh is PlaneMesh:
-				_surface(child, GRASS, emit)
 	var ground := track.surfaces
 	if ground == null:
 		return

@@ -2,7 +2,7 @@ class_name MotionBlur
 extends RefCounted
 ## Camera motion blur for the web build, drawn by View3D's post pass
 ## (web_post.gdshader) on the 3D's own pixels before the upscale. Native builds
-## never build it: Forward+ and Mobile render exactly as before.
+## never build it.
 ##
 ## Compatibility gives the post pass no depth or velocity buffer, so each pixel's
 ## depth comes from the road's tangent plane under the watched car: a ray that

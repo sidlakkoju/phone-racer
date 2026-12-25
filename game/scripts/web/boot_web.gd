@@ -47,7 +47,7 @@ func _boot() -> void:
 	await pacer.frame()
 	# Show the interactive garage while the far shadow, collision body
 	# and driving programs finish. warm_up_first gates an immediate start.
-	_track.defer_terrain_collision = _track.elevated
+	_track.defer_terrain_collision = true
 	await _track.prepare(pacer)
 	_line = RacingLine.new(_track, CarLimits.new(car.load_tuning()))
 	_phase = 1

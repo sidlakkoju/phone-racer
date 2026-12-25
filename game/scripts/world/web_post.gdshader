@@ -52,11 +52,6 @@ render_mode unshaded;
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 uniform bool fxaa = true;
-// How much FXAA softens a pixel that stands out from all its neighbours (a thin
-// line, a speck): 0 leaves them, 1 is FXAA's softest. Edges are smoothed either
-// way. Off: it dims and greys small bright details, like the distant floodlights
-// and lamp grids at night, and softens the track's grain, for little less flicker.
-uniform float fxaa_subpix : hint_range(0.0, 1.0) = 0.0;
 // The smallest local contrast FXAA treats as an edge, in luma (0..1), and as a
 // fraction of the brightest neighbour: FXAA 3.11's default "quality" values,
 // which leave more of the grain alone than its "high quality" ones.
@@ -123,12 +118,6 @@ vec3 fxaa_pass(sampler2D tex, vec2 pos, vec2 px, float luma_m, vec3 rgb_m) {
 	float edge_vert = abs(-2.0 * luma_s + luma_swse) + abs(-2.0 * luma_m + luma_we) * 2.0 + abs(-2.0 * luma_n + luma_nwne);
 	bool horz_span = edge_horz >= edge_vert;
 
-	// The sub-pixel blend: how far the pixel stands out from its 3x3 average.
-	float subpix_a = (luma_ns + luma_we) * 2.0 + luma_nwsw + luma_nese;
-	float subpix_c = clamp(abs(subpix_a * (1.0 / 12.0) - luma_m) / range, 0.0, 1.0);
-	float subpix_f = (-2.0 * subpix_c + 3.0) * subpix_c * subpix_c;
-	float subpix_h = subpix_f * subpix_f * fxaa_subpix;
-
 	// Which side of the pixel the edge lies on.
 	if (!horz_span) {
 		luma_n = luma_w;
@@ -190,12 +179,14 @@ vec3 fxaa_pass(sampler2D tex, vec2 pos, vec2 px, float luma_m, vec3 rgb_m) {
 	bool direction_n = dst_n < dst_p;
 	bool good_span = direction_n ? ((end_n < 0.0) != luma_m_lt_zero) : ((end_p < 0.0) != luma_m_lt_zero);
 	float pixel_offset = good_span ? 0.5 - min(dst_n, dst_p) / (dst_n + dst_p) : 0.0;
-	float offset = max(pixel_offset, subpix_h);
+	// FXAA's sub-pixel blend, which softens thin lines and specks, is left out: it
+	// dims and greys small bright details, like the distant floodlights and lamp
+	// grids at night, and softens the track's grain, for little less flicker.
 	vec2 at = pos;
 	if (horz_span) {
-		at.y += offset * length_sign;
+		at.y += pixel_offset * length_sign;
 	} else {
-		at.x += offset * length_sign;
+		at.x += pixel_offset * length_sign;
 	}
 	return textureLod(tex, at, 0.0).rgb;
 }

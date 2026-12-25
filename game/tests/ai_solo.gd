@@ -25,7 +25,6 @@ func _setup() -> void:
 	laps = int(_env("LAPS", "3"))
 	var world := Node3D.new()
 	var ground := ProvingGround.new()
-	ground.decorate = false
 	world.add_child(ground)
 	var track := RaceTrack.new()
 	world.add_child(track)

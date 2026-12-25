@@ -167,8 +167,6 @@ static func lamp_material(src: Material) -> ShaderMaterial:
 	if base != null:
 		for p in ["albedo_tex", "orm_tex"]:
 			_lamp.set_shader_parameter(p, base.get_shader_parameter(p))
-	elif src is StandardMaterial3D:
-		_copy_textures(src as StandardMaterial3D, _lamp)
 	_lamp.set_shader_parameter("use_normal", 0.0)
 	_lamp.set_shader_parameter("roughness_scale", 0.4)
 	return _lamp

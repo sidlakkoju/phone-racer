@@ -12,7 +12,6 @@ var _car_probe: ReflectionProbe
 var _static: Array[ReflectionProbe] = []
 var _cars: Array = []
 var _marked: Node3D
-var _probe_wait := 0
 
 
 func _init() -> void:
@@ -34,10 +33,10 @@ func apply_graphics() -> void:
 		_car_probe.queue_free()
 		_car_probe = null
 	if _car_probe != null:
-		_car_probe.size = Vector3.ONE * float(s.car_probe_size)
+		_car_probe.size = Vector3.ONE * 30.0
 		_car_probe.max_distance = s.car_probe_distance
 		_car_probe.enable_shadows = s.car_probe_shadows
-		_car_probe.update_mode = ReflectionProbe.UPDATE_ONCE if int(s.car_probe_interval) > 0 else ReflectionProbe.UPDATE_ALWAYS
+		_car_probe.update_mode = ReflectionProbe.UPDATE_ALWAYS
 	relight()
 	_marked = null
 
@@ -78,8 +77,4 @@ func _process(delta: float) -> void:
 			if is_instance_valid(c):
 				Graphics.apply_car(c, c == watched)
 	if _car_probe != null and is_instance_valid(watched):
-		_probe_wait -= 1
-		if _probe_wait > 0:
-			return
-		_probe_wait = int(Graphics.settings.car_probe_interval)
 		_car_probe.global_position = watched.get_global_transform_interpolated().origin + Vector3.UP * PROBE_HEIGHT

@@ -22,7 +22,7 @@ func build(f: TrackFurniture) -> void:
 		var size := Vector3.ZERO
 		match kind:
 			"pit_building":
-				size = Vector3(f.pit_half * 2.0, 0.0, TrackFurniture.PIT_DEPTH + TrackFurniture.PADDOCK_DEPTH)
+				size = Vector3(f.pit_half * 2.0, 0.0, FurnitureCatalog.PIT_DEPTH + FurnitureCatalog.PADDOCK_DEPTH)
 			"grandstand":
 				size = Vector3(FurnitureCatalog.STANDS[item[3]].length, 0.0, FurnitureCatalog.STAND_DEPTH)
 			"marshal_post", "floodlight":

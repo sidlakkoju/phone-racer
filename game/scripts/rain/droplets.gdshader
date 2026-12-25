@@ -2,7 +2,6 @@ shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
 
 #ifndef PORTABLE_RAIN
-#include "res://scripts/rain/runoff.gdshaderinc"
 uniform sampler2D scene : hint_screen_texture, filter_linear, repeat_disable;
 #endif
 #include "res://scripts/rain/sweep.gdshaderinc"
@@ -55,6 +54,8 @@ void fragment() {
 	ALPHA = bead.a;
 }
 #else
+#include "res://scripts/rain/runoff.gdshaderinc"
+
 // Return lens slope and coverage. Offset the birth time within each cell
 // so individual impacts come and go instead of the whole sheet fading.
 vec3 bead(vec2 metres, float density, float age, float stretch) {

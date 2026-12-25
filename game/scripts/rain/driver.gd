@@ -49,10 +49,10 @@ func _build_suit() -> void:
 		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 		surface.set_uv(Vector2(Gloves.PanelType.JACKET, 0))
 		_suit()
-		_harness_mesh = _finish()
+		_harness_mesh = Gloves._finish(surface)
 		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 		_seated()
-		_lap_mesh = _finish()
+		_lap_mesh = Gloves._finish(surface)
 		surface = null
 
 
@@ -65,7 +65,7 @@ func fit(target: Car) -> void:
 	# Seat position relative to each GLB's origin, including model offset.
 	position = Vector3(-0.344, 0.058, 0.344) if rs else Vector3(-0.409, 0.0, 0.428)
 	# Only the paint is different between the two helmets.
-	helmet = _part(Helmet.new().build())
+	helmet = Gloves._part(self, Helmet.new().build())
 	var paint := ShaderMaterial.new()
 	paint.shader = preload("helmet.gdshader")
 	if not rs:
@@ -75,9 +75,9 @@ func fit(target: Car) -> void:
 	arms = Gloves.new()
 	arms.fit(self, car)
 	_build_suit()
-	torso = _part(_harness_mesh)
+	torso = Gloves._part(self, _harness_mesh)
 	torso.name = "Harness"
-	_part(_lap_mesh).name = "Lap"
+	Gloves._part(self, _lap_mesh).name = "Lap"
 	process_physics_priority = 90
 	process_priority = 90
 	last_velocity = car.linear_velocity
@@ -134,23 +134,6 @@ func _look_ahead() -> float:
 	var next := track.tangents[(i + steps) % track.tangents.size()]
 	var bend := tangent.signed_angle_to(next, Vector3.UP)
 	return lerpf(lead, bend * 0.89, smoothstep(0.65, 0.97, alignment) * 0.58)
-
-
-func _finish() -> ArrayMesh:
-	surface.set_material(Gloves.fabric)
-	surface.generate_normals()
-	surface.index()
-	return surface.commit()
-
-
-func _part(mesh: ArrayMesh) -> MeshInstance3D:
-	var part := MeshInstance3D.new()
-	part.layers = Graphics.WATCHED_LAYER
-	part.visibility_range_end = 24.0
-	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	part.mesh = mesh
-	add_child(part)
-	return part
 
 
 func _quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, tint: Color) -> void:

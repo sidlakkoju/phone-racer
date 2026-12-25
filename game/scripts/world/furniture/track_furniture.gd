@@ -21,7 +21,6 @@ const BOUNDS_MARGIN := 4.0
 const FENCE_NEAR := 11.5
 const STRAIGHT_CURVATURE := 1.0 / 500.0
 const CORNER_CURVATURE := 1.0 / 400.0
-const PIT_WALL_OPEN := 13.0
 const PIT_NOSE_GAP := 4.0
 const WALK := 3.0
 const WIND := Vector3(0.62, 0.0, -0.78)
@@ -49,14 +48,9 @@ const PANEL_GREEN := Color(0.05, 1.0, 0.18)
 const PANEL_YELLOW := Color(1.0, 0.66, 0.0)
 ## Extra width of the two service turns on the full paddock apron.
 const PADDOCK_RETURN := 13.0
-const PIT_DEPTH := 12.5
-const PADDOCK_DEPTH := 47.4
-const PIT_WALL_LENGTH := 126.0
-const PIT_WALL_PITCH := 14.0
 const BUILDING_LENGTH := 130.0
-const STAND_DEPTH := 18.6
-## Venue sizes, matching VENUE_BUILDING in sim/core/src/track.rs. `FurnitureCatalog.VENUES`
-## (with the models) takes precedence; this is the contract it follows.
+## Venue size names, in the order of VENUE_BUILDING in sim/core/src/track.rs: the last
+## number of NativeTrack.paddock() indexes them.
 const SIZE_NAMES := ["S", "M", "L"]
 ## Gap either side of the start gantry's leg between two grandstands.
 const STAND_GAP := 7.6
@@ -246,20 +240,16 @@ func _prep() -> void:
 	n = track.points.size()
 	pts = track.points
 	sides.resize(n)
-	s_at.resize(n + 1)
-	s_at[0] = 0.0
+	s_at = track.surfaces.s_at
 	for i in n:
 		sides[i] = track.tangents[i].cross(Vector3.UP).normalized()
-		var a := Vector2(pts[i].x, pts[i].z)
-		var b := Vector2(pts[(i + 1) % n].x, pts[(i + 1) % n].z)
-		s_at[i + 1] = s_at[i] + a.distance_to(b)
-	var zones := track.native.zones() if track.native != null else PackedByteArray()
+	var zones := track.native.zones()
 	zone_kind.resize(n)
 	zone_side.resize(n)
 	for i in n:
-		zone_kind[i] = zones[i * 2] if zones.size() >= n * 2 else 0
-		zone_side[i] = int(zones[i * 2 + 1]) - 1 if zones.size() >= n * 2 else 0
-	pad = track.native.paddock() if track.native != null and track.native.has_method("paddock") else PackedFloat64Array()
+		zone_kind[i] = zones[i * 2]
+		zone_side[i] = int(zones[i * 2 + 1]) - 1
+	pad = track.native.paddock()
 	pit_side = pad[0] if pad.size() >= 10 else 0.0
 	pit_half = (pad[20] if pad.size() > 20 else BUILDING_LENGTH) * 0.5
 	venue = _venue(SIZE_NAMES[int(pad[21])] if pad.size() > 21 else "L")
@@ -289,23 +279,14 @@ func s_rel(i: int) -> float:
 
 
 func index_at(s: float) -> int:
-	var t := fposmod(s, length())
-	var lo := 0
-	var hi := n
-	while hi - lo > 1:
-		var mid := (lo + hi) >> 1
-		if s_at[mid] <= t:
-			lo = mid
-		else:
-			hi = mid
-	return lo
+	return mini(int(track.surfaces.fi_at_s(s)), n - 1)
 
 
 func frame_at(s: float) -> Array:
-	var t := fposmod(s, length())
-	var i := index_at(t)
+	var fi := track.surfaces.fi_at_s(s)
+	var i := mini(int(fi), n - 1)
 	var j := (i + 1) % n
-	var f := clampf((t - s_at[i]) / maxf(s_at[i + 1] - s_at[i], 0.001), 0.0, 1.0)
+	var f := fi - i
 	var p := pts[i].lerp(pts[j], f)
 	var tan := track.tangents[i].lerp(track.tangents[j], f).normalized()
 	var side := tan.cross(Vector3.UP).normalized()
@@ -315,14 +296,11 @@ func frame_at(s: float) -> Array:
 func paved_outer(s: float) -> float:
 	if pad.size() < 10 or s < pad[1] or s > pad[4]:
 		return 0.0
-	if track.surfaces != null and track.surfaces.pit.size() >= 8:
-		return track.surfaces.pit_band(s).y
-	var rise := clampf(minf((s - pad[1]) / (pad[2] - pad[1]), (pad[4] - s) / (pad[4] - pad[3])), 0.0, 1.0)
-	return RaceTrack.HALF_WIDTH + (pad[7] - RaceTrack.HALF_WIDTH) * rise
+	return track.surfaces.pit_band(s).y
 
 
 func _on_pit_road(q: Vector3, hint: int) -> bool:
-	if pit_side == 0.0 or track.surfaces == null or track.surfaces.pit.size() < 8:
+	if pit_side == 0.0:
 		return false
 	var s := s_rel(hint)
 	# The band is sampled every 2 m, so the lane's own edges reach one sample past the
@@ -336,11 +314,7 @@ func _on_pit_road(q: Vector3, hint: int) -> bool:
 
 
 func ground(flat: PackedVector2Array) -> PackedFloat64Array:
-	if track.elevated and track.native != null:
-		return track.native.heights_at(flat)
-	var z := PackedFloat64Array()
-	z.resize(flat.size())
-	return z
+	return track.native.heights_at(flat)
 
 
 func _edge(i: int) -> float:
@@ -483,7 +457,7 @@ func _kind(i: int, sd: int, d: float) -> int:
 
 
 func _has_paddock() -> bool:
-	return pad.size() >= 10 and pad[8] - pad[7] >= PIT_DEPTH + PADDOCK_DEPTH and _known(venue["paddock"])
+	return pad.size() >= 10 and pad[8] - pad[7] >= FurnitureCatalog.PIT_DEPTH + FurnitureCatalog.PADDOCK_DEPTH
 
 
 func _pit_centre() -> float:
@@ -534,7 +508,6 @@ static func _blur(a: PackedFloat32Array, r: int) -> PackedFloat32Array:
 func _lay_barriers() -> void:
 	for sd in [-1, 1]:
 		var kinds: PackedByteArray = line_kind[sd]
-		var d: PackedFloat32Array = line_d[sd]
 		var start := 0
 		while start < n and kinds[start] == kinds[posmod(start - 1, n)]:
 			start += 1
@@ -721,7 +694,6 @@ func _lay_poly(poly: PackedVector3Array, toward: PackedVector3Array, family: Str
 	for t in tails:
 		plan.append([t, FurnitureCatalog.TILE[t]])
 	var u := 0.0
-	var seg := 0
 	var specs: Array = []
 	for entry: Array in plan:
 		var u1: float = u + float(entry[1])
@@ -738,15 +710,8 @@ func _lay_poly(poly: PackedVector3Array, toward: PackedVector3Array, family: Str
 
 
 func _poly_at(poly: PackedVector3Array, toward: PackedVector3Array, arc: PackedFloat32Array, u: float) -> Array:
-	var m := poly.size()
-	var lo := 0
-	var hi := m - 1
-	while hi - lo > 1:
-		var mid := (lo + hi) >> 1
-		if arc[mid] <= u:
-			lo = mid
-		else:
-			hi = mid
+	var hi := clampi(arc.bsearch(u, false), 1, arc.size() - 1)
+	var lo := hi - 1
 	var f := clampf((u - arc[lo]) / maxf(arc[hi] - arc[lo], 0.0001), 0.0, 1.0)
 	return [poly[lo].lerp(poly[hi], f), toward[lo].lerp(toward[hi], f).normalized()]
 
@@ -818,15 +783,7 @@ func _class_of(family: String) -> String:
 		return "armco"
 	if family.begins_with("tyre"):
 		return "tyres"
-	if family.begins_with("concrete"):
-		return "barrier"
-	if family.contains("board"):
-		return "board"
-	if FurnitureCatalog.kind(family) in ["pit_building", "grandstand", "pit_wall", "start_gantry", "paddock"]:
-		return "building"
-	if family == "floodlight":
-		return "tower"
-	return "prop"
+	return "barrier"
 
 
 func _add(asset: String, cls: String, xf: Transform3D, family: String, grass: bool) -> void:
@@ -848,33 +805,25 @@ func _prop_span(s_from: float, s_to: float, sd: int, lateral: float) -> Transfor
 	return Transform3D(Basis(x, Vector3.UP, z), p0)
 
 
-func _seat(xf: Transform3D, size: Vector3, sink: float) -> Transform3D:
+## Ground heights on a 3 x 3 grid over a footprint.
+func _footprint(xf: Transform3D, size: Vector3) -> Array:
 	var flat := PackedVector2Array()
 	for fx in [0.0, 0.5, 1.0]:
 		for fz in [0.0, 0.5, 1.0]:
 			var q := xf * Vector3(size.x * fx, 0.0, -size.z * fz)
 			flat.append(Vector2(q.x, q.z))
-	var ys := ground(flat)
-	var lo := INF
-	for y in ys:
-		lo = minf(lo, y)
-	xf.origin.y = lo - sink
+	return Array(ground(flat))
+
+
+func _seat(xf: Transform3D, size: Vector3, sink: float) -> Transform3D:
+	xf.origin.y = _footprint(xf, size).min() - sink
 	return xf
 
 
 ## The difference between the highest and lowest ground under a footprint.
 func _relief(xf: Transform3D, size: Vector3) -> float:
-	var flat := PackedVector2Array()
-	for fx in [0.0, 0.5, 1.0]:
-		for fz in [0.0, 0.5, 1.0]:
-			var q := xf * Vector3(size.x * fx, 0.0, -size.z * fz)
-			flat.append(Vector2(q.x, q.z))
-	var lo := INF
-	var hi := -INF
-	for y in ground(flat):
-		lo = minf(lo, y)
-		hi = maxf(hi, y)
-	return hi - lo
+	var ys := _footprint(xf, size)
+	return ys.max() - ys.min()
 
 
 func _seat_centre(xf: Transform3D, radius: float, sink: float) -> Transform3D:
@@ -883,11 +832,7 @@ func _seat_centre(xf: Transform3D, radius: float, sink: float) -> Transform3D:
 		var off := Vector3.ZERO if k == 0 else Vector3(cos(k * PI * 0.5), 0.0, sin(k * PI * 0.5)) * radius
 		var q := xf.origin + off
 		flat.append(Vector2(q.x, q.z))
-	var ys := ground(flat)
-	var lo := INF
-	for y in ys:
-		lo = minf(lo, y)
-	xf.origin.y = lo - sink
+	xf.origin.y = Array(ground(flat)).min() - sink
 	return xf
 
 
@@ -929,11 +874,6 @@ func _venue(size: String) -> Dictionary:
 		"paddock": v["paddock"], "stands": stands, "stand_length": v["grandstand_length"]}
 
 
-## Whether a model exists (the S and M venue models come with FurnitureCatalog.VENUES).
-static func _known(asset: String) -> bool:
-	return FurnitureCatalog.BOXES.has(asset)
-
-
 func _complex() -> void:
 	var g := frame_at(0.0)
 	var gxf := Transform3D(Basis(g[1], Vector3.UP, (g[1] as Vector3).cross(Vector3.UP)), g[0])
@@ -948,27 +888,25 @@ func _complex() -> void:
 	var wall_len: float = venue["pit_wall_length"]
 	var wh := wall_len * 0.5
 	var edge := -(c - wh) if ps < 0 else c + wh
-	var shift := roundf(edge / PIT_WALL_PITCH) * PIT_WALL_PITCH - edge
+	var shift := roundf(edge / FurnitureCatalog.PIT_WALL_PITCH) * FurnitureCatalog.PIT_WALL_PITCH - edge
 	if edge < 0.0 or edge > wall_len:
 		shift = 0.0
 	var wc := c - shift if ps < 0 else c + shift
 	var pw := _prop_span(wc - wh, wc + wh, ps, wall)
 	pw = _seat(pw, Vector3(wall_len, 0.0, 2.5), 0.03)
-	if _known(venue["pit_wall"]):
-		_add(venue["pit_wall"], "stand", pw, venue["pit_wall"], false)
-	var open_from: float = pad[13] + PIT_NOSE_GAP if pad.size() >= 20 else pad[1] + PIT_WALL_OPEN
-	var open_to: float = pad[16] - PIT_NOSE_GAP if pad.size() >= 20 else pad[4] - PIT_WALL_OPEN
+	_add(venue["pit_wall"], "stand", pw, venue["pit_wall"], false)
+	var open_from: float = pad[13] + PIT_NOSE_GAP
+	var open_to: float = pad[16] - PIT_NOSE_GAP
 	_wall_segment(open_from, wc - wh, ps, wall)
 	_wall_segment(wc + wh, open_to, ps, wall)
 	var pb := _prop_span(c - pit_half, c + pit_half, ps, pad[7])
-	pb = _seat(pb, Vector3(pit_half * 2.0, 0.0, PIT_DEPTH), 0.05)
-	if _known(venue["pit_building"]):
-		_add(venue["pit_building"], "building", pb, venue["pit_building"], false)
+	pb = _seat(pb, Vector3(pit_half * 2.0, 0.0, FurnitureCatalog.PIT_DEPTH), 0.05)
+	_add(venue["pit_building"], "building", pb, venue["pit_building"], false)
 	if _has_paddock():
 		# Keep the flags on the hospitality side of the service road.
 		for k in 3:
-			_flag(pb * Vector3(1.5 + k * 3.0, 0.0, -(PIT_DEPTH + 14.5)))
-		_add(venue["paddock"], "stand", pb * Transform3D(Basis(), Vector3(0.0, 0.0, -PIT_DEPTH)), venue["paddock"], false)
+			_flag(pb * Vector3(1.5 + k * 3.0, 0.0, -(FurnitureCatalog.PIT_DEPTH + 14.5)))
+		_add(venue["paddock"], "stand", pb * Transform3D(Basis(), Vector3(0.0, 0.0, -FurnitureCatalog.PIT_DEPTH)), venue["paddock"], false)
 	var far := -ps
 	if pad[9] > 0.0:
 		_grandstands(far, venue["stands"], venue["stand_length"])
@@ -988,7 +926,7 @@ func _complex() -> void:
 ## the gantry's leg, or one just before the line. A drawn track with a long straight gets
 ## the covered main stand instead (the built-in circuit keeps its pair).
 func _grandstands(sd: int, stands: Array, stand_len: float) -> bool:
-	if track.custom and straight_to - straight_from >= MAIN_STAND_STRAIGHT and _known("grandstand_large"):
+	if track.custom and straight_to - straight_from >= MAIN_STAND_STRAIGHT:
 		stands = ["grandstand_large"]
 		stand_len = MAIN_STAND_LENGTH
 	var half := stand_len * 0.5
@@ -1004,13 +942,11 @@ func _grandstands(sd: int, stands: Array, stand_len: float) -> bool:
 	for j in centres.size():
 		var centre: float = centres[j]
 		var asset: String = stands[mini(j, stands.size() - 1)]
-		if not _known(asset):
-			continue
 		var st := _prop_span(centre - half - 1.4, centre + half + 1.4, sd, stand_front)
 		st.origin += st.basis.x * 1.4
 		# Without a level paddock a flyover approach can run right up to
 		# the grid. Try the other side before burying the front rows.
-		var footprint := Vector3(stand_len, 0.0, STAND_DEPTH)
+		var footprint := Vector3(stand_len, 0.0, FurnitureCatalog.STAND_DEPTH)
 		if pad.size() < 10 and _relief(st, footprint) > 0.9:
 			return false
 		st = _seat(st, footprint, 0.05)
@@ -1022,7 +958,7 @@ func _grandstands(sd: int, stands: Array, stand_len: float) -> bool:
 		_flag(f[0] + (f[2] as Vector3) * float(sd) * lat)
 	for s in [-reach - 4.0, reach + 4.0]:
 		var f := frame_at(s)
-		var q: Vector3 = f[0] + (f[2] as Vector3) * float(sd) * (stand_front + STAND_DEPTH + 3.0)
+		var q: Vector3 = f[0] + (f[2] as Vector3) * float(sd) * (stand_front + FurnitureCatalog.STAND_DEPTH + 3.0)
 		_tower(q, -(f[2] as Vector3) * float(sd))
 	probe_boxes.append(_probe_box(0.0, float(sd) * (stand_front + 9.0), Vector3(reach * 2.0 - 2.0, 20.0, 20.0)))
 	return true
@@ -1036,7 +972,7 @@ func _start_stands() -> void:
 		var back := _barrier_back(i0, sd)
 		if back < 0.0:
 			continue
-		if _free_behind(i0, sd, back + WALK, STAND_DEPTH + 6.0, FurnitureCatalog.VENUES["S"]["grandstand_length"] + 6.0):
+		if _free_behind(i0, sd, back + WALK, FurnitureCatalog.STAND_DEPTH + 6.0, FurnitureCatalog.VENUES["S"]["grandstand_length"] + 6.0):
 			if _grandstands(sd, ["grandstand_small"], FurnitureCatalog.VENUES["S"]["grandstand_length"]):
 				return
 
@@ -1336,7 +1272,6 @@ func _build_collision(pacer: BuildPacer = null) -> void:
 	var mat := PhysicsMaterial.new()
 	mat.friction = WALL_FRICTION
 	_body.physics_material_override = mat
-	var count := 0
 	for it: Array in items:
 		if pacer != null and pacer.due():
 			await pacer.frame()
@@ -1358,12 +1293,9 @@ func _build_collision(pacer: BuildPacer = null) -> void:
 			cs.shape = shape
 			cs.transform = Transform3D(Basis(bx, by, bz), centre)
 			_body.add_child(cs)
-			count += 1
 	# Added once its shapes are in: adding ~900 shapes to a body already in the tree costs
 	# a physics-server update each (219 -> 46 ms for the circuit).
 	add_child(_body)
-	if OS.get_environment("FURNITURE_LOG") == "1":
-		print("furniture: %d items, %d collision boxes" % [items.size(), count])
 
 
 func _build_garages() -> void:
@@ -1475,7 +1407,7 @@ func _apply_lod(mi: GeometryInstance3D) -> void:
 	var m: Array = mi.get_meta("gfx_lod")
 	var begin := Graphics.scaled_range(m[0], m[2])
 	var end := Graphics.scaled_range(m[1], m[2])
-	_fade_range(mi, begin, end)
+	fade_range(mi, begin, end)
 	var shadow: bool = m[3] or (m[4] and Graphics.settings.furniture_shadows_all)
 	if m.size() > 5 and m[5]:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1484,7 +1416,7 @@ func _apply_lod(mi: GeometryInstance3D) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-func _fade_range(mi: GeometryInstance3D, begin: float, end: float) -> void:
+static func fade_range(mi: GeometryInstance3D, begin: float, end: float) -> void:
 	if not Graphics.settings.lod_fade:
 		mi.visibility_range_begin = begin
 		mi.visibility_range_begin_margin = 4.0 if begin > 0.0 else 0.0

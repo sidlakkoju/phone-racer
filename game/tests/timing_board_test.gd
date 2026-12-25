@@ -25,7 +25,6 @@ func _env(key: String, fallback: String) -> String:
 func _setup() -> void:
 	var world := Node3D.new()
 	var ground := ProvingGround.new()
-	ground.decorate = false
 	world.add_child(ground)
 	var track := RaceTrack.new()
 	world.add_child(track)

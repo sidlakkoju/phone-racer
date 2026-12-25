@@ -9,7 +9,6 @@ const LIFT := 0.02
 const SLIP_START := 1.2
 const LOCK_START := 1.4
 
-var track: RaceTrack
 var cars: Callable
 
 var _next := 0
@@ -37,13 +36,6 @@ func _ready() -> void:
 	multimesh = mm
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	custom_aabb = AABB(Vector3(-1e5, -1e3, -1e5), Vector3(2e5, 2e3, 2e5))
-
-
-func clear() -> void:
-	_last.clear()
-	_next = 0
-	_filled = 0
-	multimesh.visible_instance_count = 0
 
 
 func _process(delta: float) -> void:

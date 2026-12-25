@@ -10,16 +10,13 @@ uniform sampler2D emission_tex : source_color, hint_default_white, filter_linear
 uniform vec3 tint : source_color = vec3(1.0);
 uniform float use_orm = 1.0;
 uniform float use_normal = 1.0;
-uniform float normal_depth = 1.0;
 uniform float vertex_ao = 1.0;
 uniform float ao_strength = 0.8;
 uniform float roughness_scale = 1.0;
-uniform float metallic_scale = 1.0;
 uniform vec3 emission_color : source_color = vec3(0.0);
 uniform float emission_energy = 0.0;
 uniform float emission_facing = 0.0;
 uniform float alpha_cut = 0.4;
-uniform float alpha_gain = 1.0;
 uniform float base_dark = 0.2;
 uniform bool joint_trim = true;
 // 0 for surfaces the circuit's floodlights cannot reach, such as tunnel linings.
@@ -170,7 +167,7 @@ void fragment() {
 	ALBEDO = c;
 	vec3 orm = mix(vec3(1.0, 0.8, 0.0), texture(orm_tex, UV).rgb, use_orm);
 	ROUGHNESS = clamp(orm.g * roughness_scale, 0.04, 1.0);
-	METALLIC = orm.b * metallic_scale;
+	METALLIC = orm.b;
 #ifdef STRUCTURE
 	vec2 grain_normal = weather_structure(model_pos.xyz, mat3(INV_VIEW_MATRIX) * NORMAL, UV, COLOR.rgb,
 			ALBEDO, ROUGHNESS, METALLIC, SPECULAR, orm.r);
@@ -203,7 +200,6 @@ void fragment() {
 	AO_LIGHT_AFFECT = 0.2;
 	if (use_normal > 0.5) {
 		NORMAL_MAP = texture(normal_tex, tex_uv).rgb;
-		NORMAL_MAP_DEPTH = normal_depth;
 #ifdef STRUCTURE
 		NORMAL_MAP.xy += grain_normal;
 #endif
@@ -310,7 +306,7 @@ void fragment() {
 #endif
 	COMPAT_ENCODE_OUTPUT
 #ifdef ALPHA_FENCE
-	ALPHA = clamp(a.a * alpha_gain, 0.0, 1.0);
+	ALPHA = clamp(a.a, 0.0, 1.0);
 #endif
 #ifdef ALPHA_CUT
 	ALPHA = a.a;

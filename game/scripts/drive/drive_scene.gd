@@ -291,7 +291,7 @@ func _ready() -> void:
 		race.settings.graphics = float(Graphics.tier_index())
 	elif carried_settings == null and not ResourceLoader.exists(SavePath.of(RaceDirector.SETTINGS_PATH)):
 		if Graphics.mobile():
-			race.settings.graphics = float(Graphics.TIERS.find(Graphics.mobile_default_tier()))
+			race.settings.graphics = float(Graphics.TIERS.find("low"))
 		elif not Graphics.web() and DisplayServer.get_name() != "headless":
 			race.settings.auto_quality = true
 			if Graphics.tier_count() > Graphics.TIERS.size():
@@ -310,6 +310,7 @@ func _ready() -> void:
 			else:
 				race.settings.frame_rate = float(Graphics.mobile_default_frame_rate())
 		_apply_frame_rate()
+	if Graphics.web():
 		var guard := FrameGuard.new()
 		guard.name = "FrameGuard"
 		guard.viewport = view_3d()

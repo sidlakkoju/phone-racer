@@ -74,7 +74,7 @@ func build_meshes(porsche: bool) -> void:
 		surface = null
 
 
-func _part(parent: Node3D, mesh: ArrayMesh) -> MeshInstance3D:
+static func _part(parent: Node3D, mesh: ArrayMesh) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
 	node.layers = Graphics.WATCHED_LAYER
@@ -172,7 +172,7 @@ func _glove() -> ArrayMesh:
 		[Vector2(0.008, 0.033), Vector2(0.013, 0.042), Vector2(0.019, 0.045), Vector2(0.022, 0.044),
 		Vector2(0.025, 0.043), Vector2(0.025, 0.037), Vector2(0.026, 0.034), Vector2(0.024, 0.027)],
 		[INK, LEATHER, LEATHER, LEATHER, LEATHER, INK, INK], PanelType.PALM)
-	return _finish()
+	return _finish(surface)
 
 
 func _fingers(start: int) -> ArrayMesh:
@@ -187,7 +187,7 @@ func _fingers(start: int) -> ArrayMesh:
 			Vector3(0.201, y, -0.014 + setback), Vector3(0.191, y, -0.027 + setback * 0.5),
 			Vector3(0.171, y, -0.032), Vector3(tip + 0.008, y, -0.024),
 			Vector3(tip, y, -0.006 + setback)], r, [LEATHER, LEATHER, INK, LEATHER, PAD, INK])
-	return _finish()
+	return _finish(surface)
 
 
 func _thumb() -> ArrayMesh:
@@ -199,7 +199,7 @@ func _thumb() -> ArrayMesh:
 		[Vector2(0.016, 0.019), Vector2(0.022, 0.023), Vector2(0.017, 0.018), Vector2(0.014, 0.015),
 		Vector2(0.0145, 0.016), Vector2(0.013, 0.014), Vector2(0.010, 0.011), Vector2.ZERO],
 		[LEATHER, LEATHER, PAD, INK, LEATHER, LEATHER, INK])
-	return _finish()
+	return _finish(surface)
 
 
 func _tube(path: Array, radius: float, tints: Array) -> void:
@@ -248,7 +248,7 @@ func _sleeve(forearm: bool) -> ArrayMesh:
 		widths.append(Vector2.ONE * row[1])
 		tints.append(row[2])
 	_loft(path, widths, tints, PanelType.FOREARM if forearm else PanelType.UPPER_ARM)
-	return _finish()
+	return _finish(surface)
 
 
 # Sweep oval sections along a centre line. The first basis direction
@@ -295,8 +295,8 @@ func _loft(path: Array, widths: Array, tints: Array, panel := PanelType.DIGIT) -
 		previous = ring
 
 
-func _finish() -> ArrayMesh:
-	surface.set_material(fabric)
-	surface.generate_normals()
-	surface.index()
-	return surface.commit()
+static func _finish(st: SurfaceTool) -> ArrayMesh:
+	st.set_material(fabric)
+	st.generate_normals()
+	st.index()
+	return st.commit()

@@ -69,12 +69,9 @@ var map_u := Vector4.ZERO
 var map_v := Vector4.ZERO
 var map_z := Vector4.ZERO
 var map_size := Vector2i.ZERO
-var texel_m := 0.0
 ## A texel's width and height in metres (the fit isn't square).
 var texel_size := Vector2.ZERO
 var depth_range := 0.0
-## How the last bake went, for the log and tests: casters, ms, frames, size.
-var stats := {}
 
 # At most two RG8 maps (8 MiB each on touch, 32 MiB on desktop).
 var _maps := {}
@@ -140,8 +137,8 @@ func casters_changed() -> void:
 	refresh()
 
 
-func _drop() -> void:
-	_baked_key = ""
+func _drop(key := "") -> void:
+	_baked_key = key
 	texture = null
 	_push(true)
 
@@ -331,7 +328,6 @@ static func fit(boxes: Array, light: Vector3, texels: int) -> Dictionary:
 		"z": Vector4(light.x * zk, light.y * zk, light.z * zk, DEPTH_NEAR - zmin * zk),
 		"size": size,
 		"depth": zr,
-		"angle": best_a,
 	}
 
 
@@ -369,9 +365,7 @@ func _bake() -> void:
 			list.append(c)
 	if f.is_empty():
 		_busy = false
-		_baked_key = key
-		texture = null
-		_push(true)
+		_drop(key)
 		return
 	# A touch bake shares the GPU with the opening menu. Quarter the colour,
 	# depth and readback buffers without changing the finished map.
@@ -427,9 +421,7 @@ func _bake() -> void:
 			push_warning("FarShadow: the bake read back nothing")
 			_free_rids()
 			_busy = false
-			_baked_key = key
-			texture = null
-			_push(true)
+			_drop(key)
 			return
 		shot.convert(Image.FORMAT_RG8)
 		image.blit_rect(shot, Rect2i(0, 0, tile, tile), Vector2i(tx * tile, ty * tile))
@@ -444,14 +436,8 @@ func _bake() -> void:
 	_maps[key] = {"texture": ImageTexture.create_from_image(image), "fit": f}
 	_use_map(key)
 	busy_usec += Time.get_ticks_usec() - t3
-	stats = {
-		"casters": list.size(), "thin": thin, "out_of_range": skipped[0], "texels": map_size.x, "tiles": tiles * tiles,
-		"extent": f.size, "depth": f.depth, "angle": f.angle, "texel": texel_size,
-		"frames": frames, "busy_ms": busy_usec / 1000.0, "ms": (Time.get_ticks_usec() - t0) / 1000.0,
-		"mb": image.get_data_size() / 1048576.0,
-	}
 	if OS.is_stdout_verbose() or OS.has_feature("web"):
-		print("Far shadow: %d casters (left out: %d thin, %d out of range), %d px over %.0f x %.0f m (texels %.2f x %.2f m, %.0f m deep), %d tiles in %d frames, %.0f ms busy, %.0f ms in all" % [list.size(), thin, skipped[0], map_size.x, f.size.x, f.size.y, texel_size.x, texel_size.y, f.depth, tiles * tiles, frames, busy_usec / 1000.0, stats.ms])
+		print("Far shadow: %d casters (left out: %d thin, %d out of range), %d px over %.0f x %.0f m (texels %.2f x %.2f m, %.0f m deep), %d tiles in %d frames, %.0f ms busy, %.0f ms in all" % [list.size(), thin, skipped[0], map_size.x, f.size.x, f.size.y, texel_size.x, texel_size.y, f.depth, tiles * tiles, frames, busy_usec / 1000.0, (Time.get_ticks_usec() - t0) / 1000.0])
 	_busy = false
 	# The sun may have moved again while this one baked.
 	refresh()
@@ -466,7 +452,6 @@ func _use_map(key: String) -> void:
 	map_z = f.z
 	map_size = texture.get_size()
 	texel_size = Vector2(f.size.x / map_size.x, f.size.y / map_size.y)
-	texel_m = maxf(texel_size.x, texel_size.y)
 	depth_range = f.depth
 	_push(true)
 

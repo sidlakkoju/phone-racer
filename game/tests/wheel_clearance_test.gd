@@ -116,7 +116,6 @@ func _test(def: CarDefinition) -> void:
 
 func _run() -> void:
 	var ground := ProvingGround.new()
-	ground.decorate = false
 	root.add_child(ground)
 	await _test(CarCatalog.find("roadster"))
 	var gt := CarCatalog.find("gt3rs").duplicate() as CarDefinition

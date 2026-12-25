@@ -202,7 +202,6 @@ func _car_box() -> void:
 
 func _guard() -> void:
 	var g := FrameGuard.new()
-	g.web = true
 	get_root().add_child(g)
 	g.set_level(MotionBlur.GUARD_OFF - 1)
 	_check(Graphics.guard_blur, "the guard keeps the blur through level %d" % (MotionBlur.GUARD_OFF - 1))

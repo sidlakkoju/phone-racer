@@ -15,7 +15,7 @@ extends Resource
 
 ## Renders every clip with AudioBank, as the game would: all of them once, and the
 ## pops again for every other exhaust tone in the car catalogue (as shipped, not the
-## tuning saved in user://). Other tones render in the game as before.
+## tuning saved in user://). Other tones are rendered by the game when needed.
 static func bake() -> BakedSfx:
 	var baked := BakedSfx.new()
 	var all := tones()

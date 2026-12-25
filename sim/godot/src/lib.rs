@@ -434,7 +434,7 @@ impl NativeTrack {
     }
 
     #[func]
-    fn collision_faces(&self, flip: bool) -> PackedVector3Array {
+    fn collision_faces(&self) -> PackedVector3Array {
         let mut faces = PackedVector3Array::new();
         let Some(track) = &self.track else {
             return faces;
@@ -445,8 +445,8 @@ impl NativeTrack {
         faces.resize(3 * (terrain.collision_triangle_count() + track.deck.len()));
         let mut slots = faces.as_mut_slice().chunks_exact_mut(3);
         let mut emit = |[a, b, c]: [glam::DVec3; 3]| {
-            let tri = if flip { [a, c, b] } else { [a, b, c] };
-            slots.next().unwrap().copy_from_slice(&tri.map(vec3));
+            // Godot's front faces are clockwise; the core winds its triangles normal up.
+            slots.next().unwrap().copy_from_slice(&[a, c, b].map(vec3));
         };
         terrain.visit_collision_triangles(&mut emit);
         track.deck.iter().copied().for_each(emit);

@@ -296,7 +296,7 @@ func _bake(world: Node3D) -> void:
 	fs.refresh()
 	while fs.busy() and Time.get_ticks_msec() - t0 < 10000:
 		await process_frame
-	_check(fs.texture != null, "the bake made a map (%s)" % str(fs.stats))
+	_check(fs.texture != null, "the bake made a map")
 	if fs.texture == null:
 		return
 	var img := fs.texture.get_image()

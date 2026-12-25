@@ -16,16 +16,13 @@ func _run() -> void:
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var uv2s := PackedVector2Array()
-	var tangents := PackedFloat32Array()
 	for i in 5:
 		normals.append(Vector3(i, 1, 0))
 		uvs.append(Vector2(i, 0))
 		uv2s.append(Vector2(0, i))
-		tangents.append_array([i, i + 1, i + 2, -1])
 	src[Mesh.ARRAY_NORMAL] = normals
 	src[Mesh.ARRAY_TEX_UV] = uvs
 	src[Mesh.ARRAY_TEX_UV2] = uv2s
-	src[Mesh.ARRAY_TANGENT] = tangents
 	var idx := PackedInt32Array([3, 1, 2, 2, 1, 0])
 	var repeated := PackedInt32Array()
 	for i in 4094:
@@ -53,6 +50,10 @@ func _part(src: Array, used: Array, indices: PackedInt32Array) -> Array:
 	var part := []
 	part.resize(Mesh.ARRAY_MAX)
 	part[Mesh.ARRAY_INDEX] = indices
-	for a in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2, Mesh.ARRAY_TANGENT]:
-		part[a] = MeshTiles._gather(src[a], PackedInt32Array(used), 4 if a == Mesh.ARRAY_TANGENT else 1)
+	for a in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
+		var dst: Variant = src[a].duplicate()
+		dst.resize(used.size())
+		for i in used.size():
+			dst[i] = src[a][used[i]]
+		part[a] = dst
 	return part

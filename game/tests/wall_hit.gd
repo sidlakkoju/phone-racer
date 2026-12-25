@@ -20,7 +20,6 @@ func _initialize() -> void:
 func _go() -> void:
 	var world := Node3D.new()
 	var ground := ProvingGround.new()
-	ground.decorate = false
 	world.add_child(ground)
 	track = RaceTrack.new()
 	world.add_child(track)

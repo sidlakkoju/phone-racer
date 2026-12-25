@@ -74,7 +74,7 @@ static func exists(id: String) -> bool:
 
 ## Cleans a drawing and measures the result. Returns {ok, error, control_points,
 ## layout_hash, outline (metres, x/z), crossings ([x, z, kind] with kind 0 bridge,
-## 1 tunnel), length, ms}.
+## 1 tunnel), length}.
 static func analyse(stroke: PackedVector2Array, length: float) -> Dictionary:
 	var out := {"ok": false, "error": ""}
 	if stroke.size() < MIN_STROKE:
@@ -84,7 +84,6 @@ static func analyse(stroke: PackedVector2Array, length: float) -> Dictionary:
 	if shape != "":
 		out["error"] = shape
 		return out
-	var t0 := Time.get_ticks_usec()
 	var native := NativeTrack.new()
 	var cps: PackedVector2Array = native.clean_sketch(stroke, length)
 	if cps.size() < 8:
@@ -112,7 +111,6 @@ static func analyse(stroke: PackedVector2Array, length: float) -> Dictionary:
 	out["outline"] = world
 	out["crossings"] = marks
 	out["length"] = measured
-	out["ms"] = (Time.get_ticks_usec() - t0) / 1000.0
 	return out
 
 
@@ -257,15 +255,6 @@ static func detail(rec: Dictionary) -> String:
 	if n == 0:
 		return "%.1f km · no crossings" % km
 	return "%.1f km · %d crossing%s" % [km, n, "" if n == 1 else "s"]
-
-
-static func length_index(rec: Dictionary) -> int:
-	var l := float(rec.get("length", 2400.0))
-	var best := 0
-	for i in LENGTHS.size():
-		if absf(LENGTHS[i] - l) < absf(LENGTHS[best] - l):
-			best = i
-	return best
 
 
 static func _clean_name(s: String) -> String:

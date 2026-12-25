@@ -51,7 +51,7 @@ Grass must never show through the road. Three things guarantee it:
 
 # Track surfaces
 
-Every surface the wheels can touch is decided in one place, `Track::surface_at` in `sim/core/src/track.rs`, from the lateral offset to the nearest centre-line point. The game (`RaceTrack.surface_kind` calls it through `NativeTrack.surface_kind_at`), the native car and the AI tuner all use it.
+Every surface the wheels can touch is decided in one place, `Track::surface_at` in `sim/core/src/track.rs`, from the lateral offset to the nearest centre-line point. The game (`RaceTrack.surface_kind` calls it through `NativeTrack.surface_kind_point`), the native car and the AI tuner all use it.
 
 | Surface | Where | Grip | Cues |
 | --- | --- | --- | --- |

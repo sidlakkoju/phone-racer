@@ -79,7 +79,7 @@ func _ready() -> void:
 
 func _env_summary() -> String:
 	var out := []
-	for k in ["GFX_TIER", "GFX_SET", "GFX_ON", "GFX_OFF", "GFX_SCALE", "GFX_AA", "BENCH_OPP", "BENCH_CAMERA", "BENCH_LIGHTING", "BENCH_METAL_RAYS", "BENCH_FPS", "BENCH_DISPLAY", "BENCH_OUTPUT"]:
+	for k in ["GFX_TIER", "GFX_SET", "GFX_SCALE", "GFX_AA", "BENCH_OPP", "BENCH_CAMERA", "BENCH_LIGHTING", "BENCH_METAL_RAYS", "BENCH_FPS", "BENCH_DISPLAY", "BENCH_OUTPUT"]:
 		if OS.get_environment(k) != "":
 			out.append("%s=%s" % [k, OS.get_environment(k)])
 	return " ".join(out)
@@ -144,10 +144,6 @@ func _process(delta: float) -> void:
 		menu_seen = true
 		_log("BOOT menu active at %d ms" % Time.get_ticks_msec())
 
-	var g := d.get_node_or_null("FrameGuard")
-	if g != null and not guard_on and g.is_processing():
-		g.set_process(false)
-		Graphics.view.scaling_3d_scale = Graphics.settings.scale
 	if not guard_on:
 		Engine.max_fps = OS.get_environment("BENCH_FPS").to_int() if OS.get_environment("BENCH_FPS") != "" else 0
 		if (OS.get_environment("BENCH_DISPLAY").is_valid_int() or OS.get_environment("BENCH_OUTPUT") != "") and not _display_set:

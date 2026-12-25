@@ -20,10 +20,8 @@ uniform vec3 tint = vec3(1.0);
 uniform vec4 warmth = vec4(1.0, 1.0, 1.0, 0.0);
 uniform float warmth_height = 0.35;
 uniform float warmth_base = 0.3;
-uniform float visible_clamp = 65000.0;
 uniform float visible_gain = 1.0;
 uniform float cube_grade = 1.0;
-uniform vec3 sky_base = vec3(0.0);
 uniform vec4 dome = vec4(0.0);
 uniform float dome_height = 0.15;
 uniform float grade_mix = 0.0;
@@ -33,7 +31,6 @@ uniform vec3 grade_opp = vec3(1.0);
 uniform vec3 grade_zenith = vec3(1.0);
 uniform float grade_height = 0.3;
 uniform float grade_detail = 1.0;
-uniform float grade_cube = 1.0;
 uniform float grade_cube_sat = 1.0;
 uniform float cube_energy = 1.0;
 uniform vec4 halo = vec4(0.0);
@@ -144,14 +141,12 @@ void sky() {
 	c *= tint;
 	if (AT_CUBEMAP_PASS) {
 		c = mix(raw, c, cube_grade);
-	}
-	if (AT_CUBEMAP_PASS) {
 		c = min(c, vec3(sun_clamp));
 		c = mix(c, ground_color, smoothstep(0.0, -0.05, p.y));
 	} else if (p.y < -band_bottom) {
 		c = ground_color;
 	}
-	vec3 add = sky_base + dome.rgb * dome.a * exp(-max(p.y, 0.0) / dome_height);
+	vec3 add = dome.rgb * dome.a * exp(-max(p.y, 0.0) / dome_height);
 	vec3 g = vec3(0.0);
 	if (grade_mix > 0.0) {
 		g = graded(EYEDIR, p, v, raw);
@@ -160,14 +155,11 @@ void sky() {
 		}
 	}
 	if (!AT_CUBEMAP_PASS) {
-		c = min(c, vec3(visible_clamp));
 		COLOR = mix(c * energy + add, g, grade_mix) * visible_gain;
 	} else {
-		vec3 gc = mix(vec3(dot(g, vec3(0.2126, 0.7152, 0.0722))), g, grade_cube_sat) * grade_cube;
+		vec3 gc = mix(vec3(dot(g, vec3(0.2126, 0.7152, 0.0722))), g, grade_cube_sat);
 		COLOR = mix(c * energy + add * cube_grade, clamp(gc, vec3(0.0), vec3(sun_clamp)), grade_mix) * cube_energy;
 	}
-	// The Compatibility renderer converts COLOR from sRGB after this (with the
-	// environment's sky energy, 1 here, applied first).
 	// Rain carries its own photographed tree line. The cloud break is
 	// broad enough to light the wet road without a second solar disc.
 	if (storm) {
@@ -181,5 +173,7 @@ void sky() {
 	} else {
 		COLOR = horizon(COLOR, p, EYEDIR);
 	}
+	// The Compatibility renderer converts COLOR from sRGB after this (with the
+	// environment's sky energy, 1 here, applied first).
 	COLOR = srgb_out(COLOR);
 }

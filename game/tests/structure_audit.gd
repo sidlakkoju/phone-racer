@@ -94,7 +94,6 @@ func _build(name: String, variant_set: String, length: float) -> void:
 	OS.set_environment("STRUCTURE_VARIANT", variant_set.replace("+", ","))
 	world = Node3D.new()
 	var ground := ProvingGround.new()
-	ground.decorate = false
 	world.add_child(ground)
 	track = RaceTrack.new()
 	world.add_child(track)
@@ -158,7 +157,7 @@ func _section(piece: Array, end: bool) -> Array[Vector3]:
 	var length: float = piece[4]
 	var out: Array[Vector3] = []
 	if rigid:
-		piece = [piece[0], piece[1], RunBend.rigid_end(piece[1], piece[2]), piece[3], piece[4]]
+		piece = [piece[0], piece[1], Transform3D(piece[1].basis, piece[2].origin), piece[3], piece[4]]
 	if piece[3] == RunBend.ALONG_X:
 		for z: float in [hi.z, lo.z]:
 			for y: float in [lo.y, hi.y]:
@@ -287,7 +286,7 @@ func _crossing_signs(crossing: Node, under: int) -> void:
 
 ## A boundary of the fill must be buried or inside the retaining structure.
 ## Count shared edges by vertex index so this catches open seams as well as
-## the long unsupported ledge at the end of the old shelf.
+## a long unsupported ledge at the end of the bank.
 func _bank_edges(ground: MeshInstance3D, crossing: int) -> void:
 	if ground.material_override != track.surfaces.terrain_material:
 		_fail("embankment material", "crossing %d" % crossing, 1.0)

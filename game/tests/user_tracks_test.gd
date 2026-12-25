@@ -61,7 +61,7 @@ func _initialize() -> void:
 	_check(UserTracks.find(UserTracks.catalog_id(oval)).get("name") == "Kidney", "the new name is on disk")
 	_check(not UserTracks.rename(UserTracks.catalog_id(oval), "   "), "an empty name is refused")
 	var ids := TrackCatalog.ids()
-	var b := TrackCatalog.builtin_count()
+	var b := TrackCatalog.TRACKS.size()
 	_check(ids.size() == b + 2 and ids[0] == "circuit" and ids[b] == UserTracks.catalog_id(eight), "the catalogue lists the built-in tracks, then the saved ones")
 	_check(TrackCatalog.display_name(ids[b + 1]) == "Kidney" and TrackCatalog.detail(ids[b], null).contains("1 crossing"), "names and details come from the saved files")
 
@@ -93,7 +93,7 @@ func _initialize() -> void:
 	_queue(3, func() -> void:
 		_check(drive().menu.screen == "track", "Esc goes back to the track step")
 		_key(KEY_UP)
-		for k in TrackCatalog.builtin_count():
+		for k in TrackCatalog.TRACKS.size():
 			_key(KEY_RIGHT)
 	)
 	_queue(3, func() -> void:
@@ -166,7 +166,7 @@ func _initialize() -> void:
 	)
 	_queue(3, func() -> void:
 		_check(drive().menu_ui.dialog.is_empty() and TrackCatalog.display_name(UserTracks.catalog_id(eight)) == "Figure of eight", "Enter renames it")
-		for k in TrackCatalog.builtin_count():
+		for k in TrackCatalog.TRACKS.size():
 			_key(KEY_RIGHT)
 	)
 	_queue(3, func() -> void:

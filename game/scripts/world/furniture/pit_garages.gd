@@ -33,7 +33,7 @@ var _probe: ReflectionProbe
 var _probe_bay := -1
 
 
-func setup(xf: Transform3D, garage_count: int = FurnitureCatalog.GARAGE["count"]) -> void:
+func setup(xf: Transform3D, garage_count: int) -> void:
 	var g := FurnitureCatalog.GARAGE
 	building = xf.orthonormalized()
 	_inverse = building.affine_inverse()

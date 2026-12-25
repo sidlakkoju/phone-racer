@@ -18,7 +18,7 @@ func _initialize() -> void:
 	for k in 3:
 		dirs.append("user://test_track_list_%d_%d" % [OS.get_process_id(), k])
 	_use(dirs[0])
-	_check(TrackCatalog.count() == TrackCatalog.builtin_count() and TrackCatalog.id_at(99) == "playground", "a missing folder lists only the built-in tracks")
+	_check(TrackCatalog.count() == TrackCatalog.TRACKS.size() and TrackCatalog.id_at(99) == "playground", "a missing folder lists only the built-in tracks")
 	for k in N:
 		UserTracks._write(_record("t%02d" % k, (k * 7) % 12))
 	_agrees("adding %d tracks" % N)
@@ -93,7 +93,7 @@ func _corrupt() -> void:
 	f.close()
 	UserTracks.reload()
 	_check(UserTracks.list().map(func(r: Dictionary) -> String: return r["id"]) == ["undated", "good"], "damaged files are left out")
-	_check(TrackCatalog.index_of("user:cut") < 0 and TrackCatalog.count() == TrackCatalog.builtin_count() + 2, "and out of the catalogue")
+	_check(TrackCatalog.index_of("user:cut") < 0 and TrackCatalog.count() == TrackCatalog.TRACKS.size() + 2, "and out of the catalogue")
 
 
 func _random_edits() -> void:
