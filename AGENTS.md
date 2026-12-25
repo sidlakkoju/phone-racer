@@ -1,6 +1,6 @@
 # Agent instructions
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) and the "Notes for agents" section of [README.md](README.md) before changing anything.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/AGENT_NOTES.md](docs/AGENT_NOTES.md) before changing anything. The README is for people visiting the GitHub page: keep it short, and put details in `docs/`.
 
 The short version:
 

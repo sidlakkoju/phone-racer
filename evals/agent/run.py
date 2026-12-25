@@ -35,7 +35,7 @@ CODE = HOME / "Code/phone-racer"
 MAIN = CODE / "main"
 ORIGIN = "/mnt/origin.git"
 # What "live" takes from the checkout. Everything else stays at the pinned commit.
-AGENT_FILES = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md", ".claude", "tools"]
+AGENT_FILES = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md", "docs/AGENT_NOTES.md", ".claude", "tools"]
 # Room for a Godot import, and far below what a runaway needs to hurt the machine.
 LIMITS = ["-p", "TasksMax=500", "-p", "MemoryMax=4G", "-p", "MemorySwapMax=2G"]
 if subprocess.run(["systemctl", "--user", "--quiet", "is-active", "app-t3code-agents.slice"]).returncode == 0:

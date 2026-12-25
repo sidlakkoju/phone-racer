@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and test the native desktop ZIP for this host. See README.md.
+"""Build and test the native desktop ZIP for this host. See docs/BUILDING.md.
 
     build_desktop.py                      compile the simulation, export and test
     build_desktop.py --library <target>   only compile it for one of TARGETS

@@ -148,6 +148,6 @@ Keep the evidence branch after merging, so the links keep working.
 - **Only touch your own branches.** Don't push to, rebase or merge another agent's branch or PR. If you depend on one, wait for it to merge, or say so in your PR.
 - **Resolve conflicts on your branch** by rebasing onto `main`. Never fix them by reverting someone else's merged work.
 - **Don't commit generated or personal files:** `game/bin/` libraries, `game/tuning/*.tres` (the owner's saved tuning), the high-resolution sky and ground textures in `game/env/hd/sky/`, `game/env/hd/surfaces/` and `art/env/source/`, and `logs/`.
-- **Keep the phone protocol compatible both ways.** The phone and the game are updated separately. See "Notes for agents" in the [README](README.md).
+- **Keep the phone protocol compatible both ways.** The phone and the game are updated separately. See [the notes](docs/AGENT_NOTES.md#phone).
 
-The README's "Notes for agents" covers other things the code doesn't tell you. Read it before your first change.
+[docs/AGENT_NOTES.md](docs/AGENT_NOTES.md) covers other things the code doesn't tell you. Read it before your first change.
