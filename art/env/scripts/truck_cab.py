@@ -274,9 +274,8 @@ def fascia(t):
         from mathutils.geometry import tessellate_polygon
         points = [Vector((y, z, 0)) for y, z in shape]
         triangles = tessellate_polygon([points])
-        # Blender 5.3 returns vertex indices; older versions return vectors.
         for triangle in triangles:
-            triangle = tuple(points[v] if isinstance(v, int) else v for v in triangle)
+            triangle = tuple(points[v] for v in triangle)
             patches = [triangle]
             for _ in range(2 if t.lod < 2 else 1):
                 refined = []
@@ -287,7 +286,6 @@ def fascia(t):
             for patch in patches:
                 pts = [lamp(v.x, v.y, 0.018) for v in patch]
                 t.face(pts if side > 0 else pts[::-1], "graphite")
-        # Reflector facets are rectangular, avoiding the earlier round eyes.
         for ya, yb, za, zb in ((0.78, 0.94, 0.92, 1.015), (0.97, 1.09, 0.94, 1.055)):
             pts = [lamp(ya, za, 0.026), lamp(yb, za, 0.026),
                    lamp(yb, zb, 0.026), lamp(ya, zb, 0.026)]

@@ -51,9 +51,6 @@ class MB:
         self.uv.append(list(uvs))
         self.mat.append(mat)
 
-    def tris(self):
-        return sum(len(f) - 2 for f in self.f)
-
     def add(self, other, m=None, mat=None):
         m = self.xf[-1] @ (m if m is not None else Matrix.Identity(4))
         i = len(self.v)
@@ -114,12 +111,11 @@ class MB:
                 if both:
                     self.face(list(reversed(pts)), list(reversed(uvs)), mat)
 
-    def extrude(self, prof, xs, reg, v0=0.0, v1=1.0, both=False, mat=0, uoff=0.0, vs=None):
-        if vs is None:
-            ln = [0.0]
-            for i in range(len(prof) - 1):
-                ln.append(ln[-1] + math.hypot(prof[i + 1][0] - prof[i][0], prof[i + 1][1] - prof[i][1]))
-            vs = [v0 + (v1 - v0) * l / ln[-1] for l in ln]
+    def extrude(self, prof, xs, reg, v0=0.0, v1=1.0, both=False, mat=0, uoff=0.0):
+        ln = [0.0]
+        for i in range(len(prof) - 1):
+            ln.append(ln[-1] + math.hypot(prof[i + 1][0] - prof[i][0], prof[i + 1][1] - prof[i][1]))
+        vs = [v0 + (v1 - v0) * l / ln[-1] for l in ln]
         secs = [[(x, p[0], p[1]) for p in prof] for x in xs]
         self.loft(secs, [x + uoff for x in xs], reg, vs, both, mat)
 
@@ -313,20 +309,14 @@ def material(name, atlas, alpha=False, emission=False, two_sided=False, orm=True
     bsdf.inputs["Metallic"].default_value = metal
     if alpha and blend:
         nt.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
-        try:
-            mat.surface_render_method = "BLENDED"
-        except Exception:
-            pass
+        mat.surface_render_method = "BLENDED"
     elif alpha:
         mth = nt.nodes.new("ShaderNodeMath")
         mth.operation = "GREATER_THAN"
         mth.inputs[1].default_value = cutoff
         nt.links.new(tex.outputs["Alpha"], mth.inputs[0])
         nt.links.new(mth.outputs[0], bsdf.inputs["Alpha"])
-        try:
-            mat.surface_render_method = "DITHERED"
-        except Exception:
-            pass
+        mat.surface_render_method = "DITHERED"
     if orm:
         t2 = nt.nodes.new("ShaderNodeTexImage")
         t2.image = image(atlas + "_orm.jpg", True)
@@ -366,7 +356,7 @@ def collection(name):
     return c
 
 
-def to_object(mb, name, mats, coll, smooth_angle=35.0, weld=True, colors=None, uv2=None):
+def to_object(mb, name, mats, coll, smooth_angle=35.0, uv2=None):
     me = bpy.data.meshes.new(name)
     me.from_pydata(mb.v, [], mb.f)
     if mats:
@@ -379,18 +369,13 @@ def to_object(mb, name, mats, coll, smooth_angle=35.0, weld=True, colors=None, u
     if uv2 is not None:
         u2 = me.uv_layers.new(name="UVMap2")
         u2.data.foreach_set("uv", [c for face in uv2 for uv in face for c in uv])
-    if colors is not None:
-        ca = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
-        for i, c in enumerate(colors):
-            ca.data[i].color = c
     me.update()
-    if weld:
-        bm = bmesh.new()
-        bm.from_mesh(me)
-        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0002)
-        bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=0.00001)
-        bm.to_mesh(me)
-        bm.free()
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0002)
+    bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=0.00001)
+    bm.to_mesh(me)
+    bm.free()
     if mats:
         me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
         me.set_sharp_from_angle(angle=math.radians(smooth_angle))
@@ -398,18 +383,6 @@ def to_object(mb, name, mats, coll, smooth_angle=35.0, weld=True, colors=None, u
     ob = bpy.data.objects.new(name, me)
     coll.objects.link(ob)
     return ob
-
-
-def _vnoise(x, y, seed):
-    def h(i, j):
-        return random.Random(i * 73856093 ^ j * 19349663 ^ seed * 83492791).random()
-    xi, yi = math.floor(x), math.floor(y)
-    fx, fy = x - xi, y - yi
-    fx = fx * fx * (3 - 2 * fx)
-    fy = fy * fy * (3 - 2 * fy)
-    a = h(xi, yi) * (1 - fx) + h(xi + 1, yi) * fx
-    b = h(xi, yi + 1) * (1 - fx) + h(xi + 1, yi + 1) * fx
-    return a * (1 - fy) + b * fy
 
 
 def _hemi(n, seed=3):
@@ -458,7 +431,7 @@ def weighted_normals(ob):
     md.weight = 80
 
 
-def bake_ao(ob, dist=1.2, samples=20, strength=0.8, ground=True, grime=None, floor_z=0.0):
+def bake_ao(ob, dist=1.2, samples=20, strength=0.8, ground=True, floor_z=0.0):
     me = ob.data
     bm = bmesh.new()
     bm.from_mesh(me)
@@ -498,10 +471,7 @@ def bake_ao(ob, dist=1.2, samples=20, strength=0.8, ground=True, grime=None, flo
     ca = me.color_attributes.new("Col", "FLOAT_COLOR", "CORNER")
     ca.data.foreach_set("color", cols)
     me.color_attributes.active_color = ca
-    try:
-        me.color_attributes.render_color_index = 0
-    except Exception:
-        pass
+    me.color_attributes.render_color_index = 0
     me.update()
 
 
@@ -532,7 +502,7 @@ class Family:
         self.assets = {}
         reset_scene()
 
-    def add(self, asset, builder, mats, col=None, extras=None, smooth=35.0, info=None, bevel=0.0, ao=None, grime=None, bevel1=False, segments=1):
+    def add(self, asset, builder, mats, col=None, extras=None, smooth=35.0, info=None, bevel=0.0, ao=None, segments=1):
         coll = collection(asset)
         lods = []
         aokw = dict(dist=1.2, samples=20, strength=0.8)
@@ -540,11 +510,11 @@ class Family:
         for lod in range(3):
             mb = builder(lod)
             ob = to_object(mb, "%s_lod%d" % (asset, lod), mats, coll, smooth)
-            if bevel and lod < (2 if bevel1 else 1):
-                bevel_object(ob, bevel, segments=segments if lod == 0 else 1)
+            if bevel and lod == 0:
+                bevel_object(ob, bevel, segments=segments)
             if mats:
                 weighted_normals(ob)
-            bake_ao(ob, grime=grime, **aokw)
+            bake_ao(ob, **aokw)
             lods.append(ob)
         colob = col_boxes(asset + "_col", col, coll) if col else None
         ex = []
@@ -644,12 +614,9 @@ def export_glb(name, objs, extras=False):
     bpy.context.view_layer.objects.active = objs[0]
     tmp = tempfile.mkdtemp(prefix="envexp_")
     gl = os.path.join(tmp, name + ".gltf")
-    kw = dict(filepath=gl, export_format="GLTF_SEPARATE", use_selection=True, export_apply=True, export_keep_originals=True,
-              export_yup=True, export_animations=False, export_cameras=False, export_lights=False, export_tangents=False, export_extras=extras)
-    try:
-        bpy.ops.export_scene.gltf(export_vertex_color="MATERIAL", **kw)
-    except TypeError:
-        bpy.ops.export_scene.gltf(**kw)
+    bpy.ops.export_scene.gltf(filepath=gl, export_format="GLTF_SEPARATE", use_selection=True, export_apply=True, export_keep_originals=True,
+                              export_yup=True, export_animations=False, export_cameras=False, export_lights=False, export_tangents=False, export_extras=extras,
+                              export_vertex_color="MATERIAL")
     with open(gl) as f:
         js = json.load(f)
     for im in js.get("images", []):
@@ -687,26 +654,15 @@ def export_glb(name, objs, extras=False):
 
 def setup_stage(ground=300.0):
     sc = bpy.context.scene
-    for eng in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
-        try:
-            sc.render.engine = eng
-            break
-        except TypeError:
-            continue
+    sc.render.engine = "BLENDER_EEVEE"
     sc.render.resolution_x = 1280
     sc.render.resolution_y = 720
     sc.render.image_settings.file_format = "JPEG"
     sc.render.image_settings.quality = 90
-    try:
-        sc.eevee.taa_render_samples = 24
-        sc.eevee.use_raytracing = True
-    except Exception:
-        pass
-    try:
-        sc.view_settings.view_transform = "AgX"
-        sc.view_settings.look = "AgX - Medium High Contrast"
-    except Exception:
-        pass
+    sc.eevee.taa_render_samples = 24
+    sc.eevee.use_raytracing = True
+    sc.view_settings.view_transform = "AgX"
+    sc.view_settings.look = "AgX - Medium High Contrast"
     w = bpy.data.worlds.new("stage_world")
     sc.world = w
     w.use_nodes = True
@@ -820,12 +776,6 @@ def render_family(fam, shots, only=None):
         base = asset if asset in fam.assets else asset.rsplit("_", 1)[0]
         fam.show_only(base)
         dups = []
-        for k in range(1, sh.get("repeat", 1)):
-            for src in [fam.assets[base]["lods"][0]] + fam.assets[base]["extras"]:
-                d = src.copy()
-                d.location = (k * sh.get("step", 4.0) + sh.get("repeat_x0", 0.0), 0, 0)
-                bpy.data.collections["stage"].objects.link(d)
-                dups.append(d)
         for other, off in sh.get("with", []):
             for src in [fam.assets[other]["lods"][0]] + fam.assets[other]["extras"]:
                 d = src.copy()
@@ -835,8 +785,6 @@ def render_family(fam, shots, only=None):
                 dups.append(d)
         verge.hide_render = not sh.get("verge", True)
         verge.location = (0, sh.get("verge_y", -0.6), 0.004)
-        if asset not in fam.assets:
-            fam.show_only(asset.rsplit("_", 1)[0])
         car.location = sh["car"]
         car.rotation_euler = (0, 0, sh.get("car_rot", 0.0))
         look_at(cam, sh["cam"], sh["target"], sh.get("lens", 35.0))

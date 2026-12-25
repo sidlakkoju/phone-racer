@@ -151,8 +151,8 @@ class Truck:
     def box(self, a, b, finish):
         self.mb.box(*a, *b, "truck_" + finish, mat=self.mat, fit=True)
 
-    def tube(self, a, b, radius, finish, n=None, r1=None):
-        self.mb.tube(a, b, radius, radius if r1 is None else r1, n or self.n,
+    def tube(self, a, b, radius, finish, n=None):
+        self.mb.tube(a, b, radius, radius, n or self.n,
                      "truck_" + finish, mat=self.mat, cap0=True, cap1=True)
 
     def shell(self, rings, finish):

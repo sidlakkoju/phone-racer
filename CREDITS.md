@@ -62,6 +62,8 @@ The supporting fonts below are licensed under the SIL Open Font License 1.1 (htt
 - Inter Tight, copyright 2022 The Inter Project Authors (https://github.com/rsms/inter-tight), from https://github.com/google/fonts/tree/main/ofl/intertight. Supporting text, names and mixed-case labels.
 - JetBrains Mono, copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono), from https://github.com/google/fonts/tree/main/ofl/jetbrainsmono. Data rows, labels and hints.
 
+The fallback for key symbols those fonts lack is a cut-down DejaVu Sans Bold 2.37 (https://dejavu-fonts.github.io), `game/ui/fonts/DejaVuSymbols.ttf`, under the licence in `LICENSE-DejaVu.txt` next to it.
+
 The iPhone app bundles static Medium/Bold weights of JetBrains Mono and Bold/ExtraBold weights of Inter Tight in `controller/PhoneRacer/Fonts/`, with the same licence texts.
 
 ## Code

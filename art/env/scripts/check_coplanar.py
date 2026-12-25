@@ -1,6 +1,6 @@
 import bpy
+import os
 import sys
-import math
 from collections import defaultdict
 from mathutils import Vector
 
@@ -55,7 +55,7 @@ def check(ob):
             continue
         pts = [me.vertices[i].co.copy() for i in p.vertices]
         d = n.dot(pts[0])
-        faces.append((n, d, pts, p.material_index, p.index))
+        faces.append((n, d, pts, p.material_index))
         key = (round(n.x * 50), round(n.y * 50), round(n.z * 50))
         buckets[key].append(len(faces) - 1)
     hits = []
@@ -67,7 +67,7 @@ def check(ob):
         opp = buckets.get((-key[0], -key[1], -key[2]), [])
         idx_sorted = sorted(cand, key=lambda i: faces[i][1])
         for a in idx:
-            na, da, pa, ma, ia = faces[a]
+            na, da, pa, ma = faces[a]
             ref = Vector((0, 0, 1)) if abs(na.z) < 0.9 else Vector((1, 0, 0))
             t1 = ref.cross(na).normalized()
             t2 = na.cross(t1)
@@ -77,7 +77,7 @@ def check(ob):
             for b in idx_sorted:
                 if b == a or (min(a, b), max(a, b)) in seen:
                     continue
-                nb, db, pb, mb_, ib = faces[b]
+                nb, db, pb, mb_ = faces[b]
                 if abs(db - da) > TOL or na.dot(nb) < 0.9995:
                     continue
                 if max(abs(na.dot(q) - da) for q in pb) > TOL:
@@ -92,7 +92,7 @@ def check(ob):
                     hits.append((ov, "same", tuple(round(v, 2) for v in c), tuple(round(v, 2) for v in na), ma, mb_))
             if two_sided[min(ma, len(two_sided) - 1)]:
                 for b in opp:
-                    nb, db, pb, mb_, ib = faces[b]
+                    nb, db, pb, mb_ = faces[b]
                     if abs(db + da) > TOL or (min(a, b), max(a, b)) in seen:
                         continue
                     pb2 = [(p.dot(t1), p.dot(t2)) for p in pb]
@@ -105,7 +105,7 @@ def check(ob):
 
 
 def main():
-    only = [a for a in sys.argv[sys.argv.index("--") + 1:]] if "--" in sys.argv else []
+    only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     total = 0
     for ob in sorted(bpy.data.objects, key=lambda o: o.name):
         if ob.type != "MESH" or "_lod" not in ob.name:
@@ -118,7 +118,7 @@ def main():
             tot = sum(h[0] for h in hits)
             total += len(hits)
             print("COPLANAR %s: %d overlapping pairs, %.3f m2" % (ob.name, len(hits), tot))
-            for h in hits[:int(__import__("os").environ.get("COPLANAR_MAX", "12"))]:
+            for h in hits[:int(os.environ.get("COPLANAR_MAX", "12"))]:
                 print("   %.4f m2 %s at %s normal %s mats %d/%d" % h)
         else:
             print("CLEAN %s" % ob.name)

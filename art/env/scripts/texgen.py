@@ -6,7 +6,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from atlas_layout import R, ATLAS_SIZE, SPONSORS
+from atlas_layout import R, ATLAS_SIZE
 import brand_art
 
 ENV = os.path.dirname(HERE)
@@ -14,13 +14,7 @@ CC0 = os.path.join(ENV, "source", "cc0")
 OUT = os.path.join(ENV, "source", "textures")
 FONTS = "/System/Library/Fonts/"
 F_DIN = (FONTS + "Supplemental/DIN Condensed Bold.ttf", 0)
-F_IMPACT = (FONTS + "Supplemental/Impact.ttf", 0)
 F_FUTURA = (FONTS + "Supplemental/Futura.ttc", 2)
-F_FUTURA_C = (FONTS + "Supplemental/Futura.ttc", 4)
-F_AVENIR = (FONTS + "Avenir Next Condensed.ttc", 9)
-F_ROCK = (FONTS + "Supplemental/Rockwell.ttc", 2)
-F_GILL = (FONTS + "Supplemental/GillSans.ttc", 6)
-F_HELV = (FONTS + "HelveticaNeue.ttc", 9)
 F_MONO = (FONTS + "SFNSMono.ttf", 0)
 
 _cache = {}
@@ -36,13 +30,12 @@ def cc0(ident, kind, scale=1.0):
     if k not in _cache:
         p = glob.glob("%s/%s/*_%s.jpg" % (CC0, ident, kind))
         if not p:
-            _cache[k] = None
-        else:
-            im = Image.open(p[0]).convert("RGB")
-            if scale != 1.0:
-                n = int(round(im.size[0] * scale))
-                im = im.resize((n, n), Image.LANCZOS)
-            _cache[k] = np.asarray(im, dtype=np.float32) / 255.0
+            raise FileNotFoundError("%s/%s/*_%s.jpg" % (CC0, ident, kind))
+        im = Image.open(p[0]).convert("RGB")
+        if scale != 1.0:
+            n = int(round(im.size[0] * scale))
+            im = im.resize((n, n), Image.LANCZOS)
+        _cache[k] = np.asarray(im, dtype=np.float32) / 255.0
     return _cache[k]
 
 
@@ -119,16 +112,12 @@ def scuffs(w, h, seed, count, vband, lenr=(40, 500), thick=(1, 5), slope=0.03, b
     return np.asarray(im, dtype=np.float32) / 255.0 * WEAR
 
 
-def discs(w, h, pts, r, blur=0.6, square=False):
+def discs(w, h, pts, r, blur=0.6):
     im = Image.new("L", (w, h), 0)
     d = ImageDraw.Draw(im)
     for p in pts:
         rr = p[2] if len(p) > 2 else r
-        box = [p[0] - rr, p[1] - rr, p[0] + rr, p[1] + rr]
-        if square:
-            d.rectangle(box, fill=255)
-        else:
-            d.ellipse(box, fill=255)
+        d.ellipse([p[0] - rr, p[1] - rr, p[0] + rr, p[1] + rr], fill=255)
     if blur:
         im = im.filter(ImageFilter.GaussianBlur(blur))
     return np.asarray(im, dtype=np.float32) / 255.0
@@ -148,8 +137,8 @@ def h2n(hm, strength):
     return n / np.linalg.norm(n, axis=2, keepdims=True)
 
 
-def nadd(a, b, kb=1.0):
-    n = np.dstack([a[..., 0] + b[..., 0] * kb, a[..., 1] + b[..., 1] * kb, a[..., 2]])
+def nadd(a, b):
+    n = np.dstack([a[..., 0] + b[..., 0], a[..., 1] + b[..., 1], a[..., 2]])
     return n / np.linalg.norm(n, axis=2, keepdims=True)
 
 
@@ -284,7 +273,6 @@ def build_barriers():
     alb, rough, metal, nrm = galv(W, h, 1, 0.66)
     v = vgrad(W, h)
     n1 = noise(W, h, 16, 2, 11, 5)
-    n2 = noise(W, h, 96, 12, 12, 3)
     n3 = noise(W, h, 5, 1, 13, 3)
     rust = rust_layer(W, h, 3)
     wr = ss(0.55, 0.85, noise(W, h, 40, 6, 14, 4)) * 0.5
@@ -519,11 +507,8 @@ def build_barriers():
     G.rough[:] = 0.75
     G.save(maps=("albedo", "orm"))
 
-    g = noise(1024, 1024, 5, 5, 99, 6, contrast=2.4) * 0.7 + streaks(1024, 1024, 98, 300, 100, 600, 14, (0, 900)) * 0.3
-    Image.fromarray((np.clip(g, 0, 1) * 255).astype(np.uint8)).save(os.path.join(OUT, "world_grime_mask.png"))
 
-
-def weather_sign(alb, seed, dirt=0.5, pts=(), base=True):
+def weather_sign(alb, seed, dirt=0.5, pts=()):
     h, w = alb.shape[:2]
     dirt *= WEAR
     v = vgrad(w, h)
@@ -533,10 +518,9 @@ def weather_sign(alb, seed, dirt=0.5, pts=(), base=True):
     rough = 0.38 + n1 * 0.2
     st = streaks(w, h, seed + 2, int(w / 50), h * 0.2, h * 1.1, 9) * (0.3 + n1)
     alb = mix(alb, (0.3, 0.27, 0.22), np.clip(st, 0, 1) * 0.3 * dirt)
-    if base:
-        b = ss(0.3, 0.0, v - (n1 - 0.5) * 0.25)
-        alb = mix(alb, (0.36, 0.32, 0.26), b * 0.7 * dirt)
-        rough = mix(rough, 0.9, b * dirt)
+    b = ss(0.3, 0.0, v - (n1 - 0.5) * 0.25)
+    alb = mix(alb, (0.36, 0.32, 0.26), b * 0.7 * dirt)
+    rough = mix(rough, 0.9, b * dirt)
     sp = ss(0.8, 0.95, n2) * ss(0.5, 0.8, n1)
     alb = mix(alb, (0.33, 0.3, 0.26), sp * 0.25 * dirt)
     sc = scuffs(w, h, seed + 3, int(w / 200), (0.05, 0.95), (20, 120), (2, 3), 0.3, 1.5)
@@ -557,7 +541,7 @@ def build_signage():
     A = Atlas("signage")
     for i in range(6):
         alb = pil_arr(brand_art.board(i))
-        alb, rough, metal, nrm = weather_sign(alb, 100 + i, 0.4, (), True)
+        alb, rough, metal, nrm = weather_sign(alb, 100 + i, 0.4)
         rough = np.clip(rough - 0.1 + ss(0.5, 0.9, noise(2048, 256, 8, 2, 170 + i, 3)) * 0.15, 0.2, 1)
         A.put("sponsor_%d" % (i + 1), alb, rough, metal, nrm)
     for n in (300, 200, 100):
@@ -761,20 +745,13 @@ def build_buildings():
     swatch("red", (0.62, 0.05, 0.04), 0.4)
     swatch("green", (0.16, 0.3, 0.12), 0.9)
     swatch("galv", (0.553, 0.573, 0.588), 0.55, 0.0, 0.07, 1)
-    swatch("hedge", (0.17, 0.3, 0.11), 0.92, 0.0, 1.3, 2)
     swatch("blue", (0.176, 0.353, 0.659), 0.5)
-    swatch("orange", (0.91, 0.392, 0.118), 0.45, 0.0, 0.07, 9)
     ro = R["orange"]
     cn = noise(ro.w, ro.h, 40, 2, 931, 2, contrast=1.0)
     oa = np.array((0.902, 0.431, 0.118), np.float32)[None, None, :] * (1.0 + (cn[..., None] - 0.5) * 0.06)
     A.put("orange", oa, np.full((ro.h, ro.w), 0.38, np.float32), np.zeros((ro.h, ro.w), np.float32), flatn(ro.w, ro.h))
     swatch("tyre", (0.07, 0.07, 0.072), 0.82, 0.0, 0.25, 3)
     swatch("satin", (0.604, 0.62, 0.635), 0.55, 0.25, 0.03, 4)
-    yy, xx = np.mgrid[0:128, 0:128]
-    dm = np.minimum((xx * 2 + yy) % 32, (xx * 2 - yy) % 32).astype(np.float32)
-    st = np.clip(1.0 - dm / 4.0, 0, 1)
-    alb = np.array((0.4, 0.34, 0.27), np.float32)[None, None, :] * (1.0 - 0.5 * st[..., None]) * (0.9 + 0.2 * noise(128, 128, 12, 12, 771, 3)[..., None])
-    A.put("bark", alb, np.full((128, 128), 0.9, np.float32), np.zeros((128, 128), np.float32), h2n(-st * 4.0, 1.0))
     for reg, col in (("quilt_red", (0.7, 0.07, 0.05)), ("quilt_blue", (0.1, 0.3, 0.72))):
         yy, xx = np.mgrid[0:128, 0:128]
         dm = np.minimum((xx + yy) % 32, (xx - yy) % 32).astype(np.float32)
@@ -851,23 +828,7 @@ def build_emissive():
     A = Atlas("emissive", emit=True)
     A.alb[:] = 0.02
     A.rough[:] = 0.3
-    w, h = 1024, 384
-    im = Image.new("RGB", (w, h), (0, 0, 0))
-    d = ImageDraw.Draw(im)
-    f1 = font(F_DIN, 46)
-    f2 = font(F_DIN, 40)
-    d.rectangle([0, 0, w, 56], fill=(200, 20, 20))
-    d.text((20, 32), "LAP 12 / 30", font=f1, fill=(255, 255, 255), anchor="lm")
-    d.text((w - 20, 32), "RACE  0:24:51", font=f1, fill=(255, 255, 255), anchor="rm")
     codes = ["KRV", "ZEL", "TAQ", "ORB", "MDX", "VKY", "HAL", "NUR", "PIX", "SOM", "DRA", "ELO"]
-    gaps = ["LEADER", "+1.482", "+3.907", "+4.115", "+9.660", "+12.03", "+12.87", "+19.44", "+21.02", "+28.71", "+33.90", "+41.26"]
-    for i in range(12):
-        cx = 20 + (i // 6) * 512
-        cy = 84 + (i % 6) * 50
-        d.text((cx, cy), "%2d" % (i + 1), font=f2, fill=(255, 210, 40), anchor="lm")
-        d.text((cx + 80, cy), codes[i], font=f2, fill=(255, 255, 255), anchor="lm")
-        d.text((cx + 470, cy), gaps[i], font=f2, fill=(90, 255, 120) if i == 0 else (235, 235, 235), anchor="rm")
-    e = pil_arr(im) * led_mask(w, h, 4)[..., None]
     w, h = 512, 256
     rng = np.random.default_rng(11)
     im = Image.new("RGB", (w, h), (5, 7, 12))
@@ -930,7 +891,6 @@ def build_emissive():
     gl = (gl * 0.75).astype(np.float32)
     A.put("floor_glow", np.dstack([np.full((256, 512), 0.58, np.float32)] * 3), np.full((256, 512), 0.17, np.float32), None, None, np.dstack([gl, gl, gl * 0.97]))
     A.put("white_led", np.full((128, 256, 3), 0.85, np.float32), np.full((128, 256), 0.3, np.float32), None, None, np.full((128, 256, 3), 1.0, np.float32))
-    pm = led_mask(256, 256, 8)
     w, h = 1024, 128
     yy, xx = np.mgrid[0:h, 0:w]
     pm = led_mask(w, h, 4)

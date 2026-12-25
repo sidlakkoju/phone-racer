@@ -2,12 +2,8 @@ import os
 import sys
 import math
 import random
-import shutil
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import importlib
-import envlib
-importlib.reload(envlib)
 from envlib import MB, Family, material, render_family
 
 SEG = 4.0
@@ -244,8 +240,6 @@ def jersey(mb, lod, uo=0.0):
     c = 0.018
     if lod == 0:
         xs = [(0.004, c), (0.004 + c, 0.0), (1.335, 0.0), (2.665, 0.0), (SEG - 0.004 - c, 0.0), (SEG - 0.004, c)]
-    elif lod == 1:
-        xs = [(0.004, 0.0), (2.0, 0.0), (SEG - 0.004, 0.0)]
     else:
         xs = [(0.004, 0.0), (2.0, 0.0), (SEG - 0.004, 0.0)]
 
@@ -312,7 +306,6 @@ def concrete_fence(variant):
             mb.pipe([(xc, p[0], p[1]) for p in ppath], [0.045, 0.05, 0.07][lod], [10, 6, 4][lod], "steel_post", 0.3, 0.95, uoff=xc)
             if lod < 2:
                 mb.box(xc - 0.1, 0.2, 1.0, xc + 0.1, 0.4, 1.014, "steel_post", skip="z-", vr=(0.9, 1.1), vtop=(0.4, 0.6), uoff=0.2)
-            if lod < 2:
                 for bx, byy in ((-0.075, 0.225), (0.075, 0.225), (-0.075, 0.375), (0.075, 0.375)):
                     mb.tube((xc + bx, byy, 1.014), (xc + bx, byy, 1.03), 0.012, 0.011, 6, "steel_post", 0.5, 0.6, cap1=True)
                 mb.tube((xc, POST_PATH[-1][0], POST_PATH[-1][1]), (xc, POST_PATH[-1][0] - 0.004, POST_PATH[-1][1] + 0.004), 0.05, 0.05, 8, "steel_post", 0.5, 0.6, cap1=True)
@@ -339,39 +332,36 @@ def concrete_fence(variant):
     return build
 
 
-def main(render_only=None, do_render=True):
-    render_only = render_only or (os.environ.get("ENV_ONLY", "").split(",") if os.environ.get("ENV_ONLY") else None)
+def main(do_render=True):
+    render_only = os.environ["ENV_ONLY"].split(",") if os.environ.get("ENV_ONLY") else None
     fam = Family("barriers")
     mb_ = material("env_barriers", "barriers")
     mf = material("env_fence", "fence", alpha=True, two_sided=True, normal=False, blend=True, vcol=False)
     mg = material("env_grass", "grass", alpha=True, two_sided=True, normal=False, cutoff=0.4, vcol=False)
     conv = dict(pivot="start end, ground level, track-facing front line at local Y=0 (Blender) with the body extending to +Y", tile="4.0 m along +X; variants (no suffix, _b, _c) are interchangeable")
     for i, var in enumerate(VAR_OFF):
-        gr = dict(seed=11 + i, amount=0.1, off=i * 13.0)
-        fam.add("armco" + var, armco(var), [mb_], col=[(0, 0, 0, SEG, 0.31, 0.81)], info=conv, bevel=0.004, ao=dict(dist=0.4, strength=0.55), grime=gr,
+        fam.add("armco" + var, armco(var), [mb_], col=[(0, 0, 0, SEG, 0.31, 0.81)], info=conv, bevel=0.004, ao=dict(dist=0.4, strength=0.55),
                 extras=(lambda i=i, var=var: {"armco%s_grass" % var: (grass(21 + i, 5, 0, SEG, 0.0, 0.3, anchors=((0.16, 0.24), (2.16, 0.24)))(), [mg], None)}))
     c2 = dict(pivot="armco_end: joining end at the origin, rail flares back and buries toward +X over 3 m; armco_start is its mirror with the joining end at X=3", tile="3.0 m terminal")
-    fam.add("armco_end", armco_end(False), [mb_], col=[(0, 0, 0, 1.6, 0.4, 0.6)], info=c2, bevel=0.004, ao=dict(dist=0.5), grime=dict(seed=31, amount=0.2))
-    fam.add("armco_start", armco_end(True), [mb_], col=[(1.4, 0, 0, 3.0, 0.4, 0.6)], info=c2, bevel=0.004, ao=dict(dist=0.5), grime=dict(seed=32, amount=0.2))
+    fam.add("armco_end", armco_end(False), [mb_], col=[(0, 0, 0, 1.6, 0.4, 0.6)], info=c2, bevel=0.004, ao=dict(dist=0.5))
+    fam.add("armco_start", armco_end(True), [mb_], col=[(1.4, 0, 0, 3.0, 0.4, 0.6)], info=c2, bevel=0.004, ao=dict(dist=0.5))
     tw_col = [(0, 0, 0, SEG, 0.03 + 4 * TYRE_R, 5 * TYRE_H)]
     for i, var in enumerate(VAR_OFF):
-        fam.add("tyre_wall" + var, tyre_wall(var), [mb_], col=tw_col, info=conv, ao=dict(dist=0.45, strength=0.9), grime=dict(seed=41 + i, amount=0.2, off=i * 9.0),
+        fam.add("tyre_wall" + var, tyre_wall(var), [mb_], col=tw_col, info=conv, ao=dict(dist=0.45, strength=0.9),
                 extras=(lambda i=i, var=var: {"tyre_wall%s_grass" % var: (grass(51 + i, 6, 0, SEG, -0.03, 0.02, 0.08, 0.2)(), [mg], None)}))
     for i, var in enumerate(("", "_b")):
         fam.add("tyre_wall_painted" + var, tyre_wall(var, True), [mb_], col=tw_col, info=dict(conv, tile="4.0 m along +X; red and white painted belt, variants (no suffix, _b)"),
-                ao=dict(dist=0.45, strength=0.9), grime=dict(seed=45 + i, amount=0.25, off=i * 9.0))
+                ao=dict(dist=0.45, strength=0.9))
     for i, var in enumerate(VAR_OFF):
-        gr = dict(seed=61 + i, amount=0.15, off=i * 17.0)
-        fam.add("concrete_barrier" + var, concrete_barrier(var), [mb_], col=[(0, 0, 0, SEG, 0.6, 1.0)], info=conv, bevel=0.012, ao=dict(dist=0.6), grime=gr,
+        fam.add("concrete_barrier" + var, concrete_barrier(var), [mb_], col=[(0, 0, 0, SEG, 0.6, 1.0)], info=conv, bevel=0.012, ao=dict(dist=0.6),
                 extras=(lambda i=i, var=var: {"concrete_barrier%s_grass" % var: (grass(71 + i, 7, 0, SEG, -0.03, 0.0, 0.08, 0.22)(), [mg], None)}))
-        fam.add("concrete_fence" + var, concrete_fence(var), [mb_, mf], col=[(0, 0, 0, SEG, 0.6, 1.0)], bevel=0.012, ao=dict(dist=0.6), grime=gr,
+        fam.add("concrete_fence" + var, concrete_fence(var), [mb_, mf], col=[(0, 0, 0, SEG, 0.6, 1.0)], bevel=0.012, ao=dict(dist=0.6),
                 info=dict(conv, note="the mesh uses the alpha-blended env_fence material, so the wire texture averages to a translucent veil in the distance instead of vanishing or turning solid"),
                 extras=(lambda i=i, var=var: {"concrete_fence%s_grass" % var: (grass(81 + i, 7, 0, SEG, -0.03, 0.0, 0.08, 0.22)(), [mg], None)}))
     st = fam.stats()
     for k, v in st.items():
         print("STAT", k, v["tris"], v["dims"])
     fam.export()
-    shutil.copyfile(os.path.join(envlib.TEX, "world_grime_mask.png"), os.path.join(envlib.OUT, "textures", "world_grime_mask.png"))
     if do_render:
         seq = ["", "_b", "_c", "", "_c", "_b"]
         shots = {

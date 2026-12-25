@@ -74,7 +74,8 @@ func _init() -> void:
 		m.set_shader_parameter("noise_map", noise)
 		for key: String in MATERIALS:
 			m.set_shader_parameter(key + "_ar", texture(key + "_ar"))
-			m.set_shader_parameter(key + "_nh", texture(key + "_nh"))
+			if key != "dry":  # The shaders use only its colour.
+				m.set_shader_parameter(key + "_nh", texture(key + "_nh"))
 
 
 ## The sky controls the wet finish on all platforms. On the web, use the

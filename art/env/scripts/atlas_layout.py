@@ -22,7 +22,6 @@ ATLAS_SIZE = {
     "barriers": (2048, 2048),
     "fence": (512, 512),
     "grass": (512, 256),
-    "grime": (1024, 1024),
     "signage": (2048, 2048),
     "buildings": (4096, 4096),
     "emissive": (1024, 1024),
@@ -75,12 +74,10 @@ _add("text_pitlane", "buildings", 2048, 1792, 2048, 256)
 _add("red", "buildings", 2048, 2048, 128, 128, pad=8)
 _add("green", "buildings", 2176, 2048, 128, 128, pad=8)
 _add("galv", "buildings", 2304, 2048, 512, 256, pad=6)
-_add("hedge", "buildings", 2816, 2048, 512, 256, pad=6)
 _add("blue", "buildings", 3328, 2048, 128, 128, pad=8)
 _add("orange", "buildings", 3456, 2048, 128, 128, pad=8)
 _add("tyre", "buildings", 3584, 2048, 256, 256, pad=6)
 _add("satin", "buildings", 3840, 2048, 256, 256, pad=6)
-_add("bark", "buildings", 3328, 2176, 128, 128, pad=4)
 _add("quilt_red", "buildings", 2048, 2176, 128, 128, pad=4)
 _add("quilt_blue", "buildings", 2176, 2176, 128, 128, pad=4)
 _add("interior", "buildings", 0, 2304, 4096, 256, 16.0, 1.0)
@@ -113,4 +110,3 @@ _add("st_tile_wall", "structures", 0, 0, 2048, 768, 4.0, 5.6)
 _add("st_ceiling", "structures", 0, 768, 2048, 256, 4.0, 2.0)
 _add("st_steel", "structures", 0, 1024, 2048, 384, 2.0, 2.4)
 _add("st_steel_plain", "structures", 0, 1408, 2048, 128, 2.0, 0.5)
-_add("st_soil", "structures", 0, 1536, 2048, 256, 4.0, 1.0)

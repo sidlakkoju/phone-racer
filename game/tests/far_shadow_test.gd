@@ -210,7 +210,8 @@ func _material(shader: Shader) -> ShaderMaterial:
 	m.set_shader_parameter("noise_map", load(TrackSurfaces.LITE_DIR + "/noise.webp"))
 	for key: String in TrackSurfaces.MATERIALS:
 		m.set_shader_parameter(key + "_ar", TrackSurfaces.texture(key + "_ar"))
-		m.set_shader_parameter(key + "_nh", TrackSurfaces.texture(key + "_nh"))
+		if key != "dry":
+			m.set_shader_parameter(key + "_nh", TrackSurfaces.texture(key + "_nh"))
 	return m
 
 
