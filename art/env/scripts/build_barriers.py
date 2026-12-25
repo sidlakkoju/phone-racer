@@ -362,6 +362,7 @@ def main(do_render=True):
     for k, v in st.items():
         print("STAT", k, v["tris"], v["dims"])
     fam.export()
+    fam.save()
     if do_render:
         seq = ["", "_b", "_c", "", "_c", "_b"]
         shots = {
@@ -384,7 +385,6 @@ def main(do_render=True):
                                    **{"with": [("concrete_fence" + seq[k], (4.0 * k, 0, 0)) for k in range(1, 6)]}),
         }
         render_family(fam, shots, render_only)
-    fam.save()
 
 
 if __name__ == "__main__":

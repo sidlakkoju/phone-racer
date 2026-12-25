@@ -4,15 +4,15 @@
 
 ```
 python art/env/scripts/texgen.py            (needs numpy and Pillow)
-blender -b --factory-startup -P art/env/scripts/build_barriers.py
-blender -b --factory-startup -P art/env/scripts/build_signage.py
-blender -b --factory-startup -P art/env/scripts/build_buildings.py
-blender -b --factory-startup -P art/env/scripts/build_venues.py
+blender -b --factory-startup --python-exit-code 1 -P art/env/scripts/build_barriers.py
+blender -b --factory-startup --python-exit-code 1 -P art/env/scripts/build_signage.py
+blender -b --factory-startup --python-exit-code 1 -P art/env/scripts/build_buildings.py
+blender -b --factory-startup --python-exit-code 1 -P art/env/scripts/build_venues.py
 python art/env/scripts/texgen_structures.py (needs numpy and Pillow)
-blender -b --factory-startup -P art/env/scripts/build_structures.py
+blender -b --factory-startup --python-exit-code 1 -P art/env/scripts/build_structures.py
 ```
 
-A family whose statistics (`art/env/source/stats/<family>.json`, git-ignored) are missing keeps the section it already has in this file.
+A family whose statistics (`art/env/source/stats/<family>.json`, git-ignored) are missing keeps the section it already has in this file. Barriers, signage and buildings also render check images to `art/env/renders/` once the `.blend` is saved; without the sky and ground files listed in `CREDITS_ENV.md` they skip that.
 
 ## Conventions
 
@@ -680,6 +680,8 @@ The glazing uses whole-tile UV offsets per storey and a seed shared by the panes
 - **Pivot:** start end on the ground, front on local Y=0 facing -Y (toward pit lane / track), body extends to +Y
 - **Tiling:** single building, +X along the track
 - **Special meshes:** `grandstand_large_col` (collision, 48 triangles)
+
+## Family: structures (`art/env/structures.blend`)
 
 ### wall_concrete
 

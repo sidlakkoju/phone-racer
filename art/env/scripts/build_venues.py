@@ -573,7 +573,7 @@ def main():
         fam.add("grandstand_small", grandstand_small, stand_mats, col=cols["grandstand_small"], info=hero, ao=stand_ao, bevel=0.02)
     if want("grandstand_large"):
         fam.add("grandstand_large", grandstand_large, stand_mats, col=cols["grandstand_large"], info=hero, ao=stand_ao, bevel=0.02)
-    st = fam.stats()
+    st = fam.stats(partial=bool(only))
     for k, v in st.items():
         print("STAT", k, v["tris"], v["dims"], v["bmin"], v["bmax"], v["extras"])
     for k, v in cols.items():

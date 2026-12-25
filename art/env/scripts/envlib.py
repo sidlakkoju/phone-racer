@@ -25,6 +25,10 @@ if not os.path.isdir(TEX):
     TEX = os.path.join(OUT, "textures")
 RENDERS = os.path.join(ENV, "renders")
 STATS = os.path.join(ENV, "source", "stats")
+# What the check renders are lit and grounded with (CREDITS_ENV.md). None of it is committed.
+STAGE_SKY = os.path.join(ENV, "source", "sky_2k.hdr")
+STAGE_ASPHALT = os.path.join(ENV, "source", "cc0", "Asphalt031", "Asphalt031_1K-JPG_Color.jpg")
+STAGE_GRASS = os.path.join(ENV, "source", "cc0", "Grass001", "Grass001_1K-JPG_Color.jpg")
 CAR = (4.57, 1.9, 1.32)
 
 
@@ -535,7 +539,9 @@ class Family:
         a = self.assets[asset]
         return a["lods"] + ([a["col"]] if a["col"] else []) + a["extras"]
 
-    def stats(self):
+    def stats(self, partial=False):
+        """Measures every asset and writes the numbers gen_catalogue.py reads. partial: only some of
+        the family was built, so the others keep the numbers they have."""
         out = {}
         for k, a in self.assets.items():
             lo = a["lods"][0]
@@ -550,9 +556,17 @@ class Family:
                           bmin=[round(v, 2) for v in mn], bmax=[round(v, 2) for v in mx], materials=mats,
                           extras={e.name: tri_count(e) for e in a["extras"]}, col=a["col"].name if a["col"] else None,
                           col_tris=tri_count(a["col"]) if a["col"] else 0, info=a["info"])
+        path = os.path.join(STATS, self.name + ".json")
+        full = out
+        if partial:
+            if not os.path.exists(path):
+                print("No statistics written: build all of %s once before a partial build" % self.name)
+                return out
+            with open(path) as f:
+                full = {**json.load(f), **out}
         os.makedirs(STATS, exist_ok=True)
-        with open(os.path.join(STATS, self.name + ".json"), "w") as f:
-            json.dump(out, f, indent=1)
+        with open(path, "w") as f:
+            json.dump(full, f, indent=1)
         return out
 
     def export(self):
@@ -669,7 +683,7 @@ def setup_stage(ground=300.0):
     nt = w.node_tree
     bg = next(n for n in nt.nodes if n.type == "BACKGROUND")
     env = nt.nodes.new("ShaderNodeTexEnvironment")
-    env.image = bpy.data.images.load(os.path.join(ENV, "source", "sky_2k.hdr"))
+    env.image = bpy.data.images.load(STAGE_SKY)
     mp = nt.nodes.new("ShaderNodeMapping")
     tc = nt.nodes.new("ShaderNodeTexCoord")
     mp.inputs["Rotation"].default_value = (0, 0, math.radians(200))
@@ -683,7 +697,7 @@ def setup_stage(ground=300.0):
     nt = mat.node_tree
     bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
     tex = nt.nodes.new("ShaderNodeTexImage")
-    tex.image = bpy.data.images.load(os.path.join(ENV, "source", "cc0", "Asphalt031", "Asphalt031_1K-JPG_Color.jpg"))
+    tex.image = bpy.data.images.load(STAGE_ASPHALT)
     tc = nt.nodes.new("ShaderNodeTexCoord")
     mp = nt.nodes.new("ShaderNodeMapping")
     mp.inputs["Scale"].default_value = (ground / 3, ground / 3, 1)
@@ -710,7 +724,7 @@ def setup_stage(ground=300.0):
     gnt = gm.node_tree
     gb = next(n for n in gnt.nodes if n.type == "BSDF_PRINCIPLED")
     gt = gnt.nodes.new("ShaderNodeTexImage")
-    gt.image = bpy.data.images.load(os.path.join(ENV, "source", "cc0", "Grass001", "Grass001_1K-JPG_Color.jpg"))
+    gt.image = bpy.data.images.load(STAGE_GRASS)
     gtc = gnt.nodes.new("ShaderNodeTexCoord")
     gmp = gnt.nodes.new("ShaderNodeMapping")
     gmp.inputs["Scale"].default_value = (ground / 2.5, ground / 5, 1)
@@ -768,6 +782,10 @@ def render(path):
 
 
 def render_family(fam, shots, only=None):
+    missing = [os.path.relpath(p, REPO) for p in (STAGE_SKY, STAGE_ASPHALT, STAGE_GRASS) if not os.path.exists(p)]
+    if missing:
+        print("No check renders: %s missing (see art/env/CREDITS_ENV.md)" % ", ".join(missing))
+        return
     car, cam = setup_stage()
     verge = bpy.data.objects["stage_verge"]
     for asset, sh in shots.items():
