@@ -108,6 +108,7 @@ func _scene_hash(drive: DriveScene) -> String:
 	ctx.start(HashingContext.HASH_SHA256)
 	_hash_node(ctx, drive.track, "")
 	var line := drive.race.line
+	line.refresh_lanes()
 	for arr: Variant in [line.line_d, line.line_kappa, line.line_v, line.line_t, line.wmax_at, line.apexes, line.zone_of, line.lane_d, line.lane_v, line.lane_t, line.lane_ok, line.station_loss, line.lap_time]:
 		ctx.update(var_to_bytes(arr))
 	return ctx.finish().hex_encode().substr(0, 16)

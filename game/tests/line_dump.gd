@@ -160,6 +160,7 @@ func _run() -> void:
 
 	var line := RacingLine.new(track, limits)
 	line.build()
+	line.refresh_lanes()
 	var base := _dump_line(line)
 	var centre := PackedFloat32Array()
 	centre.resize(line.n)
@@ -184,6 +185,7 @@ func _run() -> void:
 	tuned_line.set_margins(tune.edge_margin, tune.curb_reach)
 	tuned_line.line_d = tune.line_offsets.duplicate()
 	tuned_line.refresh()
+	tuned_line.refresh_lanes()
 	var tuned := _dump_line(tuned_line)
 	tuned["load_for_ok"] = TrackTune.load_for(tuned_line, "classic") != null
 	_write("line_tuned.json", tuned)
