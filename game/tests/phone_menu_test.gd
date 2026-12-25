@@ -19,6 +19,8 @@ var _hold_finish := false
 var saved_id := ""
 var rev_before := 0
 var saved_at := 0
+var menu_rev := 0
+var list_rev := 0
 var dir := ""
 
 
@@ -128,17 +130,23 @@ func _initialize() -> void:
 		_check(saved_id.begins_with("user:"), "saving answers with the new track's id (%s)" % saved_id)
 		var m := _last_menu()
 		_check(m.get("screen") == "track" and m.get("track") == saved_id, "the menu goes back to the track step with it chosen")
-		_check(int(m.get("tracks_rev", 0)) > rev_before, "tracks_rev moves on")
+		list_rev = int(m.get("tracks_rev", 0))
+		menu_rev = int(m.get("rev", 0))
+		_check(list_rev != rev_before, "tracks_rev changes with the list")
 		var built := menus.slice(saved_at).filter(func(b: Dictionary) -> bool: return float(b.get("build", -1.0)) >= 0.0 and String(b.get("build_text", "")).contains("Phone eight"))
 		_check(not built.is_empty(), "the state shows the track being built")
 		_check(((m.get("info", {}) as Dictionary).get("facts", []) as Array).size() == 4, "the state carries the drawn track's facts")
 	)
 	_queue(30, func() -> void:
 		_check(drive().built_track_id() == saved_id, "the scene is rebuilt around the drawn track")
+		menus.clear()
 		tracks.clear()
 		_send({"op": "menu_tracks"})
 	)
 	_queue(20, func() -> void:
+		var m := _last_menu()
+		_check(int(m.get("rev", 0)) > menu_rev, "the menu revision counts on after the rebuild (%d, then %d)" % [menu_rev, m.get("rev", 0)])
+		_check(int(m.get("tracks_rev", 0)) == list_rev, "an unchanged list keeps its tracks_rev")
 		var list := _track_list()
 		var mine := list.filter(func(t: Dictionary) -> bool: return t["id"] == saved_id)
 		_check(mine.size() == 1 and mine[0]["drawn"] and mine[0]["name"] == "Phone eight", "the new track is in the list, drawn")
@@ -152,6 +160,7 @@ func _initialize() -> void:
 	_queue(10, func() -> void:
 		_check(not UserTracks.exists(saved_id), "the phone deletes it")
 		_check(_last_menu().get("track") == "circuit", "the choice falls back to the circuit")
+		_check(int(_last_menu().get("tracks_rev", 0)) == rev_before, "and the first list gets its first tracks_rev back")
 	)
 	_queue(10, func() -> void:
 		_send({"op": "menu_set", "key": "car", "value": "classic"})
