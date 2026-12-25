@@ -4,6 +4,7 @@
     tools/link_bench.py                     the old and the new app's way of sending
     tools/link_bench.py --send tick         only the old one
     tools/link_bench.py --link usb          through a stand-in for usbmuxd and the phone
+    tools/link_bench.py --phones 4          with three more phones sending at the same time
 
 Plays a phone on this computer against the game's real receiver, running headless.
 Touches happen at random times. "tick" sends them with the next 100 Hz motion packet, as
@@ -48,6 +49,7 @@ class Lan:
     def __init__(self, port):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.connect(("127.0.0.1", port))
+        self.address = "%s:%d" % self.sock.getsockname()
         self.sock.settimeout(0.2)
 
     def send(self, packet):
@@ -141,13 +143,19 @@ def run(args, mode):
             link = usb
         else:
             link = Lan(int(line.split()[1]))
-        touches, sent, trips = play(args, mode, link)
+        others = None
+        if args.phones > 1:
+            others = [sys.executable, str(Path(__file__).with_name("fake_phone.py")), "--port", line.split()[1],
+                      "--phones", str(args.phones - 1), "--seconds", str(args.seconds - 0.5)]
+        touches, sent, trips = play(args, mode, link, others)
         ticks = [l.split()[1:] for l in game.stdout.read().splitlines() if l.startswith("TICK ")]
         game.wait()
         arrivals = {}
         for row in Path(log).read_text().splitlines()[1:]:
-            arrival, seq = row.split(",")[:2]
-            arrivals.setdefault(int(seq), int(arrival))
+            arrival, seq, _, peer, name = row.split(",")[:5]
+            # The other phones come over the network.
+            if name != "lan" if usb else peer == link.address:
+                arrivals.setdefault(int(seq), int(arrival))
     # Both ends run here, but count from different zeros. The quickest replies pin that down.
     quick = sorted(trips.items(), key=lambda t: t[1])[:20]
     offset = quantile([arrivals[s] - sent[s][0] - trip / 2 for s, trip in quick if s in arrivals], 0.5)
@@ -172,7 +180,7 @@ def report(args, mode, what, values):
               f"p95 {quantile(values, .95) / 1000:6.2f}  p99 {quantile(values, .99) / 1000:6.2f} ms", flush=True)
 
 
-def play(args, mode, link):
+def play(args, mode, link, others=None):
     rng = random.Random(265)
     session = rng.getrandbits(64) | 1
     touches, sent, trips = {}, {}, {}
@@ -200,6 +208,15 @@ def play(args, mode, link):
         at += int(rng.uniform(12_000, 20_000))
     events += [(start + i * 10_000, 0, "tick") for i in range(args.seconds * 100)]
     heapq.heapify(events)
+    if others:
+        # After this phone's first packets, so that it is player 1.
+        def join():
+            time.sleep(0.25)
+            done = subprocess.run(others, capture_output=True, text=True)
+            print("".join(f"{args.link:4} {mode:5} other {line}\n" for line in done.stdout.splitlines()), end="", flush=True)
+
+        joined = threading.Thread(target=join)
+        joined.start()
     seq = touch = 0
     event_at = start
 
@@ -236,6 +253,8 @@ def play(args, mode, link):
             send(what)
     time.sleep(0.3)
     running = False
+    if others:
+        joined.join()
     return touches, sent, trips
 
 
@@ -247,6 +266,7 @@ def main():
     parser.add_argument("--link", choices=LINK_IDS, default="lan")
     parser.add_argument("--send", choices=["tick", "now", "both"], default="both")
     parser.add_argument("--seconds", type=int, default=12)
+    parser.add_argument("--phones", type=int, default=1, help="how many phones send at once; only the first is measured")
     args = parser.parse_args()
     args.scratch = str(root / "logs")
     Path(args.scratch).mkdir(exist_ok=True)

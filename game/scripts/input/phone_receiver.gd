@@ -38,9 +38,14 @@ const WEB_PEER_IP := "webrtc"
 const WEB_PEER_PORT := 1
 const ACTIVITY_INTERVAL_USEC := 5000000
 const UNBLOCK_USEC := 2000000
+## A seat is kept this long for the phone that dropped out of it.
+const AWAY_USEC := 10000000
 
 @export var port := 47800
 @export var timeout_usec := 500000
+## How many phones may drive at once, up to the number of seats. With 1, another phone is
+## busy until the first goes quiet, and then takes its place.
+@export_range(1, 4) var max_phones := 4
 
 var steer_rad := 0.0
 var throttle := 0.0
@@ -66,6 +71,7 @@ var local := OS.has_feature("ios") or OS.get_environment("PHONE_RACER_TOUCH") ==
 ## The receiver that owns the socket and passes this one its phone's packets. Null for
 ## player 1's, which is that receiver.
 var hub: PhoneReceiver
+## Every seat shares player 1's lock, which also covers this list.
 var _seats: Array[PhoneReceiver] = [self]
 
 var _udp := PacketPeerUDP.new()
@@ -90,6 +96,8 @@ var _peer := ""
 var _simulator := false
 var _peer_ip := ""
 var _peer_port := 0
+## The phone's own addresses. Not the loopback ones, which any phone gets over a cable.
+var _ips := PackedStringArray()
 var _last_arrival := 0
 var _received := 0
 var _lost := 0
@@ -102,6 +110,8 @@ var _route_peer := ""
 var _latencies := {}
 var _blocked := {}
 var _blocked_routes := {}
+## When phones that wait for a seat were first heard.
+var _waiting := {}
 var _log: FileAccess
 var _outbox := []
 var _commands := []
@@ -197,7 +207,11 @@ func seat(i: int) -> PhoneReceiver:
 		next.name = "Seat%d" % (_seats.size() + 1)
 		next.hub = self
 		next.process_physics_priority = process_physics_priority
+		next.timeout_usec = timeout_usec
+		next._mutex = _mutex
+		_mutex.lock()
 		_seats.append(next)
+		_mutex.unlock()
 		add_child(next)
 	return _seats[i]
 
@@ -269,25 +283,12 @@ func link_title() -> String:
 
 
 func disconnect_phone() -> void:
+	var main := hub if hub != null else self
 	_mutex.lock()
 	if not _peer.is_empty():
-		_blocked[_peer] = Time.get_ticks_usec()
-		_blocked_routes["%s:%d" % [_peer_ip, _peer_port]] = true
-	_peer = ""
-	_peer_ip = ""
-	_peer_port = 0
-	_link = 0
-	_route_seq = -1
-	_route_peer = ""
-	_seq = -1
-	_simulator = false
-	_last_arrival = 0
-	_throttle = 0.0
-	_brake = 0.0
-	_buttons = 0
-	_flight_angles = Vector2.ZERO
-	_flight_stick = Vector2.ZERO
-	_latencies = {}
+		main._blocked[_peer] = Time.get_ticks_usec()
+		main._blocked_routes["%s:%d" % [_peer_ip, _peer_port]] = true
+	_forget()
 	_commands = []
 	_mutex.unlock()
 	connected = false
@@ -300,6 +301,32 @@ func disconnect_phone() -> void:
 	buttons = 0
 	flight_angles = Vector2.ZERO
 	flight_stick = Vector2.ZERO
+
+
+## Gives the seat up, so its phone moves to the first free one with its next packet.
+func release() -> void:
+	_mutex.lock()
+	_forget()
+	_mutex.unlock()
+
+
+func _forget() -> void:
+	_peer = ""
+	_peer_ip = ""
+	_peer_port = 0
+	_link = 0
+	_route_seq = -1
+	_route_peer = ""
+	_seq = -1
+	_simulator = false
+	_ips = PackedStringArray()
+	_last_arrival = 0
+	_throttle = 0.0
+	_brake = 0.0
+	_buttons = 0
+	_flight_angles = Vector2.ZERO
+	_flight_stick = Vector2.ZERO
+	_latencies = {}
 
 
 func link_status() -> Dictionary:
@@ -399,10 +426,11 @@ func _take_command(packet: PackedByteArray, ip: String, from_port: int) -> void:
 	if not _is_command_packet(packet):
 		return
 	_mutex.lock()
-	# Only the active controller may change menus or tuning during a drive.
+	# Only player 1's phone may change menus or tuning while anyone plays.
+	var now := Time.get_ticks_usec()
 	if _blocked_routes.has("%s:%d" % [ip, from_port]):
 		pass
-	elif _seq < 0 or Time.get_ticks_usec() - _last_arrival > timeout_usec or (ip == _peer_ip and from_port == _peer_port):
+	elif (ip == _peer_ip and from_port == _peer_port) or not _seats.any(func(s: PhoneReceiver) -> bool: return s._alive(now)):
 		_commands.append({"ip": ip, "port": from_port, "body": packet.slice(4).get_string_from_utf8()})
 	_mutex.unlock()
 
@@ -421,18 +449,88 @@ func _take_input(packet: PackedByteArray, ip: String, from_port: int, arrival: i
 	if _is_blocked(peer, "%s:%d" % [ip, from_port], session, arrival):
 		_mutex.unlock()
 		return TYPE_BYE
-	var newest := _ingest(packet, seq, phone_time, arrival, peer)
-	if _peer == peer and latency >= 0:
-		_record_latency(link_id, latency)
-	if newest if session == 0 else _is_route(packet, seq, peer):
-		_link = link_id
-		_route_seq = seq
-		_route_peer = peer
-		_peer_ip = ip
-		_peer_port = from_port
-	var owns_input := _peer == peer
+	var to := _seat_for(peer, ip, (packet.decode_u32(28) & SIMULATOR) != 0, arrival)
+	if to == null:
+		_ignored += 1
+		_mutex.unlock()
+		return TYPE_BUSY
+	var newest := to._ingest(packet, seq, phone_time, arrival, peer)
+	var owns_input := to._peer == peer
+	if owns_input:
+		if not ip.begins_with("127.") and not to._ips.has(ip):
+			to._ips.append(ip)
+		if latency >= 0:
+			to._record_latency(link_id, latency)
+	if newest if session == 0 else to._is_route(packet, seq, peer):
+		to._link = link_id
+		to._route_seq = seq
+		to._route_peer = peer
+		to._peer_ip = ip
+		to._peer_port = from_port
 	_mutex.unlock()
 	return TYPE_ECHO if owns_input else TYPE_BUSY
+
+
+func _alive(now: int) -> bool:
+	return _seq >= 0 and now - _last_arrival <= timeout_usec
+
+
+## The seat a phone drives from, or null while it has to wait.
+func _seat_for(peer: String, ip: String, simulator: bool, now: int) -> PhoneReceiver:
+	var count := mini(max_phones, _seats.size())
+	if count <= 1:
+		return self
+	for i in count:
+		var s := _seats[i]
+		# After a long absence with nobody at player 1's place, the phone starts there.
+		if s._peer == peer and (now - s._last_arrival < AWAY_USEC or _alive(now)):
+			return s
+	var to := _free_seat(peer, ip, simulator, now, count)
+	if to != null:
+		_waiting.erase(peer)
+		for s in _seats:
+			if s != to and s._peer == peer:
+				s._forget()
+	return to
+
+
+## A place for a phone with a new session: a different phone, or one whose app was
+## launched again and should get its old seat.
+func _free_seat(peer: String, ip: String, simulator: bool, now: int, count: int) -> PhoneReceiver:
+	if not _waiting.has(peer) or now - int(_waiting[peer]) > timeout_usec:
+		if _waiting.size() > 16:
+			_waiting.clear()
+		_waiting[peer] = now
+	var since: int = _waiting[peer]
+	var cable := ip.begins_with("127.")
+	var in_use := 0
+	for i in count:
+		var s := _seats[i]
+		# A Simulator nobody is using must not become a player next to a phone.
+		if simulator and not s._simulator and s._alive(now):
+			return null
+		in_use += int(s._last_arrival > 0 and now - s._last_arrival < AWAY_USEC)
+	var best: PhoneReceiver
+	var best_rank := -1
+	var wait := false
+	for i in count:
+		var s := _seats[i]
+		var same := s._ips.has(ip)
+		var maybe := same or cable or s._ips.is_empty()
+		if s._alive(now) and (simulator or not s._simulator):
+			# Perhaps this phone's previous run: it is another one if it is heard again.
+			wait = wait or (maybe and s._last_arrival <= since)
+			continue
+		var rank := 1
+		if same and _alive(now):
+			rank = 3
+		elif s._last_arrival > 0 and now - s._last_arrival < AWAY_USEC and not s._simulator:
+			# Someone else's, unless it was the only player.
+			rank = 3 if same else (2 if maybe or (i == 0 and in_use == 1) else 0)
+		if rank > best_rank or (rank == 0 and best_rank == 0 and s._last_arrival < best._last_arrival):
+			best = s
+			best_rank = rank
+	return null if wait and best_rank < 3 else best
 
 
 func _is_blocked(peer: String, route: String, session: int, arrival: int) -> bool:
@@ -500,7 +598,7 @@ func _is_input_packet(packet: PackedByteArray) -> bool:
 
 
 func _ingest(packet: PackedByteArray, seq: int, phone_time: int, arrival: int, peer: String) -> bool:
-	var peer_alive := _seq >= 0 and arrival - _last_arrival <= timeout_usec
+	var peer_alive := _alive(arrival)
 	var simulator := (packet.decode_u32(28) & SIMULATOR) != 0
 	if _simulator and not simulator:
 		peer_alive = false
@@ -526,6 +624,9 @@ func _ingest(packet: PackedByteArray, seq: int, phone_time: int, arrival: int, p
 		_out_of_order = 0
 		_ignored = 0
 		_received = 0
+	if peer != _peer:
+		_ips = PackedStringArray()
+		_latencies = {}
 	_seq = seq
 	_peer = peer
 	_simulator = simulator

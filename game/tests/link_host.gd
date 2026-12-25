@@ -17,6 +17,7 @@ class Watcher extends Node:
 
 func _initialize() -> void:
 	get_root().add_child(receiver)
+	receiver.seat(LocalPlayers.MAX - 1)
 	receiver.ready.connect(func() -> void: print("PORT %d" % receiver._udp.get_local_port()))
 	var watcher := Watcher.new()
 	watcher.tick = _tick
