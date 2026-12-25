@@ -58,6 +58,7 @@ func _car(id: String) -> void:
 		wheel.pivot.position.y += 0.1
 		wheel.spinner.rotation.x = 1.1
 		wheel.steered.rotation.y = 0.3
+	var key := geometry.car_key(car)
 	var data := geometry.car_mesh(car)
 	var boxes := _validate(data, id)
 	_check(boxes.size() == 6, id + " unexpected material count")
@@ -80,7 +81,7 @@ func _car(id: String) -> void:
 	copy.freeze = true
 	root.add_child(copy)
 	copy.set_paint(Color.BLUE)
-	_check(is_same(data, geometry.car_mesh(copy)), id + " geometry must be shared across paints and cars")
+	_check(geometry.car_key(copy) == key, id + " geometry must be shared across paints and cars")
 	copy.free()
 
 
@@ -108,14 +109,16 @@ func _roadster_parts() -> void:
 			colors.rim = color
 		if frame == wheel.steered and kind == Cars.PAINT:
 			colors.brake = color
+	var stock_key := geometry.car_key(car)
 	var stock := geometry.car_mesh(car)
 	var previous := stock
 	for style in ["open", "apex", "disc"]:
 		car.set_rims(style)
+		var key := geometry.car_key(car)
 		var mesh := geometry.car_mesh(car)
 		var bounds := _validate(mesh, "Roadster " + style)
 		_check(bounds.size() == 6 and mesh[2].size() < 60000, style + " stays within the compact palette and triangle budget")
-		_check(not is_same(previous, mesh) and not is_same(stock, mesh), style + " has its own wheel geometry")
+		_check(key != stock_key and mesh != previous and mesh != stock, style + " has its own wheel geometry")
 		previous = mesh
 		var face := _face(Car.Rims.active(wheel).mesh, "rim_face")
 		for paint in ["blue", "yellow"]:
@@ -128,14 +131,14 @@ func _roadster_parts() -> void:
 			else:
 				_check(colors.get("rim") == face and face.a > 0.0, style + " rotating face reflects its finish")
 			_check(colors.get("brake") == coat.srgb_to_linear(), paint + " caliper follows the steering frame")
-			_check(is_same(mesh, geometry.car_mesh(car)), "Caliper colors share the Metal geometry")
+			_check(geometry.car_key(car) == key, "Caliper colors share the Metal geometry")
 	car.set_rims("stock")
 	car.set_paint(car.definition.paint(0))
 	colors.clear()
 	desktop.collect(car, receive)
 	_check(colors.get("body") == Cars.TRIM, "Ano White uses diffuse secondary rays")
 	_check(colors.get("rim") == _face(Car.Rims.active(wheel).mesh, "rim_disc"), "Stock reflects the white covers")
-	_check(is_same(stock, geometry.car_mesh(car)), "Restoring stock removes the fitted rim")
+	_check(geometry.car_key(car) == stock_key, "Restoring stock removes the fitted rim")
 	car.set_paint(car.definition.paint(1))
 	colors.clear()
 	desktop.collect(car, receive)
@@ -154,19 +157,20 @@ func _porsche_parts() -> void:
 	var receive := func(_v, _i, color, kind, frame, _xf):
 		if frame == wheel.spinner and kind == Cars.METAL:
 			colors.append(color)
+	var stock_key := geometry.car_key(car)
 	var stock := geometry.car_mesh(car)
 	for style in ["white", "black"]:
 		car.set_rims(style)
 		var mesh := geometry.car_mesh(car)
 		var bounds := _validate(mesh, "GT3 RS " + style)
 		_check(bounds.size() == 6 and mesh[2].size() < 60000, style + " stays within the compact palette and triangle budget")
-		_check(is_same(stock, mesh) == (style == "white"), style + " uses the correct Porsche geometry")
+		_check((geometry.car_key(car) == stock_key) == (style == "white") and (style == "white" or mesh != stock), style + " uses the correct Porsche geometry")
 		colors.clear()
 		desktop.collect(car, receive)
 		var face := Car.Rims.WHITE.srgb_to_linear() if style == "white" else _face(Car.Rims.active(wheel).mesh, "rim_face")
 		_check(face in colors, style + " reflects the fitted face")
 	car.set_rims("stock")
-	_check(is_same(stock, geometry.car_mesh(car)), "Graphite restores the stock Porsche geometry")
+	_check(geometry.car_key(car) == stock_key, "Graphite restores the stock Porsche geometry")
 	car.free()
 
 

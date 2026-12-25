@@ -5,8 +5,6 @@ extends RefCounted
 const Cars := preload("res://scripts/rain/ray_cars.gd")
 const GROUND := 2
 
-var _cars := {}
-
 
 class MeshData:
 	var vertices := PackedVector3Array()
@@ -51,24 +49,18 @@ func car_key(car: Car) -> String:
 func car_mesh(car: Car) -> Array:
 	if car.definition == null or not car.is_inside_tree():
 		return []
-	var key := car_key(car)
-	if not _cars.has(key):
-		# Use factory ride height and straight wheels even when enabled mid-turn.
-		# Never cache a pose from the first car's suspension or spinning wheels.
-		var hubs := {}
-		for wheel in car.wheels:
-			var centre := Vector3(wheel.mount.x, car.visual_ground_offset() + wheel.radius, wheel.mount.z)
-			hubs[wheel.spinner] = Transform3D(Basis.IDENTITY, centre)
-			hubs[wheel.steered] = hubs[wheel.spinner]
-		var mesh := MeshData.new()
-		var source := Cars.new()
-		source.compact = true
-		source.collect(car, _part.bind(car, hubs, mesh))
-		var data := mesh.result()
-		if data.is_empty():
-			return []
-		_cars[key] = data
-	return _cars[key]
+	# Use factory ride height and straight wheels even when enabled mid-turn.
+	# Never cache a pose from the first car's suspension or spinning wheels.
+	var hubs := {}
+	for wheel in car.wheels:
+		var centre := Vector3(wheel.mount.x, car.visual_ground_offset() + wheel.radius, wheel.mount.z)
+		hubs[wheel.spinner] = Transform3D(Basis.IDENTITY, centre)
+		hubs[wheel.steered] = hubs[wheel.spinner]
+	var mesh := MeshData.new()
+	var source := Cars.new()
+	source.compact = true
+	source.collect(car, _part.bind(car, hubs, mesh))
+	return mesh.result()
 
 
 func _part(points: PackedVector3Array, faces: PackedInt32Array, _color: Color, kind: int,

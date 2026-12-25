@@ -171,10 +171,6 @@ static func texture(key: String) -> Texture2D:
 	return load("%s/%s.webp" % [LITE_DIR, key])
 
 
-static func has_hd() -> bool:
-	return ResourceLoader.exists("%s/asphalt_ar.png" % HD_DIR)
-
-
 ## With a pacer (the web build) the work is spread over frames; callers await it.
 func build(pacer: BuildPacer = null) -> void:
 	var n := track.points.size()
@@ -182,9 +178,7 @@ func build(pacer: BuildPacer = null) -> void:
 	s_at[0] = 0.0
 	for i in n:
 		s_at[i + 1] = s_at[i] + Vector2(track.points[i].x, track.points[i].z).distance_to(Vector2(track.points[(i + 1) % n].x, track.points[(i + 1) % n].z))
-	kerbs = track.native.kerbs() if track.native.has_method("kerbs") else PackedByteArray()
-	if kerbs.size() != n:
-		kerbs = track.curbed
+	kerbs = track.native.kerbs()
 	_build_data()
 	if pacer != null and pacer.due():
 		await pacer.frame()
@@ -198,10 +192,6 @@ func build(pacer: BuildPacer = null) -> void:
 		m.set_shader_parameter("half_width", RaceTrack.HALF_WIDTH)
 		m.set_shader_parameter("curb_width", RaceTrack.CURB_WIDTH)
 		m.set_shader_parameter("data_rows", float(DATA_ROWS))
-	road_material.set_shader_parameter("grid_first", 8.0)
-	road_material.set_shader_parameter("grid_step", 7.5)
-	road_material.set_shader_parameter("grid_side", 2.8)
-	road_material.set_shader_parameter("grid_slots", 12.0)
 	_load_pit()
 	_build_road()
 	if pacer != null and pacer.due():
@@ -213,7 +203,6 @@ func build(pacer: BuildPacer = null) -> void:
 	await _build_curbs(pacer)
 	marks = TyreMarks.new()
 	marks.name = "TyreMarks"
-	marks.track = track
 	add_child(marks)
 
 
@@ -266,7 +255,7 @@ func _smooth_row(row: int, channel: int, radius: int, peak_weight := 0.6) -> voi
 func _build_data() -> void:
 	var n := track.points.size()
 	data_image = Image.create(n, DATA_ROWS, false, Image.FORMAT_RGBAF)
-	var edges: PackedFloat32Array = track.native.zone_edges() if track.native.has_method("zone_edges") else PackedFloat32Array()
+	var edges: PackedFloat32Array = track.native.zone_edges()
 	for i in n:
 		var k := absf(track.curvature[i])
 		var corner := clampf((k - 1.0 / 300.0) * 60.0, 0.0, 1.0)
@@ -288,7 +277,7 @@ func _build_data() -> void:
 
 func _build_field(pacer: BuildPacer = null) -> void:
 	var f: Array
-	if pacer != null and track.native.has_method("surface_coords_begin"):
+	if pacer != null:
 		# The same field, a slice a frame.
 		track.native.surface_coords_begin(FIELD_CELL)
 		while not track.native.surface_coords_step(pacer.slice_ms()):
@@ -444,9 +433,7 @@ func frame_at_fi(fi: float) -> Array:
 
 
 func _load_pit() -> void:
-	pad = track.native.paddock() if track.native != null and track.native.has_method("paddock") else PackedFloat64Array()
-	if pad.size() < 20 or not track.native.has_method("pit_profile"):
-		return
+	pad = track.native.paddock()
 	pit = track.native.pit_profile(PIT_PROFILE_STEP)
 
 
@@ -499,9 +486,8 @@ func _build_pit_lane() -> void:
 	road_material.set_shader_parameter("pit_span", Vector3(pit[0], pit[1], float(count)))
 	road_material.set_shader_parameter("pit_side", side)
 	road_material.set_shader_parameter("pit_lane", Vector4(pad[6], pad[7], pad[2], pad[3]))
-	road_material.set_shader_parameter("pit_marks", Vector4(pad[13], pad[16], pad[11], pad[14]))
+	road_material.set_shader_parameter("pit_entry_full", pad[11])
 	road_material.set_shader_parameter("pit_ends", Vector2(entry, exit))
-	road_material.set_shader_parameter("pit_marks2", Vector4(pad[15], pad[2], pad[3], 0.0))
 	_build_attenuator(pad[13] + 1.4, pad[13] + 4.0, true)
 	_build_attenuator(pad[16] - 4.0, pad[16] - 1.4, false)
 
@@ -514,7 +500,6 @@ func set_pit_boxes(g: PitGarages) -> void:
 	for i in [0, g.count - 1]:
 		var q: Vector3 = g.mouth(i)
 		var k := track.nearest(q, -1)
-		var fr: Array = frame_at_fi(float(k))
 		var tan := track.tangents[k]
 		var s := s_at[k] + (q - track.points[k]).dot(tan)
 		if s > s_at[n] * 0.5:

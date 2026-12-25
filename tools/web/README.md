@@ -49,7 +49,7 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   drawn, which used to hitch the first lap. `ShaderWarmup`
   (`game/scripts/world/shader_warmup.gd`) draws the materials of the loaded
   cars and scenery, hidden ones included, in each light context they can meet
-  (none, omni, spot, both, shadowed spot). Meshes and instanced meshes share
+  (none, omni, spot, both, shadowed spot, shadowed spot with an omni). Meshes and instanced meshes share
   a single triangle in front of the warm-up camera. The spare Roadster also
   prepares its exhaust and mist shaders for the first auto-landing, which
   can happen crossing the meadow from the playground to the circuit. The pass

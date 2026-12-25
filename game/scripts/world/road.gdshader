@@ -16,7 +16,6 @@ uniform float point_count = 1.0;
 uniform float data_rows = 4.0;
 uniform float track_length = 1.0;
 uniform float half_width = 6.5;
-uniform float curb_width = 1.4;
 uniform float grid_first = 8.0;
 uniform float grid_step = 7.5;
 uniform float grid_side = 2.8;
@@ -30,8 +29,7 @@ uniform vec3 box_yellow : source_color = vec3(0.93, 0.72, 0.1);
 uniform vec3 pit_coat : source_color = vec3(0.52, 0.52, 0.5);
 uniform float pit_side = 0.0;
 uniform vec4 pit_lane = vec4(11.5, 25.0, -90.0, 50.0);
-uniform vec4 pit_marks = vec4(-115.0, 72.0, -136.0, 62.0);
-uniform vec4 pit_marks2 = vec4(94.0, -93.0, 50.0, 0.0);
+uniform float pit_entry_full = -136.0;
 uniform vec4 pit_boxes = vec4(0.0, 6.0, 0.0, 0.0);
 uniform vec2 pit_ends = vec2(-170.0, 170.0);
 uniform vec3 pit_span = vec3(-170.0, 0.5, 1.0);
@@ -245,7 +243,7 @@ void fragment() {
 #endif
 	if (pit_side != 0.0 && d * pit_side > 0.0) {
 		float sr0 = s < track_length * 0.5 ? s : s - track_length;
-		float mouth = step(pit_ends.x, sr0) * step(sr0, pit_marks.z);
+		float mouth = step(pit_ends.x, sr0) * step(sr0, pit_entry_full);
 #ifdef GROUND_AA
 		float dash = square_box(sr0 / 1.5, sdw.x / 1.5);
 #else
@@ -362,7 +360,7 @@ void fragment() {
 #endif
 		}
 		float letters = 0.0;
-		float ls = pit_marks2.y - 22.0;
+		float ls = pit_lane.z - 22.0;
 		if (abs(sr - ls) < 3.0 && road > 0.5) {
 			float cx = 0.5 * (pb.z + pb.w);
 			vec2 q = vec2((d - cx * pit_side) , sr - ls);

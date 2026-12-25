@@ -11,9 +11,7 @@ vec3 runoff(vec2 pane_uv, vec2 flow_dir, float travel) {
 	float column = floor(uv.x);
 	float seed = fract(0.75487 * column + 0.3989);
 	float v = (uv.y - travel * (0.65 + 0.57 * seed)) * 0.18 + seed * 7.0;
-	vec3 h = fract(vec3(column, floor(v), column) * vec3(0.1031, 0.1030, 0.0973));
-	h += dot(h, h.yzx + 33.33);
-	vec3 rand = fract((h.xxy + h.yzz) * h.zyx);
+	vec3 rand = hash(vec2(column, floor(v)));
 	float s = uv.y + seed * 78.0;
 	float turn = sin(3.6 * s) * 0.039 + sin(8.7 * s) * 0.012;
 	vec2 q = vec2(fract(uv.x) - 0.29 - rand.x * 0.42 + turn, (fract(v) - 0.80) * 5.55);

@@ -48,7 +48,6 @@ func _initialize() -> void:
 	only = OS.get_environment("AUDIO_ONLY")
 	world = Node3D.new()
 	var ground := ProvingGround.new()
-	ground.decorate = false
 	world.add_child(ground)
 	track = RaceTrack.new()
 	world.add_child(track)

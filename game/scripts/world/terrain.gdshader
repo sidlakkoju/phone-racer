@@ -59,7 +59,6 @@ uniform vec2 field_origin = vec2(0.0);
 uniform vec2 field_size = vec2(1.0);
 uniform vec2 field_texel = vec2(1.0);
 uniform float point_count = 1.0;
-uniform float track_length = 1.0;
 uniform float half_width = 6.5;
 uniform float curb_width = 1.4;
 uniform float gravel_gap = 1.5;
@@ -75,7 +74,6 @@ uniform vec3 runoff_a = vec3(0.72, 0.72, 0.7);
 uniform vec3 runoff_b = vec3(0.34, 0.006, 0.018);
 uniform float runoff_paint = 3.0;
 uniform vec3 asphalt_tint : source_color = vec3(0.84, 0.86, 0.92);
-uniform float asphalt_gain = 1.0;
 uniform float stripe_width = 1.6;
 uniform float stripe_slant = 0.9;
 uniform vec3 gravel_tint : source_color = vec3(1.0, 0.91, 0.79);
@@ -105,10 +103,10 @@ void vertex() {
 }
 
 vec4 layer(sampler2D ar_tex, sampler2D nh_tex, vec2 uv, vec2 dx, vec2 dy, float detail, out vec4 nh) {
+	Tiling t = tiling(noise_map, uv, dx, dy);
+	vec4 a0 = lin4(textureGrad(ar_tex, t.uv_a, t.dx, t.dy));
+	vec4 a1 = lin4(textureGrad(ar_tex, t.uv_b, t.dx, t.dy));
 	if (detail > 0.001) {
-		Tiling t = tiling(noise_map, uv, dx, dy);
-		vec4 a0 = lin4(textureGrad(ar_tex, t.uv_a, t.dx, t.dy));
-		vec4 a1 = lin4(textureGrad(ar_tex, t.uv_b, t.dx, t.dy));
 		float w = tiling_weight(t, a0, a1);
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 		nh = NH_FLAT;
@@ -118,9 +116,6 @@ vec4 layer(sampler2D ar_tex, sampler2D nh_tex, vec2 uv, vec2 dx, vec2 dy, float 
 		return mix(a0, a1, w);
 	}
 	nh = NH_FLAT;
-	Tiling t = tiling(noise_map, uv, dx, dy);
-	vec4 a0 = lin4(textureGrad(ar_tex, t.uv_a, t.dx, t.dy));
-	vec4 a1 = lin4(textureGrad(ar_tex, t.uv_b, t.dx, t.dy));
 	return mix(a0, a1, smoothstep(0.0, 1.0, t.f));
 }
 
@@ -410,8 +405,7 @@ void fragment() {
 		float rake = 1.0 + 0.04 * rake_w * rake_vis;
 		float oc = textureGrad(noise_map, wp * 0.33 + 0.59, wx * 0.33, wy * 0.33).b;
 		float mott = textureGrad(noise_map, wp * 2.3 + 0.17, wx * 2.3, wy * 2.3).a * 0.6 + textureGrad(noise_map, wp * 6.1 + 0.4, wx * 6.1, wy * 6.1).g * 0.4;
-		float fp3 = length(wx) + length(wy);
-		float ob_k = 1.0 - smoothstep(0.3, 1.0, fp3);
+		float ob_k = 1.0 - smoothstep(0.3, 1.0, gfp);
 		float macro_m = 0.93 + 0.14 * oc;
 		if (ob_k > 0.0) {
 			float ob = textureGrad(noise_map, wp * 1.1 + 0.37, wx * 1.1, wy * 1.1).g;
@@ -522,7 +516,6 @@ void fragment() {
 		nh = mix(nh, vec4(gn.rg, max(gn.b, 0.82), gn.a), hb);
 	}
 
-	float runoff_rough = 0.88;
 	float runoff_paint_k = 0.0;
 	if (rdirt > 0.001) {
 		float dn = textureGrad(noise_map, wp * 1.3 + 0.21, wx * 1.3, wy * 1.3).b;
@@ -563,7 +556,7 @@ void fragment() {
 		surf *= (0.94 + 0.12 * textureGrad(noise_map, wp * 0.04 + 0.3, wx * 0.04, wy * 0.04).r);
 		albedo = mix(albedo, surf, runoff);
 		runoff_paint_k = paint_k;
-		runoff_rough = mix(0.9, 0.8, paint_k);
+		float runoff_rough = mix(0.9, 0.8, paint_k);
 		nh = mix(nh, vec4(mix(vec2(0.5), pn.rg, mix(0.8, 0.3, paint_k)), runoff_rough, pn.a), runoff);
 		ao = mix(ao, mix(1.0, pa.a, 0.5 * detail), runoff);
 	}

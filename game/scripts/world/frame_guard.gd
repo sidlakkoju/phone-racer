@@ -2,12 +2,7 @@ class_name FrameGuard
 extends Node
 
 const FLOOR_FPS := 60.0
-const MIN_SCALE := 0.5
-const STEP := 0.05
 const WINDOW := 1.0
-const RECOVER_AFTER := 8.0
-const STEP_DOWN_AFTER := 3
-const SETTLE_AFTER_TIER := 10.0
 const MAX_FRAME := 0.25
 
 # The web build's ladder, one level per slow second. Each step is [MSAA cut,
@@ -46,17 +41,12 @@ const WEB_MISSED := 1.35
 
 var viewport: Viewport
 var drive: DriveScene
-var cut := 0.0
-var fps := 0.0
-var tier_drops := 0
-var web := Graphics.web()
 ## The web ladder's level: 0 is full quality.
 var level := 0
 var _t := 0.0
 var _frames := 0
 var _slow_frames := 0
 var _good := 0.0
-var _floor_windows := 0
 var _settle := 0.0
 var _recover_after := WEB_RECOVER_AFTER
 var _since_recover := INF
@@ -67,15 +57,14 @@ static var _kept_level := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	if web:
-		var forced := Graphics.env("GFX_GUARD")
-		if forced.is_valid_int():
-			set_level(forced.to_int())
-			set_process(false)
-		else:
-			set_level(_kept_level)
-			# Let the first seconds' loading and compiling pass.
-			_settle = 5.0
+	var forced := Graphics.env("GFX_GUARD")
+	if forced.is_valid_int():
+		set_level(forced.to_int())
+		set_process(false)
+	else:
+		set_level(_kept_level)
+		# Let the first seconds' loading and compiling pass.
+		_settle = 5.0
 
 
 func _process(delta: float) -> void:
@@ -83,49 +72,21 @@ func _process(delta: float) -> void:
 		return
 	_settle = maxf(_settle - delta, 0.0)
 	_since_recover += delta
-	if web and (_settle > 0.0 or _idle()):
+	if _settle > 0.0 or _idle():
 		_t = 0.0
 		_frames = 0
 		_slow_frames = 0
 		return
 	_t += delta
 	_frames += 1
-	if web and delta > WEB_MISSED / floor_fps():
+	if delta > WEB_MISSED / floor_fps():
 		_slow_frames += 1
 	if _t < WINDOW:
 		return
-	if web:
-		observe_web(float(_slow_frames) / _frames)
-	else:
-		observe(_frames / _t)
+	observe_web(float(_slow_frames) / _frames)
 	_t = 0.0
 	_frames = 0
 	_slow_frames = 0
-
-
-func observe(measured: float) -> void:
-	fps = measured
-	if _settle > 0.0 or _idle():
-		return
-	var top: float = Graphics.settings.scale
-	var lowest := top if Graphics.mobile() else minf(MIN_SCALE, top)
-	if fps < FLOOR_FPS * 0.95:
-		_good = 0.0
-		if top - cut > lowest + 0.001:
-			cut = minf(cut + STEP, top - lowest)
-			_floor_windows = 0
-		else:
-			_floor_windows += 1
-			if _floor_windows >= STEP_DOWN_AFTER:
-				_floor_windows = 0
-				_drop_tier()
-	elif fps >= FLOOR_FPS * 0.98:
-		_floor_windows = 0
-		_good += WINDOW
-		if _good >= RECOVER_AFTER and cut > 0.0:
-			cut = maxf(cut - STEP, 0.0)
-			_good = 0.0
-	viewport.scaling_3d_scale = maxf(Graphics.settings.scale - cut, minf(MIN_SCALE, Graphics.settings.scale))
 
 
 ## The frame rate the web ladder defends: 60, or the display's own rate when
@@ -192,15 +153,3 @@ func set_level(k: int) -> void:
 ## that say nothing about the device's drawing.
 func _idle() -> bool:
 	return drive != null and ((drive.menu != null and drive.menu.active) or drive.track_building())
-
-
-func _drop_tier() -> void:
-	if drive == null:
-		return
-	var i := Graphics.tier_index()
-	if i <= 0 or Graphics.mobile():
-		return
-	tier_drops += 1
-	cut = 0.0
-	_settle = SETTLE_AFTER_TIER
-	drive.set_graphics(i - 1)

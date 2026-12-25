@@ -47,8 +47,8 @@ func _door() -> Color:
 
 
 func _sky(camera: Camera3D) -> void:
-	# A wide view above the stands includes both the moon and the old
-	# oversized disc that appeared when Path culled the sun layer.
+	# A wide view above the stands includes the moon and the oversized disc
+	# that appears if Path culls the sun layer.
 	camera.global_position += Vector3.UP * 40.0
 	camera.fov = 60.0
 	for preset in [2, 1]:

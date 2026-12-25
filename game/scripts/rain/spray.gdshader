@@ -154,8 +154,6 @@ void fragment() {
 	density *= mix(0.54 + 0.92 * texture(noise_map, turbulence * 2.21).b, 1.0, drop);
 #endif
 	ALBEDO = mix(vec3(0.42, 0.49, 0.57), vec3(1.62, 1.81, 2.03), drop) * (0.65 + 0.5 * noise.r);
-#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 	ALBEDO = srgb_out(ALBEDO);
-#endif
 	ALPHA = opacity * density * soft * (0.45 + noise.a);
 }

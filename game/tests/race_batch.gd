@@ -47,7 +47,6 @@ func _setup() -> void:
 	verbose = _env("VERBOSE", "0") == "1"
 	var world := Node3D.new()
 	var ground := ProvingGround.new()
-	ground.decorate = false
 	world.add_child(ground)
 	var track := RaceTrack.new()
 	# This harness creates no DriveScene to apply weather.

@@ -17,26 +17,16 @@ uniform vec2 lane_x = vec2(-6.0, 6.0);
 uniform vec2 lane_y = vec2(30.0, 165.0);
 uniform vec4 circle_a = vec4(-120.0, 125.0, 24.0, 0.0);
 uniform vec4 circle_b = vec4(120.0, 125.0, 24.0, 0.0);
-// The start box behind the parked cars (centre x, y; half size), and the row
-// the cars stand in, outlined so the jump reads from the box.
 // The taxiway north to the runway leaves the lot here: centre x and width.
 uniform vec2 taxiway = vec2(60.0, 18.0);
+// The start box behind the parked cars (centre x, y; half size), and the row
+// the cars stand in, outlined so the jump reads from the box.
 uniform vec4 jump_box = vec4(135.0, 22.0, 1.6, 3.0);
 uniform vec4 jump_row = vec4(135.0, 4.6, 3.0, 7.4);
 uniform sampler2D asphalt_ar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 asphalt_tint : source_color = vec3(0.8, 0.85, 0.95);
 uniform float asphalt_gain = 4.2;
 #include "res://scripts/world/meadow.gdshaderinc"
-
-varying vec3 world_pos;
-
-void vertex() {
-	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-
-float stripe(float d, float width) {
-	return 1.0 - smoothstep(width, width + fwidth(d) * 1.5, abs(d));
-}
 
 float ring(vec2 p, vec4 c) {
 	return stripe(length(p - c.xy) - c.z, 0.15);

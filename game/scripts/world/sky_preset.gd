@@ -3,8 +3,6 @@ extends Resource
 
 @export var title := ""
 @export var key := ""
-## A different light and grade can reuse the same panorama and web pack.
-@export var panorama := ""
 @export var tiles := 1
 @export var tile_core := 4096
 @export var tile_pad := 0
@@ -20,10 +18,7 @@ extends Resource
 @export var sun_specular := 1.0
 @export var sun_angular_deg := 0.53
 @export var exposure := 1.0
-@export var white := 1.0
 @export var fog_density := 0.0004
-@export var fog_height := 0.0
-@export var fog_height_density := 0.0
 @export var fog_sun_scatter := 0.0
 @export var fog_aerial := 1.0
 @export var fog_depth_begin := -1.0
@@ -32,7 +27,6 @@ extends Resource
 @export var ambient_energy := 1.0
 @export var ambient_fill := 0.0
 @export var fill_tint := Color(1.0, 1.02, 1.05)
-@export var agx_contrast := 0.0
 @export var ssao_intensity := 1.6
 @export var glow_intensity := 0.5
 @export var glow_threshold := 1.4
@@ -47,10 +41,8 @@ extends Resource
 @export var warmth_height := 0.35
 @export var warmth_base := 0.3
 @export var shadow_normal_bias := 0.0
-@export var visible_clamp := 65000.0
 @export var visible_gain := 1.0
 @export var cube_grade := 1.0
-@export var sky_base := Color(0, 0, 0)
 @export var sky_dome := Color(0, 0, 0, 0)
 @export var dome_height := 0.15
 @export var grade_mix := 0.0
@@ -60,7 +52,6 @@ extends Resource
 @export var grade_zenith := Color(1, 1, 1)
 @export var grade_height := 0.3
 @export var grade_detail := 1.0
-@export var grade_cube := 1.0
 @export var grade_cube_sat := 1.0
 @export var cube_energy := 1.0
 @export var glow_bloom := 0.02
@@ -89,12 +80,8 @@ func sun_direction() -> Vector3:
 	return Vector3(cos(y) * r.x + sin(y) * r.z, r.y, -sin(y) * r.x + cos(y) * r.z).normalized()
 
 
-func texture_key() -> String:
-	return key if panorama.is_empty() else panorama
-
-
 func has_hd() -> bool:
-	return ResourceLoader.exists("%s/%s_band_0.res" % [HD_DIR, texture_key()])
+	return ResourceLoader.exists("%s/%s_band_0.res" % [HD_DIR, key])
 
 
 func band_textures() -> Array[Texture2D]:
@@ -110,19 +97,19 @@ func band_textures() -> Array[Texture2D]:
 func hd_paths() -> PackedStringArray:
 	var out := PackedStringArray()
 	for t in tiles:
-		out.append("%s/%s_band_%d.res" % [HD_DIR, texture_key(), t])
+		out.append("%s/%s_band_%d.res" % [HD_DIR, key, t])
 	return out
 
 
 ## The files this sky loads, for WebContent.
 func content_paths() -> PackedStringArray:
 	var out := hd_paths()
-	out.append("%s/%s_fallback.res" % [LIGHT_DIR, texture_key()])
+	out.append("%s/%s_fallback.res" % [LIGHT_DIR, key])
 	return out
 
 
 func fallback_texture() -> Texture2D:
-	return ImageTexture.create_from_image(load("%s/%s_fallback.res" % [LIGHT_DIR, texture_key()]))
+	return ImageTexture.create_from_image(load("%s/%s_fallback.res" % [LIGHT_DIR, key]))
 
 
 static func decode_band(img: Image) -> void:

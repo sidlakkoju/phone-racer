@@ -23,16 +23,6 @@ uniform vec3 asphalt_tint : source_color = vec3(0.72, 0.76, 0.84);
 uniform float asphalt_gain = 4.2;
 #include "res://scripts/world/meadow.gdshaderinc"
 
-varying vec3 world_pos;
-
-void vertex() {
-	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-
-float stripe(float d, float w) {
-	return 1.0 - smoothstep(w, w + fwidth(d) * 1.5, abs(d));
-}
-
 // 1 inside a box of half size h around the origin, with an anti-aliased edge.
 float fill(vec2 d, vec2 h) {
 	vec2 e = abs(d) - h;

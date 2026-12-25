@@ -17,9 +17,9 @@ extends Node3D
 ## of that step on each side of the lower road, and the abutments, tunnel walls and wing
 ## walls stand on it, as tall as the step, so the cliff never shows.
 ##
-## Collision contract (unchanged from the blockout): parapets and every wall beside the
-## lower road are boxes on Car.WALL_LAYER with friction 0.3. The wheels raycast only the
-## ground layer, so none of this acts as ground.
+## Collision contract: parapets and every wall beside the lower road are boxes on
+## Car.WALL_LAYER with friction 0.3. The wheels raycast only the ground layer, so none
+## of this acts as ground.
 
 const DECK_HALF := RaceTrack.HALF_WIDTH + RaceTrack.CURB_WIDTH + 1.0
 const PARAPET_HEIGHT := 1.0
@@ -62,8 +62,6 @@ const TRACE_FROM := 8.4
 const TRACE_STEP := 0.5
 const TRACE_COUNT := 60
 const LOD_RANGE := [110.0, 320.0, 4000.0]
-const LOD_FADE := 0.1
-const LOD_FADE_MIN := 3.0
 const BANK_WIDTH := 12
 const ROOF_COLS := 12
 
@@ -180,7 +178,7 @@ func build(pacer: BuildPacer = null) -> void:
 		_root = Node3D.new()
 		_root.name = "Crossing%d_%s" % [k / 5, variant]
 		add_child(_root)
-		var x := Crossing.new(self, over, under, span, angle, VARIANTS[variant])
+		var x := Crossing.new(self, over, under, span, VARIANTS[variant])
 		if kind != FLYOVER and signs == null:
 			signs = CrossingSigns.new(track)
 		if kind == FLYOVER:
@@ -262,7 +260,7 @@ class Crossing:
 	var wall_at := {}
 	var top_y := {}
 
-	func _init(owner: TrackStructures, o: int, u: int, sp: int, _angle: float, v: Dictionary) -> void:
+	func _init(owner: TrackStructures, o: int, u: int, sp: int, v: Dictionary) -> void:
 		s = owner
 		over = o
 		under = u
@@ -746,7 +744,7 @@ func _tunnel(x: Crossing) -> void:
 	for m in range(-mp, mp + 1):
 		var p := x.up(m)
 		rings.append(Transform3D(Basis(x.uside(m), Vector3.UP, -Crossing.flat(x.s.track.tangents[x.ui(m)])), Vector3(p.x, crowns[m + mp], p.z)))
-	_lay("lining", spec["lining"], rings, false, MODULE, RunBend.ALONG_NEG_Z)
+	_lay("lining", spec["lining"], rings, RunBend.ALONG_NEG_Z)
 	var half: float = spec["half"]
 	for e: int in [-1, 1]:
 		var m := e * mp
@@ -896,8 +894,6 @@ func _wall_line(pts: Array[Vector3], zone: PackedByteArray, sd: int, finish: Str
 		var j := clampi(i + (-1 if sd > 0 else 1), 0, pts.size() - 1)
 		var j0 := i if j != i else clampi(i - (-1 if sd > 0 else 1), 0, pts.size() - 1)
 		var d := Vector3(pts[j].x - pts[j0].x, 0.0, pts[j].z - pts[j0].z).normalized()
-		if j == i:
-			d = Vector3(pts[i].x - pts[j0].x, 0.0, pts[i].z - pts[j0].z).normalized()
 		var p := pts[i]
 		if step:
 			p.y = maxf(p.y, maxf(pts[i - 1].y, pts[i + 1].y))
@@ -1186,11 +1182,11 @@ static func deck_mesh(mesh: Mesh) -> Mesh:
 
 
 ## Lays one module between each pair of consecutive joint frames.
-func _lay(name: String, asset: String, frames: Array[Transform3D], deep := false, length := MODULE, axis := RunBend.ALONG_X) -> void:
+func _lay(name: String, asset: String, frames: Array[Transform3D], axis := RunBend.ALONG_X) -> void:
 	var pieces: Array = []
 	for i in frames.size() - 1:
 		pieces.append([frames[i], frames[i + 1]])
-	_lay_pieces(name, asset, pieces, deep, length, axis)
+	_lay_pieces(name, asset, pieces, false, MODULE, axis)
 
 
 ## Lays a run of modules, each bent between its own two joint frames ([a, b]). `asset`
@@ -1372,29 +1368,7 @@ func _finish_ground() -> void:
 
 func _apply_lod(mi: GeometryInstance3D) -> void:
 	var m: Array = mi.get_meta("gfx_lod")
-	var begin := Graphics.scaled_range(m[0], LOD_RANGE[2])
-	var end := Graphics.scaled_range(m[1], LOD_RANGE[2])
-	if not Graphics.settings.lod_fade:
-		mi.visibility_range_begin = begin
-		mi.visibility_range_begin_margin = 4.0 if begin > 0.0 else 0.0
-		mi.visibility_range_end = end
-		mi.visibility_range_end_margin = 4.0
-		# Only clear a fade set before: each instance given a parameter takes a
-		# slot, and WebGL has room for a few hundred.
-		if mi.get_instance_shader_parameter("lod_fade") != null:
-			mi.set_instance_shader_parameter("lod_fade", Vector4.ZERO)
-		return
-	var bm := maxf(begin * LOD_FADE, LOD_FADE_MIN) if begin > 0.0 else 0.0
-	var em := maxf(end * LOD_FADE, LOD_FADE_MIN)
-	var slack := mi.get_aabb().size.length() * 0.5
-	mi.visibility_range_begin = maxf(begin - bm - slack, 0.0) if begin > 0.0 else 0.0
-	mi.visibility_range_begin_margin = 0.0
-	mi.visibility_range_end = end + em + slack
-	mi.visibility_range_end_margin = 0.0
-	# Compatibility shaders treat lod_fade as a constant; setting it would
-	# still take one of WebGL's few instance slots.
-	if not InstanceParam.compat():
-		mi.set_instance_shader_parameter("lod_fade", Vector4(begin, end, bm, em))
+	TrackFurniture.fade_range(mi, Graphics.scaled_range(m[0], LOD_RANGE[2]), Graphics.scaled_range(m[1], LOD_RANGE[2]))
 
 
 func apply_graphics() -> void:

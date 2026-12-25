@@ -40,20 +40,9 @@ static func split(arrays: Array, tile: float, pacer: BuildPacer = null) -> Array
 				continue
 			if arrays[a] is PackedVector3Array:
 				part[a] = tiles.gather3(arrays[a])
-			elif arrays[a] is PackedVector2Array:
-				part[a] = tiles.gather2(arrays[a])
 			else:
-				part[a] = _gather(arrays[a], tiles.source_vertices(), 4 if a == Mesh.ARRAY_TANGENT else 1)
+				part[a] = tiles.gather2(arrays[a])
 			if pacer != null and pacer.due():
 				await pacer.frame()
 		out.append(part)
 	return out
-
-
-static func _gather(src: Variant, used: PackedInt32Array, stride: int) -> Variant:
-	var dst: Variant = src.duplicate()
-	dst.resize(used.size() * stride)
-	for i in used.size():
-		for s in stride:
-			dst[i * stride + s] = src[used[i] * stride + s]
-	return dst

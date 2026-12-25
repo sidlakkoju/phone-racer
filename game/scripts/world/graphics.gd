@@ -17,7 +17,6 @@ const DEFAULT := {
 	"scale": 0.72,
 	"output": 1.0,
 	"scale_mode": "bilinear",
-	"fsr_sharpness": 0.2,
 	"mipmap_bias": 0.0,
 	"aniso": 4,
 	"aniso_detail": false,
@@ -43,46 +42,26 @@ const DEFAULT := {
 	"ssao": true,
 	"ssao_quality": 0,
 	"ssao_half": true,
-	"ssao_blur": 2,
 	"ssao_adaptive": 0.5,
 	"ssil": false,
 	"ssil_quality": 1,
 	"ssil_half": true,
-	"ssil_blur": 4,
-	"sdfgi": false,
-	"sdfgi_cascades": 4,
-	"sdfgi_min_cell": 0.2,
-	"sdfgi_y_scale": 75,
-	"sdfgi_occlusion": false,
-	"sdfgi_read_sky": true,
-	"sdfgi_bounce": 0.5,
-	"sdfgi_energy": 1.0,
-	"sdfgi_rays": 8,
-	"sdfgi_converge": 30,
-	"sdfgi_light_update": 4,
-	"gi_half": false,
-	"car_gi_dynamic": false,
 	"ssr": false,
 	"ssr_steps": 64,
 	"ssr_half": true,
 	"sky_radiance": 1024,
-	"flood_shadows": 0,
 	"car_probe": false,
-	"car_probe_size": 30.0,
 	"car_probe_distance": 300.0,
 	"car_probe_shadows": false,
-	"car_probe_interval": 0,
 	"static_probes": false,
 	"garage_probe": true,
 	"glow": true,
 	"glow_bicubic": false,
-	"glow_blend": "softlight",
 	"fog": true,
 	"road_detail_near": 22.0,
 	"road_detail_far": 34.0,
 	"terrain_detail_near": 25.0,
 	"terrain_detail_far": 40.0,
-	"rt": false,
 }
 
 const MAX := {
@@ -90,7 +69,6 @@ const MAX := {
 	"scale": 1.0,
 	"output": 1.0,
 	"scale_mode": "bilinear",
-	"fsr_sharpness": 0.2,
 	"mipmap_bias": -0.5,
 	"aniso": 4,
 	"aniso_detail": true,
@@ -116,51 +94,31 @@ const MAX := {
 	"ssao": true,
 	"ssao_quality": 4,
 	"ssao_half": false,
-	"ssao_blur": 2,
 	"ssao_adaptive": 1.0,
 	"ssil": true,
 	"ssil_quality": 4,
 	"ssil_half": false,
-	"ssil_blur": 4,
-	"sdfgi": false,
-	"sdfgi_cascades": 6,
-	"sdfgi_min_cell": 0.2,
-	"sdfgi_y_scale": 75,
-	"sdfgi_occlusion": true,
-	"sdfgi_read_sky": true,
-	"sdfgi_bounce": 0.5,
-	"sdfgi_energy": 1.0,
-	"sdfgi_rays": 96,
-	"sdfgi_converge": 30,
-	"sdfgi_light_update": 1,
-	"gi_half": false,
-	"car_gi_dynamic": true,
 	"ssr": true,
 	"ssr_steps": 256,
 	"ssr_half": false,
 	"sky_radiance": 2048,
-	"flood_shadows": 4,
 	# Off: the probe re-rendered the scene around the watched car every frame,
 	# with coarse shadows across its 300 m reach. Near shade, such as the pit
 	# building's shadow on the grid, its picture changed from frame to frame
 	# and the car's paint flashed between sunlit and shaded reflections. The
 	# sky, static probes and SSR give nearly the same look without flicker.
 	"car_probe": false,
-	"car_probe_size": 30.0,
 	"car_probe_distance": 300.0,
 	"car_probe_shadows": false,
-	"car_probe_interval": 0,
 	"static_probes": true,
 	"garage_probe": true,
 	"glow": true,
 	"glow_bicubic": true,
-	"glow_blend": "softlight",
 	"fog": true,
 	"road_detail_near": 120.0,
 	"road_detail_far": 180.0,
 	"terrain_detail_near": 120.0,
 	"terrain_detail_far": 180.0,
-	"rt": false,
 }
 
 const MEDIUM := {
@@ -168,7 +126,6 @@ const MEDIUM := {
 	"scale": 1.0,
 	"output": 1.0,
 	"scale_mode": "bilinear",
-	"fsr_sharpness": 0.2,
 	"mipmap_bias": 0.0,
 	"aniso": 3,
 	"aniso_detail": false,
@@ -194,46 +151,26 @@ const MEDIUM := {
 	"ssao": true,
 	"ssao_quality": 0,
 	"ssao_half": true,
-	"ssao_blur": 2,
 	"ssao_adaptive": 0.5,
 	"ssil": false,
 	"ssil_quality": 1,
 	"ssil_half": true,
-	"ssil_blur": 4,
-	"sdfgi": false,
-	"sdfgi_cascades": 4,
-	"sdfgi_min_cell": 0.2,
-	"sdfgi_y_scale": 75,
-	"sdfgi_occlusion": false,
-	"sdfgi_read_sky": true,
-	"sdfgi_bounce": 0.5,
-	"sdfgi_energy": 1.0,
-	"sdfgi_rays": 8,
-	"sdfgi_converge": 30,
-	"sdfgi_light_update": 4,
-	"gi_half": true,
-	"car_gi_dynamic": false,
 	"ssr": false,
 	"ssr_steps": 64,
 	"ssr_half": true,
 	"sky_radiance": 512,
-	"flood_shadows": 0,
 	"car_probe": false,
-	"car_probe_size": 30.0,
 	"car_probe_distance": 300.0,
 	"car_probe_shadows": false,
-	"car_probe_interval": 0,
 	"static_probes": false,
 	"garage_probe": true,
 	"glow": true,
 	"glow_bicubic": false,
-	"glow_blend": "softlight",
 	"fog": true,
 	"road_detail_near": 18.0,
 	"road_detail_far": 28.0,
 	"terrain_detail_near": 20.0,
 	"terrain_detail_far": 32.0,
-	"rt": false,
 }
 
 const LOW := {
@@ -241,7 +178,6 @@ const LOW := {
 	"scale": 0.75,
 	"output": 1.0,
 	"scale_mode": "fsr",
-	"fsr_sharpness": 0.2,
 	"mipmap_bias": 0.0,
 	"aniso": 2,
 	"aniso_detail": false,
@@ -267,52 +203,32 @@ const LOW := {
 	"ssao": false,
 	"ssao_quality": 0,
 	"ssao_half": true,
-	"ssao_blur": 2,
 	"ssao_adaptive": 0.5,
 	"ssil": false,
 	"ssil_quality": 1,
 	"ssil_half": true,
-	"ssil_blur": 4,
-	"sdfgi": false,
-	"sdfgi_cascades": 4,
-	"sdfgi_min_cell": 0.2,
-	"sdfgi_y_scale": 75,
-	"sdfgi_occlusion": false,
-	"sdfgi_read_sky": true,
-	"sdfgi_bounce": 0.5,
-	"sdfgi_energy": 1.0,
-	"sdfgi_rays": 8,
-	"sdfgi_converge": 30,
-	"sdfgi_light_update": 4,
-	"gi_half": true,
-	"car_gi_dynamic": false,
 	"ssr": false,
 	"ssr_steps": 64,
 	"ssr_half": true,
 	"sky_radiance": 256,
-	"flood_shadows": 0,
 	"car_probe": false,
-	"car_probe_size": 30.0,
 	"car_probe_distance": 300.0,
 	"car_probe_shadows": false,
-	"car_probe_interval": 0,
 	"static_probes": false,
 	"garage_probe": true,
 	"glow": false,
 	"glow_bicubic": false,
-	"glow_blend": "softlight",
 	"fog": true,
 	"road_detail_near": 14.0,
 	"road_detail_far": 22.0,
 	"terrain_detail_near": 15.0,
 	"terrain_detail_far": 24.0,
-	"rt": false,
 }
 
 const MOBILE_SCALE := {"low": 0.5, "medium": 0.55, "default": 0.6, "max": 0.75}
 const MOBILE_OUTPUT := {"low": 0.667, "medium": 0.667, "default": 0.667, "max": 0.8}
 const MOBILE_CAPS := {"shadow_atlas": 4096, "positional_atlas": 2048, "sky_radiance": 512, "shadow_soft_quality": 2, "positional_soft_quality": 2, "ssao_quality": 2, "ssil_quality": 1}
-const MOBILE_OFF := ["ssil", "ssr", "sdfgi", "car_probe", "car_gi_dynamic", "glow_bicubic"]
+const MOBILE_OFF := ["ssil", "ssr", "car_probe", "glow_bicubic"]
 const SOFTWARE_GL_FAR := 90.0
 const SOFTWARE_GL := {
 	"aa": "none",
@@ -342,29 +258,22 @@ const WEB := {
 	"ssao": false,
 	"ssil": false,
 	"ssr": false,
-	"sdfgi": false,
 	"car_probe": false,
-	"car_gi_dynamic": false,
 	"static_probes": false,
 	# The garage bay's reflection probe builds a cubemap atlas and compiles its own
 	# shaders the first time it comes into view, a stall of up to a second.
 	"garage_probe": false,
 	"glow_bicubic": false,
 	"sky_radiance": 256,
-	# Off: an experiment (?GFX_SET=tonemap_in_pass=1). With glow or colour
-	# adjustments on, Compatibility tonemaps in a pass after the MSAA resolve,
-	# which averages HDR samples, so bright edges resolve harder than they
-	# should. This draws no glow or adjustments so the scene's shaders tonemap
-	# instead. But Compatibility draws a shadowed sun as a second, additive pass
-	# that is tonemapped on its own, so sunlit surfaces clip (see sun_gain).
-	"tonemap_in_pass": false,
 	# The sun's energy on the web while it casts a shadow, and the menu's key
 	# light's (see shadowed_light_gain). Compatibility draws a
 	# shadowed directional light as an additive pass encoded on its own and added
 	# to the sRGB-encoded base pass: srgb(base) + srgb(sun) instead of
 	# srgb(base + sun), about 1.5-1.7x too bright on sunlit surfaces next to
 	# Forward+. An unshadowed sun is drawn in the base pass and needs none.
-	# ?GFX_SET=sun_gain=1 shows the plain sun.
+	# ?GFX_SET=sun_gain=1 shows the plain sun. Tonemapping in the scene's shaders
+	# instead (no glow or adjustments) would clip sunlit surfaces: that additive
+	# pass is then tonemapped on its own.
 	"sun_gain": 0.42,
 	# FXAA on View3D's picture (scripts/world/web_post.gdshader): Compatibility
 	# ignores the FXAA and SMAA settings, and its MSAA resolves before the tonemap,
@@ -379,7 +288,6 @@ const WEB := {
 
 ## Baseline density for desktop browsers. With no FrameGuard cuts, allow
 ## twice as many 3D pixels on dense displays, up to the canvas and 4K area.
-## A slow device can still reach the same minimum resolution as before.
 const WEB_MAX_PIXEL_RATIO := 1.65
 const WEB_MAX_HEIGHT := 1800.0
 const WEB_DETAIL_PIXELS := 3840.0 * 2160.0
@@ -405,8 +313,8 @@ const WEB_TOUCH_DETAIL_PIXELS := 1920.0 * 1080.0
 #   shadow_opacity): 30% at golden hour matches the desktop's shade. In
 #   sunshine the web's shade was already close to the desktop's (a car's shadow
 #   on the road at 0.31 of the lit road, against 0.39), so 5% brings it to 0.41.
-#   Only a sun corrected by WEB.sun_gain gets it: without that (sun_gain=1,
-#   tonemap_in_pass) the sun is 2-2.5x too bright, so the shade stays whole.
+#   Only a sun corrected by WEB.sun_gain gets it: without that (sun_gain=1)
+#   the sun is 2-2.5x too bright, so the shade stays whole.
 # - shadow_fit holds the cascades' size while the chase camera widens its lens
 #   with speed (fit_shadows); the start gantry's lattice casts its shadow from a
 #   few solid boxes (FurnitureCatalog.SHADOW_BOXES), and cars cast theirs from a
@@ -547,7 +455,7 @@ static func path_traced() -> bool:
 
 
 static func _supports_ray_queries() -> bool:
-	if Engine.get_version_info().hex < 0x040800 or not _native_detail("max"):
+	if not _native_detail("max"):
 		return false
 	if RenderingServer.get_current_rendering_driver_name() != "vulkan":
 		return false
@@ -588,10 +496,6 @@ static func class_for_model(model: String) -> String:
 	if m.get_string(1) == "iPad":
 		return "high" if major >= 14 else "low"
 	return "high" if major >= 18 else ("mid" if major >= 16 else "low")
-
-
-static func mobile_default_tier(_cls := "") -> String:
-	return "low"
 
 
 static func mobile_default_frame_rate(cls := "") -> int:
@@ -681,8 +585,7 @@ static func web_shadows(name: String, touch: bool) -> Dictionary:
 
 
 static func _load(name: String) -> Dictionary:
-	var rt := name in TRACED_TIERS
-	if rt:
+	if name in TRACED_TIERS:
 		name = "max"
 	var s := table(name).duplicate()
 	if software_gl():
@@ -726,21 +629,6 @@ static func _load(name: String) -> Dictionary:
 		s.scale = float(env("GFX_SCALE"))
 	if env("GFX_OUTPUT") != "":
 		s.output = float(env("GFX_OUTPUT"))
-	if env("GFX_SOFT_Q").is_valid_int():
-		s.shadow_soft_quality = env("GFX_SOFT_Q").to_int()
-	if env("GFX_SSAO_Q").is_valid_int():
-		s.ssao_quality = env("GFX_SSAO_Q").to_int()
-	if env("GFX_SHADOW_DIST") != "":
-		s.shadow_distance = float(env("GFX_SHADOW_DIST"))
-	for key in env("GFX_ON").split(",", false):
-		if s.has(key):
-			s[key] = true
-	var off := {"soft": "shadow_sun_size", "shadow": "shadows"}
-	for key in env("GFX_OFF").split(",", false):
-		if key == "splits":
-			s.shadow_splits = 2
-		elif s.has(off.get(key, key)):
-			s[off.get(key, key)] = false
 	for pair in env("GFX_SET").split(",", false):
 		var kv := pair.split("=")
 		if kv.size() != 2 or not s.has(kv[0]):
@@ -757,8 +645,6 @@ static func _load(name: String) -> Dictionary:
 	if _desktop_aa != "":
 		s.aa = _desktop_aa
 		s.scale = 1.0 if _desktop_aa == "taa" else 2.0 / 3.0
-	# General purpose graphics overrides cannot enable tracing on another tier.
-	s.rt = rt and _rt_capable
 	s.shadow_atlas = _atlas_size(s.shadow_atlas)
 	return s
 
@@ -796,10 +682,10 @@ static func shadow_opacity(sky: String) -> float:
 
 
 ## The factor on a shadow-casting light's energy: WEB.sun_gain on the web (which
-## says why), 1 elsewhere and with tonemap_in_pass. Only for lights that cast a
-## shadow; Compatibility draws the others in the base pass.
+## says why), 1 elsewhere. Only for lights that cast a shadow; Compatibility draws
+## the others in the base pass.
 static func shadowed_light_gain() -> float:
-	return float(settings.get("sun_gain", 1.0)) if web() and not tonemap_in_pass() else 1.0
+	return float(settings.get("sun_gain", 1.0)) if web() else 1.0
 
 
 ## True when the web build keeps FXAA's pass ready on View3D (see WEB.post_aa),
@@ -816,11 +702,6 @@ static func post_aa(day: bool) -> bool:
 	if str(settings.post_aa) in ["1", "true", "on"]:
 		return true
 	return day and msaa_mode() != Viewport.MSAA_4X
-
-
-## True when the web build tonemaps in the scene's shaders (see WEB).
-static func tonemap_in_pass() -> bool:
-	return web() and bool(settings.get("tonemap_in_pass", false))
 
 
 ## The MSAA a viewport draws with for the current settings and web FrameGuard cut.
@@ -866,7 +747,7 @@ static func apply(viewport: Viewport) -> void:
 static func _apply_aa(viewport: Viewport) -> void:
 	# The web FrameGuard's resolution cut sizes View3D's picture (view_output).
 	viewport.scaling_3d_scale = settings.scale
-	viewport.fsr_sharpness = settings.fsr_sharpness
+	viewport.fsr_sharpness = 0.2
 	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	viewport.use_taa = false
 	viewport.msaa_3d = msaa_mode()
@@ -913,14 +794,10 @@ static func quality() -> void:
 	RenderingServer.directional_shadow_atlas_set_size(settings.shadow_atlas, true)
 	RenderingServer.directional_soft_shadow_filter_set_quality(settings.shadow_soft_quality as RenderingServer.ShadowQuality)
 	RenderingServer.positional_soft_shadow_filter_set_quality(settings.positional_soft_quality as RenderingServer.ShadowQuality)
-	RenderingServer.environment_set_ssao_quality(settings.ssao_quality as RenderingServer.EnvironmentSSAOQuality, settings.ssao_half, settings.ssao_adaptive, settings.ssao_blur, 50.0, 300.0)
-	RenderingServer.environment_set_ssil_quality(settings.ssil_quality as RenderingServer.EnvironmentSSILQuality, settings.ssil_half, 0.5, settings.ssil_blur, 50.0, 300.0)
+	RenderingServer.environment_set_ssao_quality(settings.ssao_quality as RenderingServer.EnvironmentSSAOQuality, settings.ssao_half, settings.ssao_adaptive, 2, 50.0, 300.0)
+	RenderingServer.environment_set_ssil_quality(settings.ssil_quality as RenderingServer.EnvironmentSSILQuality, settings.ssil_half, 0.5, 4, 50.0, 300.0)
 	RenderingServer.environment_set_ssr_half_size(settings.ssr_half)
 	RenderingServer.environment_glow_set_use_bicubic_upscale(settings.glow_bicubic)
-	RenderingServer.environment_set_sdfgi_ray_count(_index([4, 8, 16, 32, 64, 96, 128], settings.sdfgi_rays, 1) as RenderingServer.EnvironmentSDFGIRayCount)
-	RenderingServer.environment_set_sdfgi_frames_to_converge(_index([5, 10, 15, 20, 25, 30], settings.sdfgi_converge, 5) as RenderingServer.EnvironmentSDFGIFramesToConverge)
-	RenderingServer.environment_set_sdfgi_frames_to_update_light(_index([1, 2, 4, 8, 16], settings.sdfgi_light_update, 2) as RenderingServer.EnvironmentSDFGIFramesToUpdateLight)
-	RenderingServer.gi_set_use_half_resolution(settings.gi_half)
 
 
 static func tweak(env: Environment, sun: DirectionalLight3D, sun_angle: float) -> void:
@@ -929,19 +806,9 @@ static func tweak(env: Environment, sun: DirectionalLight3D, sun_angle: float) -
 	env.ssr_enabled = settings.ssr
 	env.ssr_max_steps = settings.ssr_steps
 	env.ssr_depth_tolerance = 0.2
-	env.glow_enabled = settings.glow and not tonemap_in_pass()
-	if web():
-		env.adjustment_enabled = not tonemap_in_pass()
-	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN if settings.glow_blend == "screen" else Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	env.glow_enabled = settings.glow
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.fog_enabled = settings.fog
-	env.sdfgi_enabled = settings.sdfgi
-	env.sdfgi_cascades = settings.sdfgi_cascades
-	env.sdfgi_min_cell_size = settings.sdfgi_min_cell
-	env.sdfgi_y_scale = _index([50, 75, 100], settings.sdfgi_y_scale, 1) as Environment.SDFGIYScale
-	env.sdfgi_use_occlusion = settings.sdfgi_occlusion
-	env.sdfgi_read_sky_light = settings.sdfgi_read_sky
-	env.sdfgi_bounce_feedback = settings.sdfgi_bounce
-	env.sdfgi_energy = settings.sdfgi_energy
 	if env.sky != null and env.sky.radiance_size != _radiance(settings.sky_radiance):
 		env.sky.radiance_size = _radiance(settings.sky_radiance)
 	sun.shadow_enabled = settings.shadows
@@ -1088,7 +955,6 @@ static func apply_car(car: Node, watched: bool) -> void:
 		(car as Car).apply_finish(watched)
 	var layer := WATCHED_LAYER if watched else CAR_LAYER
 	var forward := RenderingServer.get_current_rendering_method() == "forward_plus"
-	var gi := GeometryInstance3D.GI_MODE_DYNAMIC if settings.car_gi_dynamic else GeometryInstance3D.GI_MODE_STATIC
 	for n in car.find_children("*", "GeometryInstance3D", true, false):
 		var g := n as GeometryInstance3D
 		# The reflected car must not include the spray behind it.
@@ -1104,7 +970,6 @@ static func apply_car(car: Node, watched: bool) -> void:
 			g.layers = layer
 			if reindex:
 				RenderingServer.instance_set_visible(g.get_instance(), true)
-		g.gi_mode = gi
 		var mi := g as MeshInstance3D
 		if mi != null and mi.mesh != null:
 			if mi.name == "FittedWheel":
@@ -1118,11 +983,6 @@ static func apply_car(car: Node, watched: bool) -> void:
 				m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC if settings.aniso_detail else m.get_meta("gfx_filter")
 	for n in car.find_children("*", "CarModel", true, false):
 		(n as CarModel).apply_graphics(watched)
-
-
-static func _index(values: Array, v: int, fallback: int) -> int:
-	var i := values.find(v)
-	return i if i >= 0 else fallback
 
 
 static func _radiance(px: int) -> Sky.RadianceSize:

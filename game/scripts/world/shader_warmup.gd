@@ -12,8 +12,9 @@ extends Node3D
 ##
 ## This draws every material the scene can show, once in each light context it can
 ## meet, on a few millimetres of geometry: a row of cells with no light, an omni, a
-## spot, both, and a spot with shadows, each light black and 0.2 m across, in front of
-## a camera of its own high above the world, out of reach of the scene's lights.
+## spot, both, a spot with shadows, and a shadowed spot with an omni, each light black
+## and 0.2 m across, in front of a camera of its own high above the world, out of reach
+## of the scene's lights.
 ## Proxies go up in batches sized to keep frames short and come down two frames later,
 ## offscreen during the first menu or behind the loading card otherwise.
 ## The materials come from every GeometryInstance3D in the scene, hidden ones too,
@@ -26,8 +27,6 @@ extends Node3D
 ##
 ## Native builds compile shaders their own way, so this only runs on the web
 ## (PHONE_RACER_WARMUP=1 forces it, for tests).
-
-signal finished
 
 ## Light contexts, one cell each.
 enum {NONE, OMNI, SPOT, BOTH, SHADOWED, SHADOWED_OMNI, CELLS}
@@ -230,8 +229,6 @@ func _process(_delta: float) -> void:
 
 
 func _finish() -> void:
-	if done:
-		return
 	done = true
 	progress = 1.0
 	elapsed_usec = Time.get_ticks_usec() - _t0
@@ -251,14 +248,12 @@ func _finish() -> void:
 		_spares.queue_free()
 		_spares = null
 	if preview:
-		finished.emit()
 		return
 	# A lighting or tier change during a background pass needs a fresh
 	# warm-up before driving.
 	warmed_key = _planned_state if _planned_state == state_key() else ""
 	for def: CarDefinition in _cars:
 		warmed_cars[def.id] = warmed_key
-	finished.emit()
 
 
 ## The cars in the scene, by definition.
@@ -270,8 +265,7 @@ var _cars: Array[CarDefinition] = []
 ## car's scene is kept for the session: a program belongs to its shader, and a shader
 ## nothing uses any more is freed with its programs.
 func _add_spares() -> void:
-	var root: Node = drive if drive != null else get_parent()
-	for n in root.find_children("*", "Car", true, false):
+	for n in drive.find_children("*", "Car", true, false):
 		var def := (n as Car).definition
 		# A showroom preview is drawn by _plan, but it never races.
 		# Its shaders cannot stand in for the full car with the same id.
@@ -302,7 +296,7 @@ func _add_spares() -> void:
 			return
 		# The car on the turntable has no driver. Prepare the hidden cockpit
 		# and glass here too so the first camera cut doesn't link shaders.
-		if drive != null and drive.lighting().preset.key == "rain":
+		if drive.lighting().preset.key == "rain":
 			c.set_rain(true)
 		Graphics.apply_car(c, false)
 		# The dashboard casts shadows only inside the car. Capture those
@@ -326,14 +320,12 @@ func _plan() -> void:
 	planned_keys.clear()
 	var lights := _lights()
 	var seen := {}
-	var roots: Array[Node] = [drive if drive != null else get_parent()]
-	for root in roots:
-		for n in root.find_children("*", "GeometryInstance3D", true, false):
-			if preview and not (n as GeometryInstance3D).is_visible_in_tree():
-				continue
-			if is_ancestor_of(n) and (preview or not _spares.is_ancestor_of(n)):
-				continue
-			_plan_instance(n as GeometryInstance3D, lights, seen)
+	for n in drive.find_children("*", "GeometryInstance3D", true, false):
+		if preview and not (n as GeometryInstance3D).is_visible_in_tree():
+			continue
+		if is_ancestor_of(n) and (preview or not _spares.is_ancestor_of(n)):
+			continue
+		_plan_instance(n as GeometryInstance3D, lights, seen)
 	cell_jobs.resize(CELLS)
 	cell_jobs.fill(0)
 	for j: Array in _jobs:
@@ -448,14 +440,6 @@ func _signature(g: GeometryInstance3D) -> String:
 	return "|".join(parts)
 
 
-func _under(n: Node, cls: String) -> bool:
-	while n != null and n != drive:
-		if n.get_class() == cls or (n.get_script() != null and n.get_script().get_global_name() == cls):
-			return true
-		n = n.get_parent()
-	return false
-
-
 ## Cars, and whatever is attached to one or follows them (the planner, the racing
 ## line, tyre marks), can be anywhere any light reaches.
 func _moving(n: Node) -> bool:
@@ -470,7 +454,7 @@ func _moving(n: Node) -> bool:
 ## the playground, so their reach is the playground's ground and what stands on it,
 ## grown by a beam's length. Null when there is no playground.
 func _playground_reach(lights: Array[Node]) -> Variant:
-	var pg: Node = drive.playground if drive != null else null
+	var pg: Node = drive.playground
 	if pg == null:
 		return null
 	var box := AABB()
@@ -495,8 +479,8 @@ func _playground_reach(lights: Array[Node]) -> Variant:
 ## [kind (OMNI, SPOT or SHADOWED), cull mask, reach box or null for one that moves].
 func _lights() -> Array:
 	var out := []
-	var atlas := drive.view_3d().positional_shadow_atlas_size if drive != null else 0
-	var all := (drive if drive != null else get_parent()).find_children("*", "Light3D", true, false)
+	var atlas := drive.view_3d().positional_shadow_atlas_size
+	var all := drive.find_children("*", "Light3D", true, false)
 	var beams: Variant = null if preview else _playground_reach(all)
 	for n in all:
 		if n is DirectionalLight3D or is_ancestor_of(n):
@@ -508,7 +492,7 @@ func _lights() -> Array:
 		# A preview needs the showroom key light and the lights on now.
 		# Driving needs every combination that could come on later.
 		if not preview:
-			if _under(l, "Showroom"):
+			if drive.showroom != null and drive.showroom.is_ancestor_of(l):
 				continue
 			if parent is CarLights:
 				on = CarLights.on if l is OmniLight3D else CarLights.beam_level > 0.0

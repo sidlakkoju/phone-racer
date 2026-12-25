@@ -43,11 +43,6 @@ static func jacobian(v: Vector3, a: Transform3D, b: Transform3D, axis: int, leng
 	return Basis((b * c - a * c) / length, a.basis.y.lerp(b.basis.y, u), a.basis.z.lerp(b.basis.z, u))
 
 
-## The rigid placement the bend replaces: frame `a` carried along the chord.
-static func rigid_end(a: Transform3D, b: Transform3D) -> Transform3D:
-	return Transform3D(a.basis, b.origin)
-
-
 ## A joint frame for a run piece along +X: `face` is the horizontal direction the front
 ## face looks in (it may be longer than 1 at a mitre), `up` the direction of the
 ## module's height.

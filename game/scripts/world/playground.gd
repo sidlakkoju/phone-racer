@@ -65,6 +65,7 @@ const LIGHT_RED := Color(1.0, 0.08, 0.05)
 # The paint the lights follow (relative to CENTER): the run-up lane to the ramp
 # (x half width, z from/to) and the two drift circles (x, z, radius).
 const LANE := Vector3(6.0, 30.0, 165.0)
+const CIRCLES := [Vector3(-120, 125, 24), Vector3(120, 125, 24)]
 const SPOT_ENERGY := 9.0
 const SPOT_CONE := 22.0
 const SPOT_RANGE := 40.0
@@ -106,7 +107,6 @@ void fragment() {
 	ALBEDO = tint * a * strength * mix(0.55, 1.6, far_k);
 }
 """
-const CIRCLES := [Vector3(-120, 125, 24), Vector3(120, 125, 24)]
 # A top speed run starts just inside the west threshold, heading east.
 const RUNWAY_START_IN := 40.0
 
@@ -167,7 +167,6 @@ static var _ground_shaders := {}
 
 
 func _ready() -> void:
-	position = Vector3.ZERO
 	_build_pad()
 	_build_runway()
 	if not defer_pieces:
@@ -235,7 +234,7 @@ func _park(c: Car, frozen: bool) -> void:
 	c.process_mode = Node.PROCESS_MODE_DISABLED if frozen else Node.PROCESS_MODE_INHERIT
 
 
-## The pad's or runway's shader: the file itself, as it always was, unless the web's
+## The pad's or runway's shader: the file itself, unless the web's
 ## far shadow needs its variant (Graphics.far_shadow_define).
 static func ground_shader(path: String) -> Shader:
 	var far := Graphics.far_shadow_define()
@@ -273,7 +272,8 @@ static func lineup_start() -> Transform3D:
 	return Transform3D(Basis(), CENTER + LINEUP_AT + Vector3(0, 0.7, LINEUP_RUN_UP))
 
 
-# Whether p is on the lot, the taxiway or the runway (plus margin).
+# Whether p is on the lot or the runway (plus margin). The taxiway between them
+# counts only from a 15 m margin, where the two meet.
 static func contains(p: Vector3, margin := 0.0) -> bool:
 	var d := p - CENTER
 	if absf(d.x) <= PAD_SIZE.x * 0.5 + margin and absf(d.z) <= PAD_SIZE.y * 0.5 + margin:
@@ -296,8 +296,6 @@ func _build_pad() -> void:
 	mesh.name = "Pad"
 	var plane := PlaneMesh.new()
 	plane.size = PAD_RECT.size
-	plane.subdivide_width = 0
-	plane.subdivide_depth = 0
 	var material := ShaderMaterial.new()
 	material.shader = ground_shader("res://scripts/world/playground_pad.gdshader")
 	pad_material = material

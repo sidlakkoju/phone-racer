@@ -19,7 +19,7 @@
 //! reflection off its face; its delay falls as the face comes closer.
 //!
 //! `TunnelReverb` adds all this to a stereo stream and passes the input through untouched
-//! while nothing is overhead, so tracks without structures sound exactly as before.
+//! while nothing is overhead.
 
 use crate::engine_audio::Biquad;
 use std::f32::consts::PI;

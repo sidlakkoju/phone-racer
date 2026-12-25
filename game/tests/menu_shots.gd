@@ -134,7 +134,7 @@ func _go() -> void:
 	drive().menu.set_screen("track")
 	_phone(true)
 	await _wait(30)
-	var drawn := TrackCatalog.ids()[TrackCatalog.builtin_count()]
+	var drawn := TrackCatalog.ids()[TrackCatalog.TRACKS.size()]
 	drive().menu.set_value("track", drawn)
 	for i in 600:
 		await process_frame

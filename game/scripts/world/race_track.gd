@@ -20,13 +20,11 @@ const CURB_CURVATURE := 1.0 / 90.0
 const ROAD_GRIP := 1.0
 const CURB_GRIP := 0.92
 const GRASS_GRIP := 0.62
-const GRAVEL_GRIP := 0.5
 const START_SHIFT := 150.0
 const CURB_EXTEND := 6
 const ELEVATION_SEED := 7
 const TERRAIN_STRIDE := 2
 const ROAD_STRIP := 1.0
-const FLIP_COLLISION := true
 const SHADOW_CELL := 4.0
 const SHADOW_SINK := 0.35
 const TERRAIN_TILE := 128.0
@@ -123,7 +121,7 @@ func prepare(pacer: BuildPacer = null) -> void:
 	if pacer != null:
 		await pacer.frame()
 	var count := restore_circuit(cps) if elevated and not custom and (Graphics.web() or OS.has_feature("ios_metal")) else 0
-	if count == 0 and pacer != null and elevated and native.has_method("elevate_begin"):
+	if count == 0 and pacer != null and elevated:
 		# The same track as build_elevated, a slice a frame.
 		native.elevate_begin(cps, origin_offset, ELEVATION_SEED)
 		while not native.elevate_step(pacer.slice_ms()):
@@ -133,7 +131,7 @@ func prepare(pacer: BuildPacer = null) -> void:
 	elif count == 0:
 		count = native.build_elevated(cps, origin_offset, ELEVATION_SEED) if elevated else native.build(cps, origin_offset)
 	if elevated:
-		crossings = native.crossings() if native.has_method("crossings") else PackedFloat64Array()
+		crossings = native.crossings()
 	var requested := PackedStringArray()
 	# Parallel scene loads can exhaust the workers Metal needs to compile
 	# shaders. On iPhone, finish() loads each model as it places the scenery.
@@ -158,7 +156,7 @@ func prepare(pacer: BuildPacer = null) -> void:
 			points[i].y = heights[i]
 		deck = native.deck_mask() if crossings.size() > 0 else PackedByteArray()
 		await _build_terrain(pacer)
-	await _build_meshes(pacer)
+	await surfaces.build(pacer)
 	# Pair every request even if the player has since selected another track.
 	for path in requested:
 		_models.append(ResourceLoader.load_threaded_get(path))
@@ -266,7 +264,7 @@ func _resolve_control_points() -> PackedVector2Array:
 		if data is Array:
 			for p in data:
 				stroke.append(Vector2(float(p[0]), float(p[1])))
-	if stroke.size() >= 8 and native.has_method("clean_sketch"):
+	if stroke.size() >= 8:
 		var cps: PackedVector2Array = native.clean_sketch(stroke, length)
 		if cps.size() >= 8:
 			custom = true
@@ -412,24 +410,7 @@ enum Surface { ROAD, CURB, GRASS, GRAVEL }
 
 
 func surface_kind(p: Vector3, index: int) -> Surface:
-	if native.has_method("surface_kind_point"):
-		return native.surface_kind_point(p, index) as Surface
-	return native.surface_kind_at(lateral_offset(p, index), index, bounds.has_point(Vector2(p.x, p.z))) as Surface
-
-
-func surface_grip(p: Vector3, index: int) -> float:
-	match surface_kind(p, index):
-		Surface.CURB:
-			return NativeTrack.wet_grip(true) if wet else CURB_GRIP
-		Surface.GRASS:
-			return GRASS_GRIP
-		Surface.GRAVEL:
-			return GRAVEL_GRIP
-	return NativeTrack.wet_grip(false) if wet else ROAD_GRIP
-
-
-func progress(index: int) -> float:
-	return float(index) / float(points.size())
+	return native.surface_kind_point(p, index) as Surface
 
 
 static func _flat_dist2(a: Vector3, b: Vector3) -> float:
@@ -499,19 +480,6 @@ static func _catmull_rom(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: 
 	return 0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
 
 
-func _build_meshes(pacer: BuildPacer = null) -> void:
-	if not elevated:
-		var grass := MeshInstance3D.new()
-		var plane := PlaneMesh.new()
-		plane.size = bounds.size
-		plane.material = surfaces.terrain_material
-		grass.mesh = plane
-		grass.position = Vector3(bounds.get_center().x, 0.004, bounds.get_center().y)
-		grass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(grass)
-	await surfaces.build(pacer)
-
-
 func _build_terrain(pacer: BuildPacer = null) -> void:
 	var data := native.terrain_mesh(TERRAIN_STRIDE)
 	if data.size() < 4:
@@ -543,7 +511,7 @@ func build_terrain_collision() -> void:
 	body.collision_layer = Car.GROUND_LAYER
 	body.collision_mask = 0
 	var shape := ConcavePolygonShape3D.new()
-	shape.set_faces(native.collision_faces(FLIP_COLLISION))
+	shape.set_faces(native.collision_faces())
 	var col := CollisionShape3D.new()
 	col.shape = shape
 	body.add_child(col)
@@ -615,16 +583,8 @@ func _build_shadow_caster() -> void:
 	var caster := MeshInstance3D.new()
 	caster.name = "TerrainShadow"
 	caster.mesh = mesh
-	var caster_mat := _mat(Color(0, 0, 0), 1.0)
+	var caster_mat := StandardMaterial3D.new()
 	caster_mat.cull_mode = BaseMaterial3D.CULL_FRONT
 	caster.material_override = caster_mat
 	caster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	add_child(caster)
-
-
-func _mat(color: Color, roughness: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = roughness
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	return m

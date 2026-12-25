@@ -15,8 +15,6 @@ func _init() -> void:
 static func lamps(model: CarModel, lights: CarLights) -> void:
 	var cover := model.scene.get_node_or_null("glass_headlights") as MeshInstance3D
 	var face := model.scene.get_node_or_null("light_head") as MeshInstance3D
-	if cover == null or face == null or face in lights._drl:
-		return
 	var optics := ShaderMaterial.new()
 	optics.shader = preload("gt3_lamps.gdshader")
 	if InstanceParam.compat():

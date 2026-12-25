@@ -59,7 +59,7 @@ func _run() -> void:
 	while (lights._map_task >= 0 or rig._hd_thread.is_started()) and Time.get_ticks_msec() < timeout:
 		await process_frame
 	_check(lights._mapped and lights._grid_tex != null and lights._origin.w == 0.0, "a late flood map leaves a daylight preset unlit")
-	_check(not rig._hd_thread.is_started() and (not rig.preset.has_hd() or rig._hd_key == rig.preset.texture_key()), "the latest sky wins after rapid toggles")
+	_check(not rig._hd_thread.is_started() and (not rig.preset.has_hd() or rig._hd_key == rig.preset.key), "the latest sky wins after rapid toggles")
 	var golden := rig.sky_material.get_shader_parameter("band_0") as Texture2D
 	rig.apply(3)
 	_check(rig.preset.key == "rain" and rig._previews.size() == 4, "Rain keeps one small storm preview")

@@ -83,9 +83,4 @@ impl NativeMeshTiles {
         let src = src.as_slice();
         self.used.iter().map(|&v| src[v]).collect()
     }
-
-    #[func]
-    fn source_vertices(&self) -> PackedInt32Array {
-        self.used.iter().map(|&v| v as i32).collect()
-    }
 }

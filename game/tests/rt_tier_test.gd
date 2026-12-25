@@ -31,7 +31,7 @@ func _run() -> void:
 	var base := 2 if Graphics.mobile() else 3
 	_check(Graphics.TIERS == ["low", "medium", "default", "max"], "Existing save and controller indices stay fixed")
 	_check(Graphics.tier_name(4) == "rt" and Graphics.tier_name(5) == "path", "Path follows the existing Ultra RT index")
-	if DisplayServer.get_name() == "headless" or Graphics.web() or Graphics.mobile() or Engine.get_version_info().hex < 0x040800:
+	if DisplayServer.get_name() == "headless" or Graphics.web() or Graphics.mobile():
 		_check(top == base, "Unsupported renderer keeps its existing highest tier")
 	var override := Graphics.env("GFX_TIER")
 	if not Graphics.env_tier_set() or override in ["rt", "path"]:
@@ -44,14 +44,14 @@ func _run() -> void:
 	_check(not Graphics.ray_traced() and not Graphics.path_traced(), "Existing tiers stay on the original renderer")
 	drive.menu.set_value("graphics", 4)
 	await process_frame
-	_check(Graphics.tier_index() == mini(4, top) and Graphics.ray_traced() == rt and Graphics.settings.rt == rt and not Graphics.path_traced(), "Ultra RT stays separate from Path")
+	_check(Graphics.tier_index() == mini(4, top) and Graphics.ray_traced() == rt and not Graphics.path_traced(), "Ultra RT stays separate from Path")
 	_check(Graphics.tier == Graphics.TIERS[base] and drive.menu.state().graphics == base, "Base quality and phone catalog stay in sync")
 	if rt:
 		_check(not is_instance_valid(previous) and drive._desktop != null and drive._desktop.rays != null, "Ultra RT replaces the desktop passes")
 	previous = drive._desktop
 	drive.menu.set_value("graphics", 5)
 	await process_frame
-	_check(Graphics.tier_index() == top and Graphics.ray_traced() == rt and Graphics.settings.rt == rt and Graphics.path_traced() == rt, "Path follows the ray query capability gate")
+	_check(Graphics.tier_index() == top and Graphics.ray_traced() == rt and Graphics.path_traced() == rt, "Path follows the ray query capability gate")
 	_check(Graphics.tier == Graphics.TIERS[base] and drive.menu.state().graphics == base, "Path keeps the phone catalog in bounds")
 	if rt:
 		_check(not is_instance_valid(previous) and drive._desktop.rays != null, "Path replaces the Ultra RT compositor")

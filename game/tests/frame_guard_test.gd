@@ -21,35 +21,6 @@ func _go() -> void:
 	for i in 5:
 		await process_frame
 	var d := DriveScene.current
-	d.set_graphics(Graphics.TIERS.find("default"))
-	var top: float = Graphics.settings.scale
-	var g := FrameGuard.new()
-	g.viewport = get_root()
-	g.drive = d
-	get_root().add_child(g)
-	g.observe(45.0)
-	_check(is_equal_approx(g.cut, FrameGuard.STEP), "one slow second lowers the scale one step")
-	for i in int(ceil((top - FrameGuard.MIN_SCALE) / FrameGuard.STEP - 0.001)) - 1:
-		g.observe(45.0)
-	_check(is_equal_approx(top - g.cut, FrameGuard.MIN_SCALE), "the scale stops at %.2f" % FrameGuard.MIN_SCALE)
-	_check(Graphics.tier == "default", "the tier holds until the scale is used up")
-	for i in FrameGuard.STEP_DOWN_AFTER:
-		g.observe(45.0)
-	_check(Graphics.tier == "medium" and g.tier_drops == 1, "still under 60 at the lowest scale steps down to medium")
-	_check(g.cut == 0.0, "a tier step starts from the new tier's own scale")
-	g.observe(45.0)
-	_check(Graphics.tier == "medium" and g.cut == 0.0, "the guard waits for the new tier to settle")
-	g._settle = 0.0
-	for i in 4:
-		g.observe(45.0)
-	for i in 20:
-		g.observe(60.0)
-	_check(g.cut < 0.2, "steady 60 fps gives the scale back (cut %.2f)" % g.cut)
-	d.set_graphics(0)
-	g.cut = 0.0
-	for i in 20:
-		g.observe(30.0)
-	_check(Graphics.tier == "low", "the guard never goes below the low tier")
 	d.set_frame_rate(60)
 	_check(Engine.max_fps == 60, "the 60 fps setting caps the frame rate")
 	d.set_frame_rate(120)
@@ -69,7 +40,6 @@ func _web_ladder(d: DriveScene) -> void:
 	var shadows_on := sun.shadow_enabled
 	var mode := sun.directional_shadow_mode
 	var g := FrameGuard.new()
-	g.web = true
 	g.viewport = get_root()
 	g.drive = d
 	get_root().add_child(g)
@@ -121,7 +91,6 @@ func _web_ladder(d: DriveScene) -> void:
 ## second frame) aren't slow; frames that miss a vsync are.
 func _web_jitter() -> void:
 	var g := FrameGuard.new()
-	g.web = true
 	g.viewport = get_root()
 	get_root().add_child(g)
 	g.set_level(0)

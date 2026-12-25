@@ -25,7 +25,6 @@ var _sag_on := 0.0
 func _initialize() -> void:
 	var world := Node3D.new()
 	var ground := ProvingGround.new()
-	ground.decorate = false
 	world.add_child(ground)
 	car = Car.new()
 	car.definition = CarCatalog.find("roadster")

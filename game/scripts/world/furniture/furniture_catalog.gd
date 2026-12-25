@@ -30,7 +30,6 @@ const BOXES := {
 }
 
 const GARAGE := {
-	"count": 20,
 	"pitch": 6.0,
 	"door_from": 0.5,
 	"door_to": 5.5,
@@ -38,31 +37,29 @@ const GARAGE := {
 	"front": 0.3,
 	"depth": 9.3,
 	"inner_half_width": 2.85,
-	"floor": 0.065,
 }
 
 const VENUES := {
 	"S": {
 		"pit_building": "pit_building_s", "building_length": 58.0, "garages": 8,
 		"pit_wall": "pit_wall_s", "pit_wall_length": 54.0,
-		"paddock": "paddock_s", "paddock_length": 84.0,
+		"paddock": "paddock_s",
 		"grandstand": "grandstand_small", "grandstand_length": 24.0, "grandstands": 1,
 	},
 	"M": {
 		"pit_building": "pit_building_m", "building_length": 94.0, "garages": 14,
 		"pit_wall": "pit_wall_m", "pit_wall_length": 90.0,
-		"paddock": "paddock_m", "paddock_length": 120.0,
+		"paddock": "paddock_m",
 		"grandstand": "grandstand_small", "grandstand_length": 24.0, "grandstands": 2,
 	},
 	"L": {
 		"pit_building": "pit_building", "building_length": 130.0, "garages": 20,
 		"pit_wall": "pit_wall", "pit_wall_length": 126.0,
-		"paddock": "paddock", "paddock_length": 156.0,
+		"paddock": "paddock",
 		"grandstand": "grandstand", "grandstand_length": 40.0, "grandstands": 2,
 	},
 }
 
-const VENUE_DEFAULT := "L"
 const PIT_DEPTH := 12.5
 const PADDOCK_DEPTH := 47.4
 const STAND_DEPTH := 18.6
@@ -113,13 +110,10 @@ const DEPTH := {
 
 const VARIANTS := {
 	"armco": ["armco", "armco_b", "armco_c"],
-	"armco_start": ["armco_start"],
-	"armco_end": ["armco_end"],
 	"tyre_wall": ["tyre_wall", "tyre_wall_b", "tyre_wall_c"],
 	"tyre_wall_painted": ["tyre_wall_painted", "tyre_wall_painted_b"],
 	"concrete_barrier": ["concrete_barrier", "concrete_barrier_b", "concrete_barrier_c"],
 	"concrete_fence": ["concrete_fence", "concrete_fence_b", "concrete_fence_c"],
-	"sponsor_board": ["sponsor_board_1", "sponsor_board_2", "sponsor_board_3", "sponsor_board_4", "sponsor_board_5", "sponsor_board_6"],
 }
 
 const COLLISION_FAMILY := {
@@ -190,13 +184,11 @@ static func venue_of(name: String) -> String:
 
 
 static func garage_count(pit_building: String) -> int:
-	var size := venue_of(pit_building)
-	return VENUES[size if size != "" else VENUE_DEFAULT]["garages"]
+	return VENUES[venue_of(pit_building)]["garages"]
 
 
 static func pit_wall_length(pit_wall: String) -> float:
-	var size := venue_of(pit_wall)
-	return VENUES[size if size != "" else VENUE_DEFAULT]["pit_wall_length"]
+	return VENUES[venue_of(pit_wall)]["pit_wall_length"]
 
 
 static func stand_in(family: String) -> Color:

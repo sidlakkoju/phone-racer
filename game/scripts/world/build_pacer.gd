@@ -8,7 +8,7 @@ extends RefCounted
 ##     if pacer != null and pacer.due():
 ##         await pacer.frame()
 ## With no pacer it never suspends, so the native worker thread and _ready paths run
-## exactly as before. Callers of a paced function `await` it.
+## straight through. Callers of a paced function `await` it.
 
 ## The shortest slice. A slice lasts as long as the frame before it took to draw, up to
 ## MAX_SLICE_USEC: on a slow device, where a frame takes longer, the build keeps about
@@ -24,8 +24,6 @@ signal _never
 var cancelled := false
 ## Frames drawn while the build ran.
 var frames := 0
-## Time spent building, not counting the frames drawn in between.
-var busy_usec := 0
 ## How long this slice may run.
 var slice_usec := SLICE_USEC
 ## The first build has only the page's animated loading card to draw. Give
@@ -44,7 +42,6 @@ func due() -> bool:
 ## Lets a frame draw, then starts the next slice.
 func frame() -> void:
 	var now := Time.get_ticks_usec()
-	busy_usec += now - _t0
 	if not cancelled:
 		await _tree.process_frame
 	if cancelled:
@@ -57,9 +54,3 @@ func frame() -> void:
 ## The slice's length in milliseconds, for native code that works to a time budget.
 func slice_ms() -> float:
 	return slice_usec / 1000.0
-
-
-## Busy time in milliseconds since `from_usec` (a value of busy_usec read earlier),
-## counting the slice in progress.
-func busy_ms_since(from_usec: int) -> float:
-	return (busy_usec + Time.get_ticks_usec() - _t0 - from_usec) / 1000.0

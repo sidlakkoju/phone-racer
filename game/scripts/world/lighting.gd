@@ -38,22 +38,17 @@ func _init() -> void:
 	sky_material.set_shader_parameter("ridgelines", preload("res://env/sky/ridgelines.png"))
 	var sky := Sky.new()
 	sky.sky_material = sky_material
-	# Spread reflection filtering over frames when the sun moves or HD
-	# arrives. Keep the existing web renderer mode.
+	# Spread reflection filtering over frames when the sun moves or HD arrives.
 	sky.process_mode = Sky.PROCESS_MODE_QUALITY if Graphics.web() else Sky.PROCESS_MODE_INCREMENTAL
 	env = Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 1.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	_agx_default = env.tonemap_agx_contrast
 	env.ssao_radius = 1.2
 	env.ssao_detail = 0.6
-	env.glow_bloom = 0.02
-	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
-	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true
 	world_env = WorldEnvironment.new()
@@ -62,7 +57,6 @@ func _init() -> void:
 	sun = DirectionalLight3D.new()
 	# A preset jumps straight to its final direction, even between physics ticks.
 	sun.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	sun.shadow_blur = 1.0
 	add_child(sun)
 	if Graphics.web():
 		add_child(ShadowFit.new(sun))
@@ -85,7 +79,7 @@ func _default() -> void:
 
 
 func _preview(p: SkyPreset) -> Texture2D:
-	var key := p.texture_key()
+	var key := p.key
 	if not _previews.has(key):
 		_previews[key] = p.fallback_texture()
 	return _previews[key]
@@ -115,12 +109,8 @@ func apply(i: int) -> void:
 
 
 func apply_preset(p: SkyPreset) -> void:
-	# Keep a resident or in-flight
-	# panorama when switching grades, including the large native sky tiles.
-	var shared := preset != null and preset.texture_key() == p.texture_key()
 	preset = p
-	if not shared:
-		_load_panorama()
+	_load_panorama()
 	_apply_light()
 
 
@@ -145,10 +135,8 @@ func _apply_light() -> void:
 	sky_material.set_shader_parameter("warmth", Vector4(preset.sky_warmth.r, preset.sky_warmth.g, preset.sky_warmth.b, preset.sky_warmth.a))
 	sky_material.set_shader_parameter("warmth_height", preset.warmth_height)
 	sky_material.set_shader_parameter("warmth_base", preset.warmth_base)
-	sky_material.set_shader_parameter("visible_clamp", preset.visible_clamp)
 	sky_material.set_shader_parameter("visible_gain", preset.visible_gain)
 	sky_material.set_shader_parameter("cube_grade", preset.cube_grade)
-	sky_material.set_shader_parameter("sky_base", Vector3(preset.sky_base.r, preset.sky_base.g, preset.sky_base.b))
 	sky_material.set_shader_parameter("dome", Vector4(preset.sky_dome.r, preset.sky_dome.g, preset.sky_dome.b, preset.sky_dome.a))
 	sky_material.set_shader_parameter("dome_height", preset.dome_height)
 	sky_material.set_shader_parameter("grade_mix", preset.grade_mix)
@@ -157,7 +145,6 @@ func _apply_light() -> void:
 		sky_material.set_shader_parameter(k, Vector3(gc.r, gc.g, gc.b))
 	sky_material.set_shader_parameter("grade_height", preset.grade_height)
 	sky_material.set_shader_parameter("grade_detail", preset.grade_detail)
-	sky_material.set_shader_parameter("grade_cube", preset.grade_cube)
 	sky_material.set_shader_parameter("grade_cube_sat", preset.grade_cube_sat)
 	sky_material.set_shader_parameter("cube_energy", preset.cube_energy)
 	sky_material.set_shader_parameter("halo", Vector4(preset.halo.r, preset.halo.g, preset.halo.b, preset.halo.a))
@@ -174,12 +161,8 @@ func _apply_light() -> void:
 		env.ambient_light_sky_contribution = 1.0
 		env.ambient_light_energy = preset.ambient_energy
 	env.tonemap_exposure = preset.exposure
-	env.tonemap_white = preset.white
 	env.ssao_intensity = preset.ssao_intensity
-	if preset.agx_contrast > 0.0:
-		env.tonemap_agx_contrast = preset.agx_contrast
-	else:
-		env.tonemap_agx_contrast = _agx_default
+	env.tonemap_agx_contrast = _agx_default
 	env.glow_intensity = preset.glow_intensity
 	env.glow_bloom = preset.glow_bloom
 	env.glow_hdr_threshold = preset.glow_threshold
@@ -192,8 +175,6 @@ func _apply_light() -> void:
 	else:
 		env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	env.fog_density = preset.fog_density
-	env.fog_height = preset.fog_height
-	env.fog_height_density = preset.fog_height_density
 	env.fog_sun_scatter = preset.fog_sun_scatter
 	env.fog_aerial_perspective = preset.fog_aerial
 	env.adjustment_saturation = preset.saturation
@@ -239,14 +220,9 @@ func refresh_graphics() -> void:
 ## graphics tier or the FrameGuard turning the sun's shadow on or off all land
 ## here (they all end in refresh_graphics). The sun's energy is a uniform, so
 ## this compiles nothing. Graphics.WEB.sun_gain says why a shadowed sun needs it.
-## With tonemap_in_pass there are no colour adjustments, so the preset's contrast
-## goes into AgX's own (its saturation, 1.05 at most, is left out).
 func _web_tone() -> void:
-	var in_pass := Graphics.tonemap_in_pass()
 	sun.light_energy = preset.sun_energy * (Graphics.shadowed_light_gain() if sun.shadow_enabled else 1.0)
 	sun.shadow_opacity = Graphics.shadow_opacity(preset.key)
-	var agx := preset.agx_contrast if preset.agx_contrast > 0.0 else _agx_default
-	env.tonemap_agx_contrast = agx * preset.contrast if in_pass else agx
 
 
 func _set_bands(bands: Array[Texture2D], hd: bool) -> void:
@@ -269,7 +245,7 @@ static func _decode_sky() -> bool:
 func _load_hd() -> void:
 	if _hd_thread.is_started():
 		return
-	_hd_key = preset.texture_key()
+	_hd_key = preset.key
 	# Keep these loads out of WorkerThreadPool. Godot 4.7 can return null
 	# when the same uncached band is loaded again inside a pool task,
 	# leaving every subsequent visit on the preview.
@@ -299,7 +275,7 @@ func _process(_delta: float) -> void:
 	var bands: Array[Texture2D] = _hd_thread.wait_to_finish()
 	if preset == null or not preset.has_hd() or not _async_sky():
 		return
-	if _hd_key != preset.texture_key():
+	if _hd_key != preset.key:
 		_load_hd()
 		return
 	if bands.size() == preset.tiles:

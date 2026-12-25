@@ -11,7 +11,6 @@ const POLE_POWER := 520.0
 const POLE_CONE := 0.34
 const ROOF_POWER := 90.0
 const ROOF_SPACING := 18.0
-const ROOF_HEIGHT := 13.0
 const PIT_POWER := 14.0
 const PIT_SPACING := 15.0
 const PIT_HEIGHT := 5.2
@@ -26,7 +25,6 @@ const CAR_SPOTS := 6
 const CAR_SPOT_GAIN := 0.6
 const SPOT_FADE := 0.5
 const LENS_DAY := 0.0
-const LENS_SHARE := 0.5
 const CARS := 16
 const GRID := 4
 const GRID_RADIUS := 8.5
@@ -163,7 +161,7 @@ func _building_lights(xf: Transform3D, family: String) -> void:
 	var roofs := maxi(1, roundi(length / ROOF_SPACING))
 	for k in roofs:
 		var x := from + (float(k) + 0.5) * length / roofs
-		var p := xf * Vector3(x, FurnitureCatalog.PIT_ROOF.get(family, ROOF_HEIGHT), 1.0)
+		var p := xf * Vector3(x, FurnitureCatalog.PIT_ROOF[family], 1.0)
 		_roof_mast(p, _track_point(p), ROOF_POWER)
 
 
@@ -203,8 +201,8 @@ func _place_truss(taken: Array[Vector3]) -> void:
 	if f.pad.size() < 10:
 		return
 	var ps := int(f.pit_side)
-	var from := float(f.pad[13]) + 6.0 if f.pad.size() >= 20 else float(f.pad[1]) + 30.0
-	var to := float(f.pad[16]) - 6.0 if f.pad.size() >= 20 else float(f.pad[4]) - 30.0
+	var from := float(f.pad[13]) + 6.0
+	var to := float(f.pad[16]) - 6.0
 	var runs := [[ps, from, to], [-ps, -62.0, 62.0]]
 	for run: Array in runs:
 		var sd: int = run[0]
@@ -290,7 +288,6 @@ func _build_poles() -> void:
 	steel.metallic = 0.7
 	steel.roughness = 0.45
 	_steel = steel
-	_steel_glow()
 	var dark := StandardMaterial3D.new()
 	dark.albedo_color = Color(0.07, 0.075, 0.08)
 	dark.metallic = 0.4
@@ -332,18 +329,21 @@ func _build_poles() -> void:
 	halo.size = Vector2(3.2, 3.2)
 	_halo = _halo_material()
 	halo.material = _halo
-	var hxf: Array = []
-	var hc: Array[Color] = []
-	for mi_k in fixture_masts:
+	_add_halos(halo, fixture_masts)
+
+
+func _add_halos(mesh: Mesh, ids: Array[int]) -> void:
+	var xfs: Array = []
+	var aims: Array[Color] = []
+	for k in ids:
 		# Long drawn tracks can have more poles than MAX_MASTS; the extras stay dark.
-		if mi_k >= masts.size():
+		if k >= masts.size():
 			continue
-		var m: Array = masts[mi_k]
+		var m: Array = masts[k]
 		var aim: Vector3 = m[1]
-		hxf.append(Transform3D(Basis(), m[0]))
-		hc.append(Color(aim.x * 0.5 + 0.5, aim.y * 0.5 + 0.5, aim.z * 0.5 + 0.5, 1.0))
-	var mi := _multi_xf(halo, hxf, false, hc)
-	mi.set_meta("halo", true)
+		xfs.append(Transform3D(Basis(), m[0]))
+		aims.append(Color(aim.x * 0.5 + 0.5, aim.y * 0.5 + 0.5, aim.z * 0.5 + 0.5, 1.0))
+	_multi_xf(mesh, xfs, false, aims).set_meta("halo", true)
 
 
 func _multi(mesh: Mesh, local: Transform3D, shadow: bool, shaft := false) -> MultiMeshInstance3D:
@@ -394,17 +394,7 @@ func _build_tower_halos() -> void:
 	_tower_halo.set_shader_parameter("lift", 3.0)
 	_tower_halo.set_shader_parameter("facing_power", 2.0)
 	q.material = _tower_halo
-	var xfs: Array = []
-	var cs: Array[Color] = []
-	for k in tower_masts:
-		if k >= masts.size():
-			continue
-		var m: Array = masts[k]
-		var aim: Vector3 = m[1]
-		xfs.append(Transform3D(Basis(), m[0]))
-		cs.append(Color(aim.x * 0.5 + 0.5, aim.y * 0.5 + 0.5, aim.z * 0.5 + 0.5, 1.0))
-	var mi := _multi_xf(q, xfs, false, cs)
-	mi.set_meta("halo", true)
+	_add_halos(q, tower_masts)
 
 
 func _halo_material() -> ShaderMaterial:
@@ -490,7 +480,7 @@ func set_preset(p: SkyPreset) -> void:
 	# Not in build(), which a track change runs while the last track is still on show.
 	RenderingServer.global_shader_parameter_set("flood_cars", _cars_tex)
 	if _lens != null:
-		_lens.set_shader_parameter("energy", p.lamp_energy * LENS_SHARE if _strength > 0.0 else LENS_DAY)
+		_lens.set_shader_parameter("energy", p.lamp_energy * FurnitureMaterials.LENS_SHARE if _strength > 0.0 else LENS_DAY)
 		_lens.set_shader_parameter("tint", Vector3(c.r, c.g, c.b))
 	for hm: ShaderMaterial in [_halo, _tower_halo]:
 		if hm != null:
@@ -516,9 +506,8 @@ func _steel_glow() -> void:
 	var light := Color(_tint.x, _tint.y, _tint.z) if _strength > 0.0 else Color.BLACK
 	_steel.emission_enabled = true
 	_steel.emission = light * STEEL_GLOW
-	if _housing != null:
-		_housing.emission_enabled = true
-		_housing.emission = light * HOUSING_GLOW
+	_housing.emission_enabled = true
+	_housing.emission = light * HOUSING_GLOW
 
 
 func _exit_tree() -> void:
@@ -613,17 +602,14 @@ func _update_cars() -> void:
 		_mark_grid(xf.origin, count)
 		count += 1
 	_cars_tex.update(_cars_img)
-	if _grid_img != null:
-		_grid_img.set_data(_grid_size.x, _grid_size.y, false, Image.FORMAT_RG8, _grid_bytes)
-		_grid_tex.update(_grid_img)
+	_grid_img.set_data(_grid_size.x, _grid_size.y, false, Image.FORMAT_RG8, _grid_bytes)
+	_grid_tex.update(_grid_img)
 	if int(_tint.w) != count:
 		_tint.w = float(count)
 		RenderingServer.global_shader_parameter_set("flood_tint", _tint)
 
 
 func _mark_grid(p: Vector3, i: int) -> void:
-	if _grid_size.x == 0:
-		return
 	var span := _origin.z * GRID
 	var x0 := maxi(floori((p.x - GRID_RADIUS - _origin.x) / span), 0)
 	var x1 := mini(floori((p.x + GRID_RADIUS - _origin.x) / span), _grid_size.x - 1)

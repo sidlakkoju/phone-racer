@@ -37,10 +37,6 @@ static func count() -> int:
 	return _all().size()
 
 
-static func builtin_count() -> int:
-	return TRACKS.size()
-
-
 static func index_of(id: String) -> int:
 	return _all().find(id)
 
@@ -90,14 +86,8 @@ static func outline(id: String) -> PackedVector2Array:
 		var n := cps.size()
 		for i in n:
 			for k in 4:
-				_builtin_outline.append(_spline(cps[wrapi(i - 1, 0, n)], cps[i], cps[(i + 1) % n], cps[(i + 2) % n], k / 4.0))
+				_builtin_outline.append(cps[i].cubic_interpolate(cps[(i + 1) % n], cps[wrapi(i - 1, 0, n)], cps[(i + 2) % n], k / 4.0))
 	return _builtin_outline
-
-
-static func _spline(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, t: float) -> Vector2:
-	var t2 := t * t
-	var t3 := t2 * t
-	return 0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
 
 
 static func start(id: String, track: RaceTrack) -> Vector3:
