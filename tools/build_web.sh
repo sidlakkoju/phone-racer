@@ -70,7 +70,10 @@ python3 "$root/tools/web/web_cars.py" "$web_game"
 # in the pack, so it is renamed before the export, the rest after.
 python3 "$root/tools/web/hash_names.py" lib "$web_game"
 cd "$web_game"
+# CI restores the copy's imports from a cache (tools/import_cache.py).
+[[ ${RACER_IMPORT_CACHE:-} != 1 ]] || python3 "$root/tools/import_cache.py" prune "$web_game"
 "$editor" --headless --import > "$out.import.log" 2>&1 || true
+[[ ${RACER_IMPORT_CACHE:-} != 1 ]] || python3 "$root/tools/import_cache.py" record "$web_game"
 "$editor" --headless --script "$root/tools/web/bake_start.gd"
 "$editor" --headless --export-release Web "$out/index.html" > "$out.log" 2>&1 || true
 "$editor" --headless --export-pack "Web mobile" "$out/index.mobile.pck" >> "$out.log" 2>&1 || true
