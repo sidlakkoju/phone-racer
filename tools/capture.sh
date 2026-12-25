@@ -2,7 +2,7 @@
 # Runs a capture script in the game with the real GPU and always ends.
 #
 #   tools/capture.sh res://tests/env_shots.gd
-#   SIZE=2560x1440 OUT=/tmp/shots ONLY=start_chase tools/capture.sh /abs/path/shots.gd --rendering-method mobile
+#   SIZE=2560x1440 OUT=$PWD/shots ONLY=start_chase tools/capture.sh /abs/path/shots.gd --rendering-method mobile
 #
 # Arguments after the script go to Godot; the environment reaches the script. OUT is
 # where the images go (default logs/capture/<script>). On Linux the game runs in a
@@ -84,8 +84,12 @@ trap 'exit 130' INT TERM
 
 # What the run has produced so far: any change means it is still working.
 progress() { { wc -c < "$log"; find "$OUT" -type f ! -name "$name.log" -newer "$work/run" -exec wc -c {} + ; } 2>/dev/null | cksum; }
-# Processor time of the game, with its threads.
-cpu() { ps -o cputime= -p "$pid" 2>/dev/null; }
+# Processor time of the game with its threads. Linux gives that in whole seconds, which
+# a light scene takes over 10 s to use, so add the main thread's time in 1/100 s.
+cpu() {
+  ps -o cputime= -p "$pid" 2>/dev/null
+  [[ -r /proc/$pid/task/$pid/stat ]] && sed 's/.*) //' "/proc/$pid/task/$pid/stat" 2>/dev/null | cut -d' ' -f12,13
+}
 failure() { grep -qE 'SCRIPT ERROR|Failed to load script|Parse Error' "$log"; }
 
 started=$SECONDS

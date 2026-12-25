@@ -119,7 +119,8 @@ Don't wrap a capture in a long `timeout` of your own. A script error stops a cap
 **Need clean settings and saves?** On Linux, run the test or capture through `tools/isolated.sh`. It gives the game an empty user folder, keeps the compiled shaders and cleans up after itself. Don't use `XDG_DATA_HOME=$(mktemp -d)`: Godot then compiles every shader again on all cores and leaves about 140 MB behind in `/tmp`.
 
 ```bash
-PHONE_RACER_PORT=0 tools/isolated.sh godot --display-driver x11 --path game --script res://tests/menu_shots.gd
+tools/isolated.sh tools/capture.sh res://tests/menu_shots.gd
+PHONE_RACER_PORT=0 tools/isolated.sh godot --headless --fixed-fps 120 --path game --script res://tests/menu_test.gd
 ```
 
 **How to attach images.** `gh` cannot upload images, so push them to a branch named `evidence/<your-branch>` that is never merged. The commands below build that branch from the files alone, without touching your checkout:
