@@ -8,7 +8,7 @@ Roadster Racing is a racing simulator for desktop, iPhone and the web. You can s
 
 Extract the full ZIP before launching Roadster Racing. Keep the executable, pack and native library together. Check the [release notes](https://github.com/sidlakkoju/roadster-racing/releases/tag/desktop) for the signing and notarization status of the current Mac build. Fresh desktop installs use **Settings → Graphics → Quality → Auto**. Auto starts at Ultra RT on Vulkan drivers with ray queries and adjusts quality during races to target 60 FPS. Choose a named preset to keep quality fixed. Resolution changes the window size in windowed mode and the scene output in fullscreen, keeping the HUD at native resolution. If Auto still falls below 60 FPS at Low, select a lower resolution. Saved settings and explicit graphics overrides take priority.
 
-The [Desktop workflow](.github/workflows/desktop.yml) builds each push to main that changes something it ships. It tests all three exports and publishes Linux and Windows to the rolling `desktop` release. With [Mac signing enabled](tools/desktop/README.md), GitHub Actions signs the universal app, submits it to Apple and staples the ticket. The last Mac download stays live until its replacement passes Gatekeeper on a fresh runner. The release notes identify the source commits. To package the current platform locally, install Python 3.10+, Rust, the matching Godot editor and its export templates. Run `python3 tools/build_desktop.py` from a clean checkout. macOS also requires Xcode and rustup. The ZIP lands in `build/`. For a custom player, set `GODOT_CUSTOM_TEMPLATE` to the engine binary in a dedicated directory containing only that player and its redistributable runtime files.
+The [Desktop workflow](.github/workflows/desktop.yml) builds each push to main that changes something it ships. It tests all three exports and publishes Linux and Windows to the rolling `desktop` release. With [Mac signing enabled](tools/desktop/README.md), GitHub Actions signs the universal app, submits it to Apple and staples the ticket. The last Mac download stays live until its replacement passes Gatekeeper on a fresh runner. The release notes identify the source commits. To package the current platform locally, install Python 3.10+, Rust, `zstd`, the matching Godot editor and its export templates. Run `python3 tools/build_desktop.py` from a clean checkout. macOS also requires Xcode and rustup. The ZIP lands in `build/`. For a custom player, set `GODOT_CUSTOM_TEMPLATE` to the engine binary in a dedicated directory containing only that player and its redistributable runtime files.
 
 ## Quick start
 
@@ -276,7 +276,7 @@ In a race, **F1** shows standings and the detailed HUD. **M** toggles the map ov
 
 **Settings → Steering sensitivity** adjusts tilt steering on the mobile game and when using a phone to steer on desktop. Drag toward **High** for more steering at the same tilt, or **Low** for gentler turns. Tap **Default** to restore your tuned response. With the row selected, use ← / → to adjust and Enter to reset. The slider leaves your Max tilt, Deadzone and Response curve settings intact.
 
-On desktop, **Settings → 3D resolution → Native** renders the 3D scene at full window resolution while keeping the selected graphics tier. Try it on Default for sharper detail without the extra effects of Max. Choose **Preset** to restore the tier’s original scale if the frame rate drops. The choice is saved locally.
+On desktop, **Settings → Graphics → 3D resolution → Native** renders the 3D scene at full window resolution while keeping the selected graphics tier. Try it on Default for sharper detail without the extra effects of Max. Choose **Preset** to restore the tier’s original scale if the frame rate drops. The choice is saved locally. On supported NVIDIA RTX systems the Linux and Windows downloads show **Upscaling** there instead, where **Native TAA** renders at full resolution.
 
 ### Customize the driving display
 
@@ -289,21 +289,20 @@ During a drive, open **Pause → Edit layout**. On desktop, press **P** to pause
 
 ## Layout
 
-- `game/`: Godot project (the Mac game). The game scene is `scenes/drive.tscn`, opened by a small boot scene for each platform (`scenes/boot_*.tscn`); scripts are under `scripts/`, headless and capture tests under `tests/`.
+- `game/`: Godot project (the desktop, web and iOS game). The game scene is `scenes/drive.tscn`, opened by a small boot scene for each platform (`scenes/boot_*.tscn`); scripts are under `scripts/`, headless and capture tests under `tests/`.
 - `sim/`: Rust core shared by the game and the tools. It covers car physics, track, racing line, AI driver and planner, race director, engine synth and spatial audio. `godot/` is the GDExtension and `tune/` the AI tuner.
 - `controller/`: the SwiftUI iPhone app. The Xcode project is generated from `project.yml` with `xcodegen generate`.
-- `art/`: Blender sources and build scripts for the car and trackside assets, plus audio analysis material.
+- `art/`: Blender sources and build scripts for the car and trackside assets.
 - `tools/`: install, build, tuning and debugging scripts.
 - `web/signal/`: the pairing server that introduces the iPhone controller to the web version.
 - `docs/`: design notes:
-  - [PLAN](docs/PLAN.md)
+  - [decisions and open ideas](docs/PLAN.md)
   - [controller links](docs/CONTROLLER_LINKS.md)
   - [AI tuning](docs/AI_TUNING.md)
   - [tracks](docs/TRACKS.md)
   - [environment and graphics](docs/ENVIRONMENT_PLAN.md)
-  - [max graphics spec](docs/GRAPHICS_MAX_SPEC.md)
-  - [game review](docs/GAME_REVIEW.md)
-  - [GT3 RS model](docs/cars/GT3RS_PLAN.md)
+  - [ray tracing and unbuilt graphics ideas](docs/GRAPHICS_MAX_SPEC.md)
+  - [GT3 RS reference data](docs/cars/GT3RS_PLAN.md) and [model log](art/cars/gt3rs/LOG.md)
   - [GT3 RS handling and active aero](docs/cars/GT3RS_AERO.md)
 
 ## Contributing
@@ -316,7 +315,7 @@ Things the code doesn't tell you:
 
 - **Don't commit `game/tuning/*.tres`.** They are the owner's saved tuning from the in-game panel.
 - **High-resolution sky and ground textures are not in git** (`game/env/hd/sky/`, `game/env/hd/surfaces/`, `art/env/source/`). `tools/env/build_env_assets.sh` downloads the CC0 sources and builds them. Without them the game falls back to the small committed versions. The track furniture models and their textures (`game/env/hd/*.glb`, `game/env/hd/textures/`) are committed, because they are built in Blender from `art/env/scripts/` and have no small fallback. New downloads must be CC0 and go in [CREDITS.md](CREDITS.md).
-- **Phone protocol compatibility.** The phone and the Mac are updated independently, so every change must stay compatible both ways. Old packet sizes keep working, and unknown commands are ignored. The format is defined in `game/scripts/input/phone_receiver.gd` and `controller/PhoneRacer/ControllerLink.swift`.
+- **Phone protocol compatibility.** The phone and the game are updated independently, so every change must stay compatible both ways. Old packet sizes keep working, and unknown commands are ignored. The format is defined in `game/scripts/input/phone_receiver.gd` and `controller/PhoneRacer/ControllerLink.swift`.
 - **Keep UDP packets under about 1.2 KB.** Larger ones fragment over Wi-Fi and get lost; the tuning reply is chunked for this reason.
 - **Use `PHONE_RACER_PORT=0` for test runs.** Otherwise a test run takes UDP port 47800 from a running game, and the phone stops controlling it.
 - **Frame-rate policy:** visual fidelity first. The target is 120 fps, 100 is acceptable, and 60 fps including 1% lows is the hard floor. Measure with `tests/race_fps.gd`, fullscreen at native resolution, with the screen unlocked and nothing else rendering. Godot reports no GPU time on Metal, so use Xcode's Metal System Trace for per-pass costs.

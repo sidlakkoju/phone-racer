@@ -1,8 +1,5 @@
 .DS_Store
 game/.godot/
-controller/build/
-controller/*.xcodeproj/xcuserdata/
-controller/*.xcodeproj/project.xcworkspace/xcuserdata/
 DerivedData/
 __pycache__/
 logs/
@@ -10,14 +7,12 @@ controller/*.xcodeproj/
 art/**/reference/
 *.blend1
 art/cars/gt3rs/hd/work/
-art/cars/gt3rs/hd/renders/
 art/cars/gt3rs/reviews/
 art/env/source/
 game/env/hd/*
 !game/env/hd/*.glb
 !game/env/hd/*.glb.import
 !game/env/hd/textures/
-art/env/renders/
 art/**/renders/
 controller/PhoneRacer/Models/
 build/

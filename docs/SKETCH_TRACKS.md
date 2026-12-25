@@ -1,14 +1,12 @@
-# Drawn tracks (prototype)
+# Drawn tracks
 
 The player draws a rough loop and the game turns it into a drivable circuit with elevation, kerbs, run-off, furniture, a racing line and a tuned AI. Isolated crossings get bridges or tunnels. Where several roads meet, open flyovers carry the upper levels.
 
-This is a feasibility prototype on `claude/sketch-track`. The track pipeline was already driven entirely by control points, so most of the work is turning a drawing into good control points and teaching the ground, physics and AI about two roads at one place.
+The track pipeline is driven entirely by control points, so most of the work is turning a drawing into good control points and teaching the ground, physics and AI about two roads at one place.
 
-## Verdict
+## Results on the test drawings
 
-Feasible. Everything except the phone UI works end to end in the prototype:
-
-| Step | Result on the test drawings | Time |
+| Step | Result | Time |
 | --- | --- | --- |
 | Clean the drawing into a circuit | 6 synthetic strokes (oval, figure eight, shallow eight, trefoil with 3 crossings, scribble with a pen loop and touching hairpin arms, unclosed stroke) meet the rules below; the tightest corner comes out at 15–16 m against the 18 m target | 1–60 ms |
 | Elevation with grade separation | every crossing 6.8 m road to road; grade ≤ 11%, crests ≤ 0.35 g, compressions ≤ 0.9 g still hold | 1–2.5 s |
@@ -42,9 +40,9 @@ Feasible. Everything except the phone UI works end to end in the prototype:
 
 The terrain follows the lowest road. Each continuous upper stretch gets one collision surface, one steel deck and two parapets. Hammerhead piers can stand only where the full cap clears every road below. Each overhead crossing still has its own sound region. On both the upper and lower roads the barriers stay close, so the game omits gravel traps and paved run-off there and keeps the racing line off the kerbs. Only drawings with a flyover need fresh line and tuning caches. Saved strokes and layout hashes stay the same.
 
-**One physical model for both.** The road on top always runs on a deck: the triangles in `Track::deck`, which `Track::ground_ray` raycasts alongside the terrain (the nearer hit wins) and which `collision_faces` gives to Jolt. The terrain ignores the over road along the deck span (`Terrain::build` takes a skip mask), so the ground follows the road underneath. A bridge and a tunnel differ only in their walls and looks. This keeps the terrain a heightfield and keeps the wheels, the AI tuner and the game on one surface model.
+**One physical model for both.** The road on top always runs on a deck: the triangles in `Track::deck`, which `Track::ground_ray` raycasts alongside the terrain (the nearer hit wins) and which `collision_faces` gives to Jolt. The terrain ignores the over road along the deck span (`TerrainBuild::new` takes a skip mask), so the ground follows the road underneath. A bridge and a tunnel differ only in their walls and looks. This keeps the terrain a heightfield and keeps the wheels, the AI tuner and the game on one surface model.
 
-**Elevation (`separate` in `elevation.rs`).** For every candidate landscape, after the normal shaping:
+**Elevation (`Separation` in `elevation.rs`).** For every candidate landscape, after the normal shaping:
 
 - The road whose landscape is higher goes over, so the earthworks stay small.
 - The over road gets a Gaussian hump and the under road a dip. Each is wide enough for the crest, compression and gradient rules at the speed the car arrives, and the depth is split so both need about the same length.
@@ -60,7 +58,7 @@ The terrain follows the lowest road. Each continuous upper stretch gets one coll
 
 ## What the built-in circuit keeps
 
-Every new path is taken only when a track has crossings or was drawn. `cargo test` gives the same results as `main`. The garage, rewind and menu tests pass, and the elevation report for the built-in track is identical.
+Every new path is taken only when a track has crossings or was drawn.
 
 ## Drawing and saving in the front end
 
@@ -80,13 +78,11 @@ The track step lists the built-in circuit, the player's saved tracks (name, leng
 - **From a file:** `SKETCH_TRACK=stroke.json` (a JSON array of `[x, y]`) builds that drawing in place of the circuit, in the game or any test.
 - **Tuning the AI for it:** `SKETCH=stroke.json WORK=… INSTALL=0 racer_tune pipeline`, then `TRACK_TUNE=…/track_tune.tres` loads the tune in the game.
 
-## What the prototype leaves out
+## Known gaps
 
-- **Phone drawing.** Proposed: a full-screen SwiftUI `Canvas` with a `DragGesture`. The stroke goes to the game as a new `sketch` command of int16 points, chunked to stay under 1.2 KB per packet (about 280 points each) with a sequence number and a final chunk flag. Old games ignore the unknown command, and old phones never send it, so it stays compatible both ways. The game answers with the cleaned outline, so the phone can show it.
-- ~~**Menu and saving.**~~ Done: see [Drawing and saving in the front end](#drawing-and-saving-in-the-front-end).
 - **Tuning on creation.** The background tuner now runs for a saved track while it is shown in the menu or driven (about 75 s for the figure eight on this machine, paused while racing). Races are offered straight away; the AI is untuned until it finishes. A shorter "quick" pipeline could make that faster.
 - **Visual gaps at crossings.** Grass under the deck is lowered as if under a road; the terrain shader's surface field near a crossing can pick the wrong road; the floodlights still light the road surface inside a tunnel.
-- **Pit lane.** Only drawings with a straight of at least 100 m get one. The figure eight's pit building was dropped as overlapping a road.
+- **Pit lane.** Only drawings with a start straight of about 165 m or more get one: the shortest lane is 60 m, and the approaches take the rest. The figure eight's pit building was dropped as overlapping a road.
 
 ## Bridges and tunnels
 
@@ -113,20 +109,13 @@ How a crossing is fitted:
 - **Barriers.** Trackside barriers stop `LINK_POINTS` track points short of each deck end and wherever a tunnel, abutment or wing wall stands beside the lower road (`TrackStructures.keep_clear`); the structure is the barrier there. `link_barriers` carries each parapet on to the trackside barrier line with concrete barriers that swing out from the deck edge and settle onto the embankment. The first one takes the parapet's end section as its own, so the two meet square.
 - **Checking it.** `tests/structure_audit.gd` (headless) builds the built-in circuit, five drawings with every kit variant and a five-level stack and walks every run: the distance between each module's end and the next one's start on both faces, stretches of wall face with no collision box behind them, the deck's surface between road and parapet, wall feet above the ground, pieces that float, are buried or stand on the road, and parapets that do not meet a barrier. It exits 1 if anything is over tolerance. `tests/structure_shots.gd` takes close-ups of every crossing and of the tightest barrier bends.
 - **Collision.** Parapets, retaining walls, tunnel walls, portal jambs and the linking barriers are boxes on `Car.WALL_LAYER` with friction 0.3. Nothing is added to the ground layer.
-- **Limits.** Beam and steel abutments stand as close as 9.2 m to the lower road's centre line and arch and tunnel walls at 9.9 m, inside the ±13.9 m of the brief below, because the cut's toe is there. The arch's crown is 1.55 m under the road rather than 1.3 m. Headroom is printed for each crossing when the track loads; it is lowest (about 3.3 m at 40°) on shallow crossings where the upper road is on a grade.
+- **Limits.** Beam and steel abutments stand as close as 9.2 m to the lower road's centre line and arch and tunnel walls at 9.9 m, inside the ±13.9 m corridor that sets the deck's span, because the cut's toe is there. The arch's crown is 1.55 m under the road rather than 1.3 m. Headroom is printed for each crossing when the track loads; it is lowest (about 3.3 m at 40°) on shallow crossings where the upper road is on a grade.
 
-## Brief for the structure designer
-
-What the bridge and tunnel models must fit (numbers from `track.rs`, `elevation.rs` and `track_structures.gd`):
+## Limits for new models
 
 - **Deck:** the over road's driving surface, from `Track::deck`. Half-width `DECK_HALF` = 8.9 m (6.5 m road, 1.4 m kerb, 1 m to the parapet). Banked up to 4.5° and possibly on a gentle crest. The structure sits under it; do not put anything on top of it but parapets.
 - **Span:** the over road is on the deck for ±`span` track points (2 m each) around the crossing. That is about ±(13.9 / sin θ + 6) m, θ = crossing angle, 40–90°. Expect skewed spans.
 - **Clearance:** road to road at least 6.5 m. The deck plus its structure must stay within 1.3 m below the over road (1.9 m for a tunnel roof).
-- **Under road corridor:** keep ±13.9 m from its centre line clear for a bridge (road, kerbs, verges). Tunnel walls stand at ±9.9 m.
-- **Collision:** parapets and walls as boxes on `Car.WALL_LAYER` (friction 0.3). The wheels raycast only the ground layer, so walls never act as ground.
-- **Ends:** the ground falls from the embankment to the lower road at the span ends. A bridge needs abutments and wing walls there; a tunnel needs portals and retaining walls. The barrier lines stop short of the crossing; parapets should meet them.
-- **Variety:** both kinds, picked at random per crossing (`Crossing::kind`); a track can have several of each.
-- **Conventions:** models built in Blender from `art/env/scripts/`, `furniture.gdshader` materials, MultiMesh and visibility ranges as in [TRACKS.md](TRACKS.md), and images from the game (sunny, golden, night) in the PR.
 
 ## Sound in tunnels and under bridges
 
@@ -150,7 +139,7 @@ Cars sound different under a structure, as in recordings of real cars in tunnels
 
 **Buses.** The own car's `Own` bus gets the listener's tunnel. The `Opponents` bus hears the listener's tunnel, or, when the listener is in the open, the tunnel the loudest enclosed opponent is in.
 
-**Tracks without structures.** The effect is only added when a track has structures, so the built-in circuit's audio is unchanged. Its 75 s offline lap render is bit-identical to the one before the change.
+**Tracks without structures.** The effect is only added when a track has structures, so the built-in circuit's audio is unchanged.
 
 **Checking it:**
 
