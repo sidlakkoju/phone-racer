@@ -530,25 +530,24 @@ func _process(delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
-	var at := cam.global_position
 	_wait -= delta
 	if _wait <= 0.0 or _candidates.is_empty():
 		_wait = 0.3
 		var order := range(masts.size())
-		order.sort_custom(func(a: int, b: int) -> bool: return _mast_key(a, at) < _mast_key(b, at))
+		order.sort_custom(func(a: int, b: int) -> bool: return _mast_key(a, cam) < _mast_key(b, cam))
 		_candidates = order.slice(0, CAR_SPOTS + 6)
-	_place_spots(at)
+	_place_spots(cam)
 
 
-func _mast_key(i: int, at: Vector3) -> float:
-	return at.distance_squared_to(masts[i][0]) * 1000.0 / float(masts[i][3])
+func _mast_key(i: int, cam: Camera3D) -> float:
+	return SplitView.near2(masts[i][0], cam) * 1000.0 / float(masts[i][3])
 
 
-func _place_spots(at: Vector3) -> void:
+func _place_spots(cam: Camera3D) -> void:
 	var ranked := _candidates.duplicate()
-	ranked.sort_custom(func(a: int, b: int) -> bool: return _mast_key(a, at) < _mast_key(b, at))
+	ranked.sort_custom(func(a: int, b: int) -> bool: return _mast_key(a, cam) < _mast_key(b, cam))
 	var n := mini(CAR_SPOTS, ranked.size())
-	var cut := _mast_key(ranked[n], at) if ranked.size() > n else INF
+	var cut := _mast_key(ranked[n], cam) if ranked.size() > n else INF
 	var keep := ranked.slice(0, n)
 	if _spot_mast.size() != _car_spots.size():
 		_spot_mast.resize(_car_spots.size())
@@ -575,7 +574,7 @@ func _place_spots(at: Vector3) -> void:
 		if i < 0:
 			s.visible = false
 			continue
-		var w := 1.0 if is_inf(cut) else clampf((cut - _mast_key(i, at)) / (cut * SPOT_FADE), 0.0, 1.0)
+		var w := 1.0 if is_inf(cut) else clampf((cut - _mast_key(i, cam)) / (cut * SPOT_FADE), 0.0, 1.0)
 		s.light_energy = float(masts[i][3]) * _strength * CAR_SPOT_GAIN * w
 		s.visible = w > 0.0
 

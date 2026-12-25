@@ -190,7 +190,6 @@ func _process(delta: float) -> void:
 static func _rank(cam: Camera3D) -> void:
 	if cam == null:
 		return
-	var at := cam.global_position
 	var live: Array[CarLights] = []
 	var lit: Array[CarLights] = []
 	for l in _all:
@@ -201,11 +200,11 @@ static func _rank(cam: Camera3D) -> void:
 		lit.append(l)
 		if l._model == null or not l._model.interior_view:
 			live.append(l)
-	live.sort_custom(func(a: CarLights, b: CarLights) -> bool: return at.distance_squared_to(a.rear.global_position) < at.distance_squared_to(b.rear.global_position))
+	live.sort_custom(func(a: CarLights, b: CarLights) -> bool: return SplitView.near2(a.rear.global_position, cam) < SplitView.near2(b.rear.global_position, cam))
 	for k in live.size():
 		live[k]._rear_goal = 1.0 if k < REAR_KEEP else 0.0
 	# The beams light the road ahead of the car, so rank by that point.
-	lit.sort_custom(func(a: CarLights, b: CarLights) -> bool: return at.distance_squared_to(a._beam_point()) < at.distance_squared_to(b._beam_point()))
+	lit.sort_custom(func(a: CarLights, b: CarLights) -> bool: return SplitView.near2(a._beam_point(), cam) < SplitView.near2(b._beam_point(), cam))
 	for k in lit.size():
 		lit[k]._beam_goal = 1.0 if k < BEAM_KEEP else 0.0
 

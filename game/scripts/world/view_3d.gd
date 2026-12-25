@@ -211,8 +211,12 @@ func _update_blur(delta: float) -> void:
 
 func _sync() -> void:
 	var src := get_tree().root.get_camera_3d()
-	if src == null:
-		return
+	if src != null:
+		copy_camera(src, camera)
+
+
+## Makes `camera`, in another viewport, see exactly what `src` does this frame.
+static func copy_camera(src: Camera3D, camera: Camera3D) -> void:
 	camera.global_transform = src.get_global_transform_interpolated() if src.is_physics_interpolated_and_enabled() else src.global_transform
 	camera.projection = src.projection
 	camera.fov = src.fov

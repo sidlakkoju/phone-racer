@@ -198,6 +198,8 @@ func _inset_menus() -> void:
 
 func _inset_hud(on: bool) -> void:
 	var hud := drive.hud
+	if drive.split != null and drive.split.active:
+		return
 	if not on or _l.is_empty():
 		hud.compact = false
 		if hud.scale != Vector2.ONE:

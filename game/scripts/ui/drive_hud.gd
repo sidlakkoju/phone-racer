@@ -26,6 +26,10 @@ const RESULTS_GUARD := 0.8
 
 ## Whose HUD this is while the screen is split (LocalPlayers). Null for the drive's own.
 var player: LocalPlayer
+## Covers one player's pane of a split screen (SplitView), not the window.
+var in_pane := false
+## Fills the free cell beside three panes with the whole track and the standings.
+var board := false
 var car: Car
 var receiver: PhoneReceiver
 var drive: DriveScene
@@ -90,11 +94,25 @@ func toggle_flight_panel() -> void:
 	show_details = false
 
 
+## The local player this HUD belongs to.
+func who() -> LocalPlayer:
+	return player if player != null else drive.players.list[0]
+
+
+## Their race entry. Null outside a race.
+func entry() -> Competitor:
+	if player != null:
+		return player.competitor
+	return drive.race.player
+
+
 func view_car() -> Car:
 	return watched.car if watched != null and is_instance_valid(watched.car) else car
 
 
 func showing_results() -> bool:
+	if player != null or board:
+		return false
 	var race := drive.race if drive != null else null
 	return race != null and race.in_race() and not race.hot_lap and race.player != null and race.player.finished and not drive.time.paused
 
@@ -126,7 +144,8 @@ func navigate_results(action: String) -> void:
 func _widget(key: String, r: Rect2) -> void:
 	_xf = Transform2D.IDENTITY
 	var base := Rect2(position + r.position * scale, r.size * scale)
-	var target := drive.hud_layout.place(key, base)
+	# Saved places are parts of the whole screen, so panes keep the standard layout.
+	var target := base if in_pane else drive.hud_layout.place(key, base)
 	if key == "map":
 		_map_hit = target
 	if target != base:
@@ -165,7 +184,7 @@ func _input(event: InputEvent) -> void:
 			return
 	elif not event is InputEventScreenTouch or compact:
 		return
-	if event.pressed and map_contains(event.position):
+	if event.pressed and not in_pane and map_contains(event.position):
 		cycle_map()
 		get_viewport().set_input_as_handled()
 
@@ -179,6 +198,9 @@ func _draw() -> void:
 	if not editing and drive.time.paused and not drive.time.rewinding and not drive.time.frozen:
 		return
 	var racing := drive.race.in_race()
+	if board:
+		_draw_board(racing)
+		return
 	var inspecting := flight_panel != null and flight_panel.visible and not editing
 	var details := show_details and not racing and not compact
 	var speed_r := speedo_rect()
@@ -189,6 +211,11 @@ func _draw() -> void:
 	if showing_results():
 		_draw_alerts(true)
 		_draw_results(drive.race)
+		_draw_tag()
+		return
+	if in_pane and racing and entry() != null and entry().finished:
+		_draw_finish(entry())
+		_draw_tag()
 		return
 	_widget("speedo", speed_r)
 	_draw_speedo(speed_r)
@@ -201,9 +228,12 @@ func _draw() -> void:
 		var supply := Rect2(size.x - M - 250, speed_r.position.y - (290 if details else 144), 250, 96)
 		if compact:
 			supply.position = Vector2(size.x - M - 250, TOP + COMPACT_MAP + 10)
-		_widget("copv", supply)
-		_draw_copv(supply, car._core.copv_levels(drive.time.displayed_frame()))
-		_end_widget()
+		var levels: Vector3 = car._core.copv_levels(drive.time.displayed_frame())
+		# A pane has no room to spare for full tanks.
+		if not in_pane or levels.y < 0.995:
+			_widget("copv", supply)
+			_draw_copv(supply, levels)
+			_end_widget()
 	var map_r := Rect2(Vector2(M, size.y - 40.0 - MAP.y), MAP)
 	var playground := drive.in_playground()
 	var left_bottom := size.y - 40.0
@@ -216,7 +246,9 @@ func _draw() -> void:
 			else:
 				_draw_minimap(map_r)
 			_end_widget()
-	elif not inspecting and not playground and (not racing or show_details or minimap_overview or _local_map_pinned):
+	elif not inspecting and not playground and (not racing or in_pane or show_details or minimap_overview or _local_map_pinned):
+		if in_pane:
+			map_r = Rect2(M, size.y - 24.0 - MAP.y * 0.8, MAP.x * 0.8, MAP.y * 0.8)
 		_widget("map", map_r)
 		_draw_minimap(map_r)
 		_end_widget()
@@ -242,7 +274,9 @@ func _draw() -> void:
 			_widget("wheels", Rect2(M, TOP, 418, 270))
 			_draw_wheels(Vector2(M, TOP))
 			_end_widget()
-		if drive.solo_hot_lap:
+		if drive.solo_hot_lap and player != null:
+			_timer_card("Hot lap", "", TimingBoard.lap_text(player.lap_time), "best " + TimingBoard.lap_text(player.best_lap), NAN, "last " + TimingBoard.lap_text(player.last_lap))
+		elif drive.solo_hot_lap:
 			_draw_solo_lap(drive)
 		elif playground:
 			_draw_top_speed()
@@ -251,7 +285,8 @@ func _draw() -> void:
 	if editing:
 		return
 	_draw_alerts(racing)
-	if not compact and (receiver == null or not receiver.local):
+	_draw_tag()
+	if not compact and not in_pane and (receiver == null or not receiver.local):
 		var hint := "F1 details    M map    Esc pause" if not racing else "F1 standings    M map    P pause"
 		if watched == null and car.definition.id == "roadster":
 			hint += "    I display"
@@ -312,7 +347,7 @@ func _alert(text: String, bg: Color, fg: Color) -> void:
 
 func _draw_alerts(racing: bool) -> void:
 	_alert_bottom = TOP + (90.0 if compact and not showing_results() else 0.0)
-	var me: Competitor = drive.race.player if racing and not drive.race.hot_lap else null
+	var me := entry() if racing and not drive.race.hot_lap else null
 	var off := car.wheels.any(func(w): return w.grounded and w.surface < 0.8)
 	var off_k := springs.value("off_track", 1.0 if off else 0.0, 14.0, 0.9)
 	if me != null and me.finished:
@@ -325,7 +360,7 @@ func _draw_alerts(racing: bool) -> void:
 		_alert("! OFF TRACK !", Color(WARN, off_k), Color(Graphite.INK, off_k))
 		_alert_bottom = lerpf(y0, _alert_bottom, off_k)
 	_ai_bottom = _alert_bottom
-	if not compact:
+	if not compact and player == null:
 		var ai_text := drive.ai_tuner.status_text()
 		if ai_text != "":
 			var max_w := 520.0
@@ -420,6 +455,7 @@ func _draw_minimap(r: Rect2) -> void:
 			if Geometry2D.is_point_in_polygon(dot_pos, clip_shape):
 				draw_circle(dot_pos, 6.5, Color(0.81, 0.81, 0.81), true, -1.0, true)
 				draw_circle(dot_pos, 3.0, c.color, true, -1.0, true)
+	_draw_players(xf, inner)
 	var car_screen: Vector2 = xf * car_pos
 	var dir := Vector2.UP
 	if minimap_overview:
@@ -427,8 +463,9 @@ func _draw_minimap(r: Rect2) -> void:
 		car_screen = Vector2(clampf(car_screen.x, inner.position.x, inner.end.x), clampf(car_screen.y, inner.position.y, inner.end.y))
 	var side := Vector2(-dir.y, dir.x)
 	draw_circle(car_screen, 10.5, Graphite.INK, true, -1.0, true)
-	draw_circle(car_screen, 8.0, ACCENT, true, -1.0, true)
-	draw_colored_polygon(PackedVector2Array([car_screen + dir * 18.0, car_screen + dir * 9.0 + side * 6.0, car_screen + dir * 9.0 - side * 6.0]), ACCENT)
+	var mine := who().color() if in_pane else ACCENT
+	draw_circle(car_screen, 8.0, mine, true, -1.0, true)
+	draw_colored_polygon(PackedVector2Array([car_screen + dir * 18.0, car_screen + dir * 9.0 + side * 6.0, car_screen + dir * 9.0 - side * 6.0]), mine)
 	if not minimap_overview:
 		_map_hint = track.nearest(Vector3(car_pos.x, 0, car_pos.y), _map_hint if _map_hint < track.points.size() else -1)
 		var nearest := track.points[_map_hint]
@@ -566,16 +603,22 @@ func _draw_minimap_compact(r: Rect2) -> void:
 			var dp: Vector2 = xf * Vector2(cp.x, cp.z)
 			draw_circle(dp, 5.0, Color(0.1, 0.1, 0.1, 0.8), true, -1.0, true)
 			draw_circle(dp, 3.5, c.color, true, -1.0, true)
+	_draw_players(xf, r)
+	if board:
+		return
 	var mp := me.get_global_transform_interpolated().origin
 	var ms: Vector2 = xf * Vector2(mp.x, mp.z)
 	draw_circle(ms, 8.5, Graphite.INK, true, -1.0, true)
-	draw_circle(ms, 6.5, ACCENT, true, -1.0, true)
+	draw_circle(ms, 6.5, who().color() if in_pane else ACCENT, true, -1.0, true)
 
 
 func _draw_lap() -> void:
+	if player != null:
+		_timer_card("Free drive", "last " + TimingBoard.lap_text(player.last_lap) if player.last_lap > 0.0 else "", TimingBoard.lap_text(player.lap_time), "best " + TimingBoard.lap_text(player.best_lap), NAN, "")
+		return
 	var foot := ""
 	var foot_col := MUTED
-	if drive.best_lap > 0.0:
+	if drive.best_lap > 0.0 and not in_pane:
 		var refs := drive.race.tune.reference_laps if drive.race.tune != null else PackedFloat32Array()
 		var lvl := AiSkill.suggest(drive.best_lap, refs)
 		foot = "Your pace ≈ AI level %.2f (%s) · L to race" % [lvl, AiSkill.level_name(roundf(lvl))]
@@ -583,13 +626,15 @@ func _draw_lap() -> void:
 
 
 func _draw_top_speed() -> void:
-	var other := SpeedUnits.from_mps(drive.run_top, not SpeedUnits.metric)
+	var top := player.run_top if player != null else drive.run_top
+	var best := player.run_top if player != null else drive.best_top
+	var other := SpeedUnits.from_mps(top, not SpeedUnits.metric)
 	var unit := SpeedUnits.label()
-	_timer_card("Top speed", "%d %s" % [roundi(other), SpeedUnits.label(not SpeedUnits.metric)], "%d" % roundi(SpeedUnits.from_mps(drive.run_top)), "best %d %s" % [roundi(SpeedUnits.from_mps(drive.best_top)), unit], NAN, "", MUTED, unit.to_upper())
+	_timer_card("Top speed", "%d %s" % [roundi(other), SpeedUnits.label(not SpeedUnits.metric)], "%d" % roundi(SpeedUnits.from_mps(top)), "best %d %s" % [roundi(SpeedUnits.from_mps(best)), unit], NAN, "", MUTED, unit.to_upper())
 
 
 func _draw_race(race: RaceDirector, inspecting: bool) -> void:
-	var me := race.player
+	var me := entry()
 	if me != null:
 		var lap := clampi(me.crossings, 1, race.laps)
 		var current := race.race_clock - me.lap_start if me.lap_start >= 0.0 and not me.finished else -1.0
@@ -626,6 +671,63 @@ func _draw_race(race: RaceDirector, inspecting: bool) -> void:
 		_draw_lights(race)
 
 
+func _row_name(c: Competitor, local: LocalPlayer, me: bool) -> String:
+	if me:
+		return "YOU"
+	return local.title().to_upper() if local != null else c.name.to_upper()
+
+
+func _row_color(local: LocalPlayer) -> Color:
+	return local.color() if local != null else Color(0.88, 0.88, 0.88)
+
+
+## The other people at this computer on a map, in their colours.
+func _draw_players(xf: Transform2D, area: Rect2) -> void:
+	if not (in_pane or board):
+		return
+	for p in drive.players.playing():
+		if p == who() and not board:
+			continue
+		var at := p.car.get_global_transform_interpolated().origin
+		var dot: Vector2 = xf * Vector2(at.x, at.z)
+		if not area.has_point(dot):
+			continue
+		draw_circle(dot, 9.0, Graphite.INK, true, -1.0, true)
+		draw_circle(dot, 7.0, p.color(), true, -1.0, true)
+		Graphite.text_c(self, dot + Vector2(0, 4), str(p.index + 1), Graphite.mono(700), 11, Graphite.INK)
+
+
+## Whose pane this is.
+func _draw_tag() -> void:
+	if not in_pane or drive.players.playing().size() < 2:
+		return
+	var r := Rect2(size.x * 0.5 - 27.0, 8.0, 54.0, 28.0)
+	Graphite.tape(self, r, who().color())
+	Graphite.text_c(self, r.get_center() + Vector2(0, 7), "P%d" % (who().index + 1), Graphite.display(), 19, Graphite.INK)
+
+
+## What a player sees after the line while the others race on. Player 1 gets the table.
+func _draw_finish(me: Competitor) -> void:
+	var c := Vector2(size.x * 0.5, size.y * 0.42)
+	_card(Rect2(c - Vector2(210, 130), Vector2(420, 260)), 0.6)
+	_caps(Vector2(c.x - 180, c.y - 92), "Finished", 17, DIM)
+	_caps_r(Vector2(c.x + 180, c.y - 92), "of %d" % drive.race.competitors.size(), 17, DIM)
+	Graphite.text_c(self, c + Vector2(0, 40), "P%d" % me.position, Graphite.display(), 120, who().color())
+	Graphite.text_c(self, c + Vector2(0, 98), "%s   BEST %s" % [TimingBoard.lap_text(me.finish_time), TimingBoard.lap_text(me.best_lap)], Graphite.mono(700), 18, TEXT)
+
+
+func _draw_board(racing: bool) -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Graphite.INK)
+	var map := Rect2(Vector2.ZERO, size).grow(-M)
+	if racing:
+		var h := 16.0 + ROW * drive.race.competitors.size()
+		_draw_tower(drive.race, Vector2(M, maxf((size.y - h) * 0.5, 0.0)))
+		map.position.x += TOWER_W + M
+		map.size.x -= TOWER_W + M
+	if not drive.in_playground():
+		_draw_minimap_compact(map)
+
+
 func _gap_text(race: RaceDirector, order: Array, i: int) -> String:
 	var c: Competitor = order[i]
 	var leader: Competitor = order[0] if order.size() > 0 else null
@@ -648,14 +750,15 @@ func _draw_tower(race: RaceDirector, pos: Vector2) -> void:
 		var c: Competitor = order[i]
 		var y := pos.y + 8.0 + springs.value("tower:%s" % c.name, ROW * i, 13.0, 0.72)
 		var rr := Rect2(Vector2(pos.x + 8, y), Vector2(TOWER_W - 16, ROW))
-		var me := c.is_player
+		var local := drive.players.player_of(c.car) if c.is_player else null
+		var me := c == entry() and not board
 		if me or c == watched:
 			Graphite.tape(self, rr, TEXT if me else Color.TRANSPARENT, ACCENT if c == watched else Color.TRANSPARENT)
-		var col := Graphite.INK if me else Color(0.88, 0.88, 0.88)
+		var col := Graphite.INK if me else _row_color(local)
 		var cy := rr.get_center().y + 6
 		Graphite.text(self, Vector2(rr.position.x + 14, cy), "P%d" % c.position, fb if me else f, 16, Graphite.INK if me else DIM)
 		draw_circle(Vector2(rr.position.x + 62, cy - 6), 4.0, c.color, true, -1.0, true)
-		var name := ("YOU" if me else c.name.to_upper())
+		var name := _row_name(c, local, me)
 		var nw := Graphite.width(fb if me else f, name, 16)
 		Graphite.text(self, Vector2(rr.position.x + 74, cy), name, fb if me else f, 16, col)
 		var gap := _gap_text(race, order, i).to_upper()
@@ -838,15 +941,16 @@ func _draw_results(race: RaceDirector) -> void:
 	for i in order.size():
 		var c: Competitor = order[i]
 		var rr := Rect2(Vector2(r.position.x + 16, r.position.y + 76 + pitch * i), Vector2(w - 32, pitch - 4))
-		var me := c.is_player
+		var local := drive.players.player_of(c.car) if c.is_player else null
+		var me := c == race.player
 		if me:
 			Graphite.tape(self, rr, TEXT)
-		var col := Graphite.INK if me else Color(0.88, 0.88, 0.88)
+		var col := Graphite.INK if me else _row_color(local)
 		var cy := rr.get_center().y + 6
 		var ff := fb if me else f
 		Graphite.text(self, Vector2(rr.position.x + 16, cy), "P%d" % c.position, ff, 17, Graphite.INK if me else DIM)
 		draw_circle(Vector2(rr.position.x + 68, cy - 6), 4.5, c.color, true, -1.0, true)
-		var name := "YOU" if me else c.name.to_upper()
+		var name := _row_name(c, local, me)
 		Graphite.text(self, Vector2(rr.position.x + 82, cy), name, ff, 17, col)
 		var t := TimingBoard.lap_text(c.finish_time) if c.finished else "RUNNING"
 		var best := "BEST " + TimingBoard.lap_text(c.best_lap)
