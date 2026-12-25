@@ -359,9 +359,9 @@ func _draw_supply() -> void:
 	_label(149, 502, "Estimated tank pressure", 16, BLUE)
 	_label(PAD, 539, "Lift / rear jet limit", 18, INK)
 	_num(RIGHT, 539, "%.2f kN" % (rating * sample.limit), 19, MINT)
-	_label(PAD, 576, "Hover landing reserve", 18, GOLD)
+	_label(PAD, 576, "Gas to hover and land", 18, GOLD)
 	_num(RIGHT, 576, "%.1f kg" % sample.reserve)
-	_label(PAD, 613, "Gas above reserve", 18, INK)
+	_label(PAD, 613, "Spare gas", 18, INK)
 	_num(RIGHT, 613, "%.1f kg" % maxf(0, sample.kg - sample.reserve))
 
 
@@ -370,7 +370,7 @@ func _lesson() -> void:
 	var message: String = LESSONS.get(sample.phase, "")
 	if page == Page.SUPPLY:
 		title = "How the regulator works"
-		message = "Pressure tracks the gas left at constant temperature. The regulator holds full thrust down to %.0f%% pressure, then the limit falls." % (sample.knee * 100)
+		message = "The regulator holds full thrust down to %.0f%% pressure, then the limit falls. Watch the amber mark: nothing holds back gas for landing." % (sample.knee * 100)
 	elif page == Page.CONTROL:
 		if sample.phase in ["Flying", "Coasting", "Flare"]:
 			title = "Pitch / yaw / roll   ·   degrees per second"
