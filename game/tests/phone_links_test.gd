@@ -1,0 +1,147 @@
+extends SceneTree
+## A phone that reaches the game over several links at once: one controller, no input
+## used twice or lost while it changes links, and replies on the link it chose.
+
+const SESSION := 0x1234567890ABCDEF
+const STANDBY := PhoneReceiver.FLAG_STANDBY
+const CLOCK := PhoneReceiver.FLAG_CLOCK
+
+var failures := 0
+var receiver := PhoneReceiver.new()
+var usb := PacketPeerUDP.new()
+var lan := PacketPeerUDP.new()
+
+
+func _initialize() -> void:
+	get_root().add_child(receiver)
+	_run()
+
+
+func _check(ok: bool, what: String) -> void:
+	print("%s  %s" % ["ok  " if ok else "FAIL", what])
+	if not ok:
+		failures += 1
+
+
+func _packet(seq: int, throttle: float, session := SESSION, link := 0, flags := 0, event := 0, offset := 0) -> PackedByteArray:
+	var p := PackedByteArray()
+	p.resize(PhoneReceiver.INPUT_LINK_SIZE if session != 0 else PhoneReceiver.INPUT_ZOOM_SIZE)
+	p.encode_u16(0, PhoneReceiver.MAGIC)
+	p[2] = PhoneReceiver.VERSION
+	p[3] = PhoneReceiver.TYPE_INPUT
+	p.encode_u32(4, seq)
+	p.encode_u64(8, Time.get_ticks_usec())
+	p.encode_float(20, throttle)
+	p.encode_float(40, 1.0)
+	if session != 0:
+		p.encode_u64(60, session)
+		p[68] = link
+		p[69] = flags
+		p.encode_u64(72, event)
+		p.encode_s64(80, offset)
+	return p
+
+
+## Sends, gives the game's receiver a moment, and returns what came back.
+func _send(from: PacketPeerUDP, packet: PackedByteArray) -> Array[PackedByteArray]:
+	from.put_packet(packet)
+	return await _replies(from)
+
+
+func _replies(from: PacketPeerUDP) -> Array[PackedByteArray]:
+	# --fixed-fps runs frames faster than time passes.
+	OS.delay_msec(15)
+	for i in 2:
+		await physics_frame
+	var got: Array[PackedByteArray] = []
+	while from.get_available_packet_count() > 0:
+		got.append(from.get_packet())
+	return got
+
+
+func _of_type(packets: Array[PackedByteArray], type: int) -> int:
+	return packets.filter(func(p: PackedByteArray) -> bool: return p[3] == type).size()
+
+
+func _run() -> void:
+	await process_frame
+	for peer: PacketPeerUDP in [usb, lan]:
+		peer.bind(0, "127.0.0.1")
+		peer.set_dest_address("127.0.0.1", receiver._udp.get_local_port())
+
+	var got := await _send(lan, _packet(1, 0.1, 0))
+	_check(got.size() == 1 and got[0].size() == 24 and got[0][3] == 2, "an older phone gets the short echo")
+	_check(is_equal_approx(receiver.throttle, 0.1) and receiver.link == "", "and it drives")
+	receiver.send_message(receiver.peer_ip, receiver.peer_port, 6, "{}".to_utf8_buffer())
+	_check(_of_type(await _replies(lan), 6) == 1, "a message goes out while no packets arrive")
+	OS.delay_msec(550)
+
+	var before := Time.get_ticks_usec()
+	got = await _send(lan, _packet(10, 0.2, SESSION, 2, STANDBY))
+	_check(got.size() == 1 and got[0].size() == 32, "a phone with links gets the long echo")
+	var arrival := got[0].decode_u64(24)
+	_check(arrival >= before and arrival <= Time.get_ticks_usec(), "with the arrival on the game's clock")
+	_check(receiver.link == "lan", "a new phone gets replies even before it picks a link")
+
+	await _send(usb, _packet(11, 0.3, SESSION, 1))
+	_check(is_equal_approx(receiver.throttle, 0.3) and receiver.link == "usb", "the chosen link takes over at once")
+	_check(receiver.peer_port == usb.get_local_port() and receiver.peer_address == "USB", "and gets the replies")
+	var count := receiver.received
+	got = await _send(lan, _packet(11, 0.9, SESSION, 2, STANDBY))
+	_check(got.size() == 1 and receiver.received == count and is_equal_approx(receiver.throttle, 0.3), "a copy on another link is echoed but not used twice")
+	await _send(lan, _packet(12, 0.4, SESSION, 2, STANDBY))
+	_check(is_equal_approx(receiver.throttle, 0.4) and receiver.link == "usb", "newer input on a standby link is used without moving replies")
+
+	# The cable is pulled: inputs that were lost with it also went out on Wi-Fi.
+	await _send(lan, _packet(13, 0.5, SESSION, 2, STANDBY))
+	_check(is_equal_approx(receiver.throttle, 0.5), "input continues on Wi-Fi before the phone has switched")
+	await _send(lan, _packet(14, 0.6, SESSION, 2))
+	_check(receiver.link == "lan" and receiver.connected and receiver.lost == 0, "then Wi-Fi becomes the link, with nothing lost")
+	await _send(usb, _packet(13, 0.0, SESSION, 1))
+	_check(receiver.link == "lan" and is_equal_approx(receiver.throttle, 0.6), "a late packet from the old link changes nothing")
+
+	# A link that stalled for seconds delivers what it held back.
+	await _send(lan, _packet(1000, 0.6, SESSION, 2))
+	count = receiver.received
+	await _send(usb, _packet(14, 0.0, SESSION, 1, STANDBY))
+	_check(is_equal_approx(receiver.throttle, 0.6) and receiver.received == count, "nor does one held back for seconds")
+	await _send(lan, _packet(1001, 0.65, SESSION, 2))
+	_check(is_equal_approx(receiver.throttle, 0.65), "and new input still arrives after it")
+
+	# Plugged in again: Wi-Fi is quicker this once, so the same packet arrives there first.
+	lan.put_packet(_packet(1002, 0.7, SESSION, 2, STANDBY))
+	OS.delay_msec(20)
+	await _send(usb, _packet(1002, 0.7, SESSION, 1))
+	_check(receiver.link == "usb", "a link becomes the route even if its packet came second")
+
+	await _send(lan, _packet(1900, 1.0, 77, 2))
+	_check(is_equal_approx(receiver.throttle, 0.7) and receiver.link == "usb", "another phone can't take over from a live one")
+
+	receiver._mutex.lock()
+	receiver._latencies = {}
+	receiver._mutex.unlock()
+	var shift := 5000000
+	for i in 40:
+		await _send_quick(usb, _packet(1010 + i, 0.5, SESSION, 1, CLOCK, Time.get_ticks_usec() - 4000 - shift, shift))
+	var stats: Dictionary = receiver.latencies().get("usb", {})
+	_check(stats.get("n", 0) == 40 and stats["p50"] >= 4.0 and stats["p50"] < 6.0, "input latency counts from the touch, on the game's clock (%s)" % stats)
+
+	var info := PairingInfo.pairing_url(47800)
+	var id := PairingInfo.host_id()
+	_check(id.size() == 8 and PairingInfo.host_key().size() == 8 and id != PairingInfo.host_key(), "the computer has an id and a key")
+	_check(info.contains("&id=" + id.hex_encode()) and info.contains("&key=" + PairingInfo.host_key().hex_encode()), "the QR code carries both")
+	var longest := "phoneracer://pair?hosts=192.168.100.100,192.168.200.200,100.100.100.100&port=47800&id=%s&key=%s" % ["f".repeat(16), "f".repeat(16)]
+	_check(QrCode.encode(longest) != null, "the longest pairing address fits the QR code")
+
+	var closing := Time.get_ticks_msec()
+	get_root().remove_child(receiver)
+	_check(Time.get_ticks_msec() - closing < 200, "the receiver closes promptly while it waits for packets")
+	receiver.queue_free()
+	print("%d failures" % failures)
+	quit(1 if failures > 0 else 0)
+
+
+func _send_quick(from: PacketPeerUDP, packet: PackedByteArray) -> void:
+	from.put_packet(packet)
+	OS.delay_msec(2)
+	await physics_frame

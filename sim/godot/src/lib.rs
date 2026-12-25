@@ -16,6 +16,9 @@ mod flood_bind;
 mod haptics_bind;
 mod line_search_bind;
 mod line_view_bind;
+mod link_bind;
+#[cfg(target_os = "macos")]
+mod links;
 mod mesh_tiles_bind;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 mod metal;

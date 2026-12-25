@@ -29,15 +29,15 @@ final class HoldPadView: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         let wasIdle = active.isEmpty
         active.formUnion(touches)
-        if wasIdle { onChange(true) }
+        if wasIdle { TouchTime.during(touches, event) { onChange(true) } }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        lift(touches)
+        TouchTime.during(touches, event) { lift(touches) }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        lift(touches)
+        TouchTime.during(touches, event) { lift(touches) }
     }
 
     override func didMoveToWindow() {

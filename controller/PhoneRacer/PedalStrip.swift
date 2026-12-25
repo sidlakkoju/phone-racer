@@ -45,6 +45,7 @@ final class PedalStripView: UIView {
     private let label = UILabel()
     private var active = Set<UITouch>()
     private var value: Float = 0
+    private let updates = DriveUpdates()
     var visual: UIEdgeInsets = .zero
 
     init(kind: PedalStrip.Kind, onChange: @escaping (Float) -> Void) {
@@ -133,37 +134,43 @@ final class PedalStripView: UIView {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         active.formUnion(touches)
-        update()
+        update(touches, event)
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        update()
+        update(touches, event)
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         active.subtract(touches)
-        update()
+        update(touches, event)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         active.subtract(touches)
-        update()
+        update(touches, event)
     }
 
-    private func update() {
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { updates.stop() }
+    }
+
+    private func update(_ touches: Set<UITouch>, _ event: UIEvent?) {
         let range = travel
         var next: CGFloat = 0
         for touch in active {
-            let y = touch.location(in: self).y
+            let y = TouchTime.newest(touch, event).location(in: self).y
             next = max(next, (range.maxY - y) / range.height)
         }
         value = Float(min(max(next, 0), 1))
+        TouchTime.during(touches, event) { onChange(value) }
+        updates.touched(holding: !active.isEmpty)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layoutFill()
         CATransaction.commit()
         number.text = "\(Int((value * 100).rounded()))%"
         applyColors()
-        onChange(value)
     }
 }

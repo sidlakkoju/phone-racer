@@ -19,6 +19,14 @@ const STICK := 2048
 const ABSOLUTE_ROLL := 4096
 const SIMULATOR := 8192
 const ECHO_SIZE := 24
+const ECHO_LINK_SIZE := 32
+const INPUT_LINK_SIZE := 88
+const FLAG_STANDBY := 1
+const FLAG_CLOCK := 2
+# Links by the id in the packet. See docs/CONTROLLER_LINKS.md.
+const LINK_NAMES := ["", "usb", "lan", "p2p", "ble"]
+const LINK_TITLES := {"usb": "USB", "p2p": "Direct Wi-Fi", "ble": "Bluetooth"}
+const LATENCY_SAMPLES := 1024
 const SEQ_MOD := 0x100000000
 const SEQ_HALF := 0x80000000
 const SESSION_RESET_BACKSTEP := 512
@@ -50,9 +58,12 @@ var lost := 0
 var out_of_order := 0
 var ignored := 0
 var last_packet_age_usec := -1
+var link := ""
 var local := OS.has_feature("ios") or OS.get_environment("PHONE_RACER_TOUCH") == "1" or WebPage.touch()
 
 var _udp := PacketPeerUDP.new()
+var _waker := PacketPeerUDP.new()
+var _links: RefCounted
 var _web: WebPhoneLink
 var _thread := Thread.new()
 var _mutex := Mutex.new()
@@ -78,6 +89,10 @@ var _lost := 0
 var _out_of_order := 0
 var _ignored := 0
 var _pending_samples := PackedInt64Array()
+var _link := 0
+var _route_seq := -1
+var _route_peer := ""
+var _latencies := {}
 var _log: FileAccess
 var _outbox := []
 var _commands := []
@@ -90,7 +105,7 @@ func _ready() -> void:
 	if not log_path.is_empty():
 		_log = FileAccess.open(log_path, FileAccess.WRITE)
 		if _log:
-			_log.store_line("arrival_us,seq,phone_us,peer")
+			_log.store_line("arrival_us,seq,phone_us,peer,link,latency_us")
 	var port_override := OS.get_environment("PHONE_RACER_PORT")
 	if port_override.is_valid_int():
 		port = port_override.to_int()
@@ -106,13 +121,19 @@ func _ready() -> void:
 	if err != OK:
 		push_error("PhoneReceiver could not bind UDP port %d (error %d)" % [port, err])
 		return
+	var bound := _udp.get_local_port()
+	_waker.set_dest_address("127.0.0.1", bound)
 	_running = true
-	_thread.start(_receive_loop)
+	_thread.start(_receive_loop, Thread.PRIORITY_HIGH)
+	_start_links(bound, port_override.is_valid_int())
 
 
 func _exit_tree() -> void:
 	_running = false
+	if _links != null:
+		_links.call("stop")
 	if _thread.is_started():
+		_wake()
 		_thread.wait_to_finish()
 	_udp.close()
 	if _web != null:
@@ -138,7 +159,8 @@ func _physics_process(delta: float) -> void:
 	orbit_yaw = _orbit_yaw
 	orbit_pitch = _orbit_pitch
 	orbit_zoom = _orbit_zoom
-	peer_address = _peer
+	link = LINK_NAMES[_link]
+	peer_address = LINK_TITLES.get(link, "%s:%d" % [_peer_ip, _peer_port]) if not _peer.is_empty() else ""
 	peer_ip = _peer_ip
 	peer_port = _peer_port
 	received = _received
@@ -195,6 +217,44 @@ func send_message(ip: String, to_port: int, type: int, payload: PackedByteArray)
 	_mutex.lock()
 	_outbox.append([ip, to_port, packet])
 	_mutex.unlock()
+	_wake()
+
+
+## Input latency for each link, from the touch or motion sample to this receiver:
+## {"usb": {"n": 1024, "p50": 0.6, "p95": 0.9, "p99": 1.4}} in milliseconds.
+func latencies() -> Dictionary:
+	_mutex.lock()
+	var samples := _latencies.duplicate(true)
+	_mutex.unlock()
+	var stats := {}
+	for id: int in samples:
+		var sorted: PackedInt64Array = samples[id]["us"]
+		sorted.sort()
+		var entry := {"n": sorted.size()}
+		for q: int in [50, 95, 99]:
+			entry["p%d" % q] = sorted[roundi((sorted.size() - 1) * q / 100.0)] / 1000.0
+		stats[LINK_NAMES[id]] = entry
+	return stats
+
+
+func link_status() -> Dictionary:
+	return _links.call("status") if _links != null else {}
+
+
+## USB, Bluetooth and direct Wi-Fi arrive through the native library, which passes
+## them on to our own UDP port. Tests pick a port, and get only UDP unless they ask.
+func _start_links(bound: int, test: bool) -> void:
+	var wanted := OS.get_environment("PHONE_RACER_LINKS")
+	if wanted == "0" or (test and wanted != "1") or not ClassDB.class_exists("PhoneLinks"):
+		return
+	_links = ClassDB.instantiate("PhoneLinks")
+	if not _links.call("start", bound, PairingInfo.host_id(), PairingInfo.host_key()):
+		_links = null
+
+
+## The receive loop sleeps until a packet arrives, so replies and the exit send one.
+func _wake() -> void:
+	_waker.put_packet(PackedByteArray([0]))
 
 
 func take_commands() -> Array:
@@ -223,7 +283,8 @@ func _receive_loop() -> void:
 			_udp.put_packet(item[2])
 			dest_ip = ""
 		if _udp.get_available_packet_count() == 0:
-			OS.delay_usec(250)
+			if _udp.wait() != OK:
+				OS.delay_msec(1)
 			continue
 		while _udp.get_available_packet_count() > 0:
 			var packet := _udp.get_packet()
@@ -260,7 +321,12 @@ func _poll_web(delta: float) -> void:
 func _echo(echo: PackedByteArray, packet: PackedByteArray, arrival: int) -> PackedByteArray:
 	echo.encode_u32(4, packet.decode_u32(4))
 	echo.encode_u64(8, packet.decode_u64(8))
+	var linked := _session(packet) != 0
+	echo.resize(ECHO_LINK_SIZE if linked else ECHO_SIZE)
 	echo.encode_u32(16, Time.get_ticks_usec() - arrival)
+	if linked:
+		echo.encode_u32(20, 0)
+		echo.encode_u64(24, arrival)
 	return echo
 
 
@@ -277,16 +343,62 @@ func _take_command(packet: PackedByteArray, ip: String, from_port: int) -> void:
 func _take_input(packet: PackedByteArray, ip: String, from_port: int, arrival: int) -> bool:
 	var seq := packet.decode_u32(4)
 	var phone_time := packet.decode_u64(8)
-	var peer := "%s:%d" % [ip, from_port]
+	var session := _session(packet)
+	# One phone may use several links at once, each with its own address.
+	var peer := "%s:%d" % [ip, from_port] if session == 0 else "phone %x" % session
+	var link_id := clampi(packet[68], 0, LINK_NAMES.size() - 1) if session != 0 else 0
+	var latency := _latency(packet, arrival) if session != 0 else -1
 	if _log:
-		_log.store_line("%d,%d,%d,%s" % [arrival, seq, phone_time, peer])
+		_log.store_line("%d,%d,%d,%s:%d,%s,%d" % [arrival, seq, phone_time, ip, from_port, LINK_NAMES[link_id], latency])
 	_mutex.lock()
-	if _ingest(packet, seq, phone_time, arrival, peer):
+	var newest := _ingest(packet, seq, phone_time, arrival, peer)
+	if _peer == peer and latency >= 0:
+		_record_latency(link_id, latency)
+	if newest if session == 0 else _is_route(packet, seq, peer):
+		_link = link_id
+		_route_seq = seq
+		_route_peer = peer
 		_peer_ip = ip
 		_peer_port = from_port
 	var owns_input := _peer == peer
 	_mutex.unlock()
 	return owns_input
+
+
+## 0 for phones from before links.
+func _session(packet: PackedByteArray) -> int:
+	return packet.decode_u64(60) if packet.size() >= INPUT_LINK_SIZE else 0
+
+
+## Replies follow the phone's chosen link. The same packet may have come over another
+## link first, so a link can become the route with a sequence number we already have.
+func _is_route(packet: PackedByteArray, seq: int, peer: String) -> bool:
+	if peer != _peer:
+		return false
+	if _route_peer != peer:
+		return true
+	return packet[69] & FLAG_STANDBY == 0 \
+		and (seq == _seq or posmod(seq - _route_seq, SEQ_MOD) < SEQ_HALF)
+
+
+func _latency(packet: PackedByteArray, arrival: int) -> int:
+	if packet[69] & FLAG_CLOCK == 0:
+		return -1
+	var latency := arrival - packet.decode_s64(80) - packet.decode_s64(72)
+	return latency if latency >= 0 and latency < 10000000 else -1
+
+
+func _record_latency(link_id: int, latency: int) -> void:
+	if not _latencies.has(link_id):
+		_latencies[link_id] = {"at": 0, "us": PackedInt64Array()}
+	var ring: Dictionary = _latencies[link_id]
+	var samples: PackedInt64Array = ring["us"]
+	if samples.size() < LATENCY_SAMPLES:
+		samples.append(latency)
+	else:
+		samples[ring["at"]] = latency
+	ring["us"] = samples
+	ring["at"] = (ring["at"] + 1) % LATENCY_SAMPLES
 
 
 func _is_command_packet(packet: PackedByteArray) -> bool:
@@ -317,7 +429,8 @@ func _ingest(packet: PackedByteArray, seq: int, phone_time: int, arrival: int, p
 		if ahead == 0:
 			return false
 		if ahead >= SEQ_HALF:
-			if SEQ_MOD - ahead > SESSION_RESET_BACKSTEP:
+			# A phone with a session never counts back, so there it is only a late packet.
+			if SEQ_MOD - ahead > SESSION_RESET_BACKSTEP and _session(packet) == 0:
 				new_session = true
 			else:
 				_out_of_order += 1

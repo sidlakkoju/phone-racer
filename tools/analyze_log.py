@@ -18,7 +18,9 @@ def main():
     rows = []
     for r in csv.DictReader(open(args.log)):
         peer = r.get("peer") or ""
-        wanted = peer.startswith(args.peer) if args.peer else peer and not peer.startswith("127.")
+        # USB, Bluetooth and direct Wi-Fi reach the game through this computer's own address.
+        local = peer.startswith("127.") and r.get("link") in (None, "", "lan")
+        wanted = peer.startswith(args.peer) if args.peer else peer and not local
         if wanted:
             rows.append(r)
     if args.last and rows:
@@ -27,6 +29,22 @@ def main():
     if len(rows) < 2:
         print("not enough packets")
         return
+
+    # A packet may arrive over several links. Only its first copy steers the car.
+    delays, first, seen = {}, [], set()
+    for r in rows:
+        us = int(r.get("latency_us") or -1)
+        if us >= 0:
+            delays.setdefault(r["link"], []).append(us / 1000)
+        if r["seq"] not in seen:
+            seen.add(r["seq"])
+            first.append(r)
+            if us >= 0:
+                delays.setdefault("used", []).append(us / 1000)
+    for link, ms in delays.items():
+        ms.sort()
+        print(f"touch or tilt to game, {link:4} p50 {pct(ms, .5):.2f}  p95 {pct(ms, .95):.2f}  p99 {pct(ms, .99):.2f} ms  ({len(ms)} packets)")
+    rows = first
 
     arrival = [int(r["arrival_us"]) for r in rows]
     seq = [int(r["seq"]) for r in rows]
