@@ -152,6 +152,12 @@ func refresh() -> void:
 	line_v = speed_profile(line_kappa, 1.0, 1.0, 1.0)
 	line_t = times_of(line_v)
 	lap_time = line_t[n]
+	_find_apexes()
+
+
+## The lanes beside the line. The native planner keeps its own, so only tests and tools
+## read these, and they ask for them.
+func refresh_lanes() -> void:
 	lane_v.clear()
 	lane_t.clear()
 	lane_ok.clear()
@@ -183,7 +189,6 @@ func refresh() -> void:
 			var b := mini(a + STATION, n)
 			loss[st] = (lt[b] - lt[a]) - (line_t[b] - line_t[a])
 		station_loss.append(loss)
-	_find_apexes()
 
 
 func _find_apexes() -> void:

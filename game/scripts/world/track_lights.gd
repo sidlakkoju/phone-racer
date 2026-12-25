@@ -100,7 +100,6 @@ func build(f: TrackFurniture) -> void:
 	_build_tower_halos()
 	_cars_img = Image.create(CARS, 2, false, Image.FORMAT_RGBAF)
 	_cars_tex = ImageTexture.create_from_image(_cars_img)
-	RenderingServer.global_shader_parameter_set("flood_cars", _cars_tex)
 	for k in CAR_SPOTS:
 		var s := SpotLight3D.new()
 		s.light_cull_mask = Graphics.CAR_LAYER | Graphics.WATCHED_LAYER
@@ -488,6 +487,8 @@ func set_preset(p: SkyPreset) -> void:
 	RenderingServer.global_shader_parameter_set("flood_tint", _tint)
 	_origin.w = _strength if _mapped else 0.0
 	RenderingServer.global_shader_parameter_set("flood_params", _origin)
+	# Not in build(), which a track change runs while the last track is still on show.
+	RenderingServer.global_shader_parameter_set("flood_cars", _cars_tex)
 	if _lens != null:
 		_lens.set_shader_parameter("energy", p.lamp_energy * LENS_SHARE if _strength > 0.0 else LENS_DAY)
 		_lens.set_shader_parameter("tint", Vector3(c.r, c.g, c.b))

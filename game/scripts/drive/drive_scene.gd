@@ -85,9 +85,11 @@ var _car_wait_since := 0
 var _after_bake := Callable()
 var open_menu := -1
 ## Set by rebuild_for_track on the scene that replaces this one: the track to build,
-## the settings to keep, the menu step to open on and a mode to start straight away.
+## the settings and playground to keep, the menu step to open on and a mode to start
+## straight away.
 var track_choice := ""
 var carried_settings: RaceSettings
+var carried_playground: Playground
 var menu_screen := "car"
 var start_after := ""
 var place := "track"
@@ -213,7 +215,8 @@ func _ready() -> void:
 	elif _wants_menu():
 		race.settings = RaceDirector.load_settings(true)
 	add_child(race)
-	playground = Playground.new()
+	playground = carried_playground if carried_playground != null else Playground.new()
+	carried_playground = null
 	playground.name = "Playground"
 	playground.process_mode = Node.PROCESS_MODE_PAUSABLE
 	playground.cars_source = _marking_cars
@@ -222,7 +225,10 @@ func _ready() -> void:
 	# On the web its pieces can also still be on their way (WebContent).
 	playground.defer_pieces = ShaderWarmup.enabled() and (race.settings.track != "playground"
 		or not WebContent.has_all(Playground.content_paths()))
+	var carried := playground.complete
 	add_child(playground)
+	if carried:
+		playground.reset_lineup()
 	audio.race = race
 	_apply_car_choice()
 	race.set_wet(_wet_pavement(roundi(race.settings.lighting)), car.tuning)
@@ -627,10 +633,13 @@ func _swap_to_next() -> void:
 	fresh.carried_settings = race.settings
 	fresh.open_menu = 1
 	fresh.menu_screen = screen
-	fresh.start_after = args["mode"]
 	fresh.prebuilt_line = _next_line
 	_next_line = null
 	fresh.name = name
+	# The playground is the same on every track, and slow to build.
+	if playground.complete:
+		remove_child(playground)
+		fresh.carried_playground = playground
 	var parent := get_parent()
 	var at := get_index()
 	var was_current := tree.current_scene == self
@@ -640,6 +649,7 @@ func _swap_to_next() -> void:
 	var warms := ShaderWarmup.enabled()
 	if warms:
 		fresh.cover = still
+		fresh.start_after = args["mode"]
 	parent.remove_child(self)
 	if current == self:
 		current = null
@@ -650,6 +660,11 @@ func _swap_to_next() -> void:
 		if was_current:
 			tree.current_scene = fresh
 		if not warms:
+			if args["mode"] != "":
+				# Starting the drive takes a while too, so it gets a frame of its own.
+				await tree.process_frame
+				if is_instance_valid(fresh) and fresh.is_inside_tree():
+					fresh.menu.start()
 			still.queue_free()
 	, CONNECT_ONE_SHOT)
 
@@ -910,6 +925,7 @@ func _exit_tree() -> void:
 		cover.queue_free()
 		cover = null
 	if _pacer != null:
+		_next_track.end_cook()
 		_cancel_paced()
 	# A build still running holds the scene it builds; let it finish before dropping both.
 	if _next_task >= 0:

@@ -24,11 +24,11 @@ const INLINE_BUDGET_USEC := 6000
 ## bakes it before exporting and removes it after.
 const BAKED := "res://audio/baked/sfx_bank.res"
 
-## The single-threaded web build would render every clip on the main thread, freezing
-## the page for seconds, and again after every track rebuild (each scene makes a new
-## CarAudio). There it starts from the baked clips and keeps every clip it has, for the
-## rest of the session: names other than the pops here, and the pops by exhaust tone.
-## Native builds render on worker threads and use none of this.
+## Every track rebuild makes a new CarAudio, and rendering its clips takes seconds of
+## CPU time. So each clip is kept for the rest of the session and later banks share it:
+## names other than the pops here, and the pops by exhaust tone. Nothing may change a
+## clip once it is here. On the single-threaded web build even the first render would
+## freeze the page, so it starts from the baked clips.
 static var _shared := {}
 static var _pops := {}
 static var _baked_loaded := false
@@ -87,6 +87,8 @@ func start(params: Dictionary, include_sfx: bool) -> void:
 			if not _waiting:
 				_reuse()
 		return
+	if not keep_float:
+		_reuse()
 	var workers := clampi(OS.get_processor_count() - 3, 2, 7)
 	if OS.get_environment("AUDIO_THREADS") != "":
 		workers = int(OS.get_environment("AUDIO_THREADS"))
@@ -108,7 +110,7 @@ func _reuse() -> void:
 			job["clip"] = have
 
 
-## Remembers the clips this bank rendered for later banks (web only, see _shared).
+## Remembers the clips this bank rendered for later banks (see _shared).
 func _keep(clip: AudioClip, job: Dictionary) -> void:
 	if job["kind"] == "reuse":
 		return
@@ -120,8 +122,9 @@ func _keep(clip: AudioClip, job: Dictionary) -> void:
 		_shared[clip.name] = clip
 
 
+## Web only. A native build renders, so that a bake (BakedSfx.bake) never copies an old one.
 static func _load_baked() -> void:
-	if _baked_loaded or not WebContent.has(BAKED):
+	if _baked_loaded or not OS.has_feature("nothreads") or not WebContent.has(BAKED):
 		return
 	_baked_loaded = true
 	if not ResourceLoader.exists(BAKED):
@@ -191,7 +194,6 @@ func finish() -> void:
 	if _waiting:
 		_waiting = false
 		_reuse()
-	var reusing := _inline and not keep_float
 	if _inline:
 		while _next < _jobs.size():
 			_next += 1
@@ -208,7 +210,7 @@ func finish() -> void:
 		var clip: AudioClip = _results[i]
 		clips[clip.name] = clip
 		job_msec[clip.name] = _jobs[i]["usec"] / 1000.0
-		if reusing:
+		if not keep_float:
 			_keep(clip, _jobs[i])
 	_results = []
 	_jobs = []
