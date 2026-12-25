@@ -15,32 +15,29 @@ enum TouchTime {
 }
 
 @MainActor
-final class DriveUpdates {
+final class DriveUpdates: NSObject {
     static let restAfter: TimeInterval = 5
 
-    private let link: UIUpdateLink
+    private var link: CADisplayLink?
     private var held = false
     private var lastTouch = 0.0
-
-    init(view: UIView) {
-        link = UIUpdateLink(view: view)
-        link.requiresContinuousUpdates = true
-        link.wantsLowLatencyEventDispatch = true
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
-        link.addAction { [weak self] _, _ in self?.restIfIdle() }
-    }
 
     func touched(holding: Bool) {
         held = holding
         lastTouch = CACurrentMediaTime()
-        link.isEnabled = true
+        guard link == nil else { return }
+        let next = CADisplayLink(target: self, selector: #selector(restIfIdle))
+        next.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        next.add(to: .main, forMode: .common)
+        link = next
     }
 
     func stop() {
-        link.isEnabled = false
+        link?.invalidate()
+        link = nil
     }
 
-    private func restIfIdle() {
+    @objc private func restIfIdle() {
         if !held, CACurrentMediaTime() - lastTouch > Self.restAfter { stop() }
     }
 }

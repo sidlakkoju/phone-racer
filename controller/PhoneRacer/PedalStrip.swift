@@ -45,7 +45,7 @@ final class PedalStripView: UIView {
     private let label = UILabel()
     private var active = Set<UITouch>()
     private var value: Float = 0
-    private lazy var updates = DriveUpdates(view: self)
+    private let updates = DriveUpdates()
     var visual: UIEdgeInsets = .zero
 
     init(kind: PedalStrip.Kind, onChange: @escaping (Float) -> Void) {
