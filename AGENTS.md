@@ -15,3 +15,15 @@ The short version:
 - For clean settings or saves in a test, use `tools/isolated.sh <command>` instead of a temporary `XDG_DATA_HOME`, which recompiles every shader.
 - Visual changes need images from the game in the PR description, pushed to an `evidence/<branch>` branch. Don't merge a visual change you haven't seen.
 - Don't touch other agents' branches or PRs.
+
+## Tools that save you a failed attempt
+
+- **Throwaway scripts, and a test of a new class:** `tools/gd.sh logs/probe.gd` or `tools/gd.sh my_new_test`. It imports when a class or asset is new, sets the port, stops hung scripts and fails on `SCRIPT ERROR`, which Godot itself reports with exit code 0. For the standard tests use `tools/test.sh`, which runs them side by side.
+- **PR images:** `tools/evidence.sh shots/*.png` adds them to the evidence branch and prints the Markdown.
+- **Images in Python:** `tools/py.sh script.py` has Pillow and NumPy. The system Python has neither, and ImageMagick isn't installed. `ffmpeg` is.
+- **Stopping a server or job:** find its PID by port (`lsof -ti TCP:8060 -sTCP:LISTEN`) and kill that. `pkill -f <pattern>` also matches your own shell and other agents' processes.
+- **Waiting:** run the job in the background and let it notify you, or use `tools/wait_for.sh`. A bare `sleep 60` is refused.
+
+Claude Code runs commands in bash here (`.claude/settings.json`). If your shell is zsh, quote globs that may match nothing (`--include='*.gd'`), write `"${commit}:refs/..."` with braces, and don't name a variable `status`. In any shell, use `tail -n 3` rather than `tail -3` for several files.
+
+GDScript refuses `:=` when the value has no static type, such as an element of an untyped dictionary or array, or a call on one. Write the type: `var h: float = d["h"]`.
