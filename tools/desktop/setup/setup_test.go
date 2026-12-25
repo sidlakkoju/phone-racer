@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -59,6 +60,36 @@ func TestArchiveBoundaries(t *testing.T) {
 		if err = extract(f.Name(), root); err == nil || !strings.Contains(err.Error(), map[bool]string{true: "link", false: "invalid archive"}[name == "link"]) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestGameOpen(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows locks the folder")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if open, err := gameOpen(filepath.Dir(exe)); err != nil || !open {
+		t.Fatalf("missed this running test: %v", err)
+	}
+	if open, err := gameOpen(t.TempDir()); err != nil || open {
+		t.Fatalf("found a program in an empty folder: %v", err)
+	}
+}
+
+func TestRemoveStages(t *testing.T) {
+	parent := t.TempDir()
+	for _, name := range []string{".roadster-stage-1", ".roadster-stage-2", ".roadster-backup-1", "Another Game"} {
+		if err := os.MkdirAll(filepath.Join(parent, name, "files"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	removeStages(parent)
+	left, err := os.ReadDir(parent)
+	if err != nil || len(left) != 2 || left[0].Name() != ".roadster-backup-1" || left[1].Name() != "Another Game" {
+		t.Fatalf("left %v: %v", left, err)
 	}
 }
 
