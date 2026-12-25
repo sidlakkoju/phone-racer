@@ -14,7 +14,6 @@ digest() {
 
 # The cross-platform job must never promote the ad-hoc Mac export.
 if [[ ${1:-} == --mac-only ]]; then
-  desktop_sha=$(gh api "$repo/git/ref/tags/desktop" --jq .object.sha)
   cd "$2"
   [[ $(uname) == Darwin ]]
   work=$(mktemp -d)
@@ -34,7 +33,6 @@ if [[ ${1:-} == --mac-only ]]; then
   files=("$mac" SHA256SUMS)
   mac_status="Notarized $GITHUB_SHA"
 else
-  desktop_sha=$GITHUB_SHA
   cd dist
   for file in "${others[@]}"; do unzip -tq "$file"; done
   sha256sum "${others[@]}" > SHA256SUMS
@@ -46,15 +44,27 @@ else
     mac_status="Previous build, notarization unverified"
   fi
 fi
-notes="Linux and Windows built from $desktop_sha. macOS universal: $mac_status. Unzip the entire archive before launching."
+notes="Linux and Windows built from $GITHUB_SHA. macOS universal: $mac_status. Unzip the entire archive before launching."
 
-# Builds may finish out of order. Serialize publication and only promote HEAD.
-head=$(gh api "$repo/commits/main" --jq .sha)
-if [[ $head != "$GITHUB_SHA" ]]; then
-  echo "A newer merge is already on main. Skipping stale builds."
+# Builds may finish out of order. Serialize publication and never go back from the
+# commit the desktop tag names. Later merges that ship nothing don't matter.
+# Succeeds if a newer build is published. Exits if this one can't follow what is.
+superseded() {
+  local tag
+  tag=$(gh api "$repo/git/ref/tags/desktop" --jq .object.sha) || exit 1
+  case "$(gh api "$repo/compare/$tag...$GITHUB_SHA" --jq .status)" in
+    behind) return 0 ;;
+    identical) return 1 ;;
+    ahead)
+      [[ ${1:-} != --mac-only ]] || { echo "Wait for this commit's desktop release." >&2; exit 1; }
+      return 1 ;;
+    *) echo "Can't tell that this commit follows the published $tag." >&2; exit 1 ;;
+  esac
+}
+if superseded "$@"; then
+  echo "A newer build is already published. Skipping this one."
   exit 0
 fi
-[[ $desktop_sha == "$GITHUB_SHA" ]] || { echo "Wait for this commit's desktop release." >&2; exit 1; }
 # Finish all large transfers before moving a single permanent download URL.
 prefix="next-${GITHUB_RUN_ID:-local-$$}-${GITHUB_RUN_ATTEMPT:-1}"
 uploads=()
@@ -78,9 +88,8 @@ for file in "${files[@]}"; do
   [[ $(digest "$prefix-$file") == "$(shasum -a 256 "$file" | awk '{print $1}')" ]] ||
     { echo "Staged $file differs from the verified copy" >&2; exit 1; }
 done
-head=$(gh api "$repo/commits/main" --jq .sha)
-if [[ $head != "$GITHUB_SHA" ]]; then
-  echo "A new commit landed during the upload. Keeping the existing downloads."
+if superseded "$@"; then
+  echo "A newer build was published during the upload. Keeping the existing downloads."
   for file in "${uploads[@]}"; do
     gh api -X DELETE "$repo/releases/assets/$(asset_id "$file")" --silent
   done

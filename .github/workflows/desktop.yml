@@ -3,13 +3,44 @@ name: Desktop
 on:
   push:
     branches: [main]
+    # Everything the downloads are built, tested or published from. Add new inputs
+    # here, or a change to them won't be released. Later patterns override earlier ones.
+    paths:
+      - ".github/workflows/desktop.yml"
+      - ".github/workflows/sign-mac.yml"
+      - "game/**"
+      - "!game/tests/**"
+      - "!game/web/**"
+      - "sim/**"
+      - "CREDITS.md"
+      - "tools/*.py"
+      - "tools/godot.sh"
+      - "tools/web/fetch_templates.py"
+      - "tools/web/split_pck.py"
+      - "tools/desktop/*"
+      - "!tools/desktop/README.md"
+      - "tools/dlss/release.py"
+      - "tools/dlss/.gitattributes"
+      - "tools/dlss/godot-4.8.patch"
+      - "tools/dlss/release.patch"
+      - "tools/dlss/wayland.patch"
+      - "tools/dlss/ngx_bridge.*"
+      - "tools/dlss/racer_dlss.*"
   pull_request:
     paths:
       - ".github/workflows/desktop.yml"
       - ".github/workflows/sign-mac.yml"
       - "tools/build_desktop.py"
       - "tools/desktop/**"
-      - "tools/dlss/**"
+      - "!tools/desktop/setup/**"
+      - "!tools/desktop/README.md"
+      - "tools/dlss/release.py"
+      - "tools/dlss/.gitattributes"
+      - "tools/dlss/godot-4.8.patch"
+      - "tools/dlss/release.patch"
+      - "tools/dlss/wayland.patch"
+      - "tools/dlss/ngx_bridge.*"
+      - "tools/dlss/racer_dlss.*"
       - "tools/godot.sh"
       - "tools/web/fetch_templates.py"
       - "game/export_presets.cfg"
