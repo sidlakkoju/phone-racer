@@ -1,6 +1,5 @@
 use glam::{DVec2, Vec2};
 use godot::prelude::*;
-use racer_core::limits::G;
 use racer_core::line::RacingLine;
 
 /// Scratch space for one RacingLine._solve. Use the game's actual samples, limits
@@ -96,7 +95,7 @@ impl NativeLineSearch {
         self.kappa[lo..hi].copy_from_slice(&k[start..start + hi - lo]);
         for i in lo..hi {
             let denom = self.kappa[i].abs() - self.mu_lat * self.downforce;
-            let v = if denom <= 1e-6 { self.top } else { (self.mu_lat * G / denom).sqrt().min(self.top) };
+            let v = if denom <= 1e-6 { self.top } else { (self.mu_lat * self.normal_g / denom).sqrt().min(self.top) };
             self.corner[i] = v as f32 as f64;
         }
 

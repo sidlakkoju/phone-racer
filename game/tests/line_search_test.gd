@@ -13,6 +13,9 @@ func _initialize() -> void:
 		var car := CarCatalog.get_car(i)
 		var line := RacingLine.new(track, CarLimits.new(car.factory_tuning))
 		line.set_margins(1.3, 0.25)
+		for radius in [15.0, 40.0]:
+			var v := line.limits.corner_speed(1.0 / radius, 1.0)
+			_check(is_equal_approx(v * v / radius, line.limits.lateral(v)), "%s takes a %d m corner at its grip limit" % [car.id, radius])
 		var search := NativeLineSearch.new()
 		search.setup(line.pts, line.side2, line.wmax_at, line.seg, line.limits)
 		var d := PackedFloat32Array()
