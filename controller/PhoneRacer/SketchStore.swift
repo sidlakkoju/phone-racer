@@ -157,7 +157,7 @@ final class SketchStore {
             } else {
                 self.waiting = false
                 self.error = true
-                self.message = "No answer from the Mac"
+                self.message = "No answer from the computer"
             }
         }
     }

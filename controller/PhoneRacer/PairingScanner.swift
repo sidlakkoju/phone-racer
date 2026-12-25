@@ -10,7 +10,7 @@ struct PairingScannerSheet: View {
             if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
                 PairingScanner(onPaired: onPaired)
                     .ignoresSafeArea()
-                Text("Point the camera at the QR code on your Mac")
+                Text("Point the camera at the QR code on your computer")
                     .font(Gr.title(16, heavy: false))
                     .padding(12)
                     .background(.black.opacity(0.6), in: Capsule())

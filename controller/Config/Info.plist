@@ -5,11 +5,17 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Roadster Racing Controller sends your steering and pedal input to the game running on your Mac.</string>
+	<string>Roadster Racing Controller sends your steering and pedal input to the game running on your computer.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_roadster-link._tcp</string>
+	</array>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Roadster Racing Controller can send your steering and pedal input to your computer over Bluetooth when Wi-Fi is slow or missing.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Roadster Racing Controller uses the phone's tilt as the steering wheel.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Roadster Racing Controller scans the pairing QR code shown on your Mac.</string>
+	<string>Roadster Racing Controller scans the pairing QR code shown on your computer.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>UIAppFonts</key>

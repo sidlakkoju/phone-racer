@@ -46,13 +46,13 @@ struct SettingsSheet: View {
                 } header: {
                     header("Car")
                 } footer: {
-                    footer("Live car, AI and world parameters on the Mac.")
+                    footer("Live car, AI and world parameters on the computer.")
                 }
                 Section {
                     Button {
                         onPair()
                     } label: {
-                        row("Pair with a Mac", "qrcode.viewfinder")
+                        row("Pair with a computer", "qrcode.viewfinder")
                     }
                     if menuAvailable {
                         Button {
@@ -63,7 +63,7 @@ struct SettingsSheet: View {
                         }
                     }
                 } header: {
-                    header("Mac")
+                    header("Computer")
                 }
                 Section {
                     Toggle(isOn: $diagnostics) {
@@ -73,7 +73,7 @@ struct SettingsSheet: View {
                 } header: {
                     header("Controller")
                 } footer: {
-                    footer("Shows send and echo rates, round trip times, haptics and motion under the camera buttons.")
+                    footer("Shows send and echo rates, round trip times, the delay from your touch to the game on each link, haptics and motion under the camera buttons.")
                 }
             }
             .scrollContentBackground(.hidden)
