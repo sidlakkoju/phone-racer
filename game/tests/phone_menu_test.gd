@@ -248,7 +248,13 @@ func _dashboard() -> void:
 		_check(console.page == "Vehicle", "a direction and Select change the page")
 		_nav("display", "back")
 	)
-	_queue(8, func() -> void: _check(nav == "pause", "Back returns to Pause"))
+	_queue(8, func() -> void:
+		_check(nav == "pause", "Back returns to Pause")
+		_nav("pause", "down")
+		_nav("pause", "display")
+	)
+	_queue(20, func() -> void: _nav("display", "back"))
+	_queue(8, func() -> void: _check(drive().pause_menu.focus == 1, "and keeps the row it was on"))
 
 
 func _results() -> void:

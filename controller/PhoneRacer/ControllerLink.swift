@@ -97,6 +97,7 @@ final class ControllerLink: @unchecked Sendable {
     static let buttonStick: UInt32 = 2048
     static let buttonAbsoluteRoll: UInt32 = 4096
     static let stateTimeout: UInt64 = 1_500_000
+    static let panelTimeout: UInt64 = 6_000_000
 
     private enum Wire {
         static let magic: UInt16 = 0x5052
@@ -344,8 +345,12 @@ final class ControllerLink: @unchecked Sendable {
             // Keep stale menu broadcasts from hiding the busy message.
             return GameState(navigation: "")
         }
-        guard gameAt > 0, now - gameAt < Self.stateTimeout else { return GameState() }
-        return game
+        guard gameAt > 0 else { return GameState() }
+        if now - gameAt < Self.stateTimeout { return game }
+        // Hold the pad through a short dropout, then show the pedals and link status.
+        // Only older games, which never send a panel, fall back to the old menu.
+        guard let panel = game.navigation else { return GameState() }
+        return GameState(navigation: now - gameAt < Self.panelTimeout ? panel : "")
     }
 
     func currentSteer() -> Double {

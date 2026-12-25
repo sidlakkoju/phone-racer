@@ -43,8 +43,10 @@ func wanted() -> bool:
 
 func _update(_delta: float) -> void:
 	visible = wanted()
-	if visible and not _was_visible:
+	# Keep the place when coming back from Settings, the layout editor or the display.
+	if not drive.time.paused:
 		focus = 0
+	if visible and not _was_visible:
 		springs.snap("open", 0.0)
 	_was_visible = visible
 

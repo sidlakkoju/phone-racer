@@ -89,14 +89,8 @@ struct NavigationPad: View {
     }
 
     private func arrow(_ direction: String, _ size: CGFloat) -> some View {
-        Button { send(direction) } label: {
-            Image(systemName: "chevron." + direction)
-                .font(.system(size: size * 0.34, weight: .bold))
-                .frame(width: size, height: size)
-                .background(Gr.tile, in: RoundedRectangle(cornerRadius: 14))
-        }
-        .accessibilityLabel(Text(direction.capitalized))
-        .buttonRepeatBehavior(.enabled)
+        RepeatingArrow(direction: direction, size: size) { send(direction) }
+            .id(panel + direction) // A held arrow must not carry on into the next panel.
     }
 
     private func shortcut(_ label: String, _ action: String) -> some View {
@@ -124,8 +118,10 @@ struct NavigationPad: View {
             shortcut("Settings", "settings")
         case "rims":
             shortcut("View", "view")
-            shortcut("Brakes", "brakes")
-            shortcut("Color", "color")
+            if store.state.car == "roadster" {
+                shortcut("Brakes", "brakes")
+                shortcut("Color", "color")
+            }
         case "tuning":
             shortcut("Category", "category")
             shortcut("Reset", "reset")
@@ -142,5 +138,45 @@ struct NavigationPad: View {
         default:
             EmptyView()
         }
+    }
+}
+
+/// SwiftUI's own button repeat never stops if the button goes away while held.
+private struct RepeatingArrow: View {
+    let direction: String
+    let size: CGFloat
+    let action: () -> Void
+    @State private var repeating: Task<Void, Never>?
+
+    var body: some View {
+        Image(systemName: "chevron." + direction)
+            .font(.system(size: size * 0.34, weight: .bold))
+            .frame(width: size, height: size)
+            .background(Gr.tile, in: RoundedRectangle(cornerRadius: 14))
+            .scaleEffect(repeating == nil ? 1 : 0.94)
+            .animation(Gr.snap, value: repeating == nil)
+            .overlay { HoldPad { $0 ? start() : stop() } }
+            .onDisappear { stop() }
+            .accessibilityElement()
+            .accessibilityLabel(Text(direction.capitalized))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
+    }
+
+    private func start() {
+        stop()
+        action()
+        repeating = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            while !Task.isCancelled {
+                action()
+                try? await Task.sleep(for: .milliseconds(90))
+            }
+        }
+    }
+
+    private func stop() {
+        repeating?.cancel()
+        repeating = nil
     }
 }

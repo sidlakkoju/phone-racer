@@ -26,6 +26,7 @@ struct DrawView: View {
                         .frame(maxWidth: 260)
                         Spacer(minLength: 0)
                         Button("Clear") { sketch.clear() }
+                            .font(Gr.title(15))
                             .frame(minHeight: 44)
                             .disabled(!sketch.hasDrawing)
                         PrimaryButton(title: sketch.saving ? "Saving…" : "Save", enabled: sketch.canSave) {
