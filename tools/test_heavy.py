@@ -41,7 +41,7 @@ class Decision(unittest.TestCase):
 class Command(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
-        self.env = dict(os.environ, PHONE_RACER_CACHE=self.dir.name, PHONE_RACER_HEAVY_JOBS="1", PHONE_RACER_SPARE_GB="0")
+        self.env = dict(os.environ, PHONE_RACER_HEAVY_POOL=self.dir.name, PHONE_RACER_HEAVY_JOBS="1", PHONE_RACER_SPARE_GB="0")
         self.env.pop("PHONE_RACER_HEAVY", None)
 
     def tearDown(self):
@@ -79,6 +79,12 @@ class Command(unittest.TestCase):
     def test_nested_command_does_not_wait_for_its_parent(self):
         p = self.start(sys.executable, TOOL, "--wait", "1", "echo", "ran")
         self.assertEqual(p.communicate(timeout=15)[0], "ran\n")
+
+    def test_moving_the_build_cache_keeps_the_same_pool(self):
+        self.holder()
+        with tempfile.TemporaryDirectory() as cache:
+            p = self.start("--wait", "1", "echo", "ran", PHONE_RACER_CACHE=cache)
+            self.assertEqual((p.communicate()[0], p.returncode), ("", 75))
 
     def test_can_be_turned_off(self):
         self.holder()

@@ -27,7 +27,8 @@ import sys
 import time
 
 GB = 1024 ** 3
-STATE = Path(os.environ.get("PHONE_RACER_CACHE") or Path.home() / ".cache/phone-racer") / "heavy"
+# Not moved by PHONE_RACER_CACHE: commands in separate pools can't see each other's memory.
+STATE = Path(os.environ.get("PHONE_RACER_HEAVY_POOL") or Path.home() / ".cache/phone-racer/heavy")  # tests move it
 ALONE_AFTER = 60
 
 
