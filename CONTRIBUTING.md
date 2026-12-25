@@ -105,19 +105,22 @@ Any PR that changes how the game looks must attach images in its description as 
 
 Capture from a real window. Godot renders nothing with `--headless`, and nothing while the display is asleep or locked. The screenshot scripts in `game/tests/` (`*_shots.gd`, `*_screenshots.gd`) show how to place a camera and save a frame. `tools/play.sh <branch>` launches a branch to check by eye.
 
-On Linux with KDE, you can still capture while the desktop is locked or the display is off. Run the game on the real GPU inside a virtual compositor, which leaves the locked session alone:
+Run a capture script with `tools/capture.sh`:
 
 ```bash
-env -u DISPLAY dbus-run-session kwin_wayland --xwayland --virtual --width 1600 --height 900 --socket wl-shots \
-  --no-lockscreen --no-global-shortcuts --exit-with-session ./capture.sh
+OUT=$PWD/shots ONLY=start_chase tools/capture.sh res://tests/env_shots.gd
+SIZE=2560x1440 tools/capture.sh /abs/path/to/capture.gd --rendering-method mobile
 ```
 
-In `capture.sh`, keep the new `DISPLAY` set by KWin and run `PHONE_RACER_PORT=0 godot --display-driver x11 --path game --script /abs/path/to/capture.gd`. This avoids an intermittent [Wayland shutdown hang](https://github.com/godotengine/godot/issues/123059) after the final frame. The capture script can live outside the repo.
+On Linux it runs the game on the real GPU inside a virtual KWin session, so it works while the desktop is locked or the display is off. It uses KWin's Xwayland, which avoids an intermittent [Wayland shutdown hang](https://github.com/godotengine/godot/issues/123059) after the final frame. The capture script can live outside the repo.
+
+Don't wrap a capture in a long `timeout` of your own. A script error stops a capture script before its `quit()`, and the game then renders until the timeout. `tools/capture.sh` stops the run within seconds of that, prints the error and exits non-zero. It also ends a run that hangs while closing.
 
 **Need clean settings and saves?** On Linux, run the test or capture through `tools/isolated.sh`. It gives the game an empty user folder, keeps the compiled shaders and cleans up after itself. Don't use `XDG_DATA_HOME=$(mktemp -d)`: Godot then compiles every shader again on all cores and leaves about 140 MB behind in `/tmp`.
 
 ```bash
-PHONE_RACER_PORT=0 tools/isolated.sh godot --display-driver x11 --path game --script res://tests/menu_shots.gd
+tools/isolated.sh tools/capture.sh res://tests/menu_shots.gd
+PHONE_RACER_PORT=0 tools/isolated.sh godot --headless --fixed-fps 120 --path game --script res://tests/menu_test.gd
 ```
 
 **How to attach images.** `gh` cannot upload images, so push them to a branch named `evidence/<your-branch>` that is never merged. The commands below build that branch from the files alone, without touching your checkout:
