@@ -63,6 +63,7 @@ final class ControllerLink: @unchecked Sendable {
         static let typeState: UInt8 = 6
         static let typeMenu: UInt8 = 7
         static let typeTracks: UInt8 = 8
+        static let inputSize = 44
         static let echoSize = 24
     }
 
@@ -115,9 +116,9 @@ final class ControllerLink: @unchecked Sendable {
     private var fly = false
     private var flightStick: SIMD2<Float>?
     private var absoluteRoll = false
+    private var lastInclination: Float = 0
     private var takeoffSteer = 0.0
     private var flyPressedAt: UInt64 = 0
-    private var lastInclination: Float = 0
     private var heading = 0.0
     private var lastMotion: TimeInterval?
     private var state = "Not paired"
