@@ -41,6 +41,14 @@ static func publish(key: String, value: String) -> void:
 		JavaScriptBridge.eval("window.phoneRacer && (window.phoneRacer[%s] = %s)" % [JSON.stringify(key), JSON.stringify(value)], true)
 
 
+## Whether the player is at this page rather than another window. True when the page can't say.
+static func focused() -> bool:
+	if not active():
+		return true
+	var value: Variant = JavaScriptBridge.eval("document.hasFocus()", true)
+	return value == null or bool(value)
+
+
 ## True on phones and tablets, where the game drives by touch and tilt
 ## instead of a keyboard or a paired phone. ?touch=1 or ?touch=0 overrides it.
 static func touch() -> bool:
