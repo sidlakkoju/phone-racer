@@ -13,69 +13,13 @@ root=${0:A:h:h}
 source "$root/tools/godot.sh"
 editor=$(racer_godot)
 version=$RACER_GODOT_VERSION.stable
-em_version=$RACER_EM_VERSION
-# -Zbuild-std needs nightly; a fixed one keeps the build from changing under us.
-rust_nightly=nightly-2026-12-09
 
-emsdk=${EMSDK:-$HOME/.local/emsdk-$em_version}
-if [[ ! -x "$emsdk/emsdk" ]]; then
-  echo "Installing Emscripten $em_version in $emsdk"
-  git clone -q --depth 1 --branch "$em_version" https://github.com/emscripten-core/emsdk.git "$emsdk"
+# CI builds the library in its own job, or reuses one built from the same sources.
+if [[ ${RACER_PREBUILT_LIBS:-} == 1 ]]; then
+  [[ -f "$root/game/bin/racer_godot.wasm" ]] || { echo "RACER_PREBUILT_LIBS is set but game/bin/racer_godot.wasm is missing" >&2; exit 1; }
+else
+  "$root/tools/web/build_lib.sh"
 fi
-if [[ ! -d "$emsdk/upstream/emscripten" ]] || ! grep -Fxq "\"$em_version\"" "$emsdk/upstream/emscripten/emscripten-version.txt" 2>/dev/null; then
-  "$emsdk/emsdk" install $em_version >/dev/null
-  "$emsdk/emsdk" activate $em_version >/dev/null
-fi
-source "$emsdk/emsdk_env.sh" >/dev/null 2>&1
-
-rustup toolchain install $rust_nightly --profile minimal -c rust-src -t wasm32-unknown-emscripten >/dev/null 2>&1
-
-# gdext 0.5.6 asserts that its Variant layout has the same alignment as
-# Godot's opaque one, which it declares 4-byte aligned on 32-bit targets
-# although Godot's Variant is 8-byte aligned on wasm32. The sizes do match, so
-# the web build compiles a copy of godot-core with only the size checked.
-cd "$root/sim"
-gdext_version=$(grep -A1 '^name = "godot-core"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
-registry=$(print -l $HOME/.cargo/registry/src/*/godot-core-$gdext_version(N) | head -1)
-if [[ -z $registry ]]; then
-  cargo fetch --locked >/dev/null
-  registry=$(print -l $HOME/.cargo/registry/src/*/godot-core-$gdext_version | head -1)
-fi
-patched="$root/sim/target/web-patch/godot-core"
-if [[ ! -f "$patched/.patched-$gdext_version" ]]; then
-  rm -rf "$patched"
-  mkdir -p "${patched:h}"
-  cp -r "$registry" "$patched"
-  python3 - "$patched/src/builtin/variant/rust_variant.rs" <<'EOF'
-import sys
-p = sys.argv[1]
-s = open(p).read()
-old = "    sys::static_assert_eq_size_align!(RustVariant, sys::types::OpaqueVariant);\n"
-if old not in s:
-    sys.exit("godot-core changed: check whether the wasm32 Variant patch is still needed")
-open(p, "w").write(s.replace(old, "    assert!(size_of::<RustVariant>() == size_of::<sys::types::OpaqueVariant>());\n"))
-EOF
-  touch "$patched/.patched-$gdext_version"
-fi
-
-# Patching rewrites Cargo.lock to point at the copy; put the real one back after.
-cp Cargo.lock "$root/sim/target/web-patch/Cargo.lock"
-trap 'cp "$root/sim/target/web-patch/Cargo.lock" "$root/sim/Cargo.lock"' EXIT
-log="$root/sim/target/web-patch/cargo.log"
-# No debug info on the web: the release profile's line tables make rustc link with
-# --profiling-funcs, which keeps a name section in the download that only a
-# profiler reads.
-if ! cargo +$rust_nightly build -Zbuild-std=std,panic_abort --release -p racer_godot --target wasm32-unknown-emscripten \
-    --config "patch.crates-io.godot-core.path=\"$patched\"" --config profile.release.debug=0 > "$log" 2>&1; then
-  grep -v "was not used in the crate graph" "$log" >&2
-  echo "wasm build failed" >&2
-  exit 1
-fi
-grep -E "^warning|Finished" "$log" | grep -v "was not used in the crate graph" || true
-wasm="$root/sim/target/wasm32-unknown-emscripten/release/racer_godot.wasm"
-mkdir -p "$root/game/bin"
-cp "$wasm" "$root/game/bin/racer_godot.wasm"
-echo "web library installed in game/bin/racer_godot.wasm"
 
 case "$(uname -s)" in
   Darwin) templates="$HOME/Library/Application Support/Godot/export_templates/$version" ;;
@@ -105,7 +49,7 @@ cd "$root/game"
 # rendering them at run time (BakedSfx). The bake is removed after the export, so a
 # later export can't pick up a stale one.
 baked="$root/game/audio/baked"
-trap 'cp "$root/sim/target/web-patch/Cargo.lock" "$root/sim/Cargo.lock"; rm -rf "$baked"; rmdir "${baked:h}" 2>/dev/null || true' EXIT
+trap 'rm -rf "$baked"; rmdir "${baked:h}" 2>/dev/null || true' EXIT
 rm -rf "$baked"
 PHONE_RACER_PORT=0 "$editor" --headless --script res://tools/bake_sfx.gd 2>&1 | grep -E "bake_sfx|ERROR" || true
 [[ -f "$baked/sfx_bank.res" ]] || { echo "sound effect bake failed" >&2; exit 1; }

@@ -36,7 +36,86 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The simulation library depends only on the files hashed below, and most
+  # changes don't touch them. Compile it on its own runner for each target, and
+  # only when the cache has no copy built from the same sources.
+  libs:
+    name: ${{ matrix.lib }} library
+    strategy:
+      matrix:
+        lib: [native, wasm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            sim
+            tools
+
+      - name: Compiled library
+        id: lib
+        uses: actions/cache@v4
+        with:
+          path: game/bin
+          key: web-lib-${{ matrix.lib }}-${{ hashFiles('sim/**', 'tools/build_native.sh', 'tools/web/build_lib.sh', 'tools/godot.sh') }}
+
+      - name: Tools
+        if: steps.lib.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq zsh
+          source tools/godot.sh
+          echo "EM_VERSION=$RACER_EM_VERSION" >> "$GITHUB_ENV"
+          # tools/web/build_lib.sh installs the nightly it pins.
+          rustup toolchain install stable --profile minimal
+          echo "RUST_VERSION=$(rustc +stable --version | cut -d ' ' -f 2)" >> "$GITHUB_ENV"
+
+      - name: Emscripten
+        if: steps.lib.outputs.cache-hit != 'true' && matrix.lib == 'wasm'
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/emsdk-${{ env.EM_VERSION }}
+          key: emsdk-${{ env.EM_VERSION }}
+
+      # An exact hit is never saved again, so the key names everything that makes
+      # Cargo rebuild the dependencies, the compiler included.
+      - name: Rust dependencies
+        id: cargo
+        if: steps.lib.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            sim/target
+          key: cargo-web-${{ matrix.lib }}-${{ env.RUST_VERSION }}-${{ env.EM_VERSION }}-${{ hashFiles('sim/Cargo.lock', 'sim/.cargo/config.toml', 'tools/web/build_lib.sh') }}
+
+      - name: Build
+        if: steps.lib.outputs.cache-hit != 'true'
+        run: ${{ matrix.lib == 'wasm' && 'tools/web/build_lib.sh' || 'tools/build_native.sh' }}
+
+      # Pull requests can read main's caches but not each other's, so only main
+      # stores the large ones.
+      - name: Save the Rust dependencies
+        if: github.event_name != 'pull_request' && steps.lib.outputs.cache-hit != 'true' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            sim/target
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lib-${{ matrix.lib }}
+          path: game/bin
+          if-no-files-found: error
+          retention-days: 2
+
   build:
+    needs: libs
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -71,7 +150,6 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -yq zsh unzip
           source tools/godot.sh
           echo "GODOT_VERSION=$RACER_GODOT_VERSION" >> "$GITHUB_ENV"
-          echo "EM_VERSION=$RACER_EM_VERSION" >> "$GITHUB_ENV"
 
       - name: Godot
         run: |
@@ -86,32 +164,18 @@ jobs:
           path: ~/.local/share/godot/export_templates
           key: godot-web-templates-${{ env.GODOT_VERSION }}
 
-      - name: Emscripten
-        uses: actions/cache@v4
+      - name: Simulation libraries
+        uses: actions/download-artifact@v8
         with:
-          path: ~/.local/emsdk-${{ env.EM_VERSION }}
-          key: emsdk-${{ env.EM_VERSION }}
-
-      - name: Rust
-        run: |
-          # tools/build_web.sh installs the nightly it pins.
-          rustup toolchain install stable --profile minimal
-
-      - name: Rust cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            sim/target
-          key: cargo-web-${{ env.EM_VERSION }}-${{ hashFiles('sim/Cargo.lock', 'sim/.cargo/config.toml') }}
-          restore-keys: cargo-web-${{ env.EM_VERSION }}-
+          pattern: lib-*
+          merge-multiple: true
+          path: game/bin
 
       - name: Build
         env:
           PHONE_RACER_SIGNAL: ${{ vars.PHONE_RACER_SIGNAL }}
+          RACER_PREBUILT_LIBS: 1
         run: |
-          tools/build_native.sh
           # A fresh checkout needs a full import before export sees every script class.
           (cd game && godot --headless --import >/dev/null 2>&1 || true)
           tools/build_web.sh
