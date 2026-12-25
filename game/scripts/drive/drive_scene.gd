@@ -7,6 +7,9 @@ const HOT_LAP_LEVEL := 5.0
 ## What the loading card says while the web build warms its shaders up.
 const WARMUP_STAGE := "Preparing the graphics"
 const SOLO_RUN_UP := 60
+## Main loop rates while the window is hidden (see hidden_fps).
+const HIDDEN_FPS := 60
+const HIDDEN_IDLE_FPS := 20
 const Drizzle := preload("res://scripts/rain/drizzle.gd")
 
 @onready var car: Car = $Car
@@ -1654,7 +1657,21 @@ func restore_state(s: Array) -> void:
 			_trace[i] = -1.0
 
 
+## The main loop's rate while the window is minimised or, on macOS, fully covered. The
+## display doesn't pace the loop then, but the engine still renders most frames and shows
+## nobody. Driving, loading and a connected phone keep the visible game's 60. The menu
+## and a paused game need less, but at least 15: below that the engine drops physics
+## ticks (8 a frame at most, 120 a second). Don't switch the 3D off instead: the temporal
+## antialiasing would smear the first frames after the window comes back.
+func hidden_fps() -> int:
+	var still := menu.active or (get_tree().paused and not time.rewinding)
+	return HIDDEN_IDLE_FPS if still and not receiver.connected and not track_building() else HIDDEN_FPS
+
+
 func _process(delta: float) -> void:
+	# The engine only sleeps for this long when the window can't be drawn, so a visible
+	# game never sees it. Its default is 6.9 ms, a loop of 145 a second.
+	OS.low_processor_usage_mode_sleep_usec = ceili(1e6 / hidden_fps())
 	if _poll_build():
 		return
 	if warmup != null:

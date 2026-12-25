@@ -126,7 +126,8 @@ func _update(_delta: float) -> void:
 	if _last_size != output:
 		_last_size = output
 		_reset_auto()
-	if drive.menu.active or drive.time.paused or not get_window().has_focus() or drive.race.state != RaceDirector.State.RACING:
+	# A hidden window can keep the focus, and its loop is slowed on purpose (DriveScene.hidden_fps).
+	if drive.menu.active or drive.time.paused or not get_window().has_focus() or not DisplayServer.window_can_draw() or drive.race.state != RaceDirector.State.RACING:
 		_last_frame = 0
 		_auto.pause()
 		return
