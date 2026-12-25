@@ -21,6 +21,8 @@ var tuning: HapticsTuning
 var _seq := 0
 var _rng := RandomNumberGenerator.new()
 var _accum := 0.0
+var _seen := [0, 0]
+var _muted := [0, 0]
 var _prev := {}
 var _retry := 0.0
 var _slip_slow := 0.0
@@ -76,9 +78,9 @@ func _physics_process(delta: float) -> void:
 	p.encode_float(40, f.road_texture * tuning.bump_feel * m)
 	p.encode_float(44, f.rpm_norm)
 	p.encode_float(48, tuning.engine_feel * m * (0.25 + 0.75 * f.throttle) if f.speed_kmh > 0.5 or f.throttle > 0.05 else tuning.engine_feel * m * 0.15)
-	p.encode_u32(52, f.bump_count)
+	p.encode_u32(52, _felt(0, f.bump_count))
 	p.encode_float(56, f.bump * tuning.bump_feel * m)
-	p.encode_u32(60, f.landing_count)
+	p.encode_u32(60, _felt(1, f.landing_count))
 	p.encode_float(64, f.landing * tuning.bump_feel * m)
 	p.encode_u32(68, f.shift_count)
 	var flags := int(f.limiter) | int(f.abs_active) << 1 | int(f.tc_active) << 2 | int(f.airborne) << 3 | int(f.last_shift_up) << 4
@@ -88,6 +90,15 @@ func _physics_process(delta: float) -> void:
 	p.encode_u32(84, f.offtrack_count)
 	p.encode_u32(88, f.rejoin_count)
 	receiver.send_message(receiver.peer_ip, receiver.peer_port, TYPE_HAPTICS, p)
+
+
+# The phone plays a bump or landing whenever its count changes, at no less than a
+# fixed strength. Leave out the ones that happen while they are tuned to 0.
+func _felt(which: int, count: int) -> int:
+	if tuning.bump_feel * tuning.master <= 0.0:
+		_muted[which] += count - _seen[which]
+	_seen[which] = count
+	return count - _muted[which]
 
 
 func _gravel_hz() -> float:
@@ -137,9 +148,9 @@ func frame() -> Dictionary:
 		"grass": maxf(f.grass, f.gravel) * tuning.curb_feel * m,
 		"rpm": f.rpm_norm,
 		"engine": tuning.engine_feel * m * (0.25 + 0.75 * f.throttle) if f.speed_kmh > 0.5 or f.throttle > 0.05 else tuning.engine_feel * m * 0.15,
-		"bump_count": f.bump_count,
+		"bump_count": _felt(0, f.bump_count),
 		"bump": f.bump * tuning.bump_feel * m,
-		"landing_count": f.landing_count,
+		"landing_count": _felt(1, f.landing_count),
 		"landing": f.landing * tuning.bump_feel * m,
 		"shift_count": f.shift_count,
 		"limiter": f.limiter,
