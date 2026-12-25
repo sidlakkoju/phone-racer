@@ -111,9 +111,12 @@ def match(names, outdir, tag="m"):
         g = bpy.data.objects.get("st_ground")
         bg = sc.world.node_tree.nodes.get("Background")
         old = bg.inputs[1].default_value, tuple(bg.inputs[0].default_value)
+        sky = [l.from_socket for l in bg.inputs[0].links]
         if v.get("under"):
             if g:
                 g.hide_render = True
+            for l in list(bg.inputs[0].links):      # studio()'s ramp is dark below the horizon, and would win over the colour
+                sc.world.node_tree.links.remove(l)
             bg.inputs[0].default_value = (0.5, 0.5, 0.52, 1)
             bg.inputs[1].default_value = 1.0
         bpy.ops.render.render(write_still=True)
@@ -121,3 +124,5 @@ def match(names, outdir, tag="m"):
             g.hide_render = False
         bg.inputs[1].default_value = old[0]
         bg.inputs[0].default_value = old[1]
+        for s in sky:
+            sc.world.node_tree.links.new(s, bg.inputs[0])

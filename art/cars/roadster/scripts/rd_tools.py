@@ -19,6 +19,7 @@ def rebuild():
     import run_all, rd_preview, rd_mats
     if bpy.context.window:
         bpy.context.window.scene = bpy.data.scenes["Scene"]
+    importlib.reload(run_all)
     run_all.reload_all()
     run_all.build()
     _REST.clear()
@@ -159,6 +160,6 @@ def pose(**amt):
 
 
 def install():
-    for f in (rebuild, shots, wb, rake, export, view, pose, look):
+    for f in (rebuild, shots, wb, rake, trim, export, view, pose, look):
         setattr(builtins, f.__name__, f)
     builtins.VIEWS = VIEWS

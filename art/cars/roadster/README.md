@@ -30,7 +30,7 @@ In a live Blender session with `roadster.blend` open, run the same three setup l
 
 | Call | What it does |
 | --- | --- |
-| `rebuild()` | Reloads every script and rebuilds the `car` collection |
+| `rebuild()` | Reloads every script except `rd_tools.py` itself and rebuilds the `car` collection |
 | `shots(names, tag)` | Renders the named views to `renders/wip/<tag>_<name>.jpg` |
 | `wb(names, tag)` | Same views in the Workbench solid look |
 | `pose(door=1, wing=1, ...)` | Opens moving parts, 0 to 1. Keys: `door`, `trunk`, `wing`, `flap_front`, `headlight`, `bargeboard`, `skirt`, `skirt_end` (overrides the two ends), `all` (`all` leaves the skirts alone). `wing_state="open"`, `"low_drag"` or `"air_brake"` picks which wing position `wing=1` means |

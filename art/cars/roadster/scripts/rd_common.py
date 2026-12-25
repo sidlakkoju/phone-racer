@@ -66,13 +66,10 @@ MATS = {
 
 
 def door_glow_ramps(m):
-    """Hook the door light's two ramps to its material: the light itself, and the pad's own colour under it. Both are read by the same v.
-
-    It also sets the light's strength, so a material kept from an older blend follows MATS."""
+    """Hook the door light's two ramps to its material: the light itself, and the pad's own colour under it. Both are read by the same v."""
     import os
     td = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/"
     b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    b.inputs["Emission Strength"].default_value = MATS["door_glow"]["estr"]
     for fn, sock in (("door_glow.png", "Emission Color"), ("door_pad.png", "Base Color")):
         if os.path.exists(td + fn) and not b.inputs[sock].is_linked:
             t = m.node_tree.nodes.new("ShaderNodeTexImage")
@@ -82,35 +79,33 @@ def door_glow_ramps(m):
 
 
 def mat(name):
-    m = bpy.data.materials.get(name)
-    if m:
-        if name == "door_glow":
-            door_glow_ramps(m)      # a blend saved before the pad had its own ramp has only the light's, at the old strength
-        return m
+    """The named material, made if it is missing, with the values MATS has now.
+
+    Materials saved in the blend are set again too, or an edit to MATS would do nothing. rd_mats and rd_finish run later and set theirs on top."""
     p = MATS[name]
-    m = bpy.data.materials.new(name)
+    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     m.use_nodes = True
     b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     b.inputs["Base Color"].default_value = (*p["color"], 1)
     b.inputs["Roughness"].default_value = p["rough"]
     b.inputs["Metallic"].default_value = p["metal"]
+    b.inputs["Coat Weight"].default_value = p.get("coat", 0.0)
     if "coat" in p:
-        b.inputs["Coat Weight"].default_value = p["coat"]
         b.inputs["Coat Roughness"].default_value = 0.1
     if "emit" in p:
         b.inputs["Emission Color"].default_value = (*p["emit"], 1)
-        b.inputs["Emission Strength"].default_value = p["estr"]
+    b.inputs["Emission Strength"].default_value = p.get("estr", 0.0)
     if name == "trim_black":
         b.inputs["Specular IOR Level"].default_value = 0.25
+    b.inputs["Alpha"].default_value = p.get("alpha", 1.0)
     if "alpha" in p:
-        b.inputs["Alpha"].default_value = p["alpha"]
         m.surface_render_method = "BLENDED"
         m.use_backface_culling = False
     m.diffuse_color = (*p["color"], p.get("alpha", 1))
     if name == "screen_ui":
         import os
         tp = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/screen_ui.png"
-        if os.path.exists(tp):
+        if os.path.exists(tp) and not b.inputs["Base Color"].is_linked:
             t = m.node_tree.nodes.new("ShaderNodeTexImage")
             t.image = bpy.data.images.get("screen_ui.png") or bpy.data.images.load(tp)
             t.extension = "EXTEND"
@@ -121,7 +116,7 @@ def mat(name):
     if name == "copv":
         import os
         td = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/"
-        if os.path.exists(td + "copv_wind.png") and os.path.exists(td + "copv_wind_n.png"):
+        if os.path.exists(td + "copv_wind.png") and os.path.exists(td + "copv_wind_n.png") and not b.inputs["Base Color"].is_linked:
             t = m.node_tree.nodes.new("ShaderNodeTexImage")
             t.image = bpy.data.images.get("copv_wind.png") or bpy.data.images.load(td + "copv_wind.png")
             m.node_tree.links.new(t.outputs["Color"], b.inputs["Base Color"])
