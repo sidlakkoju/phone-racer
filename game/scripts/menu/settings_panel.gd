@@ -13,9 +13,38 @@ var focus := 0
 var graphics_panel: MenuDraw
 var _sensitivity_bar := Rect2()
 var _sliding := false
+var _maintenance := ""
+static var _checked_updates := false
+
+
+func _setup_maintenance() -> void:
+	if OS.has_feature("editor") or DisplayServer.get_name() == "headless":
+		return
+	var folder := OS.get_config_dir().path_join("Roadster Racing Maintenance")
+	var helper := "Roadster Maintenance"
+	var installed := ""
+	match OS.get_name():
+		"macOS":
+			helper = "Roadster Setup.app/Contents/MacOS/Setup"
+			installed = "/Applications/Roadster Racing.app/Contents/MacOS/Roadster Racing"
+		"Linux":
+			installed = OS.get_environment("HOME").path_join(".local/share/roadster-racing/Roadster Racing.x86_64")
+		"Windows":
+			helper += ".exe"
+			installed = OS.get_environment("LOCALAPPDATA").path_join("Programs/Roadster Racing/Roadster Racing.exe")
+		_:
+			return
+	if OS.get_executable_path() != installed.simplify_path() or not FileAccess.file_exists(folder.path_join("installed.json")):
+		return
+	if FileAccess.file_exists(folder.path_join(helper)):
+		_maintenance = folder.path_join(helper)
+		if not _checked_updates and FileAccess.file_exists(folder.path_join("automatic")):
+			_checked_updates = true
+			OS.create_process(_maintenance, ["--auto", str(OS.get_process_id())])
 
 
 func _ready() -> void:
+	_setup_maintenance()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
@@ -44,6 +73,9 @@ func rows() -> Array:
 	if touch_ui():
 		list = list.duplicate()
 		list.insert(list.find("tuning"), "flight")
+	if not _maintenance.is_empty():
+		list = list.duplicate()
+		list.insert(list.find("back"), "maintenance")
 	return list
 
 
@@ -84,6 +116,10 @@ func _act(row: String, dir: int) -> void:
 			drive.menu.set_value(row, 0 if dir == 0 else drive.menu.settings().steering_sensitivity + dir)
 		"flight":
 			_set_flight(posmod(drive.touch.flight_mode + dir, FLIGHT_MODES.size()), rows().find("flight"))
+		"maintenance":
+			if dir == 0 and not _maintenance.is_empty():
+				if OS.create_process(_maintenance, ["--manage", str(OS.get_process_id())]) == -1:
+					OS.alert("Could not start maintenance. Run the installer again.", "Roadster Racing")
 		"tuning":
 			if dir == 0:
 				close()
@@ -110,7 +146,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_RIGHT:
 			_act(rows()[focus], 1)
 		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
-			_act(rows()[focus], 0 if rows()[focus] in ["steering_sensitivity", "tuning", "back"] else 1)
+			_act(rows()[focus], 0 if rows()[focus] in ["steering_sensitivity", "tuning", "maintenance", "back"] else 1)
 		KEY_ESCAPE, KEY_TAB:
 			close()
 		_:
@@ -197,6 +233,8 @@ func _draw() -> void:
 				segmented("flight", Rect2(rr.end.x - 464, rr.position.y + 3, 460, 48), FLIGHT_MODES, drive.touch.flight_mode, _set_flight.bind(i), [], 12)
 			"tuning":
 				_link(rr, "Advanced tuning", "Car setup, steering and race sliders", on * link_k, focused, _act.bind(row_key, 0), i)
+			"maintenance":
+				_link(rr, "Game maintenance", "Updates and repair", on * link_k, focused, _act.bind(row_key, 0), i)
 			"back":
 				_link(rr, "Back", "", on * link_k, focused, _act.bind(row_key, 0), i)
 	if not touch_ui():
