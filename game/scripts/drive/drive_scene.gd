@@ -41,6 +41,8 @@ var _pacer: BuildPacer
 var _paced_phase := 0
 var _next_args := {}
 var _queued := {}
+## The menu went back to this scene's own track while a worker was building another.
+var _unwanted := false
 var _finishing := false
 var watched: Competitor
 var rig: GraphicsRig
@@ -400,6 +402,7 @@ func drawn_track_id() -> String:
 ## a different one queues it, and the stale build is dropped when it finishes.
 func rebuild_for_track(id: String, screen := "track", mode := "") -> void:
 	menu._flush_save()
+	_unwanted = false
 	if _next != null:
 		if _next_args["id"] == id:
 			_next_args["screen"] = screen
@@ -414,9 +417,18 @@ func rebuild_for_track(id: String, screen := "track", mode := "") -> void:
 	_begin_build(id, screen, mode)
 
 
+## Drops the build in progress. One on a worker can't stop, so it goes when it finishes.
+func cancel_build() -> void:
+	_queued = {}
+	if _pacer != null:
+		_cancel_paced()
+	else:
+		_unwanted = _next != null
+
+
 ## True while a track is being built for the scene that replaces this one.
 func track_building() -> bool:
-	return _next != null
+	return _next != null and not _unwanted
 
 
 ## Which track is being built ("" when none).
@@ -577,7 +589,7 @@ func _poll_build() -> bool:
 	if _finishing:
 		# One frame has shown "Finishing up"; that frame is held while the swap runs.
 		_finishing = false
-		if _queued.is_empty():
+		if _queued.is_empty() and not _unwanted:
 			_swap_to_next()
 			return true
 	elif _pacer != null:
@@ -589,12 +601,17 @@ func _poll_build() -> bool:
 	else:
 		WorkerThreadPool.wait_for_task_completion(_next_task)
 		_next_task = -1
-		if _queued.is_empty():
+		if _queued.is_empty() and not _unwanted:
 			_next_track.prepare_terrain_space()
 			# Keep the loading card live while the main thread places the scenery.
 			_pacer = BuildPacer.new()
 			_finish_track(_next_track, _pacer)
 			return false
+	if _unwanted:
+		_unwanted = false
+		_next.free()
+		_next = null
+		return false
 	if not _queued.is_empty():
 		var q := _queued
 		_queued = {}

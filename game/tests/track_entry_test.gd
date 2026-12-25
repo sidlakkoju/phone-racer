@@ -34,6 +34,8 @@ func _run() -> void:
 	var id := UserTracks.catalog_id(UserTracks.create(stroke, 2400.0, "Track entry"))
 	await _enter(id)
 	await _change_mind(id)
+	await _go_back(id, false)
+	await _go_back(id, true)
 	await _leave(id)
 	UserTracks.remove(id)
 	print("RESULT track entry test %s" % ("failed" if failures else "passed"))
@@ -120,6 +122,27 @@ func _change_mind(id: String) -> void:
 	while DriveScene.current == old or DriveScene.current == null:
 		await process_frame
 	_check(DriveScene.current.built_track_id() == id, "the second pick opens")
+
+
+## Going back to the track already here drops the other one, even after the drive starts.
+func _go_back(id: String, paced: bool) -> void:
+	OS.set_environment("PHONE_RACER_PACED", "1" if paced else "")
+	var old := DriveScene.current
+	old.menu.set_value("mode", "free")
+	old.menu.open("track")
+	old.menu.set_value("track", "circuit")
+	while old._next == null:
+		await process_frame
+	old.menu.set_value("track", id)
+	_check(not old.menu.rebuild_pending(), "going back stops the build card (paced: %s)" % paced)
+	old.menu.start()
+	for i in 3600:
+		if not is_instance_valid(old) or old._next == null:
+			break
+		await process_frame
+	await _wait(5)
+	_check(DriveScene.current == old and not old.menu.active, "the abandoned track doesn't interrupt the drive (paced: %s)" % paced)
+	OS.set_environment("PHONE_RACER_PACED", "")
 
 
 func _leave(id: String) -> void:
