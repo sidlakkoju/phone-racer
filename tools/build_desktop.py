@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 
+import import_cache
 from web.split_pck import Pack
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +27,8 @@ MAC = PRESET == "macOS"
 TARGETS = ["aarch64-apple-darwin", "x86_64-apple-darwin"] if MAC else ["host"]
 LIBS = BUILD / "library"
 EDITOR = os.environ.get("GODOT", "godot")
+# CI restores the imported assets from a cache (tools/import_cache.py).
+IMPORT_CACHE = os.environ.get("RACER_IMPORT_CACHE") == "1"
 PLAYER = OUT / (NAME + SUFFIX)
 
 
@@ -79,9 +82,17 @@ def export():
     if template:
         binary = Path(template).resolve(strict=True)
         project = BUILD / "desktop-game"
+        # Start from a clean copy, but keep the imported assets CI restored.
+        imported, kept = project / ".godot/imported", BUILD / "desktop-imported"
+        shutil.rmtree(kept, ignore_errors=True)
+        if IMPORT_CACHE and imported.exists():
+            imported.rename(kept)
         if project.exists():
             shutil.rmtree(project)
         shutil.copytree(GAME, project, ignore=shutil.ignore_patterns(".godot"))
+        if kept.exists():
+            imported.parent.mkdir()
+            kept.rename(imported)
         config = project / "export_presets.cfg"
         index = {"Linux": 3, "Windows": 4, "macOS": 5}[PRESET]
         key = f"[preset.{index}.options]"
@@ -91,7 +102,11 @@ def export():
             if file.is_file() and file != binary:
                 shutil.copy2(file, OUT / file.name)
 
+    if IMPORT_CACHE:
+        import_cache.prune(project)
     run(EDITOR, "--headless", "--path", project, "--import")
+    if IMPORT_CACHE:
+        import_cache.record(project)
     run(EDITOR, "--headless", "--path", project, "--export-release", PRESET, PLAYER)
 
 

@@ -31,6 +31,7 @@ on:
       - ".github/workflows/desktop.yml"
       - ".github/workflows/sign-mac.yml"
       - "tools/build_desktop.py"
+      - "tools/*import_cache.py"
       - "tools/desktop/**"
       - "!tools/desktop/setup/**"
       - "!tools/desktop/README.md"
@@ -232,10 +233,33 @@ jobs:
         run: |
           python tools/desktop/test_publish.py
           python tools/desktop/test_sign_ci.py
+          python tools/test_import_cache.py
       - name: Godot and release template
         run: python tools/desktop/install.py
+      # After an asset change the newest cache still has the rest, and
+      # tools/import_cache.py drops what no longer matches. Only main saves one: it is
+      # large, and pull requests can read main's.
+      - name: Imported assets
+        id: imports
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            game/.godot/imported
+            build/desktop-game/.godot/imported
+          key: desktop-imports-${{ matrix.os }}-${{ env.GODOT_VERSION }}-${{ hashFiles('game/project.godot', 'tools/import_cache.py') }}-${{ hashFiles('game/**/*.import', 'game/**/*.glb', 'game/**/*.hdr', 'game/**/*.jpg', 'game/**/*.png', 'game/**/*.svg', 'game/**/*.ttf', 'game/**/*.webp') }}
+          restore-keys: desktop-imports-${{ matrix.os }}-${{ env.GODOT_VERSION }}-${{ hashFiles('game/project.godot', 'tools/import_cache.py') }}-
       - name: Export and smoke-test
+        env:
+          RACER_IMPORT_CACHE: 1
         run: python tools/build_desktop.py
+      - name: Save the imported assets
+        if: github.event_name != 'pull_request' && steps.imports.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            game/.godot/imported
+            build/desktop-game/.godot/imported
+          key: ${{ steps.imports.outputs.cache-primary-key }}
       - name: Record the tested Mac export digest
         if: runner.os == 'macOS'
         run: shasum -a 256 build/Roadster-Racing-macOS.zip > build/Roadster-Racing-macOS.zip.sha256
