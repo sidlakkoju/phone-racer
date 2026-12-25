@@ -41,7 +41,8 @@ func present(i: int) -> bool:
 	if SplitDebug.players > 0:
 		return i < SplitDebug.players
 	var p := list[i]
-	return p.receiver.connected or (p.seen >= 0 and Time.get_ticks_msec() - p.seen < LEAVE_MSEC)
+	# A phone that was disconnected, rather than lost, has no address left.
+	return p.receiver.connected or (p.receiver.peer_address != "" and p.seen >= 0 and Time.get_ticks_msec() - p.seen < LEAVE_MSEC)
 
 
 func present_count() -> int:
