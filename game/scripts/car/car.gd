@@ -298,10 +298,6 @@ func pilot_input(boost: bool, fly: bool, rates: Vector3, tune: Dictionary, contr
 		tune.lift, tune.response, coast, tune.margin, tune.braking, tune.touchdown, tune.leveling)
 
 
-func toggle_hover() -> void:
-	start_flight("hover")
-
-
 func _jet_nozzles() -> Array[Node3D]:
 	var nozzles: Array[Node3D] = []
 	for suffix in ["down_fl", "down_fr", "down_rl", "down_rr", "rear_1", "rear_2", "rear_3", "rear_4", "yaw_l", "yaw_r"]:
