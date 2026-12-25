@@ -15,9 +15,6 @@ struct Shared {
     clips: [Option<Arc<Clip>>; 2],
     version: u64,
     request: u64,
-    mix_usec: f32,
-    mix_usec_max: f32,
-    mix_frames: i32,
 }
 
 fn sync(mixer: &mut SpatialMixer, shared: &Mutex<Shared>, version: &mut u64) {
@@ -30,9 +27,7 @@ fn sync(mixer: &mut SpatialMixer, shared: &Mutex<Shared>, version: &mut u64) {
         mixer.set_extras(s.clips[0].clone(), s.clips[1].clone());
     }
     mixer.volume = s.volume;
-    if mixer.voice_count() != s.targets.len() {
-        mixer.set_voice_count(s.targets.len());
-    }
+    mixer.set_voice_count(s.targets.len());
     for (i, t) in s.targets.iter().enumerate() {
         mixer.set_target(i, *t);
     }
@@ -166,14 +161,6 @@ impl NativeSpatialMixer {
     }
 
     #[func]
-    fn mix_stats(&mut self) -> Vector3 {
-        let mut shared = self.shared.lock().unwrap();
-        let stats = Vector3::new(shared.mix_usec, shared.mix_usec_max, shared.mix_frames as f32);
-        shared.mix_usec_max = 0.0;
-        stats
-    }
-
-    #[func]
     fn render(&mut self, frames: i64) -> PackedVector2Array {
         sync(&mut self.mixer, &self.shared, &mut self.version);
         self.mixer.render(frames.max(0) as usize, &mut self.scratch);
@@ -217,7 +204,6 @@ impl IAudioStreamPlayback for NativeSpatialMixerPlayback {
     fn seek(&mut self, _position: f64) {}
 
     unsafe fn mix_rawptr(&mut self, buffer: RawPtr<*mut AudioFrame>, _rate_scale: f32, frames: i32) -> i32 {
-        let started = std::time::Instant::now();
         let n = frames.max(0) as usize;
         let out = unsafe { std::slice::from_raw_parts_mut(buffer.ptr(), n) };
         if self.playing {
@@ -237,12 +223,6 @@ impl IAudioStreamPlayback for NativeSpatialMixerPlayback {
                 o.left = 0.0;
                 o.right = 0.0;
             }
-        }
-        if let Ok(mut shared) = self.shared.lock() {
-            let usec = started.elapsed().as_secs_f32() * 1e6;
-            shared.mix_usec += (usec - shared.mix_usec) * 0.02;
-            shared.mix_usec_max = shared.mix_usec_max.max(usec);
-            shared.mix_frames = frames;
         }
         frames
     }

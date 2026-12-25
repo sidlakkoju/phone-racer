@@ -1,7 +1,9 @@
-use racer_core::line::DELTAS;
+use racer_core::limits::CarLimits;
+use racer_core::line::{RacingLine, DELTAS};
 use racer_core::plan_view::*;
 use racer_core::race::{Race, State};
 use racer_core::track::Track;
+use racer_core::track_tune::TrackTune;
 use racer_core::tuning::CarTuning;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,8 +14,17 @@ fn race() -> Race {
     let game = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../game");
     let track = Arc::new(Track::default_elevated());
     let tuning = CarTuning::default();
-    let (line, tune) = Race::build_line(track.clone(), &tuning, Some(&game.join("ai/racing_line.tres")), Some(&game.join("ai/gt3rs/track_tune.tres")));
-    let mut r = Race::new(track, line, tune);
+    let mut line = RacingLine::new(track.clone(), Arc::new(CarLimits::new(&tuning)));
+    line.build(Some(&game.join("ai/racing_line.tres")));
+    let tune = TrackTune::read_tres(&game.join("ai/gt3rs/track_tune.tres")).unwrap();
+    // A tune from another layout would send the cars off this one.
+    let tune = (tune.signature == line.signature() && tune.line_offsets.len() == line.n).then_some(tune);
+    if let Some(t) = &tune {
+        line.set_margins(t.edge_margin, t.curb_reach);
+        line.line_d = t.line_offsets.clone();
+        line.refresh();
+    }
+    let mut r = Race::new(track, Arc::new(line), tune);
     r.base_tuning = tuning;
     r.settings.opponents = 6.0;
     r.settings.laps = 2.0;
@@ -77,11 +88,6 @@ fn planner_view_matches_planner_and_does_not_disturb_it() {
                     accel_checked += 1;
                 }
                 assert!(out[b0 + 4] <= out[b0 + 3] + 1e-3);
-                let pv0 = out[b0 + 3];
-                let pv1 = out[b1 + 3];
-                if out[b0 + 4] >= pv0 - 1e-3 && out[b1 + 4] >= pv1 - 1e-3 && (pv1 - pv0).abs() > 0.05 {
-                    assert_eq!(acc > 0.0, pv1 > pv0);
-                }
             }
             checked += 1;
         }

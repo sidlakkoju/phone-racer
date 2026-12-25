@@ -15,8 +15,3 @@ pub fn dquat_from_basis(b: &Basis) -> DQuat {
     let z = dvec(b.col_c());
     DQuat::from_mat3(&DMat3::from_cols(x, y, z)).normalize()
 }
-
-pub fn basis_from_dquat(q: DQuat) -> Basis {
-    let m = DMat3::from_quat(q);
-    Basis::from_cols(vec3(m.x_axis), vec3(m.y_axis), vec3(m.z_axis))
-}

@@ -1,4 +1,5 @@
 use crate::aero::{AeroInputs, AeroMode, Gt3Aero};
+use crate::line::signf;
 use crate::race::DRAFT;
 use crate::track::{grip_of, rolling_of, sinkage_of, Surface, Track};
 use crate::tuning::{lerp, move_toward, torque_at, CarTuning};
@@ -229,10 +230,6 @@ impl Car {
         self.tuning = tuning;
     }
 
-    pub fn basis(&self) -> DMat3 {
-        DMat3::from_quat(self.rotation)
-    }
-
     pub fn forward(&self) -> DVec3 {
         -(self.rotation * DVec3::Z)
     }
@@ -280,10 +277,6 @@ impl Car {
     pub fn apply_force(&mut self, force: DVec3, at: DVec3) {
         self.force += force;
         self.torque += (at - self.com_global()).cross(force);
-    }
-
-    pub fn apply_central_force(&mut self, force: DVec3) {
-        self.force += force;
     }
 
     pub fn take_force_torque(&mut self) -> (DVec3, DVec3) {
@@ -360,7 +353,7 @@ impl Car {
         let rear_at = self.to_global(DVec3::new(0.0, t.mount_height, t.axle_rear()));
         self.apply_force(-up * self.aero_front, front_at);
         self.apply_force(-up * self.aero_rear, rear_at);
-        self.apply_central_force(drag + fan + fwd * mass * tow);
+        self.force += drag + fan + fwd * mass * tow;
         self.update_flight(delta);
         (self.input_throttle, self.input_brake, self.input_steer) = driver;
     }
@@ -384,7 +377,7 @@ impl Car {
 
     pub fn integrate(&mut self, delta: f64) {
         let com = self.com_global();
-        let r = self.basis();
+        let r = DMat3::from_quat(self.rotation);
         let inv_world = r * self.inverse_inertia * r.transpose();
         self.linear_velocity += delta * (self.force / self.tuning.mass + GRAVITY);
         self.angular_velocity += delta * (inv_world * self.torque);
@@ -626,8 +619,6 @@ impl Car {
             self.wheels[2].drive_torque = axle_torque * 0.5 - lock;
             self.wheels[3].drive_torque = axle_torque * 0.5 + lock;
         }
-        self.wheels[0].drive_torque = 0.0;
-        self.wheels[1].drive_torque = 0.0;
         self.tc_active = false;
         self.abs_active = false;
         let direction = ratio.signum();
@@ -658,27 +649,22 @@ impl Car {
         let ang = self.angular_velocity;
         let steer_angle = self.steer_angle;
         let rear_steer = t.rear_steer(steer_angle, self.speed);
-        for i in 0..4 {
-            let (grounded, load) = (self.wheels[i].grounded, self.wheels[i].load);
-            let radius = self.wheels[i].radius;
-            let rolling = t.rolling_resistance + rolling_of(self.wheels[i].surface_kind);
-            let resist = self.wheels[i].brake_torque + rolling * load * radius;
-            {
-                let w = &mut self.wheels[i];
-                w.fx = 0.0;
-                w.fy = 0.0;
-                if !grounded || load <= 0.0 {
-                    let un = w.spin + a * w.drive_torque;
-                    w.spin = resisted_spin(un, w.spin + a * (w.drive_torque - un.signum_or_zero() * resist));
-                    w.slip_ratio = 0.0;
-                    w.slip_angle = 0.0;
-                    w.grip_usage = 0.0;
-                    continue;
-                }
+        for w in self.wheels.iter_mut() {
+            let radius = w.radius;
+            let rolling = t.rolling_resistance + rolling_of(w.surface_kind);
+            let resist = w.brake_torque + rolling * w.load * radius;
+            w.fx = 0.0;
+            w.fy = 0.0;
+            if !w.grounded || w.load <= 0.0 {
+                let un = w.spin + a * w.drive_torque;
+                w.spin = resisted_spin(un, w.spin + a * (w.drive_torque - signf(un) * resist));
+                w.slip_ratio = 0.0;
+                w.slip_angle = 0.0;
+                w.grip_usage = 0.0;
+                continue;
             }
-            let steer = if self.wheels[i].front { steer_angle } else { rear_steer };
+            let steer = if w.front { steer_angle } else { rear_steer };
             let heading = DQuat::from_axis_angle(up, -steer) * fwd_body;
-            let w = &mut self.wheels[i];
             let n = w.normal;
             let f = (heading - n * heading.dot(n)).normalize();
             let right = f.cross(n);
@@ -708,7 +694,7 @@ impl Car {
             let c = stiffness * radius / floor_v;
             let denom = 1.0 + a * c * radius;
             let unresisted = (w.spin + a * (w.drive_torque + c * vx)) / denom;
-            let resisted = (w.spin + a * (w.drive_torque - unresisted.signum_or_zero() * resist + c * vx)) / denom;
+            let resisted = (w.spin + a * (w.drive_torque - signf(unresisted) * resist + c * vx)) / denom;
             w.spin = resisted_spin(unresisted, resisted);
             let sx = ((w.spin * radius - vx) / floor_v) / t.peak_slip_ratio;
             let s = (sx * sx + sy * sy).sqrt();
@@ -733,22 +719,6 @@ impl Car {
     }
 }
 
-trait SignumOrZero {
-    fn signum_or_zero(self) -> f64;
-}
-
-impl SignumOrZero for f64 {
-    fn signum_or_zero(self) -> f64 {
-        if self > 0.0 {
-            1.0
-        } else if self < 0.0 {
-            -1.0
-        } else {
-            0.0
-        }
-    }
-}
-
 pub fn tire_gain(falloff: f64, s: f64) -> f64 {
     let b = (PI / (2.0 * falloff)).tan();
     if s < 1e-4 {
@@ -758,7 +728,7 @@ pub fn tire_gain(falloff: f64, s: f64) -> f64 {
 }
 
 fn resisted_spin(unresisted: f64, resisted: f64) -> f64 {
-    if resisted.signum_or_zero() != unresisted.signum_or_zero() {
+    if signf(resisted) != signf(unresisted) {
         return 0.0;
     }
     resisted

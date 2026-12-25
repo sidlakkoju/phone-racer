@@ -25,7 +25,6 @@ pub fn file(name: &str) -> PathBuf {
 
 static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-#[allow(dead_code)]
 pub fn legacy_tuning() -> racer_core::tuning::CarTuning {
     use racer_core::tuning::{CarTuning, WING_LD_FRONT, WING_LD_REAR};
     let mut t = CarTuning::classic();

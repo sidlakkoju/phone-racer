@@ -40,7 +40,7 @@ func _ready() -> void:
 	var wet := drive._wet_pavement(roundi(settings.lighting))
 	var plan := RaceDirector.planning_tuning(car.load_tuning(), wet)
 	var line := RacingLine.new(track, CarLimits.new(plan))
-	await line.build(true, false, pacer)
+	await line.build(pacer)
 	drive.prebuilt_line = line
 	await track.finish(pacer)
 	await pacer.frame()

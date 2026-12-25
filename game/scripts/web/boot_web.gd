@@ -51,7 +51,7 @@ func _boot() -> void:
 	await _track.prepare(pacer)
 	_line = RacingLine.new(_track, CarLimits.new(car.load_tuning()))
 	_phase = 1
-	await _line.build(true, false, pacer)
+	await _line.build(pacer)
 	_phase = 2
 	await pacer.frame()
 	await _track.finish(pacer)

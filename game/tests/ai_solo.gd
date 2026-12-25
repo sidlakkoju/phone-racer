@@ -39,7 +39,7 @@ func _setup() -> void:
 	var tuning := CarTuning.new()
 	if _env("GRIP", "") != "":
 		tuning.tire_grip = float(_env("GRIP", "1.15"))
-	ghost = director.start_time_trial(tuning)
+	ghost = director.start_hot_lap(tuning, 5.0)
 	if director.tune != null:
 		print("grip %.2f -> tune for grip %.3f  mu %.3f  brake %.3f  alien ref %.2f" % [tuning.tire_grip, director.tune.tire_grip, director.tune.mu, director.tune.brake, director.tune.reference_lap(5.0)])
 	limit = (director.line.lap_time * 1.15 * 1.35 + 4.0) * laps

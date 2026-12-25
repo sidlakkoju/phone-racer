@@ -7,10 +7,6 @@ const USER_CACHE_DIR := "user://lines"
 const LINE_MARGIN := 0.9
 const EDGE_MARGIN := 1.2
 const CURB_REACH := 0.2
-const LANE_EDGE := 0.3
-const STATION := 5
-const DELTAS := [-10.0, -8.0, -6.0, -4.0, -2.0, 0.0, 2.0, 4.0, 6.0, 8.0, 10.0]
-const ZERO_LANE := 5
 const DEFAULT_LAMBDA := 0.002
 
 var track: RaceTrack
@@ -29,20 +25,13 @@ var line_kappa := PackedFloat32Array()
 var line_v := PackedFloat32Array()
 var line_t := PackedFloat32Array()
 var lap_time := 0.0
-var lane_v: Array[PackedFloat32Array] = []
-var lane_t: Array[PackedFloat32Array] = []
-var lane_ok: Array[PackedByteArray] = []
-var lane_d: Array[PackedFloat32Array] = []
 var lambda_used := DEFAULT_LAMBDA
 var edge_margin := EDGE_MARGIN
 var curb_reach := CURB_REACH
 var cache_path := DEFAULT_CACHE
 ## 0..1 while solve() runs (it may run on a worker thread; the menu reads this).
 var solve_progress := 0.0
-var stations := 0
-var station_loss: Array[PackedFloat32Array] = []
 var apexes := PackedInt32Array()
-var zone_of := PackedInt32Array()
 var _solved := PackedFloat32Array()
 
 
@@ -51,10 +40,6 @@ func _init(target: RaceTrack, car_limits: CarLimits) -> void:
 	limits = car_limits
 	n = track.points.size()
 	wmax = RaceTrack.HALF_WIDTH - LINE_MARGIN
-	if OS.get_environment("LINE_EDGE") != "":
-		edge_margin = float(OS.get_environment("LINE_EDGE"))
-	if OS.get_environment("LINE_CURB") != "":
-		curb_reach = float(OS.get_environment("LINE_CURB"))
 	if OS.get_environment("LINE_FILE") != "":
 		cache_path = OS.get_environment("LINE_FILE")
 	elif track.custom:
@@ -117,12 +102,12 @@ func signature() -> String:
 
 
 ## Loads the line saved for this layout, or solves it (and saves it for a drawn track).
-## `and_refresh` false leaves refresh() to the caller, which RaceDirector.build_line runs
-## once it has set the car's limits and any tune. With a pacer (the web build) the solve
-## is spread over frames; callers await it.
-func build(use_cache := true, and_refresh := true, pacer: BuildPacer = null) -> void:
+## refresh() is left to RaceDirector.build_line, which runs it once it has set the car's
+## limits and any tune. With a pacer (the web build) the solve is spread over frames;
+## callers await it.
+func build(pacer: BuildPacer = null) -> void:
 	var loaded := false
-	if use_cache and ResourceLoader.exists(cache_path):
+	if ResourceLoader.exists(cache_path):
 		var data: Resource = ResourceLoader.load(cache_path, "", ResourceLoader.CACHE_MODE_IGNORE)
 		if data != null and data.get("signature") == signature():
 			line_d = data.get("offsets")
@@ -132,10 +117,8 @@ func build(use_cache := true, and_refresh := true, pacer: BuildPacer = null) -> 
 		await _solve(DEFAULT_LAMBDA, pacer)
 		line_d = _solved
 		lambda_used = DEFAULT_LAMBDA
-		if use_cache and track.custom and OS.get_environment("LINE_FILE") == "":
+		if track.custom and OS.get_environment("LINE_FILE") == "":
 			save_cache()
-	if and_refresh:
-		refresh()
 
 
 func save_cache() -> int:
@@ -149,46 +132,10 @@ func save_cache() -> int:
 
 func refresh() -> void:
 	line_kappa = curvature_of(line_d)
-	line_v = speed_profile(line_kappa, 1.0, 1.0, 1.0)
+	line_v = speed_profile(line_kappa)
 	line_t = times_of(line_v)
 	lap_time = line_t[n]
 	_find_apexes()
-
-
-## The lanes beside the line. The native planner keeps its own, so only tests and tools
-## read these, and they ask for them.
-func refresh_lanes() -> void:
-	lane_v.clear()
-	lane_t.clear()
-	lane_ok.clear()
-	lane_d.clear()
-	for delta: float in DELTAS:
-		var d := PackedFloat32Array()
-		d.resize(n)
-		var ok := PackedByteArray()
-		ok.resize(n)
-		for i in n:
-			var room := (wmax_at[i] - LANE_EDGE) - line_d[i] * signf(delta) if delta != 0.0 else 0.0
-			var reach: float = absf(delta) / float(DELTAS[DELTAS.size() - 1])
-			var raw: float = line_d[i] + signf(delta) * maxf(room, 0.0) * reach
-			ok[i] = 1 if delta == 0.0 or room > 1.6 else 0
-			d[i] = clampf(raw, -wmax_at[i], wmax_at[i])
-		lane_d.append(d)
-		var v := speed_profile(curvature_of(d), 1.0, 1.0, 1.0)
-		lane_v.append(v)
-		lane_t.append(times_of(v))
-		lane_ok.append(ok)
-	stations = (n + STATION - 1) / STATION
-	station_loss.clear()
-	for j in DELTAS.size():
-		var loss := PackedFloat32Array()
-		loss.resize(stations)
-		var lt: PackedFloat32Array = lane_t[j]
-		for st in stations:
-			var a := st * STATION
-			var b := mini(a + STATION, n)
-			loss[st] = (lt[b] - lt[a]) - (line_t[b] - line_t[a])
-		station_loss.append(loss)
 
 
 func _find_apexes() -> void:
@@ -204,16 +151,6 @@ func _find_apexes() -> void:
 				break
 		if is_min and (apexes.is_empty() or i - apexes[apexes.size() - 1] > 15):
 			apexes.append(i)
-	zone_of.resize(n)
-	for i in n:
-		var best := 0
-		var best_d := INF
-		for a in apexes.size():
-			var dist := absf(ds(s_at[i], s_at[apexes[a]]))
-			if dist < best_d:
-				best_d = dist
-				best = a
-		zone_of[i] = best
 
 
 func solve(lam: float) -> PackedFloat32Array:
@@ -225,12 +162,6 @@ func solve(lam: float) -> PackedFloat32Array:
 func _solve(lam: float, pacer: BuildPacer) -> void:
 	var d := PackedFloat32Array()
 	d.resize(n)
-	var jitter := int(OS.get_environment("LINE_SEED")) if OS.get_environment("LINE_SEED") != "" else 0
-	if jitter > 0:
-		var r := RandomNumberGenerator.new()
-		r.seed = jitter
-		for i in n:
-			d[i] = clampf(sin(float(i) / n * TAU * (2 + jitter % 5)) * r.randf_range(0.5, 2.5), -wmax_at[i], wmax_at[i])
 	var search := NativeLineSearch.new()
 	search.setup(pts, side2, wmax_at, seg, limits)
 	var steps := [48, 32, 20, 12, 7, 4, 2]
@@ -247,10 +178,8 @@ func _solve(lam: float, pacer: BuildPacer) -> void:
 	solve_progress = 1.0
 
 
-func _smooth(d: PackedFloat32Array, h: int, sweeps: int, pacer: BuildPacer = null) -> void:
+func _smooth(d: PackedFloat32Array, h: int, sweeps: int) -> void:
 	for sweep in sweeps:
-		if pacer != null and pacer.due():
-			await pacer.frame()
 		for i in n:
 			var im2 := (i - 2 * h + n * 4) % n
 			var im1 := (i - h + n * 4) % n
@@ -267,11 +196,6 @@ func _smooth(d: PackedFloat32Array, h: int, sweeps: int, pacer: BuildPacer = nul
 			var a2 := ci - 2.0 * pp1 + pp2
 			var target := -(2.0 * nk.dot(a1) + 2.0 * nk.dot(a2) - 4.0 * nk.dot(a0)) / 12.0
 			d[i] = clampf(lerpf(d[i], target, 0.9), -wmax_at[i], wmax_at[i])
-
-
-func refine(start: PackedFloat32Array, seconds: float) -> PackedFloat32Array:
-	_refine(start, seconds, null, lap_time_for)
-	return _solved
 
 
 ## Leaves the line in _solved. `seconds` caps the time spent refining; with a pacer,
@@ -310,60 +234,27 @@ func _refine(start: PackedFloat32Array, seconds: float, pacer: BuildPacer, score
 	_solved = d
 
 
-func _knot_cost(knots: PackedFloat32Array, knot_step: int, lam: float) -> float:
-	var d := expand(knots, knot_step)
-	var reg := 0.0
-	var m := knots.size()
-	for k in m:
-		var second := knots[(k - 1 + m) % m] - 2.0 * knots[k] + knots[(k + 1) % m]
-		reg += second * second
-	return lap_time_for(d) + lam * reg
-
-
-func expand(knots: PackedFloat32Array, knot_step: int) -> PackedFloat32Array:
-	var m := knots.size()
-	var out := PackedFloat32Array()
-	out.resize(n)
-	for i in n:
-		var k := mini(i / knot_step, m - 1)
-		var base := k * knot_step
-		var span := knot_step if k < m - 1 else n - base
-		var u := float(i - base) / span
-		var y0 := knots[(k - 1 + m) % m]
-		var y1 := knots[k]
-		var y2 := knots[(k + 1) % m]
-		var y3 := knots[(k + 2) % m]
-		var u2 := u * u
-		var u3 := u2 * u
-		out[i] = clampf(0.5 * ((2.0 * y1) + (-y0 + y2) * u + (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3) * u2 + (-y0 + 3.0 * y1 - 3.0 * y2 + y3) * u3), -wmax, wmax)
-	return out
-
-
-func point(i: int, d: float) -> Vector2:
-	return pts[i] + side2[i] * d
-
-
 func curvature_of(d: PackedFloat32Array) -> PackedFloat32Array:
 	var p := PackedVector2Array()
 	p.resize(n)
 	for i in n:
 		p[i] = pts[i] + side2[i] * d[i]
-	return _curvature(p, true)
+	return _curvature(p)
 
 
-static func _curvature(p: PackedVector2Array, closed: bool) -> PackedFloat32Array:
+static func _curvature(p: PackedVector2Array) -> PackedFloat32Array:
 	var m := p.size()
 	var k := PackedFloat32Array()
 	k.resize(m)
 	var tangents := PackedVector2Array()
 	tangents.resize(m)
 	for i in m:
-		var a := p[(i - 1 + m) % m] if closed or i > 0 else p[i]
-		var b := p[(i + 1) % m] if closed or i < m - 1 else p[i]
+		var a := p[(i - 1 + m) % m]
+		var b := p[(i + 1) % m]
 		tangents[i] = (b - a).normalized()
 	for i in m:
-		var ia := (i - 2 + m) % m if closed else maxi(i - 2, 0)
-		var ib := (i + 2) % m if closed else mini(i + 2, m - 1)
+		var ia := (i - 2 + m) % m
+		var ib := (i + 2) % m
 		var arc := 0.0
 		var j := ia
 		while j != ib:
@@ -375,27 +266,27 @@ static func _curvature(p: PackedVector2Array, closed: bool) -> PackedFloat32Arra
 	return k
 
 
-func speed_profile(kappa: PackedFloat32Array, mu_scale: float, brake_scale: float, accel_scale: float) -> PackedFloat32Array:
+func speed_profile(kappa: PackedFloat32Array) -> PackedFloat32Array:
 	var v := PackedFloat32Array()
 	v.resize(n)
 	for i in n:
-		v[i] = limits.corner_speed(kappa[i], mu_scale)
+		v[i] = limits.corner_speed(kappa[i], 1.0)
 	for lap in 2:
 		for step in n:
 			var i := n - 1 - step
 			var j := (i + 1) % n
-			var b := _avail(limits.braking(v[i]) * brake_scale, v[i], kappa[i], mu_scale)
+			var b := _avail(limits.braking(v[i]), v[i], kappa[i])
 			v[i] = minf(v[i], sqrt(v[j] * v[j] + 2.0 * b * seg[i]))
 	for lap in 2:
 		for i in n:
 			var j := (i + 1) % n
-			var a := _avail(limits.accel(v[i]) * accel_scale, v[i], kappa[i], mu_scale)
+			var a := _avail(limits.accel(v[i]), v[i], kappa[i])
 			v[j] = minf(v[j], sqrt(maxf(v[i] * v[i] + 2.0 * a * seg[i], 0.0)))
 	return v
 
 
-func _avail(a_max: float, v: float, kappa: float, mu_scale: float) -> float:
-	var lat := limits.lateral(v) * mu_scale
+func _avail(a_max: float, v: float, kappa: float) -> float:
+	var lat := limits.lateral(v)
 	var u := clampf(v * v * absf(kappa) / lat, 0.0, 1.0)
 	return a_max * sqrt(1.0 - u * u)
 
@@ -412,12 +303,8 @@ func times_of(v: PackedFloat32Array) -> PackedFloat32Array:
 
 
 func lap_time_for(d: PackedFloat32Array) -> float:
-	var v := speed_profile(curvature_of(d), 1.0, 1.0, 1.0)
+	var v := speed_profile(curvature_of(d))
 	return times_of(v)[n]
-
-
-func locate(p: Vector3, hint: int) -> int:
-	return track.nearest(p, hint)
 
 
 func s_of(p: Vector3, idx: int) -> float:
@@ -448,29 +335,6 @@ func sample(arr: PackedFloat32Array, s: float) -> float:
 	var j := (i + 1) % n
 	var u := (x - s_at[i]) / maxf(seg[i], 0.01)
 	return lerpf(arr[i], arr[j], u)
-
-
-func time_at(s: float) -> float:
-	var x := wrapf(s, 0.0, length)
-	var i := index_at(x)
-	var u := (x - s_at[i]) / maxf(seg[i], 0.01)
-	return lerpf(line_t[i], line_t[i + 1], u)
-
-
-func s_after(s: float, dt: float) -> float:
-	var target := time_at(s) + dt
-	var laps := floorf(target / lap_time)
-	var t := target - laps * lap_time
-	var lo := 0
-	var hi := n
-	while hi - lo > 1:
-		var mid := (lo + hi) >> 1
-		if line_t[mid] <= t:
-			lo = mid
-		else:
-			hi = mid
-	var u := (t - line_t[lo]) / maxf(line_t[lo + 1] - line_t[lo], 1e-4)
-	return wrapf(s_at[lo] + u * seg[lo], 0.0, length)
 
 
 func ds(a: float, b: float) -> float:

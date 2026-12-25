@@ -6,7 +6,6 @@ enum Plan { D, V, K }
 var me: Competitor
 var race: RaceDirector
 var skill: AiSkill
-var active := true
 
 var plan_lane := 5
 var target_speed := 0.0
@@ -33,7 +32,3 @@ func setup(competitor: Competitor, director: RaceDirector, ai_skill: AiSkill) ->
 
 func plan_at(kind: Plan, s: float, fallback: float = NAN) -> float:
 	return race.native.plan_at(me.id, kind, s, fallback)
-
-
-func planned_d(s: float) -> float:
-	return plan_at(Plan.D, s)

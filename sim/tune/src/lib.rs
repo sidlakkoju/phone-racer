@@ -183,7 +183,7 @@ impl<'a> Genome<'a> {
 
     pub fn tune_for(&self, x: &[f64], line: &RacingLine, lap: f64) -> TrackTune {
         let g = self.g();
-        let mut t = TrackTune::new();
+        let mut t = TrackTune::default();
         t.signature = self.base.line.signature();
         t.line_offsets = line.line_d.clone();
         t.corner_speed = x[self.knots..self.knots + self.apexes].to_vec();
@@ -294,7 +294,7 @@ pub fn build_base(ctx: &Ctx, edge: Option<f64>, curb: Option<f64>, seed_tune: Op
         }
     } else if edge.is_some() || curb.is_some() {
         line.set_margins(edge.unwrap_or(line.edge_margin), curb.unwrap_or(line.curb_reach));
-        let d = line.solve(0.0);
+        let d = line.solve();
         line.line_d = d;
         line.refresh();
     }

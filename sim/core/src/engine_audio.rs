@@ -71,7 +71,7 @@ impl Default for EngineControl {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Biquad {
+pub(crate) struct Biquad {
     b0: f32,
     b1: f32,
     b2: f32,
@@ -89,7 +89,7 @@ impl Biquad {
         Biquad { b0: alpha / a0, b1: 0.0, b2: -alpha / a0, a1: -2.0 * w.cos() / a0, a2: (1.0 - alpha) / a0, z1: 0.0, z2: 0.0 }
     }
 
-    fn highpass(freq: f32, q: f32, rate: f32) -> Biquad {
+    pub(crate) fn highpass(freq: f32, q: f32, rate: f32) -> Biquad {
         let w = TAU * (freq / rate).min(0.45);
         let alpha = w.sin() / (2.0 * q);
         let c = w.cos();
@@ -105,8 +105,13 @@ impl Biquad {
         Biquad { b0: (1.0 - c) * 0.5 / a0, b1: (1.0 - c) / a0, b2: (1.0 - c) * 0.5 / a0, a1: -2.0 * c / a0, a2: (1.0 - alpha) / a0, z1: 0.0, z2: 0.0 }
     }
 
+    /// This filter with the coefficients of `to`, keeping its state so the sound doesn't click.
+    pub(crate) fn retuned(self, to: Biquad) -> Biquad {
+        Biquad { z1: self.z1, z2: self.z2, ..to }
+    }
+
     #[inline(always)]
-    fn run(&mut self, x: f32) -> f32 {
+    pub(crate) fn run(&mut self, x: f32) -> f32 {
         let y = self.b0 * x + self.z1;
         self.z1 = self.b1 * x - self.a1 * y + self.z2;
         self.z2 = self.b2 * x - self.a2 * y;
@@ -166,6 +171,7 @@ impl Rng {
     }
 }
 
+#[derive(Clone)]
 pub struct EngineModel {
     pub profile: EngineProfile,
     pub rate: f32,
@@ -269,13 +275,11 @@ impl EngineModel {
             // noise probes once per model, outside that first audio callback.
             m.rush_norm = rush_filters(rate).map(|filter| noise_norm(&mut [filter], rate));
             m.rumble_norm = noise_norm(&mut rumble_filters(rate), rate);
-            m.calibrated = true;
             return Arc::new(m);
         }
-        let probe = Arc::new(m.clone_tables());
-        let mut measured = m.clone_tables();
+        let mut measured = m;
         for pass in 0..2 {
-            let source = if pass == 0 { probe.clone() } else { Arc::new(measured.clone_tables()) };
+            let source = Arc::new(measured.clone());
             for l in 0..CAL_L {
                 for i in 0..CAL_N {
                     let load = l as f32 / (CAL_L - 1) as f32;
@@ -310,28 +314,6 @@ impl EngineModel {
             measured.calibrated = true;
         }
         Arc::new(measured)
-    }
-
-    fn clone_tables(&self) -> EngineModel {
-        EngineModel {
-            profile: self.profile,
-            rate: self.rate,
-            n: self.n,
-            offs: self.offs,
-            delay: self.delay,
-            bank: self.bank,
-            gain: self.gain,
-            delta: self.delta,
-            two_banks: self.two_banks,
-            calibrated: self.calibrated,
-            rush_norm: self.rush_norm,
-            rumble_norm: self.rumble_norm,
-            pre: self.pre,
-            noise: self.noise,
-            intake: self.intake,
-            mech: self.mech,
-            out: self.out,
-        }
     }
 
     fn table(&self, t: &[[f32; CAL_N]; CAL_L], norm: f32, load: f32) -> f32 {
@@ -545,10 +527,6 @@ impl EngineVoice {
             motor: if p.electric { Some(Box::new(MotorVoice::new(&model, seed))) } else { None },
             model,
         }
-    }
-
-    pub fn model(&self) -> &Arc<EngineModel> {
-        &self.model
     }
 
     fn update(&mut self, ctl: &EngineControl, samples: usize) -> f32 {
@@ -854,10 +832,6 @@ impl EngineVoice {
             self.acc_n += count as f64;
             at += count;
         }
-        if self.acc_n > 1e9 {
-            self.acc = [0.0; 5];
-            self.acc_n = 0.0;
-        }
     }
 
     /// The followed car shares engine volume, distance, reverb and pause fades.
@@ -1075,14 +1049,8 @@ impl MotorVoice {
     fn tune_fan(&mut self, speed: f32, cabin: f32) {
         let rate = self.rate;
         for c in 0..2 {
-            let mut body = Biquad::bandpass(FAN_BODY_HZ * speed, 0.7, rate);
-            body.z1 = self.fan_body[c].z1;
-            body.z2 = self.fan_body[c].z2;
-            self.fan_body[c] = body;
-            let mut air = Biquad::lowpass(FAN_AIR_HZ * speed * (1.0 - 0.3 * cabin), 0.6, rate);
-            air.z1 = self.fan_air[c].z1;
-            air.z2 = self.fan_air[c].z2;
-            self.fan_air[c] = air;
+            self.fan_body[c] = self.fan_body[c].retuned(Biquad::bandpass(FAN_BODY_HZ * speed, 0.7, rate));
+            self.fan_air[c] = self.fan_air[c].retuned(Biquad::lowpass(FAN_AIR_HZ * speed * (1.0 - 0.3 * cabin), 0.6, rate));
         }
     }
 

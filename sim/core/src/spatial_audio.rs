@@ -1,9 +1,9 @@
 use crate::engine_audio::{EngineControl, EngineModel, EngineVoice};
+use crate::tunnel_audio::{one_pole, SPEED_OF_SOUND};
 use glam::Vec3;
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::PI;
 use std::sync::Arc;
 
-pub const SPEED_OF_SOUND: f32 = 343.0;
 pub const HEAD_RADIUS: f32 = 0.0875;
 const RING: usize = 256;
 const REF_DISTANCE: f32 = 3.0;
@@ -53,7 +53,6 @@ pub struct Target {
 
 #[derive(Clone, Copy, Default)]
 struct Ear {
-    delay: f32,
     b0: f32,
     b1: f32,
     a1: f32,
@@ -184,10 +183,6 @@ pub fn pinna_delays(azimuth: f32, elevation: f32, rate: f32) -> [f32; 5] {
     out
 }
 
-fn one_pole(cutoff: f32, rate: f32) -> f32 {
-    1.0 - (-TAU * cutoff / rate).exp()
-}
-
 impl SpatialMixer {
     pub fn new(rate: f32) -> SpatialMixer {
         SpatialMixer { rate, volume: 1.0, model: None, squeal: None, road: None, voices: Vec::new(), scratch: Vec::new() }
@@ -215,14 +210,7 @@ impl SpatialMixer {
         });
     }
 
-    pub fn voice_count(&self) -> usize {
-        self.voices.len()
-    }
-
     pub fn set_target(&mut self, i: usize, target: Target) {
-        if i >= self.voices.len() {
-            self.set_voice_count(i + 1);
-        }
         self.voices[i].target = target;
     }
 
@@ -241,7 +229,7 @@ impl SpatialMixer {
             ears[k] = EarShape { delay: if far { itd } else { 0.0 }, b0, b1, a1, pinna, level: 1.0 - BROADBAND_ILD * (-facing).max(0.0) };
         }
         let rear = ((-az.cos()).max(0.0)).powf(0.7) * REAR_CUT;
-        let air = one_pole((18000.0 / (1.0 + d / 90.0)).min(self.rate * 0.45), self.rate);
+        let air = one_pole(18000.0 / (1.0 + d / 90.0), self.rate);
         Shape { gain: (REF_DISTANCE / d).min(1.0), air, rear, ears }
     }
 
@@ -354,7 +342,6 @@ impl SpatialMixer {
                     let delay = f.delay + (g.delay - f.delay) * a;
                     let x = Voice::tap(&v.shaped, v.write, delay + 1.0) * (f.level + (g.level - f.level) * a);
                     let ear = &mut v.ears[e];
-                    ear.delay = delay;
                     ear.b0 = f.b0 + (g.b0 - f.b0) * a;
                     ear.b1 = f.b1 + (g.b1 - f.b1) * a;
                     ear.a1 = f.a1 + (g.a1 - f.a1) * a;

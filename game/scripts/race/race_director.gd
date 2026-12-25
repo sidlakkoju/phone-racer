@@ -27,9 +27,7 @@ var laps := 3
 var level := 3.0
 var finish_order: Array[Competitor] = []
 var racing := false
-var lights := 0
 var seed_value := 1
-var finished_at := -1.0
 var bot_level := 0
 var tune: TrackTune
 var built_grip := -1.0
@@ -107,7 +105,7 @@ func build_line(tuning: CarTuning, prebuilt: RacingLine = null) -> void:
 	elif fresh:
 		line = RacingLine.new(track, limits)
 		# Refreshed below, once, with the tune's margins and offsets if there is one.
-		line.build(true, false)
+		line.build()
 	else:
 		line.limits = limits
 	tune = AiTuner.cached_tune(line, plan)
@@ -144,17 +142,6 @@ func start_race(player_target: Car, ai_tuning: CarTuning = null) -> void:
 	native.start_race(seed_value, settings.laps, settings.ai_level, settings.opponents, bot_level, player_car != null)
 	_spawn(base_tuning, false)
 	race_started.emit()
-
-
-func start_time_trial(tuning: CarTuning = null) -> Competitor:
-	end_race()
-	var base_tuning: CarTuning = tuning if tuning != null else CarTuning.new()
-	build_line(base_tuning)
-	laps = 99
-	level = 5.0
-	native.start_ghost(seed_value, GHOST_BACK)
-	_spawn(base_tuning, true)
-	return competitors[0] if competitors.size() > 0 else null
 
 
 func start_hot_lap(tuning: CarTuning, hot_level: float) -> Competitor:
@@ -301,9 +288,7 @@ func _pack() -> void:
 func _apply(o: PackedFloat64Array) -> void:
 	state = int(o[0]) as State
 	race_clock = o[1]
-	lights = int(o[3])
 	racing = o[4] > 0.5
-	finished_at = o[5]
 	var finished_count := int(o[6])
 	var header: int = NativeRace.OUT_HEADER
 	var stride: int = NativeRace.OUT_STRIDE

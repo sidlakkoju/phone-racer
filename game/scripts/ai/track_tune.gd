@@ -22,13 +22,6 @@ const DIR := "res://ai/%s"
 @export var tire_grip := 1.15
 
 
-func level_factor(lvl: float) -> float:
-	var x := clampf(lvl, 1.0, float(level_factors.size())) - 1.0
-	var lo := int(floorf(x))
-	var hi := mini(lo + 1, level_factors.size() - 1)
-	return lerpf(level_factors[lo], level_factors[hi], x - lo)
-
-
 func reference_lap(lvl: float) -> float:
 	if reference_laps.size() < level_factors.size():
 		return 0.0

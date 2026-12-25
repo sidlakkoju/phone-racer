@@ -1,13 +1,11 @@
 use crate::limits::{clampf, minf};
-use crate::line::snappedf;
 use crate::track_tune::TrackTune;
+use crate::tuning::lerp as lerpf;
 
-pub const LEVEL_NAMES: [&str; 5] = ["Rookie", "Amateur", "Pro", "Expert", "Alien"];
 pub const MU_CAP: f64 = 0.995;
 pub const SPREAD_RANGE: f64 = 0.06;
 pub const TOP_MARGIN: f64 = 0.99;
 pub const BRAKE_CAP: f64 = 1.0;
-pub const REFERENCE_LAPS: [f64; 5] = [68.9, 65.9, 63.5, 61.7, 59.9];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SkillLevel {
@@ -87,16 +85,7 @@ impl Default for AiSkill {
     }
 }
 
-#[inline]
-fn lerpf(a: f64, b: f64, t: f64) -> f64 {
-    a + (b - a) * t
-}
-
 impl AiSkill {
-    pub fn new() -> AiSkill {
-        AiSkill::default()
-    }
-
     pub fn blend(lvl: f64) -> SkillLevel {
         let x = clampf(lvl, 1.0, LEVELS.len() as f64) - 1.0;
         let lo = x.floor() as usize;
@@ -120,11 +109,7 @@ impl AiSkill {
     }
 
     pub fn make(lvl: f64, spread: f64, tune: Option<&TrackTune>) -> AiSkill {
-        AiSkill::make_with_overrides(lvl, spread, tune, None, None)
-    }
-
-    pub fn make_with_overrides(lvl: f64, spread: f64, tune: Option<&TrackTune>, ai_mu: Option<f64>, ai_brake: Option<f64>) -> AiSkill {
-        let mut s = AiSkill::new();
+        let mut s = AiSkill::default();
         s.level = (lvl.round() as i64).clamp(1, LEVELS.len() as i64);
         s.level_value = clampf(lvl, 1.0, LEVELS.len() as f64);
         let p = AiSkill::blend(lvl);
@@ -158,47 +143,6 @@ impl AiSkill {
             s.mu = minf(s.mu, MU_CAP);
             s.brake = minf(s.brake, BRAKE_CAP);
         }
-        if let Some(m) = ai_mu {
-            s.mu = m * (1.0 + spread);
-        }
-        if let Some(b) = ai_brake {
-            s.brake = b * (1.0 + spread);
-        }
         s
-    }
-
-    pub fn level_name(lvl: f64) -> String {
-        let idx = (lvl.round() as i64).clamp(1, LEVEL_NAMES.len() as i64) as usize - 1;
-        let name = LEVEL_NAMES[idx];
-        if (lvl - lvl.round()).abs() > 0.01 {
-            return format!("{} ({:.2})", name, lvl);
-        }
-        name.to_string()
-    }
-
-    pub fn reference_lap(lvl: f64) -> f64 {
-        let x = clampf(lvl, 1.0, REFERENCE_LAPS.len() as f64) - 1.0;
-        let lo = x.floor() as usize;
-        let hi = (lo + 1).min(REFERENCE_LAPS.len() - 1);
-        lerpf(REFERENCE_LAPS[lo], REFERENCE_LAPS[hi], x - lo as f64)
-    }
-
-    pub fn suggest(best_lap: f64, refs: &[f64]) -> f64 {
-        let r: Vec<f64> = if refs.len() == LEVELS.len() {
-            refs.iter().map(|&x| x as f32 as f64).collect()
-        } else {
-            REFERENCE_LAPS.iter().map(|&x| x as f32 as f64).collect()
-        };
-        if best_lap >= r[0] {
-            return 1.0;
-        }
-        for i in 0..r.len() - 1 {
-            let a = r[i];
-            let b = r[i + 1];
-            if best_lap <= a && best_lap >= b {
-                return snappedf((i + 1) as f64 + (a - best_lap) / (a - b), 0.25);
-            }
-        }
-        r.len() as f64
     }
 }

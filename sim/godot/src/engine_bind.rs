@@ -70,9 +70,6 @@ struct Shared {
     model: Option<Arc<EngineModel>>,
     version: u64,
     request: u64,
-    mix_usec: f32,
-    mix_usec_max: f32,
-    mix_frames: i32,
 }
 
 #[derive(GodotClass)]
@@ -180,14 +177,6 @@ impl NativeEngineSynth {
     }
 
     #[func]
-    fn mix_stats(&mut self) -> Vector3 {
-        let mut shared = self.shared.lock().unwrap();
-        let stats = Vector3::new(shared.mix_usec, shared.mix_usec_max, shared.mix_frames as f32);
-        shared.mix_usec_max = 0.0;
-        stats
-    }
-
-    #[func]
     fn render(&mut self, frames: i64) -> PackedVector2Array {
         let (control, jets, model) = {
             let shared = self.shared.lock().unwrap();
@@ -240,7 +229,6 @@ impl IAudioStreamPlayback for NativeEngineSynthPlayback {
     fn seek(&mut self, _position: f64) {}
 
     unsafe fn mix_rawptr(&mut self, buffer: RawPtr<*mut AudioFrame>, _rate_scale: f32, frames: i32) -> i32 {
-        let started = std::time::Instant::now();
         let n = frames.max(0) as usize;
         let out = unsafe { std::slice::from_raw_parts_mut(buffer.ptr(), n) };
         let (control, jets, fresh) = match self.shared.lock() {
@@ -258,19 +246,14 @@ impl IAudioStreamPlayback for NativeEngineSynthPlayback {
             Some(voice) if self.playing => {
                 self.scratch.resize(n, [0.0, 0.0]);
                 voice.render_drive(&control, jets, &mut self.scratch);
-                if crate::finite_or_silence(&mut self.scratch) {
-                    for (o, s) in out.iter_mut().zip(&self.scratch) {
-                        o.left = s[0];
-                        o.right = s[1];
-                    }
-                } else {
+                if !crate::finite_or_silence(&mut self.scratch) {
                     // Start the voice over from the model on the next block.
                     self.voice = None;
                     self.version = u64::MAX;
-                    for o in out.iter_mut() {
-                        o.left = 0.0;
-                        o.right = 0.0;
-                    }
+                }
+                for (o, s) in out.iter_mut().zip(&self.scratch) {
+                    o.left = s[0];
+                    o.right = s[1];
                 }
             }
             _ => {
@@ -279,12 +262,6 @@ impl IAudioStreamPlayback for NativeEngineSynthPlayback {
                     o.right = 0.0;
                 }
             }
-        }
-        if let Ok(mut shared) = self.shared.lock() {
-            let usec = started.elapsed().as_secs_f32() * 1e6;
-            shared.mix_usec += (usec - shared.mix_usec) * 0.02;
-            shared.mix_usec_max = shared.mix_usec_max.max(usec);
-            shared.mix_frames = frames;
         }
         frames
     }

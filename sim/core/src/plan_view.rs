@@ -11,15 +11,10 @@ pub const H_LANES: usize = 1;
 pub const H_STATIONS: usize = 2;
 pub const H_CHOSEN: usize = 3;
 pub const H_SAMPLES: usize = 4;
-pub const H_SPEED: usize = 5;
-pub const H_SLOPE: usize = 6;
 pub const H_START: usize = 7;
-pub const H_LANE: usize = 10;
-pub const H_REPLAN: usize = 11;
 pub const H_STATION_AT: usize = 12;
 pub const H_NODE_AT: usize = 13;
 pub const H_SAMPLE_AT: usize = 14;
-pub const H_FIRST_SAMPLE: usize = 15;
 
 pub const NODE_UNUSABLE: f32 = 0.0;
 pub const NODE_UNREACHED: f32 = 1.0;
@@ -88,17 +83,12 @@ pub fn export(race: &Race, i: usize, out: &mut Vec<f32>) -> bool {
     out[H_STATIONS] = stations as f32;
     out[H_CHOSEN] = if path_ok { chosen as f32 } else { 0.0 };
     out[H_SAMPLES] = samples as f32;
-    out[H_SPEED] = d.lattice_v as f32;
-    out[H_SLOPE] = d.lattice_slope as f32;
     out[H_START] = p0.x as f32;
     out[H_START + 1] = height(p0.x, p0.y);
     out[H_START + 2] = p0.y as f32;
-    out[H_LANE] = d.plan_lane as f32;
-    out[H_REPLAN] = d.skill.replan as f32;
     out[H_STATION_AT] = station_at as f32;
     out[H_NODE_AT] = node_at as f32;
     out[H_SAMPLE_AT] = sample_at as f32;
-    out[H_FIRST_SAMPLE] = d.plan_i0 as f32;
 
     for k in 0..stations {
         let b = station_at + k * STATION_STRIDE;

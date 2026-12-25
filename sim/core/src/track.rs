@@ -1,5 +1,6 @@
 use crate::elevation::{ElevationParams, Profile, ProfileSearch, RectPad, Terrain, TerrainBuild};
 use crate::sketch::{find_crossings, Crossing, Structure};
+use crate::tuning::smoothstep as ease;
 use glam::{DVec3, Vec3};
 use std::sync::Arc;
 
@@ -42,7 +43,6 @@ pub const PIT_WALL_GAP: f64 = 2.5;
 pub const PIT_WALL_DEPTH: f64 = 2.5;
 pub const PIT_LANE_WIDTH: f64 = 13.5;
 pub const PIT_TAPER: f64 = 30.0;
-pub const PIT_LANE_MIN: f64 = 100.0;
 pub const PIT_LANE_MAX_BEFORE: f64 = 110.0;
 pub const PIT_LANE_MAX_AFTER: f64 = 50.0;
 pub const PADDOCK_DEPTH: f64 = 60.0;
@@ -57,7 +57,6 @@ pub const PIT_DIVERGE: f64 = 26.0;
 pub const PIT_DECEL: f64 = 12.0;
 pub const PIT_SWING: f64 = 32.0;
 pub const PIT_JOIN: f64 = 12.0;
-pub const PIT_FLARE: f64 = 10.0;
 pub const PIT_ACCEL: f64 = 45.0;
 pub const PIT_MERGE: f64 = 30.0;
 pub const PIT_NOSE_CLEAR: f64 = 1.2;
@@ -131,15 +130,12 @@ pub struct Paddock {
     pub lane_outer: f64,
     pub pad_outer: f64,
     pub stand_outer: f64,
-    pub entry_full: f64,
     pub entry_swing: f64,
     pub entry_join: f64,
     pub entry_nose: f64,
     pub exit_swing: f64,
     pub exit_join: f64,
     pub exit_nose: f64,
-    pub exit_merge: f64,
-    pub road_width: f64,
     pub building_length: f64,
     /// 0 = S, 1 = M, 2 = L (see `VENUE_BUILDING`).
     pub size: u8,
@@ -151,11 +147,6 @@ pub struct PitBand {
     pub paved_outer: f64,
     pub road_inner: f64,
     pub road_outer: f64,
-}
-
-fn ease(a: f64, b: f64, x: f64) -> f64 {
-    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 impl Paddock {
@@ -187,10 +178,6 @@ impl Paddock {
         };
         let apron = if s >= self.lane_from && s <= self.lane_to { HALF_WIDTH } else { road_inner };
         Some(PitBand { paved_inner: paved_inner.min(road_inner).min(apron), paved_outer: road_outer, road_inner, road_outer })
-    }
-
-    pub fn paved_outer(&self, s: f64) -> f64 {
-        self.band(s).map(|b| b.paved_outer).unwrap_or(0.0)
     }
 
     fn on_apron(&self, along: f64, across: f64) -> bool {
@@ -298,14 +285,12 @@ fn find_paddock_within(curvature: &[f64], zone: &[Zone], curbed: &[u8], station:
     let entry_join = lane_from - PIT_JOIN * ek;
     let entry = entry_join - (PIT_SWING + PIT_DECEL + PIT_DIVERGE) * ek;
     let entry_swing = entry + (entry_join - entry) * PIT_SWING_START;
-    let entry_full = entry_swing;
     let exit_room = (curb_after - PIT_CURB_CLEAR) - (lane_to + PIT_JOIN);
     let exit_need = PIT_SWING + PIT_ACCEL + PIT_MERGE;
     let xk = (exit_room / exit_need).clamp(0.3, 1.0);
     let exit_swing = lane_to + PIT_JOIN * xk;
     let exit = exit_swing + (PIT_SWING + PIT_ACCEL + PIT_MERGE) * xk;
     let exit_join = (exit_swing + (entry_join - entry_swing)).min(exit - 6.0);
-    let exit_merge = exit_join;
     let nose_lat = wall + PIT_NOSE_CLEAR;
     let swing_at = |frac: f64| {
         let mut lo = 0.0;
@@ -334,15 +319,12 @@ fn find_paddock_within(curvature: &[f64], zone: &[Zone], curbed: &[u8], station:
         lane_outer,
         pad_outer: lane_outer + PADDOCK_DEPTH,
         stand_outer: wall + STAND_DEPTH,
-        entry_full,
         entry_swing,
         entry_join,
         entry_nose,
         exit_swing,
         exit_join,
         exit_nose,
-        exit_merge,
-        road_width: PIT_ROAD_WIDTH,
         building_length: VENUE_BUILDING[size],
         size: size as u8,
     })
@@ -563,7 +545,7 @@ fn runoff_zones(curvature: &[f64]) -> (Vec<Zone>, Vec<i8>) {
     (zone, side)
 }
 
-fn wrapi(v: i64, n: usize) -> usize {
+pub(crate) fn wrapi(v: i64, n: usize) -> usize {
     v.rem_euclid(n as i64) as usize
 }
 
@@ -738,7 +720,7 @@ impl Track {
         let (s_lo, s_hi) = rects.iter().fold((f64::MAX, f64::MIN), |(lo, hi), r| (lo.min(r.0), hi.max(r.1)));
         // Our own straight is allowed to be near, of course.
         let own = |k: usize| {
-            let s = self.s_rel(k);
+            let s = self.s_rel_at(k as f64);
             s > s_lo - 80.0 && s < s_hi + 80.0
         };
         let others: Vec<DVec3> = (0..self.n()).filter(|&k| !own(k)).map(|k| self.points[k]).collect();
@@ -928,15 +910,6 @@ impl Track {
         let s = s.rem_euclid(self.length);
         let i = self.station.partition_point(|&v| v <= s);
         i.saturating_sub(1).min(n - 1)
-    }
-
-    pub fn s_rel(&self, index: usize) -> f64 {
-        let s = self.station[index.min(self.points.len() - 1)];
-        if s > self.length * 0.5 {
-            s - self.length
-        } else {
-            s
-        }
     }
 
     pub fn ground_ray(&self, origin: DVec3, dir: DVec3, max_dist: f64) -> Option<(DVec3, DVec3)> {
@@ -1179,51 +1152,25 @@ impl Track {
     }
 
     pub fn nearest(&self, p: DVec3, hint: i64) -> i64 {
-        if !self.crossings.is_empty() {
-            return self.nearest_layered(p, hint);
+        if self.crossings.is_empty() {
+            return self.nearest_by(hint, 4, |q| Self::flat_dist2(q, p));
         }
-        let n = self.points.len();
-        let mut best = if hint >= 0 && (hint as usize) < n { hint as usize } else { 0 };
-        let mut best_d = Self::flat_dist2(self.points[best], p);
-        if hint < 0 || best_d > 900.0 {
-            let mut i = 0;
-            while i < n {
-                let d = Self::flat_dist2(self.points[i], p);
-                if d < best_d {
-                    best_d = d;
-                    best = i;
-                }
-                i += 4;
-            }
-        }
-        let mut improved = true;
-        while improved {
-            improved = false;
-            for step in [-1i64, 1] {
-                let j = wrapi(best as i64 + step, n);
-                let d = Self::flat_dist2(self.points[j], p);
-                if d < best_d {
-                    best_d = d;
-                    best = j;
-                    improved = true;
-                }
-            }
-        }
-        best as i64
-    }
-
-    /// Like `nearest`, but a point far above or below a stretch of road does not count as
-    /// near it, so a car on a bridge never snaps to the road underneath.
-    fn nearest_layered(&self, p: DVec3, hint: i64) -> i64 {
-        let n = self.points.len();
-        let d = |q: DVec3| {
+        // A point far above or below a stretch of road does not count as near it, so a car
+        // on a bridge never snaps to the road underneath.
+        self.nearest_by(hint, 2, |q| {
             let dy = ((p.y - q.y).abs() - 3.0).max(0.0);
             Self::flat_dist2(q, p) + 16.0 * dy * dy
-        };
+        })
+    }
+
+    /// The point with the smallest `d`, looking from `hint` outwards. Without a hint, or with
+    /// one over 30 m away, it first tries every `stride`-th point.
+    fn nearest_by(&self, hint: i64, stride: usize, d: impl Fn(DVec3) -> f64) -> i64 {
+        let n = self.points.len();
         let mut best = if hint >= 0 && (hint as usize) < n { hint as usize } else { 0 };
         let mut best_d = d(self.points[best]);
         if hint < 0 || best_d > 900.0 {
-            for i in (0..n).step_by(2) {
+            for i in (0..n).step_by(stride) {
                 let di = d(self.points[i]);
                 if di < best_d {
                     best_d = di;
@@ -1246,10 +1193,6 @@ impl Track {
                 return best as i64;
             }
         }
-    }
-
-    pub fn lateral_offset(&self, p: DVec3, index: usize) -> f64 {
-        (p - self.points[index]).dot(self.sides[index])
     }
 
     pub fn locate(&self, p: DVec3, index: usize) -> (f64, f64) {
@@ -1366,7 +1309,6 @@ impl Track {
             across: glam::DVec2::new(side.x, side.z).normalize() * p.side,
             a0: a0 - p.centre(),
             a1: a1 - p.centre(),
-            c0: HALF_WIDTH + CURB_WIDTH + 1.5,
             c1: p.pad_outer,
             height_index: i,
             own_from: self.index_at(a0),
@@ -1419,10 +1361,6 @@ impl Track {
             return Surface::Road;
         }
         Surface::Grass
-    }
-
-    pub fn surface_grip(&self, p: DVec3, index: usize) -> f64 {
-        grip_of(self.surface_kind(p, index))
     }
 
     /// Keep the centre sample for track limits, feedback and AI. For tyre forces,
@@ -1551,15 +1489,6 @@ impl Track {
         let bands = (0..count).map(|k| p.band((p.entry + k as f64 * step).min(p.exit)).unwrap()).collect();
         Some((p.entry, bands))
     }
-
-    pub fn progress(&self, index: usize) -> f64 {
-        index as f64 / self.points.len() as f64
-    }
-
-    pub fn start_position(&self) -> (DVec3, DVec3) {
-        let i = self.points.len() - 15;
-        (self.points[i] + DVec3::new(0.0, 0.7, 0.0), self.tangents[i])
-    }
 }
 
 pub struct TerrainView {
@@ -1676,10 +1605,6 @@ pub struct CoordsBuild {
 }
 
 impl CoordsBuild {
-    pub fn progress(&self) -> f64 {
-        self.row as f64 / self.field.nz.max(1) as f64
-    }
-
     /// Fills the next row from `track`, the one this build came from; true once all are.
     pub fn step(&mut self, track: &Track) -> bool {
         let f = &mut self.field;

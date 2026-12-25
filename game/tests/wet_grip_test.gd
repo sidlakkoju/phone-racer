@@ -103,7 +103,7 @@ func _sessions() -> void:
 			"Weather changes and rewind preserve the grid and current grip")
 	drive.set_lighting(RAIN)
 	_check(race.line.lap_time > live_dry, "Live opponents replan for rain")
-	var ghost := race.start_time_trial(car.tuning)
+	var ghost := race.start_hot_lap(car.tuning, 5.0)
 	await physics_frame
 	await physics_frame
 	_check(ghost != null and ghost.car._inputs[11] == 1.0 and ghost.car.tuning.tire_grip == setup and race.native.model_lap() == wet,

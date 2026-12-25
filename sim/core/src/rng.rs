@@ -8,13 +8,13 @@ pub struct Rng {
 impl Rng {
     pub fn new(seed: u64) -> Rng {
         let mut r = Rng { state: 0, inc: (0xda3e39cb94b95bdb_u64 << 1) | 1, spare: None };
-        r.next_u32();
+        r.randi();
         r.state = r.state.wrapping_add(seed);
-        r.next_u32();
+        r.randi();
         r
     }
 
-    pub fn next_u32(&mut self) -> u32 {
+    pub fn randi(&mut self) -> u32 {
         let old = self.state;
         self.state = old.wrapping_mul(6364136223846793005).wrapping_add(self.inc);
         let xorshifted = (((old >> 18) ^ old) >> 27) as u32;
@@ -22,12 +22,8 @@ impl Rng {
         xorshifted.rotate_right(rot)
     }
 
-    pub fn randi(&mut self) -> u32 {
-        self.next_u32()
-    }
-
     pub fn randf(&mut self) -> f64 {
-        self.next_u32() as f64 / 4294967296.0
+        self.randi() as f64 / 4294967296.0
     }
 
     pub fn randf_range(&mut self, from: f64, to: f64) -> f64 {

@@ -1,6 +1,6 @@
 //! The sound of a car inside a tunnel or under a bridge.
 //!
-//! What real recordings show (art/audio/reference/tunnel, measured in the PR):
+//! What real recordings show:
 //!
 //! - Entering a tunnel lifts 400 Hz–6 kHz by about 5–8 dB within the first second, and the
 //!   lift keeps growing for several seconds in a long tunnel (+10 to +17 dB). Below about
@@ -21,6 +21,7 @@
 //! `TunnelReverb` adds all this to a stereo stream and passes the input through untouched
 //! while nothing is overhead, so tracks without structures sound exactly as before.
 
+use crate::engine_audio::Biquad;
 use std::f32::consts::PI;
 
 pub const SPEED_OF_SOUND: f32 = 343.0;
@@ -138,9 +139,7 @@ pub struct Cover {
 }
 
 impl Cover {
-    /// Field order of `from_slice`, as the game passes it.
-    pub const FIELDS: usize = 13;
-
+    /// Fields in the order the game passes them (tunnel_acoustics.gd VARIANTS).
     pub fn from_slice(p: &[f32]) -> Cover {
         let g = |i: usize| p.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0);
         Cover {
@@ -215,33 +214,7 @@ struct Tap {
     order: u8,
 }
 
-#[derive(Clone, Copy, Default)]
-struct Biquad {
-    b: [f32; 3],
-    a: [f32; 2],
-    z: [[f32; 2]; 2],
-}
-
-impl Biquad {
-    fn highpass(&mut self, hz: f32, rate: f32) {
-        let w = 2.0 * PI * (hz / rate).min(0.45);
-        let alpha = w.sin() / (2.0 * 0.707);
-        let cos = w.cos();
-        let a0 = 1.0 + alpha;
-        self.b = [(1.0 + cos) * 0.5 / a0, -(1.0 + cos) / a0, (1.0 + cos) * 0.5 / a0];
-        self.a = [-2.0 * cos / a0, (1.0 - alpha) / a0];
-    }
-
-    fn run(&mut self, ch: usize, x: f32) -> f32 {
-        let z = &mut self.z[ch];
-        let y = self.b[0] * x + z[0];
-        z[0] = self.b[1] * x - self.a[0] * y + z[1];
-        z[1] = self.b[2] * x - self.a[1] * y;
-        y
-    }
-}
-
-fn one_pole(cutoff: f32, rate: f32) -> f32 {
+pub(crate) fn one_pole(cutoff: f32, rate: f32) -> f32 {
     1.0 - (-2.0 * PI * cutoff.min(rate * 0.45) / rate).exp()
 }
 
@@ -253,7 +226,7 @@ pub struct TunnelReverb {
     write: usize,
     /// One-pole state per reflection order group (1, 2, 3+) and channel.
     er_lp: [[f32; 2]; 3],
-    high_pass: Biquad,
+    high_pass: [Biquad; 2],
     fdn: Vec<Vec<f32>>,
     fdn_at: [usize; FDN],
     fdn_len: [usize; FDN],
@@ -268,11 +241,9 @@ impl TunnelReverb {
     pub fn new(rate: f32) -> TunnelReverb {
         let rate = rate.max(8000.0);
         let mut fdn = Vec::with_capacity(FDN);
-        let mut fdn_len = [0usize; FDN];
-        for (i, ms) in FDN_MS.iter().enumerate() {
+        for ms in FDN_MS {
             // Room for the largest size scale (2).
             fdn.push(vec![0.0; (ms * 2.0 * rate / 1000.0) as usize + 2]);
-            fdn_len[i] = (ms * rate / 1000.0) as usize;
         }
         TunnelReverb {
             rate,
@@ -281,10 +252,10 @@ impl TunnelReverb {
             ring: vec![0.0; RING],
             write: 0,
             er_lp: [[0.0; 2]; 3],
-            high_pass: Biquad::default(),
+            high_pass: [Biquad::default(); 2],
             fdn,
             fdn_at: [0; FDN],
-            fdn_len,
+            fdn_len: [0; FDN],
             fdn_lp: [0.0; FDN],
             fdn_gain: [0.0; FDN],
             late_gain: 0.0,
@@ -309,7 +280,7 @@ impl TunnelReverb {
         }
         self.er_lp = [[0.0; 2]; 3];
         self.fdn_lp = [0.0; FDN];
-        self.high_pass.z = [[0.0; 2]; 2];
+        self.high_pass = [Biquad::default(); 2];
         self.energy = 0.0;
         self.late_gain = 0.0;
         self.space.amount = 0.0;
@@ -329,9 +300,6 @@ impl TunnelReverb {
         // Taps are skipped by properties of the cover alone, so the layout stays the same
         // from block to block and every tap can glide.
         let mut push = |dist: f32, x: f32, gain: f32, order: u8| {
-            if n >= MAX_TAPS {
-                return;
-            }
             let p = (x / dist.max(0.1)).clamp(-1.0, 1.0);
             let g = gain * direct / dist.max(direct);
             out[n] = Tap { delay: (dist - direct).max(0.0) / SPEED_OF_SOUND, left: g * ((1.0 - p) * 0.5).sqrt(), right: g * ((1.0 + p) * 0.5).sqrt(), order };
@@ -418,7 +386,7 @@ impl TunnelReverb {
         let n1 = Self::build_taps(&to, &mut end);
         let same = n0 == n1;
         self.update_fdn(&to);
-        self.high_pass.highpass(to.low_cut, self.rate);
+        self.high_pass = self.high_pass.map(|h| h.retuned(Biquad::highpass(to.low_cut, 0.707, self.rate)));
         let cut = [one_pole(to.bright, self.rate), one_pole(to.bright * 0.6, self.rate), one_pole(to.bright * 0.4, self.rate)];
         let fdn_cut = one_pole(to.bright * 0.6, self.rate);
         let (amount0, amount1) = (from.amount, to.amount);
@@ -462,7 +430,7 @@ impl TunnelReverb {
                     early[c] += self.er_lp[g][c];
                 }
             }
-            let early = [self.high_pass.run(0, early[0] * amt), self.high_pass.run(1, early[1] * amt)];
+            let early = [self.high_pass[0].run(early[0] * amt), self.high_pass[1].run(early[1] * amt)];
             // The tail, fed by the early field.
             let feed = (early[0] + early[1]) * 0.5;
             let mut outs = [0.0f32; FDN];

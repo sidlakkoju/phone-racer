@@ -1,14 +1,12 @@
 use crate::limits::{clampf, maxf, minf, CarLimits};
-use crate::rng::Rng;
 use crate::track::{Track, HALF_WIDTH, START_SHIFT};
-use crate::track_tune::{fmt_f32, fmt_float_prop, parse_tres, TresValue};
+use crate::track_tune::{parse_tres, TresValue};
 use glam::{DVec2, DVec3, Vec2};
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::PI;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-pub const DEFAULT_CACHE: &str = "res://ai/racing_line.tres";
 pub const LINE_MARGIN: f64 = 0.9;
 pub const EDGE_MARGIN: f64 = 1.2;
 pub const CURB_REACH: f64 = 0.2;
@@ -16,11 +14,6 @@ pub const LANE_EDGE: f64 = 0.3;
 pub const STATION: usize = 5;
 pub const DELTAS: [f64; 11] = [-10.0, -8.0, -6.0, -4.0, -2.0, 0.0, 2.0, 4.0, 6.0, 8.0, 10.0];
 pub const ZERO_LANE: usize = 5;
-pub const DEFAULT_LAMBDA: f64 = 0.002;
-
-const LINE_DATA_HEADER: &str = "[gd_resource type=\"Resource\" script_class=\"RacingLineData\" format=3]";
-const LINE_DATA_SCRIPT: &str = "res://scripts/ai/racing_line_data.gd";
-const LINE_DATA_ID: &str = "1_gpbwf";
 
 #[derive(Clone, Debug)]
 pub struct RacingLine {
@@ -44,7 +37,6 @@ pub struct RacingLine {
     pub lane_t: Vec<Vec<f64>>,
     pub lane_ok: Vec<Vec<u8>>,
     pub lane_d: Vec<Vec<f64>>,
-    pub lambda_used: f64,
     pub edge_margin: f64,
     pub curb_reach: f64,
     pub stations: usize,
@@ -52,7 +44,6 @@ pub struct RacingLine {
     pub apexes: Vec<usize>,
     pub zone_of: Vec<usize>,
     pub control_hash: u32,
-    pub line_seed: i64,
 }
 
 #[inline]
@@ -94,15 +85,6 @@ pub fn wrapf(value: f64, min: f64, max: f64) -> f64 {
         return min;
     }
     result
-}
-
-#[inline]
-pub fn snappedf(value: f64, step: f64) -> f64 {
-    if step != 0.0 {
-        (value / step + 0.5).floor() * step
-    } else {
-        value
-    }
 }
 
 #[inline]
@@ -208,7 +190,6 @@ impl RacingLine {
             lane_t: Vec::new(),
             lane_ok: Vec::new(),
             lane_d: Vec::new(),
-            lambda_used: DEFAULT_LAMBDA,
             edge_margin: EDGE_MARGIN,
             curb_reach: CURB_REACH,
             stations: 0,
@@ -216,7 +197,6 @@ impl RacingLine {
             apexes: Vec::new(),
             zone_of: Vec::new(),
             control_hash,
-            line_seed: 0,
         };
         line.compute_wmax();
         line
@@ -256,8 +236,7 @@ impl RacingLine {
     pub fn build(&mut self, cache: Option<&Path>) {
         let loaded = cache.map_or(false, |p| self.load_cache(p));
         if !loaded {
-            self.line_d = self.solve(DEFAULT_LAMBDA);
-            self.lambda_used = DEFAULT_LAMBDA;
+            self.line_d = self.solve();
         }
         self.refresh();
     }
@@ -278,39 +257,8 @@ impl RacingLine {
             Some(TresValue::Floats(v)) => v.clone(),
             _ => Vec::new(),
         };
-        let lambda = match props.get("lambda") {
-            Some(TresValue::Float(x)) => *x,
-            _ => 0.0,
-        };
         self.line_d = offsets;
-        self.lambda_used = lambda;
         self.line_d.len() == self.n
-    }
-
-    pub fn save_cache(&self, path: &Path) -> std::io::Result<()> {
-        let mut out = String::new();
-        out.push_str(LINE_DATA_HEADER);
-        out.push_str("\n\n");
-        out.push_str(&format!("[ext_resource type=\"Script\" path=\"{}\" id=\"{}\"]\n\n", LINE_DATA_SCRIPT, LINE_DATA_ID));
-        out.push_str("[resource]\n");
-        out.push_str(&format!("script = ExtResource(\"{}\")\n", LINE_DATA_ID));
-        let sig = self.signature();
-        if !sig.is_empty() {
-            out.push_str(&format!("signature = \"{}\"\n", sig));
-        }
-        if !self.line_d.is_empty() {
-            let items: Vec<String> = self.line_d.iter().map(|&x| fmt_f32(x as f32)).collect();
-            out.push_str(&format!("offsets = PackedFloat32Array({})\n", items.join(", ")));
-        }
-        if self.lambda_used != 0.0 {
-            out.push_str(&format!("lambda = {}\n", fmt_float_prop(self.lambda_used)));
-        }
-        if let Some(dir) = path.parent() {
-            if !dir.as_os_str().is_empty() {
-                std::fs::create_dir_all(dir)?;
-            }
-        }
-        std::fs::write(path, out)
     }
 
     pub fn refresh(&mut self) {
@@ -391,19 +339,8 @@ impl RacingLine {
         }
     }
 
-    pub fn solve(&self, _lam: f64) -> Vec<f64> {
-        let n = self.n;
-        let mut d = vec![0.0f64; n];
-        let jitter = self.line_seed;
-        if jitter > 0 {
-            let mut r = Rng::new(jitter as u64);
-            for i in 0..n {
-                let u = (r.next_u32() as f32) * (1.0f32 / 4294967296.0);
-                let rr = u * (2.5f32 - 0.5f32) + 0.5f32;
-                let x = (i as f64 / n as f64 * TAU * (2 + jitter % 5) as f64).sin() * rr as f64;
-                d[i] = r32(clampf(x, -self.wmax_at[i], self.wmax_at[i]));
-            }
-        }
+    pub fn solve(&self) -> Vec<f64> {
+        let mut d = vec![0.0f64; self.n];
         for h in [48usize, 32, 20, 12, 7, 4, 2] {
             self.smooth(&mut d, h, if h > 4 { 400 } else { 200 });
         }
@@ -476,17 +413,6 @@ impl RacingLine {
             }
         }
         d
-    }
-
-    pub fn knot_cost(&self, knots: &[f64], knot_step: usize, lam: f64) -> f64 {
-        let d = self.expand(knots, knot_step);
-        let mut reg = 0.0;
-        let m = knots.len();
-        for k in 0..m {
-            let second = knots[(k + m - 1) % m] - 2.0 * knots[k] + knots[(k + 1) % m];
-            reg += second * second;
-        }
-        self.lap_time_for(&d) + lam * reg
     }
 
     pub fn expand(&self, knots: &[f64], knot_step: usize) -> Vec<f64> {
@@ -722,5 +648,16 @@ impl RacingLine {
             x += self.length;
         }
         x
+    }
+
+    /// Distance from `a` forward to `b`; a point just behind is almost a lap ahead.
+    #[inline]
+    pub fn ds_ahead(&self, a: f64, b: f64) -> f64 {
+        let x = self.ds(a, b);
+        if x < 0.0 {
+            x + self.length
+        } else {
+            x
+        }
     }
 }
