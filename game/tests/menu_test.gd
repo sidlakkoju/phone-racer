@@ -161,7 +161,7 @@ func _initialize() -> void:
 	)
 	_queue(20, _shot.bind("settings"))
 	_queue(5, func() -> void:
-		if not Graphics.web() and not Graphics.mobile() and Graphics.env("GFX_SCALE") == "":
+		if not Graphics.web() and not Graphics.mobile() and not Graphics.forced("scale"):
 			var saved := drive.menu.settings().native_resolution
 			drive.menu.set_value("native_resolution", 0)
 			drive.settings_panel._act("native_resolution", 1)

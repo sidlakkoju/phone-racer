@@ -67,7 +67,7 @@ func _restore_display() -> void:
 		Engine.max_fps = prefs.desktop_limit
 	if prefs.desktop_vsync >= 0 and "--disable-vsync" not in _args:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if prefs.desktop_vsync else DisplayServer.VSYNC_DISABLED)
-	if _player and prefs.desktop_upscaling >= 0 and not Graphics.aa_forced():
+	if _player and prefs.desktop_upscaling >= 0 and not (Graphics.forced("aa") or Graphics.forced("scale")):
 		var state := _status()
 		var temporal := prefs.desktop_upscaling > 0
 		var flags := SR if prefs.desktop_upscaling == 2 else 0

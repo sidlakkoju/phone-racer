@@ -1644,7 +1644,7 @@ func _apply_frame_rate() -> void:
 ## Use the desktop window's full pixel grid without enabling Max's extra effects.
 ## Keep explicit benchmark overrides, the phones' own scale and the browser's frame guard in control.
 func apply_resolution() -> void:
-	if Graphics.web() or Graphics.mobile() or Graphics.env("GFX_SCALE") != "":
+	if Graphics.web() or Graphics.mobile() or Graphics.forced("scale"):
 		return
 	var native: bool = race.settings.native_resolution and Graphics.settings.aa != "fsr2"
 	view_3d().scaling_3d_scale = 1.0 if native else Graphics.settings.scale
