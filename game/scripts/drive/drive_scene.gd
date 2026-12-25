@@ -35,9 +35,8 @@ var _next: DriveScene
 var _next_track: RaceTrack
 var _next_line: RacingLine
 var _next_task := -1
-## The web build's pacer while it builds the next scene on the main thread (see
-## _paced_build), and how far it has got: 0 the track, 1 the racing line, 2 the
-## structures and furniture, 3 done.
+## Main-thread work starts at phase 0 on web and iPhone, or phase 2 after
+## a desktop worker finishes. Track, racing line, scenery, then done.
 var _pacer: BuildPacer
 var _paced_phase := 0
 var _next_args := {}
@@ -397,7 +396,7 @@ func track_build_progress() -> float:
 		return paced_progress(_next_track, _next_line, _paced_phase) * 0.95
 	var line := _next_line
 	if line != null:
-		return 0.62 + 0.28 * line.solve_progress
+		return 0.62 + 0.18 * line.solve_progress
 	return _next_track.build_progress * 0.62 / 0.8
 
 
@@ -479,6 +478,10 @@ func _paced_build(rt: RaceTrack, limits: CarLimits, pacer: BuildPacer) -> void:
 	_next_line = line
 	_paced_phase = 1
 	await line.build(true, false, pacer)
+	await _finish_track(rt, pacer)
+
+
+func _finish_track(rt: RaceTrack, pacer: BuildPacer) -> void:
 	_paced_phase = 2
 	await pacer.frame()
 	await rt.finish(pacer)
@@ -552,6 +555,12 @@ func _poll_build() -> bool:
 	else:
 		WorkerThreadPool.wait_for_task_completion(_next_task)
 		_next_task = -1
+		if _queued.is_empty():
+			_next_track.prepare_terrain_space()
+			# Keep the loading card live while the main thread places the scenery.
+			_pacer = BuildPacer.new()
+			_finish_track(_next_track, _pacer)
+			return false
 	if not _queued.is_empty():
 		var q := _queued
 		_queued = {}

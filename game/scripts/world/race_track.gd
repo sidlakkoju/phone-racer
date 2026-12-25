@@ -191,8 +191,7 @@ func _request_models() -> PackedStringArray:
 
 
 ## Structures and furniture. They make many rendering calls, each of which would wait a
-## frame on a worker thread, so they stay on the main thread: in _ready natively, and
-## before the node enters the tree for paced builds.
+## frame on a worker thread. Track changes pace these calls before tree entry.
 func finish(pacer: BuildPacer = null) -> void:
 	if crossings.size() > 0:
 		_stage(0.82, "Building bridges and tunnels")
@@ -542,6 +541,18 @@ func build_terrain_collision() -> void:
 	col.shape = shape
 	body.add_child(col)
 	add_child(body)
+
+
+## Cook the detached terrain on the main thread in its own frame before scenery
+## and tree entry. The project runs the physics server on the main thread.
+func prepare_terrain_space() -> void:
+	var body := get_node_or_null("TerrainBody") as StaticBody3D
+	if body == null:
+		return
+	var space := PhysicsServer3D.space_create()
+	PhysicsServer3D.body_set_space(body.get_rid(), space)
+	PhysicsServer3D.body_set_space(body.get_rid(), RID())
+	PhysicsServer3D.free_rid(space)
 
 
 func _build_shadow_caster() -> void:
