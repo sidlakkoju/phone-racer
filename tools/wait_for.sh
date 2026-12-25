@@ -13,7 +13,7 @@
 #
 # Use `cmd` rather than `until ! pgrep -f build_web.sh; do sleep 5; done`: that shell's
 # own command line contains the pattern, so pgrep always finds it and the loop never
-# ends. This skips itself and every process it was started from.
+# ends. This skips itself, every process it was started from, and other waiters.
 set -uo pipefail
 
 usage() { sed -n '4,8s/^# *//p' "$0" >&2; exit 2; }
@@ -30,18 +30,24 @@ while [[ -n $p && $p != 0 ]]; do
   p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
 done
 
-# The processes matching a pattern, without this script, its callers and its children.
+# The processes matching a pattern, without this script, its callers, and other waiters:
+# two agents waiting for the same build would otherwise wait for each other.
 matching() {
-  local pid parent
+  local pid args
   for pid in $(pgrep -f -- "$1"); do
     [[ $ancestors == *" $pid "* ]] && continue
-    parent=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
-    [[ -z $parent || $parent == "$$" || $parent == "$BASHPID" ]] && continue
+    args=$(ps -ww -o args= -p "$pid" 2>/dev/null)
+    [[ -z $args || $args == *wait_for.sh* || $args == *pgrep* ]] && continue
     printf '%s\n' "$pid"
   done
 }
 
-running() { kill -0 "$1" 2>/dev/null && [[ $(ps -o stat= -p "$1" 2>/dev/null) != Z* ]]; }
+# Not `kill -0`, which also fails for another user's process.
+running() {
+  local stat
+  stat=$(ps -o stat= -p "$1" 2>/dev/null)
+  [[ -n $stat && $stat != Z* ]]
+}
 
 ready() {
   case $what in
@@ -69,7 +75,10 @@ while true; do
   fi
   if (( SECONDS - started >= limit )); then
     echo "wait_for: gave up after ${limit}s waiting for: $what $*" >&2
-    [[ $what == cmd ]] && ps -o pid,etime,args -p "$(matching "$1" | paste -sd, -)" | cut -c1-140 | head -8 >&2
+    if [[ $what == cmd ]]; then
+      pids=$(matching "$1" | paste -sd, -)
+      [[ -n $pids ]] && ps -o pid,etime,args -p "$pids" | cut -c1-140 | head -8 >&2
+    fi
     exit 124
   fi
   sleep 0.5
