@@ -197,7 +197,6 @@ func _build(p: LocalPlayer) -> void:
 	p.hud.player = p
 	p.hud.car = p.car
 	p.hud.receiver = p.receiver
-	p.hud.camera = p.camera
 	p.hud.drive = drive
 	p.hud.visible = false
 	drive.hud.add_sibling(p.hud)
