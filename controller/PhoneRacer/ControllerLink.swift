@@ -176,7 +176,6 @@ final class ControllerLink: @unchecked Sendable {
     func pair(_ payload: PairingPayload) {
         lock.lock()
         let now = Self.nowMicros()
-        // The game keeps a phone it disconnected out by its session.
         let renew = disconnected || lastEcho == 0 || now - lastEcho > 1_000_000
         if renew { webSession = UInt64.random(in: 1 ... .max) }
         disconnected = false

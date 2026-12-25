@@ -373,7 +373,6 @@ func _pair_chip(y: float, linked: bool, tx: float) -> void:
 	_phone_chip = chip
 
 
-## Drawn last, so that a click outside the card closes it.
 func _phone_card(receiver: PhoneReceiver) -> void:
 	var open := _phone_open()
 	var k := spring("phone_card", 1.0 if open else 0.0, 20.0, 0.78)

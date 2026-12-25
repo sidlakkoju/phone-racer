@@ -412,8 +412,6 @@ func _take_input(packet: PackedByteArray, ip: String, from_port: int, arrival: i
 	return TYPE_ECHO if owns_input else TYPE_BUSY
 
 
-## A disconnected phone stays out until it reconnects with a new session. Phones from
-## before links have none, so they are let back in once they have been silent.
 func _is_blocked(peer: String, route: String, session: int, arrival: int) -> bool:
 	if _blocked.is_empty():
 		return false
