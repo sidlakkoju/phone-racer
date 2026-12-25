@@ -43,12 +43,13 @@ fi
 
 logs="$root/logs/tests"
 mkdir -p "$logs"
-users=$(mktemp -d)
+# On disk, not in /tmp, which is RAM on Linux.
+users=$(mktemp -d "$logs/users.XXXXXX") || exit 1
 trap 'rm -rf "$users"' EXIT
 trap 'exit 130' INT TERM
 
 run() {
-  local t=$1 log="$logs/$1.log" started=$SECONDS rc why=
+  local t=$1 log="$logs/$1.log" started=$SECONDS rc why= detail
   local limit=
   command -v timeout >/dev/null && limit="timeout -k 5 ${TIMEOUT:-300}"
   if [[ $(uname -s) == Linux ]]; then
@@ -61,12 +62,14 @@ run() {
   if (( rc == 124 || rc == 137 )); then why="timed out or was killed (exit $rc)"
   elif (( rc != 0 )); then why="exit $rc"
   elif grep -q "SCRIPT ERROR" "$log"; then why="script error"
-  elif grep -qE '(^|[^A-Za-z])FAIL([^A-Za-z]|$)' "$log"; then why="FAIL"
+  elif grep -qE '(^|[^A-Za-z])FAIL(ED)?([^A-Za-z]|$)' "$log"; then why="FAIL"
   elif ! grep -vqE '^(Initialize godot-rust|Godot Engine|WARNING|ERROR|   at:|[[:space:]]*$)' "$log"; then why="no output"
   fi
   if [[ -n $why ]]; then
-    printf 'FAIL  %-28s %3ds  %s, see %s\n' "$t" $(( SECONDS - started )) "$why" "logs/tests/$t.log"
-    grep -E 'FAIL|SCRIPT ERROR' "$log" | head -5 | sed 's/^/        /'
+    # Printed in one go, so tests that fail together don't mix their lines.
+    detail=$(grep -E 'FAIL|SCRIPT ERROR' "$log" | head -5 | sed 's/^/        /')
+    printf 'FAIL  %-28s %3ds  %s, see %s\n%s' "$t" $(( SECONDS - started )) "$why" \
+      "logs/tests/$t.log" "${detail:+$detail$'\n'}"
     return 1
   fi
   printf 'PASS  %-28s %3ds\n' "$t" $(( SECONDS - started ))
