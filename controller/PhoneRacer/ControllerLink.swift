@@ -118,9 +118,9 @@ final class ControllerLink: @unchecked Sendable {
     private var fly = false
     private var flightStick: SIMD2<Float>?
     private var absoluteRoll = false
+    private var lastInclination: Float = 0
     private var takeoffSteer = 0.0
     private var flyPressedAt: UInt64 = 0
-    private var lastInclination: Float = 0
     private var heading = 0.0
     private var lastMotion: TimeInterval?
     private var busy = false
