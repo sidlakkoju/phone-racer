@@ -12,10 +12,13 @@ typedef void (*racer_link_close)(void *ctx, uint64_t conn);
 typedef void (*racer_link_status)(void *ctx, uint8_t link_id, const char *text);
 
 enum { LinkP2P = 3, LinkBLE = 4, LinkCount = 5, HostIdSize = 8, MaxP2PConns = 8 };
-static const size_t MaxQueuedBytes = 4096;
+static const size_t MaxQueuedBytes = 32768;
+static const uint32_t MaxUnackedBytes = 8192;
 static const double ScanSeconds = 8, RestSeconds = 22, ConnectSeconds = 10, RelistenSeconds = 5, SteadySeconds = 5;
-static const double StopSeconds = 2;
+static const double StopSeconds = 2, RetrySeconds = 0.01;
+#ifndef RACER_LINKS_LOOPBACK
 static const char ServiceType[] = "_roadster-link._tcp";
+#endif
 static const uint8_t UUIDPrefix[] = {0x52, 0x52, 0x43, 0x4C, 0x4B, 0x31};
 static _Thread_local bool insideCallback;
 
@@ -128,14 +131,31 @@ static void after(double seconds, dispatch_queue_t queue, dispatch_block_t work)
 
 @implementation RacerNetworkConn {
     bool sending;
+    bool waiting;
 }
 
 - (void)perform:(dispatch_block_t)work {
     dispatch_async(queue, work);
 }
 
+- (bool)congested {
+    nw_protocol_metadata_t tcp = nw_connection_copy_protocol_metadata(connection, nw_protocol_copy_tcp_definition());
+    return tcp && nw_tcp_get_available_send_buffer(tcp) > MaxUnackedBytes;
+}
+
 - (void)flush {
-    if (sending || !opened) return;
+    if (sending || waiting || !opened) return;
+    if ([self congested]) {
+        waiting = true;
+        __weak RacerNetworkConn *weakSelf = self;
+        after(RetrySeconds, queue, ^{
+            RacerNetworkConn *me = weakSelf;
+            if (!me) return;
+            me->waiting = false;
+            [me flush];
+        });
+        return;
+    }
     NSData *message = [self front];
     if (!message) return;
     sending = true;
@@ -408,6 +428,7 @@ static void after(double seconds, dispatch_queue_t queue, dispatch_block_t work)
         [self onStreamThread:^{
             for (RacerConn *conn in [self connsOnLink:LinkBLE]) [self finish:conn];
             self->streamsStopped = true;
+            CFRunLoopStop(self->streamLoop);
         }];
     });
     if (!insideCallback) {
@@ -709,6 +730,7 @@ didOpenL2CAPChannel:(CBL2CAPChannel *)channel
                 CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1e9, true);
             }
         }
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, false);
         dispatch_group_leave(group);
     }];
     streamThread.name = @"racer.links.streams";
