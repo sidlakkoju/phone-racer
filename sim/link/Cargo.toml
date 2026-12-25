@@ -1,0 +1,11 @@
+[package]
+name = "racer_link"
+version = "0.1.0"
+edition = "2021"
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+libc = "0.2"
+
+# Vendored: libdbus is compiled in, so the game doesn't need it installed.
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus = { version = "0.9", features = ["vendored"] }
