@@ -11,7 +11,7 @@ The v1 body (boolean-cut subdivision cage) was dropped; v1 objects are kept hidd
 - `wheels2.py`: tyres plus centre-lock rim with 10 spokes that split into Y branches.
 - `interior2.py`, `branding2.py` (door script, crest and rear lettering) and `export2.py`.
 
-`rebuild.py` only rebuilds the body and `parts2`. Inside Blender, with `gt3rs.blend` open and `scripts/v2` on `sys.path`, the full order is `rebuild.build()`, `wheels2.build()`, `interior2.build()`, `branding2.build()`, then `export2.export()`. `branding2` needs the side photo from `reference/`, which is not in git.
+`rebuild.py` only rebuilds the body and `parts2`. Inside Blender, with `gt3rs.blend` open and `scripts/v2` on `sys.path`, the full order is `rebuild.build()`, `wheels2.build()`, `interior2.build()`, `branding2.build()`, then `export2.export()`. `branding2` cuts the door script from the side photo in `reference/`, which is not in git; without the photo it keeps the script already in `textures/decals_atlas.png`. `rebuild.renders()` and `rebuild.sils()` write to `renders/` (git-ignored), the folder `fullscore.py` and `zoomdiff.py` take as their first argument.
 
 A few shipped parts still come from the v1 scripts in `scripts/`. They are already in `gt3rs.blend`, so run these only to change them, with `scripts/` on `sys.path`:
 

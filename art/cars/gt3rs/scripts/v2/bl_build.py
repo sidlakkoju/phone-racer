@@ -1,7 +1,7 @@
-import sys, importlib
+import os, sys, importlib
 import bpy
 
-V2 = "/Users/siddharthlakkoju/Documents/Code/phone-racer/art/cars/gt3rs/scripts/v2"
+V2 = os.path.dirname(os.path.abspath(__file__))
 if V2 not in sys.path:
     sys.path.insert(0, V2)
 import cam as C

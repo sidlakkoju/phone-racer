@@ -1,7 +1,7 @@
-import json, math
+import json, math, os
 import numpy as np
 
-ROOT = "/Users/siddharthlakkoju/Documents/Code/phone-racer/art/cars/gt3rs"
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CAMS = ROOT + "/blueprint/cameras.json"
 
 
