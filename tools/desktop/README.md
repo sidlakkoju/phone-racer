@@ -2,9 +2,9 @@
 
 ## Automatic releases
 
-The [Desktop workflow](../../.github/workflows/desktop.yml) runs on pushes to `main` and on manual dispatch. The build jobs produce test exports with an ad-hoc signature on Mac. After the three builds pass, Linux and Windows publish first. Their release keeps the current Mac download and checksum.
+The [Desktop workflow](../../.github/workflows/desktop.yml) runs on manual dispatch and on pushes to `main` that change something it ships. Its `paths` list names those files. Add any new build input to it. The build jobs produce test exports with an ad-hoc signature on Mac. After the three builds pass, Linux and Windows publish first. Their release keeps the current Mac download and checksum and moves the `desktop` tag to the published commit. Publishing never goes back to a commit older than that tag. Later merges that ship nothing don't block it.
 
-When enabled, [Sign Mac export](../../.github/workflows/sign-mac.yml) takes the tested Mac ZIP from the same run on the tip of `main`. A GitHub-hosted Mac imports the signing identity into a temporary keychain. It signs the native library and app, submits them to Apple, staples the accepted ticket, verifies the repacked ZIP and removes the credentials. This job has read-only repository access. A separate Mac runner checks the signed artifact's ID and digest, team, bundle ID, signature, stapled ticket and Gatekeeper verdict before updating the download and checksums. Pull requests only build and test.
+When enabled, [Sign Mac export](../../.github/workflows/sign-mac.yml) takes the tested Mac ZIP from the same run while the `desktop` tag is at its commit. An installer must come from the tip of `main`. A GitHub-hosted Mac imports the signing identity into a temporary keychain. It signs the native library and app, submits them to Apple, staples the accepted ticket, verifies the repacked ZIP and removes the credentials. This job has read-only repository access. A separate Mac runner checks the signed artifact's ID and digest, team, bundle ID, signature, stapled ticket and Gatekeeper verdict before updating the download and checksums. Pull requests only build and test.
 
 ### One-time setup and rotation
 
@@ -22,7 +22,7 @@ When enabled, [Sign Mac export](../../.github/workflows/sign-mac.yml) takes the 
 
 4. Set the **repository variable** `MACOS_SIGNING_ENABLED` to `true`. Run Desktop on main and check the Mac asset label and SHA256SUMS on the [desktop release](https://github.com/sidlakkoju/roadster-racing/releases/tag/desktop). No personal Mac needs to be online. Disable the variable before rotating credentials, then enable it after replacing the matching secrets.
 
-A failed or disabled signing job leaves the previous Mac ZIP available. Check the submission ID with `xcrun notarytool log` for Apple rejections. Retry a failed job for the same main commit while its artifacts are available, or dispatch Desktop again on the latest main. A newer commit supersedes an older run. The workflow never submits an iOS build or publishes an installer.
+A failed or disabled signing job leaves the previous Mac ZIP available. Check the submission ID with `xcrun notarytool log` for Apple rejections. Retry a failed job for the same main commit while its artifacts are available, or dispatch Desktop again on the latest main. A newer published build supersedes an older run. The workflow never submits an iOS build or publishes an installer.
 
 ## Manual fallback
 
@@ -30,7 +30,7 @@ Disable automated signing and wait for running releases to finish before promoti
 
 On the release Mac, use a Developer ID Application identity for team P3X24UJSH2. This ZIP workflow does not need a Developer ID Installer certificate. Configure a notarytool keychain profile in NOTARY_PROFILE or use the existing team key in ~/.config/phone-racer/testflight. Keep the fallback signing key on the Mac.
 
-1. Use a clean checkout at the latest main commit. Wait for the Desktop workflow for that commit to finish. Download its Mac artifact from the trusted main run into an empty directory. Check the run's repository, branch, commit and artifact digest. Never sign a pull request artifact.
+1. Use a clean checkout at the `desktop` tag's commit, which can be older than the latest main: `git fetch --force origin tag desktop && git switch --detach desktop`. Wait for the Desktop workflow for that commit to finish. Download its Mac artifact from the trusted main run into an empty directory. Check the run's repository, branch, commit and artifact digest. Never sign a pull request artifact.
 2. Record the SHA-256 of the extracted ZIP. Run the following commands from the repository root with the ZIP path and digest set in the shell.
 
 ```sh

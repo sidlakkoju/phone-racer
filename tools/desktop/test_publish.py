@@ -47,9 +47,10 @@ for asset in assets:
 print(json.dumps(assets))
 PY
     ;;
-  *commits/main*)
-    if [[ -n ${STALE:-} ]] && grep -q 'release upload' log; then echo newer; else echo "$GITHUB_SHA"; fi;;
-  *git/ref/tags*) echo "${DESKTOP_SHA:-$GITHUB_SHA}";;
+  *git/ref/tags/desktop*) printf 'e%.0s' {1..40};;
+  */compare/*)
+    [[ $* == *"/compare/$(printf 'e%.0s' {1..40})...$GITHUB_SHA "* ]]
+    if grep -q 'release upload' log; then echo "${AFTER-$BEFORE}"; else echo "$BEFORE"; fi;;
 esac
 """)
         for name in NAMES[:-1]:
@@ -61,8 +62,10 @@ esac
         for directory in [dist, root]:
             (directory / "assets").write_text(json.dumps(assets))
 
+        env["BEFORE"] = "ahead"
         run("publish.sh")
         log = (dist / "log").read_text()
+        assert "refs/tags/desktop -f sha=" + "a"*40 in log
         assert "next-232-1-" + MAC not in log and "Notarized " + "b"*40 in log
         assert "2"*64 + "  " + MAC in (dist / "SHA256SUMS").read_text()
 
@@ -70,21 +73,37 @@ esac
         for cmd in ["codesign", "spctl", "xcrun", "ditto"]:
             mock(cmd, "exit 0")
         (dist / "log").unlink()
+        env["BEFORE"] = "identical"
         run("publish.sh", "--mac-only", dist)
         log = (dist / "log").read_text()
         assert "label=Notarized" in log and "next-232-1-" + MAC in log
         assert "next-232-1-" + NAMES[0] not in log
         assert hashlib.sha256((dist / MAC).read_bytes()).hexdigest() in (dist / "SHA256SUMS").read_text()
-        for name, value, success in [("CORRUPT", "yes", False), ("STALE", "yes", True),
-                                     ("DESKTOP_SHA", "e"*40, False)]:
-            env[name] = value
-            (dist / "log").write_text("")
-            run("publish.sh", "--mac-only", dist, success=success)
-            log = (dist / "log").read_text()
-            assert "PATCH" not in log and "release edit" not in log
-            if name == "STALE":
-                assert log.count("DELETE") == 2
-            del env[name]
+        # This commit against the published one, before and after the upload.
+        # Empty is a failed API call.
+        both, mac_only = [(), ("--mac-only", dist)], [("--mac-only", dist)]
+        for modes, change, success, uploaded in [
+                (both, dict(CORRUPT="yes"), False, True),
+                (both, dict(BEFORE="behind"), True, False),
+                (both, dict(BEFORE="diverged"), False, False),
+                (both, dict(BEFORE=""), False, False),
+                (mac_only, dict(BEFORE="ahead"), False, False),
+                (both, dict(AFTER="behind"), True, True),
+                (both, dict(AFTER="diverged"), False, True),
+                (both, dict(AFTER=""), False, True),
+                (mac_only, dict(AFTER="ahead"), False, True)]:
+            for args in modes:
+                (dist / "log").write_text("")
+                saved = dict(env)
+                env.update(change)
+                run("publish.sh", *args, success=success)
+                env.clear()
+                env.update(saved)
+                log = (dist / "log").read_text()
+                assert "PATCH" not in log and "release edit" not in log
+                assert ("release upload" in log) == uploaded
+                staged = 2 if args else 3
+                assert log.count("DELETE") == (staged if success and uploaded else 0)
         (dist / "log").write_text("")
         env["FAIL_RENAME"] = "1"
         run("publish.sh", "--mac-only", dist, success=False)
