@@ -44,7 +44,7 @@ The echo (type 2) grows from 24 to 32 bytes when the input packet has a session:
 
 Clock offset: for each echo, `arrival - (sent + received - hold) / 2`. The phone keeps the offset from the echo with the lowest round trip of the last few seconds. Its error is at most half that round trip.
 
-**Input latency** is `arrival - (event time + offset)`: from the touch or motion sample to the game's receiver.
+**Input latency** is `arrival - (event time + offset)`: from the touch or motion sample to the game's receiver. The app's Diagnostics count touches only. The game's log has both.
 
 ## Streams (usb, p2p over TCP, ble)
 

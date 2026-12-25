@@ -43,7 +43,7 @@ def main():
                 delays.setdefault("used", []).append(us / 1000)
     for link, ms in delays.items():
         ms.sort()
-        print(f"touch to game, {link:4} p50 {pct(ms, .5):.2f}  p95 {pct(ms, .95):.2f}  p99 {pct(ms, .99):.2f} ms  ({len(ms)} packets)")
+        print(f"touch or tilt to game, {link:4} p50 {pct(ms, .5):.2f}  p95 {pct(ms, .95):.2f}  p99 {pct(ms, .99):.2f} ms  ({len(ms)} packets)")
     rows = first
 
     arrival = [int(r["arrival_us"]) for r in rows]

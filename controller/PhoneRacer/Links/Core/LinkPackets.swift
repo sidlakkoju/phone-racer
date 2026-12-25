@@ -78,6 +78,8 @@ struct InputPacket: Equatable {
     var stickX: Float = 0
     var stickY: Float = 0
     var eventAt: UInt64 = 0
+    /// `eventAt` is a touch's own time. Not sent.
+    var fromTouch = false
 
     func encoded(session: UInt64, link: UInt8, standby: Bool, clockOffset: Int64?) -> Data {
         var data = LinkWire.header(LinkWire.typeInput)

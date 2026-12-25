@@ -39,6 +39,14 @@ final class ClockAndQueueTests: XCTestCase {
         XCTAssertEqual(meter.summary(.usb)?.p50Ms, 3)
     }
 
+    func testOnlyTouchesCountForTheDelay() {
+        var events = EventLog()
+        events.note(InputPacket(seq: 1, eventAt: 1_000))
+        events.note(InputPacket(seq: 2, eventAt: 2_000, fromTouch: true))
+        XCTAssertNil(events.eventAt(1))
+        XCTAssertEqual(events.eventAt(2), 2_000)
+    }
+
     func testSampleTimesThatMakeNoSenseBecomeNow() {
         XCTAssertEqual(SampleTime.micros(10, now: 10_004_000), 10_000_000)
         XCTAssertEqual(SampleTime.micros(10.1, now: 10_004_000), 10_004_000)

@@ -477,7 +477,8 @@ final class ControllerLink: @unchecked Sendable {
             orbitYaw: yaw, orbitPitch: pitch, orbitZoom: zoom,
             inclination: rocket ? inclination : 0, heading: rocket ? bearing : 0,
             stickX: stick?.x ?? 0, stickY: stick?.y ?? 0,
-            eventAt: SampleTime.micros(motion?.timestamp ?? sampledAt, now: now)
+            eventAt: SampleTime.micros(motion?.timestamp ?? sampledAt, now: now),
+            fromTouch: sampledAt != nil
         )
         if let web {
             web.send(input.encoded(session: webSession, link: 0, standby: false, clockOffset: nil))

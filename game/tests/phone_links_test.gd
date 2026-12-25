@@ -100,13 +100,21 @@ func _run() -> void:
 	await _send(usb, _packet(13, 0.0, SESSION, 1))
 	_check(receiver.link == "lan" and is_equal_approx(receiver.throttle, 0.6), "a late packet from the old link changes nothing")
 
+	# A link that stalled for seconds delivers what it held back.
+	await _send(lan, _packet(1000, 0.6, SESSION, 2))
+	count = receiver.received
+	await _send(usb, _packet(14, 0.0, SESSION, 1, STANDBY))
+	_check(is_equal_approx(receiver.throttle, 0.6) and receiver.received == count, "nor does one held back for seconds")
+	await _send(lan, _packet(1001, 0.65, SESSION, 2))
+	_check(is_equal_approx(receiver.throttle, 0.65), "and new input still arrives after it")
+
 	# Plugged in again: Wi-Fi is quicker this once, so the same packet arrives there first.
-	lan.put_packet(_packet(15, 0.7, SESSION, 2, STANDBY))
+	lan.put_packet(_packet(1002, 0.7, SESSION, 2, STANDBY))
 	OS.delay_msec(20)
-	await _send(usb, _packet(15, 0.7, SESSION, 1))
+	await _send(usb, _packet(1002, 0.7, SESSION, 1))
 	_check(receiver.link == "usb", "a link becomes the route even if its packet came second")
 
-	await _send(lan, _packet(900, 1.0, 77, 2))
+	await _send(lan, _packet(1900, 1.0, 77, 2))
 	_check(is_equal_approx(receiver.throttle, 0.7) and receiver.link == "usb", "another phone can't take over from a live one")
 
 	receiver._mutex.lock()
@@ -114,7 +122,7 @@ func _run() -> void:
 	receiver._mutex.unlock()
 	var shift := 5000000
 	for i in 40:
-		await _send_quick(usb, _packet(20 + i, 0.5, SESSION, 1, CLOCK, Time.get_ticks_usec() - 4000 - shift, shift))
+		await _send_quick(usb, _packet(1010 + i, 0.5, SESSION, 1, CLOCK, Time.get_ticks_usec() - 4000 - shift, shift))
 	var stats: Dictionary = receiver.latencies().get("usb", {})
 	_check(stats.get("n", 0) == 40 and stats["p50"] >= 4.0 and stats["p50"] < 6.0, "input latency counts from the touch, on the game's clock (%s)" % stats)
 

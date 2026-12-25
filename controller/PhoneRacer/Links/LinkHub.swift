@@ -72,7 +72,7 @@ final class LinkHub: @unchecked Sendable {
 
     func send(_ packet: InputPacket) {
         lock.lock()
-        events.note(seq: packet.seq, eventAt: packet.eventAt)
+        events.note(packet)
         let routes = selector.route(now: packet.sentAt)
         let hedging = selector.hedging
         lastSent = (packet.seq, routes.filter { !$0.standby || hedging }.map(\.id))

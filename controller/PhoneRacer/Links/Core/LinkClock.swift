@@ -90,6 +90,11 @@ struct EventLog {
     private static let size = 1024
     private var slots = [(seq: UInt32, eventAt: UInt64)?](repeating: nil, count: EventLog.size)
 
+    /// Tilt goes out 100 times a second and would hide the delay of the touches.
+    mutating func note(_ input: InputPacket) {
+        if input.fromTouch { note(seq: input.seq, eventAt: input.eventAt) }
+    }
+
     mutating func note(seq: UInt32, eventAt: UInt64) {
         slots[Int(seq) % Self.size] = (seq, eventAt)
     }

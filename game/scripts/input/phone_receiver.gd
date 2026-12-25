@@ -283,7 +283,8 @@ func _receive_loop() -> void:
 			_udp.put_packet(item[2])
 			dest_ip = ""
 		if _udp.get_available_packet_count() == 0:
-			_udp.wait()
+			if _udp.wait() != OK:
+				OS.delay_msec(1)
 			continue
 		while _udp.get_available_packet_count() > 0:
 			var packet := _udp.get_packet()
@@ -428,7 +429,8 @@ func _ingest(packet: PackedByteArray, seq: int, phone_time: int, arrival: int, p
 		if ahead == 0:
 			return false
 		if ahead >= SEQ_HALF:
-			if SEQ_MOD - ahead > SESSION_RESET_BACKSTEP:
+			# A phone with a session never counts back, so there it is only a late packet.
+			if SEQ_MOD - ahead > SESSION_RESET_BACKSTEP and _session(packet) == 0:
 				new_session = true
 			else:
 				_out_of_order += 1
