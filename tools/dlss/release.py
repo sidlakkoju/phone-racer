@@ -53,8 +53,9 @@ def build():
     platform = "windows" if WINDOWS else "linuxbsd"
     settings = (["use_mingw=no", "use_static_cpp=yes", "debug_crt=no", "d3d12=no"]
                 if WINDOWS else ["use_llvm=yes", "linker=lld", "wayland=yes", "accesskit=no"])
-    # Reuses every object whose sources, flags and compiler are unchanged.
-    objects = os.environ.get("PHONE_RACER_DLSS_CACHE")
+    # Reuses every object whose sources, flags and compiler are unchanged. Give it a
+    # folder of its own: past the limit (in GiB), Godot deletes the oldest files in it.
+    objects = os.environ.get("PHONE_RACER_DLSS_OBJECTS")
     if objects:
         settings += [f"cache_path={Path(objects).resolve().as_posix()}", "cache_limit=1"]
     subprocess.run([sys.executable, "-m", "SCons", f"platform={platform}", "target=template_release",

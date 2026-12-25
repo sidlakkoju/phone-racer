@@ -245,7 +245,7 @@ jobs:
       - name: Build the Vulkan player with DLSS Super Resolution
         if: runner.os != 'macOS' && steps.player.outputs.cache-hit != 'true'
         env:
-          PHONE_RACER_DLSS_CACHE: build/dlss-objects
+          PHONE_RACER_DLSS_OBJECTS: build/dlss-objects
         run: |
           python -m pip install scons==4.11.1 zstandard==0.26.0
           python tools/dlss/release.py
