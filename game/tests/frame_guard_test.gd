@@ -1,4 +1,5 @@
 extends SceneTree
+##   PHONE_RACER_PORT=0 godot --headless --fixed-fps 120 --path . --script res://tests/frame_guard_test.gd
 
 var failures := 0
 
@@ -21,6 +22,7 @@ func _go() -> void:
 	for i in 5:
 		await process_frame
 	var d := DriveScene.current
+	_check("--fixed-fps" in NativeDevice.launch_args() and "--fixed-fps" not in OS.get_cmdline_args(), "the game sees the launch flags Godot keeps to itself")
 	d.set_frame_rate(60)
 	_check(Engine.max_fps == 60, "the 60 fps setting caps the frame rate")
 	d.set_frame_rate(120)
