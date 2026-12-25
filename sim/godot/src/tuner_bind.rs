@@ -9,6 +9,17 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
+/// Cancelled workers finishing their last simulation.
+static STOPPING: Mutex<Vec<JoinHandle<()>>> = Mutex::new(Vec::new());
+
+/// Waits for cancelled workers. Their code goes away when the library unloads.
+pub fn join_stopping() {
+    let handles = std::mem::take(&mut *STOPPING.lock().unwrap());
+    for h in handles {
+        let _ = h.join();
+    }
+}
+
 #[derive(Default)]
 struct Status {
     phase: String,
@@ -89,6 +100,9 @@ fn run(ctx: Ctx, base: TrackTune, out: PathBuf, line_gens: usize, robust_gens: u
         Some(false) => return finish(&status, false, "level calibration failed", 0.0),
         Some(true) => {}
     }
+    if ctx.control.cancelled() {
+        return finish(&status, false, "cancelled", 0.0);
+    }
     tune.signature = base.signature.clone();
     tune.tire_grip = ctx.tuning.tire_grip;
     match tune.write_tres(&out) {
@@ -131,13 +145,17 @@ impl NativeTuner {
         true
     }
 
+    /// Returns at once. The worker only stops between simulations, or after solving
+    /// the racing line, which is too long to hold up a frame.
     #[func]
     fn cancel(&mut self) {
         if let Some(c) = self.control.take() {
             c.cancel();
         }
         if let Some(h) = self.handle.take() {
-            let _ = h.join();
+            let mut stopping = STOPPING.lock().unwrap();
+            stopping.retain(|h| !h.is_finished());
+            stopping.push(h);
         }
     }
 
