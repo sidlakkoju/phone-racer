@@ -14,7 +14,7 @@ The resources' bytes are unchanged once decompressed.
 
 Godot decompresses a whole block to read any part of it, so asking a large model for
 its dependencies decompresses all of it. --block-size splits larger files into blocks
-of that many bytes: the desktop packs use 1 MiB (tools/build_desktop.py), the web
+of that many bytes: the desktop packs use 256 KiB (tools/build_desktop.py), the web
 packs a single block (tools/build_web.sh).
 
 Needs the zstd command-line tool or Python 3.14's compression.zstd. Without either

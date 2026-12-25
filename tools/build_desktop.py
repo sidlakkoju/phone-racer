@@ -114,8 +114,9 @@ def recompress():
     """Rewrite the pack's compressed resources in larger blocks, so the ZIP shrinks."""
     pack = next((PLAYER / "Contents/Resources" if MAC else OUT).glob("*.pck"))
     # Reading a model's dependencies in the garage decompresses its first block, on the
-    # main thread: 1 MiB is nearly as small as whole files and takes a fraction of the time.
-    run(sys.executable, ROOT / "tools/web/reblock_pack.py", "--block-size", str(1 << 20), pack)
+    # main thread. 256 KiB blocks save most of what 1 MiB ones do and add about 0.3 ms
+    # to that for the roadster instead of 1.8.
+    run(sys.executable, ROOT / "tools/web/reblock_pack.py", "--block-size", str(256 << 10), pack)
     if MAC:
         # The app's signature covers the pack. Nested code keeps its own.
         run("codesign", "--force", "--sign", "-", "--preserve-metadata=entitlements", PLAYER)

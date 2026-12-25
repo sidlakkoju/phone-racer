@@ -98,6 +98,11 @@ class ReblockPack(unittest.TestCase):
         self.assertEqual(len(blocks(files(path)[b"%d.scn\0" % (2 * MIB)][1])[1]), 3)
         self.assertEqual(path.read_bytes(), self.reblocked("b.pck", "--block-size", str(MIB)).read_bytes())
 
+    def test_blocks_of_256_kib(self):
+        path = self.reblocked("desktop.pck", "--block-size", str(MIB // 4))
+        check(self.pack, path, MIB // 4)
+        self.assertEqual(len(blocks(files(path)[b"%d.scn\0" % MIB][1])[1]), 5)
+
     def test_one_block_by_default(self):
         new = files(self.reblocked("web.pck"))
         for name, raw in self.raw.items():
