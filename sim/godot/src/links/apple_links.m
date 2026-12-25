@@ -14,7 +14,12 @@ typedef void (*racer_link_status)(void *ctx, uint8_t link_id, const char *text);
 enum { LinkP2P = 3, LinkBLE = 4, LinkCount = 5, HostIdSize = 8, MaxP2PConns = 8 };
 static const size_t MaxQueuedBytes = 32768;
 static const uint32_t MaxUnackedBytes = 8192;
-static const double ScanSeconds = 8, RestSeconds = 22, ConnectSeconds = 10, RelistenSeconds = 5, SteadySeconds = 5;
+#ifdef RACER_LINKS_LOOPBACK
+static const double ScanSeconds = 0.16, RestSeconds = 0.44, ConnectSeconds = 0.2, SteadySeconds = 0.1;
+#else
+static const double ScanSeconds = 8, RestSeconds = 22, ConnectSeconds = 10, SteadySeconds = 5;
+#endif
+static const double RelistenSeconds = 5;
 static const double StopSeconds = 2, RetrySeconds = 0.01;
 #ifndef RACER_LINKS_LOOPBACK
 static const char ServiceType[] = "_roadster-link._tcp";
@@ -745,6 +750,18 @@ didOpenL2CAPChannel:(CBL2CAPChannel *)channel
 }
 
 #ifdef RACER_LINKS_LOOPBACK
+- (void)useCentral:(CBCentralManager *)manager {
+    dispatch_sync(radioQueue, ^{
+        self->central = manager;
+        manager.delegate = self;
+        [self centralManagerDidUpdateState:manager];
+    });
+}
+
+- (void)onRadio:(void (^NS_NOESCAPE)(void))work {
+    dispatch_sync(radioQueue, work);
+}
+
 - (void)adoptSocket:(int)fd {
     dispatch_async(radioQueue, ^{
         CFReadStreamRef input;
@@ -799,5 +816,13 @@ void racer_links_stop(void *handle) {
 #ifdef RACER_LINKS_LOOPBACK
 void racer_links_adopt_socket(void *handle, int fd) {
     [(__bridge RacerLinks *)handle adoptSocket:fd];
+}
+
+void racer_links_use_central(void *handle, void *manager) {
+    [(__bridge RacerLinks *)handle useCentral:(__bridge CBCentralManager *)manager];
+}
+
+void racer_links_on_radio(void *handle, void (^NS_NOESCAPE work)(void)) {
+    [(__bridge RacerLinks *)handle onRadio:work];
 }
 #endif
