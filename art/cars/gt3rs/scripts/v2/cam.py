@@ -39,14 +39,6 @@ class Cam:
         q = np.c_[(uv[:, 0] - self.cx) / self.f, np.ones(len(uv)), -(uv[:, 1] - self.cy) / self.f]
         return q @ self.R().T
 
-    def backproject(self, uv, axis, value):
-        dirs = self.ray(uv)
-        t = (value - self.pos[axis]) / dirs[:, axis]
-        return self.pos + dirs * t[:, None]
-
-    def params(self):
-        return [*self.pos, self.yaw, self.pitch, self.roll, self.f, self.cx, self.cy]
-
     def to_dict(self):
         return dict(pos=list(map(float, self.pos)), yaw=self.yaw, pitch=self.pitch, roll=self.roll, f=self.f, cx=self.cx, cy=self.cy, w=self.w, h=self.h, name=self.name)
 

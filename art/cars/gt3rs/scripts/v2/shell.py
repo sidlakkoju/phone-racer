@@ -54,11 +54,9 @@ class Shell:
             out[i] = sp(np.interp(vf[i], np.arange(self.ns), t))[0]
         return out
 
-    def eval_grid(self, mu=4, mv=4, us=None, vs=None):
-        if us is None:
-            us = np.linspace(0, self.nr - 1, (self.nr - 1) * mu + 1)
-        if vs is None:
-            vs = np.linspace(0, self.ns - 1, (self.ns - 1) * mv + 1)
+    def eval_grid(self, mu=4, mv=4):
+        us = np.linspace(0, self.nr - 1, (self.nr - 1) * mu + 1)
+        vs = np.linspace(0, self.ns - 1, (self.ns - 1) * mv + 1)
         Q = self.stringers_at(us)
         G = np.zeros((len(us), len(vs), 3))
         for i in range(len(us)):

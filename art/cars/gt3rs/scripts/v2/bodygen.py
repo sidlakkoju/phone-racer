@@ -1,24 +1,22 @@
-import sys, importlib
+import importlib
 import numpy as np
 import bpy, bmesh
 from mathutils import Vector
 
-import spline, shell, design, edits, cam as C, trim, features, trimtest, bl_build as B
+import spline, shell, design, cam as C, trim, features, trimtest, bl_build as B
 
 MU = 6
 MV = 6
 GAP = 0.0036
 DEPTH = 0.010
-REGION_MATS = {"paint": "paint", "glass": "glass", "intake": "trim_black", "tail": "lights", "lamp": "glass", "black": "trim_black", "carbon": "carbon", "grille": "trim_black", "frit": "trim_black"}
 
 
 def reload_all():
-    for m in (spline, shell, edits, design, C, trim, features, trimtest):
+    for m in (spline, shell, design, C, trim, features, trimtest):
         importlib.reload(m)
 
 
 def analytic_normals(sh, UF, VF, eps=0.02):
-    n = len(UF)
     nu = sh.nr - 1; nv = sh.ns - 1
     u0 = np.clip(UF - eps, 0, nu); u1 = np.clip(UF + eps, 0, nu)
     v0 = np.clip(VF - eps, 0, nv); v1 = np.clip(VF + eps, 0, nv)
@@ -31,7 +29,7 @@ def analytic_normals(sh, UF, VF, eps=0.02):
 
 def half_surface():
     sh = design.make()
-    us, vs, G, lat, polys = trimtest.build_lattice(sh, MU, MV)
+    us, vs, G, lat = trimtest.build_lattice(sh, MU, MV)
     nu, nv = G.shape[:2]
     Pidx = lat.P.copy()
     V = G.copy()
@@ -114,7 +112,6 @@ def make_object(name, V, N, faces, mats, face_mat=None, coll="car"):
     if face_mat is not None:
         me.polygons.foreach_set("material_index", list(face_mat))
     me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
-    me["src_normals"] = 1
     ob = bpy.data.objects.get(name)
     if ob is None:
         ob = bpy.data.objects.new(name, me)
@@ -144,8 +141,6 @@ def add_gaps(ob, nrm, seam_keys_pos, gap=GAP, depth=DEPTH, flange_mat=1, open_de
         k = tuple(sorted((key(e.verts[0].co), key(e.verts[1].co))))
         if crease_pos and k in crease_pos:
             e.smooth = False
-    pre_boundary = {e for e in bm.edges if e.is_boundary}
-    pre_keys = {tuple(sorted((key(e.verts[0].co), key(e.verts[1].co)))) for e in pre_boundary}
     if seam_edges:
         bmesh.ops.split_edges(bm, edges=seam_edges)
     bm.verts.ensure_lookup_table(); bm.edges.ensure_lookup_table(); bm.faces.ensure_lookup_table()
@@ -192,8 +187,6 @@ def add_gaps(ob, nrm, seam_keys_pos, gap=GAP, depth=DEPTH, flange_mat=1, open_de
             f.smooth = False
     extrude(seam_b, depth, flange_mat)
     extrude(open_b, open_depth, 0)
-    bm.verts.ensure_lookup_table()
-    orig = [v[lay] for v in bm.verts]
     bm.normal_update()
     bm.to_mesh(me); bm.free()
     me.update()
@@ -217,7 +210,7 @@ def pocket(V, N, faces, depth, taper=0.0):
     cen = V[used].mean(axis=0)
     newV = V[used] - N[used] * depth
     if taper:
-        newV = newV + (cen - newV) * taper * np.array([1, 1, 1])
+        newV = newV + (cen - newV) * taper
     V2 = np.concatenate([V, newV]); N2 = np.concatenate([N, N[used]])
     floor = [[remap[i] for i in f] for f in faces]
     walls = []
@@ -240,7 +233,7 @@ def frit_split(faces):
     return [1 if any(i in bv for i in f) else 0 for f in faces]
 
 
-def simple_object(name, V, N, parts, coll="car", flat_from=None):
+def simple_object(name, V, N, parts, coll="car"):
     faces = []; fm = []; mats = []
     for mat, fs in parts:
         if mat not in mats:
@@ -250,16 +243,6 @@ def simple_object(name, V, N, parts, coll="car", flat_from=None):
     me = ob.data
     me.normals_split_custom_set_from_vertices([tuple(x) for x in nrm])
     return ob
-
-
-def weld_split_normals(ob, angle=0.6):
-    me = ob.data
-    for p in me.polygons:
-        p.use_smooth = True
-    try:
-        me.use_auto_smooth = True
-    except Exception:
-        pass
 
 
 def plain_object(name, V, parts, coll="car", smooth_angle=None):
@@ -274,14 +257,11 @@ def plain_object(name, V, parts, coll="car", smooth_angle=None):
     if smooth_angle is None:
         me.polygons.foreach_set("use_smooth", [False] * len(me.polygons))
     else:
-        try:
-            me.shade_auto_smooth(use_auto_smooth=True, auto_smooth_angle=smooth_angle)
-        except Exception:
-            bpy.context.view_layer.objects.active = ob
-            for o in bpy.context.selected_objects:
-                o.select_set(False)
-            ob.select_set(True)
-            bpy.ops.object.shade_smooth_by_angle(angle=smooth_angle)
+        bpy.context.view_layer.objects.active = ob
+        for o in bpy.context.selected_objects:
+            o.select_set(False)
+        ob.select_set(True)
+        bpy.ops.object.shade_smooth_by_angle(angle=smooth_angle)
     return ob
 
 
@@ -319,7 +299,7 @@ def build():
             glass_parts.append(("lens", fs))
             if r == "lamp":
                 used, w = dome(V, fs, 0.022)
-                Vg[used] = V[used] + np.sign(V[used][:, 1:2]) * 0 + np.array([0.0, 1.0, 0.0]) * w[:, None]
+                Vg[used] = V[used] + np.array([0.0, 1.0, 0.0]) * w[:, None]
     if glass_parts:
         simple_object("glass", Vg, N, glass_parts)
     black_parts = []
@@ -345,7 +325,6 @@ def build():
             fl.append((mat, fs))
     if fl:
         simple_object("body_trim", V, N, fl)
-    H["V_full"] = V; H["N_full"] = N; H["faces_full"] = faces; H["reg_full"] = reg
     build.last = H
     out["regions"] = {k: len(v) for k, v in groups.items()}
     return out

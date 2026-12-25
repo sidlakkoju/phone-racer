@@ -1,11 +1,11 @@
 import numpy as np
 
 
-def _nat(t, y, d0=None, d1=None):
+def _nat(t, y, d0=None):
     n = len(t)
     y = np.asarray(y, float)
     if n == 2:
-        if d0 is None and d1 is None:
+        if d0 is None:
             m = (y[1] - y[0]) / (t[1] - t[0])
             return np.array([m, m])
     h = np.diff(t)
@@ -21,26 +21,21 @@ def _nat(t, y, d0=None, d1=None):
         b[0] = 3 * (y[1] - y[0]) / h[0]
     else:
         A[0, 0] = 1; b[0] = d0
-    if d1 is None:
-        A[-1, -1] = 2; A[-1, -2] = 1
-        b[-1] = 3 * (y[-1] - y[-2]) / h[-1]
-    else:
-        A[-1, -1] = 1; b[-1] = d1
+    A[-1, -1] = 2; A[-1, -2] = 1
+    b[-1] = 3 * (y[-1] - y[-2]) / h[-1]
     return np.linalg.solve(A, b)
 
 
 class Spline:
-    def __init__(self, t, y, breaks=(), d0=None, d1=None):
+    def __init__(self, t, y, breaks=(), d0=None):
         self.t = np.asarray(t, float)
         self.y = np.asarray(y, float)
         n = len(self.t)
-        self.m = np.zeros_like(self.y)
         cuts = [0] + sorted(b for b in breaks if 0 < b < n - 1) + [n - 1]
-        self.mr = None
         ml = np.zeros_like(self.y)
         mr = np.zeros_like(self.y)
         for a, b in zip(cuts[:-1], cuts[1:]):
-            m = _nat(self.t[a:b + 1], self.y[a:b + 1], d0 if a == 0 else None, d1 if b == n - 1 else None)
+            m = _nat(self.t[a:b + 1], self.y[a:b + 1], d0 if a == 0 else None)
             mr[a:b] = m[:-1]
             ml[a + 1:b + 1] = m[1:]
         self.ml, self.mr = ml, mr

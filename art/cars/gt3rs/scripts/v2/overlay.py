@@ -1,4 +1,4 @@
-import sys, importlib
+import sys
 import numpy as np
 import imgtool as T, cam as C
 
@@ -8,7 +8,6 @@ PHOTOS = {
     "front": ROOT + "/reference/porsche/Studio_direkte_front_V1_1507_LR_highres.jpeg",
     "rear": ROOT + "/reference/porsche/Studio_direct_back_highres.jpeg",
     "high": ROOT + "/reference/porsche/Studio_4_front_high_V3_1507_highres.jpeg",
-    "low": ROOT + "/reference/porsche/Studio_3-4_front_low_highres.jpeg",
     "heck": ROOT + "/reference/porsche/Studio_3-4tel_Heck_V3_1707-2_highres.jpeg",
 }
 _cache = {}
@@ -20,7 +19,7 @@ def photo(name):
     return _cache[name]
 
 
-def wire(view, G, out, crop, scale=1.0, step_u=1, step_v=1, sides=(-1,), gamma=1.3, extra=None, mu=4, mv=4):
+def wire(view, G, out, crop, scale=1.0, step_u=1, step_v=1, sides=(-1,), gamma=1.3, mu=4, mv=4):
     cam = C.load_cams()[view]
     polys = []
     for sgn in sides:
@@ -39,9 +38,6 @@ def wire(view, G, out, crop, scale=1.0, step_u=1, step_v=1, sides=(-1,), gamma=1
     for uv, ci in polys:
         for a, b in zip(uv[:-1], uv[1:]):
             T.line(c, (a[0] - x0) * scale, (a[1] - y0) * scale, (b[0] - x0) * scale, (b[1] - y0) * scale, cols[ci])
-    for uv, col in (extra or []):
-        for a, b in zip(uv[:-1], uv[1:]):
-            T.line(c, (a[0] - x0) * scale, (a[1] - y0) * scale, (b[0] - x0) * scale, (b[1] - y0) * scale, col)
     step = 100
     gx = (x0 // step + 1) * step
     while gx < x1:

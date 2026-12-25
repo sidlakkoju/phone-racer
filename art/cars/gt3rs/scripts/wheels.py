@@ -1,9 +1,6 @@
-import bpy, bmesh, math
-import numpy as np
-from mathutils import Vector, Matrix
-import common, features
+import bmesh, math
+from mathutils import Vector
 from common import *
-from features import crspline
 
 SPEC = {
     "f": dict(R=0.350, W=0.275, rr=0.254, ah=0.127, hub=0.040, disc_r=0.204, disc_t=0.034, disc_a=0.020, cal_span=62, cal_side=-1),
@@ -39,109 +36,6 @@ def orient(faces, outward=True):
     if (d > 0) != outward:
         for g in faces:
             g.normal_flip()
-
-
-def tyre_profile(S):
-    R, W, rr, ah = S["R"], S["W"], S["rr"], S["ah"]
-    sh = R - rr
-    h = W / 2
-    half = [(0.0, R), (0.20 * W, R - 0.0008), (0.36 * W, R - 0.004), (0.44 * W, R - 0.012), (0.482 * W, R - 0.030),
-            (0.5 * W, R - 0.50 * sh), (0.492 * W, R - 0.72 * sh), (ah + 0.022, rr + 0.022), (ah + 0.012, rr + 0.006)]
-    sm = crspline(half, False, 3)
-    grooves = [0.055, 0.115] if W < 0.3 else [0.05, 0.115]
-    out = []
-    for a, r in sm:
-        out.append((a, r))
-    res = []
-    for a, r in out:
-        res.append((a, r))
-    full = [(-a, r) for a, r in reversed(res[1:])] + res
-    final = []
-    gw = 0.006
-    for i, (a, r) in enumerate(full):
-        final.append((a, r))
-    cut = []
-    for a, r in final:
-        cut.append((a, r))
-    result = []
-    gl = sorted([-g for g in grooves] + [0.0] + grooves)
-    pts = []
-    for a, r in cut:
-        if abs(a) < grooves[-1] + 0.02:
-            continue
-        pts.append((a, r))
-    left = [p for p in pts if p[0] < 0]
-    right = [p for p in pts if p[0] > 0]
-    mid = []
-    edge = grooves[-1] + 0.02
-    mid.append((-edge, R - 0.0006))
-    for g in gl:
-        mid += [(g - gw, R - 0.0003), (g - gw + 0.001, R - 0.007), (g + gw - 0.001, R - 0.007), (g + gw, R - 0.0003)]
-    mid.append((edge, R - 0.0006))
-    return left + mid + right
-
-
-def spoke(bm, a_hub, a_rim, r0, r1, ang0, ang1, w0, w1, depth0, depth1, mi, n=5):
-    secs = []
-    for k in range(n + 1):
-        t = k / n
-        r = r0 + (r1 - r0) * t
-        ang = ang0 + (ang1 - ang0) * (t ** 1.2)
-        a = a_hub + (a_rim - a_hub) * (t ** 1.6)
-        w = w0 + (w1 - w0) * t
-        d = depth0 + (depth1 - depth0) * t
-        c = Vector((0, math.cos(ang), math.sin(ang)))
-        tan = Vector((0, -math.sin(ang), math.cos(ang)))
-        base = c * r
-        pts = [base + tan * (-w / 2) + Vector((a, 0, 0)), base + tan * (w / 2) + Vector((a, 0, 0)),
-               base + tan * (w * 0.32) + Vector((a - d, 0, 0)), base + tan * (-w * 0.32) + Vector((a - d, 0, 0))]
-        secs.append([bm.verts.new(p) for p in pts])
-    fs = []
-    for k in range(n):
-        A, Bn = secs[k], secs[k + 1]
-        for i in range(4):
-            j = (i + 1) % 4
-            f = bm.faces.new((A[i], A[j], Bn[j], Bn[i]))
-            f.material_index = mi
-            fs.append(f)
-    return fs
-
-
-def build_wheel(S, name):
-    bm = bmesh.new()
-    R, W, rr, ah = S["R"], S["W"], S["rr"], S["ah"]
-    tf = lathe(bm, tyre_profile(S), SEG, 0)
-    orient(tf, True)
-    rim_prof = [(ah + 0.012, rr + 0.007), (ah + 0.014, rr - 0.002), (ah + 0.004, rr - 0.012), (ah - 0.012, rr - 0.019),
-                (ah - 0.05, rr - 0.027), (-ah + 0.03, rr - 0.032), (-ah - 0.006, rr - 0.012), (-ah - 0.012, rr + 0.006)]
-    rf = lathe(bm, rim_prof, SEG, 1)
-    orient(rf, False)
-    a_hub = ah - S["hub"]
-    a_rim = ah - 0.010
-    r_in = 0.070
-    r_out = rr - 0.017
-    hub_prof = [(a_hub - 0.05, 0.085), (a_hub - 0.012, 0.088), (a_hub + 0.002, 0.080), (a_hub + 0.006, 0.060), (a_hub + 0.006, 0.050)]
-    hf = lathe(bm, hub_prof, 28, 1)
-    orient(hf, True)
-    nut_prof = [(a_hub + 0.006, 0.050), (a_hub + 0.026, 0.047), (a_hub + 0.032, 0.040), (a_hub + 0.032, 0.033), (a_hub + 0.014, 0.030), (a_hub + 0.014, 0.0)]
-    nf = lathe(bm, nut_prof, 14, 1, smooth=False)
-    orient(nf, True)
-    nsp = 7
-    sf = []
-    for i in range(nsp):
-        base = 2 * math.pi * i / nsp + math.pi / 2
-        for s in (-1, 1):
-            sf += spoke(bm, a_hub - 0.004, a_rim, r_in, r_out, base + s * math.radians(7.5), base + s * math.radians(11.5),
-                        0.030, 0.020, 0.040, 0.030, 1)
-    bmesh.ops.recalc_face_normals(bm, faces=sf)
-    for f in sf:
-        f.smooth = False
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
-    ob = object_from_bmesh(name, bm)
-    bm.free()
-    ob.data.materials.append(mat("rubber"))
-    ob.data.materials.append(mat("rim"))
-    return ob
 
 
 def build_disc(S, name):
@@ -182,7 +76,7 @@ def build_caliper(S, name):
         ring = []
         for (aa, rad) in sec:
             rad2 = (r - 0.03) + (rad - (r - 0.03)) * sc
-            ring.append(bm.verts.new((aa, rad2 * math.cos(ang) * -1 if False else rad2 * math.cos(ang), rad2 * math.sin(ang))))
+            ring.append(bm.verts.new((aa, rad2 * math.cos(ang), rad2 * math.sin(ang))))
         rings.append(ring)
     m = len(sec)
     for k in range(n):
@@ -221,16 +115,12 @@ def build():
     out = {}
     for key, pos in POS.items():
         S = SPEC[key[0]]
-        w = build_wheel(S, "wheel_" + key)
         d = build_disc(S, "disc_" + key)
         c = build_caliper(S, "caliper_" + key)
-        for ob in (w, d, c):
+        for ob in (d, c):
             if key[1] == "l":
                 mirror_x(ob)
             ob.location = pos
             sharpen(ob)
-        cal = bpy.data.objects["caliper_" + key]
-        if key[1] == "l":
-            pass
-        out[key] = (tri_count(w), tri_count(d), tri_count(c))
+        out[key] = (tri_count(d), tri_count(c))
     return out

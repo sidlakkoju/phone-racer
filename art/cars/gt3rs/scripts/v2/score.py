@@ -1,9 +1,5 @@
-import sys, json
 import numpy as np
-import imgtool as T, cam as C
-from maskflood import fill_poly, boundary
-
-ROOT = C.ROOT
+from maskflood import fill_poly, boundary, erode, dilate
 
 
 def raster_ids(cam, quads, shape, scale):
@@ -25,21 +21,6 @@ def raster_ids(cam, quads, shape, scale):
     return ids
 
 
-def raster_quads(cam, quads, shape, scale):
-    m = np.zeros(shape, bool)
-    Pf = quads.reshape(-1, 3)
-    uv, d = cam.project(Pf)
-    uv = uv.reshape(-1, 4, 2) * scale
-    h, w = shape
-    for q in uv:
-        x0, x1 = q[:, 0].min(), q[:, 0].max()
-        y0, y1 = q[:, 1].min(), q[:, 1].max()
-        if x1 < 0 or y1 < 0 or x0 >= w or y0 >= h:
-            continue
-        fill_poly(m, q)
-    return m
-
-
 def grid_quads(G, sides=(1, -1)):
     out = []
     for s in sides:
@@ -50,16 +31,7 @@ def grid_quads(G, sides=(1, -1)):
 
 
 def close_mask(m, r=1):
-    a = m.copy()
-    for _ in range(r):
-        b = a.copy()
-        b[1:] |= a[:-1]; b[:-1] |= a[1:]; b[:, 1:] |= a[:, :-1]; b[:, :-1] |= a[:, 1:]
-        a = b
-    for _ in range(r):
-        b = a.copy()
-        b[1:] &= a[:-1]; b[:-1] &= a[1:]; b[:, 1:] &= a[:, :-1]; b[:, :-1] &= a[:, 1:]
-        a = b
-    return a
+    return erode(dilate(m, r), r)
 
 
 def nn_dist(A, B, chunk=2000):
@@ -79,11 +51,7 @@ def compare(ref, mod, valid=None):
         valid = np.ones_like(ref)
     a = ref & valid; b = mod & valid
     iou = (a & b).sum() / max(1, (a | b).sum())
-    vin = valid.copy()
-    for _ in range(3):
-        n = vin.copy()
-        n[1:] &= vin[:-1]; n[:-1] &= vin[1:]; n[:, 1:] &= vin[:, :-1]; n[:, :-1] &= vin[:, 1:]
-        vin = n
+    vin = erode(valid, 3)
     ba = boundary(a) & vin; bb = boundary(b) & vin
     pa = np.argwhere(ba)[:, ::-1]; pb = np.argwhere(bb)[:, ::-1]
     d_mod = nn_dist(pb, np.argwhere(boundary(a))[:, ::-1])
