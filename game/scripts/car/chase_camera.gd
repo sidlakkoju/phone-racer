@@ -710,14 +710,14 @@ func _update_lens(spd: float, k: float) -> void:
 		fov = next
 
 
-# v with its component along up removed, normalised (the heading in the
-# camera's ground plane); fallback where v is nearly parallel to up.
 ## slerp that leaves out turns too small to see. Between two nearly equal directions the
 ## engine's rotation axis is too short to normalise, and it logs an error every frame.
 static func _turn(from: Vector3, to: Vector3, weight: float) -> Vector3:
 	return to if from.is_equal_approx(to) else from.slerp(to, weight)
 
 
+# v with its component along up removed, normalised (the heading in the
+# camera's ground plane); fallback where v is nearly parallel to up.
 static func _across(v: Vector3, up: Vector3, fallback: Vector3) -> Vector3:
 	var f := v - up * v.dot(up)
 	return f.normalized() if f.length_squared() > 1e-4 else fallback
