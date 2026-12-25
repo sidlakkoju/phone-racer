@@ -108,6 +108,8 @@ func _initialize() -> void:
 	)
 	_queue(3, func() -> void:
 		_check(drive.pause_menu.focus == drive.pause_menu.items().size() - 2, "Up moves on from under a resting mouse")
+		# As a click on a row does: the menu closes before it draws again.
+		_point_at("pause:menu")
 		drive.time.resume()
 	)
 	_queue(5, func() -> void: drive.time.pause())

@@ -61,6 +61,7 @@ func _update(_delta: float) -> void:
 	if not visible or (not drive.players.can_add() if adding else not drive.players.phones().is_empty()):
 		pair_open = false
 	if not visible:
+		_pointed = false
 		springs.snap("pair_open", 0.0)
 	pair_presence = spring("pair_open", 1.0 if pair_open else 0.0, 15.0, 0.86)
 	_was_visible = visible
