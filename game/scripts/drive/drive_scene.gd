@@ -189,6 +189,7 @@ func _ready() -> void:
 	var saved := SavePath.read(TuningSchema.SHAPER_PATH)
 	shaper = load(saved) if ResourceLoader.exists(saved) else SteeringShaper.new()
 	receiver.process_physics_priority = -20
+	pairing.port = receiver.port
 	process_physics_priority = -10
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	track.process_mode = Node.PROCESS_MODE_PAUSABLE
