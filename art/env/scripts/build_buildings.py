@@ -1711,6 +1711,9 @@ def paddock_boxes(length=XT, garages=N, lounges=LOUNGES, trucks=TRUCKS):
     for k in range(0, garages, 3):
         x = k * G + 2.0
         out.append((x - 0.1, 2.9, 0, x + 0.1, 3.1, 6.0))
+    for k in range(0, garages, 5):
+        x = k * G + 6.0
+        out.append((x - 0.1, 36.1, 0, x + 0.1, 36.3, 6.0))
     for x in (-RETURN + 0.32, length + RETURN - 0.32):
         out.append((x - 0.3, -D + 0.75, 0.0, x + 0.3, 13.0, 2.5))
         out.append((x - 0.06, 13.0, 0.0, x + 0.06, PAD_D - 0.2, 2.5))

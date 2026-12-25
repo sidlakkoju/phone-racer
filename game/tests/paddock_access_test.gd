@@ -54,5 +54,21 @@ func _run() -> void:
 			push_error("Obstruction or uneven ground on the service lane at %s" % path[i])
 			failures += 1
 		samples += 1
+	# The paddock starts at the back wall of the garages, 12.5 m behind their doors.
+	var paddock := building * Transform3D(Basis.IDENTITY, Vector3(0, 0, -REAR))
+	# Both rows of paddock lamp posts stop a car (street_light in build_buildings.py).
+	var posts: Array[Vector3] = []
+	for x in range(2, int(length) - 10, 18):
+		posts.append(Vector3(x, 1, -3.0))
+	for x in range(6, int(length) - 10, 30):
+		posts.append(Vector3(x, 1, -36.2))
+	var point := PhysicsPointQueryParameters3D.new()
+	point.collision_mask = Car.WALL_LAYER
+	for post in posts:
+		point.position = paddock * post
+		if space.intersect_point(point, 1).is_empty():
+			push_error("No collision on the lamp post at %s" % post)
+			failures += 1
+		samples += 1
 	print("RESULT paddock access, %d samples, %d failures" % [samples, failures])
 	quit(int(failures != 0))
