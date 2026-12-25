@@ -317,31 +317,18 @@ try {
 	await plain.load(after);
 	assert.deepEqual(plain.requests.filter(name => !isList(name)), [after]);
 
-	// A pack an earlier version of the worker kept has no list. The next visit gets
-	// it in the background, once, even when the deployment has none.
-	const lists = { there: [serve, 1], missing: [onList(() => new Response('', { status: 404 })), 1], failing: [onList(() => new Response('', { status: 503 })), 3] };
-	for (const [what, [get, asked]] of Object.entries(lists)) {
-		const storage = new Map([[scope + after, new Response(read(after))]]);
-		const visits = [];
-		for (let i = 0; i < 3; i++) {
-			const s = session({ storage, get });
-			await s.load(after);
-			visits.push(...s.requests);
-		}
-		assert.deepEqual(visits, Array(asked).fill(after + '.parts.json'), what);
-	}
-	// The pack doesn't wait for that request, nor for the one after a cold download.
-	for (const storage of [new Map([[scope + after, new Response(read(after))]]), new Map()]) {
-		let answer;
-		const s = session({ storage, get: (name, headers) => isList(name) ? new Promise(resolve => { answer = resolve; }) : serve(name, headers) });
-		let done;
-		const loaded = s.load(after, () => { done = true; });
-		while (!answer) await new Promise(resolve => setTimeout(resolve, 5));
-		while (!done) await new Promise(resolve => setTimeout(resolve, 5));
-		answer(serve(after + '.parts.json', new Headers()));
-		await loaded;
-		assert.deepEqual(kept(storage), both(after));
-	}
+	// The pack doesn't wait for its list, and a visit that finds the pack asks for nothing.
+	const storage = new Map();
+	let answer, done;
+	const slow = session({ storage, get: (name, headers) => isList(name) ? new Promise(resolve => { answer = resolve; }) : serve(name, headers) });
+	const loaded = slow.load(after, () => { done = true; });
+	while (!answer || !done) await new Promise(resolve => setTimeout(resolve, 5));
+	answer(new Response('', { status: 404 })); // as from an older deployment
+	await loaded;
+	assert.deepEqual(kept(storage), [after]);
+	const noList = session({ storage });
+	await noList.load(after);
+	assert.deepEqual(noList.requests, []);
 	console.log('PASS deterministic boot compression, decoded bytes and MIME, shared requests, cache reuse, optional packs, changed parts only and fallbacks');
 } finally {
 	rmSync(site, { recursive: true, force: true });

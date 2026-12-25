@@ -74,22 +74,18 @@ function readParts(text) {
 	return { size: at, gzSize: gz + GZIP_END, parts };
 }
 
-// A pack's part list, or an empty one from a deployment that has none.
 async function fetchParts(url) {
 	const response = await fetch(url + PARTS, { cache: 'no-store', priority: 'low' });
-	if (response.status === 404) return '{}';
 	if (response.status !== 200) throw new Error('No part list');
 	return response.text();
 }
 
-// Keeps the part list of a pack that is in the cache, for the next deploy. It is
-// checked when used: with a bad or empty one, that deploy downloads the whole pack.
-// Keeping those too means no visit asks for the same list again.
+// Keeps a newly cached pack's part list for the next deploy. It is checked when used:
+// without a good one, that deploy downloads the whole pack.
 async function keepParts(cache, url, text) {
 	try {
-		if (await cache.match(url + PARTS, { ignoreVary: true })) return;
 		await cache.put(url + PARTS, new Response(text || await fetchParts(url), { headers: { 'Content-Type': 'application/json' } }));
-	} catch (e) { /* Offline or out of space: the next visit tries again. */ }
+	} catch (e) { /* An older deployment, offline or out of space. */ }
 }
 
 // Builds a core pack from the parts it shares with the cached older version and the
@@ -192,13 +188,7 @@ async function cacheFirst(event) {
 	const url = event.request.url;
 	const cache = await caches.open(CACHE);
 	const hit = await cache.match(url, { ignoreVary: true });
-	const core = CORE.test(new URL(url).pathname);
-	if (hit) {
-		// The list is missing if an earlier version of this worker kept the pack, as on
-		// the first visit after it changed, or if the page closed first.
-		if (core) event.waitUntil(keepParts(cache, url));
-		return hit;
-	}
+	if (hit) return hit;
 	if (BOOT.test(new URL(url).pathname)) {
 		// A preload and the Emscripten request can race the same cache miss.
 		if (!loading.has(url)) {
@@ -208,7 +198,7 @@ async function cacheFirst(event) {
 				const response = respond();
 				const kept = response.status === 200 && await keep(cache, url, response);
 				loading.delete(url);
-				if (kept && core) await keepParts(cache, url, parts);
+				if (kept && CORE.test(new URL(url).pathname)) await keepParts(cache, url, parts);
 			}).catch(() => {}).finally(() => loading.delete(url)));
 		}
 		const { respond } = await loading.get(url);
