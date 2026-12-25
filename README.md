@@ -104,6 +104,17 @@ If your distribution packages Godot 4.8 stable, you can use that build (on Arch,
 
 Free signing expires after 7 days; rerun the install script to refresh it.
 
+#### Connection
+
+One scan pairs every way to connect. The controller tries them all, uses the fastest one that answers and changes over on its own when a link drops or a better one appears. The link in use and its round trip show next to each other in the app.
+
+- **USB** · Plug the iPhone into the computer. This has the least and steadiest delay. A Mac needs no setup. On Linux, install `usbmuxd` (on Arch, `pacman -S usbmuxd`) and tap **Trust** on the phone once.
+- **Wi-Fi** · Both on the same network. 5 GHz or 6 GHz has less delay than 2.4 GHz.
+- **Direct Wi-Fi** · Mac only, without a shared network. Used when the phone can't reach the Mac over Wi-Fi.
+- **Bluetooth** · The last resort, on Linux and in the exported Mac app. It works without any network but has the most delay.
+
+Turn on diagnostics in the app's settings to see the input delay for each link. To log a whole drive on the computer, start the game with `PHONE_RACER_LOG=logs/packets.csv` and run `python3 tools/analyze_log.py logs/packets.csv`. `tools/link_bench.py` measures the game's share without a phone, and `PHONE_RACER_LINKS=0` limits the game to Wi-Fi. See [Controller links](docs/CONTROLLER_LINKS.md).
+
 ### The game on iPhone and iPad
 
 The game runs on iPhone and iPad as **Roadster Racing** (`com.phoneracer.game.p3x24ujsh2`), separate from the controller. It is built from `game/` with Godot's iOS export.
@@ -286,6 +297,7 @@ During a drive, open **Pause → Edit layout**. On desktop, press **P** to pause
 - `web/signal/`: the pairing server that introduces the iPhone controller to the web version.
 - `docs/`: design notes:
   - [PLAN](docs/PLAN.md)
+  - [controller links](docs/CONTROLLER_LINKS.md)
   - [AI tuning](docs/AI_TUNING.md)
   - [tracks](docs/TRACKS.md)
   - [environment and graphics](docs/ENVIRONMENT_PLAN.md)
