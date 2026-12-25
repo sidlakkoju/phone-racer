@@ -590,11 +590,13 @@ func _is_command_packet(packet: PackedByteArray) -> bool:
 		and packet[3] == TYPE_COMMAND
 
 
+## A steer or pedal that isn't a number would stay in the car's steering until a reset.
 func _is_input_packet(packet: PackedByteArray) -> bool:
 	return packet.size() >= INPUT_SIZE \
 		and packet.decode_u16(0) == MAGIC \
 		and packet[2] == VERSION \
-		and packet[3] == TYPE_INPUT
+		and packet[3] == TYPE_INPUT \
+		and is_finite(packet.decode_float(16) + packet.decode_float(20) + packet.decode_float(24))
 
 
 func _ingest(packet: PackedByteArray, seq: int, phone_time: int, arrival: int, peer: String) -> bool:
