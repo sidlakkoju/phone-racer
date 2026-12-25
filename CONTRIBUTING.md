@@ -104,6 +104,12 @@ env -u DISPLAY dbus-run-session kwin_wayland --xwayland --virtual --width 1600 -
 
 In `capture.sh`, keep the new `DISPLAY` set by KWin and run `PHONE_RACER_PORT=0 godot --display-driver x11 --path game --script /abs/path/to/capture.gd`. This avoids an intermittent [Wayland shutdown hang](https://github.com/godotengine/godot/issues/123059) after the final frame. The capture script can live outside the repo.
 
+**Need clean settings and saves?** On Linux, run the test or capture through `tools/isolated.sh`. It gives the game an empty user folder, keeps the compiled shaders and cleans up after itself. Don't use `XDG_DATA_HOME=$(mktemp -d)`: Godot then compiles every shader again on all cores and leaves about 140 MB behind in `/tmp`.
+
+```bash
+PHONE_RACER_PORT=0 tools/isolated.sh godot --display-driver x11 --path game --script res://tests/menu_shots.gd
+```
+
 **How to attach images.** `gh` cannot upload images, so push them to a branch named `evidence/<your-branch>` that is never merged. The commands below build that branch from the files alone, without touching your checkout:
 
 ```bash
