@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Build and test the native desktop ZIP for this host. See README.md."""
+"""Build and test the native desktop ZIP for this host. See README.md.
+
+    build_desktop.py                      compile the simulation, export and test
+    build_desktop.py --library <target>   only compile it for one of TARGETS
+"""
 import os
 from pathlib import Path
 import shutil
@@ -19,6 +23,8 @@ PRESET, SUFFIX, LIB, ARCHIVE = {
     "darwin": ("macOS", ".app", "libracer_godot.dylib", "macOS"),
 }[sys.platform]
 MAC = PRESET == "macOS"
+TARGETS = ["aarch64-apple-darwin", "x86_64-apple-darwin"] if MAC else ["host"]
+LIBS = BUILD / "library"
 EDITOR = os.environ.get("GODOT", "godot")
 PLAYER = OUT / (NAME + SUFFIX)
 
@@ -28,24 +34,41 @@ def run(*args, cwd=ROOT, **kwargs):
     subprocess.run(args, cwd=cwd, check=True, **kwargs)
 
 
-def native():
+def library(target):
+    """Compile the simulation for one target and leave it in LIBS/<target>."""
     sim = ROOT / "sim"
+    cargo = ["cargo", "build", "--locked", "--release", "-p", "racer_godot"]
+    built = sim / "target/release" / LIB
+    env = dict(os.environ)
+    if target != "host":
+        # Xcode 27's strip can misalign __LINKEDIT in Rust's host proc macros.
+        env.update(MACOSX_DEPLOYMENT_TARGET="14.0", CARGO_PROFILE_RELEASE_STRIP="none")
+        run("rustup", "target", "add", target)
+        cargo += ["--target", target]
+        built = sim / "target" / target / "release" / LIB
+    run(*cargo, cwd=sim, env=env)
+    dest = LIBS / target / LIB
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(built, dest)
+
+
+def native():
+    # CI compiles each target in its own job, or reuses a library built from the
+    # same sources, and puts them all in LIBS first.
+    prebuilt = os.environ.get("RACER_PREBUILT_LIBS") == "1"
+    for target in TARGETS:
+        if not prebuilt:
+            library(target)
+        elif not (LIBS / target / LIB).is_file():
+            sys.exit(f"RACER_PREBUILT_LIBS is set but {LIBS / target / LIB} is missing")
+    libs = [LIBS / target / LIB for target in TARGETS]
     dest = GAME / "bin" / LIB
     dest.parent.mkdir(exist_ok=True)
-    cargo = ["cargo", "build", "--locked", "--release", "-p", "racer_godot"]
     if MAC:
-        # Xcode 27's strip can misalign __LINKEDIT in Rust's host proc macros.
-        cargo_env = dict(os.environ, MACOSX_DEPLOYMENT_TARGET="14.0", CARGO_PROFILE_RELEASE_STRIP="none")
-        targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
-        run("rustup", "target", "add", *targets)
-        for target in targets:
-            run(*cargo, "--target", target, cwd=sim, env=cargo_env)
-        libs = [sim / "target" / target / "release" / LIB for target in targets]
         run("lipo", "-create", *libs, "-output", dest)
         run("codesign", "--force", "--sign", "-", dest)
     else:
-        run(*cargo, cwd=sim)
-        shutil.copy2(sim / "target/release" / LIB, dest)
+        shutil.copy2(libs[0], dest)
 
 
 def export():
@@ -115,6 +138,9 @@ def package():
 
 if __name__ == "__main__":
     os.environ.update(PHONE_RACER_PORT="0", PHONE_RACER_NO_SAVE="1")
+    if sys.argv[1:2] == ["--library"]:
+        library(sys.argv[2])
+        sys.exit()
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)

@@ -55,7 +55,128 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The simulation library depends only on the files hashed below, and most
+  # changes don't touch them. Look for libraries built from the same sources
+  # first, so that a Mac or Windows runner is only used to compile a missing one.
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sources: ${{ steps.sources.outputs.hash }}
+      linux: ${{ steps.linux.outputs.cache-hit }}
+      windows: ${{ steps.windows.outputs.cache-hit }}
+      mac-arm64: ${{ steps.mac-arm64.outputs.cache-hit }}
+      mac-x86_64: ${{ steps.mac-x86_64.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            sim
+            tools
+      - id: sources
+        run: echo "hash=${{ hashFiles('sim/**', 'tools/build_desktop.py') }}" >> "$GITHUB_OUTPUT"
+      - id: linux
+        uses: actions/cache/restore@v5
+        with:
+          path: build/library
+          key: desktop-lib-ubuntu-22.04-host-${{ steps.sources.outputs.hash }}
+          enableCrossOsArchive: true
+          lookup-only: true
+      - id: windows
+        uses: actions/cache/restore@v5
+        with:
+          path: build/library
+          key: desktop-lib-windows-2025-host-${{ steps.sources.outputs.hash }}
+          enableCrossOsArchive: true
+          lookup-only: true
+      - id: mac-arm64
+        uses: actions/cache/restore@v5
+        with:
+          path: build/library
+          key: desktop-lib-macos-26-intel-aarch64-apple-darwin-${{ steps.sources.outputs.hash }}
+          enableCrossOsArchive: true
+          lookup-only: true
+      - id: mac-x86_64
+        uses: actions/cache/restore@v5
+        with:
+          path: build/library
+          key: desktop-lib-macos-26-intel-x86_64-apple-darwin-${{ steps.sources.outputs.hash }}
+          enableCrossOsArchive: true
+          lookup-only: true
+
+  # One runner for each half of the universal Mac library.
+  libs:
+    needs: plan
+    name: library (${{ matrix.os }}, ${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: linux, os: ubuntu-22.04, target: host }
+          - { id: windows, os: windows-2025, target: host }
+          - { id: mac-arm64, os: macos-26-intel, target: aarch64-apple-darwin }
+          - { id: mac-x86_64, os: macos-26-intel, target: x86_64-apple-darwin }
+    # Any runner can pass a cached library on to the build.
+    runs-on: ${{ needs.plan.outputs[matrix.id] == 'true' && 'ubuntu-24.04' || matrix.os }}
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_RELEASE_DEBUG: 0
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            sim
+            tools
+      - name: Compiled library
+        id: lib
+        uses: actions/cache@v5
+        with:
+          path: build/library
+          key: desktop-lib-${{ matrix.os }}-${{ matrix.target }}-${{ needs.plan.outputs.sources }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: ${{ needs.plan.outputs[matrix.id] == 'true' }}
+      - name: Toolchain
+        if: steps.lib.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          echo "RUST_VERSION=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_ENV"
+      - name: Rust dependencies
+        id: cargo
+        if: steps.lib.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            sim/target
+          key: desktop-${{ matrix.os }}-${{ matrix.target }}-${{ env.RUST_VERSION }}-${{ hashFiles('sim/Cargo.lock', 'sim/.cargo/config.toml') }}
+      - name: Compile
+        if: steps.lib.outputs.cache-hit != 'true'
+        run: python3 tools/build_desktop.py --library ${{ matrix.target }}
+      # Pull requests can read main's caches but not each other's, so only main
+      # stores the large ones.
+      - name: Save the Rust dependencies
+        if: github.event_name != 'pull_request' && steps.lib.outputs.cache-hit != 'true' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            sim/target
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: library-${{ matrix.os }}-${{ matrix.target }}
+          path: build/library
+          if-no-files-found: error
+          retention-days: 2
+
   build:
+    needs: libs
     strategy:
       fail-fast: false
       matrix:
@@ -65,7 +186,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     env:
-      CARGO_PROFILE_RELEASE_DEBUG: 0
+      RACER_PREBUILT_LIBS: 1
       PHONE_RACER_PORT: 0
       PHONE_RACER_NO_SAVE: 1
     steps:
@@ -80,16 +201,12 @@ jobs:
         run: |
           source tools/godot.sh
           echo "GODOT_VERSION=$RACER_GODOT_VERSION" >> "$GITHUB_ENV"
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          echo "RUST_VERSION=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_ENV"
-      - uses: actions/cache@v5
+      - name: Simulation library
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            sim/target
-          key: desktop-${{ matrix.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('sim/Cargo.lock', 'sim/.cargo/config.toml') }}
+          pattern: library-${{ matrix.os }}-*
+          merge-multiple: true
+          path: build/library
       - name: Cache the Vulkan player and NVIDIA runtime
         if: runner.os != 'macOS'
         id: player
