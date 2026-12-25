@@ -6,7 +6,7 @@
 #
 # Needs Emscripten 6.0.12 (matching Godot 4.8, set EMSDK or
 # install it in ~/.local/emsdk-6.0.12), a pinned Rust nightly with rust-src and the
-# wasm32-unknown-emscripten target, and the Godot web export templates. The
+# wasm32-unknown-emscripten target, and the Godot web export template. The
 # script installs the Rust and template parts itself.
 #
 # Two results are kept in ~/.cache/phone-racer (PHONE_RACER_CACHE moves it) so that a
@@ -34,12 +34,14 @@ case "$(uname -s)" in
   Darwin) templates="$HOME/Library/Application Support/Godot/export_templates/$version" ;;
   *) templates="${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates/$version" ;;
 esac
-if [[ ! -f "$templates/web_dlink_nothreads_release.zip" ]]; then
+# The one template the release export uses. It can be empty if an older fetch was interrupted.
+template=web_dlink_nothreads_release.zip
+if [[ ! -s "$templates/$template" ]]; then
   tag=${version%.stable}-stable
-  echo "Fetching the Godot $tag web export templates"
+  echo "Fetching the Godot $tag web export template"
   mkdir -p "$templates"
   python3 "$root/tools/web/fetch_templates.py" \
-    "https://github.com/godotengine/godot/releases/download/$tag/Godot_v${tag}_export_templates.tpz" "$templates" web_
+    "https://github.com/godotengine/godot/releases/download/$tag/Godot_v${tag}_export_templates.tpz" "$templates" "$template"
 fi
 
 # The editor needs the native library to import and export.
