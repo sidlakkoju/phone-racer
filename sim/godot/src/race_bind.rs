@@ -307,7 +307,10 @@ impl NativeRace {
         line.line_d = offsets.as_slice().iter().map(|v| *v as f64).collect();
         line.refresh();
         let tune = tune.map(|t| read_tune(&t));
-        self.race = Some(Race::new(tr, Arc::new(line), tune));
+        let mut race = Race::new(tr, Arc::new(line), tune);
+        // The AI's car in a race without a player.
+        race.base_tuning = self.tuning.clone();
+        self.race = Some(race);
         self.mark_all();
         true
     }
