@@ -41,8 +41,7 @@
         "env/hd/arch_*.glb", "env/hd/coping.glb", "env/hd/deck_slab.glb", "env/hd/flyover_*.glb", "env/hd/girder.glb",
         "env/hd/lining_*.glb", "env/hd/parapet_*.glb", "env/hd/pilaster_*.glb", "env/hd/plate_girder.glb",
         "env/hd/plinth.glb", "env/hd/portal_*.glb", "env/hd/steel_deck.glb", "env/hd/wall_*.glb",
-        "env/hd/textures/struct_*", "env/hd/textures/structures_*",
-        "env/hd/textures/world_grime_mask.png"
+        "env/hd/textures/struct_*", "env/hd/textures/structures_*"
       ],
       "phones_on_demand": true
     }

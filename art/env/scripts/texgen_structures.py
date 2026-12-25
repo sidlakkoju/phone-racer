@@ -10,7 +10,7 @@ art/env/source/cc0/<id>/.
 import os
 import sys
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -28,11 +28,6 @@ def square(ident, kind, size, gray=False):
 
 def rep(a, n):
     return np.tile(a, (n, n) + (1,) * (a.ndim - 2))
-
-
-def blur(a, r):
-    im = Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(r))
-    return np.asarray(im, dtype=np.float32) / 255.0
 
 
 def build_struct_concrete():
@@ -83,12 +78,8 @@ def build_struct_concrete():
     alb = mix(alb, (0.8, 0.79, 0.75), np.clip(lime * n1, 0, 1) * 0.18)
     A.alb[:] = np.clip(alb, 0, 1)
     A.rough[:] = np.clip(rough + seam * 0.1, 0, 1)
-    A.nrm[:] = nadd(nrm, h2n(_wrap_blur(hm), 0.9))
+    A.nrm[:] = nadd(nrm, h2n(soften(hm, 1), 0.9))
     A.save()
-
-
-def _wrap_blur(hm):
-    return soften(hm, 1)
 
 
 def build_struct_stone():
@@ -210,14 +201,6 @@ def build_structures():
         grime = ss(0.3, 0.0, v) * (0.4 + n3 * 0.6)
         alb = mix(alb, (0.1, 0.1, 0.09), grime * 0.45)
         A.put(reg, alb, rough, metal, nadd(ndec(fine, 0.25), h2n(hm, 0.9)))
-
-    # Planting soil.
-    h = 256
-    n1 = noise(W, h, 40, 5, 471, 5, contrast=2.4)
-    n2 = noise(W, h, 300, 38, 472, 3, contrast=2.6)
-    alb = np.ones((h, W, 3), np.float32) * np.array([0.16, 0.12, 0.085], np.float32)
-    alb *= (0.55 + n1 * 0.5 + n2 * 0.5)[..., None]
-    A.put("st_soil", alb, np.full((h, W), 0.95, np.float32), np.zeros((h, W), np.float32), h2n(n2 * 4 + n1 * 2, 1.0))
 
     A.save()
 

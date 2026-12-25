@@ -69,13 +69,14 @@ func _pack(key: String, m: Dictionary) -> void:
 	var ar := Image.create_from_data(size, size, false, Image.FORMAT_RGBA8, albedo)
 	var nh := Image.create_from_data(size, size, false, Image.FORMAT_RGBA8, normal)
 	_save(ar, "%s/%s_ar.png" % [HD, key])
-	_save(nh, "%s/%s_nh.png" % [HD, key])
 	ar.resize(LITE_SIZE, LITE_SIZE, Image.INTERPOLATE_LANCZOS)
-	nh.resize(LITE_SIZE, LITE_SIZE, Image.INTERPOLATE_LANCZOS)
 	ar.save_webp(ProjectSettings.globalize_path("%s/%s_ar.webp" % [LITE, key]), true, 0.9)
-	nh.save_webp(ProjectSettings.globalize_path("%s/%s_nh.webp" % [LITE, key]), true, 0.95)
 	_import_settings("%s/%s_ar.webp" % [LITE, key])
-	_import_settings("%s/%s_nh.webp" % [LITE, key])
+	if key != "dry":  # The shaders use only its colour.
+		_save(nh, "%s/%s_nh.png" % [HD, key])
+		nh.resize(LITE_SIZE, LITE_SIZE, Image.INTERPOLATE_LANCZOS)
+		nh.save_webp(ProjectSettings.globalize_path("%s/%s_nh.webp" % [LITE, key]), true, 0.95)
+		_import_settings("%s/%s_nh.webp" % [LITE, key])
 	print("packed %s %d in %d ms" % [key, size, Time.get_ticks_msec() - t0])
 
 

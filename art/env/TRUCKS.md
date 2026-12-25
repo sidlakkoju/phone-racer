@@ -12,10 +12,8 @@ recessed tread grooves, dual drive wheels, perforated dished rims and lug nuts.
 Mirrors, wipers, access steps, fuel tanks, a fifth wheel, storage lockers, landing
 legs and rear door hardware complete the vehicle.
 
-The existing 16.2 × 2.55 × 4 m parking and collision envelope is retained.
-Tyres meet the paving at Z=0.065 m. Mirrors extend beyond the body envelope;
-they are cosmetic, like the previous trucks' deployed steps. No placement or
-collision code changes are needed.
+The parking and collision envelope is 16.2 × 2.55 × 4 m. Tyres meet the paving
+at Z=0.065 m. Mirrors extend beyond the envelope and have no collision.
 
 The authored `transporter_albedo.jpg` and `transporter_orm.jpg` atlases are
 1024 × 512 pixels each. One shared `env_transporter` surface per paddock supplies

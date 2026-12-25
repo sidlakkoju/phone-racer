@@ -1,26 +1,20 @@
 import os
 import sys
-import math
-import random
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import importlib
-import envlib
-importlib.reload(envlib)
 from envlib import MB, Family, material, render_family
 from atlas_layout import SPONSORS
 
 HOARD = 6.0
 
 
-def round_post(mb, x, y, z1, r, lod, foot=True):
+def round_post(mb, x, y, z1, r, lod):
     n = [12, 8, 5][lod]
     if lod == 2:
         r *= 1.6
     mb.tube((x, y, 0.0), (x, y, z1), r, r, n, "sign_metal", 0.02, 0.98, us=0.6, cap1=lod < 2)
     if lod < 2:
         mb.tube((x, y, z1), (x, y, z1 + 0.012), r + 0.004, r + 0.004, n, "sign_metal", 0.6, 0.7, us=0.6, cap1=True)
-    if foot and lod < 2:
         mb.tube((x, y, 0.0), (x, y, 0.07), 0.15, 0.13, n, "sign_conc", 0.1, 0.9, us=0.2, cap1=True)
 
 
@@ -91,17 +85,17 @@ def hoarding(i):
     return build
 
 
-def main(render_only=None, do_render=True):
+def main(do_render=True):
     fam = Family("signage")
     ms = material("env_signage", "signage")
     cb = dict(pivot="ground centre under the board; face points to local -X (toward oncoming cars travelling +X)", tile="single prop")
     for n in (300, 200, 100):
-        fam.add("braking_board_%d" % n, braking(n), [ms], col=[(0.0, -0.46, 0, 0.11, 0.46, 1.63)], info=cb, bevel=0.006, ao=dict(dist=0.35), grime=dict(seed=n, amount=0.1))
+        fam.add("braking_board_%d" % n, braking(n), [ms], col=[(0.0, -0.46, 0, 0.11, 0.46, 1.63)], info=cb, bevel=0.006, ao=dict(dist=0.35))
     for n in range(1, 17):
-        fam.add("corner_board_%02d" % n, corner(n), [ms], col=[(0.0, -0.05, 0, 0.11, 0.05, 2.03)], info=cb, bevel=0.006, ao=dict(dist=0.35), grime=dict(seed=n, amount=0.1))
+        fam.add("corner_board_%02d" % n, corner(n), [ms], col=[(0.0, -0.05, 0, 0.11, 0.05, 2.03)], info=cb, bevel=0.006, ao=dict(dist=0.35))
     hb = dict(pivot="start end, ground level, printed face on local Y=0 facing -Y (track side), frame and legs extend to +Y", tile="6.0 m along +X")
     for i in range(1, 7):
-        fam.add("sponsor_board_%d" % i, hoarding(i), [ms], col=[(0, 0, 0, HOARD, 0.08, 1.3)], info=dict(hb, brand=SPONSORS[i - 1]), bevel=0.008, ao=dict(dist=0.4), grime=dict(seed=20 + i, amount=0.08))
+        fam.add("sponsor_board_%d" % i, hoarding(i), [ms], col=[(0, 0, 0, HOARD, 0.08, 1.3)], info=dict(hb, brand=SPONSORS[i - 1]), bevel=0.008, ao=dict(dist=0.4))
     st = fam.stats()
     for k, v in st.items():
         print("STAT", k, v["tris"], v["dims"])
@@ -118,7 +112,7 @@ def main(render_only=None, do_render=True):
                                     **{"with": [("sponsor_board_%d" % k, (6.0 * (k - 1), 0, 0)) for k in range(2, 7)]}),
             "sponsor_board_4": dict(car=(2.0, -3.9, 0), cam=(9.0, 4.2, 2.0), target=(3, 0.3, 0.6), lens=35),
         }
-        render_family(fam, shots, render_only)
+        render_family(fam, shots)
     fam.save()
 
 

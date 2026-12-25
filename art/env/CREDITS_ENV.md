@@ -12,8 +12,6 @@ Used as base layers inside the generated atlases (`art/env/scripts/texgen.py`):
 - **Fabric061:** belt ply texture and flag cloth weave
 - **Concrete034:** concrete barriers, pit building walls, pit wall
 - **Concrete031:** grandstand steps, floors, plinths
-- **CorrugatedSteel009:** roof sheeting
-- **Metal041B:** fine surface normal on painted steel
 - **Asphalt031, Grass001:** ground in the check renders only (not shipped)
 
 Used by the bridge and tunnel kit (`art/env/scripts/texgen_structures.py`), 2K JPG sets from `https://ambientcg.com/get?file=<id>_2K-JPG.zip`:

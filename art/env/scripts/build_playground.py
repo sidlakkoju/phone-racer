@@ -32,7 +32,7 @@ TILE = 6.0
 LIFT = 0.015
 LED_BAND = 0.1
 Z4 = [(0.0, 0.0)] * 4
-X, Y, Z = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
+X, Z = Vector((1, 0, 0)), Vector((0, 0, 1))
 
 
 def smooth(t):
@@ -55,7 +55,7 @@ def fbm(n, beta, seed):
     return out / out.std()
 
 
-def save_image(name, rgb, noncolor=False):
+def save_image(name, rgb):
     n = rgb.shape[0]
     img = bpy.data.images.new(name, n, n, alpha=False)
     # always written as raw data: Blender embeds an ICC profile in sRGB JPEGs, which Godot fails to decode
@@ -63,15 +63,10 @@ def save_image(name, rgb, noncolor=False):
     px = np.ones((n, n, 4), dtype=np.float32)
     px[:, :, :3] = np.clip(rgb, 0, 1)
     img.pixels.foreach_set(px.ravel())
-    path = os.path.join(envlib.TEX, name)
-    img.filepath_raw = path
+    img.filepath_raw = os.path.join(envlib.TEX, name)
     img.file_format = "JPEG"
-    try:
-        img.save(quality=90)
-    except TypeError:
-        img.save()
+    img.save(quality=90)
     bpy.data.images.remove(img)
-    return path
 
 
 def gen_textures(n=1024):
@@ -96,7 +91,7 @@ def gen_textures(n=1024):
     gy = (np.roll(h, -1, axis=0) - np.roll(h, 1, axis=0)) * 0.9
     ln = np.sqrt(gx * gx + gy * gy + 1.0)
     nrm = np.stack([-gx / ln * 0.5 + 0.5, -gy / ln * 0.5 + 0.5, 1.0 / ln * 0.5 + 0.5], axis=2)
-    save_image("playground_concrete_normal.jpg", nrm, True)
+    save_image("playground_concrete_normal.jpg", nrm)
 
 
 def make_materials():
@@ -324,14 +319,14 @@ def lifted(prof, start=True, end=False):
     return out
 
 
-def frames_from_profile(prof, xfun=None, y0=0.0, reverse=False, yend=0.0):
+def frames_from_profile(prof, xfun=None, reverse=False, yend=0.0):
     out = []
     for s, y, z, th in prof:
         x = xfun(s) if xfun else 0.0
         if reverse:
             out.append(Frame(Vector((x, yend - y, z)), X.copy(), Vector((0, math.sin(th), math.cos(th))), -s, -th))
         else:
-            out.append(Frame(Vector((x, y0 + y, z)), X.copy(), Vector((0, -math.sin(th), math.cos(th))), s, th))
+            out.append(Frame(Vector((x, y, z)), X.copy(), Vector((0, -math.sin(th), math.cos(th))), s, th))
     if reverse:
         out.reverse()
         s0 = out[0].s
@@ -343,7 +338,7 @@ def frames_from_profile(prof, xfun=None, y0=0.0, reverse=False, yend=0.0):
 # ---------------------------------------------------------------- the deck ribbon
 
 def ribbon(vis, gnd, wall, fr, w, hk_l, hk_r, led, mode="slab", th=0.45, kw_l=0.16, kw_r=0.16, nsub=1,
-           cap_start=False, cap_end=False, flush_l=False, flush_r=False, kerb_mat=STEEL, lines=True):
+           cap_start=False, cap_end=False, flush_l=False, flush_r=False, kerb_mat=STEEL):
     """Loft a deck along frames. Cross-section, left to right: side fascia, LED band, kerb top (LED),
     kerb inner face, deck (concrete / white line / concrete / white line / concrete), then mirrored.
     mode "slab" gives a th-thick plank with an underside; "solid" drops the sides to the ground.
@@ -351,17 +346,13 @@ def ribbon(vis, gnd, wall, fr, w, hk_l, hk_r, led, mode="slab", th=0.45, kw_l=0.
     is drivable, so it joins gnd instead."""
     n = len(fr)
     side_mat = STEEL if mode == "slab" else CONCRETE
-    a_in = [-w / 2]
-    if lines:
-        a_in += [-w / 2 + 0.4, -w / 2 + 0.52]
+    a_in = [-w / 2, -w / 2 + 0.4, -w / 2 + 0.52]
     for k in range(1, nsub):
         a_in.append(-w / 2 + 0.52 + (w - 1.04) * k / nsub)
-    if lines:
-        a_in += [w / 2 - 0.52, w / 2 - 0.4]
-    a_in.append(w / 2)
+    a_in += [w / 2 - 0.52, w / 2 - 0.4, w / 2]
     deck_mats = []
     for k in range(len(a_in) - 1):
-        deck_mats.append(LINE if lines and k in (1, len(a_in) - 3) else CONCRETE)
+        deck_mats.append(LINE if k in (1, len(a_in) - 3) else CONCRETE)
 
     def pt(f, a, h):
         return f.P + f.L * a + f.N * h
@@ -399,7 +390,7 @@ def ribbon(vis, gnd, wall, fr, w, hk_l, hk_r, led, mode="slab", th=0.45, kw_l=0.
         for k in range(len(a_in) - 1):
             uv = [uv_deck(i, a_in[k]), uv_deck(i, a_in[k + 1]), uv_deck(i + 1, a_in[k + 1]), uv_deck(i + 1, a_in[k])]
             quad(vis, d0[k], d0[k + 1], d1[k + 1], d1[k], deck_mats[k], uv)
-        ga = [0, len(a_in) - 1] if nsub == 1 else [0] + list(range(3 if lines else 1, len(a_in) - (3 if lines else 1))) + [len(a_in) - 1]
+        ga = [0, len(a_in) - 1] if nsub == 1 else [0] + list(range(3, len(a_in) - 3)) + [len(a_in) - 1]
         for k0, k1 in zip(ga[:-1], ga[1:]):
             quad(gnd, d0[k0], d0[k1], d1[k1], d1[k0], 0)
         # left edge: fascia, LED band, kerb top, kerb inner
@@ -904,19 +895,11 @@ LAYOUT = dict(ramp=(0, 0), jump=(30, 0), kicker=(50, 0), loop=(70, 0), bank=(140
 
 def stage():
     sc = bpy.context.scene
-    for eng in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
-        try:
-            sc.render.engine = eng
-            break
-        except TypeError:
-            continue
+    sc.render.engine = "BLENDER_EEVEE"
     sc.render.resolution_x, sc.render.resolution_y = 1400, 1000
     sc.render.image_settings.file_format = "JPEG"
-    try:
-        sc.eevee.taa_render_samples = 24
-        sc.eevee.use_raytracing = True
-    except Exception:
-        pass
+    sc.eevee.taa_render_samples = 24
+    sc.eevee.use_raytracing = True
     w = bpy.data.worlds.new("pg_world")
     sc.world = w
     w.use_nodes = True

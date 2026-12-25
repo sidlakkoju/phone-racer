@@ -12,12 +12,8 @@ across the lower road and their origin on the crown of the roof.
 import os
 import sys
 import math
-import random
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import importlib
-import envlib
-importlib.reload(envlib)
 from envlib import MB, Family, material
 from atlas_layout import R
 
@@ -131,7 +127,7 @@ def deck_slab(lod):
         y0, y1 = sorted((sd * 7.5, sd * DECK_HALF))
         mb.box(0, y0, -0.3, L, y1, -0.02, "concrete_top", skip="x-x+z-y-y+", mat=PRECAST, vtop=(0.1, 0.9))
         ya, yb = sorted((sd * (DECK_HALF - 0.4), sd * DECK_HALF))
-        pbox(mb, 0, ya, -0.8, L, yb, -0.02, skip="x-x+z+" + ("y+" if sd < 0 else "y-") * 0, uoff=1.3 * sd)
+        pbox(mb, 0, ya, -0.8, L, yb, -0.02, skip="x-x+z+", uoff=1.3 * sd)
     tq(mb, [(0, DECK_HALF - 0.4, -0.3), (L, DECK_HALF - 0.4, -0.3), (L, -DECK_HALF + 0.4, -0.3), (0, -DECK_HALF + 0.4, -0.3)], "st_concrete", CONC)
     return mb
 
@@ -142,9 +138,8 @@ GIRDER = [(-0.3, -1.3), (-0.3, -1.12), (-0.09, -0.98), (-0.09, -0.5), (-0.24, -0
 def girder(lod):
     mb = MB()
     prof = GIRDER if lod < 2 else [GIRDER[0], GIRDER[1], GIRDER[4], GIRDER[5]]
-    left = [(y, z) for y, z in prof]
     right = [(-y, z) for y, z in reversed(prof)]
-    mb.extrude(left, [0, L], "concrete", 0.05, 0.95, mat=PRECAST)
+    mb.extrude(prof, [0, L], "concrete", 0.05, 0.95, mat=PRECAST)
     mb.extrude(right, [0, L], "concrete", 0.95, 0.05, mat=PRECAST, uoff=1.7)
     mb.face([(0, 0.3, -1.3), (L, 0.3, -1.3), (L, -0.3, -1.3), (0, -0.3, -1.3)], [R["concrete_top"].uv(0, 0.1), R["concrete_top"].uv(L, 0.1), R["concrete_top"].uv(L, 0.9), R["concrete_top"].uv(0, 0.9)], PRECAST)
     return mb
@@ -342,8 +337,8 @@ def steel_deck(lod):
     return mb
 
 
-def arch_z(x, half=ARCH_HALF, rise=ARCH_RISE):
-    r = (half * half + rise * rise) / (2 * rise)
+def arch_z(x):
+    r = (ARCH_HALF * ARCH_HALF + ARCH_RISE * ARCH_RISE) / (2 * ARCH_RISE)
     return math.sqrt(max(r * r - x * x, 0.0)) - r
 
 
@@ -439,7 +434,7 @@ def lining(kind):
                 x0, x1 = sorted((sd * H, sd * (H - 0.1)))
                 tbox(mb, x0, 0, -VAULT_RISE - 0.28, x1, L, -VAULT_RISE, "st_concrete", IN_CONC, skip="y-y+" + ("x-" if sd < 0 else "x+"))
             if kind == "precast":
-                rib = [(x, z) for x, z in pts[1:-1]]
+                rib = pts[1:-1]
                 for a, b in zip(rib[:-1], rib[1:]):
                     pa, pb = (a[0] * 0.988, a[1] - 0.1), (b[0] * 0.988, b[1] - 0.1)
                     tq(mb, [(pa[0], 0.0, pa[1]), (pa[0], 0.3, pa[1]), (pb[0], 0.3, pb[1]), (pb[0], 0.0, pb[1])], "st_concrete", IN_CONC, off=(1.3, 0.4))
@@ -474,7 +469,7 @@ def head_fill(mb, reg, mat, half, top, y, n, curve, ring=0.0):
             tq(mb, [(x0, y, za), (x1, y, za), (x1, y, zb), (x0, y, zb)], reg, mat)
 
 
-def ring_arch(mb, y0, y1, n, curve, depth, reg_fn, proud_alt=0.0):
+def ring_arch(mb, y0, y1, n, curve, depth, proud_alt=0.0):
     """Voussoir ring round an arched opening, between planes y0 (front) and y1."""
     xs = [-TUNNEL_HALF + 2 * TUNNEL_HALF * i / n for i in range(n + 1)]
     rp = R["concrete"]
@@ -503,7 +498,7 @@ def portal(kind):
             for sd in (-1, 1):
                 x0, x1 = sorted((sd * H, sd * half))
                 for za, zb in ((-8.0, -3.0), (-3.0, 0.0)):
-                    tbox(mb, x0, 0.0, za, x1, 0.8, zb, "st_concrete", CONC, skip="z+z-y+" + ("x+" if sd < 0 else "x-") * 0)
+                    tbox(mb, x0, 0.0, za, x1, 0.8, zb, "st_concrete", CONC, skip="z+z-y+")
             tbox(mb, -half, 0.0, 0.0, half, 0.8, HEAD, "st_concrete", CONC, skip="z-")
             tq(mb, [(-H, 0.8, 0.0), (H, 0.8, 0.0), (H, 0.0, 0.0), (-H, 0.0, 0.0)], "st_concrete", CONC)
             # The hood: a raked frame standing 1.1 m proud of the headwall.
@@ -511,9 +506,7 @@ def portal(kind):
             hood = 1.1
             for sd in (-1, 1):
                 xa, xb = sorted((sd * (H - 0.02), sd * (H + t)))
-                mb.push(envlib.Matrix.Identity(4))
-                pbox(mb, xa, -hood, -8.0, xb, 0.0, 0.0 + t, skip="y+z-")
-                mb.pop()
+                pbox(mb, xa, -hood, -8.0, xb, 0.0, t, skip="y+z-")
             pbox(mb, -H - t, -hood, 0.0, H + t, 0.0, t, skip="y+")
             pbox(mb, -half - 0.08, -0.08, HEAD, half + 0.08, 0.88, HEAD + 0.2)
             if lod < 2:
@@ -532,7 +525,7 @@ def portal(kind):
             tq(mb, pts, reg, mat)
         tq(mb, [(half, 0.8, 0.0), (-half, 0.8, 0.0), (-half, 0.8, HEAD), (half, 0.8, HEAD)], reg, mat)
         if kind == "brick":
-            ring_arch(mb, -0.1, 0.8, n, vault_z, ring, None, 0.08)
+            ring_arch(mb, -0.1, 0.8, n, vault_z, ring, 0.08)
             pbox(mb, -half - 0.1, -0.16, 1.55, half + 0.1, 0.0, 1.8, skip="y+")
             pbox(mb, -half - 0.12, -0.14, HEAD, half + 0.12, 0.94, HEAD + 0.22)
             if lod < 2:
@@ -551,7 +544,7 @@ def portal(kind):
                 if p[1] <= -VAULT_RISE - 0.01:
                     return (p[0] + (th if p[0] > 0 else -th), p[1])
                 k = 1.0 + th / H
-                return (p[0] * k, p[1] + th * math.sqrt(max(1 - (p[0] / H) ** 2, 0.0)) + 0.0)
+                return (p[0] * k, p[1] + th * math.sqrt(max(1 - (p[0] / H) ** 2, 0.0)))
 
             def rake(z):
                 return -out * (0.45 + 0.55 * min(max((-z) / 6.0, 0.0), 1.0))
