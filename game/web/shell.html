@@ -470,6 +470,141 @@ window.phoneRacer = {
 }());
 </script>
 <script>
+// When a material loads, the engine builds four programs for it with every kind of
+// light on, before anything is drawn. Drawing then builds the ones for the lights
+// that are really there, so on this game's 40 or so materials the first 160 programs
+// were half the wait for the menu and were never used. Say those are built, note
+// what the engine sets up on them, and build one only if the engine comes to use it.
+//
+// The engine uses a program once to set it up, right after linking, and after that
+// only to draw. So the second useProgram is the point to build at.
+(function () {
+	const gl = window.WebGL2RenderingContext && WebGL2RenderingContext.prototype;
+	if (!gl) return;
+	const COMPILED = 0x8B81, LINKED = 0x8B82, ACTIVE_UNIFORMS = 0x8B86, NO_BLOCK = 0xFFFFFFFF;
+	const orig = {};
+	for (const name of ['shaderSource', 'compileShader', 'getShaderParameter', 'attachShader', 'linkProgram', 'getProgramParameter',
+		'getActiveUniform', 'getUniformLocation', 'getUniformBlockIndex', 'uniformBlockBinding', 'uniform1i', 'uniform1iv', 'useProgram']) orig[name] = gl[name];
+	const shaders = new WeakMap(); // unbuilt shader -> the names of the uniforms it declares
+	const attached = new WeakMap(); // program -> its shaders, until it is linked
+	const waiting = new WeakMap(); // unbuilt program -> what to build and set up
+	let setup = null; // the waiting program the engine is setting up now
+	const count = { skipped: 0, built: 0 };
+	window.phoneRacer.lazyShaders = count;
+
+	// The defines come first in the source. Only the 3D shader has a BASE_PASS.
+	const unused = (source) => {
+		const defines = source.slice(0, 2000);
+		return defines.includes('#define BASE_PASS\n') && !defines.includes('#define DISABLE_LIGHT');
+	};
+	// Every uniform declared outside a block, whether or not an #if leaves it out.
+	const UNIFORM = /\buniform\s+(?:(?:lowp|mediump|highp)\s+)?\w+\s+(\w+)\s*(?:\[[^\]]*\])?\s*;/g;
+	gl.shaderSource = function (shader, source) {
+		if (unused(source)) shaders.set(shader, Array.from(source.matchAll(UNIFORM), (m) => m[1]));
+		else shaders.delete(shader);
+		return orig.shaderSource.call(this, shader, source);
+	};
+	gl.compileShader = function (shader) {
+		if (!shaders.has(shader)) orig.compileShader.call(this, shader);
+	};
+	gl.getShaderParameter = function (shader, what) {
+		return what === COMPILED && shaders.has(shader) ? true : orig.getShaderParameter.call(this, shader, what);
+	};
+	gl.attachShader = function (program, shader) {
+		if (shaders.has(shader)) attached.set(program, [...(attached.get(program) || []), shader]);
+		return orig.attachShader.call(this, program, shader);
+	};
+	gl.linkProgram = function (program) {
+		const parts = attached.get(program) || [];
+		attached.delete(program);
+		if (parts.length === 2) {
+			const uniforms = [...new Set(parts.flatMap((shader) => shaders.get(shader)))];
+			waiting.set(program, { parts, uniforms, blocks: [], calls: [], ready: false, failed: false });
+			count.skipped++;
+			return;
+		}
+		link(this, program, parts);
+	};
+	function link(ctx, program, parts) {
+		for (const shader of parts) {
+			shaders.delete(shader);
+			orig.compileShader.call(ctx, shader);
+		}
+		orig.linkProgram.call(ctx, program);
+	}
+	function build(ctx, program, p) {
+		count.built++;
+		link(ctx, program, p.parts);
+		// The engine's script keeps each program's locations by number. Swap the
+		// stand-ins for the real ones; null, for one the shader leaves out, sets nothing.
+		const locations = program.uniformLocsById;
+		p.failed = !orig.getProgramParameter.call(ctx, program, LINKED);
+		for (const id in locations) {
+			if (locations[id] instanceof Location) locations[id] = p.failed ? null : orig.getUniformLocation.call(ctx, program, locations[id].name);
+		}
+		if (p.failed) {
+			if (!ctx.isContextLost()) console.error('A shader failed to build: ' + [ctx.getProgramInfoLog(program), ...p.parts.map((shader) => ctx.getShaderInfoLog(shader))].join('\n'));
+			return;
+		}
+		waiting.delete(program);
+		orig.useProgram.call(ctx, program);
+		for (const [name, binding] of p.blocks) {
+			const block = orig.getUniformBlockIndex.call(ctx, program, name);
+			if (binding !== undefined && block !== NO_BLOCK) orig.uniformBlockBinding.call(ctx, program, block, binding);
+		}
+		for (const [set, location, value] of p.calls) orig[set].call(ctx, orig.getUniformLocation.call(ctx, program, location.name), value);
+	}
+	function Location(name) { this.name = name; }
+	gl.getProgramParameter = function (program, what) {
+		const p = waiting.get(program);
+		if (p) {
+			// Without the engine script's tables there is nowhere to put the
+			// locations later, so build it now.
+			if (what === LINKED && program.uniformLocsById === 0 && program.uniformSizeAndIdsByName) return true;
+			if (what === ACTIVE_UNIFORMS) return p.uniforms.length;
+			build(this, program, p);
+		}
+		return orig.getProgramParameter.call(this, program, what);
+	};
+	gl.getActiveUniform = function (program, i) {
+		const p = waiting.get(program);
+		return p ? { name: p.uniforms[i], size: 1, type: 0 } : orig.getActiveUniform.call(this, program, i);
+	};
+	gl.getUniformLocation = function (program, name) {
+		return waiting.has(program) ? new Location(name) : orig.getUniformLocation.call(this, program, name);
+	};
+	gl.getUniformBlockIndex = function (program, name) {
+		const p = waiting.get(program);
+		return p ? p.blocks.push([name]) - 1 : orig.getUniformBlockIndex.call(this, program, name);
+	};
+	gl.uniformBlockBinding = function (program, block, binding) {
+		const p = waiting.get(program);
+		if (p) p.blocks[block][1] = binding;
+		else orig.uniformBlockBinding.call(this, program, block, binding);
+	};
+	gl.uniform1i = function (location, value) {
+		if (setup) setup.calls.push(['uniform1i', location, value]);
+		else orig.uniform1i.call(this, location, value);
+	};
+	gl.uniform1iv = function (location, data, offset, length) {
+		if (!setup) orig.uniform1iv.call(this, location, data, offset, length);
+		else if (location) setup.calls.push(['uniform1iv', location, data.slice(offset, offset + length)]);
+	};
+	gl.useProgram = function (program) {
+		const p = waiting.get(program);
+		if (p && !p.ready) {
+			p.ready = true;
+			setup = p;
+			return;
+		}
+		setup = null;
+		if (p && !p.failed) build(this, program, p);
+		// One that doesn't build draws nothing, as when the engine finds out itself.
+		orig.useProgram.call(this, p && p.failed ? null : program);
+	};
+}());
+</script>
+<script>
 // ?perf=1 shows the frame's cost in a corner and keeps it in phoneRacer.perf():
 // frame times, frames that missed the display, WebGL calls and draws per frame.
 // Counting every call slows the page a little, so it is off by default.
