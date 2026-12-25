@@ -46,5 +46,7 @@ jobs:
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       vars.MACOS_SIGNING_ENABLED == 'true'
     uses: ./.github/workflows/sign-mac.yml
+    # Without this the mac-signing environment secrets arrive empty.
+    secrets: inherit
     with:
       setup: true
