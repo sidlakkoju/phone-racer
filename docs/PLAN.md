@@ -1,28 +1,15 @@
-# Roadster Racing plan
+# Decisions and open ideas
 
-A sim-cade racing game for the Mac (M1 Max) with an iPhone 18 Pro Max as the controller.
+## Decisions
 
-## Decisions so far
+- **Gears are automatic only.** Both thumbs are on throttle and brake, so there is nothing free for paddles.
+- **AI opponents get no catch-up help.** They drive the identical car through the same inputs, at five skill levels.
 
-- Engine: Godot 4.8 stable (GDScript, Jolt physics, 120 Hz physics tick).
-- Controller: native Swift app, UDP over Wi-Fi, full state in every packet.
-- Gears: automatic only for now. Both thumbs are on throttle and brake, so there is nothing free for paddles.
-- Art style: decided after the driving feels good. Until then the car is a grey box with visible wheels, and the visual mesh stays separate from the physics body.
-- Races and AI opponents: built once physics, controller, sound and haptics felt right. AI drives the identical car through the same inputs, with five skill levels and no catch-up help.
-- Signing: free Apple ID signing (builds expire after 7 days).
+## Open ideas
 
-## Build order
-
-0. Controller spike: phone sends tilt, throttle and brake; Godot shows steering and latency/jitter. Done.
-1. Raycast car, chase camera, debug HUD and reset, tuned with the phone. Done.
-2. Engine audio and haptics. Done.
-3. Grey-box track and lap timing. Done.
-4. AI racers: racing line, planner and controller, race structure, five skill levels. Done; tune by playing against them. Open: more overtaking after lap 1 (races are still somewhat processional).
-5. Opponent audio, contact sounds, tire marks.
-6. Solo skill chains: drift, airtime, speed traps.
-7. One polished track and visual polish.
-
-## Later ideas
-
+- Solo skill chains: drift, airtime, speed traps.
 - USB link via usbmuxd (TCP over the cable) if Wi-Fi jitter is a problem.
 - Manual shifting with a gesture that does not lift a thumb off the pedals.
+- A flat, half-transparent racing line. The raised chevrons cover the road and the curb the player is aiming at, most of all in the bumper and cockpit views.
+- A crowd in the grandstands and marshals at the marshal posts. Both are empty, so the circuit doesn't look like a race day.
+- A less bunched first corner. In the December 2026 review the field took the first hairpin at 12 to 50 km/h nose to tail, more like traffic than a race start.

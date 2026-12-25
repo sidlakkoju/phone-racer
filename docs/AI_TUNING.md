@@ -29,7 +29,7 @@ The best lap the evolution finds is the track's **AI-optimal lap**: the benchmar
 
 ## One simulation core
 
-The Rust core is a port of the GDScript game code, checked against Godot traces (`cargo test --release` in `sim/`): the car matches the GDScript/Jolt car to about 1e-5 m/s per tick and within millimetres over whole manoeuvres, and the racing line has the same shape, with speeds within 0.01% and the lap time within 0.001%. The game loads the same core as a GDExtension (`sim/godot`, installed to `game/bin` by `tools/build_native.sh`), so the tuner and the game drive the same car with the same AI. In the game Jolt still integrates the bodies and handles car-to-car contact; the tuner integrates the body itself and runs without contact, since ghost laps are solo.
+The Rust core is a port of the GDScript game code, checked against Godot traces (`cargo test --release` in `sim/`): the car matches the GDScript/Jolt car to about 1e-5 m/s per tick and within millimetres over whole manoeuvres, and the racing line has the same shape, with speeds within 0.01% and the lap time within 0.001%. The game loads the same core as a GDExtension (`sim/godot`, installed to `game/bin` by `tools/build_native.sh`), so the tuner and the game drive the same car with the same AI. In the game Jolt still integrates the bodies and handles car-to-car contact; the tuner integrates the body itself and runs without contact forces, since ghost laps are solo (the 4-car check only counts overlaps).
 
 ## Adapting to the car's grip
 
@@ -39,7 +39,7 @@ AI cars always drive your car's tuning, so their physics match yours, and their 
 tools/tune_grip_table.sh
 ```
 
-It tunes the AI at tyre grips 0.8, 1.0, 1.35, 1.55 and 1.7 (the slider's range; above about 1.7 the car rolls over in this track's compressions), starting each from the nearest existing tune (`game/ai/track_tune.tres`, at 1.15). Each grip gets a full-width pass and a robust pass with the level and traffic checks, then verification (a grip is only installed if every verification lap is clean) and level calibration, about 4 minutes per grip. The results go to `game/ai/grip/`. At race start, and whenever the grip slider settles outside a race, the game blends the two tunes nearest your grip (`TrackTune.load_for_grip`): the line, the gains, the corner settings where they line up, and the level calibration, so the levels stay calibrated against what the AI can do on your car.
+It tunes the AI at tyre grips 0.8, 1.0, 1.15, 1.55 and 1.7 (the slider's range; above about 1.7 the car rolls over in this track's compressions), starting each from the nearest existing tune. The base tune `game/ai/$CAR/track_tune.tres` covers 1.30. The Classic's base tune is at 1.15, so its table has 1.35 instead (`GRIPS`, `BASE_GRIP`). Each grip gets a full-width pass and a robust pass with the level and traffic checks, then verification (a grip is only installed if every verification lap is clean) and level calibration, about 4 minutes per grip. The results go to `game/ai/$CAR/grip/`. At race start, and whenever the grip slider settles outside a race, the game blends the two tunes nearest your grip (`TrackTune.load_for_grip`): the line, the gains, the corner settings where they line up, and the level calibration, so the levels stay calibrated against what the AI can do on your car.
 
 ### Tuning for any other car change
 
@@ -55,9 +55,9 @@ Evolution is gradient-free, tolerant of noisy and discontinuous objectives (a sp
 
 ## Results on the current track
 
-The installed tune is for the elevated track (see [TRACKS.md](TRACKS.md)) with the GT3-style aero (about 410 kg of downforce at 200 km/h, 45% front) at tyre grip 1.15: the pipeline at 3× generations with every safeguard (line smoothing, level checks, the 4-car traffic check), followed by a stricter robust stage (3 laps on 6 seeds). The Alien laps 55.2–55.5 s, 2.1 s faster than the same AI on the old low-downforce car, with 60 verification laps on 20 seeds clean (no spins, off-tracks or resets). Calibrated reference laps: Rookie 63.75, Amateur 60.98, Pro 58.76, Expert 57.10, Alien 55.43 s. After the GT3 RS got its real drivetrain (9,000 rpm flat-six, 7-speed PDK ratios, rear-axle steering) and Cup-tyre grip 1.30, the base tune was redone at grip 1.30 (`GEN_SCALE=3 ROBUST_SEEDS=6`): 30 verification laps clean, calibrated Rookie 61.97, Amateur 59.27, Pro 57.12, Expert 55.50, Alien 53.88 s. The grip table now covers 0.8, 1.0, 1.15, 1.55 and 1.7 (Alien 67.74, 60.81, 57.04, 49.04 and 47.67 s), every verification lap clean.
+The installed tunes are for the elevated track (see [TRACKS.md](TRACKS.md)). Each tune file holds its current numbers: `best_lap`, `level_factors` and `reference_laps` (Rookie to Alien). The base tunes' Alien laps are 55.32 s for the GT3 RS and 35.23 s for the Roadster at tyre grip 1.30, and 55.43 s for the Classic at 1.15. `GEN_SCALE=3 ROBUST_SEEDS=6` gave the GT3 RS 30 clean verification laps out of 30 when its base tune moved to grip 1.30.
 
-A 25-race Godot batch (5 levels × 5 seeds, 7 cars, 4 laps) against the same batch on the old car: at Alien, contacts fell from 3.2 to 1.4 per race and spins and resets from about 1 to 0, but overtakes fell at every level (Alien 7.8 to 1.6, Pro 9.2 to 4.6, Rookie 11.6 to 7.0), and Rookies went off track more (3.2 to 12.4 per race). Turning dirty air off barely changes the overtakes (Alien 2.4, Pro 4.4, Rookie 7.6), so it is the faster car and shorter braking zones, not the wake model, that make passing harder. At the same budget CMA-ES beat the cross-entropy method by about 2 s.
+Short braking zones, not the wake model, limit overtaking: in a 25-race batch, turning dirty air off barely changed the number of passes. At the same budget CMA-ES beat the cross-entropy method by about 2 s.
 
 ## Validation
 
