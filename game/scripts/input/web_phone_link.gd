@@ -153,6 +153,7 @@ func _on_signal(msg: Dictionary) -> void:
 		"peer":
 			if str(msg.get("role", "")) == "phone":
 				_phone_here = true
+				_left = false
 				# A phone that has just (re)joined needs a fresh connection. When it is
 				# this page that reconnected to the server, the phone may still be
 				# talking to it directly, and that connection is kept.
