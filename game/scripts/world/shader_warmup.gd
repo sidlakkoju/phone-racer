@@ -627,14 +627,14 @@ func _triangle() -> ArrayMesh:
 
 
 func _proxy(job: Array) -> GeometryInstance3D:
-	var src := job[0] as GeometryInstance3D
 	var mat := job[2] as Material
 	var mm := job[3] as MultiMesh
 	var g: GeometryInstance3D
 	if mat == null:
-		if not is_instance_valid(src):
+		# The menu can replace a car while its jobs wait. Casting a freed node is an error.
+		if not is_instance_valid(job[0]):
 			return null
-		g = src.duplicate(0) as GeometryInstance3D
+		g = (job[0] as GeometryInstance3D).duplicate(0) as GeometryInstance3D
 		g.visible = true
 		# An empty label draws nothing.
 		if g is Label3D and (g as Label3D).text == "":

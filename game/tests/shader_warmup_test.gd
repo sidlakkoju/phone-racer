@@ -84,6 +84,8 @@ func _go() -> void:
 	_check(d.find_children("*", "ShaderWarmup", true, false).is_empty(), "nothing of it is left in the scene")
 	_check(ShaderWarmup.warmed_key == ShaderWarmup.state_key(), "it records what it covered")
 
+	_outlives_its_source()
+
 	# Every material in the scene was drawn, hidden geometry too.
 	var missing := []
 	for n in d.find_children("*", "GeometryInstance3D", true, false):
@@ -269,6 +271,22 @@ func _go() -> void:
 	await _frames(2)
 	print("shader_warmup_test: %d failures" % failures)
 	quit(1 if failures > 0 else 0)
+
+
+## Changing the car or its paint while the menu warms up frees geometry with jobs waiting.
+func _outlives_its_source() -> void:
+	var w := ShaderWarmup.new()
+	var made := []
+	for mat: Material in [StandardMaterial3D.new(), null]:
+		var src := MeshInstance3D.new()
+		var job := [src, 0, mat, null, 1, false]
+		src.free()
+		var p := w._proxy(job)
+		made.append(p != null)
+		if p != null:
+			p.free()
+	w.free()
+	_check(made == [true, false], "a freed source still gets its material drawn, and is skipped without one")
 
 
 var _said := {}
