@@ -1,10 +1,6 @@
 import SwiftUI
 import simd
 
-enum MenuStyle {
-    static let accent = Gr.amber
-}
-
 struct MenuView: View {
     let store: MenuStore
     let tuning: TuningStore
@@ -163,7 +159,7 @@ struct MenuView: View {
                 .animation(Gr.spring, value: step)
         }
         .padding(2)
-        .grGlass(16, opacity: 0.55)
+        .grGlass(opacity: 0.55)
     }
 
     private var lightPicker: some View {
@@ -196,7 +192,7 @@ struct MenuView: View {
                 .animation(Gr.spring, value: selected)
         }
         .padding(2)
-        .grGlass(16, opacity: 0.55)
+        .grGlass(opacity: 0.55)
     }
 
     static func lightDot(_ i: Int) -> Color {
@@ -334,7 +330,7 @@ struct BackButton: View {
             Text("‹")
                 .font(Gr.mono(20))
                 .frame(width: 46, height: 46)
-                .grGlass(23, opacity: 0.55)
+                .grGlass(opacity: 0.55)
                 .contentShape(Circle())
         }
         .buttonStyle(GrPress(scale: 0.88))
@@ -345,7 +341,6 @@ struct BackButton: View {
 struct PrimaryButton: View {
     let title: String
     var enabled = true
-    var height: CGFloat = 46
     let action: () -> Void
 
     var body: some View {
@@ -356,7 +351,7 @@ struct PrimaryButton: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .padding(.horizontal, 24)
-                .frame(height: height)
+                .frame(height: 46)
                 .background(Rectangle().fill(enabled ? Gr.cream : Color(white: 0.5)))
                 .shadow(color: .black.opacity(0.4), radius: 12, y: 8)
                 .contentTransition(.interpolate)
@@ -397,7 +392,7 @@ struct BuildCard: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .frame(width: 250)
-        .grGlass(16, opacity: 0.7)
+        .grGlass(opacity: 0.7)
     }
 }
 
@@ -408,12 +403,12 @@ struct LeftPanel<Content: View>: View {
         ViewThatFits(in: .vertical) {
             VStack(alignment: .leading, spacing: 0) { content }
                 .padding(8)
-                .grGlass(20, opacity: 0.7)
+                .grGlass(opacity: 0.7)
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) { content }
                     .padding(8)
             }
-            .grGlass(20, opacity: 0.7)
+            .grGlass(opacity: 0.7)
         }
     }
 }
@@ -443,7 +438,7 @@ struct CarStepPanel: View {
                     .lineLimit(1)
                     .grLegible()
                 Spacer(minLength: 4)
-                Text(car.stats.map { $0.1.uppercased() }.joined(separator: "  /  "))
+                Text(car.stats.map { $0.uppercased() }.joined(separator: "  /  "))
                     .font(Gr.title(14, heavy: false))
                     .minimumScaleFactor(0.65)
                     .lineLimit(1)
@@ -484,7 +479,7 @@ struct TrackStepPanel: View {
                     .frame(height: 32)
                     .padding(.horizontal, 12)
             }
-            PillList(items: store.tracks, selected: store.state.track, enabled: { $0.available }) { track in
+            PillList(items: store.tracks, selected: store.state.track) { track in
                 guard track.id != store.state.track else { return }
                 haptics.tap()
                 store.set("track", track.id)
@@ -492,7 +487,7 @@ struct TrackStepPanel: View {
                 HStack(spacing: 8) {
                     TrackThumb(track: track, on: on)
                         .frame(width: 22, height: 16)
-                    LeaderRow(title: track.name.uppercased(), value: track.available ? track.length : "SOON", on: on, size: 11)
+                    LeaderRow(title: track.name.uppercased(), value: track.length, on: on, size: 11)
                 }
             }
             if store.canDraw {
@@ -581,7 +576,6 @@ struct TrackMap: View {
     let outline: [SIMD2<Double>]
     let crossings: [TrackCrossing]
     var width: CGFloat = 7
-    var drawIn: CGFloat = 1
 
     var body: some View {
         GeometryReader { g in
@@ -590,14 +584,12 @@ struct TrackMap: View {
             let shape = TrackOutlineShape(points: outline)
             ZStack {
                 shape
-                    .trim(from: 0, to: drawIn)
                     .stroke(Color.black.opacity(0.45), style: StrokeStyle(lineWidth: width + 4, lineCap: .round, lineJoin: .round))
                     .padding(width + 4)
                 shape
-                    .trim(from: 0, to: drawIn)
                     .stroke(Color.white, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
                     .padding(width + 4)
-                if outline.count >= 2, drawIn >= 1 {
+                if outline.count >= 2 {
                     let a = outline[0] * t.scale + t.offset
                     let b = outline[1] * t.scale + t.offset
                     let d = simd_normalize(b - a)
@@ -612,7 +604,6 @@ struct TrackMap: View {
                     let v = SIMD2(c.x, c.y) * t.scale + t.offset
                     CrossingMark(tunnel: c.tunnel)
                         .position(x: v.x, y: v.y)
-                        .opacity(drawIn >= 1 ? 1 : 0)
                 }
             }
         }
@@ -703,16 +694,12 @@ struct DrawnCard: View {
         }
         .padding(10)
         .frame(width: 280)
-        .grGlass(18, opacity: 0.7)
+        .grGlass(opacity: 0.7)
     }
 
     private var aiText: String {
         if let f = store.state.facts.first(where: { $0.first == "AI" }) { return f[1].uppercased() }
-        switch store.state.aiState {
-        case "tuned": return "TUNED"
-        case "tuning": return "TUNING…"
-        default: return "NOT TUNED YET"
-        }
+        return "NOT TUNED YET"
     }
 
     private var aiColor: Color {
@@ -932,7 +919,7 @@ struct TrackDialogView: View {
             .foregroundStyle(.white)
             .padding(18)
             .frame(width: 340)
-            .grGlass(24, opacity: 0.82)
+            .grGlass(opacity: 0.82)
             .padding(.top, dialog.kind == .rename ? 24 : 90)
         }
         .onAppear {

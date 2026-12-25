@@ -191,7 +191,6 @@ func _cars() -> Array:
 		cars.append({
 			"id": def.id,
 			"name": def.name_shown(),
-			"detail": info["detail"],
 			"stats": info["stats"],
 			"paints": paints,
 			"model": "car_%s.usdz" % def.id,

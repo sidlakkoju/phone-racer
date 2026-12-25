@@ -145,7 +145,7 @@ struct TuningView: View {
                     .font(Gr.mono(12))
                     .padding(.horizontal, 12)
                     .frame(height: 30)
-                    .grGlass(15, opacity: 0.55)
+                    .grGlass(opacity: 0.55)
             }
             .buttonStyle(GrPress())
             if searchOpen {
@@ -181,7 +181,7 @@ struct TuningView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 13, weight: .bold))
                         .frame(width: 30, height: 30)
-                        .grGlass(15, opacity: 0.55)
+                        .grGlass(opacity: 0.55)
                 }
                 .buttonStyle(GrPress(scale: 0.88))
                 .accessibilityLabel("Search")
@@ -214,7 +214,7 @@ struct TuningView: View {
                 Image(systemName: "location.fill")
                     .font(.system(size: 13, weight: .bold))
                     .frame(width: 30, height: 30)
-                    .grGlass(15, opacity: 0.55)
+                    .grGlass(opacity: 0.55)
                     .foregroundStyle(.white)
             }
             .accessibilityLabel("Teleport")
@@ -267,7 +267,7 @@ struct TuningView: View {
         .padding(.horizontal, 12)
         .frame(height: 30)
         .frame(maxWidth: .infinity)
-        .grGlass(15, opacity: 0.55)
+        .grGlass(opacity: 0.55)
     }
 
     private var rail: some View {
@@ -331,7 +331,7 @@ struct TuningView: View {
             .buttonStyle(GrPress())
         }
         .padding(6)
-        .grGlass(18, opacity: 0.7)
+        .grGlass(opacity: 0.7)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
@@ -381,7 +381,7 @@ struct TuningView: View {
                 }
             }
         }
-        .grGlass(18, opacity: 0.7)
+        .grGlass(opacity: 0.7)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
@@ -589,7 +589,7 @@ struct EditorCard: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 5)
-        .grGlass(18, opacity: 0.72)
+        .grGlass(opacity: 0.72)
     }
 
     private func step(_ glyph: String, _ direction: Double, enabled: Bool) -> some View {

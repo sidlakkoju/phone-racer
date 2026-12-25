@@ -79,18 +79,14 @@ struct CatalogPaint: Hashable {
     let rgb: [Double]
 }
 
-struct CatalogCar: Identifiable, Hashable {
+struct CatalogCar: Identifiable {
     let id: String
     let name: String
-    let detail: String
-    let stats: [(String, String)]
+    let stats: [String]
     let paints: [CatalogPaint]
     var hinges: [Hinge] = []
     let model: String
     let available: Bool
-
-    static func == (a: CatalogCar, b: CatalogCar) -> Bool { a.id == b.id }
-    func hash(into h: inout Hasher) { h.combine(id) }
 }
 
 struct GridLayout: Hashable {
@@ -100,7 +96,7 @@ struct GridLayout: Hashable {
     let fov: Double
 }
 
-struct CatalogTrack: Identifiable, Hashable {
+struct CatalogTrack: Identifiable, Equatable {
     let id: String
     var name: String
     let detail: String
@@ -109,7 +105,6 @@ struct CatalogTrack: Identifiable, Hashable {
     let start: [Double]?
     let grid: GridLayout?
     var runway: GridLayout?
-    let available: Bool
     var drawn = false
     var outline: [SIMD2<Double>] = []
     var crossings: [TrackCrossing] = []
@@ -125,8 +120,6 @@ struct CatalogTrack: Identifiable, Hashable {
     static func == (a: CatalogTrack, b: CatalogTrack) -> Bool {
         a.id == b.id && a.name == b.name && a.detail == b.detail && a.modes == b.modes && a.outline == b.outline && a.crossings == b.crossings
     }
-
-    func hash(into h: inout Hasher) { h.combine(id) }
 }
 
 struct Catalog {
@@ -146,14 +139,13 @@ struct Catalog {
         c.cars = (root["cars"] as? [[String: Any]] ?? []).compactMap { car in
             guard let id = car["id"] as? String else { return nil }
             let stats = car["stats"] as? [String: Any] ?? [:]
-            let order = [("power", "Power"), ("weight", "Weight"), ("zero_100", "0–100"), ("top", "Top speed")]
+            let order = ["power", "weight", "zero_100", "top"]
             let data = try? JSONSerialization.data(withJSONObject: car["hinges"] as? [Any] ?? [])
             let hinges = data.flatMap { try? JSONDecoder().decode([Hinge].self, from: $0) } ?? []
             return CatalogCar(
                 id: id,
                 name: car["name"] as? String ?? id,
-                detail: car["detail"] as? String ?? "",
-                stats: order.compactMap { key, label in (stats[key] as? String).map { (label, $0) } },
+                stats: order.compactMap { stats[$0] as? String },
                 paints: (car["paints"] as? [[String: Any]] ?? []).map {
                     CatalogPaint(name: $0["name"] as? String ?? "", rgb: ($0["rgb"] as? [NSNumber] ?? []).map(\.doubleValue))
                 },
@@ -172,13 +164,12 @@ struct Catalog {
                 model: track["model"] as? String ?? "track_\(id).usdz",
                 start: (track["start"] as? [NSNumber])?.map(\.doubleValue),
                 grid: Self.grid(track["grid"]),
-                runway: Self.grid(track["runway"]),
-                available: track["available"] as? Bool ?? true
+                runway: Self.grid(track["runway"])
             )
         }
-        if let names = Self.names(root["lighting"]) { c.lighting = names }
-        if let names = Self.names(root["graphics"]) { c.graphics = names }
-        if let names = Self.names(root["ai_levels"]) { c.aiLevels = names }
+        if let names = root["lighting"] as? [String], !names.isEmpty { c.lighting = names }
+        if let names = root["graphics"] as? [String], !names.isEmpty { c.graphics = names }
+        if let names = root["ai_levels"] as? [String], !names.isEmpty { c.aiLevels = names }
         return c
     }
 
@@ -188,12 +179,6 @@ struct Catalog {
               let eye = (g["eye"] as? [NSNumber])?.map(\.doubleValue), eye.count == 3,
               let look = (g["look"] as? [NSNumber])?.map(\.doubleValue), look.count == 3 else { return nil }
         return GridLayout(slots: slots.map { $0.map(\.doubleValue) }, eye: eye, look: look, fov: (g["fov"] as? NSNumber)?.doubleValue ?? 42)
-    }
-
-    private static func names(_ value: Any?) -> [String]? {
-        guard let list = value as? [Any], !list.isEmpty else { return nil }
-        let names = list.compactMap { ($0 as? String) ?? (($0 as? [String: Any])?["name"] as? String) }
-        return names.count == list.count ? names : nil
     }
 
     func car(_ id: String) -> CatalogCar? { cars.first { $0.id == id } }
@@ -314,8 +299,7 @@ final class MenuStore {
             model: bundled?.model ?? "",
             start: bundled?.start,
             grid: bundled?.grid,
-            runway: bundled?.runway,
-            available: true
+            runway: bundled?.runway
         )
         track.drawn = t["drawn"] as? Bool ?? false
         track.outline = TrackShape.points(t["outline"])
