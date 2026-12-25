@@ -21,6 +21,8 @@ pub const CORE_COST: f64 = 60.0;
 pub const LAT_COST: f64 = 0.012;
 pub const KEEP_COST: f64 = 0.03;
 pub const DEFEND_COST: f64 = 0.05;
+/// Mistakes and defending are rolled within this distance of the corner, once a lap.
+const ROLL_RANGE: f64 = 200.0;
 pub const STUCK_TIME: f64 = 3.0;
 pub const YIELD_COST: f64 = 0.06;
 pub const BLEND_TIME: f64 = 0.3;
@@ -276,6 +278,25 @@ impl AiDriver {
         self.mistake_zone = -1;
     }
 
+    /// Rolls the corners again, keeping what was already rolled for one the car is still
+    /// approaching: the first corner can come soon after the line.
+    fn new_lap(&mut self, s: f64) {
+        let line = self.line.clone();
+        let ahead = |apex: usize| line.ds_ahead(s, line.s_at[apex]) < ROLL_RANGE;
+        let zone_ahead = |zone: i64| zone >= 0 && ahead(line.apexes[zone as usize]);
+        let mistake = self.mistake_zone;
+        self.reroll_corners();
+        if zone_ahead(mistake) {
+            self.mistake_zone = mistake;
+        }
+        if !zone_ahead(self.rolled_zone) {
+            self.rolled_zone = -1;
+        }
+        if self.defend_rolled >= 0 && !ahead(self.defend_rolled as usize) {
+            self.defend_rolled = -1;
+        }
+    }
+
     pub fn physics_process(&mut self, delta: f64, car: &mut Car, view: &RaceView) {
         self.rescue_requested = false;
         let me = &view.competitors[self.me];
@@ -291,7 +312,7 @@ impl AiDriver {
         }
         if me.crossings != self.last_crossings {
             self.last_crossings = me.crossings;
-            self.reroll_corners();
+            self.new_lap(me.s);
         }
         self.blend = (self.blend + delta / BLEND_TIME).min(1.0);
         self.track_free_pace(delta, view);
@@ -884,7 +905,7 @@ impl AiDriver {
                 threat = true;
             }
         }
-        if self.defend_side == 0 && threat && self.defend_rolled != apex as i64 && to_apex < 200.0 && to_apex > 60.0 && !self.in_braking_zone(v, view) && car.input_brake < 0.1 {
+        if self.defend_side == 0 && threat && self.defend_rolled != apex as i64 && to_apex < ROLL_RANGE && to_apex > 60.0 && !self.in_braking_zone(v, view) && car.input_brake < 0.1 {
             self.defend_rolled = apex as i64;
             if self.rng.randf() < self.skill.defend {
                 self.defend_side = if line.line_kappa[apex] > 0.0 { -1 } else { 1 };
@@ -1411,5 +1432,33 @@ impl AiDriver {
             self.rescue_requested = true;
             self.plan_i0 = -1;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::limits::CarLimits;
+    use crate::race::Competitor;
+    use crate::track::Track;
+    use crate::tuning::CarTuning;
+
+    #[test]
+    fn a_new_lap_forgets_the_rolls_for_corners_behind_and_keeps_the_one_ahead() {
+        let mut line = RacingLine::new(Arc::new(Track::default_elevated()), Arc::new(CarLimits::new(&CarTuning::default())));
+        line.build(None);
+        let line = Arc::new(line);
+        let mut d = AiDriver::setup(0, &Competitor::new("AI"), AiSkill::make(3.0, 0.0, None), 1, line.clone());
+        let apex = line.apexes[0];
+        let mut after_line_at = |before_apex: f64| {
+            d.mistake_zone = 0;
+            d.rolled_zone = 0;
+            d.defend_rolled = apex as i64;
+            d.new_lap(wrapf(line.s_at[apex] - before_apex, 0.0, line.length));
+            (d.mistake_zone, d.rolled_zone, d.defend_rolled)
+        };
+        assert_eq!(after_line_at(100.0), (0, 0, apex as i64), "a corner just ahead keeps its rolls");
+        assert_eq!(after_line_at(500.0), (-1, -1, -1), "a corner later in the lap is rolled again");
+        assert_eq!(after_line_at(-50.0), (-1, -1, -1), "and so is one behind");
     }
 }
