@@ -31,10 +31,8 @@ on:
 permissions:
   contents: read
 
-# A newer push to a pull request replaces its running build. On main, a merge
-# waits for the deploy before it instead, so a busy day still publishes.
 concurrency:
-  group: web-${{ github.ref }}
+  group: web-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -48,6 +46,9 @@ jobs:
         lib: [native, wasm]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    concurrency:
+      group: web-libs-${{ matrix.lib }}-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,8 +80,9 @@ jobs:
           echo "RUST_VERSION=$(rustc +stable --version | cut -d ' ' -f 2)" >> "$GITHUB_ENV"
 
       - name: Emscripten
+        id: emsdk
         if: steps.lib.outputs.cache-hit != 'true' && matrix.lib == 'wasm'
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/.local/emsdk-${{ env.EM_VERSION }}
           key: emsdk-${{ env.EM_VERSION }}
@@ -105,7 +107,7 @@ jobs:
       # Pull requests can read main's caches but not each other's, so only main
       # stores the large ones.
       - name: Save the Rust dependencies
-        if: github.event_name != 'pull_request' && steps.lib.outputs.cache-hit != 'true' && steps.cargo.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.lib.outputs.cache-hit != 'true' && steps.cargo.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -113,6 +115,13 @@ jobs:
             ~/.cargo/git
             sim/target
           key: ${{ steps.cargo.outputs.cache-primary-key }}
+
+      - name: Save Emscripten
+        if: github.ref == 'refs/heads/main' && steps.lib.outputs.cache-hit != 'true' && matrix.lib == 'wasm' && steps.emsdk.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.local/emsdk-${{ env.EM_VERSION }}
+          key: ${{ steps.emsdk.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@v7
         with:
@@ -125,6 +134,9 @@ jobs:
     needs: libs
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    concurrency:
+      group: web-build-${{ github.ref }}
+      cancel-in-progress: true
     env:
       RACER_IMPORT_CACHE: 1
     steps:
@@ -190,7 +202,8 @@ jobs:
           restore-keys: web-imports-${{ env.GODOT_VERSION }}-${{ hashFiles('game/project.godot', 'tools/import_cache.py') }}-
 
       - name: Godot web templates
-        uses: actions/cache@v4
+        id: templates
+        uses: actions/cache/restore@v4
         with:
           path: ~/.local/share/godot/export_templates
           key: godot-web-templates-${{ env.GODOT_VERSION }}
@@ -215,7 +228,7 @@ jobs:
           tools/build_web.sh
 
       - name: Save the imported assets
-        if: github.event_name != 'pull_request' && steps.imports.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.imports.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -223,6 +236,13 @@ jobs:
             build/web-game/.godot/imported
             build/web-game/**/*.import
           key: ${{ steps.imports.outputs.cache-primary-key }}
+
+      - name: Save the Godot web templates
+        if: github.ref == 'refs/heads/main' && steps.templates.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: ${{ steps.templates.outputs.cache-primary-key }}
 
       - name: Package the game under the landing page
         run: |
@@ -248,6 +268,10 @@ jobs:
     needs: build
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    concurrency:
+      group: web-deploy
+      cancel-in-progress: false
+      queue: max
     permissions:
       pages: write
       id-token: write

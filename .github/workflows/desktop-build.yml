@@ -1,0 +1,279 @@
+name: Desktop builds
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # The simulation library depends only on the files hashed below, and most
+  # changes don't touch them. Look for libraries built from the same sources
+  # first, so that a Mac or Windows runner is only used to compile a missing one.
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.sources.outputs.rust }}
+      sources: ${{ steps.sources.outputs.hash }}
+      linux: ${{ steps.linux.outputs.cache-hit }}
+      windows: ${{ steps.windows.outputs.cache-hit }}
+      mac-arm64: ${{ steps.mac-arm64.outputs.cache-hit }}
+      mac-x86_64: ${{ steps.mac-x86_64.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            sim
+            tools
+      - id: sources
+        shell: bash
+        env:
+          HASH: ${{ hashFiles('sim/**', 'tools/build_desktop.py') }}
+        run: |
+          rust=$(curl -fsSL --retry 3 https://static.rust-lang.org/dist/channel-rust-stable.toml |
+            awk -F '[" ]+' '/^\[/ { rustc = $0 == "[pkg.rustc]" } rustc && $1 == "version" { print $3 }')
+          [[ $rust =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          echo "hash=$rust-$HASH" >> "$GITHUB_OUTPUT"
+      - id: linux
+        uses: actions/cache/restore@v5
+        with:
+          path: build/library
+          key: desktop-lib-ubuntu-22.04-host-${{ steps.sources.outputs.hash }}
+          enableCrossOsArchive: true
+          lookup-only: true
+      - id: windows
+        uses: actions/cache/restore@v5
+        with:
+          path: build/library
+          key: desktop-lib-windows-2025-host-${{ steps.sources.outputs.hash }}
+          enableCrossOsArchive: true
+          lookup-only: true
+      - id: mac-arm64
+        uses: actions/cache/restore@v5
+        with:
+          path: build/library
+          key: desktop-lib-macos-26-intel-aarch64-apple-darwin-${{ steps.sources.outputs.hash }}
+          enableCrossOsArchive: true
+          lookup-only: true
+      - id: mac-x86_64
+        uses: actions/cache/restore@v5
+        with:
+          path: build/library
+          key: desktop-lib-macos-26-intel-x86_64-apple-darwin-${{ steps.sources.outputs.hash }}
+          enableCrossOsArchive: true
+          lookup-only: true
+
+  # One runner for each half of the universal Mac library.
+  libs:
+    needs: plan
+    name: library (${{ matrix.os }}, ${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: linux, os: ubuntu-22.04, target: host }
+          - { id: windows, os: windows-2025, target: host }
+          - { id: mac-arm64, os: macos-26-intel, target: aarch64-apple-darwin }
+          - { id: mac-x86_64, os: macos-26-intel, target: x86_64-apple-darwin }
+    # Any runner can pass a cached library on to the build.
+    runs-on: ${{ needs.plan.outputs[matrix.id] == 'true' && 'ubuntu-24.04' || matrix.os }}
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_RELEASE_DEBUG: 0
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            sim
+            tools
+      - name: Compiled library
+        id: lib
+        uses: actions/cache@v5
+        with:
+          path: build/library
+          key: desktop-lib-${{ matrix.os }}-${{ matrix.target }}-${{ needs.plan.outputs.sources }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: ${{ needs.plan.outputs[matrix.id] == 'true' }}
+      - name: Toolchain
+        if: steps.lib.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          RUST_VERSION: ${{ needs.plan.outputs.rust }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+      - name: Rust dependencies
+        id: cargo
+        if: steps.lib.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            sim/target
+          key: desktop-${{ matrix.os }}-${{ matrix.target }}-${{ needs.plan.outputs.rust }}-${{ hashFiles('sim/Cargo.lock', 'sim/.cargo/config.toml') }}
+      - name: Compile
+        if: steps.lib.outputs.cache-hit != 'true'
+        run: python3 tools/build_desktop.py --library ${{ matrix.target }}
+      # Pull requests can read main's caches but not each other's, so only main
+      # stores the large ones.
+      - name: Save the Rust dependencies
+        if: github.ref == 'refs/heads/main' && steps.lib.outputs.cache-hit != 'true' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            sim/target
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: library-${{ matrix.os }}-${{ matrix.target }}
+          path: build/library
+          if-no-files-found: error
+          retention-days: 2
+
+  build:
+    needs: libs
+    strategy:
+      fail-fast: false
+      matrix:
+        # The ARM runner pool can time out before checkout. The Intel host
+        # builds and verifies both slices of the same universal Mac app.
+        os: [ubuntu-22.04, windows-2025, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    env:
+      RACER_PREBUILT_LIBS: 1
+      PHONE_RACER_PORT: 0
+      PHONE_RACER_NO_SAVE: 1
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Toolchain
+        shell: bash
+        run: |
+          source tools/godot.sh
+          echo "GODOT_VERSION=$RACER_GODOT_VERSION" >> "$GITHUB_ENV"
+      - name: Simulation library
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: library-${{ matrix.os }}-*
+          merge-multiple: true
+          path: build/library
+      - name: Cache the Vulkan player and NVIDIA runtime
+        if: runner.os != 'macOS'
+        id: player
+        uses: actions/cache/restore@v5
+        with:
+          path: build/dlss-template
+          key: dlss-sr-v1-${{ matrix.os }}-${{ hashFiles('tools/godot.sh', 'tools/dlss/release.py', 'tools/dlss/godot-4.8.patch', 'tools/dlss/release.patch', 'tools/dlss/wayland.patch', 'tools/dlss/ngx_bridge.*', 'tools/dlss/racer_dlss.*') }}
+      - name: Linux player dependencies
+        if: runner.os == 'Linux' && steps.player.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends clang lld pkg-config libwayland-bin libwayland-dev libxkbcommon-dev libx11-dev libxcursor-dev libxinerama-dev libxrandr-dev libxi-dev libgl1-mesa-dev libasound2-dev libpulse-dev libudev-dev libfontconfig1-dev libdbus-1-dev libspeechd-dev
+      # SCons tracks the engine's sources, flags and compiler, but not the headers
+      # that come with the system, so those are part of the object cache's key.
+      - name: Compiler and system headers
+        if: runner.os != 'macOS' && steps.player.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          if [[ $RUNNER_OS == Windows ]]; then
+            ls -d /c/Program\ Files*/Microsoft\ Visual\ Studio/*/*/VC/Tools/MSVC/* /c/Program\ Files*/Windows\ Kits/10/Include/* > toolchain.txt
+          else
+            dpkg-query -W 'clang*' 'lld*' '*-dev' > toolchain.txt
+          fi
+          cat toolchain.txt
+          echo "DLSS_TOOLCHAIN=$(sha256sum < toolchain.txt | cut -c1-16)" >> "$GITHUB_ENV"
+          rm toolchain.txt
+      - name: Compiled engine objects
+        id: objects
+        if: runner.os != 'macOS' && steps.player.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: build/dlss-objects
+          key: dlss-objects-${{ matrix.os }}-${{ env.DLSS_TOOLCHAIN }}-${{ hashFiles('tools/dlss/**') }}
+          restore-keys: dlss-objects-${{ matrix.os }}-${{ env.DLSS_TOOLCHAIN }}-
+      - name: Build the Vulkan player with DLSS Super Resolution
+        if: runner.os != 'macOS' && steps.player.outputs.cache-hit != 'true'
+        env:
+          PHONE_RACER_DLSS_OBJECTS: build/dlss-objects
+        run: |
+          python -m pip install scons==4.11.1 zstandard==0.26.0
+          python tools/dlss/release.py
+      - name: Save the compiled engine objects
+        if: runner.os != 'macOS' && github.ref == 'refs/heads/main' && steps.player.outputs.cache-hit != 'true' && steps.objects.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: build/dlss-objects
+          key: ${{ steps.objects.outputs.cache-primary-key }}
+      # GitHub drops a cache nobody has read for 7 days, and the patches can go longer
+      # than that without a change.
+      - name: Keep the compiled engine objects from expiring
+        if: runner.os != 'macOS' && github.event_name != 'pull_request' && steps.player.outputs.cache-hit == 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: build/dlss-objects
+          key: dlss-objects-${{ matrix.os }}-latest
+          restore-keys: dlss-objects-${{ matrix.os }}-
+      - name: Use the cached Vulkan player
+        if: runner.os != 'macOS' && steps.player.outputs.cache-hit == 'true'
+        run: python tools/dlss/release.py --cached
+      - name: Test desktop release safeguards
+        if: runner.os == 'Linux'
+        run: |
+          python tools/web/test_reblock_pack.py
+          python tools/desktop/test_publish.py
+          python tools/desktop/test_sign_ci.py
+          python tools/test_import_cache.py
+      - name: Godot and release template
+        run: python tools/desktop/install.py
+      # After an asset change the newest cache still has the rest, and
+      # tools/import_cache.py drops what no longer matches. Only main saves one: it is
+      # large, and pull requests can read main's.
+      - name: Imported assets
+        id: imports
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            game/.godot/imported
+            build/desktop-game/.godot/imported
+          key: desktop-imports-${{ matrix.os }}-${{ env.GODOT_VERSION }}-${{ hashFiles('game/project.godot', 'tools/import_cache.py') }}-${{ hashFiles('game/**/*.import', 'game/**/*.glb', 'game/**/*.hdr', 'game/**/*.jpg', 'game/**/*.png', 'game/**/*.svg', 'game/**/*.ttf', 'game/**/*.webp') }}
+          restore-keys: desktop-imports-${{ matrix.os }}-${{ env.GODOT_VERSION }}-${{ hashFiles('game/project.godot', 'tools/import_cache.py') }}-
+      - name: Export and smoke-test
+        env:
+          RACER_IMPORT_CACHE: 1
+        run: python tools/build_desktop.py
+      - name: Save the imported assets
+        if: github.ref == 'refs/heads/main' && steps.imports.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            game/.godot/imported
+            build/desktop-game/.godot/imported
+          key: ${{ steps.imports.outputs.cache-primary-key }}
+      - name: Save the Vulkan player and NVIDIA runtime
+        if: runner.os != 'macOS' && github.ref == 'refs/heads/main' && steps.player.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: build/dlss-template
+          key: ${{ steps.player.outputs.cache-primary-key }}
+      - name: Record the tested Mac export digest
+        if: runner.os == 'macOS'
+        run: shasum -a 256 build/Roadster-Racing-macOS.zip > build/Roadster-Racing-macOS.zip.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: desktop-${{ matrix.os }}
+          path: build/Roadster-Racing-*.zip*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
