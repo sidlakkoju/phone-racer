@@ -110,6 +110,18 @@ def export():
     run(EDITOR, "--headless", "--path", project, "--export-release", PRESET, PLAYER)
 
 
+def recompress():
+    """Rewrite the pack's compressed resources in larger blocks, so the ZIP shrinks."""
+    pack = next((PLAYER / "Contents/Resources" if MAC else OUT).glob("*.pck"))
+    # Reading a model's dependencies in the garage decompresses its first block, on the
+    # main thread. 256 KiB blocks save most of what 1 MiB ones do and add about 0.3 ms
+    # to that for the roadster instead of 1.8.
+    run(sys.executable, ROOT / "tools/web/reblock_pack.py", "--block-size", str(256 << 10), pack)
+    if MAC:
+        # The app's signature covers the pack. Nested code keeps its own.
+        run("codesign", "--force", "--sign", "-", "--preserve-metadata=entitlements", PLAYER)
+
+
 def smoke_test():
     base = PLAYER / "Contents/Resources" if MAC else OUT
     lib = PLAYER / "Contents/Frameworks" / LIB if MAC else OUT / LIB
@@ -161,5 +173,6 @@ if __name__ == "__main__":
     OUT.mkdir(parents=True)
     native()
     export()
+    recompress()
     smoke_test()
     package()
