@@ -151,6 +151,13 @@ func _rebuild(to_screen := "track", then_mode := "") -> void:
 	_bump()
 
 
+## The chosen track is the one already here, so forget any other on its way.
+func _keep_track() -> void:
+	_rebuild_in = -1.0
+	_rebuild_frames = -1
+	drive.cancel_build()
+
+
 ## Saves a drawing as a new track and shows it. Returns the record ({} with "error"
 ## when it can't be cleaned or saved).
 func save_drawing(stroke: PackedVector2Array, length: float, track_name: String) -> Dictionary:
@@ -184,6 +191,8 @@ func delete_track(id: String) -> bool:
 		_save_in = SAVE_DELAY
 	if needs_rebuild():
 		_rebuild("track")
+	else:
+		_keep_track()
 	_bump()
 	return true
 
@@ -290,7 +299,10 @@ func set_value(key: String, value: Variant) -> bool:
 			s.track = id
 			if not s.mode in modes():
 				s.mode = modes()[0]
-			_rebuild_in = REBUILD_DELAY if needs_rebuild() else -1.0
+			if needs_rebuild():
+				_rebuild_in = REBUILD_DELAY
+			else:
+				_keep_track()
 			# The web builds the playground's pieces the first time it's shown.
 			if id == "playground" and not needs_rebuild():
 				drive.playground_first()
