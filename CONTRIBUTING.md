@@ -27,6 +27,16 @@ Several people and agents work on this repo at the same time, so every change go
 
 4. **Check your change before opening the PR.**
    - `tools/build_native.sh` builds with no new warnings if you touched `sim/`.
+   - The Rust tests show no new failures if you touched `sim/`. Seven in `line_parity` already fail on `main`, and the `*_render_quickly` tests can fail when the computer is busy. While editing, use the `fast` profile. It gives the same results as `release`, but rebuilding after an edit takes seconds of processor time instead of minutes:
+
+     ```bash
+     cd sim
+     cargo test --profile fast --no-fail-fast
+     # The library for the game: .dylib on a Mac
+     cargo build --profile fast -p racer_godot && install -m 755 target/fast/libracer_godot.so ../game/bin/
+     ```
+
+     Finish with `tools/build_native.sh`, and use its `release` build for frame rates and timing.
    - The headless tests pass. `tools/test.sh` runs the standard three side by side and sets `PHONE_RACER_PORT=0`, without which a test takes the phone's UDP port from a running game:
 
      ```bash
