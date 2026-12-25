@@ -388,8 +388,14 @@ static var guard_msaa := false
 static var guard_blur := true
 
 
+## An antialiasing mode or 3D scale asked for by name wins over DLSS and FSR 2.
+static func aa_forced() -> bool:
+	return env("GFX_AA") != "" or env("GFX_SCALE") != "" or Array(env("GFX_SET").split(",")).any(
+			func(pair: String) -> bool: return pair.get_slice("=", 0) in ["aa", "scale"])
+
+
 static func _initial_upscaling() -> String:
-	if web() or mobile() or env("GFX_AA") != "" or env("GFX_SCALE") != "":
+	if web() or mobile() or aa_forced():
 		return ""
 	if not ClassDB.class_has_method(&"RenderingDevice", &"racer_dlss_status"):
 		return ""
