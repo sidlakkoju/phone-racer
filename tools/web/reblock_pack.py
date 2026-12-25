@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
-"""Recompresses the web packs' compressed resources so the download shrinks.
+"""Recompresses a pack's compressed resources so the download shrinks.
 
-    reblock_pack.py <pack.pck>...       rewrite each pack in place
+    reblock_pack.py [--block-size <bytes>] <pack.pck>...   rewrite each pack in place
 
 Godot saves imported scenes, meshes and fonts as RSCC files: the binary resource
 compressed with zstd in independent 4 KiB blocks. Blocks that small compress
 poorly, and the bytes zstd leaves are noise to the gzip that GitHub Pages serves
-with, so the pack downloads about as large as it is. This rewrites each RSCC file
-as a single zstd block at level 19, which Godot reads the same way (its block
-size field is set past the end of the data, so it finds one block), and then
-rewrites the pack's directory for the new offsets, sizes and MD5s. The resources'
-bytes are unchanged once decompressed; only the web packs are touched.
+with and to the desktop ZIPs, so the pack downloads about as large as it is. This
+rewrites each RSCC file at level 19 as a single zstd block, which Godot reads the
+same way (its block size field is set past the end of the data, so it finds one
+block), and then rewrites the pack's directory for the new offsets, sizes and MD5s.
+The resources' bytes are unchanged once decompressed.
 
-Needs the zstd command-line tool or Python 3.14's compression.zstd; without
-either it leaves the packs as they are, except on CI (CI set), where it fails.
+Godot decompresses a whole block to read any part of it, so asking a large model for
+its dependencies decompresses all of it. --block-size splits larger files into blocks
+of that many bytes: the desktop packs use 256 KiB (tools/build_desktop.py), the web
+packs a single block (tools/build_web.sh).
+
+Needs the zstd command-line tool or Python 3.14's compression.zstd. Without either
+it fails, except for a local web build, whose packs it leaves as they are.
 """
+import argparse
 import concurrent.futures
 import hashlib
 import os
@@ -76,8 +82,8 @@ def codec():
     return zstd.decompress, lambda data: zstd.compress(data, 19)
 
 
-def reblock(blob, unpack, pack):
-    """One RSCC file recompressed as a single block, or None to keep it."""
+def reblock(blob, unpack, pack, limit=None):
+    """One RSCC file recompressed in blocks of `limit` bytes (None: a single block), or None to keep it."""
     mode, block_size, total = struct.unpack_from("<III", blob, 4)
     if mode != ZSTD:
         return None
@@ -94,13 +100,18 @@ def reblock(blob, unpack, pack):
     raw = unpack(blob[start:end])
     if len(raw) != total:
         raise ValueError("RSCC decompressed to %d bytes, expected %d" % (len(raw), total))
-    packed = pack(raw)
-    # Godot reads total // block_size + 1 blocks: one, when the block is larger than the data.
-    new = b"RSCC" + struct.pack("<IIII", ZSTD, total + 1, total, len(packed)) + packed + b"RSCC"
+    # Godot reads total // size + 1 blocks: one, when the block is larger than the data.
+    size = min(limit or total + 1, total + 1)
+    blocks = [pack(raw[i:i + size]) for i in range(0, total + 1, size)]
+    packed = b"".join(blocks)
+    # Godot doesn't notice a block that fails to decompress, so check them here.
+    if unpack(packed) != raw:
+        raise ValueError("recompressed RSCC doesn't decompress to the same bytes")
+    new = b"RSCC" + struct.pack("<III%dI" % len(blocks), ZSTD, size, total, *map(len, blocks)) + packed + b"RSCC"
     return new if len(new) < len(blob) else None
 
 
-def rewrite(path, unpack, pack):
+def rewrite(path, unpack, pack, limit=None):
     with open(path, "rb") as f:
         data = f.read()
     file_base, dir_offset, entries = read_pack(data)
@@ -109,7 +120,7 @@ def rewrite(path, unpack, pack):
     blobs = [data[file_base + e[1]:file_base + e[1] + e[2]] for e in entries]
     targets = [i for i, b in enumerate(blobs) if b[:4] == b"RSCC"]
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count() or 4) as pool:
-        for i, new in zip(targets, pool.map(lambda i: reblock(blobs[i], unpack, pack), targets)):
+        for i, new in zip(targets, pool.map(lambda i: reblock(blobs[i], unpack, pack, limit), targets)):
             if new is not None:
                 blobs[i] = new
                 entries[i][3] = hashlib.md5(new).digest()
@@ -130,14 +141,18 @@ def rewrite(path, unpack, pack):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        sys.exit(__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--block-size", type=int, metavar="<bytes>")
+    parser.add_argument("packs", nargs="+", metavar="<pack.pck>")
+    args = parser.parse_args()
+    if args.block_size is not None and args.block_size < 1:
+        parser.error("the block size must be positive")
     zstd = codec()
     if zstd is None:
-        # CI must publish the small packs; a local build may go without.
-        if os.environ.get("CI"):
-            sys.exit("reblock_pack.py: no zstd tool (or Python 3.14) on CI; install zstd")
+        # CI and the desktop build must have the small packs; a local web build may go without.
+        if os.environ.get("CI") or args.block_size:
+            sys.exit("reblock_pack.py: no zstd tool (or Python 3.14); install zstd")
         print("reblock_pack.py: no zstd tool (or Python 3.14), so the web packs stay as exported", file=sys.stderr)
         sys.exit(0)
-    for p in sys.argv[1:]:
-        rewrite(p, *zstd)
+    for p in args.packs:
+        rewrite(p, *zstd, limit=args.block_size)
