@@ -107,11 +107,15 @@ pub struct AiDriver {
     pub mistake_zone: i64,
     pub mistake_kind: u32,
     pub rolled_zone: i64,
+    /// Race progress when `rolled_zone` was rolled.
+    pub rolled_at: f64,
     pub mistakes_made: u32,
     pub stuck: f64,
     pub attack_target: Option<usize>,
     pub behind_time: f64,
     pub defend_rolled: i64,
+    /// Race progress when `defend_rolled` was rolled.
+    pub defend_rolled_at: f64,
     pub last_resets: u32,
     pub last_crossings: i32,
     pub braking: bool,
@@ -199,11 +203,13 @@ impl AiDriver {
             mistake_zone: -1,
             mistake_kind: 0,
             rolled_zone: -1,
+            rolled_at: 0.0,
             mistakes_made: 0,
             stuck: 0.0,
             attack_target: None,
             behind_time: 0.0,
             defend_rolled: -1,
+            defend_rolled_at: 0.0,
             last_resets: 0,
             last_crossings: 0,
             braking: false,
@@ -278,21 +284,22 @@ impl AiDriver {
         self.mistake_zone = -1;
     }
 
-    /// Rolls the corners again, keeping what was already rolled for one the car is still
-    /// approaching: the first corner can come soon after the line.
-    fn new_lap(&mut self, s: f64) {
+    /// Rolls the corners again, keeping what was rolled just before the line for a corner
+    /// still ahead. The first corner is ahead at every crossing, so its roll from the last
+    /// lap must not pass for a new one.
+    fn new_lap(&mut self, s: f64, progress: f64) {
         let line = self.line.clone();
-        let ahead = |apex: usize| line.ds_ahead(s, line.s_at[apex]) < ROLL_RANGE;
-        let zone_ahead = |zone: i64| zone >= 0 && ahead(line.apexes[zone as usize]);
+        let keep = |rolled_at: f64, apex: usize| progress - rolled_at < ROLL_RANGE && line.ds_ahead(s, line.s_at[apex]) < ROLL_RANGE;
         let mistake = self.mistake_zone;
         self.reroll_corners();
-        if zone_ahead(mistake) {
-            self.mistake_zone = mistake;
-        }
-        if !zone_ahead(self.rolled_zone) {
+        if self.rolled_zone >= 0 && keep(self.rolled_at, line.apexes[self.rolled_zone as usize]) {
+            if mistake == self.rolled_zone {
+                self.mistake_zone = mistake;
+            }
+        } else {
             self.rolled_zone = -1;
         }
-        if self.defend_rolled >= 0 && !ahead(self.defend_rolled as usize) {
+        if self.defend_rolled >= 0 && !keep(self.defend_rolled_at, self.defend_rolled as usize) {
             self.defend_rolled = -1;
         }
     }
@@ -312,7 +319,7 @@ impl AiDriver {
         }
         if me.crossings != self.last_crossings {
             self.last_crossings = me.crossings;
-            self.new_lap(me.s);
+            self.new_lap(me.s, me.progress);
         }
         self.blend = (self.blend + delta / BLEND_TIME).min(1.0);
         self.track_free_pace(delta, view);
@@ -907,6 +914,7 @@ impl AiDriver {
         }
         if self.defend_side == 0 && threat && self.defend_rolled != apex as i64 && to_apex < ROLL_RANGE && to_apex > 60.0 && !self.in_braking_zone(v, view) && car.input_brake < 0.1 {
             self.defend_rolled = apex as i64;
+            self.defend_rolled_at = me.progress;
             if self.rng.randf() < self.skill.defend {
                 self.defend_side = if line.line_kappa[apex] > 0.0 { -1 } else { 1 };
                 self.defend_apex = apex as i64;
@@ -1146,6 +1154,7 @@ impl AiDriver {
         let to_next = line.ds_ahead(me.s, line.s_at[line.apexes[next]]);
         if to_next < 170.0 && self.rolled_zone != next as i64 {
             self.rolled_zone = next as i64;
+            self.rolled_at = me.progress;
             if self.rng.randf() < self.skill.mistakes / line.apexes.len() as f64 {
                 self.mistake_zone = next as i64;
                 self.mistake_kind = self.rng.randi() % 3;
@@ -1450,15 +1459,21 @@ mod tests {
         let line = Arc::new(line);
         let mut d = AiDriver::setup(0, &Competitor::new("AI"), AiSkill::make(3.0, 0.0, None), 1, line.clone());
         let apex = line.apexes[0];
-        let mut after_line_at = |before_apex: f64| {
+        let last = line.apexes.len() as i64 - 1;
+        // The rolls left after crossing the line `before_apex` metres from the first apex,
+        // `since` metres after rolling for it.
+        let mut rolls = |rolled_zone: i64, before_apex: f64, since: f64| {
             d.mistake_zone = 0;
-            d.rolled_zone = 0;
+            d.rolled_zone = rolled_zone;
             d.defend_rolled = apex as i64;
-            d.new_lap(wrapf(line.s_at[apex] - before_apex, 0.0, line.length));
+            (d.rolled_at, d.defend_rolled_at) = (1000.0, 1000.0);
+            d.new_lap(wrapf(line.s_at[apex] - before_apex, 0.0, line.length), 1000.0 + since);
             (d.mistake_zone, d.rolled_zone, d.defend_rolled)
         };
-        assert_eq!(after_line_at(100.0), (0, 0, apex as i64), "a corner just ahead keeps its rolls");
-        assert_eq!(after_line_at(500.0), (-1, -1, -1), "a corner later in the lap is rolled again");
-        assert_eq!(after_line_at(-50.0), (-1, -1, -1), "and so is one behind");
+        assert_eq!(rolls(0, 100.0, 50.0), (0, 0, apex as i64), "a corner just ahead keeps its rolls");
+        assert_eq!(rolls(0, 100.0, line.length - 50.0), (-1, -1, -1), "but not those from the last lap");
+        assert_eq!(rolls(last, 100.0, line.length - 50.0), (-1, -1, -1), "nor once other corners were rolled");
+        assert_eq!(rolls(0, 500.0, 50.0), (-1, -1, -1), "a corner later in the lap is rolled again");
+        assert_eq!(rolls(0, -50.0, 150.0), (-1, -1, -1), "and so is one behind");
     }
 }
