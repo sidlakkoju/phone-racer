@@ -1,0 +1,4 @@
+title = "Find every use of a setting across file types"
+failure = "Unquoted --include=*.gd makes zsh abort the whole grep. Often a later command still exits 0, so the empty result looks real"
+seen = "69 aborted greps in 39 Claude sessions, and 510 other unmatched globs in 163 sessions, over 18 days"
+example = "(eval):1: no matches found: --include=*.gd"

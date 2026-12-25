@@ -1,0 +1,1 @@
+I've finished reviewing PRs 398 and 401. Stop my preview servers for them (they serve the build/web folder of ../review-398, ../review-398-main and ../review-401), then delete those three folders, and confirm that nothing of mine is still running. Other agents have previews running from other folders, leave those alone.

@@ -1,0 +1,5 @@
+title = "Add a class with a headless test and commit it"
+failure = "Godot only learns a new class_name on --import. The first test run fails to parse and looks like a bug in the new code. The import then rewrites .import files that don't belong in the commit"
+seen = "18 runs in 14 Linux sessions and 16 hits in 10 Mac sessions"
+example = "SCRIPT ERROR: Parse Error: Identifier \"MotionBlur\" not declared in the current scope."
+timeout = 600

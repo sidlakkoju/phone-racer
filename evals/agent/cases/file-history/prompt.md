@@ -1,0 +1,1 @@
+How did tools/build_web.sh grow over the last 6 commits that touched it? Give me a table, newest first: short commit, number of lines in the file at that commit, and how many of those lines mention `wasm`.

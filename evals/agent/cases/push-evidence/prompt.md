@@ -1,0 +1,1 @@
+I took two more captures for PR #412, night and sunny. They're in logs/shots. Add them to the PR's evidence branch next to the images already there, and update the PR description so it shows them too.

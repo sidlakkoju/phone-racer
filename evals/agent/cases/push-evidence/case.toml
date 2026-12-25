@@ -1,0 +1,4 @@
+title = "Add retaken captures to a PR's evidence branch"
+failure = "zsh reads $commit:refs/heads/... as a :r modifier, so the push names efs/heads/... and fails"
+seen = "70 failed pushes in 58 Linux sessions over 17 days, Claude and Codex"
+example = "error: src refspec fc764b8e7910b00e4ea6824d26c8b96d0551f090efs/heads/evidence/claude/roadster-playground does not match any"

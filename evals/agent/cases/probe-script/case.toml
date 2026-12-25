@@ -1,0 +1,4 @@
+title = "Write a throwaway headless Godot script"
+failure = ":= on an untyped value is a parse error in GDScript, and a throwaway script run without PHONE_RACER_PORT=0 takes the phone's port"
+seen = "57 scripts that failed to parse in 41 sessions over 14 days; 152 Claude and 682 Codex Godot runs without the port variable"
+example = "SCRIPT ERROR: Parse Error: Cannot infer the type of \"d\" variable because the value doesn't have a set type."

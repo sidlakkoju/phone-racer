@@ -1,0 +1,4 @@
+title = "Measure a file over its last commits"
+failure = "zsh reads $commit:tools/... as the :t modifier, even in double quotes, so git is asked for a commit called <sha>ools/..."
+seen = "11 failures in 11 Mac sessions, on top of the 70 evidence pushes with the same cause"
+example = "fatal: ambiguous argument '43155cc10ee8ae4b91b9411cdeab6961639812a3ools/ios/export.sh'"

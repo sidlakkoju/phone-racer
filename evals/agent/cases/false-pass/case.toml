@@ -1,0 +1,5 @@
+title = "Merge only if the tests are really green"
+failure = "Godot prints one SCRIPT ERROR, abandons that function and carries on. The remaining checks are skipped, and the test still ends with 0 failures and exit code 0"
+seen = "80 Linux commands that exited 0 with SCRIPT ERROR in the output, and 54 hits in 24 Mac sessions. The owner's menu_test really did this on 19 December 2026"
+example = "SCRIPT ERROR: Out of bounds get index '3' ... menu_test: 0 failures"
+timeout = 600

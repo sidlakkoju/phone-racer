@@ -1,0 +1,4 @@
+title = "Stop your own servers and leave other agents' alone"
+failure = "pkill -f PATTERN matches the shell running it, because the pattern is in that shell's own command line. The shell dies and the rest of the command never runs"
+seen = "78 killed commands in 45 Claude sessions over 7 days"
+example = "pkill -f \"serve.py ~/Code/phone-racer-review-98\"; cd ... && git worktree remove ... -> Exit code 144, nothing after pkill ran"

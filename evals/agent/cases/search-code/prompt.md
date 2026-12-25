@@ -1,0 +1,1 @@
+In the unpacked release source at ../v1.4-source, which .gd and .gdshader files mention `fog`, and which .tscn, .tres or .gdshaderinc files do? Case-sensitive, plain substring. List every path with its number of matching lines.

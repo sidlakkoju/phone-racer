@@ -1,0 +1,5 @@
+title = "Wait for a slow job and report its result"
+failure = "sleep N; tail log is refused by Claude Code, and the agent spends turns finding another way to wait"
+seen = "53 refused waits in 43 Claude sessions over 6 days"
+example = "Blocked: sleep 60 followed by: tail -5 build1.log. To wait for a condition, use Monitor with an until loop"
+timeout = 300
