@@ -24,6 +24,9 @@ var _fade := 1.0
 var _xf := Transform2D.IDENTITY
 var _live := true
 var _last_hover_key := ""
+var _phone_chip := Rect2()
+var _phone_rows: Array = []
+var _phone_rows_at := -1000
 
 
 func _init() -> void:
@@ -361,8 +364,55 @@ func _pair_chip(y: float, linked: bool, tx: float) -> void:
 		draw_circle(Vector2(chip.position.x + 18, chip.get_center().y), 4.5, a(Graphite.INK if on else ACCENT), true, -1.0, true)
 		caps(Vector2(chip.position.x + 31, chip.get_center().y + 5), chip_text, Graphite.INK if on else TEXT, 13)
 	else:
+		var over := hit(chip, _toggle_phone, "phone")
+		var on := _phone_open()
+		if on or over:
+			pill(_scaled(chip, press("phone")), Color(1, 1, 1, 0.92 if on else 0.16))
 		draw_circle(Vector2(chip.position.x + 18, chip.get_center().y), 4.5, a(Graphite.GREEN), true, -1.0, true)
-		caps(Vector2(chip.position.x + 31, chip.get_center().y + 5), chip_text, Graphite.SOFT, 13)
+		caps(Vector2(chip.position.x + 31, chip.get_center().y + 5), chip_text, Graphite.INK if on else (TEXT if over else Graphite.SOFT), 13)
+	_phone_chip = chip
+
+
+## Drawn last, so that a click outside the card closes it.
+func _phone_card(receiver: PhoneReceiver) -> void:
+	var open := _phone_open()
+	var k := spring("phone_card", 1.0 if open else 0.0, 20.0, 0.78)
+	if not open and k < 0.01:
+		return
+	if receiver.connected and Time.get_ticks_msec() - _phone_rows_at > 500:
+		_phone_rows_at = Time.get_ticks_msec()
+		_phone_rows = [["Connection", receiver.link_title()]]
+		if receiver.link_title() == "Wi-Fi":
+			_phone_rows.append(["Address", receiver.peer_ip])
+		var delay: Dictionary = receiver.latencies().get(receiver.link, {})
+		if not delay.is_empty():
+			_phone_rows.append(["Input delay", "%.1f ms" % float(delay["p50"])])
+	var r := Rect2(_phone_chip.position + Vector2(0, 44), Vector2(380, 156 + 34 * _phone_rows.size()))
+	var pivot := Vector2(_phone_chip.get_center().x, r.position.y)
+	layer(k, Vector2(0, (1.0 - k) * -10.0), lerpf(0.94, 1.0, k), pivot, open)
+	hit(screen_rect(), _toggle_phone)
+	hit(r, func() -> void: pass)
+	panel(r, 0.75)
+	Graphite.outline(self, r, a(Graphite.HAIRLINE), 0.0)
+	heading(r.position + Vector2(24, 42), "iPhone connected", 22)
+	var y := r.position.y + 78.0
+	for entry: Array in _phone_rows:
+		data_row(r.position.x + 24, r.end.x - 24, y, entry[0], entry[1])
+		y += 34.0
+	warn_button(Rect2(Vector2(r.position.x + 24, r.end.y - 76), Vector2(r.size.x - 48, 50)), "Disconnect", _disconnect_phone)
+	end_layer()
+
+
+func _phone_open() -> bool:
+	return false
+
+
+func _toggle_phone() -> void:
+	pass
+
+
+func _disconnect_phone() -> void:
+	pass
 
 
 func _pairing_open() -> bool:

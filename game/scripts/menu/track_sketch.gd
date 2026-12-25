@@ -255,7 +255,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var typing := _name_edit.has_focus()
 	match key.physical_keycode:
 		KEY_ESCAPE:
-			if typing:
+			if _phone_open():
+				_toggle_phone()
+			elif typing:
 				_name_edit.release_focus()
 			elif not key.is_echo():
 				back()
@@ -349,6 +351,7 @@ func _draw() -> void:
 	_status(c)
 	_footer()
 	end_layer()
+	_phone_card(drive.receiver)
 
 
 func _status(c: Rect2) -> void:
@@ -390,6 +393,18 @@ func _footer() -> void:
 	for h: String in hints:
 		caps(Vector2(hx, y - 18), h, Color(1, 1, 1, 0.6), 13)
 		hx += Graphite.width(Graphite.caps(), h.to_upper(), 13) + 26.0
+
+
+func _phone_open() -> bool:
+	return drive.menu_ui.phone_open
+
+
+func _toggle_phone() -> void:
+	drive.menu_ui._toggle_phone()
+
+
+func _disconnect_phone() -> void:
+	drive.menu_ui._disconnect_phone()
 
 
 func _pairing_open() -> bool:

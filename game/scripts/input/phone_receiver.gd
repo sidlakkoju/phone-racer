@@ -6,6 +6,7 @@ const VERSION := 1
 const TYPE_INPUT := 1
 const TYPE_ECHO := 2
 const TYPE_BUSY := 9
+const TYPE_BYE := 10
 const TYPE_TUNING := 3
 const TYPE_COMMAND := 4
 const INPUT_SIZE := 32
@@ -36,6 +37,7 @@ const MAX_PENDING_SAMPLES := 4096
 const WEB_PEER_IP := "webrtc"
 const WEB_PEER_PORT := 1
 const ACTIVITY_INTERVAL_USEC := 5000000
+const UNBLOCK_USEC := 2000000
 
 @export var port := 47800
 @export var timeout_usec := 500000
@@ -93,6 +95,8 @@ var _link := 0
 var _route_seq := -1
 var _route_peer := ""
 var _latencies := {}
+var _blocked := {}
+var _blocked_routes := {}
 var _log: FileAccess
 var _outbox := []
 var _commands := []
@@ -237,6 +241,44 @@ func latencies() -> Dictionary:
 	return stats
 
 
+func link_title() -> String:
+	return "Browser" if peer_ip == WEB_PEER_IP else str(LINK_TITLES.get(link, "Wi-Fi"))
+
+
+func disconnect_phone() -> void:
+	_mutex.lock()
+	if not _peer.is_empty():
+		_blocked[_peer] = Time.get_ticks_usec()
+		_blocked_routes["%s:%d" % [_peer_ip, _peer_port]] = true
+	_peer = ""
+	_peer_ip = ""
+	_peer_port = 0
+	_link = 0
+	_route_seq = -1
+	_route_peer = ""
+	_seq = -1
+	_simulator = false
+	_last_arrival = 0
+	_throttle = 0.0
+	_brake = 0.0
+	_buttons = 0
+	_flight_angles = Vector2.ZERO
+	_flight_stick = Vector2.ZERO
+	_latencies = {}
+	_commands = []
+	_mutex.unlock()
+	connected = false
+	link = ""
+	peer_address = ""
+	peer_ip = ""
+	peer_port = 0
+	throttle = 0.0
+	brake = 0.0
+	buttons = 0
+	flight_angles = Vector2.ZERO
+	flight_stick = Vector2.ZERO
+
+
 func link_status() -> Dictionary:
 	return _links.call("status") if _links != null else {}
 
@@ -298,8 +340,7 @@ func _receive_loop() -> void:
 				dest_ip = ip
 				dest_port = from_port
 				_udp.set_dest_address(dest_ip, dest_port)
-			var owns_input := _take_input(packet, ip, from_port, arrival)
-			echo[3] = TYPE_ECHO if owns_input else TYPE_BUSY
+			echo[3] = _take_input(packet, ip, from_port, arrival)
 			_udp.put_packet(_echo(echo, packet, arrival))
 
 
@@ -314,8 +355,9 @@ func _poll_web(delta: float) -> void:
 		if not _is_input_packet(packet):
 			_take_command(packet, WEB_PEER_IP, WEB_PEER_PORT)
 			continue
+		var reply := _take_input(packet, WEB_PEER_IP, WEB_PEER_PORT, arrival)
+		echo[3] = TYPE_BYE if reply == TYPE_BYE else TYPE_ECHO
 		_web.send(_echo(echo, packet, arrival))
-		_take_input(packet, WEB_PEER_IP, WEB_PEER_PORT, arrival)
 
 
 func _echo(echo: PackedByteArray, packet: PackedByteArray, arrival: int) -> PackedByteArray:
@@ -335,12 +377,14 @@ func _take_command(packet: PackedByteArray, ip: String, from_port: int) -> void:
 		return
 	_mutex.lock()
 	# Only the active controller may change menus or tuning during a drive.
-	if _seq < 0 or Time.get_ticks_usec() - _last_arrival > timeout_usec or (ip == _peer_ip and from_port == _peer_port):
+	if _blocked_routes.has("%s:%d" % [ip, from_port]):
+		pass
+	elif _seq < 0 or Time.get_ticks_usec() - _last_arrival > timeout_usec or (ip == _peer_ip and from_port == _peer_port):
 		_commands.append({"ip": ip, "port": from_port, "body": packet.slice(4).get_string_from_utf8()})
 	_mutex.unlock()
 
 
-func _take_input(packet: PackedByteArray, ip: String, from_port: int, arrival: int) -> bool:
+func _take_input(packet: PackedByteArray, ip: String, from_port: int, arrival: int) -> int:
 	var seq := packet.decode_u32(4)
 	var phone_time := packet.decode_u64(8)
 	var session := _session(packet)
@@ -351,6 +395,9 @@ func _take_input(packet: PackedByteArray, ip: String, from_port: int, arrival: i
 	if _log:
 		_log.store_line("%d,%d,%d,%s:%d,%s,%d" % [arrival, seq, phone_time, ip, from_port, LINK_NAMES[link_id], latency])
 	_mutex.lock()
+	if _is_blocked(peer, "%s:%d" % [ip, from_port], session, arrival):
+		_mutex.unlock()
+		return TYPE_BYE
 	var newest := _ingest(packet, seq, phone_time, arrival, peer)
 	if _peer == peer and latency >= 0:
 		_record_latency(link_id, latency)
@@ -362,7 +409,23 @@ func _take_input(packet: PackedByteArray, ip: String, from_port: int, arrival: i
 		_peer_port = from_port
 	var owns_input := _peer == peer
 	_mutex.unlock()
-	return owns_input
+	return TYPE_ECHO if owns_input else TYPE_BUSY
+
+
+## A disconnected phone stays out until it reconnects with a new session. Phones from
+## before links have none, so they are let back in once they have been silent.
+func _is_blocked(peer: String, route: String, session: int, arrival: int) -> bool:
+	if _blocked.is_empty():
+		return false
+	if _blocked.has(peer):
+		var since: int = _blocked[peer]
+		if session != 0 or arrival - since < UNBLOCK_USEC:
+			_blocked[peer] = arrival
+			_blocked_routes[route] = true
+			return true
+		_blocked.erase(peer)
+	_blocked_routes.erase(route)
+	return false
 
 
 ## 0 for phones from before links.

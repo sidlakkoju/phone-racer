@@ -20,6 +20,7 @@ struct ContentView: View {
     @AppStorage("webSignal") private var savedSignal = ""
     @State private var scanning = false
     @State private var enteringHost = false
+    @State private var connectionOpen = false
     @State private var manualHost = ""
     @State private var boosting = false
     @State private var flying = false
@@ -49,6 +50,19 @@ struct ContentView: View {
                     .transition(.opacity)
             }
         }
+        .overlay {
+            if connectionOpen {
+                ConnectionCard(link: link, canReconnect: savedPayload != nil, haptics: haptics,
+                               onReconnect: { if let saved = savedPayload { link.pair(saved) } },
+                               onPair: {
+                                   connectionOpen = false
+                                   scanning = true
+                               },
+                               onClose: { connectionOpen = false })
+                    .transition(.scale(scale: 0.94).combined(with: .opacity))
+            }
+        }
+        .animation(Gr.spring, value: connectionOpen)
         .animation(.easeInOut(duration: 0.25), value: menu.visible)
         .background(Gr.ground)
         .onReceive(stateTimer) { _ in
@@ -110,6 +124,10 @@ struct ContentView: View {
                 menu: menu,
                 menuAvailable: game.menu != nil && !menu.visible,
                 flightControls: $flightControls,
+                onConnection: {
+                    showingSettings = false
+                    openConnection()
+                },
                 onPair: {
                     showingSettings = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { scanning = true }
@@ -471,7 +489,7 @@ struct ContentView: View {
                         Text((link.linkName.map { "· \($0) " } ?? "") + String(format: "· %.0f MS", s.rttP50Ms))
                             .foregroundStyle(Gr.dim)
                     } else {
-                        Text(s.state.uppercased())
+                        Text(s.disconnected ? "DISCONNECTED · TAP TO RECONNECT" : s.state.uppercased())
                             .foregroundStyle(Gr.dim)
                             .truncationMode(.middle)
                     }
@@ -482,7 +500,13 @@ struct ContentView: View {
             .font(Gr.mono(11))
             .tracking(0.8)
             .contentShape(Rectangle())
+            .onTapGesture {
+                haptics.tap()
+                openConnection()
+            }
             .onLongPressGesture { enteringHost = true }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Shows how the phone is connected")
             Spacer(minLength: 4)
             Button {
                 haptics.tap()
@@ -874,6 +898,11 @@ struct ContentView: View {
         link.setBoost(false)
         link.setFly(false)
         link.setFlightStick(stickMode ? .zero : nil)
+    }
+
+    private func openConnection() {
+        releaseInputs()
+        connectionOpen = true
     }
 
     private func releaseInputs() {

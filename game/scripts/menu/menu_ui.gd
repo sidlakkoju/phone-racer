@@ -41,6 +41,7 @@ var _name_edit: LineEdit
 var _was_visible := false
 var pair_open := false
 var pair_presence := 0.0
+var phone_open := false
 var _under := 1.0
 ## Where the build card was last drawn (in the viewport) and its title, for the page's
 ## busy card that stands in for it while the game can't draw (see WebPage.busy).
@@ -94,6 +95,8 @@ func _update(delta: float) -> void:
 	focus = clampi(focus, 0, maxi(rows().size() - 1, 0))
 	if pair_open and drive.receiver.connected:
 		pair_open = false
+	if not drive.receiver.connected:
+		phone_open = false
 	pair_presence = spring("pair_open", 1.0 if pair_open else 0.0, 15.0, 0.86)
 	_toast_t -= delta
 	if drive.built_track_id() == "circuit" and drive.track != null:
@@ -106,6 +109,20 @@ func _pairing_open() -> bool:
 
 func _toggle_pairing() -> void:
 	pair_open = not pair_open
+
+
+func _phone_open() -> bool:
+	return phone_open
+
+
+func _toggle_phone() -> void:
+	phone_open = not phone_open
+
+
+func _disconnect_phone() -> void:
+	phone_open = false
+	drive.receiver.disconnect_phone()
+	toast("Phone disconnected. Reconnect from the phone")
 
 
 func _left(p: float) -> float:
@@ -161,6 +178,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			KEY_ENTER, KEY_KP_ENTER:
 				if not key.is_echo():
 					(dialog_actions()[dialog_focus] as Callable).call()
+		get_viewport().set_input_as_handled()
+		return
+	if phone_open and key.physical_keycode == KEY_ESCAPE:
+		phone_open = false
 		get_viewport().set_input_as_handled()
 		return
 	if pair_open and key.physical_keycode in [KEY_ESCAPE, KEY_BACKSPACE, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_A, KEY_D, KEY_R, KEY_F2, KEY_DELETE, KEY_X]:
@@ -328,6 +349,7 @@ func _draw() -> void:
 	end_layer()
 	_building_card()
 	_toast_pill()
+	_phone_card(drive.receiver)
 	if not dialog.is_empty():
 		_dialog()
 

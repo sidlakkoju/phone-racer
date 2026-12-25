@@ -12,6 +12,8 @@ struct LinkSnapshot {
     var rttMaxMs: Double = 0
     var state = "Not paired"
     var linked = false
+    var disconnected = false
+    var address = ""
     var motionAvailable = false
 }
 
@@ -66,6 +68,7 @@ final class ControllerLink: @unchecked Sendable {
         static let typeMenu: UInt8 = 7
         static let typeTracks: UInt8 = 8
         static let typeBusy: UInt8 = 9
+        static let typeBye: UInt8 = 10
         static let echoSize = 24
     }
 
@@ -87,7 +90,9 @@ final class ControllerLink: @unchecked Sendable {
     private let hub: LinkHub
     private var pacer = SendPacer()
     private var web: WebRTCLink?
-    private let webSession = UInt64.random(in: 1 ... .max)
+    private var webSession = UInt64.random(in: 1 ... .max)
+    private var pairedAt: UInt64 = 0
+    private var disconnected = false
     private var fallbackTimer: DispatchSourceTimer?
     private var started = false
     private var hosts: [String] = []
@@ -170,6 +175,12 @@ final class ControllerLink: @unchecked Sendable {
 
     func pair(_ payload: PairingPayload) {
         lock.lock()
+        let now = Self.nowMicros()
+        // The game keeps a phone it disconnected out by its session.
+        let renew = disconnected || lastEcho == 0 || now - lastEcho > 1_000_000
+        if renew { webSession = UInt64.random(in: 1 ... .max) }
+        disconnected = false
+        pairedAt = now
         hosts = payload.hosts
         hostIndex = 0
         port = payload.port
@@ -186,7 +197,33 @@ final class ControllerLink: @unchecked Sendable {
             hub.close()
             openWeb(room: room, signal: signal)
         } else {
-            hub.pair(payload)
+            hub.pair(payload, renew: renew)
+        }
+    }
+
+    func disconnect() {
+        lock.lock()
+        disconnected = true
+        lastEcho = 0
+        busy = false
+        game = GameState()
+        gameAt = 0
+        let oldWeb = web
+        web = nil
+        lock.unlock()
+        oldWeb?.close()
+        hub.close()
+    }
+
+    private func handleBye(_ data: Data) {
+        guard data.count >= Wire.echoSize else { return }
+        let sentAt = data.withUnsafeBytes { UInt64(littleEndian: $0.loadUnaligned(fromByteOffset: 8, as: UInt64.self)) }
+        netQueue.async { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let current = !self.disconnected && sentAt >= self.pairedAt
+            self.lock.unlock()
+            if current { self.disconnect() }
         }
     }
 
@@ -371,8 +408,10 @@ final class ControllerLink: @unchecked Sendable {
             rttP50Ms: pct(0.5),
             rttP95Ms: pct(0.95),
             rttMaxMs: sorted.last ?? 0,
-            state: heard && busy ? "Another controller is playing" : linked ? (host.isEmpty ? "Connected" : "Connected to \(host)") : (paired ? state : "Not paired"),
+            state: heard && busy ? "Another controller is playing" : linked ? (host.isEmpty ? "Connected" : "Connected to \(host)") : (disconnected ? "Disconnected" : paired ? state : "Not paired"),
             linked: linked,
+            disconnected: disconnected,
+            address: host,
             motionAvailable: fallbackTimer == nil
         )
     }
@@ -399,6 +438,7 @@ final class ControllerLink: @unchecked Sendable {
         let now = Self.nowMicros()
         let go = seq == input.seq && pacer.allowRepeat(now: now)
         let web = self.web
+        let webSession = self.webSession
         lock.unlock()
         guard go else { return }
         var copy = input
@@ -470,6 +510,7 @@ final class ControllerLink: @unchecked Sendable {
         let pitch = orbitPitch
         let zoom = orbitZoom
         let web = self.web
+        let webSession = self.webSession
         if web?.isOpen == true || web == nil && hub.isOpen { sentCount += 1 }
         lock.unlock()
         let input = InputPacket(
@@ -525,6 +566,8 @@ final class ControllerLink: @unchecked Sendable {
             onMenu?(data.subdata(in: data.startIndex + 4 ..< data.endIndex))
         } else if header.1 == Wire.typeTracks {
             onTracks?(data.subdata(in: data.startIndex + 4 ..< data.endIndex))
+        } else if header.1 == Wire.typeBye {
+            handleBye(data)
         } else {
             handleEcho(data)
         }
