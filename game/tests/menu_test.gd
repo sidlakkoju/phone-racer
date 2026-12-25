@@ -54,6 +54,16 @@ func _initialize() -> void:
 	)
 	_queue(3, func() -> void:
 		_check(drive.settings_panel.visible, "Tab opens settings")
+		var held := InputEventKey.new()
+		held.physical_keycode = KEY_TAB
+		held.pressed = true
+		held.echo = true
+		Input.parse_input_event(held)
+		drive.settings_panel.focus = 99
+	)
+	_queue(3, func() -> void:
+		_check(drive.settings_panel.visible, "holding Tab keeps settings open")
+		_check(drive.settings_panel.focus == drive.settings_panel.rows().size() - 1, "the choice stays on a row when the list gets shorter")
 		_key(KEY_ESCAPE)
 	)
 	_queue(3, func() -> void:

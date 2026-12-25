@@ -133,6 +133,12 @@ func _act(row: String, dir: int) -> void:
 				close()
 
 
+## The rows can change while the panel is open: the web drops one when the display slows.
+func _update(_delta: float) -> void:
+	if visible:
+		focus = mini(focus, rows().size() - 1)
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not visible or not event.is_pressed() or (graphics_panel != null and graphics_panel.visible):
 		return
@@ -149,7 +155,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 			_act(rows()[focus], 0 if rows()[focus] in ["steering_sensitivity", "tuning", "maintenance", "back"] else 1)
 		KEY_ESCAPE, KEY_TAB:
-			close()
+			# Holding the Tab that opened the panel would close it again.
+			if not key.is_echo():
+				close()
 		_:
 			if not key.is_echo():
 				return

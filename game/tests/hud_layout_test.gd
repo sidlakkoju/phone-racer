@@ -147,6 +147,16 @@ func _go() -> void:
 		_check(editor.selected == "rpm", "cycle to the rev strip inside the speedometer")
 		await _move(editor.widget("rpm").get_center(), bounds * Vector2(0.52, 0.84))
 		_check(editor.widget("speedo") == speed and not speed.intersects(editor.widget("rpm")), "move the tachometer independently")
+		_press(editor.widget("rpm").get_center(), true)
+		await _wait()
+		var tab := InputEventKey.new()
+		tab.physical_keycode = KEY_TAB
+		tab.pressed = true
+		root.push_input(tab, true)
+		await _wait()
+		_check(editor.selected == "rpm", "Tab leaves a drag on the widget it started with")
+		_press(editor.widget("rpm").get_center(), false)
+		await _wait()
 	await _button("save")
 	_check(not editor.visible and d.time.paused, "save returns to pause")
 	var path := "user://hud_test_%d.cfg" % OS.get_process_id()
