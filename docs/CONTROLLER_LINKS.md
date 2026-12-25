@@ -15,7 +15,15 @@ One controller session can use several links at once. Every link carries the sam
 
 Linux has no AWDL, and iOS has no Wi-Fi Direct, so there is no `p2p` link to a Linux computer.
 
-The order above is only the starting preference. The phone measures each ready link and uses the fastest. An older game, which sends the short echo, gets the previous behaviour: one UDP address at a time.
+The order above only settles near ties. The phone measures each ready link and uses the fastest (`LinkSelector.swift`):
+
+- **Pairing:** it tries every ready link and address at once. The first to answer is used.
+- **Upgrade:** another link takes over after being at least 20% and 0.5 ms quicker for a second, counting jitter and loss.
+- **Failure:** after about 60 ms without an echo, every input also goes out on all ready links. After about 150 ms the best one that answers takes over. On a slow link both waits are longer.
+- **Return:** a link that failed has to answer steadily for two seconds first.
+- **Direct Wi-Fi** starts only after a second without any other link.
+
+An older game, which sends the short echo, gets the previous behaviour: one UDP address at a time.
 
 ## Packets
 
@@ -63,3 +71,5 @@ The game's side of these links is a bridge in the native library. It relays each
 `phoneracer://pair?hosts=<a,b,c>&port=<n>&id=<16 hex>&key=<16 hex>`
 
 `id` and `key` are random, made once per computer and saved. They cover every link: the USB port and the Bonjour service type are fixed, and the Bluetooth UUID comes from the id. Older apps read `hosts` and `port` and ignore the rest. A code without `id` and `key` uses `lan` only.
+
+The key stops a phone or computer from joining the wrong game by accident. It isn't strong protection: on `ble` and `p2p` one side sends it to whoever advertises the host id, which is public, and `lan` has never had any check. Raise the hello version to add a challenge.
