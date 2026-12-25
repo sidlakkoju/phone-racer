@@ -12,9 +12,9 @@
 # A capture script that hits an error never reaches its quit(), and Godot sometimes
 # hangs while closing, so a plain `timeout 900` waits out the whole 900 seconds. This
 # watches the run and stops it when
-#   - a script error was logged and nothing followed for 10 s (exit 1),
-#   - the process has stopped using the processor for 10 s: exit 0 if quit had
-#     begun, otherwise 1,
+#   - a script error was logged and nothing new followed for 10 s (exit 1),
+#   - the process has stopped using the processor for 10 s: exit 0 if Godot
+#     had logged its closing messages, otherwise 1,
 #   - neither the log nor OUT changed for IDLE seconds, default 120 (exit 124),
 #   - TIMEOUT seconds have passed, default 900 (exit 124).
 set -uo pipefail
@@ -30,9 +30,10 @@ case $script in
      script=$(cd "$(dirname "$script")" && pwd)/$(basename "$script") ;;
 esac
 name=$(basename "$script" .gd)
+[[ $(uname -s) != Linux ]] || command -v kwin_wayland >/dev/null || { echo "needs kwin_wayland" >&2; exit 2; }
 export OUT=${OUT:-$root/logs/capture/$name}
 mkdir -p "$OUT"
-OUT=$(cd "$OUT" && pwd)
+OUT=$(cd "$OUT" && pwd -P)
 size=${SIZE:-1600x900}
 idle=${IDLE:-120}
 limit=${TIMEOUT:-900}
@@ -54,7 +55,6 @@ export WORK=$work LOG=$log
 game=("$work/run" "$godot" --path "$root/game" --script "$script" --resolution "$size" "$@")
 
 if [[ $(uname -s) == Linux ]]; then
-  command -v kwin_wayland >/dev/null || { echo "needs kwin_wayland" >&2; exit 2; }
   # KWin takes the command as one string. Fullscreen, or its title bar takes 36 rows.
   { echo '#!/bin/bash'; printf 'exec'; printf ' %q' "${game[@]:0:2}" --display-driver x11 --fullscreen "${game[@]:2}"; echo; } > "$work/session"
   chmod +x "$work/session"
@@ -69,6 +69,8 @@ session=$!
 
 pid=
 stop() {
+  trap '' HUP INT TERM  # a second signal must not cut the cleanup short
+  [[ -z $pid && -s $work/pid ]] && pid=$(< "$work/pid")
   if [[ -n $pid ]]; then
     kill "$pid" 2>/dev/null
     for _ in 1 2 3 4 5 6; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
@@ -76,14 +78,18 @@ stop() {
   fi
   # KWin leaves with its session; this is for when it doesn't.
   for _ in 1 2 3 4 5 6; do kill -0 "$session" 2>/dev/null || break; sleep 0.5; done
-  kill -- "-$session" 2>/dev/null || kill "$session" 2>/dev/null
+  if kill -- "-$session" 2>/dev/null || kill "$session" 2>/dev/null; then
+    for _ in 1 2 3 4 5 6; do kill -0 "$session" 2>/dev/null || break; sleep 0.5; done
+    kill -9 -- "-$session" 2>/dev/null || kill -9 "$session" 2>/dev/null
+  fi
   rm -rf "$work"
 }
 trap stop EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' HUP INT TERM
 
 # What the run has produced so far: any change means it is still working.
-progress() { { wc -c < "$log"; find "$OUT" -type f ! -name "$name.log" -newer "$work/run" -exec wc -c {} + ; } 2>/dev/null | cksum; }
+# Only distinct lines count, so an error repeated every frame doesn't look like progress.
+progress() { { LC_ALL=C sort -u "$log"; find "$OUT" -type f ! -name "$name.log" -newer "$work/run" -exec wc -c {} + ; } 2>/dev/null | cksum; }
 # Processor time of the game with its threads. Linux gives that in whole seconds, which
 # a light scene takes over 10 s to use, so add the main thread's time in 1/100 s.
 cpu() {
@@ -126,6 +132,8 @@ done
 
 images=$(find "$OUT" -type f \( -name '*.png' -o -name '*.jpg' -o -name '*.webp' \) -newer "$work/run" | wc -l | tr -d ' ')
 if [[ -z $result ]]; then
+  # The game can be gone a moment before its exit code is written.
+  for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -s $work/code ]] && break; sleep 0.1; done
   result=$(cat "$work/code" 2>/dev/null || echo 1)
   (( result == 0 )) && failure && result=1
 fi
