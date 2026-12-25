@@ -33,6 +33,8 @@ struct OrbitSurface: UIViewRepresentable {
     let lockTarget: CGRect
     let viewArea: CGRect
     let stickArea: CGRect
+    /// Changes when the app lets go of every control, which also ends a locked look.
+    let resets: Int
     let onChange: (OrbitGesture) -> Void
 
     func makeUIView(context: Context) -> OrbitSurfaceView {
@@ -45,6 +47,7 @@ struct OrbitSurface: UIViewRepresentable {
         uiView.viewArea = viewArea
         uiView.stickArea = stickArea
         uiView.onChange = onChange
+        uiView.reset(resets)
     }
 }
 
@@ -69,6 +72,7 @@ final class OrbitSurfaceView: UIView, UIGestureRecognizerDelegate {
     private var slide = Slide.none
     private var unlockTouch: UITouch?
     private var state = OrbitGesture()
+    private var resets = 0
     private let drag = ViewDragRecognizer(target: nil, action: nil)
 
     init(onChange: @escaping (OrbitGesture) -> Void) {
@@ -172,6 +176,16 @@ final class OrbitSurfaceView: UIView, UIGestureRecognizerDelegate {
     private func move(by d: CGPoint) {
         state.yaw += Float(d.x * Self.radiansPerPoint)
         state.pitch += Float(d.y * Self.radiansPerPoint)
+    }
+
+    /// Drops the look without publishing: the caller has already told the game.
+    func reset(_ count: Int) {
+        guard count != resets else { return }
+        resets = count
+        hold = nil
+        unlockTouch = nil
+        slide = .none
+        state = OrbitGesture()
     }
 
     private func latchLock() {
