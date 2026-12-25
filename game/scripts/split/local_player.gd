@@ -24,6 +24,9 @@ var best_lap := -1.0
 var run_top := 0.0
 
 var last_buttons := 0
+## The phone's pose at takeoff, which flying is relative to.
+var neutral := Vector3.ZERO
+var flying := false
 var lap_start := -1.0
 var track_index := -1
 ## When the phone was last heard, in milliseconds.

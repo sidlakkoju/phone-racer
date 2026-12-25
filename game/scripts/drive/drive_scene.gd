@@ -288,6 +288,7 @@ func _ready() -> void:
 	players.name = "LocalPlayers"
 	players.drive = self
 	add_child(players)
+	audio.players = players
 	split = SplitView.new()
 	split.drive = self
 	add_child(split)
@@ -1282,22 +1283,30 @@ func rocket_available() -> bool:
 	return car != null and car.definition != null and car.definition.id == "roadster" and watched == null
 
 
+## The phone's pose. Pitch and heading are radians. The existing steering angle supplies roll.
+static func pilot_angles(r: PhoneReceiver) -> Vector3:
+	return Vector3(-r.flight_angles.x, r.flight_angles.y, -r.steer_rad)
+
+
 func _pilot_target() -> Vector3:
-	# Pitch and heading are radians. The existing steering angle supplies roll.
-	var angles := Vector3(-receiver.flight_angles.x, receiver.flight_angles.y, -receiver.steer_rad)
+	var angles := pilot_angles(receiver)
 	if not angles.is_finite():
 		return Vector3.ZERO
 	if not _phone_pilot:
 		_neutral = angles
 		_phone_pilot = true
-	var relative := angles - _neutral
-	var use_stick := (receiver.buttons & PhoneReceiver.STICK) != 0
-	if use_stick and receiver.buttons & PhoneReceiver.ABSOLUTE_ROLL:
+	return pilot_axes(receiver, angles, _neutral)
+
+
+func pilot_axes(r: PhoneReceiver, angles: Vector3, neutral: Vector3) -> Vector3:
+	var relative := angles - neutral
+	var use_stick := (r.buttons & PhoneReceiver.STICK) != 0
+	if use_stick and r.buttons & PhoneReceiver.ABSOLUTE_ROLL:
 		# Steering already includes the phone's trim. Preserve takeoff neutral for live switches.
 		relative.z = angles.z
 	var axes := flight_tune.phone_input(relative)
 	if use_stick:
-		var stick := receiver.flight_stick
+		var stick := r.flight_stick
 		var amount := clampf(inverse_lerp(0.08, 1.0, stick.length()), 0.0, 1.0)
 		var command := stick.normalized() * amount
 		axes.x = command.y # Push forward to pitch down.

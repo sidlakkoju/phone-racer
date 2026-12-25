@@ -62,6 +62,16 @@ func _run() -> void:
 	await _ticks(600)
 	_check(two.competitor.car.speed > 8.0 and two.competitor.driver == null, "and drives after them")
 
+	drive.goto("track")
+	await _ticks(60)
+	two.receiver.throttle = 0.0
+	two.receiver.last_packet_age_usec = 0
+	two.receiver.buttons = PhoneReceiver.FLY
+	var ground := two.car.global_position.y
+	await _ticks(240)
+	_check(two.car.definition.id != "roadster" or two.car.global_position.y > ground + 1.0, "player 2 can fly the Roadster (%s, %.1f m up)" % [two.car.definition.id, two.car.global_position.y - ground])
+	two.receiver.buttons = 0
+
 	SplitDebug.players = 0
 	two.receiver.connected = false
 	two.receiver.throttle = 0.0
@@ -70,6 +80,7 @@ func _run() -> void:
 	drive.goto("race")
 	await _ticks(5)
 	_check(drive.race.competitors.size() == alone and not players.splitting(), "back to one player")
+	_check(two.car.process_mode == Node.PROCESS_MODE_DISABLED and not two.car.visible, "and the spare cars are put away")
 	drive.menu.open("car")
 	await _ticks(5)
 	_check(players.playing().size() == 1, "nobody shares the menu")

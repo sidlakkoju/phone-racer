@@ -235,11 +235,33 @@ func _drive(p: LocalPlayer, _delta: float) -> void:
 		car.input_brake = 0.0
 	p.hud.steer_input = car.input_steer
 	if car.definition.id == "roadster" and not car.hold:
-		var boost := r.connected and (r.buttons & PhoneReceiver.BOOST) != 0 and car.input_brake <= 0.0
-		car.pilot_input(boost, false, Vector3.ZERO, drive.flight_tune.values, false)
+		_fly(p, pressed)
 	if pressed & 1:
 		reset(p)
 	_time_lap(p)
+
+
+## Boost and Fly as player 1 has them, without the landing assist after ordinary jumps.
+func _fly(p: LocalPlayer, pressed: int) -> void:
+	var r := p.receiver
+	var car := p.car
+	var fresh := r.connected and r.last_packet_age_usec < 120000
+	var fly := fresh and (r.buttons & PhoneReceiver.FLY) != 0
+	if fly and pressed & PhoneReceiver.FLY and car.pilot_mode() == 0:
+		car.start_flight("pilot")
+	var axes := Vector3.ZERO
+	if car.pilot_mode() == 0:
+		p.flying = false
+	else:
+		car.input_steer = 0.0
+		var angles := DriveScene.pilot_angles(r)
+		if fresh and angles.is_finite():
+			if not p.flying:
+				p.neutral = angles
+				p.flying = true
+			axes = drive.pilot_axes(r, angles, p.neutral)
+	var boost := fresh and (r.buttons & PhoneReceiver.BOOST) != 0 and car.input_brake <= 0.0
+	car.pilot_input(boost, fly, drive.flight_tune.rates(axes), drive.flight_tune.values, fresh or not p.flying)
 
 
 ## Steers for the racing line at its speed. Only for trying layouts without phones.
