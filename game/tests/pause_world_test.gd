@@ -69,6 +69,36 @@ func _run() -> void:
 	_check(is_equal_approx(drive.rig.world_time - world, drive.get_process_delta_time()), "World advances one frame without catching up")
 	await _wait(4)
 	_check(garage.open[4] > door and marks._clock > age and parts._fan_angle != angle and parts.state("wing") > wing, "Track and car animations resume")
+	await _master_volume()
 	drive.queue_free()
 	await process_frame
 	quit(1 if failed else 0)
+
+
+func _car_bus() -> float:
+	return db_to_linear(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Car")))
+
+
+func _master_volume() -> void:
+	# The clips are rendered on threads, in real time.
+	for i in 6000:
+		if drive.audio.ready_to_play:
+			break
+		OS.delay_msec(5)
+		await process_frame
+	_check(drive.audio.ready_to_play, "Car audio starts")
+	drive.audio.tuning.volume = 0.5
+	await _wait(30)
+	_check(is_equal_approx(_car_bus(), 0.5), "Master volume sets the car's loudness")
+	drive.time.pause()
+	await _wait(30)
+	_check(_car_bus() < 0.001, "Pausing fades the car out")
+	drive.audio.tuning.volume = 0.25
+	drive.time.resume()
+	await _wait(60)
+	_check(is_equal_approx(_car_bus(), 0.25), "Resuming comes back at the Master volume, changed while paused")
+	drive.time.pause()
+	await _wait(30)
+	drive.time.resume()
+	await _wait(60)
+	_check(is_equal_approx(_car_bus(), 0.25), "Pausing again leaves the Master volume alone")
