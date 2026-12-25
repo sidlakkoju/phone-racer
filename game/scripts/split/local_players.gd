@@ -203,7 +203,7 @@ func _build(p: LocalPlayer) -> void:
 	drive.hud.add_sibling(p.hud)
 
 
-## The same car as player 1 with the same setup, in another colour.
+## The same car as player 1 with the same setup, in the colour of the player's tag.
 func _dress(p: LocalPlayer) -> void:
 	var main := drive.car
 	if p.car.definition != main.definition:
@@ -211,14 +211,9 @@ func _dress(p: LocalPlayer) -> void:
 	if p.car.tuning != main.tuning:
 		p.car.tuning = main.tuning
 	p.car.apply_tuning()
-	p.car.set_paint(_paint(p.index))
+	p.car.set_paint(p.color())
 	p.car.set_rims(drive.race.settings.rims_for(main.definition.id))
 	p.car.set_rain(main._rain)
-
-
-func _paint(index: int) -> Color:
-	var def := drive.car.definition
-	return def.paint(drive.race.settings.paint_for(roundi(drive.race.settings.car)) + index)
 
 
 func _physics_process(delta: float) -> void:
