@@ -93,7 +93,7 @@ final class SketchStore {
     }
 
     func setLength(_ i: Int) {
-        guard Self.lengths.indices.contains(i), i != length else { return }
+        guard !saving, Self.lengths.indices.contains(i), i != length else { return }
         length = i
         lengthChanged = Date()
         sendLength()
@@ -114,6 +114,7 @@ final class SketchStore {
         error = false
         message = ""
         waiting = false
+        saving = false
         link.sendCommand(["op": "menu_sketch_clear"])
     }
 
