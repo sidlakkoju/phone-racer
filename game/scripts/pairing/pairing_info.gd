@@ -36,14 +36,19 @@ static func _load_identity() -> Dictionary:
 
 
 static func local_hosts() -> PackedStringArray:
+	return pick_hosts(IP.get_local_interfaces())
+
+
+## The addresses a phone should try, most likely first.
+static func pick_hosts(interfaces: Array) -> PackedStringArray:
 	var preferred: PackedStringArray = []
 	var others: PackedStringArray = []
-	for iface in IP.get_local_interfaces():
+	for iface: Dictionary in interfaces:
 		var name: String = iface["name"]
 		for ip: String in iface["addresses"]:
 			if not _usable(ip):
 				continue
-			if _is_lan_interface(name) and _is_private_lan(ip):
+			if _is_lan_interface(name, ip) and _is_private_lan(ip):
 				if not preferred.has(ip):
 					preferred.append(ip)
 			elif not others.has(ip) and not preferred.has(ip):
@@ -60,7 +65,12 @@ static func pairing_url(port: int) -> String:
 
 
 # en* is wired or Wi-Fi on macOS and wired on Linux; wl* and eth* cover the rest of Linux.
-static func _is_lan_interface(name: String) -> bool:
+# Windows only gives a GUID in braces. Its virtual adapters (Hyper-V, WSL, VMware,
+# VirtualBox) make this PC the first address of their network, which is the router
+# on a real one.
+static func _is_lan_interface(name: String, ip: String) -> bool:
+	if name.begins_with("{"):
+		return not ip.ends_with(".1")
 	return name.begins_with("en") or name.begins_with("wl") or name.begins_with("eth")
 
 
