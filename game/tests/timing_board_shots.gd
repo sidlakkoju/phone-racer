@@ -46,7 +46,7 @@ func _shot(name: String) -> void:
 	await RenderingServer.frame_post_draw
 	var img := get_root().get_texture().get_image()
 	img.save_png(out_dir + "/" + name + ".png")
-	print("shot %s  %s" % [name, " | ".join(board.lines())])
+	print("shot %s  %s" % [name, board.model])
 
 
 func _face() -> Vector3:

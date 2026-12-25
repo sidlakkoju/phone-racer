@@ -6,34 +6,24 @@ const LAUNCH_HEIGHT := 0.45
 const STEP := 0.005
 
 
-static func compute(t: CarTuning) -> Dictionary:
-	var power := 0.0
-	var rpm := t.idle_rpm
-	while rpm <= t.redline_rpm:
-		power = maxf(power, Car.torque_at(t, rpm) * rpm * TAU / 60.0)
-		rpm += 25.0
-	return {
-		"power_ps": power / PS,
-		"weight_kg": t.mass,
-		"zero_100_s": _zero_to(t, 100.0 / 3.6),
-		"zero_60mph_s": _zero_to(t, 60.0 / SpeedUnits.MPS_TO_MPH),
-		"top_kmh": _top_speed(t) * 3.6,
-	}
-
-
 ## The zero_100 stat is 0–100 km/h in metric and 0–60 mph otherwise;
 ## zero_label() names it.
 static func describe(def: CarDefinition, metric := SpeedUnits.metric) -> Dictionary:
-	var s := compute(def.factory_tuning)
-	var power := "%s PS" % thousands(roundi(s["power_ps"]))
-	var weight := "%s kg" % thousands(roundi(s["weight_kg"]))
+	var t := def.factory_tuning
+	var watts := 0.0
+	var rpm := t.idle_rpm
+	while rpm <= t.redline_rpm:
+		watts = maxf(watts, Car.torque_at(t, rpm) * rpm * TAU / 60.0)
+		rpm += 25.0
+	var power := "%s PS" % thousands(roundi(watts / PS))
+	var weight := "%s kg" % thousands(roundi(t.mass))
 	return {
 		"detail": "%s · %s · RWD" % [power, weight],
 		"stats": {
 			"power": power,
 			"weight": weight,
-			"zero_100": "%.1f s" % s["zero_100_s" if metric else "zero_60mph_s"],
-			"top": "%d %s" % [roundi(SpeedUnits.from_mps(s["top_kmh"] / 3.6, metric)), SpeedUnits.label(metric)],
+			"zero_100": "%.1f s" % _zero_to(t, 100.0 / 3.6 if metric else 60.0 / SpeedUnits.MPS_TO_MPH),
+			"top": "%d %s" % [roundi(SpeedUnits.from_mps(_top_speed(t), metric)), SpeedUnits.label(metric)],
 		},
 	}
 

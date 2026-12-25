@@ -70,8 +70,6 @@ class Batch:
 
 
 func collect(car: Car, emit: Callable) -> void:
-	if not car.visuals:
-		return
 	var model := car.model()
 	if model == null:
 		_classic(car, emit)

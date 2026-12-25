@@ -7,7 +7,7 @@ extends Resource
 ## stored as FLAC, which is lossless: a third smaller to download, and decoded back to
 ## the same bytes when a clip is first used (AudioClip.unpack, NativeFlac).
 
-## One entry per clip: name, rate, stereo, loop, frames, anchor and the samples, plus
+## One entry per clip: name, rate, stereo, loop, frames and the samples, plus
 ## "tone" (the exhaust tone) for the engine pops, which depend on it. The samples are
 ## in "flac", or in "bytes" as 16-bit PCM for a clip FLAC can't hold exactly.
 @export var clips: Array[Dictionary] = []
@@ -51,7 +51,6 @@ static func entry(clip: AudioClip, tone: Variant) -> Dictionary:
 		"stereo": clip.stereo,
 		"loop": clip.loop,
 		"frames": clip.frames,
-		"anchor": clip.anchor,
 	}
 	# Only kept as FLAC once it decodes back to exactly these bytes.
 	var flac := NativeFlac.encode(clip.bytes, 2 if clip.stereo else 1, clip.rate)
@@ -69,7 +68,6 @@ static func clip(e: Dictionary) -> AudioClip:
 	c.stereo = e["stereo"]
 	c.loop = e["loop"]
 	c.frames = e["frames"]
-	c.anchor = e["anchor"]
 	c.bytes = e.get("bytes", PackedByteArray())
 	c.flac = e.get("flac", PackedByteArray())
 	return c

@@ -232,8 +232,7 @@ func _map(xf := Transform2D.IDENTITY) -> void:
 		return
 	_text(414, 82, "Lap")
 	_text(794, 82, "Elevation  %d m" % roundi(car.global_position.y), 16, MID, 1)
-	if not _risers.is_empty():
-		draw_multiline(_risers, LINE, 1)
+	draw_multiline(_risers, LINE, 1)
 	draw_polyline(_route, Color("610f0b"), 8, true)
 	draw_polyline(_route, RED, 3, true)
 	draw_circle(_route[0], 5, RED)

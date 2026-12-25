@@ -168,15 +168,9 @@ func resolve_track() -> void:
 	# stay on the circuit.
 	var handed := not RaceTrack.sketch_stroke.is_empty() or OS.get_environment("SKETCH_TRACK") != ""
 	if id == "" and not handed and _wants_menu():
-		var s := carried_settings
-		var saved := SavePath.read(RaceDirector.SETTINGS_PATH)
-		if s == null and ResourceLoader.exists(saved):
-			s = load(saved) as RaceSettings
-		if s != null and UserTracks.is_user_id(s.track) and UserTracks.exists(s.track):
+		var s := carried_settings if carried_settings != null else RaceDirector.load_settings(true)
+		if UserTracks.is_user_id(s.track) and UserTracks.exists(s.track):
 			id = s.track
-	elif track_choice != "":
-		# A track picked in the menu replaces a drawing handed over by the prototype pad.
-		RaceTrack.sketch_stroke = PackedVector2Array()
 	(get_node("RaceTrack") as RaceTrack).track_id = id
 
 
@@ -274,9 +268,8 @@ func _ready() -> void:
 	schema = TuningSchema.new(car, shaper)
 	schema.register("race", race.settings, RaceDirector.SETTINGS_PATH, RaceDirector.ROWS)
 	schema.register("haptics", haptics.tuning, HapticsLink.TUNING_PATH, HapticsLink.ROWS)
-	if audio.get("tuning") != null:
-		schema.register("audio", audio.tuning, audio.TUNING_PATH, audio.ROWS)
-		schema.register("engine", _engine_sound(), car.definition.engine_sound_path(), audio.ENGINE_ROWS)
+	schema.register("audio", audio.tuning, audio.TUNING_PATH, audio.ROWS)
+	schema.register("engine", _engine_sound(), car.definition.engine_sound_path(), audio.ENGINE_ROWS)
 	remote = TuningRemote.new(receiver, schema, goto)
 	remote.on_racing_line = toggle_racing_line
 	remote.on_watch = watch
@@ -402,7 +395,6 @@ func drawn_track_id() -> String:
 ## Asking again for the track being built updates where the menu goes afterwards; asking for
 ## a different one queues it, and the stale build is dropped when it finishes.
 func rebuild_for_track(id: String, screen := "track", mode := "") -> void:
-	id = id if id != "" else "circuit"
 	menu._flush_save()
 	if _next != null:
 		if _next_args["id"] == id:
@@ -581,16 +573,10 @@ func _poll_build() -> bool:
 	if _finishing:
 		# One frame has shown "Finishing up"; that frame is held while the swap runs.
 		_finishing = false
-		if not _queued.is_empty():
-			var q := _queued
-			_queued = {}
-			_next.free()
-			_next = null
-			_begin_build(q["id"], q["screen"], q["mode"])
-			return false
-		_swap_to_next()
-		return true
-	if _pacer != null:
+		if _queued.is_empty():
+			_swap_to_next()
+			return true
+	elif _pacer != null:
 		if _paced_phase < 3 or _car_waits():
 			return false
 		_pacer = null
@@ -1130,8 +1116,10 @@ func goto(to: String) -> void:
 	if to == "ground":
 		to = "track"
 	place = to
-	CarLights.set_floodlit(not in_playground())
+	CarLights.floodlit = not in_playground()
 	solo_hot_lap = false
+	_lap_start = -1.0
+	_track_index = -1
 	if to == "hotlap" or to == "hotlap_level":
 		var lvl := HOT_LAP_LEVEL if to == "hotlap" else clampf(race.settings.ai_level, 1.0, 5.0)
 		start_hot_lap(lvl)
@@ -1140,8 +1128,6 @@ func goto(to: String) -> void:
 		race.end_race()
 		car.reset_to(_solo_start())
 		camera.snap()
-		_lap_start = -1.0
-		_track_index = -1
 		_trace = PackedFloat32Array()
 		solo_hot_lap = true
 		return
@@ -1151,20 +1137,14 @@ func goto(to: String) -> void:
 		car.reset_to(Playground.runway_start() if to == "runway" else Playground.spawn_transform())
 		playground.reset_lineup()
 		camera.snap()
-		_lap_start = -1.0
-		_track_index = -1
 		return
 	if to == "race":
 		race.start_race(car)
 		camera.snap()
-		_lap_start = -1.0
-		_track_index = -1
 		return
 	race.end_race()
 	car.reset_to(track.start_transform())
 	camera.snap()
-	_lap_start = -1.0
-	_track_index = -1
 
 
 # Where free driving restarts: the playground while the car is there,
@@ -1447,8 +1427,7 @@ func _apply_car_choice() -> bool:
 
 
 func _on_line_built() -> void:
-	if track.surfaces != null:
-		track.surfaces.set_line(race.line)
+	track.surfaces.set_line(race.line)
 	if track.furniture != null:
 		track.furniture.set_line(race.line)
 
@@ -1465,12 +1444,8 @@ func _marking_cars() -> Array:
 
 ## The materials that take the far shadow: the ground's.
 func _far_receivers() -> Array:
-	var out := []
-	if track.surfaces != null:
-		out.append_array([track.surfaces.road_material, track.surfaces.road_far_material, track.surfaces.curb_material, track.surfaces.terrain_material])
-	if playground != null:
-		out.append_array([playground.pad_material, playground.runway_material])
-	return out
+	return [track.surfaces.road_material, track.surfaces.road_far_material, track.surfaces.curb_material,
+			track.surfaces.terrain_material, playground.pad_material, playground.runway_material]
 
 
 func lighting() -> Lighting:
@@ -1512,16 +1487,13 @@ func _apply_lighting() -> void:
 		preload("res://scripts/rain/audio.gd").set_active(audio, rain)
 		if view != null:
 			view.set_day(lighting().preset.flood_energy <= 0.0)
-		if track.surfaces != null:
-			track.surfaces.set_lighting(lighting().preset)
+		track.surfaces.set_lighting(lighting().preset)
 		if track.furniture != null:
 			track.furniture.set_lighting(lighting().preset)
-		if playground != null:
-			playground.set_lighting(lighting().preset)
+		playground.set_lighting(lighting().preset)
 		if track.structures != null:
 			track.structures.set_lighting(lighting().preset)
-		if rig != null:
-			rig.relight()
+		rig.relight()
 		if _desktop != null:
 			_desktop.weather(rain)
 		if far_shadow != null:
@@ -1626,8 +1598,7 @@ func _apply_graphics() -> void:
 	Graphics.apply(view_3d())
 	apply_resolution()
 	lighting().refresh_graphics()
-	if track.surfaces != null:
-		track.surfaces.apply_graphics()
+	track.surfaces.apply_graphics()
 	if track.furniture != null:
 		track.furniture.apply_graphics()
 	if track.structures != null:

@@ -78,18 +78,6 @@ var _beam_level := 0.0
 var _beam_energy := 0.0
 
 
-static func set_on(v: bool) -> void:
-	on = v
-
-
-static func set_beam(v: float) -> void:
-	beam_level = v
-
-
-static func set_floodlit(v: bool) -> void:
-	floodlit = v
-
-
 static func beam_strength() -> float:
 	return 0.0 if floodlit else beam_level
 
@@ -110,7 +98,6 @@ func setup(car: Car, model: CarModel) -> void:
 	var front := Vector3(0.0, 0.45, -car.tuning.body_length * 0.5)
 	var back := Vector3(0.0, 0.6, car.tuning.body_length * 0.5)
 	var lamp_x := car.tuning.body_width * 0.5 - 0.3
-	var tail_x := lamp_x
 	var heads: Array[Vector3] = []
 	var tails: Array[Vector3] = []
 	_model = model
@@ -121,13 +108,10 @@ func setup(car: Car, model: CarModel) -> void:
 			head.append(model.head_material)
 		_drl_bar = model.drl_material
 		_covered = model.actuators != null and model.actuators.has_group("headlight")
-		_ribbon = car.definition != null and car.definition.id == "roadster"
+		_ribbon = car.definition.id == "roadster"
 		if model.tail_material != null:
 			model.tail_material.emission = TAIL_COLOR
 			tail.append(model.tail_material)
-		var box := _bounds(model, "light_head", car)
-		if box.size != Vector3.ZERO:
-			front = Vector3(0.0, box.get_center().y, box.position.z)
 		heads = _lamp_points(model, "light_head", car, 0.0, -1.0, 0.55)
 		tails = _lamp_points(model, "light_tail", car, 0.82, 1.0, 0.0)
 		# The sprite draws a generic lamp face (four running-light dots and a
@@ -140,13 +124,12 @@ func setup(car: Car, model: CarModel) -> void:
 		front = _box_lamps(car)
 		back = Vector3(0.0, 0.1, (car.tuning.body_length - 0.1) * 0.5)
 		lamp_x = (car.tuning.body_width - 0.1) * 0.5 - 0.26
-		tail_x = lamp_x
 	if heads.is_empty():
 		for sx in [-1.0, 1.0]:
 			heads.append(Vector3(sx * lamp_x, front.y, front.z))
 	if tails.is_empty():
 		for sx in [-1.0, 1.0]:
-			tails.append(Vector3(sx * tail_x, back.y, back.z))
+			tails.append(Vector3(sx * lamp_x, back.y, back.z))
 	for h in heads:
 		var g := _glare(h + Vector3(0.0, 0.0, -0.018 if _covered else -0.06), Vector3(0.0, 0.0, -1.0), Color(0.95, 0.97, 1.0), 0.22 if _covered else 0.5)
 		var gm := (g.mesh as QuadMesh).material as ShaderMaterial
@@ -183,7 +166,7 @@ func _process(delta: float) -> void:
 	var lit := is_lit()
 	if (1 if lit else 0) != _shown or (_covered and _cover_open() != _cover):
 		_apply()
-	if rear == null or (not lit and beam_strength() <= 0.0) or _forced() == 0:
+	if (not lit and beam_strength() <= 0.0) or _forced() == 0:
 		for b in beams:
 			b.visible = false
 		return
@@ -213,7 +196,7 @@ static func _rank(cam: Camera3D) -> void:
 	for l in _all:
 		l._rear_goal = 0.0
 		l._beam_goal = 0.0
-		if l.rear == null or not l.is_visible_in_tree():
+		if not l.is_visible_in_tree():
 			continue
 		lit.append(l)
 		if l._model == null or not l._model.interior_view:
@@ -261,9 +244,8 @@ func _apply() -> void:
 			m.emission_energy_multiplier = RIBBON_NIGHT if on else RIBBON_DAY
 		else:
 			m.emission_energy_multiplier = TAIL_NIGHT if on else TAIL_DAY
-	if rear != null:
-		rear.visible = false
-		_rear_snap = true
+	rear.visible = false
+	_rear_snap = true
 	for b in beams:
 		b.visible = false
 	for mi in _drl:
@@ -285,28 +267,25 @@ func _apply() -> void:
 # car's definition.
 func _add_beams(car: Car, heads: Array[Vector3]) -> void:
 	var def := car.definition
-	var reach := def.beam_reach if def != null else 32.0
-	var width := def.beam_width if def != null else 5.0
-	var halogen := def.beam_halogen if def != null else true
 	var at := Vector3.ZERO
 	for h in heads:
 		at += h
 	at /= float(heads.size())
 	var height := maxf(at.y - car.visual_ground_offset(), 0.3)
-	var pattern: Array = _beam_pattern(height, reach, width, halogen)
-	_beam_energy = BEAM_LIGHT * float(pattern[1]) * (def.beam_power if def != null else 0.8)
+	var pattern: Array = _beam_pattern(height, def.beam_reach, def.beam_width, def.beam_halogen)
+	_beam_energy = BEAM_LIGHT * float(pattern[1]) * def.beam_power
 	var b := SpotLight3D.new()
 	b.name = "LowBeam"
 	b.position = at + Vector3(0.0, 0.0, -0.1)
-	b.rotation = Vector3(-atan2(height, reach), 0.0, 0.0)
-	b.light_color = def.beam_color if def != null else Color(1.0, 0.84, 0.64)
+	b.rotation = Vector3(-atan2(height, def.beam_reach), 0.0, 0.0)
+	b.light_color = def.beam_color
 	b.light_projector = pattern[0]
 	b.spot_angle = BEAM_ANGLE
 	# Godot uses the reciprocal as the cone exponent. Zero gives infinity
 	# and can leak the projector outside the cone on Metal. Keep the edge
 	# steep so the texture still shapes the light inside it.
 	b.spot_angle_attenuation = 1.0 / 16.0
-	b.spot_range = reach * 1.6
+	b.spot_range = def.beam_reach * 1.6
 	b.spot_attenuation = BEAM_DECAY
 	b.light_specular = BEAM_SPECULAR
 	b.shadow_enabled = true
@@ -453,25 +432,6 @@ func _lamp_points(model: CarModel, prefix: String, car: Car, outer: float, towar
 		if cnt > 0:
 			var c := sum / cnt
 			out.append(Vector3(c.x, c.y, lerpf(c.z, tip * toward, 0.6)))
-	return out
-
-
-func _bounds(model: CarModel, prefix: String, car: Car) -> AABB:
-	var out := AABB()
-	var first := true
-	for n in model.scene.find_children(prefix + "*", "MeshInstance3D", true, false):
-		var mi := n as MeshInstance3D
-		if mi.mesh == null:
-			continue
-		var xf := mi.transform
-		var p := mi.get_parent()
-		while p != null and p != car:
-			if p is Node3D:
-				xf = (p as Node3D).transform * xf
-			p = p.get_parent()
-		var b := xf * mi.mesh.get_aabb()
-		out = b if first else out.merge(b)
-		first = false
 	return out
 
 

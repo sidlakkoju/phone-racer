@@ -29,9 +29,9 @@ func _ready() -> void:
 	s.curb_material.shader = Graphics.ground_shader("res://scripts/world/curb.gdshader", true, "WET_ROAD")
 	if drive.track.furniture != null:
 		preload("forest.gd").new().build(drive.track.furniture)
-	CarLights.set_on(true)
-	CarLights.set_beam(0.14)
-	CarLights.set_floodlit(false)
+	CarLights.on = true
+	CarLights.beam_level = 0.14
+	CarLights.floodlit = false
 	preload("grip.gd").new().start(drive)
 	_fit_player()
 	drive.car.add_child(preload("water.gd").new())
@@ -77,7 +77,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	_select(id)
 	_fit_player()
 	drive.goto("track")
-	CarLights.set_floodlit(false)
+	CarLights.floodlit = false
 
 
 # The garage rebuilds the visual model and lights on the same Car. Wait
@@ -115,7 +115,7 @@ func _fit_player() -> void:
 
 
 func _grid() -> void:
-	CarLights.set_floodlit(false)
+	CarLights.floodlit = false
 	for competitor: Competitor in drive.race.competitors:
 		var car := competitor.car
 		if car == drive.car or car.has_node("TireSpray"):

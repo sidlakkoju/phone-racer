@@ -12,7 +12,6 @@ var _rows := PackedStringArray()
 var _clock := 0.0
 var _lap_start := -1.0
 var _write_task := -1
-var best := INF
 
 
 func _ready() -> void:
@@ -26,8 +25,6 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if car == null or line == null:
-		return
 	_clock += delta
 	var pos := car.global_position
 	_idx = line.locate(pos, _idx)

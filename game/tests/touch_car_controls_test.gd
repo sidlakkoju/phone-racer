@@ -75,7 +75,7 @@ func _visible_part(area := Rect2()) -> Array:
 		var at := cam.unproject_position(c.picker.anchor(id, cam))
 		if area.has_area() and not area.has_point(at):
 			continue
-		if c.picker.pick(cam, at) == id:
+		if c.picker.pick_hit(cam, at).get("control") == id:
 			return [id, at]
 	return []
 

@@ -81,8 +81,6 @@ func _car(id: String) -> void:
 	root.add_child(copy)
 	copy.set_paint(Color.BLUE)
 	_check(is_same(data, geometry.car_mesh(copy)), id + " geometry must be shared across paints and cars")
-	copy.visuals = false
-	_check(geometry.car_mesh(copy).is_empty(), id + " invisible cars have no geometry")
 	copy.free()
 
 

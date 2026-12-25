@@ -28,13 +28,11 @@ var aggression := 0.6
 var defend := 0.6
 var replan := 0.13
 var slip_ok := 1.1
-var racecraft := true
 var kr := 0.12
 var front_alpha := 1.05
 var edge_grip := 0.95
 var corner_speed := PackedFloat32Array()
 var corner_brake := PackedFloat32Array()
-var follows := true
 
 
 static func blend(lvl: float) -> Dictionary:

@@ -82,8 +82,8 @@ func locate(index: int, offset := 0.0) -> Array:
 
 
 ## How enclosed track point `index` is (0 in the open).
-func enclosure(index: int, offset := 0.0) -> float:
-	var at := locate(index, offset)
+func enclosure(index: int) -> float:
+	var at := locate(index)
 	if at[0] < 0:
 		return 0.0
 	return NativeTunnelEffect.enclosure(fields[at[0]], at[1])

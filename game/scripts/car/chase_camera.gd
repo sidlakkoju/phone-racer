@@ -158,7 +158,7 @@ func has_cockpit() -> bool:
 func set_target(next: Car) -> void:
 	if next == target:
 		return
-	if target != null and is_instance_valid(target):
+	if is_instance_valid(target):
 		target.set_interior_view(false)
 	target = next
 	_rear_return = {}
@@ -310,7 +310,7 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_read_phone()
-	if target == null or not is_instance_valid(target):
+	if not is_instance_valid(target):
 		return
 	if mode == COCKPIT and not has_cockpit():
 		set_mode(HOOD)
@@ -336,7 +336,7 @@ func _process(delta: float) -> void:
 	_head_pitch_s = lerpf(_head_pitch_s, head_pitch, k)
 	_zoom_s *= pow(zoom / _zoom_s, k)
 	var desired := _desired(xf, 1.0 - exp(-delta * 18.0) if follow or blending() else 0.0)
-	looking_back = (_key_back and (target == null or target.pilot_mode() == 0)) or _phone_back
+	looking_back = (_key_back and target.pilot_mode() == 0) or _phone_back
 	if looking_back:
 		desired = _look_back_transform(xf)
 	elif _blend < 1.0:
@@ -368,7 +368,7 @@ func _set_cabin(on: bool) -> void:
 		if _sun != null:
 			_sun_angle = _sun.light_angular_distance
 			_sun.light_angular_distance = 0.0
-	elif _sun != null and is_instance_valid(_sun):
+	elif is_instance_valid(_sun):
 		_sun.light_angular_distance = _sun_angle
 		_sun = null
 
@@ -484,7 +484,7 @@ func _restore(s: Dictionary) -> void:
 
 
 func _change(next_mode: int, next_orbit: bool) -> void:
-	var blend := target != null and _external(mode) and _external(next_mode)
+	var blend := target != null and not _in_place(mode) and not _in_place(next_mode)
 	if blend:
 		var xf := target.get_global_transform_interpolated()
 		_blend_from = _car_frame(xf).affine_inverse() * _unrolled_view
@@ -501,10 +501,6 @@ func _change(next_mode: int, next_orbit: bool) -> void:
 		_chase_pos = global_position
 	else:
 		snap()
-
-
-func _external(m: int) -> bool:
-	return m == DYNAMIC_CHASE or m == CHASE or m == FAR_CHASE or m == OVERHEAD
 
 
 func _in_place(m: int) -> bool:
@@ -664,12 +660,12 @@ func _orbit_transform(car_pos: Vector3) -> Transform3D:
 
 
 func _mounted_basis(xf: Transform3D) -> Basis:
-	var level := Basis.looking_at(_flat(-xf.basis.z, _dir), Vector3.UP)
+	var level := Basis.looking_at(_across(-xf.basis.z, Vector3.UP, _dir), Vector3.UP)
 	return level * Basis(Quaternion.IDENTITY.slerp(_tilt, TILT_FOLLOW))
 
 
 func _body_tilt(xf: Transform3D) -> Quaternion:
-	var level := Basis.looking_at(_flat(-xf.basis.z, _dir), Vector3.UP)
+	var level := Basis.looking_at(_across(-xf.basis.z, Vector3.UP, _dir), Vector3.UP)
 	return (level.inverse() * xf.basis.orthonormalized()).get_rotation_quaternion()
 
 
@@ -703,12 +699,5 @@ func _update_lens(spd: float, k: float) -> void:
 # v with its component along up removed, normalised (the heading in the
 # camera's ground plane); fallback where v is nearly parallel to up.
 static func _across(v: Vector3, up: Vector3, fallback: Vector3) -> Vector3:
-	if up == Vector3.UP:
-		return _flat(v, fallback)
 	var f := v - up * v.dot(up)
-	return f.normalized() if f.length_squared() > 1e-4 else fallback
-
-
-static func _flat(v: Vector3, fallback: Vector3) -> Vector3:
-	var f := Vector3(v.x, 0, v.z)
 	return f.normalized() if f.length_squared() > 1e-4 else fallback

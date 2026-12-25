@@ -171,7 +171,7 @@ func _run() -> void:
 	display._process(Display.REFRESH)
 	_check(not glow.visible, "daylight disables instrument spill")
 	_check(display.path.size() == 4 and display.path[0] == display.path[-1], "circuit mapped and closed")
-	_check(model.readout == null and model.tach_needle != null, "one speed display and a mechanical needle")
+	_check(model.tach_needle != null, "a mechanical needle")
 	for mark in [0, 5, 9]:
 		model._update_needle(mark * 1000.0, 0.0)
 		var pointer := model._tach_rest.basis.inverse() * -model.tach_needle.transform.basis.z

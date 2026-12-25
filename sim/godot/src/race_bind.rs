@@ -166,12 +166,10 @@ impl NativeRace {
         let o = self.out.as_mut_slice();
         o[0] = state_code(r.state);
         o[1] = r.race_clock;
-        o[2] = r.clock;
         o[3] = r.lights as f64;
         o[4] = flag(r.racing);
         o[5] = r.finished_at;
         o[6] = r.finish_order.len() as f64;
-        o[7] = r.laps as f64;
         for i in 0..n {
             let c = &r.competitors[i];
             let car = &r.cars[i];
@@ -200,14 +198,11 @@ impl NativeRace {
             x[20] = flag(c.off_track);
             x[21] = c.off_track_count as f64;
             x[22] = c.resets as f64;
-            x[23] = c.heading_error;
-            x[24] = flag(c.rescue_pending);
             x[25] = c.lap_times.len() as f64;
             x[26] = c.grid_slot as f64;
             x[43] = c.spins as f64;
             match r.drivers[i].as_ref() {
                 Some(d) => {
-                    x[27] = 1.0;
                     x[28] = d.lateral_error;
                     x[29] = d.target_speed;
                     x[30] = d.plan_lane as f64;
@@ -394,7 +389,7 @@ impl NativeRace {
     }
 
     #[func]
-    fn start_race(&mut self, seed: i64, laps: f64, level: f64, opponents: f64, bot_level: i64, with_player: bool, draft_enabled: bool) -> i64 {
+    fn start_race(&mut self, seed: i64, laps: f64, level: f64, opponents: f64, bot_level: i64, with_player: bool) -> i64 {
         let tuning = self.tuning.clone();
         let Some(r) = self.race.as_mut() else {
             return 0;
@@ -404,7 +399,7 @@ impl NativeRace {
         r.settings.ai_level = level;
         r.settings.opponents = opponents;
         r.bot_level = bot_level as i32;
-        r.draft_enabled = draft_enabled;
+        r.draft_enabled = true;
         r.start_race(if with_player { Some(Car::new(tuning)) } else { None });
         let n = r.competitors.len() as i64;
         self.mark_all();
@@ -498,21 +493,7 @@ impl NativeRace {
             s.level as f64,
             s.level_value,
             s.mu,
-            s.brake,
-            s.accel,
-            s.noise,
-            s.mistakes,
-            s.steer_rate,
-            s.omega,
-            s.aggression,
-            s.defend,
             s.replan,
-            s.slip_ok,
-            flag(s.racecraft),
-            s.kr,
-            s.front_alpha,
-            s.edge_grip,
-            flag(s.follows),
         ] {
             a.push(v);
         }

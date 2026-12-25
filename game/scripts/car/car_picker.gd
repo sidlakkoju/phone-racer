@@ -171,16 +171,9 @@ func controls() -> Array:
 	return out
 
 
-## The control under a screen point, "" for another part of this car, or null
-## when the ray misses the car.
-func pick(camera: Camera3D, at: Vector2) -> Variant:
-	var hit := pick_hit(camera, at)
-	return null if hit.is_empty() else hit["control"]
-
-
 ## The pick under a screen point with where it landed: {"picker", "control", "mesh",
 ## "local"} (the point in the mesh's own frame, so it rides on a moving part),
-## or {} on a miss.
+## or {} on a miss. The control is "" for a part of the car that has none.
 func pick_hit(camera: Camera3D, at: Vector2, others: Array = []) -> Dictionary:
 	var hit := _ray(camera.project_ray_origin(at), camera.project_ray_normal(at) * REACH, others)
 	if hit.is_empty():
@@ -245,35 +238,30 @@ func anchor(id: String, camera: Camera3D) -> Vector3:
 	return best
 
 
-## The car's outline on screen, for placing labels above and below it.
 ## Where a control's parts are on screen now, opened or not.
 func part_rect(id: String, camera: Camera3D) -> Rect2:
-	var r := Rect2()
-	var first := true
+	var corners := PackedVector3Array()
 	for mi: MeshInstance3D in meshes.get(id, []):
-		var box := mi.get_aabb()
 		for i in 8:
-			var p := mi.global_transform * box.get_endpoint(i)
-			if camera.is_position_behind(p):
-				continue
-			var s := camera.unproject_position(p)
-			r = Rect2(s, Vector2.ZERO) if first else r.expand(s)
-			first = false
-	return r
+			corners.append(mi.global_transform * mi.get_aabb().get_endpoint(i))
+	return _outline(corners, camera)
 
 
+## The car's outline on screen, for placing labels above and below it.
 func screen_rect(camera: Camera3D) -> Rect2:
-	var xf := car.global_transform
+	var corners := PackedVector3Array()
+	for i in 8:
+		corners.append(car.global_transform * _bounds.get_endpoint(i))
+	return _outline(corners, camera)
+
+
+static func _outline(corners: PackedVector3Array, camera: Camera3D) -> Rect2:
 	var r := Rect2()
 	var first := true
-	for i in 8:
-		var p := xf * _bounds.get_endpoint(i)
+	for p in corners:
 		if camera.is_position_behind(p):
 			continue
 		var s := camera.unproject_position(p)
-		if first:
-			r = Rect2(s, Vector2.ZERO)
-			first = false
-		else:
-			r = r.expand(s)
+		r = Rect2(s, Vector2.ZERO) if first else r.expand(s)
+		first = false
 	return r

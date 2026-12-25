@@ -198,7 +198,7 @@ func _apply_light() -> void:
 	env.fog_aerial_perspective = preset.fog_aerial
 	env.adjustment_saturation = preset.saturation
 	env.adjustment_contrast = preset.contrast
-	CarLights.set_on(preset.headlights)
+	CarLights.on = preset.headlights
 	refresh_graphics()
 
 
@@ -212,7 +212,7 @@ func refresh_graphics() -> void:
 		sun.light_color = preset.sun_color
 		sun.light_energy = preset.sun_energy
 		sun.light_specular = preset.sun_specular
-		CarLights.set_beam(preset.headlight_beam)
+		CarLights.beam_level = preset.headlight_beam
 	Graphics.tweak(env, sun, preset.sun_angular_deg if preset != null else 0.0)
 	if preset != null and not preset.sun_shadows:
 		sun.shadow_enabled = false

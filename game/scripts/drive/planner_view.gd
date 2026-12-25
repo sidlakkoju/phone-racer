@@ -421,7 +421,3 @@ func accel_at_sample(k: int) -> float:
 	if k < 0 or k >= samples:
 		return NAN
 	return data[int(data[14]) + k * SAMPLE_STRIDE + 5]
-
-
-func colour_at_sample(k: int) -> Color:
-	return accel_colour(accel_at_sample(k))

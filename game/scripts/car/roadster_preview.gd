@@ -36,8 +36,6 @@ func build(car: Car) -> void:
 	for w in car.wheels:
 		var wheel := w.spinner.find_child("wheel_*", false, false)
 		for part in [wheel, w.spinner.find_child("disc_*", false, false), w.steered.find_child("caliper_*", false, false)]:
-			if part == null:
-				continue
 			var copy := model.find_child(part.name, true, false) as MeshInstance3D
 			if part == wheel:
 				part = Car.Rims.active(w)

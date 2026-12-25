@@ -68,7 +68,7 @@ func toggle_pause() -> void:
 
 func pause() -> void:
 	paused = true
-	_set_tree_paused(true)
+	get_tree().paused = true
 
 
 func resume() -> void:
@@ -76,7 +76,7 @@ func resume() -> void:
 		return
 	paused = false
 	frozen = false
-	_set_tree_paused(false)
+	get_tree().paused = false
 
 
 func clear() -> void:
@@ -84,14 +84,8 @@ func clear() -> void:
 	rewinding = false
 	frozen = false
 	paused = false
-	_set_tree_paused(false)
-	if drive != null and drive.race != null:
-		drive.race.clear_states()
-
-
-func _set_tree_paused(on: bool) -> void:
-	if get_tree().paused != on:
-		get_tree().paused = on
+	get_tree().paused = false
+	drive.race.clear_states()
 
 
 func _physics_process(delta: float) -> void:
@@ -99,7 +93,7 @@ func _physics_process(delta: float) -> void:
 	var buttons := receiver.buttons if receiver.connected else 0
 	var pressed := buttons & ~_last_buttons
 	_last_buttons = buttons
-	if drive.menu != null and (drive.menu.active or drive.tuning_panel.visible):
+	if drive.menu.active or drive.tuning_panel.visible:
 		_send_state(delta)
 		return
 	if pressed & BUTTON_PAUSE:
@@ -136,7 +130,7 @@ func _rewind_step(delta: float) -> void:
 		_held_for = 0.0
 		playhead = float(frame)
 		paused = true
-		_set_tree_paused(true)
+		get_tree().paused = true
 	_held_for += delta
 	var rate := 1.0 if _held_for < FAST_AFTER else 2.0
 	var oldest := float(_history[0]["frame"])
@@ -146,14 +140,11 @@ func _rewind_step(delta: float) -> void:
 
 func _finish_rewind() -> void:
 	rewinding = false
-	var snap := _snapshot_at(playhead)
-	if snap.is_empty():
-		return
-	_restore(snap)
+	_restore(_snapshot_at(playhead))
 	frozen = true
 	paused = true
 	_throttle_armed = false
-	_set_tree_paused(true)
+	get_tree().paused = true
 
 
 func _snapshot_at(head: float) -> Dictionary:
@@ -163,14 +154,12 @@ func _snapshot_at(head: float) -> Dictionary:
 			best = s
 		else:
 			break
-	if best.is_empty() and not _history.is_empty():
-		best = _history[0]
 	return best
 
 
 func _cars() -> Array[Car]:
 	var cars: Array[Car] = [drive.car]
-	if drive.race != null and drive.race.in_race():
+	if drive.race.in_race():
 		for c in drive.race.ai_cars():
 			if is_instance_valid(c):
 				cars.append(c)
@@ -186,7 +175,6 @@ func _capture() -> void:
 	_history.append({
 		"frame": frame,
 		"cars": cars,
-		"race": drive.race.capture_state(),
 		"drive": drive.capture_state(),
 		"recorder": drive.recorder.capture_state(),
 	})
@@ -196,8 +184,6 @@ func _capture() -> void:
 
 func _show(head: float) -> void:
 	var a := _snapshot_at(head)
-	if a.is_empty():
-		return
 	var i := _history.find(a)
 	var b: Dictionary = _history[i + 1] if i + 1 < _history.size() else a
 	var span := float(b["frame"]) - float(a["frame"])
@@ -224,7 +210,7 @@ func _restore(snap: Dictionary) -> void:
 	for car in cars:
 		if is_instance_valid(car):
 			car.restore_state(f, cars[car])
-	drive.race.restore_state(f, snap["race"])
+	drive.race.restore_state(f)
 	drive.restore_state(snap["drive"])
 	drive.recorder.restore_state(snap["recorder"])
 	frame = f - 1
@@ -242,19 +228,19 @@ func _send_state(delta: float) -> void:
 		"flight_stick": true,
 		"absolute_roll": true,
 		"paused": paused,
-		"nav": drive.menu.phone_screen() if drive.menu != null else "",
+		"nav": drive.menu.phone_screen(),
 		"rewinding": rewinding,
 		"history": snappedf(history_seconds(), 0.1),
 		"race": drive.race.in_race(),
 		"frozen_after_rewind": frozen,
-		"line": drive.line_view != null and drive.line_view.visible,
-		"ai_text": drive.ai_tuner.status_text() if drive.ai_tuner != null else "",
+		"line": drive.line_view.visible,
+		"ai_text": drive.ai_tuner.status_text(),
 		"watching": drive.watched.name if drive.watched != null else "",
-		"overlay": drive.planner_view != null and drive.planner_view.visible,
+		"overlay": drive.planner_view.visible,
 		"hot_lap": drive.race.hot_lap,
-		"menu": drive.menu.screen if drive.menu != null else "",
+		"menu": drive.menu.screen,
 		"garage": drive.in_garage_panel(),
-		"camera": drive.camera.mode_name() if drive.camera != null else "",
+		"camera": drive.camera.mode_name(),
 	})
 	_state_timer -= delta
 	if body == _sent and _state_timer > 0.0:

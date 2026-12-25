@@ -4,7 +4,6 @@ render_mode unshaded, cull_disabled, depth_draw_never, blend_mix, fog_disabled;
 #include "res://scripts/world/compat_color.gdshaderinc"
 
 uniform float cut = -1000.0;
-uniform float cut_fade = 3.0;
 uniform bool use_custom = false;
 
 varying float along;
@@ -19,5 +18,6 @@ vec3 to_linear(vec3 c) {
 
 void fragment() {
 	ALBEDO = srgb_out(to_linear(COLOR.rgb));
-	ALPHA = COLOR.a * clamp((along - cut) / cut_fade, 0.0, 1.0);
+	// Fades in over the 3 m after the cut.
+	ALPHA = COLOR.a * clamp((along - cut) / 3.0, 0.0, 1.0);
 }

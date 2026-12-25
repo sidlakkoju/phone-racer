@@ -106,11 +106,7 @@ func load_engine_sound() -> EngineSound:
 		var saved := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as EngineSound
 		if saved != null and saved.car_id == id:
 			return saved
-	if engine_sound != null:
-		return engine_sound.duplicate()
-	var fallback := EngineSound.new()
-	fallback.car_id = id
-	return fallback
+	return engine_sound.duplicate()
 
 
 func load_tuning() -> CarTuning:

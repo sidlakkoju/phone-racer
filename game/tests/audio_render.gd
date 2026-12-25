@@ -257,7 +257,6 @@ func _physics_process(delta: float) -> bool:
 			f.rear_slip = clampf(0.75 + 0.2 * sin(t * 2.1) + 0.1 * sin(t * 5.3), 0.0, 1.0) if sliding else 0.0
 			f.front_slip = 0.12 if sliding else 0.0
 			f.wheelspin = (0.2 + 0.1 * sin(t * 1.7)) if sliding else 0.0
-			f.tire_squeal = f.rear_slip
 		"12_idle_hold":
 			var f := fake
 			var idle := car.tuning.idle_rpm
