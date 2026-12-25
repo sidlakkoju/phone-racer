@@ -1,7 +1,6 @@
-import math, os, importlib
 import numpy as np
 import bpy
-import imgtool as T, cam as C, trim, geo, bodygen as BG, overlay as OV
+import imgtool as T, cam as C, trim, bodygen as BG, overlay as OV
 
 ROOT = C.ROOT
 ATLAS = ROOT + "/textures/decals_atlas.png"
@@ -16,15 +15,6 @@ def load_rgba(path):
     import OpenImageIO as oiio
     b = oiio.ImageBuf(path)
     return np.asarray(b.get_pixels(oiio.FLOAT)).copy()
-
-
-def save_rgba(path, a):
-    import OpenImageIO as oiio
-    a = np.clip(a, 0, 1).astype(np.float32)
-    h, w, c = a.shape
-    b = oiio.ImageBuf(oiio.ImageSpec(w, h, c, oiio.UINT8))
-    b.set_pixels(oiio.ROI(0, w, 0, h), a)
-    b.write(path)
 
 
 def build_atlas():
@@ -44,7 +34,7 @@ def build_atlas():
     A[DECAL_ROWS[0]:DECAL_ROWS[1], :, 1] = 0.03
     A[DECAL_ROWS[0]:DECAL_ROWS[1], :, 2] = 0.03
     A[DECAL_ROWS[0]:DECAL_ROWS[1], :, 3] = al
-    save_rgba(ATLAS, A)
+    T.save(ATLAS, A)
     img = bpy.data.images.get("decals_atlas")
     if img is None:
         img = bpy.data.images.load(ATLAS); img.name = "decals_atlas"
@@ -69,7 +59,7 @@ class Brand:
     def __init__(self):
         self.V = []; self.F = []; self.UV = []
 
-    def quad_grid(self, P, UV, flip=False):
+    def quad_grid(self, P, UV):
         P = np.asarray(P, float); UV = np.asarray(UV, float)
         nu, nv = P.shape[:2]
         base = len(self.V)
@@ -78,8 +68,6 @@ class Brand:
         for i in range(nu - 1):
             for j in range(nv - 1):
                 ids = [i * nv + j, (i + 1) * nv + j, (i + 1) * nv + j + 1, i * nv + j + 1]
-                if flip:
-                    ids = ids[::-1]
                 self.F.append([base + k for k in ids]); self.UV.append([tuple(uvf[k]) for k in ids])
 
     def text(self, body, size, place, color, shear=0.0, spacing=1.0, flip=False):
@@ -143,9 +131,9 @@ def build():
     P = P.reshape(nu, nv, 3)
     v_top = 1 - DECAL_ROWS[0] / N; v_bot = 1 - DECAL_ROWS[1] / N
     UV = np.array([[(u, v_top + (v_bot - v_top) * v) for v in vs] for u in us])
-    Bd.quad_grid(P, UV, flip=False)
+    Bd.quad_grid(P, UV)
     Pr = P[::-1] * np.array([-1, 1, 1])
-    Bd.quad_grid(Pr, UV, flip=False)
+    Bd.quad_grid(Pr, UV)
     p, n = S.photo("front", (1605.5, 1338), 1)
     if p is not None:
         p = p * np.array([0, 1, 1]); n = n * np.array([0, 1, 1]); n /= np.linalg.norm(n)

@@ -1,7 +1,7 @@
 import bpy, bmesh, math, os
 import numpy as np
 from mathutils import Vector
-import common, features, build, wheels
+import wheels
 from common import *
 
 TEX = ROOT + "/textures"
@@ -137,73 +137,11 @@ def carbon_texture():
     return img
 
 
-def box_uv(ob, scale=0.06, only=None):
-    me = ob.data
-    uv = me.uv_layers.get("UVMap") or me.uv_layers.new(name="UVMap")
-    idx = None if only is None else [i for i, m in enumerate(me.materials) if m and m.name in only]
-    for p in me.polygons:
-        if idx is not None and p.material_index not in idx:
-            for li in p.loop_indices:
-                uv.data[li].uv = (0.0, 0.0)
-            continue
-        n = p.normal
-        ax = max(range(3), key=lambda k: abs(n[k]))
-        for li in p.loop_indices:
-            co = me.vertices[me.loops[li].vertex_index].co
-            if ax == 0:
-                u, v = co.y, co.z
-            elif ax == 1:
-                u, v = co.x, co.z
-            else:
-                u, v = co.x, co.y
-            uv.data[li].uv = (u / scale, v / scale)
-
-
-def text_mesh(body, size=1.0, shear=0.0, spacing=1.0, bold=0.0):
-    cu = bpy.data.curves.new("_txt", "FONT")
-    cu.body = body
-    cu.size = size
-    cu.shear = shear
-    cu.space_character = spacing
-    cu.offset = bold
-    cu.align_x = "CENTER"
-    cu.align_y = "CENTER"
-    cu.resolution_u = 3
-    ob = bpy.data.objects.new("_txt", cu)
-    bpy.context.scene.collection.objects.link(ob)
-    dg = bpy.context.evaluated_depsgraph_get()
-    dg.update()
-    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
-    bpy.data.objects.remove(ob)
-    bpy.data.curves.remove(cu)
-    return me
-
-
 class Brand:
     def __init__(self, name):
         self.name = name
         self.bm = bmesh.new()
         self.uv = self.bm.loops.layers.uv.new("UVMap")
-
-    def add_text(self, me, place, color, flip=False):
-        vm = {}
-        for v in me.vertices:
-            p = place(v.co.x, v.co.y)
-            if p is None:
-                bpy.data.meshes.remove(me)
-                return
-            vm[v.index] = self.bm.verts.new(p)
-        for poly in me.polygons:
-            vs = [vm[i] for i in poly.vertices]
-            if flip:
-                vs.reverse()
-            try:
-                f = self.bm.faces.new(vs)
-            except ValueError:
-                continue
-            for l in f.loops:
-                l[self.uv].uv = SW[color]
-        bpy.data.meshes.remove(me)
 
     def add_quad(self, pts, uvs):
         vs = [self.bm.verts.new(p) for p in pts]
@@ -228,39 +166,8 @@ def crest_quad(Bd, c, ux, uy, n, w, h, off=0.0015):
 
 
 def build_all():
-    src = build.SRC["src"]
     atlas()
-    Bd = Brand("branding")
-    p = src.ray((0, 2.02, 3), (0, 0, -1))
-    p2 = src.ray((0, 2.06, 3), (0, 0, -1))
-    slope = (p2 - p).normalized()
-    nrm = Vector((0, -slope.z, slope.y))
-    if nrm.z < 0:
-        nrm = -nrm
-    crest_quad(Bd, p, (-1, 0, 0), -slope, nrm, 0.052, 0.065, 0.002)
-
-    def rear(z0, h):
-        def place(u, v):
-            hit = src.ray((u, -3, z0 + v), (0, 1, 0))
-            if hit is None:
-                return None
-            return (u, hit.y - 0.0025, z0 + v)
-        return place
-    Bd.add_text(text_mesh("PORSCHE", 0.046, 0.0, 1.6, 0.0008), rear(0.744, 0.03), "silver")
-    Bd.add_text(text_mesh("GT3 RS", 0.040, 0.25, 1.05, 0.0008), rear(0.66, 0.04), "black")
-
-    def side(sx, y0, z0):
-        def place(u, v):
-            y = y0 + sx * u
-            hit = src.ray((sx * 3, y, z0 + v), (-sx, 0, 0))
-            if hit is None:
-                return None
-            return (hit.x + sx * 0.002, y, z0 + v)
-        return place
-    for sx in (-1, 1):
-        Bd.add_text(text_mesh("GT3 RS", 0.27, 0.35, 0.95, 0.007), side(sx, 0.03, 0.38), "black")
-    ob = Bd.finish()
-    out = {"branding": tri_count(ob)}
+    out = {}
     for key, pos in wheels.POS.items():
         S = wheels.SPEC[key[0]]
         sx = 1 if key[1] == "r" else -1
@@ -271,11 +178,3 @@ def build_all():
         wo.location = pos
         out[wo.name] = tri_count(wo)
     return out
-
-
-def uv_all():
-    carbon_texture()
-    for name in ("body", "body_aero", "wing_main", "wing_flap", "interior", "steering_wheel"):
-        ob = bpy.data.objects.get(name)
-        if ob is not None:
-            box_uv(ob, 0.06, only=("carbon",))

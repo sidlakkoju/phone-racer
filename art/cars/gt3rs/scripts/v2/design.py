@@ -1,4 +1,3 @@
-import numpy as np
 from shell import Shell
 
 RIBS = [
@@ -35,22 +34,6 @@ V_BREAKS = {5: [("ws1", "rg0")]}
 def table():
     names = [r[0] for r in RIBS]
     K = {r[0]: [list(p) for p in r[1]] for r in RIBS}
-
-    def A(rib, ss, x=None, y=None, z=None, dx=0.0, dy=0.0, dz=0.0):
-        if isinstance(ss, int):
-            ss = [ss]
-        ribs = names if rib == "*" else ([rib] if isinstance(rib, str) else rib)
-        for r in ribs:
-            for s in ss:
-                p = K[r][s]
-                if x is not None: p[0] = x
-                if y is not None: p[1] = y
-                if z is not None: p[2] = z
-                p[0] += dx; p[1] += dy; p[2] += dz
-    import edits
-    import importlib
-    importlib.reload(edits)
-    edits.apply(A)
     for n in names:
         for q in K[n]:
             if q[0] > 0.945:

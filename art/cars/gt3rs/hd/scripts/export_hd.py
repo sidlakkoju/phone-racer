@@ -41,4 +41,3 @@ res = dict(size=os.path.getsize(GLB), objects=out, total_tris=sum(v.get("tris", 
 json.dump(res, open(HD / "work/export.json", "w"), indent=1)
 print("EXPORT", json.dumps({k: res[k] for k in ("size", "total_tris", "total_verts", "surfaces", "materials", "images")}))
 print("NONMESH", [k for k, v in out.items() if "type" in v])
-bpy.ops.wm.save_as_mainfile(filepath=str(HD / "work/reimport.blend"))

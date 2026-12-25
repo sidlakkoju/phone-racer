@@ -1,38 +1,21 @@
 import sys, json, os
 import numpy as np
 import imgtool as T, cam as C, score as SC, overlay as OV, shellscore as SS
-from maskflood import boundary, fill_poly, expand
+from maskflood import boundary
 
 ROOT = C.ROOT
 MM = {"side": 1.75, "front": 1.2, "rear": 1.25, "high": 1.9, "heck": 1.6}
 CROP = {"side": (650, 800, 3350, 1680), "front": (700, 480, 2500, 1900), "rear": (750, 430, 2450, 1500), "high": (850, 200, 3300, 1800), "heck": (500, 450, 3400, 1900)}
 
 
-def valid_full(view, shape):
-    cfg = json.load(open(ROOT + "/blueprint/full_valid.json")).get(view, {})
-    v = np.ones(shape, bool)
-    if "include" in cfg:
-        v[:] = False
-        for poly in cfg["include"]:
-            tmp = np.zeros(shape, bool)
-            fill_poly(tmp, [(x * 0.5, y * 0.5) for x, y in expand(poly)])
-            v |= tmp
-    for poly in cfg.get("exclude", []):
-        tmp = np.zeros(shape, bool)
-        fill_poly(tmp, [(x * 0.5, y * 0.5) for x, y in expand(poly)])
-        v &= ~tmp
-    return v
-
-
 def run(view, sil_path, outdir, render_path=None):
     ref = SS.load_mask(view)
-    a = T.load(sil_path)
     from OpenImageIO import ImageBuf
     import OpenImageIO as oiio
     b = ImageBuf(sil_path)
     px = np.asarray(b.get_pixels(oiio.FLOAT))
     mod = px[..., 3] > 0.5 if px.shape[2] == 4 else px[..., 0] > 0.5
-    valid = valid_full(view, ref.shape)
+    valid = SS.valid_mask(view, ref.shape, "full_valid.json")
     st, det = SC.compare(ref, mod, valid)
     k = 2.0 * MM[view]
     st = dict(iou=st["iou"], mean_mm=st["mean"] * k, p95_mm=st["p95"] * k, max_mm=st["max"] * k)

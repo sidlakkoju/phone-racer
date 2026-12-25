@@ -1,7 +1,7 @@
 import sys, json
 import numpy as np
 import imgtool as T, cam as C, score as SC, overlay as OV
-from maskflood import fill_poly, boundary, expand
+from maskflood import fill_poly, boundary, expand, erode, dilate
 
 ROOT = C.ROOT
 SCALE = 0.5
@@ -10,21 +10,12 @@ SCALE = 0.5
 def load_mask(view):
     m = T.load(ROOT + "/blueprint/%s_mask_raw.png" % view)[..., 0] > 0.5
     m = m[::2, ::2]
-    a = m.copy()
-    for _ in range(2):
-        b = a.copy()
-        b[1:] &= a[:-1]; b[:-1] &= a[1:]; b[:, 1:] &= a[:, :-1]; b[:, :-1] &= a[:, 1:]
-        a = b
-    for _ in range(2):
-        b = a.copy()
-        b[1:] |= a[:-1]; b[:-1] |= a[1:]; b[:, 1:] |= a[:, :-1]; b[:, :-1] |= a[:, 1:]
-        a = b
-    return a & m
+    return dilate(erode(m, 2), 2) & m
 
 
-def valid_mask(view, shape):
+def valid_mask(view, shape, cfg_name="shell_valid.json"):
     v = np.ones(shape, bool)
-    cfg = json.load(open(ROOT + "/blueprint/shell_valid.json")).get(view, {})
+    cfg = json.load(open(ROOT + "/blueprint/" + cfg_name)).get(view, {})
     for poly in cfg.get("exclude", []):
         tmp = np.zeros(shape, bool)
         fill_poly(tmp, [(x * SCALE, y * SCALE) for x, y in expand(poly)])
@@ -56,8 +47,6 @@ def run(view, sh, G, mu, mv, out=None, crop=None, mm_per_px=None, table=True, vi
         err = det["d_mod"] * sign * k
         h, w = ref.shape
         qid = np.full(len(pb), -1)
-        for dy in (0, -1, 1, 0, 0, -1, 1, -1, 1):
-            pass
         for (dx, dy) in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)):
             xx = np.clip(pb[:, 0] + dx, 0, w - 1); yy = np.clip(pb[:, 1] + dy, 0, h - 1)
             cand = ids[yy, xx]

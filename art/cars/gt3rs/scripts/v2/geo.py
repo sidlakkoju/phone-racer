@@ -25,8 +25,8 @@ class MB:
         return np.concatenate(self.V) if self.V else np.zeros((0, 3)), list(self.parts.items())
 
 
-def xform(V, loc=(0, 0, 0), rot=None, scale=(1, 1, 1)):
-    V = np.asarray(V, float) * np.asarray(scale, float)
+def xform(V, loc=(0, 0, 0), rot=None):
+    V = np.asarray(V, float)
     if rot is not None:
         V = V @ np.asarray(rot, float).T
     return V + np.asarray(loc, float)
@@ -66,7 +66,7 @@ def grid(P, flip=False, wrap_u=False, wrap_v=False):
     return P.reshape(-1, 3), F
 
 
-def extrude_poly(poly2d, axis, a, b, cap=True, flip=False):
+def extrude_poly(poly2d, axis, a, b, flip=False):
     P = np.asarray(poly2d, float)
     n = len(P)
 
@@ -77,9 +77,8 @@ def extrude_poly(poly2d, axis, a, b, cap=True, flip=False):
         return out
     V = np.concatenate([lift(a), lift(b)])
     F = [[i, (i + 1) % n, n + (i + 1) % n, n + i] for i in range(n)]
-    if cap:
-        F.append(list(range(n - 1, -1, -1)))
-        F.append([n + i for i in range(n)])
+    F.append(list(range(n - 1, -1, -1)))
+    F.append([n + i for i in range(n)])
     area = 0.5 * np.sum(P[:, 0] * np.roll(P[:, 1], -1) - np.roll(P[:, 0], -1) * P[:, 1])
     s = 1 if area > 0 else -1
     if axis == 1:
@@ -93,7 +92,7 @@ def extrude_poly(poly2d, axis, a, b, cap=True, flip=False):
     return V, F
 
 
-def lathe(profile, axis=0, n=32, center=(0, 0, 0), cap=False):
+def lathe(profile, axis=0, n=32, center=(0, 0, 0)):
     P = np.asarray(profile, float)
     ang = np.linspace(0, 2 * math.pi, n, endpoint=False)
     rings = []
@@ -110,7 +109,7 @@ def lathe(profile, axis=0, n=32, center=(0, 0, 0), cap=False):
     return V, F
 
 
-def tube(path, r, n=8, closed=False, cap=True):
+def tube(path, r, n=8):
     path = np.asarray(path, float)
     m = len(path)
     rs = np.full(m, r) if np.isscalar(r) else np.asarray(r, float)
@@ -119,8 +118,6 @@ def tube(path, r, n=8, closed=False, cap=True):
     prev_n = None
     for i in range(m):
         t = path[min(i + 1, m - 1)] - path[max(i - 1, 0)]
-        if closed:
-            t = path[(i + 1) % m] - path[(i - 1) % m]
         t = t / max(np.linalg.norm(t), 1e-12)
         ref = up if abs(t @ up) < 0.95 else np.array([1.0, 0, 0])
         if prev_n is not None:
@@ -130,11 +127,10 @@ def tube(path, r, n=8, closed=False, cap=True):
         bn = np.cross(t, nrm)
         ring = [path[i] + rs[i] * (math.cos(a) * nrm + math.sin(a) * bn) for a in np.linspace(0, 2 * math.pi, n, endpoint=False)]
         rings.append(ring)
-    V, F = grid(np.array(rings), wrap_u=closed, wrap_v=True)
+    V, F = grid(np.array(rings), wrap_v=True)
     F = [list(reversed(f)) for f in F]
-    if cap and not closed:
-        F.append(list(range(n)))
-        F.append([len(V) - n + i for i in range(n - 1, -1, -1)])
+    F.append(list(range(n)))
+    F.append([len(V) - n + i for i in range(n - 1, -1, -1)])
     return V, F
 
 
@@ -147,16 +143,15 @@ def airfoil(chord, thick, n=12, camber=0.0):
     return P * chord
 
 
-def loft(sections, closed_ring=True, cap=True, flip=False):
+def loft(sections, flip=False):
     S = np.asarray(sections, float)
-    V, F = grid(S, wrap_v=closed_ring, flip=flip)
+    V, F = grid(S, wrap_v=True, flip=flip)
     n = S.shape[1]
-    if cap and closed_ring:
-        a = list(range(n)); b = [len(V) - n + i for i in range(n)]
-        if flip:
-            F.append(a); F.append(list(reversed(b)))
-        else:
-            F.append(list(reversed(a))); F.append(b)
+    a = list(range(n)); b = [len(V) - n + i for i in range(n)]
+    if flip:
+        F.append(a); F.append(list(reversed(b)))
+    else:
+        F.append(list(reversed(a))); F.append(b)
     return V, F
 
 

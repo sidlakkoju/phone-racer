@@ -1,5 +1,4 @@
 import sys
-import numpy as np
 import design, overlay as OV
 sh = design.make()
 us, vs, G = sh.eval_grid(4, 4)

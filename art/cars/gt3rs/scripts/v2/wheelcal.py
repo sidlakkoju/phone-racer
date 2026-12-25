@@ -1,4 +1,4 @@
-import sys, math, json
+import sys, math
 import numpy as np
 import imgtool as T, cam as C
 
@@ -57,15 +57,12 @@ def look_at(pos, target):
     return math.atan2(-d[0], d[1]), math.asin(d[2])
 
 
-def calibrate(image, wheels, pos0, f0, name, extra=None, verbose=True, pairs=None, wpair=1.0):
+def calibrate(image, wheels, pos0, f0, name, verbose=True, pairs=None, wpair=1.0):
     a = T.load(image)
     H, W = a.shape[:2]
     obs = []
-    for w in wheels:
-        which, side, roi = w[:3]
+    for which, side, roi in wheels:
         pts = rim_points(a, roi)
-        if len(w) > 3:
-            pts = pts[w[3](pts)]
         obs.append((which, side, pts))
         if verbose:
             print(which, side, "rim pts", len(pts))
@@ -93,16 +90,10 @@ def calibrate(image, wheels, pos0, f0, name, extra=None, verbose=True, pairs=Non
         for k, pp in enumerate(pairs):
             xx = x[7 + k]
             for sgn, uv in ((-1, pp["neg"]), (1, pp["pos"])):
-                if uv is None:
-                    continue
                 p, _ = cam.project([(sgn * xx, pp["y"], pp["z"])])
-                r.append((p[0, 0] - uv[0]) * wpair * pp.get("w", 1.0)); r.append((p[0, 1] - uv[1]) * wpair * pp.get("w", 1.0))
+                r.append((p[0, 0] - uv[0]) * wpair); r.append((p[0, 1] - uv[1]) * wpair)
             if "prior" in pp:
-                r.append((xx - pp["prior"]) * pp.get("wprior", 200.0))
-        for P, uv, w in (extra or []):
-            p, _ = cam.project([P])
-            if uv[0] is not None: r.append((p[0, 0] - uv[0]) * w)
-            if uv[1] is not None: r.append((p[0, 1] - uv[1]) * w)
+                r.append((xx - pp["prior"]) * 200.0)
         return np.array(r)
     x, c = C.lm(res, x0, iters=200)
     cam = mk(x)

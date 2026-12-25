@@ -1,10 +1,10 @@
-import bpy, importlib, traceback, sys, json
+import bpy, importlib
 import bl_build, bodygen, parts2, geo, cam as C
 S="/private/tmp/claude-501/-Users-siddharthlakkoju-Documents-Code/e72b1944-d997-4753-8c97-bcec4f92ddac/scratchpad"
 def build(parts=True):
     for m in (geo, bl_build, bodygen): importlib.reload(m)
     res=bodygen.build()
-    importlib.reload(parts2); parts2.BG=bodygen
+    importlib.reload(parts2)
     if parts: parts2.build_all()
     return res
 def renders(views=('side','front','rear','high','heck'), engine='BLENDER_EEVEE'):

@@ -1,23 +1,21 @@
-import sys, json
 import numpy as np
-import design, trim, features, cam as C, imgtool as T, overlay as OV
-import importlib
+import design, trim, features
 
 
-def cast_points(view, side, pts, G, pick="near"):
+def cast_points(view, side, pts, G):
     out = np.full((len(pts), 2), np.nan)
     px_idx = [k for k, p in enumerate(pts) if not isinstance(p[0], str)]
     if px_idx:
-        prm, _ = trim.photo_to_param(view, np.array([pts[k][:2] for k in px_idx], float), G, side, pick)
+        prm, _ = trim.photo_to_param(view, np.array([pts[k][:2] for k in px_idx], float), G, side)
         out[px_idx] = prm
     for k, p in enumerate(pts):
         if isinstance(p[0], str):
             if p[0] == "xy":
-                prm, _ = trim.axis_to_param([(abs(p[1]), p[2], 3.0)], (0, 0, -1), G, 1, "near")
+                prm, _ = trim.axis_to_param([(abs(p[1]), p[2], 3.0)], (0, 0, -1), G, 1)
             elif p[0] == "xz":
-                prm, _ = trim.axis_to_param([(p[1], 5.0, p[2])], (0, -1, 0), G, 1, "near")
+                prm, _ = trim.axis_to_param([(p[1], 5.0, p[2])], (0, -1, 0), G, 1)
             elif p[0] == "yz":
-                prm, _ = trim.axis_to_param([(3.0, p[1], p[2])], (-1, 0, 0), G, 1, "near")
+                prm, _ = trim.axis_to_param([(3.0, p[1], p[2])], (-1, 0, 0), G, 1)
             out[k] = prm[0]
     return out
 
@@ -45,7 +43,7 @@ def densify(prm, closed, corners, n=8):
 
 def feature_param(f, G, mu, mv):
     side = f.get("side", -1 if f["view"] == "side" else 1)
-    prm = cast_points(f["view"], side, f["pts"], G, f.get("pick", "near"))
+    prm = cast_points(f["view"], side, f["pts"], G)
     ok = ~np.isnan(prm).any(axis=1)
     cs = [int(np.sum(ok[:c])) for c in f.get("corners", []) if ok[c]]
     prm = prm[ok]
@@ -61,7 +59,6 @@ def feature_param(f, G, mu, mv):
 def build_lattice(sh, mu, mv):
     us, vs, G = sh.eval_grid(mu, mv)
     lat = trim.Lattice(G.shape[0], G.shape[1])
-    polys = {}
     for f in features.FEATURES:
         if f.get("rect"):
             i0 = sh.idx(f["rib0"]) * mu + f["d0"]; i1 = sh.idx(f["rib1"]) * mu + f["d1"]
@@ -80,19 +77,16 @@ def build_lattice(sh, mu, mv):
                 lat.snapped[c] = True
             continue
         prm, cpts = feature_param(f, G, mu, mv)
-        ok = ~np.isnan(prm).any(axis=1)
-        if ok.sum() < 3:
-            print("feature", f["name"], "missed surface", int(ok.sum()), len(ok))
+        if len(prm) < 3:
+            print("feature", f["name"], "missed surface", len(prm))
             continue
-        corners = [c for c in (cpts if cpts is not None else []) if not np.isnan(c).any()]
-        lat.add(f["name"], prm[ok], f["closed"], corners)
-        polys[f["name"]] = prm[ok]
-    return us, vs, G, lat, polys
+        lat.add(f["name"], prm, f["closed"], () if cpts is None else cpts)
+    return us, vs, G, lat
 
 
 if __name__ == "__main__":
     sh = design.make()
     mu = mv = 6
-    us, vs, G, lat, polys = build_lattice(sh, mu, mv)
+    us, vs, G, lat = build_lattice(sh, mu, mv)
     for k, ch in lat.chains.items():
         print(k, len(ch), "diag cells", len(lat.diag))

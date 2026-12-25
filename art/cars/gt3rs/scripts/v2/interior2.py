@@ -56,11 +56,10 @@ def dash(mb):
     mb.add(V, F, "alcantara")
     strip = np.array([[(-0.78, 0.392, 0.728), (-0.78, 0.392, 0.748)], [(0.78, 0.392, 0.728), (0.78, 0.392, 0.748)]])
     V, F = geo.grid(strip, flip=True); mb.add(V, F, "carbon")
-    for cx, w in ((-0.70, 0.12), (0.70, 0.12), (0.30, 0.20), (-0.02, 0.0)):
-        if w > 0:
-            rbox(mb, (w, 0.012, 0.045), (cx, 0.394, 0.775), "trim_black")
-            for k in range(3):
-                rbox(mb, (w - 0.01, 0.014, 0.004), (cx, 0.392, 0.762 + 0.013 * k), "chrome_dark")
+    for cx, w in ((-0.70, 0.12), (0.70, 0.12), (0.30, 0.20)):
+        rbox(mb, (w, 0.012, 0.045), (cx, 0.394, 0.775), "trim_black")
+        for k in range(3):
+            rbox(mb, (w - 0.01, 0.014, 0.004), (cx, 0.392, 0.762 + 0.013 * k), "chrome_dark")
     rbox(mb, (0.275, 0.010, 0.105), (0.02, 0.398, 0.795), "trim_black", geo.rot_x(-0.12))
     rbox(mb, (0.262, 0.004, 0.094), (0.02, 0.392, 0.796), "screen", geo.rot_x(-0.12))
     for k in range(5):
@@ -68,7 +67,7 @@ def dash(mb):
     hood = []
     for a in np.linspace(math.radians(15), math.radians(165), 11):
         cx, cz = DX + 0.215 * math.cos(a), 0.80 + 0.115 * math.sin(a)
-        hood.append([(cx, 0.385, cz), (cx * 1.0 + 0.0, 0.50, cz + 0.012), (DX + 0.9 * (cx - DX), 0.62, 0.80 + 0.8 * (cz - 0.80))])
+        hood.append([(cx, 0.385, cz), (cx, 0.50, cz + 0.012), (DX + 0.9 * (cx - DX), 0.62, 0.80 + 0.8 * (cz - 0.80))])
     V, F = geo.grid(np.array(hood)); mb.add(V, F, "alcantara")
     face = geo.box((0.40, 0.006, 0.105), (DX, 0.455, 0.842))
     mb.add(geo.xform(face[0] - np.array([DX, 0.455, 0.842]), rot=geo.rot_x(-0.25), loc=(DX, 0.455, 0.842)), face[1], "trim_black")
@@ -156,7 +155,7 @@ def rollbar(mb):
 
 
 def headliner(mb, H):
-    G = H["G"]; N = None
+    G = H["G"]
     import shell
     Nn = shell.grid_normals(G)
     sh = H["sh"]
@@ -184,7 +183,7 @@ def steering_wheel():
     Fo = [f for k, f in enumerate(F) if (k // m) not in (0, n - 1)]
     mb.add(V, Fo, "alcantara"); mb.add(V, Fm, "marker")
     hub = geo.lathe([(0.05, 0.001), (0.05, 0.03), (0.035, 0.058), (0.012, 0.062), (0.0, 0.066), (-0.012, 0.062), (-0.012, 0.001)], axis=1, n=18)
-    mb.add(hub[0] * np.array([1, 1, 1]), hub[1], "trim_black")
+    mb.add(hub[0], hub[1], "trim_black")
     for ang, w in ((math.radians(92), 0.05), (math.radians(-92), 0.05), (math.radians(180), 0.04)):
         d = np.array([math.sin(ang), 0, math.cos(ang)]); t = np.array([math.cos(ang), 0, -math.sin(ang)])
         sec = []
@@ -219,8 +218,6 @@ def build():
         merged.setdefault(MAT_ALIAS.get(mat, mat), []).extend(fs)
     ob = BG.plain_object("interior", V, list(merged.items()), smooth_angle=0.8)
     sw = steering_wheel()
-    for m in list(sw.data.materials):
-        pass
     me = sw.data
     for i, m in enumerate(me.materials):
         al = MAT_ALIAS.get(m.name)

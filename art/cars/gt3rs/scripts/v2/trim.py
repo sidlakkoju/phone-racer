@@ -22,28 +22,6 @@ def catmull(pts, closed=False, n=12):
     return np.array(out)
 
 
-def smooth_poly(pts, closed=False, n=10):
-    out = []
-    run = []
-    for p in pts:
-        if len(p) > 2 and p[2] == "c":
-            run.append(p[:2])
-            if len(run) > 1:
-                out += list(catmull(run, False, n))[(1 if out else 0):]
-            elif not out:
-                out.append(np.array(p[:2], float))
-            run = [p[:2]]
-        else:
-            run.append(p[:2])
-    if closed:
-        if all(len(p) == 2 for p in pts):
-            return catmull([p[:2] for p in pts], True, n)
-        run.append(pts[0][:2])
-    if len(run) > 1:
-        out += list(catmull(run, False, n))[(1 if out else 0):]
-    return np.array(out)
-
-
 class Tris:
     def __init__(self, G, side):
         nu, nv = G.shape[:2]
@@ -52,13 +30,12 @@ class Tris:
         ii = ii.ravel(); jj = jj.ravel()
         a = P[ii, jj]; b = P[ii + 1, jj]; c = P[ii + 1, jj + 1]; d = P[ii, jj + 1]
         self.A = np.concatenate([a, a]); self.B = np.concatenate([b, c]); self.Cc = np.concatenate([c, d])
-        z = np.zeros(len(ii)); o = np.ones(len(ii))
         self.pa = np.concatenate([np.c_[ii, jj], np.c_[ii, jj]]).astype(float)
         self.pb = np.concatenate([np.c_[ii + 1, jj], np.c_[ii + 1, jj + 1]]).astype(float)
         self.pc = np.concatenate([np.c_[ii + 1, jj + 1], np.c_[ii, jj + 1]]).astype(float)
         self.e1 = self.B - self.A; self.e2 = self.Cc - self.A
 
-    def cast(self, origin, dirs, pick="near"):
+    def cast(self, origin, dirs):
         out = np.full((len(dirs), 2), np.nan)
         hitp = np.full((len(dirs), 3), np.nan)
         for k, d in enumerate(dirs):
@@ -75,26 +52,26 @@ class Tris:
             if not m.any():
                 continue
             idx = np.nonzero(m)[0]
-            i = idx[np.argmin(t[idx])] if pick == "near" else idx[np.argmax(t[idx])]
+            i = idx[np.argmin(t[idx])]
             w = 1 - u[i] - v[i]
             out[k] = w * self.pa[i] + u[i] * self.pb[i] + v[i] * self.pc[i]
             hitp[k] = origin + d * t[i]
         return out, hitp
 
 
-def photo_to_param(camname, px, G, side, pick="near"):
+def photo_to_param(camname, px, G, side):
     cam = C.load_cams()[camname]
     tr = Tris(G, side)
     dirs = cam.ray(np.asarray(px, float))
-    return tr.cast(cam.pos, dirs, pick)
+    return tr.cast(cam.pos, dirs)
 
 
-def axis_to_param(points, direction, G, side, pick="near"):
+def axis_to_param(points, direction, G, side):
     tr = Tris(G, side)
     out = []; hp = []
     d = np.asarray(direction, float)
     for p in np.asarray(points, float):
-        o, h = tr.cast(p, d[None], pick)
+        o, h = tr.cast(p, d[None])
         out.append(o[0]); hp.append(h[0])
     return np.array(out), np.array(hp)
 
@@ -108,11 +85,7 @@ class Lattice:
         self.diag = {}
         self.chains = {}
 
-    def _snap_vertex(self, i, j, p, force=False):
-        if not (0 <= i < self.nu and 0 <= j < self.nv):
-            return False
-        if self.snapped[i, j] and not force:
-            return True
+    def _snap_vertex(self, i, j, p):
         q = np.array(p, float)
         if i == 0 or i == self.nu - 1:
             q[0] = i
@@ -120,7 +93,6 @@ class Lattice:
             q[1] = j
         self.P[i, j] = q
         self.snapped[i, j] = True
-        return True
 
     def add(self, name, poly, closed=False, corners=()):
         poly = np.asarray(poly, float)

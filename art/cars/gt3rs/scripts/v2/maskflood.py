@@ -82,6 +82,22 @@ def expand(poly):
     return out
 
 
+def erode(m, r):
+    for _ in range(r):
+        n = m.copy()
+        n[1:] &= m[:-1]; n[:-1] &= m[1:]; n[:, 1:] &= m[:, :-1]; n[:, :-1] &= m[:, 1:]
+        m = n
+    return m
+
+
+def dilate(m, r):
+    for _ in range(r):
+        n = m.copy()
+        n[1:] |= m[:-1]; n[:-1] |= m[1:]; n[:, 1:] |= m[:, :-1]; n[:, :-1] |= m[:, 1:]
+        m = n
+    return m
+
+
 def run(cfg):
     a = T.load(cfg["image"])
     x0, y0, x1, y1 = cfg["roi"]
@@ -109,10 +125,7 @@ def run(cfg):
     if "keep_seed" in cfg:
         sx, sy = cfg["keep_seed"]
         car = flood(car, [(sx - x0, sy - y0)])
-    for _ in range(cfg.get("erode", 1)):
-        n = car.copy()
-        n[1:] &= car[:-1]; n[:-1] &= car[1:]; n[:, 1:] &= car[:, :-1]; n[:, :-1] &= car[:, 1:]
-        car = n
+    car = erode(car, cfg.get("erode", 1))
     full = np.zeros(a.shape[:2], bool)
     full[y0:y1, x0:x1] = car
     return a, full

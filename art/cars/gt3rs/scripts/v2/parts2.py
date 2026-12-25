@@ -1,7 +1,6 @@
 import math, importlib
 import numpy as np
-import bpy
-import geo, trim, cam as C, shell, bodygen as BG, bl_build as B
+import geo, trim, shell, bodygen as BG
 from geo import MB
 
 FA = (1.2285, 0.350)
@@ -20,40 +19,31 @@ class Surf:
         n = f(self.N)
         return f(self.G), n / np.linalg.norm(n)
 
+    def _at(self, q, sign):
+        if np.isnan(q).any():
+            return None, None
+        p, n = self._interp(q)
+        s = np.array([sign, 1, 1])
+        return p * s, n * s
+
     def xy(self, x, y):
         prm, hit = self.tr.cast(np.array([abs(x), y, 3.0]), np.array([[0, 0, -1.0]]))
-        if np.isnan(prm[0]).any():
-            return None, None
-        p, n = self._interp(prm[0])
-        s = np.array([1 if x >= 0 else -1, 1, 1])
-        return p * s, n * s
+        return self._at(prm[0], 1 if x >= 0 else -1)
 
     def yz(self, y, z, sign=1):
         prm, hit = self.tr.cast(np.array([3.0, y, z]), np.array([[-1.0, 0, 0]]))
-        if np.isnan(prm[0]).any():
-            return None, None
-        p, n = self._interp(prm[0])
-        s = np.array([sign, 1, 1])
-        return p * s, n * s
+        return self._at(prm[0], sign)
 
     def xz(self, x, z, from_y):
         d = -1.0 if from_y > 0 else 1.0
         prm, hit = self.tr.cast(np.array([abs(x), from_y, z]), np.array([[0, d, 0]]))
-        if np.isnan(prm[0]).any():
-            return None, None
-        p, n = self._interp(prm[0])
-        s = np.array([1 if x >= 0 else -1, 1, 1])
-        return p * s, n * s
+        return self._at(prm[0], 1 if x >= 0 else -1)
 
     def photo(self, view, px, side):
         prm, hit = trim.photo_to_param(view, np.array([px], float), self.G, side)
-        if np.isnan(prm[0]).any():
-            return None, None
-        p, n = self._interp(prm[0])
-        s = np.array([side, 1, 1])
-        return p * s, n * s
+        return self._at(prm[0], side)
 
-    def rib(self, name, mv=6):
+    def rib(self, name):
         k = self.sh.idx(name) * BG.MU
         return self.G[k]
 
@@ -174,7 +164,6 @@ def rear_lower(S, mb):
             colw.append(np.array([p[0], p[1], z]) + inw * (0.085 * corner * d ** 1.6 + 0.04 * d ** 1.5 * rear_w(t)))
         Pw.append(colw)
         rear = 1.0 - t ** 4
-        base = colw[-1]
         col = []
         for f in (0.0, 0.35, 0.7, 1.0):
             z = zl + (0.215 - zl) * f
@@ -201,27 +190,6 @@ def rear_lower(S, mb):
     for sx in (1, -1):
         Vr, Fr = geo.box((0.20, 0.008, 0.026))
         mb.add(geo.xform(Vr, rot=geo.rot_z(sx * 0.12), loc=(sx * 0.55, -2.165, 0.40)), Fr, "accent")
-
-
-def fangs(S, mb):
-    rib = S.rib("r_bot")
-    def xy_at(y):
-        k = np.argsort(rib[:, 1])
-        return float(np.interp(y, rib[k, 1], rib[k, 0]))
-    poly = [(-1.60, 0.565), (-1.665, 0.44), (-1.813, 0.288), (-1.873, 0.292), (-1.957, 0.533), (-2.02, 0.565)]
-    out = []; inn = []
-    for y, z in poly:
-        x = xy_at(y) - 0.004 - 0.03 * (0.565 - z)
-        out.append((x, y, z)); inn.append((x - 0.012, y + 0.004, z))
-    n = len(poly)
-    V = np.array(out + inn)
-    F = [list(range(n))] + [[n + i for i in reversed(range(n))]] + [[i, n + i, n + (i + 1) % n, (i + 1) % n] for i in range(n)]
-    mb.add(V, [list(reversed(f)) for f in F], "paint")
-    Vm = V * np.array([-1, 1, 1])
-    mb.add(Vm, F, "paint")
-    wall = [(-1.585, 0.56), (-1.60, 0.30), (-1.70, 0.20), (-1.80, 0.20), (-1.82, 0.30), (-1.68, 0.44), (-1.61, 0.56)]
-    Vw, Fw = geo.extrude_poly(wall, 0, 0.90, 0.905)
-    mb.add_mirror(Vw, Fw, "trim_black")
 
 
 def mirrors(mb):
@@ -292,50 +260,6 @@ def wipers(S, mb):
             mb.add(V, F, "trim_black")
 
 
-def surf_strip(S, pts_xy, width, wdir, mb, mat, offset=0.0015):
-    Cn = []; Nn = []
-    for x, y in pts_xy:
-        p, n = S.xy(x, y)
-        if p is not None:
-            Cn.append(p); Nn.append(n)
-    if len(Cn) < 2:
-        return
-    Cn = np.array(Cn); Nn = np.array(Nn)
-    W = np.tile(np.asarray(wdir, float), (len(Cn), 1))
-    W -= Nn * np.einsum("ij,ij->i", W, Nn)[:, None]
-    W /= np.linalg.norm(W, axis=1, keepdims=True)
-    V, F = geo.ribbon(Cn, Nn, W, width, offset)
-    mb.add(V, F, mat)
-    mb.add(V * np.array([-1, 1, 1]), [list(reversed(f)) for f in F], mat)
-
-
-def louvre_slats(S, mb):
-    xs = np.linspace(0.765, 0.935, 8)
-    ys = np.linspace(1.01, 1.50, 12)
-    Pg = []
-    for y in ys:
-        row = []
-        for x in xs:
-            t = (y - 1.01) / 0.49
-            xx = x + (0.03 * t if x < 0.85 else -0.02 * t)
-            p, n = S.xy(xx, y)
-            row.append(p + n * 0.003)
-        Pg.append(row)
-    V, F = geo.grid(np.array(Pg), flip=True)
-    mb.add_mirror(V, F, "trim_black")
-    for y in (1.07, 1.165, 1.26, 1.355, 1.445):
-        sec = []
-        t = (y - 1.01) / 0.49
-        for x in np.linspace(0.765 + 0.03 * t, 0.935 - 0.02 * t, 7):
-            pf, n = S.xy(x, y + 0.03)
-            pr, n2 = S.xy(x, y - 0.03)
-            pf, n = S.xy(x, y + 0.042)
-            pr, n2 = S.xy(x, y - 0.032)
-            sec.append([pf + n * 0.0045, pr + n2 * 0.013, pr + n2 * 0.006, pf + n * 0.004])
-        V, F = geo.loft(np.array(sec))
-        mb.add_mirror(V, F, "paint")
-
-
 def vent_vanes(S, mb):
     top = []; bot = []
     for y in np.linspace(1.40, 1.76, 8):
@@ -376,7 +300,7 @@ def wing_section(le, te, thick, camber, n=10):
     return out
 
 
-def wing(S):
+def wing():
     mb = MB()
     sec2 = wing_section((-1.795, 1.168), (-2.04, 1.20), 0.075, -0.07, 14)
     sec = [[(x, y, z) for (y, z) in sec2] for x in np.linspace(-0.846, 0.846, 9)]
@@ -465,7 +389,6 @@ def lights(S):
     r = strip_from_photo(S, "rear", -1, pxs, 0.010, -0.006)
     if r:
         mb.add(r[0], r[1], "lights"); mb.add(r[0] * np.array([-1, 1, 1]), [list(reversed(f)) for f in r[1]], "lights")
-    Vh, Fh = geo.box((0.30, 0.006, 0.012), (0, -1.02, 1.168))
     V, parts = mb.arrays()
     ob = BG.plain_object("light_brake", V, parts); color_object(ob, (1.0, 0.02, 0.02)); out["light_brake"] = ob
     mb = MB()
@@ -522,6 +445,6 @@ def build_all(tip_y=2.304):
     splitter(S, mb, tip_y); skirts(mb); front_outlets(mb); rear_lower(S, mb); mirrors(mb); handles(S, mb); roof_fins(S, mb); wipers(S, mb); vent_vanes(S, mb); grille_bars(S, mb)
     V, parts = mb.arrays()
     BG.plain_object("body_aero", V, parts, smooth_angle=0.7)
-    wing(S)
+    wing()
     lights(S)
     return True

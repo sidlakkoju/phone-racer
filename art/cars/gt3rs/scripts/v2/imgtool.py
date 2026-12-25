@@ -1,4 +1,4 @@
-import sys, json
+import sys
 import numpy as np
 import OpenImageIO as oiio
 from OpenImageIO import ImageBuf, ImageBufAlgo, ImageSpec, ROI
@@ -90,10 +90,10 @@ def edge_view(c):
     out[:, :, 0] += e
     out[:, :, 1] += e * 0.9
     out[:, :, 2] += e * 0.9
-    return 1 - np.clip(out, 0, 1) if False else np.clip(out, 0, 1)
+    return np.clip(out, 0, 1)
 
 
-def grid_crop(path, x0, y0, x1, y1, out, scale=1.0, step=50, gamma=1.0, polys=None, pts=None, grid=True):
+def grid_crop(path, x0, y0, x1, y1, out, scale=1.0, step=50, gamma=1.0):
     a = load(path) if isinstance(path, str) else path
     c = a[y0:y1, x0:x1].copy()
     if gamma <= -100:
@@ -107,32 +107,22 @@ def grid_crop(path, x0, y0, x1, y1, out, scale=1.0, step=50, gamma=1.0, polys=No
     if scale != 1.0:
         c = resize(c, w, h)
     c = np.ascontiguousarray(c)
-    if grid:
-        gx = (x0 // step + 1) * step
-        while gx < x1:
-            px = int((gx - x0) * scale)
-            major = gx % (step * 2) == 0
-            line(c, px, 0, px, h - 1, (1, 1, 0) if major else (0, 1, 1))
-            if major:
-                text(c, px + 3, 3, str(gx))
-            gx += step
-        gy = (y0 // step + 1) * step
-        while gy < y1:
-            py = int((gy - y0) * scale)
-            major = gy % (step * 2) == 0
-            line(c, 0, py, w - 1, py, (1, 1, 0) if major else (0, 1, 1))
-            if major:
-                text(c, 3, py + 3, str(gy))
-            gy += step
-    cols = [(1, 0, 0), (0, 1, 0), (1, 0, 1), (0, 0.5, 1), (1, 0.5, 0)]
-    for i, p in enumerate(polys or []):
-        col = cols[i % len(cols)]
-        for (ax, ay), (bx, by) in zip(p[:-1], p[1:]):
-            line(c, (ax - x0) * scale, (ay - y0) * scale, (bx - x0) * scale, (by - y0) * scale, col)
-    for (ax, ay) in (pts or []):
-        px, py = (ax - x0) * scale, (ay - y0) * scale
-        line(c, px - 6, py, px + 6, py, (0, 1, 0))
-        line(c, px, py - 6, px, py + 6, (0, 1, 0))
+    gx = (x0 // step + 1) * step
+    while gx < x1:
+        px = int((gx - x0) * scale)
+        major = gx % (step * 2) == 0
+        line(c, px, 0, px, h - 1, (1, 1, 0) if major else (0, 1, 1))
+        if major:
+            text(c, px + 3, 3, str(gx))
+        gx += step
+    gy = (y0 // step + 1) * step
+    while gy < y1:
+        py = int((gy - y0) * scale)
+        major = gy % (step * 2) == 0
+        line(c, 0, py, w - 1, py, (1, 1, 0) if major else (0, 1, 1))
+        if major:
+            text(c, 3, py + 3, str(gy))
+        gy += step
     save(out, c)
 
 
