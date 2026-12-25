@@ -538,6 +538,9 @@ func _adopt(index: int, p: Vector2) -> bool:
 		return false
 	_touches[index] = _touches[near]
 	_touches.erase(near)
+	if _view.has(near):
+		_view[index] = _view[near]
+		_view.erase(near)
 	return true
 
 
@@ -640,15 +643,6 @@ func _pedal_down(index: int, owner: String, p: Vector2) -> void:
 
 
 func _sheet_down(index: int, p: Vector2) -> bool:
-	if submenu == "modes":
-		for it: Array in MODE_ITEMS:
-			if _r("item:" + String(it[0])).has_point(p):
-				_claim(index, "item:" + String(it[0]), p)
-				return true
-		if _r("sheet").has_point(p):
-			submenu = ""
-			_claim(index, "none", p)
-			return true
 	if _r("resume").has_point(p):
 		_claim(index, "btn:resume", p)
 		springs.kick("press:resume", 0.95)
@@ -661,6 +655,15 @@ func _sheet_down(index: int, p: Vector2) -> bool:
 		_claim(index, "btn:look", p)
 		springs.kick("press:look", 0.95)
 		return true
+	if submenu == "modes":
+		for it: Array in MODE_ITEMS:
+			if _r("item:" + String(it[0])).has_point(p):
+				_claim(index, "item:" + String(it[0]), p)
+				return true
+		if _r("sheet").has_point(p):
+			submenu = ""
+			_claim(index, "none", p)
+			return true
 	for it: Array in TILES:
 		var key := String(it[0])
 		if _r("tile:" + key).has_point(p):
