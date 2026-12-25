@@ -5,6 +5,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and the "Notes for agents" section of [R
 The short version:
 
 - **Never push to `main`.** Work on your own branch from the latest `origin/main`, named `<agent>/<topic>`, preferably in its own git worktree.
+- Keep large files out of `/tmp`: on Linux it is RAM. Use `logs/` or `tools/scratch.sh new <topic>`, and delete the folder when you finish.
 - Every change goes through a pull request. Keep it to one topic.
 - Before merging, rebase onto `main` and rerun the build and headless tests (with `PHONE_RACER_PORT=0`). Then squash-merge with `gh pr merge --squash --delete-branch`.
 - After you merge an iOS PR, upload each affected app to **internal TestFlight** from the squash commit on `main`. Follow [the TestFlight steps](CONTRIBUTING.md#internal-testflight) and report the upload result.
