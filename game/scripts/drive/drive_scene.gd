@@ -958,9 +958,9 @@ func _exit_tree() -> void:
 		_next = null
 
 
-func _on_ai_tuned(ok: bool) -> void:
+func _on_ai_tuned(ok: bool, car_id: String) -> void:
 	if ok and drawn_track_id() != "":
-		UserTracks.mark_tuned(drawn_track_id(), car.tuning.car_id)
+		UserTracks.mark_tuned(drawn_track_id(), car_id)
 
 
 func _build_menu() -> void:

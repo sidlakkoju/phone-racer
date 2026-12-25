@@ -7,11 +7,13 @@ const THREADS := 6
 const BUDGET := 0.5
 const SHOW_RESULT := 6.0
 
-signal tuned(ok: bool)
+signal tuned(ok: bool, car_id: String)
 
 var car: Car
 var race: RaceDirector
 var budget := BUDGET
+## The car being tuned. The player can switch to another one meanwhile.
+var tuning_car := ""
 
 var _native := NativeTuner.new()
 var _key_seen := ""
@@ -127,7 +129,7 @@ func _racing() -> bool:
 func _exit_tree() -> void:
 	if _native.is_running() and _active_out != "" and race != null and race.track.custom and car != null:
 		_native.set_paused(false)
-		_orphans.append({"native": _native, "out": _active_out, "track": race.track.built_id, "car": car.tuning.car_id})
+		_orphans.append({"native": _native, "out": _active_out, "track": race.track.built_id, "car": tuning_car})
 		_native = NativeTuner.new()
 		return
 	_native.cancel()
@@ -204,11 +206,13 @@ func _start(key: String) -> void:
 		if _orphans[k]["out"] == out:
 			# Still running from an earlier visit to this track: pick it up.
 			_native = _orphans[k]["native"]
+			tuning_car = _orphans[k]["car"]
 			_orphans.remove_at(k)
 			_active_key = key
 			_active_out = out
 			return
 	if _native.start(race.track.native, car.tuning, base, cache, out, THREADS, budget):
+		tuning_car = car.tuning.car_id
 		_active_key = key
 		_active_out = out
 	else:
@@ -236,5 +240,6 @@ func _finish() -> void:
 			_apply_frame = Engine.get_process_frames() + 1
 	else:
 		_message = "AI kept its previous tune (%s)" % _native.phase()
-	_message_left = SHOW_RESULT
-	tuned.emit(_native.succeeded())
+	if tuning_car == car.tuning.car_id:
+		_message_left = SHOW_RESULT
+	tuned.emit(_native.succeeded(), tuning_car)
