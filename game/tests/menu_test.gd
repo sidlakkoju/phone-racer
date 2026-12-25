@@ -100,6 +100,21 @@ func _initialize() -> void:
 		drive.pause_menu.choose("line")
 		_check(drive.line_view.visible != shown and drive.time.paused, "pause -> Racing line switches it and stays paused")
 		drive.pause_menu.choose("line")
+		_point_at("pause:menu")
+	)
+	_queue(3, func() -> void:
+		_check(drive.pause_menu.focus == drive.pause_menu.items().size() - 1, "pointing at a pause row picks it")
+		_key(KEY_UP)
+	)
+	_queue(3, func() -> void:
+		_check(drive.pause_menu.focus == drive.pause_menu.items().size() - 2, "Up moves on from under a resting mouse")
+		# As a click on a row does: the menu closes before it draws again.
+		_point_at("pause:menu")
+		drive.time.resume()
+	)
+	_queue(5, func() -> void: drive.time.pause())
+	_queue(5, func() -> void:
+		_check(drive.pause_menu.visible and drive.pause_menu.focus == 0, "pausing again starts on Resume under a resting mouse")
 		drive.pause_menu.choose("menu")
 	)
 	_queue(30, func() -> void:
@@ -180,6 +195,14 @@ func _key(code: Key) -> void:
 		e.keycode = code
 		e.pressed = down
 		Input.parse_input_event(e)
+
+
+func _point_at(key: String) -> void:
+	for h: Array in drive.pause_menu._hits:
+		if h[2] == key:
+			var m := InputEventMouseMotion.new()
+			m.position = (h[0] as Rect2).get_center()
+			drive.pause_menu._gui_input(m)
 
 
 func _click(p: Vector2) -> void:

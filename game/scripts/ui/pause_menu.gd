@@ -5,6 +5,8 @@ const WIDTH := 500.0
 
 var drive: DriveScene
 var focus := 0
+## The mouse moved or clicked since the last frame. A resting mouse leaves the choice to the keys.
+var _pointed := false
 var _was_visible := false
 var pair_open := false
 ## Whether a phone was already connected when the card opened (as in MenuUi).
@@ -59,6 +61,7 @@ func _update(_delta: float) -> void:
 	if not visible or (not drive.players.can_add() if adding else not drive.players.phones().is_empty()):
 		pair_open = false
 	if not visible:
+		_pointed = false
 		springs.snap("pair_open", 0.0)
 	pair_presence = spring("pair_open", 1.0 if pair_open else 0.0, 15.0, 0.86)
 	_was_visible = visible
@@ -91,6 +94,11 @@ func choose(id: String) -> void:
 			drive.settings_panel.open()
 		"menu":
 			drive.menu.open("car")
+
+
+func _gui_input(event: InputEvent) -> void:
+	_pointed = _pointed or event is InputEventMouse
+	super(event)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -147,11 +155,12 @@ func _draw() -> void:
 	for i in list.size():
 		var rr := Rect2(Vector2(x, y0 + i * pitch), Vector2(w, 54))
 		var over := hit(rr, choose.bind(list[i][0]), "pause:%s" % list[i][0])
-		if over and focus != i:
+		if over and _pointed:
 			focus = i
 		var on := clampf(1.0 - absf(fy - rr.position.y) / pitch, 0.0, 1.0)
 		var col := Color(0.9, 0.9, 0.9).lerp(Graphite.INK, on)
 		heading(Vector2(rr.position.x + 20, rr.get_center().y + 7), list[i][1], 18, col, rr.size.x - 68)
 		label_c(Vector2(rr.end.x - 26, rr.get_center().y + 7), "›", 22, col, 700)
+	_pointed = false
 	caps(Vector2(r.position.x + 32, r.end.y - 24), "↑↓ select   ⏎ choose   P or esc resume", Color(1, 1, 1, 0.55), 13)
 	end_layer()
