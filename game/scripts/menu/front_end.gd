@@ -27,7 +27,8 @@ const MAX_LAPS := 20
 
 var drive: DriveScene
 var screen := ""
-var rev := 0
+## Counts on when the scene is rebuilt: the phone ignores a revision it has already passed.
+static var rev := 0
 var active := false
 
 var _beat := 0.0
@@ -37,8 +38,6 @@ var _sender_port := 0
 var _rebuild_in := -1.0
 var _rebuild_frames := -1
 var _rebuild_to := ["track", ""]
-var _tracks_key := ""
-var _tracks_rev := 0
 var _sketch_parts := {}
 var _sketch_sid := -1
 var _sketch_size := Vector2.ONE
@@ -479,15 +478,13 @@ static func short_date(iso: String) -> String:
 	return iso.substr(0, 10) if iso != "" else "—"
 
 
+## The same list always gives the same number, so a phone that moves between games
+## fetches the list again only when it differs.
 func tracks_rev() -> int:
 	var parts := PackedStringArray()
 	for id in TrackCatalog.ids():
 		parts.append("%s|%s|%s" % [id, TrackCatalog.display_name(id), TrackCatalog.entry(id).get("detail", "")])
-	var key := "\n".join(parts)
-	if key != _tracks_key:
-		_tracks_key = key
-		_tracks_rev += 1
-	return _tracks_rev
+	return "\n".join(parts).hash()
 
 
 func track_entry(id: String) -> Dictionary:
