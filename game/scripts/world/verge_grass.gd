@@ -158,6 +158,8 @@ func _row(s: TrackSurfaces, i: int, side: int, field: Image, origin: Vector4) ->
 		var lateral: float = RaceTrack.HALF_WIDTH + MARGIN + _strips[k]
 		if t.native.surface_kind_at(side * lateral, i) != RaceTrack.Surface.GRASS:
 			continue
+		if RefillPad.covers(t.lay_by, i, side, lateral, t.points.size()):
+			continue
 		var p := t.points[i] + across * lateral
 		# On folded layouts, another stretch can own this land. The field
 		# contains the fractional index of the road the terrain shader uses.

@@ -67,6 +67,8 @@ var deck := PackedByteArray()
 var structures: TrackStructures
 var surfaces: TrackSurfaces
 var furniture: TrackFurniture
+## Where the refill pad goes on a track without a pit lane (see RefillPad.lay_by).
+var lay_by: Array = []
 
 
 ## Progress of prepare(), from 0 to 1, and what it is doing, for the menu's build card.
@@ -157,6 +159,9 @@ func prepare(pacer: BuildPacer = null) -> void:
 		for i in points.size():
 			points[i].y = heights[i]
 		deck = native.deck_mask() if crossings.size() > 0 else PackedByteArray()
+	if native.paddock().is_empty():
+		lay_by = RefillPad.lay_by(self)
+	if elevated:
 		await _build_terrain(pacer)
 	await surfaces.build(pacer)
 	# Pair every request even if the player has since selected another track.

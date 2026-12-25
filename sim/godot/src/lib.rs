@@ -624,6 +624,21 @@ impl NativeCar {
         self.car.nitrogen_kg
     }
 
+    /// One physics tick at a refill pad (see Car::refill).
+    #[func]
+    fn refill(&mut self, delta: f64, on_pad: bool) {
+        self.car.refill(delta, on_pad);
+    }
+
+    /// Seconds into the refill at a saved frame, or now when it is negative.
+    #[func]
+    fn refill_time(&self, frame: i64) -> f64 {
+        let Some(index) = self.displayed_index(frame) else {
+            return 0.0;
+        };
+        self.history.get(index).map_or(&self.car, |(_, car)| car).refill_time
+    }
+
     fn displayed_index(&self, frame: i64) -> Option<usize> {
         if frame < 0 {
             Some(self.history.len())

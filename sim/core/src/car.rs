@@ -164,6 +164,8 @@ pub struct Car {
     pub fan_scale: f64,
     pub flight: Option<Box<crate::flight::Flight>>,
     pub nitrogen_kg: f64,
+    /// Seconds of the current refill (flight::REFILL_SECONDS once full, 0 when not on a pad).
+    pub refill_time: f64,
     force: DVec3,
     torque: DVec3,
 }
@@ -209,6 +211,7 @@ impl Car {
             fan_scale: 1.0,
             flight: None,
             nitrogen_kg: crate::flight::FULL_KG,
+            refill_time: 0.0,
             force: DVec3::ZERO,
             torque: DVec3::ZERO,
         }
@@ -254,6 +257,7 @@ impl Car {
         self.aero = Gt3Aero::default();
         self.flight = None;
         self.nitrogen_kg = crate::flight::FULL_KG;
+        self.refill_time = 0.0;
         self.speed = 0.0;
         self.aero_front = 0.0;
         self.aero_rear = 0.0;
