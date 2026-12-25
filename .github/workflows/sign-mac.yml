@@ -47,6 +47,18 @@ jobs:
             current=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/desktop" \
               --jq '.body | capture("Linux and Windows built from (?<sha>[a-f0-9]{40})").sha')
           fi
+          if [[ $SETUP == true && $current != "$GITHUB_SHA" ]] &&
+             [[ $(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$current" --jq .status) == ahead ]]; then
+            unchanged=true
+            for path in tools/desktop/setup tools/desktop/notarize.sh tools/desktop/sign-ci.sh .github/workflows/sign-mac.yml .github/workflows/installers.yml; do
+              parent=${path%/*}
+              entry=${path##*/}
+              built=$(gh api "repos/$GITHUB_REPOSITORY/git/trees/$GITHUB_SHA:$parent" --jq ".tree[] | select(.path == \"$entry\") | .sha")
+              tip=$(gh api "repos/$GITHUB_REPOSITORY/git/trees/$current:$parent" --jq ".tree[] | select(.path == \"$entry\") | .sha")
+              [[ -n $built && $built == "$tip" ]] || unchanged=false
+            done
+            [[ $unchanged == true ]] && current=$GITHUB_SHA
+          fi
           if [[ $current == "$GITHUB_SHA" ]]; then
             echo 'current=true' >> "$GITHUB_OUTPUT"
           else
