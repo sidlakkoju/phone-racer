@@ -798,7 +798,9 @@ func _track_card(p: float, live: bool) -> void:
 	label(Vector2(x0, r.position.y + 88.0), detail, 16, Graphite.MUTED, 500, x1 - x0)
 	var map := Rect2(Vector2(x0, r.position.y + 106.0), Vector2(x1 - x0, map_h))
 	var rec: Dictionary = TrackCatalog.entry(id).get("record", {})
-	if built:
+	if id == "playground":
+		_playground_map(map)
+	elif built:
 		_track_map(map)
 		if drawn:
 			_crossing_marks(map, rec.get("crossings", []))
@@ -848,9 +850,6 @@ func _outline(r: Rect2, pts: PackedVector2Array, marks: Array, width: float, col
 
 
 func _track_map(r: Rect2) -> void:
-	if menu().track_id() == "playground":
-		_playground_map(r)
-		return
 	var track := drive.track
 	var xf := TrackCatalog.fit(track.bounds.grow(-RaceTrack.VERGE_WIDTH + 6.0), r)
 	var pts := PackedVector2Array()
