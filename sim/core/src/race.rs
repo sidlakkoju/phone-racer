@@ -527,6 +527,7 @@ impl Race {
             }
         } else if prev < line.length * 0.2 && s > line.length * 0.8 {
             c.crossings -= 1;
+            c.lap_start = -1.0;
         }
         c.prev_s = Some(s);
         c.s = s;
