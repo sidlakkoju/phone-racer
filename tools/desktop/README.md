@@ -20,3 +20,17 @@ GITHUB_SHA=$(git rev-parse HEAD) bash tools/desktop/publish.sh --mac-only "$(dir
 ```
 
 4. Download the published ZIP in Safari on another Mac. Check its SHA-256, extract it with Archive Utility and launch from Finder. Confirm that the game reaches the menu without a verification block. A routine first-open confirmation is expected. Keep Gatekeeper enabled.
+
+## Desktop installers and maintenance
+
+The installer and the per-user maintenance helper are the same Go program. Setup uses the public desktop release's exact platform ZIP, size and GitHub SHA-256 digest over HTTPS. This trusts GitHub and repository release permissions. On macOS the extracted bundle must also pass the project Developer ID requirement and Gatekeeper. Restrict release writes accordingly.
+
+From tools/desktop/setup run `go test ./...`, `go vet ./...` and `python3 package.py` on each host. The Desktop installers workflow builds test artifacts only. For a release run it from trusted main, check its SHA and artifact digests, and test each download on a clean machine before promoting it.
+
+- Mac — run `tools/desktop/notarize.sh --setup build/installers/Roadster-Setup-macOS.zip <verified-sha256>` on the release Mac. Publish only the notarized output. Unzip and open Roadster Setup. The account needs write access to /Applications. A read-only translocated installer may need manual cleanup.
+- Windows — sign the GUI EXE using the release publisher's Authenticode certificate and verify the signature. Setup installs in %LOCALAPPDATA%/Programs/Roadster Racing and creates a Start menu shortcut.
+- Linux — extract the tarball and run Roadster Setup. Requires Zenity for dialogs and gio for Trash. Setup installs under ~/.local/share/roadster-racing and creates a desktop entry.
+
+After the matching desktop game with maintenance support is live, publish approved artifacts under the separate GitHub release tag `installers`. Use exactly the names in package.py. Keep that release in draft until verified. Website links upgrade independently for each published asset. Removing an installer asset restores the manual ZIP link. Setup trashes only the running installer after success, never the enclosing downloaded archive or an arbitrary file.
+
+For verification, launch from the installed location, open Settings → Game maintenance, and exercise update checking, repair and the automatic update toggle. Automatic updates are off by default. An enabled client checks once per launch, stages the full game and waits for the initiating process to quit. Repair refreshes the entire installation from a verified archive. Keep user files outside the managed installation directory. If registration fails, the helper attempts to restore the previous installation. After a power loss inspect sibling .roadster-backup-* directories before reinstalling. The helper itself is refreshed by rerunning setup.

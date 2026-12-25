@@ -1,0 +1,36 @@
+name: Desktop installers
+on:
+  pull_request:
+    paths:
+      - tools/desktop/setup/**
+      - .github/workflows/installers.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tools/desktop/setup
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: tools/desktop/setup/go.mod
+          cache-dependency-path: tools/desktop/setup/go.sum
+      - run: go test ./...
+      - run: go vet ./...
+      - run: python3 package.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: setup-${{ matrix.os }}
+          path: build/installers/Roadster-Setup-*
+          if-no-files-found: error
