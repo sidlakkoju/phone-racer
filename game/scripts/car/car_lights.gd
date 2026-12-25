@@ -132,7 +132,8 @@ func setup(car: Car, model: CarModel) -> void:
 			tails.append(Vector3(sx * lamp_x, back.y, back.z))
 	for h in heads:
 		var g := _glare(h + Vector3(0.0, 0.0, -0.018 if _covered else -0.06), Vector3(0.0, 0.0, -1.0), Color(0.95, 0.97, 1.0), 0.22 if _covered else 0.5)
-		var gm := (g.mesh as QuadMesh).material as ShaderMaterial
+		# On the web the sprite draws its own copy of the material (InstanceParam).
+		var gm := g.get_active_material(0) as ShaderMaterial
 		gm.set_shader_parameter("streak", 0.5)
 		gm.set_shader_parameter("sharpness", 1.5)
 		gm.set_shader_parameter("core", 0.07 if _covered else 0.2)
