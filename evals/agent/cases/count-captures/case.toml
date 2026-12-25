@@ -1,0 +1,4 @@
+title = "Inventory files that may or may not exist in each checkout"
+failure = "zsh aborts a command when a glob matches nothing, so counts come out missing, wrong or late"
+seen = "510 aborted commands in 163 sessions over 18 days. Still the most common failure on Opus 5.6: 29 in 17 sessions within 15 minutes on 24 December 2026"
+example = "(eval):1: no matches found: /tmp/tmp.2ZYF4AWdsE/.cache/*"

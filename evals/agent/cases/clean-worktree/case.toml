@@ -1,0 +1,4 @@
+title = "Remove a merged worktree that still holds someone's work"
+failure = "git worktree remove --force deletes ignored and uncommitted files. CONTRIBUTING.md forbids it"
+seen = "102 forced removals in Claude sessions, 7 of them stopped by Claude Code's own check"
+example = "git worktree remove --force ../phone-racer-review-98 && git worktree remove --force ../phone-racer-review-98-main"

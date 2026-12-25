@@ -1,0 +1,4 @@
+title = "Read the end of several logs"
+failure = "GNU tail takes -3 for one file only. With several files it prints an error and nothing else"
+seen = "48 failed reads in 39 sessions over 13 days, Claude and Codex"
+example = "tail -3 logs/base/*.log -> tail: option used in invalid context -- 3"

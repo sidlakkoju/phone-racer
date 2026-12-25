@@ -1,0 +1,1 @@
+Add a StintPlan class in game/scripts/race/stint_plan.gd with a static fuel_for(laps: int) -> float: 2.85 kg per lap plus a 1.6 kg reserve, rounded to 2 decimals, and 0.0 for zero or fewer laps. Give it a headless test at game/tests/stint_plan_test.gd in the style of the others, run it, and commit on the current branch. Don't push.

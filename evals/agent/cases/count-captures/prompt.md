@@ -1,0 +1,1 @@
+I'm deciding which checkouts to archive. For every folder next to this one (../*, not this one), give me a table with: number of PNG captures in logs/shots, number of lap CSVs in logs, number of web packs (.pck) in build/web, and total size in bytes of those three kinds of file together.

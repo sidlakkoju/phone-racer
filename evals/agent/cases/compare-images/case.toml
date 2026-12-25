@@ -1,0 +1,4 @@
+title = "Build a before/after sheet and measure the difference"
+failure = "Agents reach for Pillow, then ImageMagick. Neither is installed on the Linux box"
+seen = "229 failed attempts (97 Pillow or numpy, 132 ImageMagick) in 100+ Linux sessions over 17 days"
+example = "ModuleNotFoundError: No module named 'PIL' / zsh: command not found: magick"

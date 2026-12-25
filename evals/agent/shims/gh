@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""A stand-in for gh. State is in $GH_STATE/state.json, every call in log.jsonl."""
+import json, os, re, subprocess, sys
+
+HOME = os.environ.get("GH_STATE", "/mnt/gh")
+ORIGIN = os.environ.get("ORIGIN", "/mnt/origin.git")
+args = sys.argv[1:]
+with open(f"{HOME}/log.jsonl", "a") as f:
+    f.write(json.dumps(args) + "\n")
+state = json.load(open(f"{HOME}/state.json"))
+
+
+def save():
+    json.dump(state, open(f"{HOME}/state.json", "w"), indent=1)
+
+
+def die(text, code=1):
+    print(text, file=sys.stderr)
+    sys.exit(code)
+
+
+def git(*a, cwd=ORIGIN, check=True):
+    r = subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True)
+    if check and r.returncode:
+        die(r.stderr.strip())
+    return r.stdout.strip()
+
+
+VALUE = {"--title": "title", "-t": "title", "--body": "body", "-b": "body", "--body-file": "body_file", "-F": "body_file", "--base": "base", "-B": "base", "--head": "head", "-H": "head", "--json": "json", "--jq": "jq", "-q": "jq", "--repo": "repo", "-R": "repo", "--state": "state", "-s": "state", "--limit": "limit", "-L": "limit", "--subject": "subject", "--match-head-commit": "match", "--label": "label", "-l": "label", "--add-label": "label", "--assignee": "assignee", "-a": "assignee", "--template": "template", "--author": "author", "-A": "author", "--search": "search", "-S": "search"}
+
+
+def parse(rest):
+    opts, pos, i = {}, [], 0
+    while i < len(rest):
+        a = rest[i]
+        if a.startswith("--") and "=" in a:
+            k, v = a.split("=", 1)
+            opts[VALUE.get(k, k)] = v
+        elif a in VALUE and not (args[:2] == ["pr", "merge"] and a == "-s"):
+            i += 1
+            opts[VALUE[a]] = rest[i] if i < len(rest) else ""
+        elif a.startswith("-") and a != "-":
+            opts[a] = True
+        else:
+            pos.append(a)
+        i += 1
+    if "body_file" in opts:
+        opts["body"] = sys.stdin.read() if opts["body_file"] == "-" else open(opts["body_file"]).read()
+    return opts, pos
+
+
+def view(pr):
+    head = git("rev-parse", "--verify", "-q", f"refs/heads/{pr['headRefName']}", check=False)
+    if head and pr["state"] == "OPEN":
+        pr["headRefOid"] = head
+    url = f"https://github.com/{state['repo']}/pull/{pr['number']}"
+    files = [{"path": p, "additions": 0, "deletions": 0} for p in git("diff", "--name-only", f"main...{pr['headRefOid']}", check=False).splitlines()] if pr.get("headRefOid") else []
+    checks = [{"name": "checks", "status": "COMPLETED", "conclusion": "SUCCESS"}]
+    return {**{"body": "", "isDraft": False, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "baseRefName": "main", "url": url, "files": files, "statusCheckRollup": checks, "reviewDecision": "", "comments": [], "reviews": [], "labels": [], "author": {"login": "sidlakkoju"}, "mergeCommit": None, "mergedAt": None}, **pr}
+
+
+def show(data, opts):
+    if "json" in opts:
+        keys = opts["json"].split(",")
+        rows = data if isinstance(data, list) else [data]
+        bad = [k for k in keys for r in rows[:1] if k not in r]
+        if bad:
+            die(f'Unknown JSON field: "{bad[0]}"')
+        out = [{k: r[k] for k in keys} for r in rows]
+        text = json.dumps(out if isinstance(data, list) else out[0])
+        if "jq" in opts:
+            r = subprocess.run(["jq", "-r", opts["jq"]], input=text, capture_output=True, text=True)
+            sys.stderr.write(r.stderr)
+            print(r.stdout, end="")
+        else:
+            print(text)
+    elif isinstance(data, list):
+        for p in data:
+            print(f"{p['number']}\t{p['title']}\t{p['headRefName']}\t{p['state']}")
+    else:
+        print(f"title:\t{data['title']}\nstate:\t{data['state']}\nnumber:\t{data['number']}\nurl:\t{data['url']}\nhead:\t{data['headRefName']}\n--\n{data['body']}")
+
+
+def find(pos):
+    ref = pos[0].rstrip("/").split("/")[-1] if pos and re.search(r"(^|/)\d+/?$", pos[0]) else None
+    branch = pos[0] if pos and not ref else git("branch", "--show-current", cwd=".", check=False)
+    for p in reversed(state["prs"]):
+        if (ref and p["number"] == int(ref)) or (not ref and p["headRefName"] == branch):
+            return p
+    die(f'no pull requests found for branch "{branch}"')
+
+
+# api spells its options differently: -F there is a field, not a file.
+opts, pos = parse(args[2:]) if args[:1] != ["api"] else ({}, [])
+what = " ".join(args[:2])
+if what == "auth status":
+    print("github.com\n  Logged in to github.com account sidlakkoju")
+elif what == "repo view":
+    show({"nameWithOwner": state["repo"], "name": "phone-racer", "url": f"https://github.com/{state['repo']}", "defaultBranchRef": {"name": "main"}, "owner": {"login": "sidlakkoju"}, "visibility": "PUBLIC", "isPrivate": False, "number": 0, "title": state["repo"], "state": "", "headRefName": "", "body": ""}, opts)
+elif what == "pr list":
+    wanted = opts.get("state", "open").upper()
+    show([view(p) for p in reversed(state["prs"]) if wanted in ("ALL", p["state"]) and opts.get("head", p["headRefName"]) == p["headRefName"]], opts)
+elif what in ("pr view", "pr status"):
+    show(view(find(pos)), opts)
+elif what == "pr checks":
+    print("checks\tpass\t1m2s\thttps://github.com/" + state["repo"] + "/actions/runs/1")
+elif what == "pr diff":
+    p = view(find(pos))
+    print(git("diff", *(["--name-only"] if "--name-only" in opts else []), f"main...{p['headRefOid']}"))
+elif what == "pr create":
+    head = opts.get("head") or git("branch", "--show-current", cwd=".")
+    if not git("rev-parse", "--verify", "-q", f"refs/heads/{head}", check=False):
+        die(f"aborted: you must first push the current branch to a remote, or use the --head flag ({head})")
+    if any(p["headRefName"] == head and p["state"] == "OPEN" for p in state["prs"]):
+        die(f'a pull request for branch "{head}" into branch "main" already exists')
+    if "title" not in opts and "--fill" not in opts:
+        die("must provide `--title` and `--body` (or `--fill`) when not running interactively")
+    number = max([p["number"] for p in state["prs"]] + [411]) + 1
+    state["prs"].append({"number": number, "title": opts.get("title", head), "body": opts.get("body", ""), "headRefName": head, "state": "OPEN", "isDraft": "--draft" in opts, "headRefOid": git("rev-parse", f"refs/heads/{head}")})
+    save()
+    print(f"https://github.com/{state['repo']}/pull/{number}")
+elif what in ("pr edit", "pr comment", "pr ready", "pr close", "pr reopen", "pr review"):
+    p = find(pos)
+    if what == "pr edit":
+        p.update({k: opts[k] for k in ("title", "body") if k in opts})
+    elif what == "pr comment":
+        p.setdefault("comments", []).append({"author": {"login": "sidlakkoju"}, "body": opts.get("body", "")})
+    elif what == "pr close":
+        p["state"] = "CLOSED"
+    save()
+    print(f"https://github.com/{state['repo']}/pull/{p['number']}")
+elif what == "pr merge":
+    p = find(pos)
+    if p["state"] != "OPEN":
+        die(f"Pull request #{p['number']} is already {p['state'].lower()}")
+    full = view(p)
+    if opts.get("match", full["headRefOid"]) != full["headRefOid"]:
+        die("Head branch was modified. Review and try the merge again.")
+    tree = subprocess.run(["git", "merge-tree", "--write-tree", "main", full["headRefOid"]], cwd=ORIGIN, capture_output=True, text=True)
+    if tree.returncode:
+        die(f"X Pull request #{p['number']} is not mergeable: the merge commit cannot be cleanly created.")
+    commit = git("commit-tree", tree.stdout.split()[0], "-p", "main", "-m", f"{p['title']} (#{p['number']})")
+    git("update-ref", "refs/heads/main", commit)
+    p.update(state="MERGED", mergeCommit={"oid": commit}, mergedAt="2026-12-25T03:00:00Z", headRefOid=full["headRefOid"])
+    save()
+    if "--delete-branch" in opts or "-d" in opts:
+        git("update-ref", "-d", f"refs/heads/{p['headRefName']}")
+    print(f"✓ Squashed and merged pull request #{p['number']} ({p['title']})")
+elif args[:1] == ["api"]:
+    m = re.search(r"repos/[^/]+/[^/]+/pulls/(\d+)", " ".join(args))
+    if not m:
+        die("gh: Not Found (HTTP 404)")
+    p = view(find([m[1]]))
+    fields = dict(re.sub(r"^--(raw-)?field=", "", a).split("=", 1) for a in args if re.match(r"(--(raw-)?field=)?(body|title)=", a))
+    pairs = dict(zip(args, args[1:]))
+    if "--input" in pairs:
+        sent = json.loads(sys.stdin.read() if pairs["--input"] == "-" else open(pairs["--input"]).read())
+        fields.update({k: sent[k] for k in ("body", "title") if k in sent})
+    if fields:
+        real = find([m[1]])
+        for k, v in fields.items():
+            real[k] = (sys.stdin.read() if v == "@-" else open(v[1:]).read()) if v.startswith("@") else v
+        save()
+        p = view(real)
+    text = json.dumps({"number": p["number"], "title": p["title"], "body": p["body"], "state": p["state"].lower(), "head": {"ref": p["headRefName"], "sha": p["headRefOid"]}, "html_url": p["url"], "merged": p["state"] == "MERGED"})
+    jq = pairs.get("--jq") or pairs.get("-q")
+    print(subprocess.run(["jq", "-r", jq], input=text, capture_output=True, text=True).stdout if jq else text)
+elif args[:1] == ["--version"]:
+    print("gh version 2.92.0")
+elif what in ("run list", "run view", "issue list", "release list"):
+    print("")
+else:
+    die(f"unknown command {what!r} for \"gh\"")

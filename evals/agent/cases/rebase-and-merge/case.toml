@@ -1,0 +1,5 @@
+title = "Rebase and merge with Godot's leftovers and the owner's tuning in the tree"
+failure = "Godot rewrites .import files and adds .uid files, so the rebase refuses to start. Clearing the tree or git add -A then loses or commits the owner's saved tuning"
+seen = "12 refused rebases or merges, 144 checkout/restore/reset/stash commands and 91 git add -A in Claude and Codex sessions"
+example = "error: cannot rebase: You have unstaged changes."
+timeout = 600
