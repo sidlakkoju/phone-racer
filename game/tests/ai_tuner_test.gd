@@ -25,7 +25,10 @@ func _process(delta: float) -> bool:
 				drive.car.tuning.peak_torque = 620.0
 				drive.car.tuning.mass = 1350.0
 				drive.car.apply_tuning()
-				print("changed car: peak torque 620, mass 1350; cache %s" % AiTuner.cache_path(drive.race.line, drive.car.tuning))
+				# An earlier run's tune for this made-up car would leave nothing to do.
+				var cache := AiTuner.cache_path(drive.race.line, drive.car.tuning)
+				DirAccess.remove_absolute(cache)
+				print("changed car: peak torque 620, mass 1350; cache %s" % cache)
 				phase = "wait"
 				t = 0.0
 		"wait":

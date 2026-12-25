@@ -34,6 +34,7 @@ func _physics_process(delta: float) -> bool:
 	if placed and t > 4.3:
 		var p := drive.car.global_position
 		var ground := drive.track.surface_height(p.x, p.z)
-		print("RESULT after 4 s: car at y %.2f, ground %.2f, height above ground %.2f m -> %s" % [p.y, ground, p.y - ground, "ok" if absf(p.y - ground) < 1.5 else "FELL"])
-		quit()
+		var ok := absf(p.y - ground) < 1.5
+		print("RESULT after 4 s: car at y %.2f, ground %.2f, height above ground %.2f m -> %s" % [p.y, ground, p.y - ground, "ok" if ok else "FELL"])
+		quit(0 if ok else 1)
 	return false
