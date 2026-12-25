@@ -60,7 +60,7 @@ The terrain follows the lowest road. Each continuous upper stretch gets one coll
 
 ## What the built-in circuit keeps
 
-Every new path is taken only when a track has crossings or was drawn. `cargo test` gives the same results as `main` (`line_parity` already fails on `main`). The garage, rewind and menu tests pass, and the elevation report for the built-in track is identical.
+Every new path is taken only when a track has crossings or was drawn. `cargo test` gives the same results as `main`. The garage, rewind and menu tests pass, and the elevation report for the built-in track is identical.
 
 ## Drawing and saving in the front end
 

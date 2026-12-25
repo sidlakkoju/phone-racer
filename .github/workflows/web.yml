@@ -66,7 +66,12 @@ jobs:
       - name: Tools
         if: steps.lib.outputs.cache-hit != 'true'
         run: |
-          sudo apt-get update -q && sudo apt-get install -yq zsh
+          # The image's own package lists are enough. Refresh them only if that fails,
+          # and without Microsoft's, which has answered 403 and failed the build.
+          sudo apt-get install -yq zsh || {
+            sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
+            sudo apt-get update -q && sudo apt-get install -yq zsh
+          }
           source tools/godot.sh
           echo "EM_VERSION=$RACER_EM_VERSION" >> "$GITHUB_ENV"
           # tools/web/build_lib.sh installs the nightly it pins.
@@ -151,7 +156,11 @@ jobs:
 
       - name: Tools
         run: |
-          sudo apt-get update -q && sudo apt-get install -yq zsh unzip
+          # See the same step above: no package list refresh unless it's needed.
+          sudo apt-get install -yq zsh unzip || {
+            sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
+            sudo apt-get update -q && sudo apt-get install -yq zsh unzip
+          }
           source tools/godot.sh
           echo "GODOT_VERSION=$RACER_GODOT_VERSION" >> "$GITHUB_ENV"
 

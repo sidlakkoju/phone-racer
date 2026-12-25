@@ -30,10 +30,15 @@ func _process(delta: float) -> bool:
 				print("t=%.0fs  %s" % [t, tuner.status_text()])
 			if t > 4.0 and not tuner.running() and tuner.status_text() != "":
 				print("FINISHED after %.0fs: %s" % [t, tuner.status_text()])
-				var cached := AiTuner.cached_tune(drive.race.line, drive.car.tuning)
-				print("cached tune: %s; race director using it: %s" % ["yes" if cached != null else "no", "yes" if cached != null and drive.race.tune != null and is_equal_approx(drive.race.tune.mu, cached.mu) else "no"])
-				quit()
+				phase = "apply"
+				t = 0.0
 			if t > 600.0:
 				print("TIMEOUT: %s" % tuner.status_text())
 				quit(1)
+		"apply":
+			if t > 0.5:
+				var cached := AiTuner.cached_tune(drive.race.line, drive.car.tuning)
+				var used := cached != null and drive.race.tune != null and is_equal_approx(drive.race.tune.mu, cached.mu)
+				print("%s the tune is cached and the race director uses it" % ("PASS" if used else "FAIL"))
+				quit(0 if used else 1)
 	return false

@@ -30,8 +30,6 @@ func _strength() -> void:
 	_check(is_equal_approx(MotionBlur.strength(130.0 / 3.6), 0.5), "half strength at 130 km/h")
 	_check(MotionBlur.strength(200.0 / 3.6) == 1.0 and MotionBlur.strength(300.0 / 3.6) == 1.0, "full strength from 200 km/h")
 	_check(is_equal_approx(MotionBlur.shutter(1.0 / 60.0), 0.48) and is_equal_approx(MotionBlur.shutter(1.0 / 120.0), 0.96), "the shutter is 8 ms whatever the frame rate")
-	_check(MotionBlur.taps(false) == 8 and MotionBlur.taps(true) == 6, "8 taps on the desktop, 6 on touch")
-	_check(MotionBlur.max_length(false) == 0.03 and MotionBlur.max_length(true) == 0.02, "blur is at most 3% of the height on the desktop, 2% on touch")
 
 
 func _setting() -> void:

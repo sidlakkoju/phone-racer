@@ -29,7 +29,7 @@ The best lap the evolution finds is the track's **AI-optimal lap**: the benchmar
 
 ## One simulation core
 
-The Rust core is a port of the GDScript game code, checked against Godot traces (`cargo test --release` in `sim/`): the car matches the GDScript/Jolt car to about 1e-5 m/s per tick and within millimetres over whole manoeuvres, and the racing line is bit-exact. The game loads the same core as a GDExtension (`sim/godot`, installed to `game/bin` by `tools/build_native.sh`), so the tuner and the game drive the same car with the same AI. In the game Jolt still integrates the bodies and handles car-to-car contact; the tuner integrates the body itself and runs without contact, since ghost laps are solo.
+The Rust core is a port of the GDScript game code, checked against Godot traces (`cargo test --release` in `sim/`): the car matches the GDScript/Jolt car to about 1e-5 m/s per tick and within millimetres over whole manoeuvres, and the racing line has the same shape, with speeds within 0.01% and the lap time within 0.001%. The game loads the same core as a GDExtension (`sim/godot`, installed to `game/bin` by `tools/build_native.sh`), so the tuner and the game drive the same car with the same AI. In the game Jolt still integrates the bodies and handles car-to-car contact; the tuner integrates the body itself and runs without contact, since ghost laps are solo.
 
 ## Adapting to the car's grip
 
@@ -61,7 +61,7 @@ A 25-race Godot batch (5 levels × 5 seeds, 7 cars, 4 laps) against the same bat
 
 ## Validation
 
-After tuning, run a race batch (25 races across levels and seeds) and check: contacts per race, spins, off-tracks, lasting overtakes after lap 1, the grid/finish and pace/finish correlations, steering reversals, and battle time. `tests/ai_test.gd` prints all of these. On the current track the last batch (8 cars, 4 laps) averaged 1.4 contacts, 0.3 spins, 10 overtakes (3.3 lasting passes after lap 1) and 45% of the time within a second of the car ahead.
+After tuning, run a race batch (25 races across levels and seeds) and check: contacts per race, spins, off-tracks, lasting overtakes after lap 1, the grid/finish and pace/finish correlations, steering reversals, and battle time. `tests/race_batch.gd` prints all of these. On the current track the last batch (8 cars, 4 laps) averaged 1.4 contacts, 0.3 spins, 10 overtakes (3.3 lasting passes after lap 1) and 45% of the time within a second of the car ahead.
 
 ## Geometry check
 

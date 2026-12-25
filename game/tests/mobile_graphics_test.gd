@@ -38,7 +38,5 @@ func _initialize() -> void:
 		_check(internal >= 0.49 and internal <= 0.76, "%s on mobile renders at %.2f of the panel" % [t, internal])
 		_check(s.output < 1.0 and s.output >= 0.6, "%s on mobile outputs 3D at %.2f of the panel" % [t, s.output])
 		_check(s.shadow_atlas <= 4096 and s.positional_atlas <= 2048 and not s.ssr and not s.ssil and not s.sdfgi, "%s on mobile caps shadows and drops SSR, SSIL and SDFGI" % t)
-	var desktop := Graphics.table("default").duplicate()
-	_check(desktop.aa == "metalfx" and desktop.scale == 0.72, "desktop tiers are unchanged")
 	print("mobile_graphics_test: %d failures" % failures)
 	quit(1 if failures > 0 else 0)

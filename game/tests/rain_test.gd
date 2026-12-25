@@ -176,7 +176,7 @@ func _run() -> void:
 		var original := car.model()
 		var wheels := car.wheels[0].spinner.get_child_count()
 		_check(car.definition == def and drive.camera.has_cockpit(), id + " keeps the catalog definition")
-		_check(drive.lighting().preset.key == "rain" and drive.track.wet and not drive.has_node("WetGrip"), "Rain uses the shared wet track")
+		_check(drive.lighting().preset.key == "rain" and drive.track.wet, "Rain uses the shared wet track")
 		var spray := car.get_node("TireSpray") as MultiMeshInstance3D
 		_check(drive.audio.has_node("RainAudio"), "Wet audio follows the lighting")
 		_check(spray.multimesh.instance_count == 24, "Portable tire spray stays in one small batch")

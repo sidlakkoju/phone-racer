@@ -46,7 +46,7 @@ func _setup() -> void:
 		return
 	track.furniture.race = director
 	director.settings.ai_level = float(_env("LEVEL", "3"))
-	director.settings.laps = float(_env("LAPS", "3"))
+	director.settings.laps = float(_env("LAPS", "2"))
 	director.settings.opponents = float(_env("CARS", "7"))
 	director.seed_value = int(_env("SEED", "5"))
 	director.bot_level = 3

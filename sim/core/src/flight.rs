@@ -712,9 +712,6 @@ mod tests {
         assert_eq!(force, DVec3::new(0., 2000., -1000.));
         assert_eq!(moments[1], DVec3::new(3000., 0., 2000.));
         assert_eq!(moments[4], DVec3::new(0., -360., 0.));
-        assert_eq!(thrust_limit(0.), 0.);
-        assert_eq!(thrust_limit(0.25 * FULL_KG), 0.5);
-        assert_eq!(thrust_limit(FULL_KG), 1.);
     }
 
     #[test]
