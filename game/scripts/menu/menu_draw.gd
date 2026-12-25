@@ -25,6 +25,7 @@ var _xf := Transform2D.IDENTITY
 var _live := true
 var _phone_chip := Rect2()
 var _phone_rows: Array = []
+var _phone_list: Array[LocalPlayer] = []
 var _phone_rows_at := -1000
 
 
@@ -282,7 +283,7 @@ func select_list(key: String, x: float, y: float, w: float, items: Array, select
 	return y + items.size() * ROW_PITCH
 
 
-func segmented(key: String, r: Rect2, labels: Array, selected: int, pick: Callable, pill_cols := [], size := 15) -> void:
+func segmented(key: String, r: Rect2, labels: Array, selected: int, pick: Callable, pill_cols := [], size := 15, icon := Callable()) -> void:
 	pill(r, Color(INK, 0.9))
 	var inner := r.grow(-4.0)
 	var w := inner.size.x / labels.size()
@@ -299,7 +300,35 @@ func segmented(key: String, r: Rect2, labels: Array, selected: int, pick: Callab
 		var over := hit(cell, pick.bind(i), "%s:%d" % [key, i])
 		var on := clampf(1.0 - absf(px - cell.position.x) / w, 0.0, 1.0)
 		var base := Color(0.81, 0.81, 0.81) if not over or i == selected else TEXT
-		Graphite.text_c(self, Vector2(cell.get_center().x, cell.get_center().y + size * 0.36), String(labels[i]), Graphite.caps(), size, a(base.lerp(Graphite.INK, on)))
+		var c := cell.get_center()
+		if icon.is_valid():
+			c.x += float(icon.call(i, c, Graphite.width(Graphite.caps(), String(labels[i]), size), a(base.lerp(Graphite.INK, on))))
+		Graphite.text_c(self, Vector2(c.x, c.y + size * 0.36), String(labels[i]), Graphite.caps(), size, a(base.lerp(Graphite.INK, on)))
+
+
+## Draws how a split divides the screen, left of a segmented() label, and returns how far
+## the label moves to make room.
+func _split_icon(i: int, c: Vector2, label_w: float, col: Color) -> float:
+	var direction: String = SplitLayout.DIRECTIONS[i]
+	if direction == SplitLayout.AUTO:
+		return 0.0
+	var r := Rect2(c.x - label_w * 0.5 - 11.0, c.y - 6.0, 16.0, 12.0)
+	draw_rect(r, col, false, 2.0)
+	if direction == SplitLayout.HORIZONTAL:
+		draw_line(Vector2(r.position.x, c.y), Vector2(r.end.x, c.y), col, 2.0)
+	else:
+		draw_line(Vector2(r.get_center().x, r.position.y), Vector2(r.get_center().x, r.end.y), col, 2.0)
+	return 11.0
+
+
+func toast_pill(text: String, k: float, up := 230.0, dot := ACCENT) -> void:
+	var tw := Graphite.width(Graphite.mono(700), text, 17) + 76.0
+	var r := Rect2(Vector2(size.x * 0.5 - tw * 0.5, size.y - up), Vector2(tw, 54))
+	layer(k, Vector2(0, (1.0 - k) * 16.0), 0.94 + 0.06 * k, r.get_center())
+	pill(r, Color(INK, 0.98))
+	draw_circle(Vector2(r.position.x + 30, r.get_center().y), 5.0, a(dot), true, -1.0, true)
+	label(Vector2(r.position.x + 48, r.get_center().y + 6), text, 17, TEXT, 700)
+	end_layer()
 
 
 func top_bar(step: int, sub := "", back_action := Callable()) -> void:
@@ -313,7 +342,7 @@ func top_bar(step: int, sub := "", back_action := Callable()) -> void:
 		wordmark(Vector2(x, y + 38))
 		x += heading_width("ROADSTER RACING", 33) + 34.0
 	if not d.receiver.local:
-		_pair_chip(y, d.receiver.connected, x)
+		_pair_chip(y, d.players.phones().size(), x)
 	var labels := ["Car", "Track" if sub == "" else sub, "Mode"]
 	var first := maxf(size.x * 0.5 - 180.0, x + 164.0)
 	var pitch := minf(142.0, (size.x - MARGIN - 160.0 - first) / labels.size())
@@ -339,8 +368,9 @@ func _back_chevron(r: Rect2, action: Callable) -> void:
 	draw_polyline(PackedVector2Array([c + Vector2(k * 0.45, -k), c + Vector2(-k * 0.55, 0), c + Vector2(k * 0.45, k)]), a(TEXT), 3.0, true)
 
 
-func _pair_chip(y: float, linked: bool, tx: float) -> void:
-	var chip_text := "Phone" if linked else "Pair phone"
+func _pair_chip(y: float, phones: int, tx: float) -> void:
+	var linked := phones > 0
+	var chip_text := "%d players" % phones if phones > 1 else ("Phone" if linked else "Pair phone")
 	var chip := Rect2(Vector2(tx, y + 9), Vector2(Graphite.width(Graphite.caps(), chip_text.to_upper(), 13) + 46, 32))
 	if not linked:
 		var over := hit(chip, _toggle_pairing, "pair")
@@ -358,33 +388,70 @@ func _pair_chip(y: float, linked: bool, tx: float) -> void:
 	_phone_chip = chip
 
 
-func _phone_card(receiver: PhoneReceiver) -> void:
+func _phone_card() -> void:
+	var players := (get("drive") as DriveScene).players
+	var phones := players.phones()
 	var open := _phone_open()
 	var k := spring("phone_card", 1.0 if open else 0.0, 20.0, 0.78)
 	if not open and k < 0.01:
 		return
-	if receiver.connected and Time.get_ticks_msec() - _phone_rows_at > 500:
+	# Read the rows twice a second, and at once when someone joins or leaves. The last
+	# ones stay while the card closes.
+	if not phones.is_empty() and (phones != _phone_list or Time.get_ticks_msec() - _phone_rows_at > 500):
 		_phone_rows_at = Time.get_ticks_msec()
-		_phone_rows = [["Connection", receiver.link_title()]]
-		if receiver.link_title() == "Wi-Fi":
-			_phone_rows.append(["Address", receiver.peer_ip])
-		var delay: Dictionary = receiver.latencies().get(receiver.link, {})
-		if not delay.is_empty():
-			_phone_rows.append(["Input delay", "%.1f ms" % float(delay["p50"])])
-	var r := Rect2(_phone_chip.position + Vector2(0, 44), Vector2(380, 156 + 34 * _phone_rows.size()))
+		_phone_list = phones
+		_phone_rows = _one_phone(phones[0].receiver) if _single_phone() else phones.map(_phone_link)
+	var single := _single_phone()
+	var add := players.can_add()
+	var h := 156 + 34 * _phone_rows.size() if single else 78 + 48 * _phone_rows.size()
+	var r := Rect2(_phone_chip.position + Vector2(0, 44), Vector2(380 if single else 500, h + (62 if add else 0)))
 	var pivot := Vector2(_phone_chip.get_center().x, r.position.y)
 	layer(k, Vector2(0, (1.0 - k) * -10.0), lerpf(0.94, 1.0, k), pivot, open)
 	hit(screen_rect(), _toggle_phone)
 	hit(r, func() -> void: pass)
 	panel(r, 0.75)
 	Graphite.outline(self, r, a(Graphite.HAIRLINE), 0.0)
-	heading(r.position + Vector2(24, 42), "iPhone connected", 22)
+	heading(r.position + Vector2(24, 42), "iPhone connected" if single else "%d of %d connected" % [_phone_list.size(), LocalPlayers.MAX], 22)
 	var y := r.position.y + 78.0
-	for entry: Array in _phone_rows:
-		data_row(r.position.x + 24, r.end.x - 24, y, entry[0], entry[1])
-		y += 34.0
-	warn_button(Rect2(Vector2(r.position.x + 24, r.end.y - 76), Vector2(r.size.x - 48, 50)), "Disconnect", _disconnect_phone)
+	if single:
+		for entry: Array in _phone_rows:
+			data_row(r.position.x + 24, r.end.x - 24, y, entry[0], entry[1])
+			y += 34.0
+	else:
+		for i in _phone_list.size():
+			var p := _phone_list[i]
+			draw_circle(Vector2(r.position.x + 32, y), 7.0, a(p.color()), true, -1.0, true)
+			caps(Vector2(r.position.x + 52, y + 6), p.title(), TEXT, 16)
+			label_r(Vector2(r.end.x - 164, y + 5), _phone_rows[i], 14, DIM)
+			button(Rect2(r.end.x - 148, y - 18, 124, 36), "Disconnect", _disconnect_phone.bind(p.index), false, true, "disconnect:%d" % p.index)
+			y += 48.0
+	var action := Rect2(r.position.x + 24, r.end.y - 76, r.size.x - 48, 50)
+	if single:
+		warn_button(action, "Disconnect", _disconnect_phone.bind(_phone_list[0].index))
+		action.position.y -= 62.0
+	if add:
+		button(action, "Add a player", _add_player)
 	end_layer()
+
+
+## Alone, player 1's phone gets the card with its details.
+func _single_phone() -> bool:
+	return _phone_list.is_empty() or (_phone_list.size() == 1 and _phone_list[0].index == 0)
+
+
+func _one_phone(receiver: PhoneReceiver) -> Array:
+	var rows := [["Connection", receiver.link_title()]]
+	if receiver.link_title() == "Wi-Fi":
+		rows.append(["Address", receiver.peer_ip])
+	var delay: Dictionary = receiver.latencies().get(receiver.link, {})
+	if not delay.is_empty():
+		rows.append(["Input delay", "%.1f ms" % float(delay["p50"])])
+	return rows
+
+
+func _phone_link(p: LocalPlayer) -> String:
+	var delay: Dictionary = p.receiver.latencies().get(p.receiver.link, {})
+	return p.receiver.link_title() + ("  %.1f ms" % float(delay["p50"]) if not delay.is_empty() else "")
 
 
 func _phone_open() -> bool:
@@ -395,7 +462,11 @@ func _toggle_phone() -> void:
 	pass
 
 
-func _disconnect_phone() -> void:
+func _disconnect_phone(_index: int) -> void:
+	pass
+
+
+func _add_player() -> void:
 	pass
 
 

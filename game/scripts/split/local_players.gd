@@ -40,9 +40,33 @@ func present(i: int) -> bool:
 		return true
 	if SplitDebug.players > 0:
 		return i < SplitDebug.players
+	return paired(i)
+
+
+## Has a phone, or had one a moment ago.
+func paired(i: int) -> bool:
 	var p := list[i]
 	# A phone that was disconnected, rather than lost, has no address left.
 	return p.receiver.connected or (p.receiver.peer_address != "" and p.seen >= 0 and Time.get_ticks_msec() - p.seen < LEAVE_MSEC)
+
+
+## Those whose phone is connected now.
+func phones() -> Array[LocalPlayer]:
+	return list.filter(func(p: LocalPlayer) -> bool: return p.receiver.connected)
+
+
+## The web build can pair only one phone, and the phone's own game none.
+func can_split() -> bool:
+	return not drive.receiver.local and not Graphics.web()
+
+
+func can_add() -> bool:
+	return can_split() and phones().size() < MAX
+
+
+func disconnect_phone(i: int) -> void:
+	list[i].receiver.disconnect_phone()
+	list[i].seen = -1
 
 
 func present_count() -> int:

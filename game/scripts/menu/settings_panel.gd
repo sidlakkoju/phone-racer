@@ -5,6 +5,7 @@ const ROWS := ["graphics", "lighting", "units", "steering_sensitivity", "tuning"
 const DESKTOP_ROWS := ["graphics", "native_resolution", "lighting", "units", "steering_sensitivity", "tuning", "back"]
 const MOBILE_ROWS := ["graphics", "frame_rate", "lighting", "units", "steering_sensitivity", "tuning", "back"]
 const FLIGHT_MODES := ["STICK · ABSOLUTE", "STICK · RELATIVE", "FULL IMU"]
+const SPLIT_NAMES := ["AUTO", "HORIZONTAL", "VERTICAL"]
 const RATES := [60, 120]
 const WIDTH := 620.0
 
@@ -71,6 +72,9 @@ func rows() -> Array:
 		list.insert(list.find("lighting"), "metal_rays")
 	if touch_ui():
 		list.insert(list.find("tuning"), "flight")
+	elif not Graphics.mobile() and not Graphics.web():
+		list = list.duplicate()
+		list.insert(list.find("lighting") + 1, "split_direction")
 	if not _maintenance.is_empty():
 		list.insert(list.find("back"), "maintenance")
 	return list
@@ -105,8 +109,8 @@ func _act(row: String, dir: int) -> void:
 			drive.menu.set_value("frame_rate", RATES[posmod(_rate_index() + dir, RATES.size())])
 		"metal_rays":
 			drive.menu.set_metal_rays(not drive.menu.settings().metal_rays)
-		"units":
-			drive.menu.step("units", dir)
+		"units", "split_direction":
+			drive.menu.step(row, dir)
 		"motion_blur":
 			drive.menu.set_value("motion_blur", 1 - drive.menu.motion_blur_index())
 		"steering_sensitivity":
@@ -215,6 +219,10 @@ func _draw() -> void:
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Speed", DIM.lerp(TEXT, on), 16)
 				segmented("units", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), SpeedUnits.NAMES, drive.menu.units_index(), _set_row.bind("units", i), [], 13)
+			"split_direction":
+				hit(rr, func() -> void: focus = i)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Split screen", DIM.lerp(TEXT, on), 16)
+				segmented("split_direction", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), SPLIT_NAMES, drive.menu.split_index(), _set_row.bind("split_direction", i), [], 12, _split_icon)
 			"motion_blur":
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Motion blur", DIM.lerp(TEXT, on), 16)

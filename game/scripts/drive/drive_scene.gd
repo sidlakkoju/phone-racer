@@ -64,6 +64,7 @@ var car_controls: CarControls
 var roadster_console: RoadsterConsole
 var roadster_radio: RoadsterRadio
 var settings_panel: SettingsPanel
+var split_debug: SplitDebugPanel
 var touch: TouchControls
 ## The web build's shader warm-up while it runs (see ShaderWarmup), what covers the
 ## picture meanwhile (a held frame; at startup the page's loading screen does), and
@@ -985,6 +986,14 @@ func _build_menu() -> void:
 	hud_layout.drive = self
 	ui.add_child(hud_layout)
 	ui.move_child(tuning_panel, -1)
+	var toasts := PlayerToasts.new()
+	toasts.name = "PlayerToasts"
+	toasts.drive = self
+	ui.add_child(toasts)
+	split_debug = SplitDebugPanel.new()
+	split_debug.name = "SplitDebug"
+	split_debug.drive = self
+	ui.add_child(split_debug)
 	tuning_panel.visibility_changed.connect(_tuning_changed)
 
 
@@ -1319,7 +1328,7 @@ func _physics_process(delta: float) -> void:
 		_last_buttons = receiver.buttons
 		return
 	_clock += delta
-	var arrows := not tuning_panel.visible
+	var arrows := not tuning_panel.visible and not split_debug.visible
 	var left := Input.is_physical_key_pressed(KEY_A) or (arrows and Input.is_physical_key_pressed(KEY_LEFT))
 	var right := Input.is_physical_key_pressed(KEY_D) or (arrows and Input.is_physical_key_pressed(KEY_RIGHT))
 	var up := Input.is_physical_key_pressed(KEY_W) or (arrows and Input.is_physical_key_pressed(KEY_UP))
@@ -1701,10 +1710,13 @@ func _process(delta: float) -> void:
 		get_viewport().get_camera_3d().far = Graphics.SOFTWARE_GL_FAR
 	if not menu.active:
 		_watch_grip(delta)
-	var pair_k := menu_ui.pair_presence if menu.active else 0.0
-	pairing.visible = pair_k > 0.01 and not tuning_panel.visible and not settings_panel.visible and not pause_menu.visible
+	var pair_k := menu_ui.pair_presence if menu.active else pause_menu.pair_presence
+	pairing.visible = pair_k > 0.01 and not tuning_panel.visible and not settings_panel.visible
 	pairing.modulate.a = smoothstep(0.4, 1.0, pair_k)
-	pairing.position = Vector2(MenuDraw.MARGIN, MenuUi.TOP - 16.0 * (1.0 - pair_k))
+	pairing.players = players if (menu_ui.adding if menu.active else pause_menu.adding) else null
+	# Above the pause menu's dimming, which would grey the code.
+	pairing.z_index = 0 if menu.active else 1
+	pairing.position = Vector2(MenuDraw.MARGIN, MenuUi.TOP - 16.0 * (1.0 - pair_k)) if menu.active else pause_menu.pair_position(pairing.size)
 
 
 func _notification(what: int) -> void:

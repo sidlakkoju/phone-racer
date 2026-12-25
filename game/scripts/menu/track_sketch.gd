@@ -319,7 +319,7 @@ func _draw() -> void:
 	_status(c)
 	_footer()
 	end_layer()
-	_phone_card(drive.receiver)
+	_phone_card()
 
 
 func _status(c: Rect2) -> void:
@@ -371,8 +371,12 @@ func _toggle_phone() -> void:
 	drive.menu_ui._toggle_phone()
 
 
-func _disconnect_phone() -> void:
-	drive.menu_ui._disconnect_phone()
+func _disconnect_phone(index: int) -> void:
+	drive.menu_ui._disconnect_phone(index)
+
+
+func _add_player() -> void:
+	drive.menu_ui._add_player()
 
 
 func _pairing_open() -> bool:

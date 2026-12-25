@@ -382,7 +382,7 @@ func _input(event: InputEvent) -> void:
 
 func _pick_hit(at: Vector2) -> Dictionary:
 	var cam := camera()
-	if cam == null or picker == null:
+	if cam == null or picker == null or drive.split_debug.over(at):
 		return {}
 	if in_menu():
 		return {} if drive.menu_ui.over_hit(at) else picker.pick_hit(cam, at)
