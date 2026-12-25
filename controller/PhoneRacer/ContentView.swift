@@ -29,6 +29,7 @@ struct ContentView: View {
     @GestureState private var stickInput = SIMD2<Float>.zero
     @State private var rewindHeld = false
     @State private var look = LookUI()
+    @State private var lookResets = 0
     @State private var moreOpen = false
     @State private var resetSpin = 0.0
     @Environment(\.scenePhase) private var scenePhase
@@ -229,7 +230,7 @@ struct ContentView: View {
                     flightStick(in: stickFrame(in: center))
                 }
                 OrbitSurface(pad: l.lookAround, lockTarget: l.lockTarget, viewArea: lookArea,
-                             stickArea: showStick ? stickFrame(in: center) : .null) { setOrbit($0) }
+                             stickArea: showStick ? stickFrame(in: center) : .null, resets: lookResets) { setOrbit($0) }
             }
             .foregroundStyle(.white)
         }
@@ -913,6 +914,7 @@ struct ContentView: View {
         lookingBack = false
         link.setLookBack(false)
         look = LookUI()
+        lookResets += 1
         moreOpen = false
         link.setOrbit(held: false, glance: false, yaw: 0, pitch: 0, zoom: 1)
     }
