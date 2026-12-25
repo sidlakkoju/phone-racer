@@ -124,7 +124,7 @@ final class OrbitSurfaceView: UIView, UIGestureRecognizerDelegate {
                 state = OrbitGesture(held: true, glance: true, ui: LookUI(holding: true))
             }
         }
-        publish()
+        TouchTime.during(touches, event) { publish() }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -150,15 +150,15 @@ final class OrbitSurfaceView: UIView, UIGestureRecognizerDelegate {
             }
         }
         holdLast = p
-        publish()
+        TouchTime.during(touches, event) { publish() }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        lift(touches, cancelled: false)
+        TouchTime.during(touches, event) { lift(touches, cancelled: false) }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        lift(touches, cancelled: true)
+        TouchTime.during(touches, event) { lift(touches, cancelled: true) }
     }
 
     private func dragged(by delta: CGPoint, scale: CGFloat) {
@@ -261,7 +261,7 @@ final class ViewDragRecognizer: UIGestureRecognizer {
             }
         case .began, .changed:
             state = .changed
-            onMove?(move, scale)
+            TouchTime.during(touches, event) { onMove?(move, scale) }
         default:
             break
         }

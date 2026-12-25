@@ -1,6 +1,5 @@
 import CoreMotion
 import Foundation
-import Network
 
 struct LinkSnapshot {
     var steerRad: Double = 0
@@ -36,50 +35,6 @@ struct GameState: Equatable {
     var supportsAbsoluteRoll = false
 }
 
-struct PairingPayload {
-    let hosts: [String]
-    let port: UInt16
-    /// Set when pairing with the web build: the game is in a browser, reached
-    /// over WebRTC after meeting in this room on the pairing server.
-    let room: String?
-    let signal: URL?
-
-    var isWeb: Bool { room != nil && signal != nil }
-
-    init(hosts: [String], port: UInt16) {
-        self.hosts = hosts
-        self.port = port
-        self.room = nil
-        self.signal = nil
-    }
-
-    init(room: String, signal: URL) {
-        self.hosts = []
-        self.port = ControllerLink.defaultPort
-        self.room = room
-        self.signal = signal
-    }
-
-    /// phoneracer://pair?hosts=<a,b>&port=<n> from the desktop game, or
-    /// phoneracer://pair?room=<code>&signal=<wss URL> from the web build.
-    init?(string: String) {
-        guard let c = URLComponents(string: string), c.scheme == "phoneracer", c.host == "pair" else { return nil }
-        let items = c.queryItems ?? []
-        if let room = items.first(where: { $0.name == "room" })?.value, !room.isEmpty,
-           let signal = items.first(where: { $0.name == "signal" })?.value.flatMap(URL.init(string:)),
-           ["ws", "wss"].contains(signal.scheme ?? "") {
-            self.init(room: room, signal: signal)
-            return
-        }
-        let hosts = (items.first { $0.name == "hosts" }?.value ?? "")
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-        guard !hosts.isEmpty else { return nil }
-        self.init(hosts: hosts, port: items.first { $0.name == "port" }?.value.flatMap(UInt16.init) ?? ControllerLink.defaultPort)
-    }
-}
-
 final class ControllerLink: @unchecked Sendable {
     static let defaultPort: UInt16 = 47800
     static let rateHz = 100.0
@@ -108,7 +63,6 @@ final class ControllerLink: @unchecked Sendable {
         static let typeState: UInt8 = 6
         static let typeMenu: UInt8 = 7
         static let typeTracks: UInt8 = 8
-        static let inputSize = 44
         static let echoSize = 24
     }
 
@@ -127,15 +81,15 @@ final class ControllerLink: @unchecked Sendable {
     }()
     private let netQueue = DispatchQueue(label: "controller.net", qos: .userInteractive)
 
-    private var connection: NWConnection?
+    private let hub: LinkHub
+    private var pacer = SendPacer()
     private var web: WebRTCLink?
+    private let webSession = UInt64.random(in: 1 ... .max)
     private var fallbackTimer: DispatchSourceTimer?
-    private var watchdog: DispatchSourceTimer?
     private var started = false
     private var hosts: [String] = []
     private var hostIndex = 0
     private var port = ControllerLink.defaultPort
-    private var attemptStarted: UInt64 = 0
     private var lastEcho: UInt64 = 0
     private var seq: UInt32 = 0
     private var throttle: Float = 0
@@ -163,6 +117,7 @@ final class ControllerLink: @unchecked Sendable {
     private var absoluteRoll = false
     private var takeoffSteer = 0.0
     private var flyPressedAt: UInt64 = 0
+    private var lastInclination: Float = 0
     private var heading = 0.0
     private var lastMotion: TimeInterval?
     private var state = "Not paired"
@@ -176,6 +131,18 @@ final class ControllerLink: @unchecked Sendable {
     private var lastSnapshotEcho = 0
     private var lastSendRate = 0.0
     private var lastEchoRate = 0.0
+
+    init() {
+        hub = LinkHub(queue: netQueue)
+        hub.onPacket = { [weak self] data in self?.handleIncoming(data) }
+        hub.onNote = { [weak self] text in self?.setState(text) }
+        hub.onHost = { [weak self] index in
+            guard let self else { return }
+            self.lock.lock()
+            if self.hosts.indices.contains(index) { self.hostIndex = index }
+            self.lock.unlock()
+        }
+    }
 
     func start() {
         lock.lock()
@@ -195,11 +162,6 @@ final class ControllerLink: @unchecked Sendable {
             timer.resume()
             fallbackTimer = timer
         }
-        let dog = DispatchSource.makeTimerSource(queue: netQueue)
-        dog.schedule(deadline: .now() + 0.5, repeating: 0.5)
-        dog.setEventHandler { [weak self] in self?.checkLink() }
-        dog.resume()
-        watchdog = dog
     }
 
     func pair(_ payload: PairingPayload) {
@@ -211,15 +173,14 @@ final class ControllerLink: @unchecked Sendable {
         rttFilled = 0
         let oldWeb = web
         web = nil
-        let oldConnection = payload.isWeb ? connection : nil
-        if payload.isWeb { connection = nil }
+        if !payload.isWeb { state = "Looking for your computer…" }
         lock.unlock()
         oldWeb?.close()
-        oldConnection?.cancel()
         if let room = payload.room, let signal = payload.signal {
+            hub.close()
             openWeb(room: room, signal: signal)
         } else {
-            openCurrentHost()
+            hub.pair(payload)
         }
     }
 
@@ -229,7 +190,6 @@ final class ControllerLink: @unchecked Sendable {
         link.onState = { [weak self] text in self?.setState(text) }
         lock.lock()
         web = link
-        attemptStarted = Self.nowMicros()
         state = "Looking for the game in room \(room)…"
         lock.unlock()
         link.start()
@@ -237,14 +197,18 @@ final class ControllerLink: @unchecked Sendable {
 
     func setThrottle(_ value: Float) {
         lock.lock()
+        let old = throttle
         throttle = value
         lock.unlock()
+        if old != value { sendChange(edge: old == 0 || value == 0) }
     }
 
     func setBrake(_ value: Float) {
         lock.lock()
+        let old = brake
         brake = value
         lock.unlock()
+        if old != value { sendChange(edge: old == 0 || value == 0) }
     }
 
     func recenter() {
@@ -257,12 +221,15 @@ final class ControllerLink: @unchecked Sendable {
         lock.lock()
         resetUntil = Self.nowMicros() + 300_000
         lock.unlock()
+        sendChange(edge: true)
     }
 
     func setBoost(_ held: Bool) {
         lock.lock()
+        let changed = boost != held
         boost = held
         lock.unlock()
+        if changed { sendChange(edge: true) }
     }
 
     func setFly(_ held: Bool) {
@@ -271,8 +238,10 @@ final class ControllerLink: @unchecked Sendable {
             takeoffSteer = steer
             flyPressedAt = Self.nowMicros()
         }
+        let changed = fly != held
         fly = held
         lock.unlock()
+        if changed { sendChange(edge: true) }
     }
 
     func setAbsoluteRoll(_ absolute: Bool) {
@@ -284,8 +253,10 @@ final class ControllerLink: @unchecked Sendable {
     // nil selects full IMU. A centered stick still overrides pitch and yaw.
     func setFlightStick(_ value: SIMD2<Float>?) {
         lock.lock()
+        let old = flightStick
         flightStick = value
         lock.unlock()
+        if old != value { sendChange(edge: old == nil || value == nil || old == .zero || value == .zero) }
     }
 
     func pressPause() {
@@ -295,40 +266,51 @@ final class ControllerLink: @unchecked Sendable {
             pauseUntil = now + 200_000
         }
         lock.unlock()
+        sendChange(edge: true)
     }
 
     func pressCameraReset() {
         lock.lock()
         cameraResetUntil = Self.pulse(cameraResetUntil)
         lock.unlock()
+        sendChange(edge: true)
     }
 
     func pressNextView() {
         lock.lock()
         nextViewUntil = Self.pulse(nextViewUntil)
         lock.unlock()
+        sendChange(edge: true)
     }
 
     func setLookBack(_ on: Bool) {
         lock.lock()
+        let changed = lookBack != on
         lookBack = on
         lock.unlock()
+        if changed { sendChange(edge: true) }
     }
 
     func setOrbit(held: Bool, glance: Bool, yaw: Float, pitch: Float, zoom: Float) {
         lock.lock()
+        let old = (orbitHeld, orbitGlance, orbitYaw, orbitPitch, orbitZoom)
         orbitHeld = held
         orbitGlance = held && glance
         orbitYaw = held ? yaw : 0
         orbitPitch = held ? pitch : 0
         orbitZoom = held && zoom.isFinite && zoom > 0 ? zoom : 1
+        let changed = old != (orbitHeld, orbitGlance, orbitYaw, orbitPitch, orbitZoom)
+        let edge = old.0 != orbitHeld || old.1 != orbitGlance
         lock.unlock()
+        if changed { sendChange(edge: edge) }
     }
 
     func setRewind(_ on: Bool) {
         lock.lock()
+        let changed = rewind != on
         rewind = on
         lock.unlock()
+        if changed { sendChange(edge: true) }
     }
 
     func gameState() -> GameState {
@@ -379,45 +361,40 @@ final class ControllerLink: @unchecked Sendable {
         )
     }
 
-    private func openCurrentHost() {
-        lock.lock()
-        guard !hosts.isEmpty, let nwPort = NWEndpoint.Port(rawValue: port) else {
-            lock.unlock()
-            return
-        }
-        let host = hosts[hostIndex]
-        attemptStarted = Self.nowMicros()
-        state = "Looking for Mac at \(host)…"
-        lock.unlock()
-
-        let params = NWParameters.udp
-        params.serviceClass = .interactiveVoice
-        let next = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
-        next.stateUpdateHandler = { [weak self] newState in
-            if let text = Self.describe(newState) { self?.setState(text) }
-        }
-        lock.lock()
-        let previous = connection
-        connection = next
-        lock.unlock()
-        previous?.cancel()
-        next.start(queue: netQueue)
-        receive(on: next)
+    var linkName: String? {
+        hub.activeKind?.title
     }
 
-    private func checkLink() {
+    func linkLatencies() -> [LatencySummary] {
+        hub.latencies()
+    }
+
+    private func sendChange(edge: Bool) {
         lock.lock()
         let now = Self.nowMicros()
-        let lastHeard = max(lastEcho, attemptStarted)
-        let shouldAdvance = web == nil && !hosts.isEmpty && attemptStarted > 0 && now - lastHeard > 1_500_000
-        if shouldAdvance {
-            hostIndex = (hostIndex + 1) % hosts.count
-        }
+        if edge { pacer.spend(now: now) }
+        let go = edge || pacer.allowMove(now: now)
         lock.unlock()
-        if shouldAdvance { openCurrentHost() }
+        if go { tick(angle: nil, sampledAt: TouchTime.current, change: true) }
     }
 
-    private func tick(angle: Double?, motion: CMDeviceMotion? = nil) {
+    private func sendAgain(_ input: InputPacket) {
+        lock.lock()
+        let now = Self.nowMicros()
+        let go = seq == input.seq && pacer.allowRepeat(now: now)
+        let web = self.web
+        lock.unlock()
+        guard go else { return }
+        var copy = input
+        copy.sentAt = now
+        if let web {
+            web.send(copy.encoded(session: webSession, link: 0, standby: false, clockOffset: nil))
+        } else {
+            hub.sendAgain(copy)
+        }
+    }
+
+    private func tick(angle: Double?, motion: CMDeviceMotion? = nil, sampledAt: TimeInterval? = nil, change: Bool = false) {
         lock.lock()
         let now = Self.nowMicros()
         if let angle {
@@ -429,10 +406,11 @@ final class ControllerLink: @unchecked Sendable {
             }
             steer = Self.wrap(angle - landscape - trim)
         }
+        if !change { pacer.spend(now: now) }
         seq &+= 1
         let s = seq
         let rocket = game.rocket >= 0 && now - gameAt < Self.stateTimeout
-        var inclination: Float = 0
+        var inclination = lastInclination
         if let motion {
             let g = motion.gravity
             let r = motion.rotationRate
@@ -440,6 +418,7 @@ final class ControllerLink: @unchecked Sendable {
             lastMotion = motion.timestamp
             heading = Self.wrap(heading - (g.x * r.x + g.y * r.y + g.z * r.z) * dt)
             inclination = Float(asin(max(-1, min(1, -g.z))))
+            lastInclination = inclination
         }
         let bearing = Float(heading)
         var steerValue = Float(steer)
@@ -471,47 +450,23 @@ final class ControllerLink: @unchecked Sendable {
         let yaw = orbitYaw
         let pitch = orbitPitch
         let zoom = orbitZoom
-        let conn = connection
         let web = self.web
-        if conn != nil || web?.isOpen == true { sentCount += 1 }
+        if web?.isOpen == true || web == nil && !hosts.isEmpty { sentCount += 1 }
         lock.unlock()
-        guard conn != nil || web != nil else { return }
-        // Preserve the two IMU angles in both modes for live switching.
-        var packet = Data(count: Wire.inputSize + (rocket ? 8 : 0) + (stick == nil ? 0 : 8))
-        packet.withUnsafeMutableBytes { p in
-            p.storeBytes(of: Wire.magic.littleEndian, toByteOffset: 0, as: UInt16.self)
-            p.storeBytes(of: Wire.version, toByteOffset: 2, as: UInt8.self)
-            p.storeBytes(of: Wire.typeInput, toByteOffset: 3, as: UInt8.self)
-            p.storeBytes(of: s.littleEndian, toByteOffset: 4, as: UInt32.self)
-            p.storeBytes(of: now.littleEndian, toByteOffset: 8, as: UInt64.self)
-            p.storeBytes(of: steerValue.bitPattern.littleEndian, toByteOffset: 16, as: UInt32.self)
-            p.storeBytes(of: t.bitPattern.littleEndian, toByteOffset: 20, as: UInt32.self)
-            p.storeBytes(of: b.bitPattern.littleEndian, toByteOffset: 24, as: UInt32.self)
-            p.storeBytes(of: buttons.littleEndian, toByteOffset: 28, as: UInt32.self)
-            p.storeBytes(of: yaw.bitPattern.littleEndian, toByteOffset: 32, as: UInt32.self)
-            p.storeBytes(of: pitch.bitPattern.littleEndian, toByteOffset: 36, as: UInt32.self)
-            p.storeBytes(of: zoom.bitPattern.littleEndian, toByteOffset: 40, as: UInt32.self)
-            if rocket {
-                p.storeBytes(of: inclination.bitPattern.littleEndian, toByteOffset: 44, as: UInt32.self)
-                p.storeBytes(of: bearing.bitPattern.littleEndian, toByteOffset: 48, as: UInt32.self)
-            }
-            if let stick {
-                p.storeBytes(of: stick.x.bitPattern.littleEndian, toByteOffset: 52, as: UInt32.self)
-                p.storeBytes(of: stick.y.bitPattern.littleEndian, toByteOffset: 56, as: UInt32.self)
-            }
-        }
+        let input = InputPacket(
+            seq: s, sentAt: now, steer: steerValue, throttle: t, brake: b, buttons: buttons,
+            orbitYaw: yaw, orbitPitch: pitch, orbitZoom: zoom,
+            inclination: rocket ? inclination : 0, heading: rocket ? bearing : 0,
+            stickX: stick?.x ?? 0, stickY: stick?.y ?? 0,
+            eventAt: SampleTime.micros(motion?.timestamp ?? sampledAt, now: now)
+        )
         if let web {
-            web.send(packet)
+            web.send(input.encoded(session: webSession, link: 0, standby: false, clockOffset: nil))
         } else {
-            conn?.send(content: packet, completion: .idempotent)
+            hub.send(input)
         }
-    }
-
-    private func receive(on conn: NWConnection) {
-        conn.receiveMessage { [weak self, weak conn] data, _, _, error in
-            guard let self, let conn else { return }
-            if let data { self.handleIncoming(data) }
-            if error == nil, conn.state != .cancelled { self.receive(on: conn) }
+        if change {
+            netQueue.asyncAfter(deadline: .now() + .milliseconds(3)) { [weak self] in self?.sendAgain(input) }
         }
     }
 
@@ -525,13 +480,12 @@ final class ControllerLink: @unchecked Sendable {
         }
         packet.append(body)
         lock.lock()
-        let conn = connection
         let web = self.web
         lock.unlock()
         if let web {
             web.send(packet)
         } else {
-            conn?.send(content: packet, completion: .idempotent)
+            hub.send(command: packet)
         }
     }
 
@@ -629,13 +583,5 @@ final class ControllerLink: @unchecked Sendable {
         if a > .pi { a -= 2 * .pi }
         if a < -.pi { a += 2 * .pi }
         return a
-    }
-
-    private static func describe(_ state: NWConnection.State) -> String? {
-        switch state {
-        case .waiting(let error): return "Waiting: \(error.localizedDescription)"
-        case .failed(let error): return "Failed: \(error.localizedDescription)"
-        default: return nil
-        }
     }
 }

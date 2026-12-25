@@ -14,6 +14,8 @@ struct ContentView: View {
     @State private var lookingBack = false
     private let stateTimer = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
     @AppStorage("macPort") private var savedPort = Int(ControllerLink.defaultPort)
+    @AppStorage("hostId") private var savedHostId = ""
+    @AppStorage("hostKey") private var savedHostKey = ""
     @AppStorage("webRoom") private var savedRoom = ""
     @AppStorage("webSignal") private var savedSignal = ""
     @State private var scanning = false
@@ -105,7 +107,7 @@ struct ContentView: View {
                 onMainMenu: { menu.open() }
             )
         }
-        .alert("Mac IP address", isPresented: $enteringHost) {
+        .alert("Computer IP address", isPresented: $enteringHost) {
             TextField("192.168.1.20", text: $manualHost)
                 .keyboardType(.decimalPad)
             Button("Connect") {
@@ -235,6 +237,7 @@ struct ContentView: View {
             let y = drag.location.y - size / 2
             let scale = max(travel, hypot(x, y))
             input = SIMD2(Float(x / scale), Float(y / scale))
+            link.setFlightStick(input)
         })
         .accessibilityElement()
         .accessibilityLabel("Pitch and yaw")
@@ -455,7 +458,7 @@ struct ContentView: View {
                             .foregroundStyle(Gr.green)
                     } else if s.linked {
                         Text("CONNECTED")
-                        Text(String(format: "· %.0f MS", s.rttP50Ms))
+                        Text((link.linkName.map { "· \($0) " } ?? "") + String(format: "· %.0f MS", s.rttP50Ms))
                             .foregroundStyle(Gr.dim)
                     } else {
                         Text(s.state.uppercased())
@@ -499,6 +502,13 @@ struct ContentView: View {
                 GridRow {
                     stat("HAPTICS", haptics.status().uppercased())
                     stat("MOTION", s.motionAvailable ? "100 HZ" : "OFF · STEER 0")
+                }
+                let latencies = link.linkLatencies()
+                if !latencies.isEmpty {
+                    GridRow {
+                        stat("INPUT P50/P99", latencies.map { String(format: "%@ %.1f/%.1f", $0.link.title, $0.p50Ms, $0.p99Ms) }.joined(separator: " · ") + " MS")
+                            .gridCellColumns(2)
+                    }
                 }
                 if !game.aiText.isEmpty {
                     GridRow {
@@ -873,13 +883,16 @@ struct ContentView: View {
             return PairingPayload(room: savedRoom, signal: signal)
         }
         let hosts = savedHosts.split(separator: ",").map(String.init).filter { !$0.isEmpty }
-        guard !hosts.isEmpty, let port = UInt16(exactly: savedPort) else { return nil }
-        return PairingPayload(hosts: hosts, port: port)
+        let identity = HostIdentity(id: savedHostId, key: savedHostKey)
+        guard !hosts.isEmpty || identity != nil, let port = UInt16(exactly: savedPort) else { return nil }
+        return PairingPayload(hosts: hosts, port: port, identity: identity)
     }
 
     private func apply(_ payload: PairingPayload) {
         savedHosts = payload.hosts.joined(separator: ",")
         savedPort = Int(payload.port)
+        savedHostId = payload.identity?.idHex ?? ""
+        savedHostKey = payload.identity?.keyHex ?? ""
         savedRoom = payload.room ?? ""
         savedSignal = payload.signal?.absoluteString ?? ""
         scanning = false
