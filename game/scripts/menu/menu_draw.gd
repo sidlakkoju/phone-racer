@@ -309,12 +309,12 @@ func segmented(key: String, r: Rect2, labels: Array, selected: int, pick: Callab
 ## Draws how a split divides the screen, left of a segmented() label, and returns how far
 ## the label moves to make room.
 func _split_icon(i: int, c: Vector2, label_w: float, col: Color) -> float:
-	var direction: String = SplitLayout.DIRECTIONS[i]
-	if direction == SplitLayout.AUTO:
+	var direction: String = LocalPlayers.DIRECTIONS[i]
+	if direction == LocalPlayers.AUTO:
 		return 0.0
 	var r := Rect2(c.x - label_w * 0.5 - 11.0, c.y - 6.0, 16.0, 12.0)
 	draw_rect(r, col, false, 2.0)
-	if direction == SplitLayout.HORIZONTAL:
+	if direction == LocalPlayers.HORIZONTAL:
 		draw_line(Vector2(r.position.x, c.y), Vector2(r.end.x, c.y), col, 2.0)
 	else:
 		draw_line(Vector2(r.get_center().x, r.position.y), Vector2(r.get_center().x, r.end.y), col, 2.0)

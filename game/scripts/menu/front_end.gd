@@ -238,7 +238,7 @@ func units_index() -> int:
 
 
 func split_index() -> int:
-	return maxi(SplitLayout.DIRECTIONS.find(settings().split_direction), 0)
+	return maxi(LocalPlayers.DIRECTIONS.find(settings().split_direction), 0)
 
 
 ## 1 while the web's motion blur is on, else 0.
@@ -328,8 +328,8 @@ func set_value(key: String, value: Variant) -> bool:
 			s.units = u
 			SpeedUnits.apply(u)
 		"split_direction":
-			var to: String = SplitLayout.DIRECTIONS[clampi(int(value), 0, SplitLayout.DIRECTIONS.size() - 1)] if value is int or value is float else String(value)
-			if not to in SplitLayout.DIRECTIONS:
+			var to: String = LocalPlayers.DIRECTIONS[clampi(int(value), 0, LocalPlayers.DIRECTIONS.size() - 1)] if value is int or value is float else String(value)
+			if not to in LocalPlayers.DIRECTIONS:
 				return false
 			s.split_direction = to
 		"steering_sensitivity":
@@ -378,7 +378,7 @@ func step(key: String, dir: int) -> void:
 		"units":
 			set_value("units", posmod(units_index() + dir, SpeedUnits.IDS.size()))
 		"split_direction":
-			set_value(key, posmod(split_index() + dir, SplitLayout.DIRECTIONS.size()))
+			set_value(key, posmod(split_index() + dir, LocalPlayers.DIRECTIONS.size()))
 
 
 func state() -> Dictionary:

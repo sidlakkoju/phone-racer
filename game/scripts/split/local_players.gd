@@ -7,6 +7,11 @@ extends Node3D
 signal changed
 
 const MAX := 4
+## RaceSettings.split_direction. Horizontal puts the halves one above the other.
+const AUTO := "auto"
+const HORIZONTAL := "horizontal"
+const VERTICAL := "vertical"
+const DIRECTIONS := [AUTO, HORIZONTAL, VERTICAL]
 ## A phone that drops out keeps its car this long in free drive.
 const LEAVE_MSEC := 10000
 const GAP := Vector2(3.6, 8.0)
@@ -19,7 +24,9 @@ var _shown := 1
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	process_physics_priority = -9
-	for i in MAX:
+	# Alone on the phone and the web, so there is nothing to follow.
+	set_physics_process(can_split())
+	for i in MAX if can_split() else 1:
 		var p := LocalPlayer.new()
 		p.index = i
 		p.receiver = drive.receiver.seat(i)

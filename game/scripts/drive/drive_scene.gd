@@ -24,7 +24,10 @@ var feedback: CarFeedback
 var audio: CarAudio
 var haptics: HapticsLink
 var players: LocalPlayers
-var split: SplitView
+## Split screen, on desktop only. Its scripts are left out of the iOS and web builds, so
+## these have no types and stay null there.
+var split
+var split_debug
 var race: RaceDirector
 var recorder: LapRecorder
 var time: TimeControl
@@ -64,7 +67,6 @@ var car_controls: CarControls
 var roadster_console: RoadsterConsole
 var roadster_radio: RoadsterRadio
 var settings_panel: SettingsPanel
-var split_debug: SplitDebugPanel
 var touch: TouchControls
 ## The web build's shader warm-up while it runs (see ShaderWarmup), what covers the
 ## picture meanwhile (a held frame; at startup the page's loading screen does), and
@@ -290,9 +292,10 @@ func _ready() -> void:
 	players.drive = self
 	add_child(players)
 	audio.players = players
-	split = SplitView.new()
-	split.drive = self
-	add_child(split)
+	if players.can_split():
+		split = load("res://scripts/split/desktop/split_view.gd").new()
+		split.drive = self
+		add_child(split)
 	rig = GraphicsRig.new()
 	rig.cars_source = _marking_cars
 	rig.furniture = track.furniture
@@ -986,14 +989,15 @@ func _build_menu() -> void:
 	hud_layout.drive = self
 	ui.add_child(hud_layout)
 	ui.move_child(tuning_panel, -1)
-	var toasts := PlayerToasts.new()
-	toasts.name = "PlayerToasts"
-	toasts.drive = self
-	ui.add_child(toasts)
-	split_debug = SplitDebugPanel.new()
-	split_debug.name = "SplitDebug"
-	split_debug.drive = self
-	ui.add_child(split_debug)
+	if players.can_split():
+		var toasts: Control = load("res://scripts/split/desktop/player_toasts.gd").new()
+		toasts.name = "PlayerToasts"
+		toasts.set("drive", self)
+		ui.add_child(toasts)
+		split_debug = load("res://scripts/split/desktop/split_debug_panel.gd").new()
+		split_debug.name = "SplitDebug"
+		split_debug.drive = self
+		ui.add_child(split_debug)
 	tuning_panel.visibility_changed.connect(_tuning_changed)
 
 
@@ -1328,7 +1332,7 @@ func _physics_process(delta: float) -> void:
 		_last_buttons = receiver.buttons
 		return
 	_clock += delta
-	var arrows := not tuning_panel.visible and not split_debug.visible
+	var arrows := not tuning_panel.visible and not debugging_split()
 	var left := Input.is_physical_key_pressed(KEY_A) or (arrows and Input.is_physical_key_pressed(KEY_LEFT))
 	var right := Input.is_physical_key_pressed(KEY_D) or (arrows and Input.is_physical_key_pressed(KEY_RIGHT))
 	var up := Input.is_physical_key_pressed(KEY_W) or (arrows and Input.is_physical_key_pressed(KEY_UP))
@@ -1556,6 +1560,10 @@ func _set_drizzle(wet: bool) -> void:
 		add_child(drizzle)
 
 
+func debugging_split() -> bool:
+	return split_debug != null and split_debug.visible
+
+
 func view_3d() -> Viewport:
 	return view.viewport if view != null else get_viewport()
 
@@ -1680,7 +1688,8 @@ func restore_state(s: Array) -> void:
 func _process(delta: float) -> void:
 	if _poll_build():
 		return
-	split.refresh()
+	if split != null:
+		split.refresh()
 	if warmup != null:
 		_poll_warmup()
 	elif _after_bake.is_valid():

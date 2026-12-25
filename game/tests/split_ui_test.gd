@@ -129,7 +129,7 @@ func _pairing() -> void:
 
 
 func _debug_panel() -> void:
-	var panel := drive.split_debug
+	var panel: SplitDebugPanel = drive.split_debug
 	await _key(KEY_F4)
 	_check(panel.visible, "F4 opens the panel in the menu")
 	await _key(KEY_RIGHT)
