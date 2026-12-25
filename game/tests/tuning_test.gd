@@ -128,7 +128,6 @@ func _process(_delta: float) -> bool:
 			stage = 6
 		6:
 			_check(panel.selected_row() != row, "Down moves to the next row")
-			_check(panel.panel_rect().position.x > 0.0 and panel.panel_rect().end.x <= panel.size.x, "panel fits the window")
 			_key(KEY_ESCAPE)
 			stage = 7
 		7:

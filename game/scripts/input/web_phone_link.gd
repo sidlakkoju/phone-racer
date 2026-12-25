@@ -30,7 +30,6 @@ static var room := ""
 static var signal_url := ""
 
 var _ws: WebSocketPeer
-var _ws_open := false
 var _retry_at := 0.0
 var _retry := RETRY_MIN
 ## Another window has the room. Taking it straight back would make two visible windows
@@ -151,7 +150,6 @@ func _poll_signal() -> void:
 			_retry_at = _clock + RETRY_MIN
 			return
 		_ws = WebSocketPeer.new()
-		_ws_open = false
 		var url := "%s/room/%s?role=game" % [signal_url.trim_suffix("/"), room]
 		if _ws.connect_to_url(url) != OK:
 			_ws = null
@@ -160,9 +158,7 @@ func _poll_signal() -> void:
 	_ws.poll()
 	var state := _ws.get_ready_state()
 	if state == WebSocketPeer.STATE_OPEN:
-		if not _ws_open:
-			_ws_open = true
-			_retry = RETRY_MIN
+		_retry = RETRY_MIN
 		while _ws.get_available_packet_count() > 0:
 			var text := _ws.get_packet().get_string_from_utf8()
 			var msg: Variant = JSON.parse_string(text)

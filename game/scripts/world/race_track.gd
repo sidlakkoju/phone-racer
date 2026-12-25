@@ -42,7 +42,7 @@ const SKETCH_OFFSET := Vector3(0, 0, 240)
 
 ## The catalogue id to build ("circuit" or a saved track's "user:<id>"), set by the
 ## drive scene before this node is ready. Left empty, the sketch statics and the
-## SKETCH_TRACK variable above still pick a drawing (the prototype and tests).
+## SKETCH_TRACK variable above still pick a drawing (tests).
 var track_id := ""
 ## What was actually built: track_id, or "sketch" for a drawing from the statics or
 ## SKETCH_TRACK, or "circuit".

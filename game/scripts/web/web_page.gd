@@ -55,11 +55,7 @@ static func touch() -> bool:
 	if not active():
 		return false
 	if _touch < 0:
-		var forced := param("touch")
-		if forced != "":
-			_touch = 1 if forced == "1" else 0
-		else:
-			_touch = 1 if JavaScriptBridge.eval("matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0", true) else 0
+		_touch = 1 if _bind() and bool(_page.touch) else 0
 	return _touch == 1
 
 

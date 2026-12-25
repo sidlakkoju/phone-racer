@@ -10,7 +10,6 @@ const LIST_BOTTOM := 42.0
 const BRIDGE := Color(0.29, 0.64, 1.0)
 const TUNNEL := Color(1.0, 0.48, 0.27)
 const MODE_TAGS := {"race": "Grid + AI", "free": "Timed laps", "hotlap": "Live delta", "topspeed": "4-mile runway"}
-const NEXT_TEXT := {"car": "Next: Track →", "track": "Next: Mode →"}
 
 # One square per style in Car.Rims order. The Roadster starts with two
 # brake layers so its thumbnails can follow the selected caliper paint.
@@ -316,7 +315,6 @@ func _gui_input(event: InputEvent) -> void:
 			var dx := mm.position.x - _press_at.x
 			_press_at = mm.position
 			drive.showroom.spin_by(dx)
-			_drag_moved += absf(dx)
 		accept_event()
 
 
@@ -374,14 +372,12 @@ func _enter(p: float, pivot: Vector2, live: bool) -> void:
 	layer(smoothstep(0.3, 1.0, p) * _under, Vector2(0, (1.0 - p) * 22.0), 0.97 + 0.03 * p, pivot, live and p > 0.5)
 
 
-func _caption(pos: Vector2, title: String, row_key: String, screen: String, extra := "") -> void:
+func _caption(pos: Vector2, title: String, row_key: String, screen: String) -> void:
 	var focused := rows_for(screen).find(row_key) == focus and screen == menu().screen
 	var f := spring("cap:%s:%s" % [screen, row_key], 1.0 if focused else 0.0, 18.0, 0.8)
 	if f > 0.01:
 		draw_circle(pos + Vector2(3, -6), 3.5 * f, a(TEXT, f), true, -1.0, true)
 	caps(pos + Vector2(14 * f, 0), title, DIM.lerp(TEXT, f), 15)
-	if extra != "":
-		caps(pos + Vector2(14 * f + Graphite.width(Graphite.caps(), title.to_upper(), 15) + 14, 0), extra, TEXT, 15)
 
 
 func _toggle_lineup() -> void:
@@ -635,12 +631,9 @@ func _track_step(p: float, live: bool) -> void:
 	var h := PAD + 40.0 + shown * ROW_PITCH + 66.0 + PAD - 5.0
 	_enter(_left(p), Vector2(x, top), live)
 	panel(Rect2(Vector2(x, top), Vector2(w, spring("track_panel_h", h, 18.0, 0.85))))
-	var more := ""
-	if ids.size() > fits:
-		more = "%d / %d" % [sel + 1, ids.size()]
 	_caption(Vector2(x + PAD + 12, top + PAD + 22), "Track", "track", "track")
-	if more != "":
-		caps_r(Vector2(x + w - PAD - 12, top + PAD + 22), more, DIM, 13)
+	if ids.size() > fits:
+		caps_r(Vector2(x + w - PAD - 12, top + PAD + 22), "%d / %d" % [sel + 1, ids.size()], DIM, 13)
 	var y0 := top + PAD + 40.0
 	var scroll := spring("track_scroll", _list_top * ROW_PITCH, 15.0, 0.85)
 	var clip := Vector2(y0 - 4.0, y0 + shown * ROW_PITCH - ROW_PITCH + ROW_H + 4.0)
@@ -692,12 +685,7 @@ func _track_thumb(r: Rect2, id: String, col: Color) -> void:
 		var pts := TrackCatalog.outline(id)
 		if pts.size() < 2:
 			return
-		var b := Rect2(pts[0], Vector2.ZERO)
-		for q in pts:
-			b = b.expand(q)
-		var fit := minf(r.size.x / maxf(b.size.x, 1.0), r.size.y / maxf(b.size.y, 1.0))
-		for q in pts:
-			loop.append((q - b.get_center()) * fit)
+		loop = TrackCatalog.fit(TrackCatalog.bounds(pts), Rect2(-r.size * 0.5, r.size)) * pts
 		loop.append(loop[0])
 		if _thumbs.size() > 64:
 			_thumbs.clear()
@@ -812,12 +800,10 @@ func _crossing_marks(r: Rect2, marks: Array) -> void:
 	if marks.is_empty():
 		return
 	var track := drive.track
-	var b := track.bounds.grow(-RaceTrack.VERGE_WIDTH + 6.0)
-	var fit := minf(r.size.x / b.size.x, r.size.y / b.size.y)
-	var off := r.get_center() - b.get_center() * fit
+	var xf := TrackCatalog.fit(track.bounds.grow(-RaceTrack.VERGE_WIDTH + 6.0), r)
 	var o := Vector2(track.origin_offset.x, track.origin_offset.z)
 	for mk: Array in marks:
-		var c := off + (Vector2(float(mk[0]), float(mk[1])) + o) * fit
+		var c := xf * (Vector2(float(mk[0]), float(mk[1])) + o)
 		draw_circle(c, 8.0, a(Color(0.055, 0.055, 0.055, 0.9)), true, -1.0, true)
 		draw_circle(c, 6.0, a(BRIDGE if int(mk[2]) == 0 else TUNNEL), true, -1.0, true)
 
@@ -825,19 +811,13 @@ func _crossing_marks(r: Rect2, marks: Array) -> void:
 func _outline(r: Rect2, pts: PackedVector2Array, marks: Array, width: float, col: Color, start: bool) -> void:
 	if pts.size() < 2:
 		return
-	var b := Rect2(pts[0], Vector2.ZERO)
-	for q in pts:
-		b = b.expand(q)
-	var fit := minf(r.size.x / maxf(b.size.x, 1.0), r.size.y / maxf(b.size.y, 1.0))
-	var off := r.get_center() - b.get_center() * fit
-	var loop := PackedVector2Array()
-	for q in pts:
-		loop.append(off + q * fit)
+	var xf := TrackCatalog.fit(TrackCatalog.bounds(pts), r)
+	var loop: PackedVector2Array = xf * pts
 	loop.append(loop[0])
 	draw_polyline(loop, a(Color(0, 0, 0, 0.35)), width * 2.6, true)
 	draw_polyline(loop, a(col), width, true)
 	for mk: Array in marks:
-		var c := off + Vector2(float(mk[0]), float(mk[1])) * fit
+		var c := xf * Vector2(float(mk[0]), float(mk[1]))
 		draw_circle(c, width + 3.5, a(Color(0.055, 0.055, 0.055, 0.9)), true, -1.0, true)
 		draw_circle(c, width + 1.6, a(BRIDGE if int(mk[2]) == 0 else TUNNEL), true, -1.0, true)
 	if start:
@@ -851,19 +831,17 @@ func _track_map(r: Rect2) -> void:
 		_playground_map(r)
 		return
 	var track := drive.track
-	var b := track.bounds.grow(-RaceTrack.VERGE_WIDTH + 6.0)
-	var fit := minf(r.size.x / b.size.x, r.size.y / b.size.y)
-	var off := r.get_center() - b.get_center() * fit
+	var xf := TrackCatalog.fit(track.bounds.grow(-RaceTrack.VERGE_WIDTH + 6.0), r)
 	var pts := PackedVector2Array()
 	for i in range(0, track.points.size(), 2):
 		var q := track.points[i]
-		pts.append(off + Vector2(q.x, q.z) * fit)
+		pts.append(xf * Vector2(q.x, q.z))
 	pts.append(pts[0])
 	draw_polyline(pts, a(Color(0, 0, 0, 0.35)), 11.0, true)
 	draw_polyline(pts, a(TEXT), 4.5, true)
 	var s := track.points[0]
 	var t := track.tangents[0]
-	var sp := off + Vector2(s.x, s.z) * fit
+	var sp := xf * Vector2(s.x, s.z)
 	var nrm := Vector2(-t.z, t.x).normalized() * 10.0
 	draw_line(sp - nrm, sp + nrm, a(Graphite.RED), 5.0, true)
 
@@ -930,8 +908,7 @@ func _mode_step(p: float, live: bool) -> void:
 			"lighting":
 				title = "Lighting"
 				value = String(LIGHT_NAMES[m.lighting_index()])
-		var idx := k
-		stepper(Rect2(Vector2(x + PAD, y), Vector2(w - PAD * 2.0, ROW_H)), title, value, idx == focus and live, _change.bind(key, -1), _change.bind(key, 1), func() -> void: focus = idx)
+		stepper(Rect2(Vector2(x + PAD, y), Vector2(w - PAD * 2.0, ROW_H)), title, value, k == focus and live, _change.bind(key, -1), _change.bind(key, 1), func() -> void: focus = k)
 		_pad_ring("mode", key, Rect2(Vector2(x + PAD, y), Vector2(w - PAD * 2.0, ROW_H)))
 		y += ROW_PITCH
 	_mode_card(p, live)
@@ -999,7 +976,7 @@ func _bottom_bar() -> void:
 		for hstr: String in hints:
 			caps(Vector2(hx, y + 42.0), hstr, Color(1, 1, 1, 0.7), 14)
 			hx += Graphite.width(Graphite.caps(), hstr.to_upper(), 14) + 26.0
-	var text: String = NEXT_TEXT.get(m.screen, "")
+	var text := "Next: Mode →"
 	if m.screen == "mode":
 		text = "Start %s →" % String(FrontEnd.MODE_NAMES[m.mode()]).to_lower()
 	var tw := heading_width(text, 23) + 64.0
@@ -1013,8 +990,7 @@ func _building_card() -> void:
 	var k := spring("build_a", 1.0 if on else 0.0, 16.0, 0.9)
 	if k < 0.01:
 		return
-	var id := drive.building_track_id()
-	var text := "Building %s…" % TrackCatalog.display_name(id if id != "" else m.track_id())
+	var text := m.build_text()
 	var stage := drive.track_build_stage()
 	var prog := spring("build_p", clampf(drive.track_build_progress(), 0.0, 1.0) if on else 1.0, 12.0, 0.95)
 	var gap_x0 := MARGIN + LEFT_W

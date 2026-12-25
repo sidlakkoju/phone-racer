@@ -23,7 +23,6 @@ var _hits: Array = []
 var _fade := 1.0
 var _xf := Transform2D.IDENTITY
 var _live := true
-var _last_hover_key := ""
 var _phone_chip := Rect2()
 var _phone_rows: Array = []
 var _phone_rows_at := -1000
@@ -100,7 +99,7 @@ func click_at(p: Vector2) -> bool:
 		var h: Array = _hits[i]
 		if (h[0] as Rect2).has_point(p):
 			if String(h[2]) != "":
-				springs.kick("press:" + String(h[2]), 0.9, 0.0)
+				springs.kick("press:" + String(h[2]), 0.9)
 			(h[1] as Callable).call()
 			return true
 	return false
@@ -115,10 +114,6 @@ func over_hit(p: Vector2) -> bool:
 
 func press(key: String) -> float:
 	return spring("press:" + key, 1.0, 22.0, 0.45)
-
-
-func text_width(s: String, size: int, weight := 500) -> float:
-	return Graphite.width(Graphite.mono(weight), s, size)
 
 
 func label(pos: Vector2, s: String, size: int, color: Color, weight := 500, max_w := -1.0) -> void:
@@ -217,12 +212,12 @@ func warn_button(r: Rect2, text: String, action: Callable, key := "") -> void:
 	stamp(rr, text.to_upper(), 21, ACCENT.lightened(0.12) if over else ACCENT)
 
 
-func round_button(c: Vector2, radius: float, glyph: String, action: Callable, key: String, enabled := true) -> void:
+func round_button(c: Vector2, radius: float, glyph: String, action: Callable, key: String) -> void:
 	var r := Rect2(c - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
-	var over := enabled and hit(r, action, key)
+	var over := hit(r, action, key)
 	var s := press(key)
 	pill(_scaled(r, s), Color(1, 1, 1, 0.2 if over else 0.12))
-	Graphite.text_c(self, c + Vector2(0, 7), glyph, Graphite.mono(700), 20, a(TEXT if enabled else FAINT))
+	Graphite.text_c(self, c + Vector2(0, 7), glyph, Graphite.mono(700), 20, a(TEXT))
 
 
 func stepper(r: Rect2, title: String, value: String, focused: bool, on_left: Callable, on_right: Callable, on_focus: Callable) -> void:
@@ -283,16 +278,7 @@ func select_list(key: String, x: float, y: float, w: float, items: Array, select
 		var on := clampf(1.0 - absf(sel_y - r.position.y) / ROW_PITCH, 0.0, 1.0) if selected >= 0 else 0.0
 		if over and i != selected:
 			pill(r, Color(1, 1, 1, 0.07))
-		var lead := 0.0
-		var tex: Texture2D = it[4] if it.size() > 4 else null
-		if tex != null:
-			var slot := Rect2(Vector2(r.position.x + 14, r.position.y + 10), Vector2(104, r.size.y - 20))
-			var fit := minf(slot.size.x / tex.get_width(), slot.size.y / tex.get_height())
-			var ts := Vector2(tex.get_width(), tex.get_height()) * fit
-			var tr := Rect2(Vector2(slot.get_center().x - ts.x * 0.5, slot.end.y - ts.y), ts)
-			draw_texture_rect(tex, tr, false, a(Color(1, 1, 1, 1.0 if enabled else 0.4)))
-			lead = slot.size.x + 6.0
-		row(r, String(it[0]), String(it[1]), on, enabled, it[3] if it.size() > 3 else Color.TRANSPARENT, lead)
+		row(r, String(it[0]), String(it[1]), on, enabled)
 	return y + items.size() * ROW_PITCH
 
 
@@ -326,7 +312,7 @@ func top_bar(step: int, sub := "", back_action := Callable()) -> void:
 	else:
 		wordmark(Vector2(x, y + 38))
 		x += heading_width("ROADSTER RACING", 33) + 34.0
-	if d != null and not d.receiver.local:
+	if not d.receiver.local:
 		_pair_chip(y, d.receiver.connected, x)
 	var labels := ["Car", "Track" if sub == "" else sub, "Mode"]
 	var first := maxf(size.x * 0.5 - 180.0, x + 164.0)
@@ -345,8 +331,7 @@ func top_bar(step: int, sub := "", back_action := Callable()) -> void:
 
 
 func _back_chevron(r: Rect2, action: Callable) -> void:
-	var live := action.is_valid()
-	var over := hit(r, action, "top_back") if live else false
+	var over := hit(r, action, "top_back")
 	var s := press("top_back")
 	var c := r.get_center()
 	pill(_scaled(r, s), Color("#383940") if over else Color(INK, 0.88))
@@ -424,14 +409,12 @@ func _toggle_pairing() -> void:
 
 func _pick_step(i: int) -> void:
 	var d: DriveScene = get("drive")
-	if d != null:
-		d.menu.set_screen(FrontEnd.SCREENS[i])
+	d.menu.set_screen(FrontEnd.SCREENS[i])
 
 
 func _open_settings() -> void:
 	var d: DriveScene = get("drive")
-	if d != null:
-		d.settings_panel.open()
+	d.settings_panel.open()
 
 
 func _gui_input(event: InputEvent) -> void:

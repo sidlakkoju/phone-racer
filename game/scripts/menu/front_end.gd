@@ -10,7 +10,6 @@ const DRAW := "draw"
 const REBUILD_DELAY := 0.6
 const MODE_NAMES := {"race": "Race", "free": "Free drive", "hotlap": "Hot lap", "topspeed": "Top speed"}
 const MODE_DETAILS := {
-	"race": "Grid start and lights against AI opponents",
 	"free": "Drive freely with timed laps",
 	"hotlap": "Alone on track: timed laps, live delta to your best",
 	"topspeed": "Standing start at the end of a 4-mile runway",
@@ -25,8 +24,6 @@ const BEAT := 1.0
 const SAVE_DELAY := 0.6
 const MAX_OPPONENTS := 11
 const MAX_LAPS := 20
-
-signal changed
 
 var drive: DriveScene
 var screen := ""
@@ -425,7 +422,7 @@ func track_facts(id: String) -> Array:
 	var rec: Dictionary = TrackCatalog.entry(id).get("record", {})
 	var laps: Dictionary = rec.get("best_laps", {})
 	var car_id := car_def().id
-	var lap_text := lap_time(float(laps[car_id])) if laps.has(car_id) else "None yet in this car"
+	var lap_text := TimingBoard.lap_text(float(laps[car_id])) if laps.has(car_id) else "None yet in this car"
 	var others := laps.size() - (1 if laps.has(car_id) else 0)
 	if others > 0:
 		lap_text += "   (+%d other car%s)" % [others, "" if others == 1 else "s"]
@@ -453,10 +450,6 @@ func _info_pairs(id: String) -> Dictionary:
 	if facts.is_empty():
 		return {}
 	return {"facts": facts, "ai": ai_status(id)["state"]}
-
-
-static func lap_time(t: float) -> String:
-	return "%d:%06.3f" % [int(t / 60.0), fmod(t, 60.0)]
 
 
 static func short_date(iso: String) -> String:
@@ -705,7 +698,6 @@ func _bump() -> void:
 	rev += 1
 	_beat = BEAT
 	_broadcast()
-	changed.emit()
 
 
 func _broadcast() -> void:

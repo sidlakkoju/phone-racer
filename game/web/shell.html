@@ -204,7 +204,6 @@ window.phoneRacer = {
 			if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {});
 		}
 	}
-	window.phoneRacer.resumeAudio = resumeAudio;
 	window.phoneRacer.holdAudio = function (hold) {
 		held = hold;
 		if (!hold) { resumeAudio(); return; }
@@ -767,7 +766,6 @@ const engine = new Engine(GODOT_CONFIG);
 			steeringRequested = true;
 			loading.classList.remove('enabling');
 			go.hidden = true;
-			window.phoneRacer.resumeAudio();
 			showHint(false);
 			window.phoneRacer.listenForTilt().then((state) => {
 				// Steering is the tilt alone, so say why the car won't turn.

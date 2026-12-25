@@ -18,7 +18,6 @@ const NIGHT := Color(0.616, 0.706, 1.0)
 const RED := Color(1.0, 0.231, 0.188)
 const HAIRLINE := Color(1, 1, 1, 0.07)
 const GLASS := 0.7
-const GLASS_SOFT := 0.6
 
 static var _display: FontVariation
 static var _fonts := {}
@@ -27,9 +26,6 @@ static var _dot_bars := {}
 static var _mono := {}
 static var _material: ShaderMaterial
 static var _box: StyleBoxFlat
-static var _spec: ImageTexture
-static var _shade: ImageTexture
-static var _soft: ImageTexture
 
 
 static func _variation(file: String, weight: int, spacing := 0) -> Font:
@@ -234,44 +230,19 @@ static func fit(s: String, font: Font, size: int, max_w: float) -> String:
 	return cut.strip_edges() + "…"
 
 
-static func swatch(ci: CanvasItem, c: Vector2, radius: float, col: Color, lift: float, ring: float, alpha := 1.0) -> void:
-	_textures()
-	var sh := Vector2(0, 4.0 + 6.0 * lift)
-	var sr := radius * (1.25 + 0.25 * lift)
-	ci.draw_texture_rect(_soft, Rect2(c + sh - Vector2(sr, sr), Vector2(sr, sr) * 2.0), false, Color(0, 0, 0, (0.5 + 0.15 * lift) * alpha))
-	if ring > 0.01:
-		ci.draw_circle(c, radius + 6.5, Color(TEXT, ring * alpha), true, -1.0, true)
-		ci.draw_circle(c, radius + 3.8, Color(0.055, 0.055, 0.055, ring * alpha), true, -1.0, true)
-	ci.draw_circle(c, radius, Color(col, alpha), true, -1.0, true)
-	var q := Rect2(c - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
-	ci.draw_texture_rect(_shade, q, false, Color(1, 1, 1, alpha))
-	ci.draw_texture_rect(_spec, q, false, Color(1, 1, 1, alpha))
-
-
-static func _textures() -> void:
-	if _spec != null:
-		return
-	var n := 144
-	var spec := Image.create(n, n, false, Image.FORMAT_RGBA8)
-	var shade := Image.create(n, n, false, Image.FORMAT_RGBA8)
-	var soft := Image.create(n, n, false, Image.FORMAT_RGBA8)
-	var u := n / 36.0
-	var hl := Vector2(0.35, 0.30) * n
-	var mid := Vector2(n, n) * 0.5
-	for y in n:
-		for x in n:
-			var p := Vector2(x + 0.5, y + 0.5)
-			var cover := clampf(n * 0.5 - p.distance_to(mid) + 0.5, 0.0, 1.0)
-			var d := p.distance_to(hl) / u
-			var s := clampf(1.0 - d / 12.4, 0.0, 1.0)
-			spec.set_pixel(x, y, Color(1, 1, 1, s * s * 0.95 * cover))
-			var k := clampf((d - 20.6) / 22.4, 0.0, 1.0) * 0.7
-			shade.set_pixel(x, y, Color(0, 0, 0, k * cover))
-			var r := p.distance_to(mid) / (n * 0.5)
-			soft.set_pixel(x, y, Color(1, 1, 1, exp(-r * r * 4.0) * clampf(1.0 - r, 0.0, 1.0)))
-	_spec = ImageTexture.create_from_image(spec)
-	_shade = ImageTexture.create_from_image(shade)
-	_soft = ImageTexture.create_from_image(soft)
+static func wrap(s: String, font: Font, size: int, max_w: float) -> PackedStringArray:
+	var lines: PackedStringArray = []
+	var line := ""
+	for word in s.split(" ", false):
+		var next := word if line == "" else line + " " + word
+		if width(font, next, size) > max_w and line != "":
+			lines.append(line)
+			line = word
+		else:
+			line = next
+	if line != "":
+		lines.append(line)
+	return lines
 
 
 class Glass:
@@ -286,10 +257,9 @@ class Glass:
 	func clear() -> void:
 		RenderingServer.canvas_item_clear(rid)
 
-	func panel(r: Rect2, radius: float, tint := Graphite.GLASS, alpha := 1.0, xf := Transform2D.IDENTITY) -> void:
+	func panel(r: Rect2, radius: float, tint := Graphite.GLASS, alpha := 1.0) -> void:
 		if alpha <= 0.002 or r.size.x <= 0.0 or r.size.y <= 0.0:
 			return
-		RenderingServer.canvas_item_add_set_transform(rid, xf)
 		Graphite.box(Color(tint, 0, 0, alpha), minf(radius, minf(r.size.x, r.size.y) * 0.5)).draw(rid, r)
 
 	func release() -> void:
@@ -323,17 +293,12 @@ class Springs:
 			s[0] = x
 			s[1] = 0.0
 
-	func kick(key: String, x: float, v := 0.0) -> void:
+	func kick(key: String, x: float) -> void:
 		var s: Array = _s.get(key, [])
 		if s.is_empty():
 			return
 		s[0] = x
-		s[1] = v
-
-	func forget(prefix: String) -> void:
-		for k: String in _s.keys():
-			if k.begins_with(prefix):
-				_s.erase(k)
+		s[1] = 0.0
 
 	func step(dt: float) -> void:
 		if dt <= 0.0:

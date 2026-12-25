@@ -58,7 +58,7 @@ func _ready() -> void:
 
 
 func rows() -> Array:
-	var list: Array = MOBILE_ROWS if Graphics.mobile() else DESKTOP_ROWS
+	var list: Array = (MOBILE_ROWS if Graphics.mobile() else DESKTOP_ROWS).duplicate()
 	if graphics_panel != null:
 		list = ROWS.duplicate()
 		list[0] = "display"
@@ -67,14 +67,11 @@ func rows() -> Array:
 		list = (MOBILE_ROWS if WebPage.display_hz() > 90 else ROWS).duplicate()
 		if MotionBlur.built():
 			list.insert(list.find("lighting") + 1, "motion_blur")
-	if graphics_panel == null and drive != null and drive.metal_rays_available():
-		list = list.duplicate()
+	if graphics_panel == null and drive.metal_rays_available():
 		list.insert(list.find("lighting"), "metal_rays")
 	if touch_ui():
-		list = list.duplicate()
 		list.insert(list.find("tuning"), "flight")
 	if not _maintenance.is_empty():
-		list = list.duplicate()
 		list.insert(list.find("back"), "maintenance")
 	return list
 
@@ -186,10 +183,9 @@ func _draw() -> void:
 		var row_key: String = items[i]
 		var rr := Rect2(Vector2(x, y0 + i * pitch), Vector2(w, 54))
 		var on := clampf(1.0 - absf(fy - rr.position.y) / pitch, 0.0, 1.0)
-		var focused := focus == i
 		match row_key:
 			"display":
-				_link(rr, "Graphics", "Resolution, quality and upscaling", on * link_k, focused, _act.bind(row_key, 0), i)
+				_link(rr, "Graphics", "Resolution, quality and upscaling", on * link_k, _act.bind(row_key, 0), i)
 			"graphics":
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Graphics", DIM.lerp(TEXT, on), 16)
@@ -232,11 +228,11 @@ func _draw() -> void:
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Flight", DIM.lerp(TEXT, on), 15)
 				segmented("flight", Rect2(rr.end.x - 464, rr.position.y + 3, 460, 48), FLIGHT_MODES, drive.touch.flight_mode, _set_flight.bind(i), [], 12)
 			"tuning":
-				_link(rr, "Advanced tuning", "Car setup, steering and race sliders", on * link_k, focused, _act.bind(row_key, 0), i)
+				_link(rr, "Advanced tuning", "Car setup, steering and race sliders", on * link_k, _act.bind(row_key, 0), i)
 			"maintenance":
-				_link(rr, "Game maintenance", "Updates and repair", on * link_k, focused, _act.bind(row_key, 0), i)
+				_link(rr, "Game maintenance", "Updates and repair", on * link_k, _act.bind(row_key, 0), i)
 			"back":
-				_link(rr, "Back", "", on * link_k, focused, _act.bind(row_key, 0), i)
+				_link(rr, "Back", "", on * link_k, _act.bind(row_key, 0), i)
 	if not touch_ui():
 		var action := "reset" if items[focus] == "steering_sensitivity" else "open"
 		caps(Vector2(r.position.x + 32, r.end.y - 26), "↑↓ select   ←→ change   ⏎ %s   esc close" % action, Color(1, 1, 1, 0.55), 13)
@@ -297,7 +293,7 @@ func _set_row(j: int, key: String, i: int) -> void:
 	drive.menu.set_value(key, j)
 
 
-func _link(r: Rect2, title: String, detail: String, on: float, _focused: bool, action: Callable, i: int) -> void:
+func _link(r: Rect2, title: String, detail: String, on: float, action: Callable, i: int) -> void:
 	var over := hit(r, action, "link:%s" % title)
 	if over and focus != i:
 		focus = i

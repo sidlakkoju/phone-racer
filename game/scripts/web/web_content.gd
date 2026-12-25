@@ -17,8 +17,6 @@ extends RefCounted
 ## Everything is true at once off the web and in a build that wasn't split.
 
 const LIST := "res://web_packs.json"
-## Where the page copies the packs (shell.html).
-const DIR := "/packs"
 
 ## Asks older than this many frames no longer hold the card up.
 const ASK_FRAMES := 2
@@ -36,12 +34,6 @@ static var _page: JavaScriptObject
 static var _on_pack: JavaScriptObject
 static var _asks := {}
 static var _wanted := {}
-
-
-## True on a split web build.
-static func active() -> bool:
-	_setup()
-	return not _pack_of.is_empty()
 
 
 ## The pack `path` is in, "" when it is in the core (or there are no packs).
@@ -94,10 +86,8 @@ static func give_up(paths: PackedStringArray) -> void:
 
 
 ## Waits until every pack holding `paths` is mounted (true), or with a `patience`, until
-## their download has made no progress for that many seconds (false). `report`, when
-## given, is called each frame of the wait with the status line (see status()) and the
-## fraction downloaded (below 0 when unknown).
-static func need(paths: PackedStringArray, patience := 0.0, report := Callable()) -> bool:
+## their download has made no progress for that many seconds (false).
+static func need(paths: PackedStringArray, patience := 0.0) -> bool:
 	if has_all(paths):
 		return true
 	want(paths)
@@ -113,8 +103,6 @@ static func need(paths: PackedStringArray, patience := 0.0, report := Callable()
 		elif patience > 0.0 and Time.get_ticks_msec() - since > patience * 1000.0:
 			give_up(paths)
 			return false
-		if report.is_valid():
-			report.call(status(paths), got.x / got.y if got.y > 0.0 else -1.0)
 		await tree.process_frame
 	return true
 
@@ -189,13 +177,6 @@ static func _states(packs: PackedStringArray) -> Array[Array]:
 		if s is Array:
 			out.append(s)
 	return out
-
-
-## Which packs are mounted, for keys that should change when one is.
-static func mounted_key() -> String:
-	var names: Array = _mounted.keys()
-	names.sort()
-	return ",".join(names)
 
 
 static func _setup() -> void:

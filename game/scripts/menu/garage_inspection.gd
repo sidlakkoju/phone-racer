@@ -79,8 +79,6 @@ func can_focus() -> bool:
 
 func focus(panel: TuningPanel) -> void:
 	var row := panel.selected_row()
-	if row < 0:
-		return
 	overview(false)
 	var t := panel.schema.car.tuning
 	var model := panel.schema.car.model()
