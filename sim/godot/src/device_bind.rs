@@ -6,6 +6,13 @@ pub struct NativeDevice {}
 
 #[godot_api]
 impl NativeDevice {
+    /// Everything on the command line. Godot's own list leaves out the flags it handles,
+    /// such as --fullscreen and --max-fps.
+    #[func]
+    fn launch_args() -> PackedStringArray {
+        std::env::args_os().skip(1).map(|a| GString::from(a.to_string_lossy().as_ref())).collect()
+    }
+
     #[func]
     fn thermal_state() -> i64 {
         #[cfg(target_os = "ios")]

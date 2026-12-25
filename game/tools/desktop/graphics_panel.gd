@@ -22,6 +22,9 @@ var _auto := preload("auto_quality.gd").new()
 var _last_frame := 0
 var _last_size := Vector2i.ZERO
 var _initial_window_size := Vector2i.ZERO
+var _args := NativeDevice.launch_args()
+# Benchmarks and captures set up their own window, whatever the player saved.
+var _scripted := "--script" in _args or "-s" in _args
 
 
 func _init(scene: DriveScene) -> void:
@@ -52,7 +55,7 @@ func _ready() -> void:
 		_tiers.append("ULTRA RT" if tier == "rt" else tier.to_upper())
 	get_window().size_changed.connect(_resize_scene)
 	_resize_scene.call_deferred()
-	if drive.carried_settings == null:
+	if drive.carried_settings == null and not _scripted:
 		_restore_display.call_deferred()
 
 
@@ -60,10 +63,9 @@ func _restore_display() -> void:
 	if not is_inside_tree():
 		return
 	var prefs := drive.race.settings
-	var args := OS.get_cmdline_args()
-	if prefs.desktop_limit in _limits and "--max-fps" not in args:
+	if prefs.desktop_limit in _limits and "--max-fps" not in _args:
 		Engine.max_fps = prefs.desktop_limit
-	if prefs.desktop_vsync >= 0 and "--disable-vsync" not in args:
+	if prefs.desktop_vsync >= 0 and "--disable-vsync" not in _args:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if prefs.desktop_vsync else DisplayServer.VSYNC_DISABLED)
 	if _player and prefs.desktop_upscaling >= 0:
 		var state := _status()
@@ -75,8 +77,8 @@ func _restore_display() -> void:
 		Graphics.set_desktop_upscaling(drive.view_3d(), temporal)
 	if prefs.desktop_mode < 0:
 		return
-	for flag in ["--resolution", "--fullscreen", "--windowed", "-f", "-w"]:
-		if flag in args:
+	for flag in ["--resolution", "--fullscreen", "--windowed", "--maximized", "-f", "-w", "-m"]:
+		if flag in _args:
 			return
 	get_window().mode = Window.MODE_FULLSCREEN if prefs.desktop_mode else Window.MODE_WINDOWED
 	if not prefs.desktop_mode and prefs.window_size != Vector2i.ZERO:
@@ -120,7 +122,7 @@ func _reset_auto() -> void:
 
 
 func _update(_delta: float) -> void:
-	if not drive.race.settings.auto_quality or Graphics.env_tier_set():
+	if _scripted or not drive.race.settings.auto_quality or Graphics.env_tier_set():
 		return
 	var output := _scene_size()
 	if _last_size != output:
