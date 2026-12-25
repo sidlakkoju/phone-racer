@@ -10,7 +10,7 @@ use std::ffi::{c_char, c_void};
 use std::net::UdpSocket;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 type Open = extern "C" fn(*mut c_void, u64, u8);
 type Bytes = extern "C" fn(*mut c_void, u64, *const u8, usize);
@@ -91,7 +91,12 @@ fn connections_are_relayed_and_end_before_the_handle_does() {
     let mut buffer = [0; 100];
     let (length, from) = game.recv_from(&mut buffer).unwrap();
     assert_eq!(buffer[..length], packet[2..]);
-    assert_eq!(status.lines(), [("p2p", "connected".to_owned())]);
+    // Set just after the hello goes out, on the relay's thread.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while status.lines() != [("p2p", "connected".to_owned())] {
+        assert!(Instant::now() < deadline, "{:?}", status.lines());
+        std::thread::yield_now();
+    }
     game.send_to(&packet[2..], from).unwrap();
     assert_eq!(next(&calls), Call::Send(1, packet.to_vec()));
     (fake.close)(ctx, 1);
