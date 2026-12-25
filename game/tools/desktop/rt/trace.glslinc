@@ -114,8 +114,6 @@ void main() {
 			visibility -= mix(.19,.105,light.w) * near;
 	}
 	change -= min(original,vec3(1.6)) * (1.-visibility);
-	if (sky.w==1.) change = vec3(reflected.a,1.-visibility,gloss*.25)-original;
-	if (sky.w==2.) change = reflected.rgb*reflected.a-original;
 	if (previous.w >= 0.) {
 		vec2 velocity = texelFetch(motion,pixel,0).xy;
 		vec2 old_uv = uv+velocity;

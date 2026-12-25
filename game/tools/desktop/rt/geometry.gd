@@ -127,9 +127,7 @@ func update(fixed: Array, cars: Array, rebuild: bool, poses: Array[Transform3D])
 
 func _free(handles: Array[RID]) -> void:
 	while not handles.is_empty():
-		var handle: RID = handles.pop_back()
-		if handle.is_valid():
-			rd.free_rid(handle)
+		rd.free_rid(handles.pop_back())
 
 
 func _release_grid() -> void:

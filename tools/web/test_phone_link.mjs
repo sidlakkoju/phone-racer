@@ -47,7 +47,6 @@ check((s.received.state || 0) > 0, `state packets arrive (${s.received.state || 
 await phone.evaluate(() => window.fake.command({ op: 'menu_screen', to: 'track' }));
 const menu = await phone.waitForFunction(() => window.fake.last.menu && window.fake.last.menu.screen === 'track', null, { timeout: 5000 }).then(() => true, () => false);
 check(menu, 'menu_screen track answered with a menu packet');
-await phone.evaluate(() => window.fake.command({ op: 'menu_set', key: 'mode', value: 'track' }));
 await phone.evaluate(() => window.fake.command({ op: 'menu_start' }));
 const driving = await phone.waitForFunction(() => window.fake.last.menu && window.fake.last.menu.screen === '', null, { timeout: 30000 }).then(() => true, () => false);
 check(driving, 'menu_start leaves the menu');

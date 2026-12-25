@@ -32,5 +32,5 @@ private:
 	VkExtent2D render_size{}, display_size{};
 	VkFormat display_format = VK_FORMAT_UNDEFINED;
 
-	bool create(VkCommandBuffer cmd, NVSDK_NGX_Parameter *caps, const Image &color, const Image &depth);
+	bool create(VkCommandBuffer cmd, const Image &color, const Image &depth);
 };

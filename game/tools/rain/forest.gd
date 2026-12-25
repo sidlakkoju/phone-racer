@@ -103,11 +103,11 @@ func build(f: TrackFurniture) -> void:
 		f.add_child(node)
 
 
-func _plant(cells: Dictionary, kind: Kind, v: Vector3, width: float, height: float) -> void:
+func _plant(cells: Dictionary, kind: Kind, v: Vector3, width: float, height: float, lean := 0.1) -> void:
 	var tile := Vector3i(floori(v.x / TILE), kind, floori(v.z / TILE))
 	if not cells.has(tile):
 		cells[tile] = []
-	var basis := Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.1, 0.1))
+	var basis := Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-lean, lean))
 	cells[tile].append(Transform3D(basis * Basis.from_scale(Vector3(width, height, width)), v))
 
 

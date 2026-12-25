@@ -40,7 +40,7 @@ import split_pck
 
 LIB = "racer_godot.wasm"
 # The main packs a build can have, by the key shell.html picks their split-off packs with.
-SPLIT_VARIANTS = [("desktop", "index"), ("mobile", "index.mobile"), ("etc2", "index.etc2")]
+SPLIT_VARIANTS = [("desktop", "index"), ("mobile", "index.mobile")]
 ENGINE = ["wasm", "side.wasm", "js", "audio.worklet.js", "audio.position.worklet.js"]
 # Files shell.html refers to by name.
 PAGE_FILES = ["fonts/RoadsterDisplay.ttf", "fonts/InterTight.ttf", "fonts/JetBrainsMono.ttf", "roadster.png"]
@@ -155,15 +155,14 @@ def finish(out, signal):
     if os.path.exists(split):
         with open(split) as f:
             plan = json.load(f)
-        variants = [(key, stem) for key, stem in SPLIT_VARIANTS if os.path.exists(os.path.join(out, stem + ".pck.split.json"))]
         for name in plan["order"]:
             entry = {"name": name, "phones_on_demand": name in plan.get("phones_on_demand", [])}
-            for key, stem in variants:
+            for key, stem in SPLIT_VARIANTS:
                 file = pack("%s.%s.pck" % (stem, name))
                 later.append(file)
                 entry[key] = {"file": file, "size": os.path.getsize(os.path.join(out, file))}
             packs.append(entry)
-        for _, stem in variants:
+        for _, stem in SPLIT_VARIANTS:
             os.remove(os.path.join(out, stem + ".pck.split.json"))
 
     config = "window.phoneRacerConfig = %s;\n" % json.dumps({

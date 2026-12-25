@@ -126,14 +126,14 @@ const Config &config() {
 	return cfg;
 }
 
-NVSDK_NGX_Resource_VK resource(const NgxBridge::Image &image, bool writable = false) {
+} // namespace
+
+NVSDK_NGX_Resource_VK NgxBridge::resource(const Image &image, bool writable) {
 	// MSAA-resolved depth is an R32 float color image on Forward+.
 	const bool depth = image.format >= VK_FORMAT_D16_UNORM && image.format <= VK_FORMAT_D32_SFLOAT_S8_UINT && image.format != VK_FORMAT_S8_UINT;
 	const VkImageSubresourceRange range = { depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
 	return NVSDK_NGX_Create_ImageView_Resource_VK(image.view, image.image, range, image.format, image.width, image.height, writable);
 }
-
-} // namespace
 
 bool NgxBridge::requested() {
 #ifdef RACER_DLSS_RELEASE
@@ -175,10 +175,6 @@ bool NgxBridge::extensions(VkInstance instance, VkPhysicalDevice physical_device
 	count = 0;
 	properties = nullptr;
 	if (instance) {
-		if (!physical_device || !vkGetPhysicalDeviceProperties) {
-			disable();
-			return false;
-		}
 		VkPhysicalDeviceProperties gpu{};
 		vkGetPhysicalDeviceProperties(physical_device, &gpu);
 		if (gpu.vendorID != 0x10de) {
@@ -212,17 +208,6 @@ bool NgxBridge::extensions(VkInstance instance, VkPhysicalDevice physical_device
 
 bool NgxBridge::init(VkInstance instance, VkPhysicalDevice physical_device, VkDevice p_device) {
 	const auto &cfg = config();
-	if (!cfg.discovery.FeatureInfo) {
-		return false;
-	}
-	if (device || !instance || !physical_device || !p_device || !vkGetInstanceProcAddr || !vkGetDeviceProcAddr || !vkGetPhysicalDeviceProperties) {
-		return error("Invalid Vulkan initialization");
-	}
-	VkPhysicalDeviceProperties gpu{};
-	vkGetPhysicalDeviceProperties(physical_device, &gpu);
-	if (gpu.vendorID != 0x10de) {
-		return error("Requires an NVIDIA GPU");
-	}
 	if (!check(NVSDK_NGX_VULKAN_Init_with_ProjectID(project.ProjectId, project.EngineType, project.EngineVersion,
 					   cfg.cache.c_str(), instance, physical_device, p_device, vkGetInstanceProcAddr, vkGetDeviceProcAddr, &cfg.common),
 				"Init")) {

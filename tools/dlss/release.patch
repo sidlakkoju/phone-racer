@@ -1,7 +1,8 @@
 diff --git a/drivers/vulkan/SCsub b/drivers/vulkan/SCsub
+index 0ee2973..ac2166a 100644
 --- a/drivers/vulkan/SCsub
 +++ b/drivers/vulkan/SCsub
-@@ -73,9 +73,21 @@
+@@ -73,9 +73,21 @@ env.drivers_sources += thirdparty_obj
  driver_obj = []
  
  sdk = os.environ["PHONE_RACER_NGX_SDK"]
@@ -26,17 +27,10 @@ diff --git a/drivers/vulkan/SCsub b/drivers/vulkan/SCsub
  env.drivers_sources += driver_obj
  
 diff --git a/drivers/vulkan/rendering_device_driver_vulkan.cpp b/drivers/vulkan/rendering_device_driver_vulkan.cpp
+index 6af5b84..dbf6b01 100644
 --- a/drivers/vulkan/rendering_device_driver_vulkan.cpp
 +++ b/drivers/vulkan/rendering_device_driver_vulkan.cpp
-@@ -35,6 +35,7 @@
- #include "core/os/os.h"
- #include "core/templates/fixed_vector.h"
- #include "drivers/vulkan/ngx_bridge.h"
-+#include "drivers/vulkan/racer_dlss.h"
- #include "drivers/vulkan/vulkan_hooks.h"
- 
- #include <thirdparty/misc/smolv.h>
-@@ -3414,6 +3415,7 @@
+@@ -3415,6 +3415,7 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
  #else
  		err = device_functions.QueuePresentKHR(device_queue.queue, &present_info);
  #endif
@@ -45,9 +39,10 @@ diff --git a/drivers/vulkan/rendering_device_driver_vulkan.cpp b/drivers/vulkan/
  		device_queue.submit_mutex.unlock();
  
 diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+index 327abea..221d2b1 100644
 --- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 +++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
-@@ -2320,7 +2320,7 @@
+@@ -2320,7 +2320,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
  		RD::get_singleton()->draw_command_end_label();
  
  		if (using_motion_pass) {
@@ -56,43 +51,3 @@ diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clus
  				motion_vectors_store->process(rb,
  						p_render_data->scene_data->cam_projection, p_render_data->scene_data->cam_transform,
  						p_render_data->scene_data->prev_cam_projection, p_render_data->scene_data->prev_cam_transform);
-@@ -5399,7 +5399,7 @@
- 	ss_effects = memnew(RendererRD::SSEffects);
- 	// FSR2 understands the (-1,-1) placeholder for static objects. NGX
- 	// needs their actual velocity from camera reprojection and depth.
--	if (RacerDLSS::requested()) {
-+	if (RacerDLSS::initialize()) {
- 		motion_vectors_store = memnew(RendererRD::MotionVectorsStore);
- 	}
- #ifdef METAL_MFXTEMPORAL_ENABLED
-diff --git a/servers/rendering/renderer_rd/renderer_compositor_rd.cpp b/servers/rendering/renderer_rd/renderer_compositor_rd.cpp
---- a/servers/rendering/renderer_rd/renderer_compositor_rd.cpp
-+++ b/servers/rendering/renderer_rd/renderer_compositor_rd.cpp
-@@ -29,6 +29,7 @@
- /**************************************************************************/
- 
- #include "renderer_compositor_rd.h"
-+#include "drivers/vulkan/racer_dlss.h"
- 
- #include "core/config/engine.h"
- #include "core/config/project_settings.h"
-@@ -122,6 +123,7 @@
- }
- 
- void RendererCompositorRD::begin_frame(double frame_step) {
-+	RacerDLSS::begin_frame();
- 	frame++;
- 	delta = frame_step;
- 	time += frame_step;
-diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
---- a/servers/rendering/rendering_device.cpp
-+++ b/servers/rendering/rendering_device.cpp
-@@ -9329,6 +9329,8 @@
- }
- 
- void RenderingDevice::_bind_methods() {
-+	ClassDB::bind_static_method("RenderingDevice", D_METHOD("racer_dlss_status"), &RacerDLSS::status);
-+	ClassDB::bind_static_method("RenderingDevice", D_METHOD("racer_set_dlss", "mask"), &RacerDLSS::set_mode);
- 	ClassDB::bind_method(D_METHOD("texture_create", "format", "view", "data"), &RenderingDevice::_texture_create, DEFVAL(Array()));
- 	ClassDB::bind_method(D_METHOD("texture_create_shared", "view", "with_texture"), &RenderingDevice::_texture_create_shared);
- 	ClassDB::bind_method(D_METHOD("texture_create_shared_from_slice", "view", "with_texture", "layer", "mipmap", "mipmaps", "slice_type", "layers"), &RenderingDevice::_texture_create_shared_from_slice, DEFVAL(1), DEFVAL(TEXTURE_SLICE_2D), DEFVAL(0));

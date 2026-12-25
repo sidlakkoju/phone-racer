@@ -22,15 +22,6 @@ const PAD_TILE := 20.0
 const GRASS_TILE := 12.0
 const JPEG_QUALITY := 0.85
 const MAX_TEX := 2048
-const LOD_PICK := {
-	"pit_building": 1,
-	"grandstand": 1,
-	"start_gantry": 0,
-	"pit_wall": 1,
-	"floodlight": 1,
-	"marshal_post": 1,
-	"flag_pole": 1,
-}
 const STAND_IN_CLASSES := ["barrier", "tyres", "armco"]
 const SKIP_MATERIALS := ["env_fence"]
 
@@ -49,9 +40,6 @@ class Batch:
 	var uvs := PackedVector2Array()
 	var idx := PackedInt32Array()
 
-	func tris() -> int:
-		return idx.size() / 3
-
 	func add_vertex(p: Vector3, uv: Vector2, n := Vector3.ZERO) -> int:
 		verts.append(p)
 		uvs.append(uv)
@@ -61,8 +49,12 @@ class Batch:
 	func tri(a: int, b: int, c: int) -> void:
 		idx.append_array([a, b, c])
 
-	func quad(a: int, b: int, c: int, d: int) -> void:
-		idx.append_array([a, b, c, a, c, d])
+	# One grid cell. `a` and a + 1 are on one row, `d` and d + 1 on the next.
+	func cell(a: int, d: int, mirrored := false) -> void:
+		if mirrored:
+			idx.append_array([a, a + 1, d, a + 1, d + 1, d])
+		else:
+			idx.append_array([a, d, a + 1, a + 1, d, d + 1])
 
 	func add_arrays(arrays: Array, xf: Transform3D) -> void:
 		var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
@@ -119,9 +111,6 @@ class Batch:
 
 func _initialize() -> void:
 	out_dir = OS.get_environment("OUT")
-	for arg in OS.get_cmdline_user_args() + OS.get_cmdline_args():
-		if arg.begins_with("OUT="):
-			out_dir = arg.substr(4)
 	if out_dir == "":
 		push_error("export_phone_assets: set OUT=<dir>")
 		quit(2)
@@ -161,16 +150,18 @@ func _run() -> void:
 			"modes": e["modes"],
 			"model": "track_%s.usdz" % id,
 			"start": [snappedf(s.x, 0.01), snappedf(s.y, 0.01), snappedf(s.z, 0.01)],
-			"available": true,
 		})
 		if id == "circuit":
 			tracks[-1]["grid"] = _grid_layout(track)
 		elif id == "playground":
 			tracks[-1]["grid"] = _start_layout(Playground.spawn_transform())
 			tracks[-1]["runway"] = _start_layout(Playground.runway_start())
+	var cars := _cars()
+	if cars.is_empty():
+		quit(1)
+		return
 	var catalog := {
-		"version": 1,
-		"cars": _cars(),
+		"cars": cars,
 		"tracks": tracks,
 		"lighting": _lighting_names(),
 		"graphics": _graphics_names(),
@@ -193,6 +184,10 @@ func _cars() -> Array:
 		for p in def.paints.size():
 			var c: Color = def.paints[p]
 			paints.append({"name": def.paint_name(p), "rgb": [snappedf(c.r, 0.001), snappedf(c.g, 0.001), snappedf(c.b, 0.001)]})
+		var err := _export_built_car(def)
+		if err != OK:
+			push_error("export_phone_assets: writing car_%s.glb failed (%d)" % [def.id, err])
+			return []
 		cars.append({
 			"id": def.id,
 			"name": def.name_shown(),
@@ -200,18 +195,13 @@ func _cars() -> Array:
 			"stats": info["stats"],
 			"paints": paints,
 			"model": "car_%s.usdz" % def.id,
-			"source": _car_source(def),
 			"hinges": _hinges.get(def.id, []),
 			"available": CarCatalog.available(i),
 		})
 	return cars
 
 
-func _car_source(def: CarDefinition) -> String:
-	return _export_built_car(def)
-
-
-func _export_built_car(def: CarDefinition) -> String:
+func _export_built_car(def: CarDefinition) -> Error:
 	var tuning: CarTuning = def.factory_tuning.duplicate()
 	var car := Car.new()
 	car.definition = def
@@ -237,23 +227,21 @@ func _export_built_car(def: CarDefinition) -> String:
 			hinges.append({"name": part.node.name, "group": part.group, "low": low, "high": high,
 					"axis": [axis.x, -axis.z, axis.y], "start": part.pitch_start})
 	_hinges[def.id] = hinges
-	var visuals := car.find_child("Visuals", false, false) as Node3D
+	var body := car.find_child("Visuals", false, false) as Node3D
 	var root := Node3D.new()
 	root.name = "car_%s" % def.id
-	car.remove_child(visuals)
-	var body := visuals
+	car.remove_child(body)
 	body.position = Vector3(0, -tuning.ground_offset(), 0)
 	root.add_child(body)
 	for w: Car.Wheel in car.wheels:
 		var pivot := body.get_child(car.wheels.find(w)) as Node3D
 		pivot.position = w.mount - Vector3(0, tuning.rest_length - tuning.static_compression(w.front), 0)
-	var path := ProjectSettings.globalize_path(out_dir.path_join("car_%s.glb" % def.id)) if out_dir.begins_with("res://") or out_dir.begins_with("user://") else out_dir.path_join("car_%s.glb" % def.id)
 	_drop_hidden(root)
 	_bake_tints(root)
-	var err := _write_glb(root, path, "PNG")
+	var err := _write_glb(root, out_dir.path_join("car_%s.glb" % def.id), "PNG")
 	root.free()
 	car.free()
-	return path if err == OK else ""
+	return err
 
 
 func _drop_hidden(node: Node) -> void:
@@ -433,10 +421,7 @@ func _mean(key: String) -> Color:
 
 
 func _image_for_surface(key: String) -> Image:
-	var hd := "%s/%s.png" % [TrackSurfaces.HD_DIR, key]
-	if ResourceLoader.exists(hd):
-		return _image(hd)
-	return _image("%s/%s.webp" % [TrackSurfaces.LITE_DIR, key])
+	return _image(TrackSurfaces.texture(key).resource_path)
 
 
 static func _lin(r: float, g: float, b: float) -> Color:
@@ -484,25 +469,8 @@ func _build_circuit(track: RaceTrack) -> Node3D:
 	return root
 
 
-func _road_frame(track: RaceTrack, s_at: PackedFloat32Array, s: float) -> Array:
-	var n := track.points.size()
-	var t := fposmod(s, s_at[n])
-	var lo := 0
-	var hi := n
-	while hi - lo > 1:
-		var mid := (lo + hi) >> 1
-		if s_at[mid] <= t:
-			lo = mid
-		else:
-			hi = mid
-	var f := clampf((t - s_at[lo]) / maxf(s_at[lo + 1] - s_at[lo], 0.001), 0.0, 1.0)
-	var p := track.points[lo].lerp(track.points[(lo + 1) % n], f)
-	var tan := track.tangents[lo].lerp(track.tangents[(lo + 1) % n], f).normalized()
-	return [p, tan.cross(Vector3.UP).normalized(), float(lo) + f]
-
-
-func _flat_points(track: RaceTrack, flat: PackedVector2Array) -> PackedFloat64Array:
-	return track.native.heights_at(flat)
+func _road_frame(track: RaceTrack, s: float) -> Array:
+	return track.surfaces.frame_at_fi(track.surfaces.fi_at_s(s))
 
 
 func _road(track: RaceTrack) -> Batch:
@@ -519,7 +487,7 @@ func _road(track: RaceTrack) -> Batch:
 			var d := lerpf(-hw, hw, float(c) / (cols - 1))
 			var p := track.points[i] + side * d
 			flat.append(Vector2(p.x, p.z))
-	var ys := _flat_points(track, flat)
+	var ys := track.native.heights_at(flat)
 	for r in n + 1:
 		for c in cols:
 			var k := r * cols + c
@@ -527,17 +495,13 @@ func _road(track: RaceTrack) -> Batch:
 	for r in n:
 		for c in cols - 1:
 			var a := r * cols + c
-			b.tri(a, a + cols, a + 1)
-			b.tri(a + 1, a + cols, a + cols + 1)
+			b.cell(a, a + cols)
 	return b
 
 
 func _pit_lane(track: RaceTrack) -> Batch:
 	var b := Batch.new()
 	var pad := track.native.paddock()
-	if pad.size() < 10:
-		return b
-	var s_at := track.surfaces.s_at
 	var side := pad[0]
 	var entry := pad[1]
 	var exit := pad[4]
@@ -546,40 +510,31 @@ func _pit_lane(track: RaceTrack) -> Batch:
 	var flat := PackedVector2Array()
 	for r in rows:
 		var s := minf(entry + r * 2.0, exit)
-		var fr := _road_frame(track, s_at, s)
-		var rise := clampf(minf((s - entry) / (pad[2] - entry), (exit - s) / (exit - pad[3])), 0.0, 1.0)
-		var outer := RaceTrack.HALF_WIDTH + (pad[7] - RaceTrack.HALF_WIDTH) * rise
-		var inner := RaceTrack.HALF_WIDTH - 0.05
-		if track.surfaces.pit.size() >= 8:
-			var band := track.surfaces.pit_band(s)
-			outer = maxf(band.y, band.x)
-			inner = band.x - 0.05 if band.x <= RaceTrack.HALF_WIDTH + 0.01 else band.x
+		var fr := _road_frame(track, s)
+		var band := track.surfaces.pit_band(s)
+		var outer := maxf(band.y, band.x)
+		var inner := band.x - 0.05 if band.x <= RaceTrack.HALF_WIDTH + 0.01 else band.x
 		for c in cols:
 			var lat := lerpf(inner, outer, float(c) / (cols - 1))
 			var q: Vector3 = fr[0] + fr[1] * lat * side
 			flat.append(Vector2(q.x, q.z))
-	var ys := _flat_points(track, flat)
+	var ys := track.native.heights_at(flat)
 	for k in flat.size():
 		b.add_vertex(Vector3(flat[k].x, ys[k] + TrackSurfaces.ROAD_LIFT * 0.5 + LIFT * 0.8, flat[k].y), flat[k] / ROAD_TILE)
 	for r in rows - 1:
 		for c in cols - 1:
 			var a := r * cols + c
-			if side > 0.0:
-				b.tri(a, a + cols, a + 1)
-				b.tri(a + 1, a + cols, a + cols + 1)
-			else:
-				b.tri(a, a + 1, a + cols)
-				b.tri(a + 1, a + cols + 1, a + cols)
+			b.cell(a, a + cols, side <= 0.0)
 	return b
 
 
-func _road_quad(track: RaceTrack, s_at: PackedFloat32Array, b: Batch, s0: float, s1: float, d0: float, d1: float) -> void:
+func _road_quad(track: RaceTrack, b: Batch, s0: float, s1: float, d0: float, d1: float) -> void:
 	var flat := PackedVector2Array()
 	for corner in [[s0, d0], [s1, d0], [s1, d1], [s0, d1]]:
-		var fr := _road_frame(track, s_at, corner[0])
+		var fr := _road_frame(track, corner[0])
 		var q: Vector3 = fr[0] + fr[1] * float(corner[1])
 		flat.append(Vector2(q.x, q.z))
-	var ys := _flat_points(track, flat)
+	var ys := track.native.heights_at(flat)
 	var ids := []
 	for k in 4:
 		ids.append(b.add_vertex(Vector3(flat[k].x, ys[k] + TrackSurfaces.ROAD_LIFT + LIFT + 0.015, flat[k].y), Vector2.ZERO, Vector3.UP))
@@ -599,20 +554,19 @@ func _markings(track: RaceTrack) -> Array:
 			var d0 := -hw + c * (hw * 2.0 / cells)
 			var d1 := d0 + hw * 2.0 / cells
 			var target := white if (row + c) % 2 == 0 else black
-			_road_quad(track, s_at, target, -0.5 + row * 0.5, row * 0.5, d0, d1)
+			_road_quad(track, target, -0.5 + row * 0.5, row * 0.5, d0, d1)
 	for k in 12:
-		var c := 8.0 + k * 7.5
-		var lat := -2.8 if k % 2 == 0 else 2.8
+		var c := Showroom.GRID_FIRST + k * Showroom.GRID_STEP
+		var lat := -Showroom.GRID_SIDE if k % 2 == 0 else Showroom.GRID_SIDE
 		var s_box := length - c
-		_road_quad(track, s_at, white, s_box + 2.6, s_box + 2.75, lat - 1.25, lat + 1.25)
-		_road_quad(track, s_at, white, s_box + 1.6, s_box + 2.75, lat - 1.25, lat - 1.1)
-		_road_quad(track, s_at, white, s_box + 1.6, s_box + 2.75, lat + 1.1, lat + 1.25)
+		_road_quad(track, white, s_box + 2.6, s_box + 2.75, lat - 1.25, lat + 1.25)
+		_road_quad(track, white, s_box + 1.6, s_box + 2.75, lat - 1.25, lat - 1.1)
+		_road_quad(track, white, s_box + 1.6, s_box + 2.75, lat + 1.1, lat + 1.25)
 	return [white, black]
 
 
 func _curbs(track: RaceTrack) -> Batch:
 	var b := Batch.new()
-	var s_at := track.surfaces.s_at
 	var cols := CURB_A.size() + 1
 	for run: Array in track.surfaces._curb_runs():
 		var s0: float = track.surfaces.s_at_fi(float(run[0]) - 0.5)
@@ -623,13 +577,13 @@ func _curbs(track: RaceTrack) -> Batch:
 			var along := PackedFloat32Array()
 			for st in steps + 1:
 				var s := s0 + run_len * st / steps
-				var fr := _road_frame(track, s_at, s)
+				var fr := _road_frame(track, s)
 				along.append(s)
 				for c in cols:
 					var a: float = CURB_A[mini(c, CURB_A.size() - 1)]
 					var q: Vector3 = fr[0] + fr[1] * (RaceTrack.HALF_WIDTH + a * RaceTrack.CURB_WIDTH) * side_sign
 					flat.append(Vector2(q.x, q.z))
-			var ys := _flat_points(track, flat)
+			var ys := track.native.heights_at(flat)
 			var base := b.verts.size()
 			for st in steps + 1:
 				var taper := smoothstep(0.0, run_len / maxf(roundf(run_len / TrackSurfaces.CURB_BLOCK), 1.0), minf(along[st] - s0, s0 + run_len - along[st]))
@@ -643,13 +597,7 @@ func _curbs(track: RaceTrack) -> Batch:
 			for st in steps:
 				for c in cols - 1:
 					var a0 := base + st * cols + c
-					var d0 := a0 + cols
-					if side_sign > 0.0:
-						b.tri(a0, d0, a0 + 1)
-						b.tri(a0 + 1, d0, d0 + 1)
-					else:
-						b.tri(a0, a0 + 1, d0)
-						b.tri(a0 + 1, d0 + 1, d0)
+					b.cell(a0, a0 + cols, side_sign < 0.0)
 	return b
 
 
@@ -752,7 +700,7 @@ func _terrain(track: RaceTrack, field: Array) -> Batch:
 	for z in zs:
 		for x in xs:
 			flat.append(Vector2(x, z))
-	var ys := _flat_points(track, flat)
+	var ys := track.native.heights_at(flat)
 	for k in flat.size():
 		var f := _field_at(field, flat[k].x, flat[k].y)
 		var sink := SINK if absf(f.x) < SINK_REACH else 0.0
@@ -761,8 +709,7 @@ func _terrain(track: RaceTrack, field: Array) -> Batch:
 	for j in zs.size() - 1:
 		for i in nx - 1:
 			var a := j * nx + i
-			b.tri(a, a + 1, a + nx)
-			b.tri(a + 1, a + nx + 1, a + nx)
+			b.cell(a, a + nx, true)
 	return b
 
 
@@ -787,7 +734,7 @@ func _verges(track: RaceTrack, field: Array) -> Batch:
 				if c == last and (c == 0 or (di <= STRIP_SAME and absf(f.x) < 1000.0)):
 					last = c + 1
 			reach.append(last)
-		var ys := _flat_points(track, flat)
+		var ys := track.native.heights_at(flat)
 		var base := b.verts.size()
 		for k in flat.size():
 			b.add_vertex(Vector3(flat[k].x, ys[k], flat[k].y), _terrain_uv(flat[k].x, flat[k].y))
@@ -795,13 +742,7 @@ func _verges(track: RaceTrack, field: Array) -> Batch:
 			var lim := mini(reach[i], reach[i + 1])
 			for c in lim - 1:
 				var a := base + i * cols + c
-				var d := a + cols
-				if side_sign > 0.0:
-					b.tri(a, d, a + 1)
-					b.tri(a + 1, d, d + 1)
-				else:
-					b.tri(a, a + 1, d)
-					b.tri(a + 1, d + 1, d)
+				b.cell(a, a + cols, side_sign < 0.0)
 	return b
 
 
@@ -835,7 +776,7 @@ func _far_ring(track: RaceTrack) -> Batch:
 	for z in zs:
 		for x in xs:
 			flat.append(Vector2(x, z))
-	var ys := _flat_points(track, flat)
+	var ys := track.native.heights_at(flat)
 	for k in flat.size():
 		b.add_vertex(Vector3(flat[k].x, ys[k] - 0.05, flat[k].y), flat[k] / GRASS_TILE)
 	var nx := xs.size()
@@ -846,8 +787,7 @@ func _far_ring(track: RaceTrack) -> Batch:
 			if cx > o.x and cx < o.x + TERRAIN_SIZE and cz > o.y and cz < o.y + TERRAIN_SIZE:
 				continue
 			var a := j * nx + i
-			b.tri(a, a + 1, a + nx)
-			b.tri(a + 1, a + nx + 1, a + nx)
+			b.cell(a, a + nx, true)
 	return b
 
 
@@ -862,7 +802,7 @@ func _bake_terrain(track: RaceTrack, field: Array) -> Image:
 	for j in hs:
 		for i in hs:
 			flat[j * hs + i] = Vector2(o.x + (i + 0.5) * hstep, o.y + (j + 0.5) * hstep)
-	var hgt := _flat_points(track, flat)
+	var hgt := track.native.heights_at(flat)
 	var slope := PackedFloat32Array()
 	slope.resize(hs * hs)
 	for j in hs:
@@ -890,7 +830,7 @@ func _bake_terrain(track: RaceTrack, field: Array) -> Image:
 	var curb_out := hw + RaceTrack.CURB_WIDTH
 	var data := PackedByteArray()
 	data.resize(size * size * 3)
-	var kerbs: PackedByteArray = track.surfaces.kerbs if track.surfaces.kerbs.size() == track.curbed.size() else track.curbed
+	var kerbs: PackedByteArray = track.surfaces.kerbs
 	for py in size:
 		var z := o.y + (py + 0.5) * mpp
 		var hj := clampi(int((py + 0.5) * hs / size), 0, hs - 1)
@@ -970,7 +910,7 @@ func _furniture(track: RaceTrack, root: Node3D) -> void:
 			for box: Array in FurnitureCatalog.boxes(fam):
 				_box(batches[key], xf, box[0], box[1])
 			continue
-		var level: int = LOD_PICK.get(asset, LOD_PICK.get(family, 1))
+		var level: int = 0 if asset == "start_gantry" else 1
 		var mesh := FurnitureCatalog.lod(asset, level)
 		if mesh == null:
 			continue
@@ -1128,8 +1068,7 @@ func _grid_quad(b: Batch, r: Rect2, y: float, step_x: float, tile: float) -> voi
 			b.add_vertex(Vector3(px, y, pz), uv, Vector3.UP)
 	for i in nx:
 		var a := base + i * 2
-		b.tri(a, a + 2, a + 1)
-		b.tri(a + 1, a + 2, a + 3)
+		b.cell(a, a + 2)
 
 
 func _flat_rect(b: Batch, r: Rect2, y: float) -> void:
