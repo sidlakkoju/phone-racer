@@ -274,8 +274,6 @@ static func lineup_start() -> Transform3D:
 	return Transform3D(Basis(), CENTER + LINEUP_AT + Vector3(0, 0.7, LINEUP_RUN_UP))
 
 
-# Whether p is on the lot or the runway (plus margin). The taxiway between them
-# counts only from a 15 m margin, where the two meet.
 # Where the tarmac is drawn, in world x and z. Tyres have grass grip beyond it.
 static func paved() -> Array[Rect2]:
 	var runway := Vector2(RUNWAY_LENGTH * 0.5 + RUNWAY_OVERRUN, RUNWAY_WIDTH * 0.5 + RUNWAY_SHOULDER)
@@ -285,6 +283,8 @@ static func paved() -> Array[Rect2]:
 	return [lot, strip, taxiway]
 
 
+# Whether p is on the lot or the runway (plus margin). The taxiway between them
+# counts only from a 15 m margin, where the two meet.
 static func contains(p: Vector3, margin := 0.0) -> bool:
 	var d := p - CENTER
 	if absf(d.x) <= PAD_SIZE.x * 0.5 + margin and absf(d.z) <= PAD_SIZE.y * 0.5 + margin:
