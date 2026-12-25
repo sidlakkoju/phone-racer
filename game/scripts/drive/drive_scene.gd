@@ -23,6 +23,11 @@ var remote: TuningRemote
 var feedback: CarFeedback
 var audio: CarAudio
 var haptics: HapticsLink
+var players: LocalPlayers
+## Split screen, on desktop only. Its scripts are left out of the iOS and web builds, so
+## these have no types and stay null there.
+var split
+var split_debug
 var race: RaceDirector
 var recorder: LapRecorder
 var time: TimeControl
@@ -288,6 +293,15 @@ func _ready() -> void:
 	hud.receiver = receiver
 	hud.drive = self
 	tuning_panel.schema = schema
+	players = LocalPlayers.new()
+	players.name = "LocalPlayers"
+	players.drive = self
+	add_child(players)
+	audio.players = players
+	if players.can_split():
+		split = load("res://scripts/split/desktop/split_view.gd").new()
+		split.drive = self
+		add_child(split)
 	rig = GraphicsRig.new()
 	rig.cars_source = _marking_cars
 	rig.furniture = track.furniture
@@ -996,6 +1010,15 @@ func _build_menu() -> void:
 	hud_layout.drive = self
 	ui.add_child(hud_layout)
 	ui.move_child(tuning_panel, -1)
+	if players.can_split():
+		var toasts: Control = load("res://scripts/split/desktop/player_toasts.gd").new()
+		toasts.name = "PlayerToasts"
+		toasts.set("drive", self)
+		ui.add_child(toasts)
+		split_debug = load("res://scripts/split/desktop/split_debug_panel.gd").new()
+		split_debug.name = "SplitDebug"
+		split_debug.drive = self
+		ui.add_child(split_debug)
 	tuning_panel.visibility_changed.connect(_tuning_changed)
 
 
@@ -1032,6 +1055,7 @@ func enter_menu() -> void:
 	time.clear()
 	_watch(null)
 	race.end_race()
+	players.leave_all()
 	solo_hot_lap = false
 	show_planner(false)
 	_line_was = line_view.visible
@@ -1143,12 +1167,15 @@ func goto(to: String) -> void:
 	_lap_start = -1.0
 	_track_index = -1
 	if to == "hotlap" or to == "hotlap_level":
+		players.leave_all()
 		var lvl := HOT_LAP_LEVEL if to == "hotlap" else clampf(race.settings.ai_level, 1.0, 5.0)
 		start_hot_lap(lvl)
 		return
+	players.gather()
 	if to == "solo":
 		race.end_race()
 		car.reset_to(_solo_start())
+		players.place(_solo_start())
 		camera.snap()
 		_trace = PackedFloat32Array()
 		solo_hot_lap = true
@@ -1158,14 +1185,17 @@ func goto(to: String) -> void:
 		race.end_race()
 		car.reset_to(Playground.runway_start() if to == "runway" else Playground.spawn_transform())
 		playground.reset_lineup()
+		players.place(car.global_transform)
 		camera.snap()
 		return
 	if to == "race":
-		race.start_race(car)
+		race.start_race(car, null, players.cars())
+		players.take_competitors()
 		camera.snap()
 		return
 	race.end_race()
 	car.reset_to(track.start_transform())
+	players.place(track.start_transform())
 	camera.snap()
 
 
@@ -1288,22 +1318,30 @@ func rocket_available() -> bool:
 	return car != null and car.definition != null and car.definition.id == "roadster" and watched == null
 
 
+## The phone's pose. Pitch and heading are radians. The existing steering angle supplies roll.
+static func pilot_angles(r: PhoneReceiver) -> Vector3:
+	return Vector3(-r.flight_angles.x, r.flight_angles.y, -r.steer_rad)
+
+
 func _pilot_target() -> Vector3:
-	# Pitch and heading are radians. The existing steering angle supplies roll.
-	var angles := Vector3(-receiver.flight_angles.x, receiver.flight_angles.y, -receiver.steer_rad)
+	var angles := pilot_angles(receiver)
 	if not angles.is_finite():
 		return Vector3.ZERO
 	if not _phone_pilot:
 		_neutral = angles
 		_phone_pilot = true
-	var relative := angles - _neutral
-	var use_stick := (receiver.buttons & PhoneReceiver.STICK) != 0
-	if use_stick and receiver.buttons & PhoneReceiver.ABSOLUTE_ROLL:
+	return pilot_axes(receiver, angles, _neutral)
+
+
+func pilot_axes(r: PhoneReceiver, angles: Vector3, neutral: Vector3) -> Vector3:
+	var relative := angles - neutral
+	var use_stick := (r.buttons & PhoneReceiver.STICK) != 0
+	if use_stick and r.buttons & PhoneReceiver.ABSOLUTE_ROLL:
 		# Steering already includes the phone's trim. Preserve takeoff neutral for live switches.
 		relative.z = angles.z
 	var axes := flight_tune.phone_input(relative)
 	if use_stick:
-		var stick := receiver.flight_stick
+		var stick := r.flight_stick
 		var amount := clampf(inverse_lerp(0.08, 1.0, stick.length()), 0.0, 1.0)
 		var command := stick.normalized() * amount
 		axes.x = command.y # Push forward to pitch down.
@@ -1316,7 +1354,7 @@ func _physics_process(delta: float) -> void:
 		_last_buttons = receiver.buttons
 		return
 	_clock += delta
-	var arrows := not tuning_panel.visible
+	var arrows := not tuning_panel.visible and not debugging_split()
 	var left := Input.is_physical_key_pressed(KEY_A) or (arrows and Input.is_physical_key_pressed(KEY_LEFT))
 	var right := Input.is_physical_key_pressed(KEY_D) or (arrows and Input.is_physical_key_pressed(KEY_RIGHT))
 	var up := Input.is_physical_key_pressed(KEY_W) or (arrows and Input.is_physical_key_pressed(KEY_UP))
@@ -1460,8 +1498,10 @@ func _marking_cars() -> Array:
 	if showroom != null and showroom.active:
 		return showroom.cars()
 	var out := [car]
+	if players != null:
+		out.append_array(players.cars())
 	for c: Competitor in race.competitors:
-		if c.car != null and c.car != car:
+		if c.car != null and not out.has(c.car):
 			out.append(c.car)
 	return out
 
@@ -1542,6 +1582,10 @@ func _set_drizzle(wet: bool) -> void:
 		drizzle.portable = portable
 		drizzle.drive = self
 		add_child(drizzle)
+
+
+func debugging_split() -> bool:
+	return split_debug != null and split_debug.visible
 
 
 func view_3d() -> Viewport:
@@ -1671,6 +1715,8 @@ func restore_state(s: Array) -> void:
 func _process(delta: float) -> void:
 	if _poll_build():
 		return
+	if split != null:
+		split.refresh()
 	if warmup != null:
 		_poll_warmup()
 	elif _after_bake.is_valid():
@@ -1700,10 +1746,13 @@ func _process(delta: float) -> void:
 		get_viewport().get_camera_3d().far = Graphics.SOFTWARE_GL_FAR
 	if not menu.active:
 		_watch_grip(delta)
-	var pair_k := menu_ui.pair_presence if menu.active else 0.0
-	pairing.visible = pair_k > 0.01 and not tuning_panel.visible and not settings_panel.visible and not pause_menu.visible
+	var pair_k := menu_ui.pair_presence if menu.active else pause_menu.pair_presence
+	pairing.visible = pair_k > 0.01 and not tuning_panel.visible and not settings_panel.visible
 	pairing.modulate.a = smoothstep(0.4, 1.0, pair_k)
-	pairing.position = Vector2(MenuDraw.MARGIN, MenuUi.TOP - 16.0 * (1.0 - pair_k))
+	pairing.players = players if (menu_ui.adding if menu.active else pause_menu.adding) else null
+	# Above the pause menu's dimming, which would grey the code.
+	pairing.z_index = 0 if menu.active else 1
+	pairing.position = Vector2(MenuDraw.MARGIN, MenuUi.TOP - 16.0 * (1.0 - pair_k)) if menu.active else pause_menu.pair_position(pairing.size)
 
 
 func _notification(what: int) -> void:

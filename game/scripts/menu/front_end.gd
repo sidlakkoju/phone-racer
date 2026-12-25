@@ -246,6 +246,10 @@ func units_index() -> int:
 	return maxi(SpeedUnits.IDS.find(settings().units), 0)
 
 
+func split_index() -> int:
+	return maxi(LocalPlayers.DIRECTIONS.find(settings().split_direction), 0)
+
+
 ## 1 while the web's motion blur is on, else 0.
 func motion_blur_index() -> int:
 	return 1 if MotionBlur.wanted(settings().motion_blur, MotionBlur.reduced_motion()) else 0
@@ -335,6 +339,11 @@ func set_value(key: String, value: Variant) -> bool:
 				return false
 			s.units = u
 			SpeedUnits.apply(u)
+		"split_direction":
+			var to: String = LocalPlayers.DIRECTIONS[clampi(int(value), 0, LocalPlayers.DIRECTIONS.size() - 1)] if value is int or value is float else String(value)
+			if not to in LocalPlayers.DIRECTIONS:
+				return false
+			s.split_direction = to
 		"steering_sensitivity":
 			s.steering_sensitivity = clampi(int(value), -10, 10)
 		"motion_blur":
@@ -380,6 +389,8 @@ func step(key: String, dir: int) -> void:
 			set_value("graphics", clampi(graphics_index() + dir, 0, Graphics.tier_count() - 1))
 		"units":
 			set_value("units", posmod(units_index() + dir, SpeedUnits.IDS.size()))
+		"split_direction":
+			set_value(key, posmod(split_index() + dir, LocalPlayers.DIRECTIONS.size()))
 
 
 func state() -> Dictionary:

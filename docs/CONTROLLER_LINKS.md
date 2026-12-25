@@ -48,6 +48,25 @@ Clock offset: for each echo, `arrival - (sent + received - hold) / 2`. The phone
 
 **Disconnecting:** when the player disconnects the phone in the game, every input from that session is answered with type 10 (bye) on the link it came from. It has the echo's layout. The phone then closes its links and keeps the pairing. It ignores a bye for a packet it sent before the latest pairing. Reconnect, a new scan or an app launch makes a new session, which the game accepts. A phone that doesn't know type 10 stays shut out until its app is launched again, or, without a session, after two seconds of silence. When the phone disconnects, it just closes its links, and the game notices after half a second.
 
+## Several phones
+
+Up to four phones can drive at once, each its own car. The packets are the same, and the app doesn't know which player it is. `PhoneReceiver` owns the socket and is player 1's seat. `seat(1)` to `seat(3)` are the others, and each keeps its own sequence numbers, link, latency and controls. The receive thread puts each packet straight into its phone's seat and answers it at once. Only seats that something asked for exist, and `max_phones` limits them further. When no seat is free, the phone gets type 9 (busy).
+
+A phone is known by its session, or by its address and port if it has none. A new session is either another phone or the same one with its app launched again, so a seat is chosen in this order:
+
+1. The phone's own seat, also after it dropped out. After 10 s away it can go to a phone that needs one.
+2. The seat of a phone that went quiet in the last 10 s and had the same network address. USB and Bluetooth come from loopback addresses, which say nothing, so there any such seat will do. So will player 1's if nobody else was playing.
+3. The lowest seat that was never used, or was left more than 10 s ago.
+4. The seat that has been quiet the longest.
+
+While a seat's phone may be the new one's previous run, because it has the same address or one of them is on a cable, the new phone is told it is busy until that seat is heard again (another phone, usually within 10 ms) or times out (the same phone, half a second).
+
+A real phone takes a seat from a Simulator, and a Simulator gets none while a phone plays.
+
+Only player 1's phone can use the menus, tuning and tracks. The others' commands are ignored. Their state messages have an empty `nav`, so the app shows the driving controls, and no `menu`, so it turns off its Main menu button. Any phone can pause and resume. Rewind is off while more than one person plays. If player 1's phone is away for 10 s in the menu, the next phone becomes player 1.
+
+The web build has one phone, which is player 1. To try several without phones, run `tools/fake_phone.py --phones 3`.
+
 ## Streams (usb, p2p over TCP, ble)
 
 Each message is `u16 length` then the packet. Lengths of 0 or above 2048 close the link. Both ends first send a hello, type 16:

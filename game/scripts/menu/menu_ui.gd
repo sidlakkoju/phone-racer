@@ -39,6 +39,8 @@ var _sel_seen := ""
 var _name_edit: LineEdit
 var _was_visible := false
 var pair_open := false
+## The pairing card was opened with a phone already connected: it stays while more join.
+var adding := false
 var pair_presence := 0.0
 var phone_open := false
 var _under := 1.0
@@ -92,9 +94,10 @@ func _update(delta: float) -> void:
 		if _name_edit.visible:
 			_place_name_edit()
 	focus = clampi(focus, 0, maxi(rows().size() - 1, 0))
-	if pair_open and drive.receiver.connected:
+	var phones := drive.players.phones().size()
+	if pair_open and (not drive.players.can_add() if adding else phones > 0):
 		pair_open = false
-	if not drive.receiver.connected:
+	if phones == 0:
 		phone_open = false
 	pair_presence = spring("pair_open", 1.0 if pair_open else 0.0, 15.0, 0.86)
 	_toast_t -= delta
@@ -108,6 +111,8 @@ func _pairing_open() -> bool:
 
 func _toggle_pairing() -> void:
 	pair_open = not pair_open
+	if pair_open:
+		adding = not drive.players.phones().is_empty()
 
 
 func _phone_open() -> bool:
@@ -116,12 +121,23 @@ func _phone_open() -> bool:
 
 func _toggle_phone() -> void:
 	phone_open = not phone_open
+	if phone_open:
+		pair_open = false
 
 
-func _disconnect_phone() -> void:
+func _add_player() -> void:
 	phone_open = false
-	drive.receiver.disconnect_phone()
-	toast("Phone disconnected. Reconnect from the phone")
+	if not pair_open:
+		_toggle_pairing()
+
+
+func _disconnect_phone(index: int) -> void:
+	drive.players.disconnect_phone(index)
+	if drive.players.phones().is_empty():
+		phone_open = false
+	# PlayerToasts says when the others leave.
+	if index == 0:
+		toast("Phone disconnected. Reconnect from the phone")
 
 
 func _left(p: float) -> float:
@@ -345,9 +361,14 @@ func _draw() -> void:
 	layer(chrome, Vector2(0, (1.0 - chrome) * 14.0))
 	_bottom_bar()
 	end_layer()
+	if adding and pair_presence > 0.01:
+		var card := drive.pairing.get_rect()
+		layer(pair_presence, Vector2.ZERO, 1.0, Vector2.ZERO, pair_open)
+		button(Rect2(card.position.x, card.end.y + 14, 160, 50), "Done", _toggle_pairing)
+		end_layer()
 	_building_card()
 	_toast_pill()
-	_phone_card(drive.receiver)
+	_phone_card()
 	if not dialog.is_empty():
 		_dialog()
 
@@ -1014,13 +1035,7 @@ func _toast_pill() -> void:
 	var k := spring("toast_a", 1.0 if _toast_t > 0.0 and _toast != "" else 0.0, 18.0, 0.8)
 	if k < 0.01 or _toast == "":
 		return
-	var tw := Graphite.width(Graphite.mono(700), _toast, 17) + 76.0
-	var r := Rect2(Vector2(size.x * 0.5 - tw * 0.5, size.y - BOTTOM - 26.0 - 54.0), Vector2(tw, 54))
-	layer(k, Vector2(0, (1.0 - k) * 16.0), 0.94 + 0.06 * k, r.get_center())
-	pill(r, Color(INK, 0.98))
-	draw_circle(Vector2(r.position.x + 30, r.get_center().y), 5.0, a(ACCENT), true, -1.0, true)
-	label(Vector2(r.position.x + 48, r.get_center().y + 6), _toast, 17, TEXT, 700)
-	end_layer()
+	toast_pill(_toast, k)
 
 
 func open_dialog(kind: String, id: String) -> void:

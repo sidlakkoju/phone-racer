@@ -2,6 +2,8 @@ class_name View3D
 extends CanvasLayer
 
 static var _live := 0
+## The camera of each split-screen pane. Empty without a split.
+static var eyes: Array[Camera3D] = []
 ## The post shader, kept for the whole run once the web loads it, so the scene's
 ## rebuild on each track change never frees its compiled program. Web only, so
 ## native builds never load it.
@@ -211,8 +213,20 @@ func _update_blur(delta: float) -> void:
 
 func _sync() -> void:
 	var src := get_tree().root.get_camera_3d()
-	if src == null:
-		return
+	if src != null:
+		copy_camera(src, camera)
+
+
+## The squared distance from `at` to the nearest pane's camera.
+static func near2(at: Vector3) -> float:
+	var best := INF
+	for eye in eyes:
+		best = minf(best, at.distance_squared_to(eye.global_position))
+	return best
+
+
+## Makes `camera`, in another viewport, see exactly what `src` does this frame.
+static func copy_camera(src: Camera3D, camera: Camera3D) -> void:
 	camera.global_transform = src.get_global_transform_interpolated() if src.is_physics_interpolated_and_enabled() else src.global_transform
 	camera.projection = src.projection
 	camera.fov = src.fov

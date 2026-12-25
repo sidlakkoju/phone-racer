@@ -127,7 +127,9 @@ var _tilt := Quaternion.IDENTITY
 var _look_yaw := 0.0
 var _cabin := false
 var _sun: DirectionalLight3D
-var _sun_angle := 0.0
+## How many cameras are in a cabin, and the sun's softness outside it.
+static var _cabins := 0
+static var _sun_angle := 0.0
 
 
 func _ready() -> void:
@@ -366,11 +368,23 @@ func _set_cabin(on: bool) -> void:
 	if on:
 		_sun = _find_sun()
 		if _sun != null:
-			_sun_angle = _sun.light_angular_distance
+			if _cabins == 0:
+				_sun_angle = _sun.light_angular_distance
+			_cabins += 1
 			_sun.light_angular_distance = 0.0
-	elif is_instance_valid(_sun):
-		_sun.light_angular_distance = _sun_angle
+	elif _sun != null:
+		_cabins -= 1
+		if _cabins == 0 and is_instance_valid(_sun):
+			_sun.light_angular_distance = _sun_angle
 		_sun = null
+
+
+# A player who leaves the split screen stops their camera here.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_DISABLED and _cabin and is_instance_valid(target):
+		_set_cabin(false)
+	elif what == NOTIFICATION_PREDELETE and _cabin and _sun != null:
+		_cabins -= 1
 
 
 func _find_sun() -> DirectionalLight3D:

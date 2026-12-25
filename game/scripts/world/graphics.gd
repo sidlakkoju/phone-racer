@@ -744,6 +744,24 @@ static func apply(viewport: Viewport) -> void:
 	RenderingServer.global_shader_parameter_set("gfx_detail", Vector4(settings.road_detail_near, settings.road_detail_far, settings.terrain_detail_near, settings.terrain_detail_far))
 
 
+## The tier's settings for one player's pane of a split screen (SplitView). Every pane
+## draws the scene's geometry again, so distant meshes use the Default tier's detail.
+static func apply_pane(viewport: Viewport, native: bool) -> void:
+	viewport.anisotropic_filtering_level = settings.aniso as Viewport.AnisotropicFiltering
+	viewport.mesh_lod_threshold = maxf(settings.mesh_lod_threshold, 1.0)
+	viewport.use_debanding = settings.debanding
+	viewport.positional_shadow_atlas_size = mini(settings.positional_atlas, 4096)
+	_apply_aa(viewport)
+	# A temporal upscaler (FSR 2, or DLSS in its place) keeps a history and buffers for
+	# each view. The panes add up to one screen, so plain TAA at full size costs little more.
+	if viewport.scaling_3d_mode in [Viewport.SCALING_3D_MODE_FSR2, Viewport.SCALING_3D_MODE_METALFX_TEMPORAL]:
+		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		viewport.scaling_3d_scale = 1.0
+		viewport.use_taa = true
+	elif native and not web() and not mobile():
+		viewport.scaling_3d_scale = 1.0
+
+
 static func _apply_aa(viewport: Viewport) -> void:
 	# The web FrameGuard's resolution cut sizes View3D's picture (view_output).
 	viewport.scaling_3d_scale = settings.scale

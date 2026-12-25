@@ -193,7 +193,7 @@ Use the simulator build script so both the packed project and the generated app'
 
 With a paired iPhone, use up and down to move between rows and left and right to change a choice. Select advances and Back returns. On the track screen, move down to Draw and press Select, then draw a closed loop on the phone. Save selects the new track. Select a drawn track to rename or delete it. Pause and the race results bring back the directional pad.
 
-Only one controller drives at a time. A physical phone takes priority over an updated Simulator controller. If the phone shows “Another controller is playing”, close the other controller app. Older Simulator builds can hold the slot even when a phone says “Connected”.
+Each player uses one controller, and the web version takes only one. A physical phone takes priority over an updated Simulator controller. If the phone shows “Another controller is playing”, close the other controller app. Older Simulator builds can hold the slot even when a phone says “Connected”.
 
 Dynamic Chase starts low and close behind the car, leaning into turns and responding to kerbs. Switch to Chase for a higher, wider, steadier view. Press C or tap the middle of the screen to cycle back to Dynamic Chase.
 
@@ -220,6 +220,7 @@ Dynamic Chase starts low and close behind the car, leaning into turns and respon
 | [ ] \ | binoculars | watch the next or previous car, back to yours |
 | O / H | binoculars menu / flag menu | AI planner overlay / AI hot lap |
 | Tab | Tune | tuning panel |
+| F4 | | split screen debug panel |
 | stop inside a pit garage | | tuning panel, and the settings sheet on the phone; the doors open as you approach |
 
 During a race or an AI hot lap, click a visible part on any racer to use the same controls. On touchscreens, choose **Pause → Look around** and tap the part. Each racer keeps its own settings when you switch views. Starting a new race or AI hot lap resets the AI cars.
@@ -277,6 +278,17 @@ In a race, **F1** shows standings and the detailed HUD. **M** toggles the map ov
 **Settings → Steering sensitivity** adjusts tilt steering on the mobile game and when using a phone to steer on desktop. Drag toward **High** for more steering at the same tilt, or **Low** for gentler turns. Tap **Default** to restore your tuned response. With the row selected, use ← / → to adjust and Enter to reset. The slider leaves your Max tilt, Deadzone and Response curve settings intact.
 
 On desktop, **Settings → Graphics → 3D resolution → Native** renders the 3D scene at full window resolution while keeping the selected graphics tier. Try it on Default for sharper detail without the extra effects of Max. Choose **Preset** to restore the tier’s original scale if the frame rate drops. The choice is saved locally. On supported NVIDIA RTX systems the Linux and Windows downloads show **Upscaling** there instead, where **Native TAA** renders at full resolution.
+
+### Split screen
+
+On desktop, up to four phones can share one computer. Each one drives its own car in its own part of the screen.
+
+- **Add a player** · Pair the first phone, then click **Phone** at the top of the menu and choose **Add a player**. Scan the same code with the next phone. **Pause → Add a player** does the same during a drive. The list under **Phone** also disconnects each player on their own.
+- **Joining** · A new player joins a free drive at once and a race at its next start.
+- **Settings → Split screen** · **Horizontal** puts players one above the other and **Vertical** side by side. **Auto** picks for your screen.
+- Rewind is off while several people play.
+
+Press **F4** to try layouts without phones. The panel sets the number of players, the screen's aspect ratio and the split, and can let bots drive the empty cars. It also shows each phone's link, packet loss and input delay. Nothing in it is saved.
 
 ### Customize the driving display
 

@@ -1,5 +1,7 @@
 import argparse
 import math
+import random
+import select
 import socket
 import struct
 import time
@@ -15,10 +17,62 @@ BUTTON_NEXT_VIEW = 128
 BUTTON_ORBIT = 32
 BUTTON_GLANCE = 64
 ECHO = struct.Struct("<HBBIQII")
+TYPE_BUSY = 9
+LINK_TRAILER = struct.Struct("<16xQBBHQq")
+LINK_LAN = 2
 
 
 def now_us():
     return time.monotonic_ns() // 1000
+
+
+def percentile(values, q):
+    values = sorted(values)
+    return values[round(q * (len(values) - 1))]
+
+
+def several(args):
+    """Phones with sessions of their own, each steering and accelerating in its own rhythm."""
+    socks = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(args.phones)]
+    sessions = [random.getrandbits(64) | 1 for _ in socks]
+    trips = [[] for _ in socks]
+    busy = [0] * len(socks)
+    sent = [0] * len(socks)
+    period = 1.0 / args.rate
+    start = time.monotonic()
+    # Phones start one after another, so they get their seats in order, and stay out of step.
+    due = [start + i * (0.05 + period / len(socks)) for i in range(len(socks))]
+    end = start + args.seconds
+    while (now := time.monotonic()) < end + 0.2:
+        for i, sock in enumerate(socks):
+            if not due[i] <= now < end:
+                continue
+            due[i] += period
+            sent[i] += 1
+            t = now - start
+            steer = math.radians(20 + 10 * i) * math.sin(t * (0.8 + 0.4 * i) + i)
+            throttle = 0.5 + 0.5 * math.sin(t * (1.0 + 0.5 * i) + i)
+            brake = max(0.0, -math.sin(t * 0.7 + i))
+            if args.still:
+                steer = throttle = brake = 0.0
+            at = now_us()
+            packet = INPUT.pack(MAGIC, VERSION, TYPE_INPUT, sent[i], at, steer, throttle, brake, 0, 0.0, 0.0, 1.0)
+            sock.sendto(packet + LINK_TRAILER.pack(sessions[i], LINK_LAN, 0, 0, at, 0), (args.host, args.port))
+        # After the last packet, `due` is past, and only replies are left to wait for.
+        wait = min(due) - time.monotonic() if now < end else 0.05
+        for sock in select.select(socks, [], [], max(wait, 0.0))[0]:
+            i = socks.index(sock)
+            data = sock.recv(2048)
+            kind = data[3]
+            if kind == TYPE_ECHO:
+                trips[i].append((now_us() - ECHO.unpack_from(data)[4]) / 1000.0)
+            elif kind == TYPE_BUSY:
+                busy[i] += 1
+    for i, values in enumerate(trips):
+        line = f"phone {i + 1}: sent {sent[i]}, {len(values)} echoes, {busy[i]} busy"
+        if values:
+            line += "  rtt p50 %.2f ms  p95 %.2f ms  max %.2f ms" % (percentile(values, 0.5), percentile(values, 0.95), max(values))
+        print(line)
 
 
 def main():
@@ -38,7 +92,11 @@ def main():
     parser.add_argument("--rear-view-at", type=float, default=-1.0, metavar="S", help="tap the rear-view button at this time")
     parser.add_argument("--reset-view-at", type=float, default=-1.0, metavar="S", help="tap the reset-view button at this time")
     parser.add_argument("--next-view-at", type=float, nargs="*", default=[], metavar="S", help="tap the next-view button at these times")
+    parser.add_argument("--phones", type=int, default=0, metavar="N", help="act like N current iPhones at once; only --host, --port, --rate, --seconds and --still apply")
     args = parser.parse_args()
+    if args.phones > 0:
+        several(args)
+        return
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setblocking(False)

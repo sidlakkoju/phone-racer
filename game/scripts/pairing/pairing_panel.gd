@@ -9,6 +9,14 @@ const LINE_H := 20.0
 const MAX_TEXT_WIDTH := 448.0
 const PAD := 26.0
 
+## Set while adding players, to show who is connected.
+var players: LocalPlayers:
+	set(value):
+		if players != value:
+			players = value
+			refresh()
+
+var _phones := 0
 var _qr: QrCode
 var _font: Font
 var _hint_lines: PackedStringArray = []
@@ -44,9 +52,22 @@ func refresh() -> void:
 	_hint_lines = Graphite.wrap(hint, _font, TEXT_SIZE, _width)
 	_host_lines = Graphite.wrap(host_text, _font, TEXT_SIZE, _width)
 	var lines := _hint_lines.size() + _host_lines.size()
-	custom_minimum_size = Vector2(_width + PAD * 2.0, qr_pixels + 104 + LINE_H * lines)
+	custom_minimum_size = Vector2(_width + PAD * 2.0, qr_pixels + 104 + LINE_H * lines + (44.0 if players != null else 0.0))
 	size = custom_minimum_size
 	queue_redraw()
+
+
+func _process(_delta: float) -> void:
+	if players != null and _mask() != _phones:
+		_phones = _mask()
+		queue_redraw()
+
+
+func _mask() -> int:
+	var mask := 0
+	for p in players.phones():
+		mask |= 1 << p.index
+	return mask
 
 
 func _draw() -> void:
@@ -55,7 +76,7 @@ func _draw() -> void:
 	var r := Rect2(Vector2.ZERO, size)
 	_glass.panel(r, 32.0)
 	Graphite.outline(self, r, Graphite.HAIRLINE, 32.0)
-	Graphite.text(self, Vector2(PAD, 50), "PAIR YOUR IPHONE", Graphite.display(), 24, Graphite.TEXT)
+	Graphite.text(self, Vector2(PAD, 50), "PAIR YOUR IPHONE" if players == null else "ADD A PLAYER", Graphite.display(), 24, Graphite.TEXT)
 	var origin := Vector2(PAD + (_width - qr_pixels) * 0.5, 70)
 	Graphite.pill(self, Rect2(origin, Vector2(qr_pixels, qr_pixels)), Color.WHITE, 18.0)
 	if _qr:
@@ -67,6 +88,18 @@ func _draw() -> void:
 	for line in _host_lines:
 		draw_string(_font, Vector2(PAD, text_y), line, HORIZONTAL_ALIGNMENT_LEFT, _width, TEXT_SIZE, Graphite.DIM)
 		text_y += LINE_H
+	if players != null:
+		_draw_players(text_y + 18)
+
+
+func _draw_players(y: float) -> void:
+	for p in players.list:
+		var c := Vector2(PAD + 9 + p.index * 28, y)
+		if p.receiver.connected:
+			draw_circle(c, 9.0, p.color(), true, -1.0, true)
+		else:
+			draw_circle(c, 8.0, Graphite.FAINT, false, 2.0, true)
+	Graphite.text(self, Vector2(PAD + 124, y + 6), "%d of %d connected" % [players.phones().size(), LocalPlayers.MAX], Graphite.mono(700), 16, Graphite.TEXT)
 
 
 func _draw_qr(origin: Vector2) -> void:

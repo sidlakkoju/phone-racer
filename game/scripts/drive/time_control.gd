@@ -12,6 +12,8 @@ const STATE_INTERVAL := 0.2
 const FAST_AFTER := 2.0
 const RESUME_THROTTLE := 0.3
 const ARM_THROTTLE := 0.1
+## Physics ticks between looks at what to tell the phones of players 2 to 4.
+const OTHERS_STRIDE := 6
 
 var drive: DriveScene
 var paused := false
@@ -22,11 +24,12 @@ var playhead := 0.0
 var hold_rewind := false
 
 var _history: Array[Dictionary] = []
-var _last_buttons := 0
+var _last_buttons := PackedInt32Array([0, 0, 0, 0])
 var _held_for := 0.0
 var _throttle_armed := false
-var _state_timer := 0.0
-var _sent := ""
+var _state_timers := PackedFloat32Array([0, 0, 0, 0])
+var _sent := PackedStringArray(["", "", "", ""])
+var _first_empty := 0.0
 
 
 func _ready() -> void:
@@ -91,14 +94,23 @@ func clear() -> void:
 func _physics_process(delta: float) -> void:
 	var receiver := drive.receiver
 	var buttons := receiver.buttons if receiver.connected else 0
-	var pressed := buttons & ~_last_buttons
-	_last_buttons = buttons
+	var pressed := 0
+	for p in drive.players.list:
+		var held := p.receiver.buttons if p.receiver.connected else 0
+		pressed |= held & ~_last_buttons[p.index]
+		_last_buttons[p.index] = held
+	_fill_first_seat(delta)
 	if drive.menu.active or drive.tuning_panel.visible:
 		_send_state(delta)
 		return
 	if pressed & BUTTON_PAUSE:
 		toggle_pause()
 	var key_rewind := Input.is_physical_key_pressed(KEY_BACKSPACE) and not drive.tuning_panel.visible
+	# It would take the others back too.
+	var shared := drive.players.playing().size() > 1
+	if shared and not rewinding and not _history.is_empty():
+		_history.clear()
+		drive.race.clear_states()
 	var want_rewind := (buttons & BUTTON_REWIND) != 0 or key_rewind or hold_rewind
 	if want_rewind and not _history.is_empty():
 		_rewind_step(delta)
@@ -108,14 +120,27 @@ func _physics_process(delta: float) -> void:
 		_watch_throttle()
 	if not get_tree().paused:
 		frame += 1
-		if frame % STRIDE == 0:
+		if frame % STRIDE == 0 and not shared:
 			_capture()
 	_send_state(delta)
 
 
+## Someone has to be able to use the menu once player 1's phone has gone.
+func _fill_first_seat(delta: float) -> void:
+	_first_empty = 0.0 if drive.receiver.connected or not drive.menu.active else _first_empty + delta
+	if _first_empty * 1e6 < PhoneReceiver.AWAY_USEC:
+		return
+	for p in drive.players.list:
+		if p.receiver.connected:
+			_first_empty = 0.0
+			p.seen = -1
+			p.receiver.release()
+			return
+
+
 func _watch_throttle() -> void:
 	var throttle := drive.receiver.throttle if drive.receiver.connected else 0.0
-	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
+	if Input.is_physical_key_pressed(KEY_W) or (Input.is_physical_key_pressed(KEY_UP) and not drive.debugging_split()):
 		throttle = 1.0
 	if throttle < ARM_THROTTLE:
 		_throttle_armed = true
@@ -219,32 +244,57 @@ func _restore(snap: Dictionary) -> void:
 
 
 func _send_state(delta: float) -> void:
-	var receiver := drive.receiver
-	if not receiver.connected or receiver.peer_ip == "":
-		return
-	var body := JSON.stringify({
-		"rocket": drive.car.fuel_percent() if drive.rocket_available() else -1,
-		"pilot": drive.car.pilot_mode(),
+	var one := drive.receiver
+	if one.connected and one.peer_ip != "":
+		_send(0, one, delta, {
+			"rocket": drive.car.fuel_percent() if drive.rocket_available() else -1,
+			"pilot": drive.car.pilot_mode(),
+			"flight_stick": true,
+			"absolute_roll": true,
+			"paused": paused,
+			"nav": drive.menu.phone_screen(),
+			"rewinding": rewinding,
+			"history": snappedf(history_seconds(), 0.1),
+			"race": drive.race.in_race(),
+			"frozen_after_rewind": frozen,
+			"line": drive.line_view.visible,
+			"ai_text": drive.ai_tuner.status_text(),
+			"watching": drive.watched.name if drive.watched != null else "",
+			"overlay": drive.planner_view.visible,
+			"hot_lap": drive.race.hot_lap,
+			"menu": drive.menu.screen,
+			"garage": drive.in_garage_panel(),
+			"camera": drive.camera.mode_name(),
+		})
+	for p in drive.players.list:
+		if p.index > 0 and p.receiver.connected and p.receiver.peer_ip != "" \
+				and Engine.get_physics_frames() % OTHERS_STRIDE == p.index:
+			_send(p.index, p.receiver, delta * OTHERS_STRIDE, _state_for(p))
+
+
+## Players 2 to 4 keep the driving controls: `nav` is empty even while player 1 is in the
+## menu, and without `menu` the app turns off its Main menu button.
+func _state_for(p: LocalPlayer) -> Dictionary:
+	var driving := p.playing and not drive.menu.active
+	var view := "Waiting for player 1" if drive.menu.active else "In the next race"
+	return {
+		"rocket": p.car.fuel_percent() if driving and p.car.definition.id == "roadster" else -1,
+		"pilot": p.car.pilot_mode() if driving else 0,
 		"flight_stick": true,
 		"absolute_roll": true,
 		"paused": paused,
-		"nav": drive.menu.phone_screen(),
-		"rewinding": rewinding,
-		"history": snappedf(history_seconds(), 0.1),
+		"nav": "",
+		"history": 0.0,
 		"race": drive.race.in_race(),
-		"frozen_after_rewind": frozen,
-		"line": drive.line_view.visible,
-		"ai_text": drive.ai_tuner.status_text(),
-		"watching": drive.watched.name if drive.watched != null else "",
-		"overlay": drive.planner_view.visible,
-		"hot_lap": drive.race.hot_lap,
-		"menu": drive.menu.screen,
-		"garage": drive.in_garage_panel(),
-		"camera": drive.camera.mode_name(),
-	})
-	_state_timer -= delta
-	if body == _sent and _state_timer > 0.0:
+		"camera": p.camera.mode_name() if driving else view,
+	}
+
+
+func _send(i: int, receiver: PhoneReceiver, delta: float, state: Dictionary) -> void:
+	var body := JSON.stringify(state)
+	_state_timers[i] -= delta
+	if body == _sent[i] and _state_timers[i] > 0.0:
 		return
-	_sent = body
-	_state_timer = STATE_INTERVAL
+	_sent[i] = body
+	_state_timers[i] = STATE_INTERVAL
 	receiver.send_message(receiver.peer_ip, receiver.peer_port, TYPE_STATE, body.to_utf8_buffer())

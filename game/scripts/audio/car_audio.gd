@@ -77,6 +77,8 @@ class PauseGate extends Node:
 var car: Car
 var subject: Car
 var race: RaceDirector
+## Everyone at this computer, whose cars are heard outside a race too.
+var players: LocalPlayers
 var feedback: CarFeedback
 var tuning: AudioTuning
 var engine: EngineSound
@@ -323,6 +325,11 @@ func _update_opponents(delta: float) -> void:
 			if c.car != subject and is_instance_valid(c.car):
 				others.append(c.car)
 				indices.append(c.idx)
+	if players != null and camera != null:
+		for p in players.playing():
+			if p.car != subject and not others.has(p.car):
+				others.append(p.car)
+				indices.append(p.track_index)
 	if camera != null:
 		var pos := camera.global_position
 		if _listener_valid and delta > 0.0:
@@ -347,6 +354,11 @@ func _update_opponents(delta: float) -> void:
 			var source := other.global_transform * Vector3(0, SOURCE_HEIGHT, other.tuning.wheelbase * 0.5)
 			var rel := basis_inv * (other.linear_velocity - _listener_velocity)
 			var local := inv * source
+			# Everyone at a split screen hears their own car from their own camera.
+			var own := players.player_of(other) if players != null and players.splitting() else null
+			if own != null:
+				local = own.camera.global_transform.affine_inverse() * source
+				rel = Vector3.ZERO
 			_mixer.set_voice(i, local, rel, other.engine_rpm, other.engine_load, other.input_throttle, other.limiter, _squeal(other), absf(other.speed), other.visible)
 			if acoustics != null:
 				var distance := maxf(local.length(), 1.0)

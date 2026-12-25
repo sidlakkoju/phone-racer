@@ -12,11 +12,18 @@ var _car_probe: ReflectionProbe
 var _static: Array[ReflectionProbe] = []
 var _cars: Array = []
 var _marked: Node3D
+## Other cars to show in the watched car's detail: those of players 2 to 4.
+var _heroes: Array[Car] = []
 
 
 func _init() -> void:
 	name = "GraphicsRig"
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+
+
+func set_heroes(cars: Array[Car]) -> void:
+	_heroes = cars
+	_marked = null
 
 
 func apply_graphics() -> void:
@@ -75,6 +82,6 @@ func _process(delta: float) -> void:
 		_marked = watched
 		for c: Node in _cars:
 			if is_instance_valid(c):
-				Graphics.apply_car(c, c == watched)
+				Graphics.apply_car(c, c == watched or c in _heroes)
 	if _car_probe != null and is_instance_valid(watched):
 		_car_probe.global_position = watched.get_global_transform_interpolated().origin + Vector3.UP * PROBE_HEIGHT

@@ -21,6 +21,8 @@ var settings: RaceSettings
 var competitors: Array[Competitor] = []
 var player: Competitor
 var player_car: Car
+## The cars of players 2 to 4 (LocalPlayers) in this race.
+var other_cars: Array[Car] = []
 var state := State.PRACTICE
 var race_clock := 0.0
 var laps := 3
@@ -132,14 +134,15 @@ func _sync_speeds() -> void:
 	line_built.emit()
 
 
-func start_race(player_target: Car, ai_tuning: CarTuning = null) -> void:
+func start_race(player_target: Car, ai_tuning: CarTuning = null, others: Array[Car] = []) -> void:
 	end_race()
 	player_car = player_target
+	other_cars = others
 	var base_tuning: CarTuning = player_car.tuning if player_car != null else (ai_tuning if ai_tuning != null else CarTuning.new())
 	build_line(base_tuning)
 	laps = int(settings.laps)
 	level = settings.ai_level
-	native.start_race(seed_value, settings.laps, settings.ai_level, settings.opponents, bot_level, player_car != null)
+	native.start_race_with(seed_value, settings.laps, settings.ai_level, settings.opponents, bot_level, 1 + others.size() if player_car != null else 0)
 	_spawn(base_tuning, false)
 	race_started.emit()
 
@@ -167,7 +170,11 @@ func _spawn(base_tuning: CarTuning, ghost: bool) -> void:
 		c.name = native.name(i)
 		c.is_player = native.is_player(i)
 		var has_driver := native.has_driver(i)
-		if c.is_player and player_car != null:
+		var human := native.human_index(i)
+		if human > 0:
+			c.car = other_cars[human - 1]
+			c.color = c.car.body_color
+		elif c.is_player and player_car != null:
 			player = c
 			c.car = player_car
 			c.color = player_car.body_color
@@ -213,6 +220,9 @@ func end_race() -> void:
 	_ai_cars.clear()
 	if player_car != null:
 		player_car.hold = false
+	for car in other_cars:
+		car.hold = false
+	other_cars = []
 	competitors.clear()
 	finish_order.clear()
 	player = null
@@ -369,6 +379,13 @@ func _teleport(c: Competitor) -> void:
 
 func ai_cars() -> Array[Car]:
 	return _ai_cars
+
+
+func competitor_of(car: Car) -> Competitor:
+	for c in competitors:
+		if c.car == car:
+			return c
+	return null
 
 
 func save_state(frame: int) -> void:

@@ -541,7 +541,8 @@ func _process(delta: float) -> void:
 
 
 func _mast_key(i: int, at: Vector3) -> float:
-	return at.distance_squared_to(masts[i][0]) * 1000.0 / float(masts[i][3])
+	var near := at.distance_squared_to(masts[i][0]) if View3D.eyes.is_empty() else View3D.near2(masts[i][0])
+	return near * 1000.0 / float(masts[i][3])
 
 
 func _place_spots(at: Vector3) -> void:

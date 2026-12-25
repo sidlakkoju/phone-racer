@@ -76,7 +76,8 @@ func _process(delta: float) -> void:
 			_clear()
 		return
 	var camera := get_viewport().get_camera_3d()
-	if not car.is_visible_in_tree() or camera == null or camera.global_position.distance_squared_to(car.global_position) > RANGE * RANGE:
+	if not car.is_visible_in_tree() or camera == null or (camera.global_position.distance_squared_to(car.global_position) > RANGE * RANGE \
+			and (View3D.eyes.is_empty() or View3D.near2(car.global_position) > RANGE * RANGE)):
 		_clear()
 		return
 	var speed := car.linear_velocity.length()
