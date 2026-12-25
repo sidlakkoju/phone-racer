@@ -18,6 +18,7 @@ func items() -> Array:
 	return [
 		["resume", "Resume"],
 		["restart", _restart_title()],
+		["line", "Racing line · %s" % ("On" if drive.line_view.visible else "Off")],
 		["layout", "Edit layout"],
 		["settings", "Settings"],
 		["menu", "Main menu"],
@@ -54,6 +55,8 @@ func choose(id: String) -> void:
 			drive.time.resume()
 		"restart":
 			drive.goto(drive.place)
+		"line":
+			drive.toggle_racing_line()
 		"layout":
 			drive.hud_layout.open()
 		"settings":

@@ -199,7 +199,7 @@ Dynamic Chase starts low and close behind the car, leaning into turns and respon
 | mouse drag, scroll | Look around (hold or lock), pinch | look around and zoom |
 | click a part of any car | | show its card, click again to work it: doors, trunk, wing, bargeboards, front flap, fans, headlights (menu and driving) |
 | X | Reset view | reset the camera |
-| V | road button | racing line |
+| V, or Pause → Racing line | road button | racing line |
 | P, hold Backspace | Pause, Hold to rewind | pause, rewind up to 30 s |
 | R / T | | reset car / go to track |
 | [ ] \ | binoculars | watch the next or previous car, back to yours |
