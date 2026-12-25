@@ -39,6 +39,7 @@ final class SketchStore {
 
     func begin(name: String) {
         retry?.cancel()
+        chunks = []
         stroke = []
         outline = []
         crossings = []
@@ -70,8 +71,9 @@ final class SketchStore {
 
     func send(_ points: [CGPoint], canvas: CGSize) {
         guard points.count >= 8, canvas.width > 1, canvas.height > 1 else {
+            // Drop the loop the computer still holds, or a later length change brings it back.
+            clear()
             stroke = points
-            ok = false
             error = true
             message = "Draw a longer loop."
             return
@@ -91,11 +93,14 @@ final class SketchStore {
     }
 
     func setLength(_ i: Int) {
-        guard Self.lengths.indices.contains(i), i != length else { return }
+        guard !saving, Self.lengths.indices.contains(i), i != length else { return }
         length = i
         lengthChanged = Date()
-        if hasDrawing { waiting = true }
-        link.sendCommand(["op": "menu_sketch_length", "i": i])
+        sendLength()
+        guard !chunks.isEmpty else { return }
+        waiting = true
+        tries = 0
+        retryLater()
     }
 
     func clear() {
@@ -109,6 +114,7 @@ final class SketchStore {
         error = false
         message = ""
         waiting = false
+        saving = false
         link.sendCommand(["op": "menu_sketch_clear"])
     }
 
@@ -144,15 +150,24 @@ final class SketchStore {
         crossings = TrackShape.crossings(m["cross"])
     }
 
+    private func sendLength() {
+        link.sendCommand(["op": "menu_sketch_length", "i": length])
+    }
+
     private func transmit() {
         for chunk in chunks { link.sendCommand(chunk) }
         sentAt = Date()
         tries += 1
+        retryLater()
+    }
+
+    private func retryLater() {
         retry?.cancel()
         retry = Task { [weak self] in
             try? await Task.sleep(for: .seconds(0.9))
             guard let self, !Task.isCancelled, self.waiting else { return }
             if self.tries < 4 {
+                self.sendLength()
                 self.transmit()
             } else {
                 self.waiting = false
