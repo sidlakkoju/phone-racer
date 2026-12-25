@@ -2,7 +2,7 @@ extends SceneTree
 ## Windowed benchmark from pressing Save track on the drawing screen to successfully
 ## clicking Next on the fully built track. Use a fresh user data directory to include
 ## the line cache write, e.g. on Linux:
-##   PHONE_RACER_PORT=0 XDG_DATA_HOME=$(mktemp -d) godot --path game --script res://tests/new_track_bench.gd
+##   PHONE_RACER_PORT=0 tools/isolated.sh godot --path game --script res://tests/new_track_bench.gd
 
 
 func _initialize() -> void:

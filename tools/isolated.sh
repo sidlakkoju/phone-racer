@@ -35,7 +35,6 @@ finish() {
   # A temporary name and a rename, so a run starting now never copies half a file.
   if [[ -d $own/shader_cache ]]; then
     (cd "$own/shader_cache" && find . -type f -newer "$data/started" -print0) | while IFS= read -r -d '' f; do
-      [[ -e $shared/$f ]] && continue
       mkdir -p "$shared/${f%/*}"
       cp --reflink=auto "$own/shader_cache/$f" "$shared/$f.$$" && mv -f "$shared/$f.$$" "$shared/$f"
     done
@@ -45,8 +44,10 @@ finish() {
 }
 trap finish EXIT
 
-XDG_DATA_HOME=$data "$@" &
+# In the background so the traps run at once. That would otherwise cut off its input,
+# and makes it ignore INT, so Ctrl-C stops it with TERM.
+XDG_DATA_HOME=$data "$@" <&0 &
 child=$!
 trap 'kill "$child" 2>/dev/null; wait "$child"; exit 143' TERM HUP
-trap 'kill -INT "$child" 2>/dev/null; wait "$child"; exit 130' INT
+trap 'kill "$child" 2>/dev/null; wait "$child"; exit 130' INT
 wait "$child"
