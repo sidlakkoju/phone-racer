@@ -91,6 +91,19 @@ func _schema_checks() -> void:
 	_check(biggest <= PACKET_LIMIT, "largest tuning packet is %d bytes over %d packets" % [biggest, count])
 
 
+func _reset_checks() -> void:
+	for car in CarCatalog.count():
+		drive.menu.set_value("car", car)
+		drive._refresh_car()
+		drive.schema.nudge(drive.schema.find_row("tire_grip"), 1.0)
+		drive.schema.reset_all()
+		var off: PackedStringArray = []
+		for i in drive.schema.rows.size():
+			if not is_equal_approx(drive.schema.value(i), drive.schema.default_value(i)):
+				off.append("%s %s, not %s" % [drive.schema.field(i), drive.schema.value(i), drive.schema.default_value(i)])
+		_check(off.is_empty(), "Reset all restores the factory %s %s" % [drive.car.definition.id, ", ".join(off)])
+
+
 func _process(_delta: float) -> bool:
 	frames += 1
 	var panel := drive.tuning_panel
@@ -132,6 +145,7 @@ func _process(_delta: float) -> bool:
 			stage = 7
 		7:
 			_check(not panel.visible, "Esc closes the panel")
+			_reset_checks()
 			print("tuning test %s" % ("FAILED" if failed else "passed"))
 			quit(1 if failed else 0)
 	return false

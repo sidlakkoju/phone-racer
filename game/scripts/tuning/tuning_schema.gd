@@ -285,11 +285,16 @@ func default_value(i: int) -> float:
 
 func set_value(i: int, v: float) -> void:
 	var row: Array = rows[i]
-	var target := _target(i)
 	if is_toggle(i):
 		v = 1.0 if v > 0.5 else 0.0
 	else:
 		v = clampf(snappedf(v, float(row[3]) * 0.1), float(row[4]), float(row[5]))
+	_write(i, v)
+
+
+func _write(i: int, v: float) -> void:
+	var row: Array = rows[i]
+	var target := _target(i)
 	if not is_equal_approx(float(target.get(row[2])), v):
 		unsaved = true
 	target.set(row[2], v)
@@ -305,7 +310,8 @@ func nudge(i: int, direction: float, scale := 1.0) -> void:
 
 
 func reset(i: int) -> void:
-	set_value(i, default_value(i))
+	# A factory value can lie outside the slider: the one-speed Roadster never shifts.
+	_write(i, default_value(i))
 
 
 func reset_all() -> void:
