@@ -121,7 +121,9 @@ impl Phone {
     }
 
     fn end(&mut self) -> End {
-        self.relay.take().unwrap().join().unwrap()
+        let relay = self.relay.take().unwrap();
+        eventually("the relay ends", || relay.is_finished());
+        relay.join().unwrap()
     }
 }
 
