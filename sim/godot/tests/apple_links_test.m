@@ -1,3 +1,4 @@
+#import <CoreBluetooth/CoreBluetooth.h>
 #import <Foundation/Foundation.h>
 #import <Network/Network.h>
 #import <arpa/inet.h>
@@ -291,6 +292,161 @@ static void restarts(int rounds) {
     CHECK(slowest < 500, "stop took %.0f ms", slowest);
     CHECK(openFiles() <= files + 2, "files %d, was %d", openFiles(), files);
 }
+
+void racer_links_use_central(void *handle, void *manager);
+void racer_links_on_radio(void *handle, void (^NS_NOESCAPE work)(void));
+
+@interface FakePhone : NSObject {
+@public
+    atomic_int psm;
+}
+@property(weak) id<CBPeripheralDelegate> delegate;
+@end
+@implementation FakePhone
+- (void)openL2CAPChannel:(CBL2CAPPSM)number {
+    psm = number;
+}
+@end
+
+@interface FakeChannel : NSObject
+@property NSInputStream *inputStream;
+@property NSOutputStream *outputStream;
+@end
+@implementation FakeChannel
+@end
+
+@interface FakeRadio : NSObject {
+@public
+    atomic_int scans, pauses, connects, cancels;
+}
+@property(weak) id<CBCentralManagerDelegate> delegate;
+@property CBManagerState state;
+@end
+@implementation FakeRadio
+- (void)scanForPeripheralsWithServices:(NSArray *)services options:(NSDictionary *)options {
+    CHECK(!services && !options, "filtered scan");
+    scans++;
+}
+- (void)stopScan {
+    pauses++;
+}
+- (void)connectPeripheral:(id)phone options:(NSDictionary *)options {
+    (void)phone;
+    (void)options;
+    connects++;
+}
+- (void)cancelPeripheralConnection:(id)phone {
+    (void)phone;
+    cancels++;
+}
+@end
+
+static void advertise(State *s, FakeRadio *radio, FakePhone *phone, const uint8_t *uuid, size_t size) {
+    CBUUID *service = [CBUUID UUIDWithData:[NSData dataWithBytes:uuid length:size]];
+    NSDictionary *advertisement =
+        @{CBAdvertisementDataServiceUUIDsKey: @[[CBUUID UUIDWithString:@"180F"], service]};
+    racer_links_on_radio(s->handle, ^{
+        [radio.delegate centralManager:(id)radio
+                 didDiscoverPeripheral:(id)phone
+                     advertisementData:advertisement
+                                  RSSI:@-50];
+    });
+}
+
+static int bringUp(State *s, FakeRadio *radio, FakePhone *phone, const uint8_t *uuid) {
+    int scans = radio->scans, connects = radio->connects, opens = s->opens;
+    CHECK(eventually(^{ return (bool)(radio->scans > scans || scans == 1); }), "no scan");
+    phone->psm = 0;
+    advertise(s, radio, phone, uuid, 16);
+    CHECK(radio->connects == connects + 1, "connects %d", radio->connects);
+    racer_links_on_radio(s->handle, ^{ [radio.delegate centralManager:(id)radio didConnectPeripheral:(id)phone]; });
+    CHECK(phone->psm == 0x01C3, "psm %x", phone->psm);
+    int pair[2];
+    CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0, "%s", strerror(errno));
+    CFReadStreamRef input;
+    CFWriteStreamRef output;
+    CFStreamCreatePairWithSocket(NULL, pair[1], &input, &output);
+    CFReadStreamSetProperty(input, kCFStreamPropertyShouldCloseNativeSocket, kCFBooleanTrue);
+    FakeChannel *channel = [FakeChannel new];
+    channel.inputStream = CFBridgingRelease(input);
+    channel.outputStream = CFBridgingRelease(output);
+    racer_links_on_radio(s->handle, ^{ [phone.delegate peripheral:(id)phone didOpenL2CAPChannel:(id)channel error:nil]; });
+    CHECK(eventually(^{ return (bool)(s->opens == opens + 1); }), "not opened");
+    expectHello(pair[0]);
+    return pair[0];
+}
+
+static void radio(void) {
+    static State store;
+    State *s = &store;
+    begin(s);
+    FakeRadio *radio = [FakeRadio new];
+    FakePhone *phone = [FakePhone new];
+    uint8_t ours[16] = {0x52, 0x52, 0x43, 0x4C, 0x4B, 0x31, 1, 2, 3, 4, 5, 6, 7, 0xAB, 0x01, 0xC3};
+    uint8_t other[16], prefix[16];
+    memcpy(other, ours, 16);
+    other[13]++;
+    memcpy(prefix, ours, 16);
+    prefix[5]++;
+
+    radio.state = CBManagerStatePoweredOff;
+    racer_links_use_central(s->handle, (__bridge void *)radio);
+    CHECK(radio->scans == 0 && strcmp(s->status[4], "Bluetooth is off") == 0, "%s", s->status[4]);
+    radio.state = CBManagerStatePoweredOn;
+    racer_links_use_central(s->handle, (__bridge void *)radio);
+    CHECK(radio->scans == 1, "scans %d", radio->scans);
+    CHECK(eventually(^{ return (bool)(radio->pauses == 1); }) && radio->scans == 1, "the window doesn't end");
+    CHECK(eventually(^{ return (bool)(radio->scans == 2); }), "no second window");
+
+    advertise(s, radio, phone, other, 16);
+    advertise(s, radio, phone, prefix, 16);
+    advertise(s, radio, phone, ours, 2);
+    CHECK(radio->connects == 0, "connected to another computer's phone");
+
+    int scans = radio->scans;
+    int fd = bringUp(s, radio, phone, ours);
+    CHECK(strcmp(s->status[4], "connected") == 0, "%s", s->status[4]);
+    usleep(900000);
+    CHECK(radio->scans <= scans + 1 && radio->cancels == 0, "scanned %d times while connected", radio->scans - scans);
+    scans = radio->scans;
+    close(fd);
+    uint64_t start = now();
+    CHECK(eventually(^{ return (bool)(radio->scans > scans); }), "no scan after losing the phone");
+    CHECK(now() - start < 200e6 && radio->cancels == 1 && s->closes == 1, "slow rescan");
+
+    fd = bringUp(s, radio, phone, ours);
+    racer_links_disconnect(s->handle, s->conn);
+    CHECK(eventually(^{ return (bool)(radio->cancels == 2); }), "phone kept");
+    scans = radio->scans;
+    usleep(200000);
+    CHECK(radio->scans == scans, "retried a rejected phone at once");
+    close(fd);
+
+    CHECK(eventually(^{ return (bool)(radio->scans > scans); }), "gave up");
+    advertise(s, radio, phone, ours, 16);
+    CHECK(eventually(^{ return (bool)(radio->cancels == 3); }), "a dead connection attempt never ends");
+
+    fd = bringUp(s, radio, phone, ours);
+    int closes = s->closes;
+    radio.state = CBManagerStatePoweredOff;
+    racer_links_use_central(s->handle, (__bridge void *)radio);
+    CHECK(eventually(^{ return (bool)(s->closes == closes + 1); }), "open with the radio off");
+    close(fd);
+    scans = radio->scans;
+    radio.state = CBManagerStatePoweredOn;
+    racer_links_use_central(s->handle, (__bridge void *)radio);
+    CHECK(radio->scans == scans + 1, "no scan with the radio back on");
+
+    fd = bringUp(s, radio, phone, ours);
+    int cancels = radio->cancels;
+    end(s);
+    CHECK(radio->cancels == cancels + 1 && !radio.delegate && !phone.delegate, "phone kept after stop");
+    scans = radio->scans;
+    usleep(700000);
+    CHECK(radio->scans == scans && !s->late, "scans or callbacks after stop");
+    close(fd);
+    printf("fake radio: scan windows, wrong ids, loss, rejection, timeout, radio off and stop behave\n");
+}
 #endif
 
 #ifdef RACER_LINKS_BONJOUR
@@ -363,6 +519,7 @@ int main(int argc, char **argv) {
             exchange(link);
             congestion(link);
         }
+        radio();
         restarts(argc > 1 ? atoi(argv[1]) : 400);
 #elif defined(RACER_LINKS_BONJOUR)
         (void)argc;
