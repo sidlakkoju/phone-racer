@@ -130,7 +130,7 @@ python3 "$root/tools/web/split_pck.py" "$root/tools/web/packs.json" "$out"/index
 if [[ -n $caching ]]; then
   mkdir -p "$web_store"
   : >> "$web_store/lock"
-  if zsystem flock -t 0 -f store_lock "$web_store/lock"; then
+  if zsystem flock -t 0 -f store_lock "$web_store/lock" 2>/dev/null; then
     rm -rf "$web_store"/{new,old}
     if clone "$web_game" "$web_store/new" \
       && find "$web_store/new" -path "$web_store/new/.godot" -prune -o -type f ! -name '*.import' -exec rm -f {} +; then
