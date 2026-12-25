@@ -134,7 +134,7 @@ struct DrawView: View {
             .disabled(!sketch.hasDrawing)
         }
         .padding(10)
-        .grGlass(20, opacity: 0.72)
+        .grGlass(opacity: 0.72)
     }
 
     private var status: some View {
@@ -155,7 +155,7 @@ struct DrawView: View {
         }
         .padding(.horizontal, 14)
         .frame(height: 34)
-        .grGlass(17, opacity: 0.6)
+        .grGlass(opacity: 0.6)
         .animation(.easeOut(duration: 0.2), value: statusText)
     }
 
@@ -236,7 +236,7 @@ struct DrawView: View {
             )
         }
         .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.black.opacity(0.35)))
-        .grGlass(22, opacity: 0.45)
+        .grGlass(opacity: 0.45)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .animation(.easeOut(duration: 0.2), value: sketch.stroke.isEmpty)
     }

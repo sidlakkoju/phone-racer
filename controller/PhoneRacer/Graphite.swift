@@ -15,7 +15,6 @@ enum Gr {
     static let hairline = Color.white.opacity(0.1)
     static let tile = Color(white: 0.141)
     static let well = Color(white: 0.114)
-    static let raised = Color(white: 0.165)
     static let ground = Color(white: 0.067)
 
     static let spring = Animation.spring(response: 0.42, dampingFraction: 0.72)
@@ -53,21 +52,6 @@ struct GrPress: ButtonStyle {
     }
 }
 
-struct GrGlass: ViewModifier {
-    var radius: CGFloat = 20
-    var opacity: Double = 0.62
-
-    func body(content: Content) -> some View {
-        content.background {
-            let shape = RoundedRectangle(cornerRadius: min(radius, 9), style: .continuous)
-            shape.fill(.ultraThinMaterial)
-                .environment(\.colorScheme, .dark)
-                .overlay(shape.fill(Gr.ink.opacity(min(1, opacity + 0.16))))
-                .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
-        }
-    }
-}
-
 extension View {
     func stamp(_ size: CGFloat = 14, selected: Bool = false) -> some View {
         font(Gr.display(size))
@@ -82,8 +66,14 @@ extension View {
             }
     }
 
-    func grGlass(_ radius: CGFloat = 20, opacity: Double = 0.62) -> some View {
-        modifier(GrGlass(radius: radius, opacity: opacity))
+    func grGlass(opacity: Double = 0.62) -> some View {
+        background {
+            let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+            shape.fill(.ultraThinMaterial)
+                .environment(\.colorScheme, .dark)
+                .overlay(shape.fill(Gr.ink.opacity(min(1, opacity + 0.16))))
+                .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+        }
     }
 
     func grLegible() -> some View {
@@ -135,7 +125,6 @@ struct PillList<Item: Identifiable, Row: View>: View {
     let selected: Item.ID?
     var rowHeight: CGFloat = 32
     var spacing: CGFloat = 2
-    var enabled: (Item) -> Bool = { _ in true }
     let onPick: (Item) -> Void
     @ViewBuilder let row: (Item, Bool) -> Row
 
@@ -156,8 +145,6 @@ struct PillList<Item: Identifiable, Row: View>: View {
                         .animation(.easeOut(duration: 0.18), value: on)
                 }
                 .buttonStyle(GrPress(scale: 0.97))
-                .disabled(!enabled(item))
-                .opacity(enabled(item) ? 1 : 0.4)
             }
         }
         .background(alignment: .top) {
@@ -310,7 +297,7 @@ struct RoundIcon: View {
         Image(systemName: systemName)
             .font(.system(size: size * 0.42, weight: weight))
             .frame(width: size, height: size)
-            .grGlass(size / 2)
+            .grGlass()
             .contentShape(Circle())
     }
 }

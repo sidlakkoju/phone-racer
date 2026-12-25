@@ -106,7 +106,6 @@ final class ModelCache: @unchecked Sendable {
 final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRecognizerDelegate {
     let view = SCNView(frame: .zero, options: [SCNView.Option.preferredRenderingAPI.rawValue: SCNRenderingAPI.metal.rawValue])
     private let scene = SCNScene()
-    private let stage = SCNNode()
     private let spinner = SCNNode()
     private let slot = SCNNode()
     private let cameraNode = SCNNode()
@@ -177,29 +176,22 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
         camera.zFar = 400
         camera.wantsHDR = true
         camera.wantsExposureAdaptation = false
-        camera.exposureOffset = 0
         camera.minimumExposure = -2
         camera.maximumExposure = 2
-        camera.bloomIntensity = 0
         cameraNode.camera = camera
         scene.rootNode.addChildNode(cameraNode)
 
-        scene.rootNode.addChildNode(stage)
-        stage.addChildNode(spinner)
+        scene.rootNode.addChildNode(spinner)
         spinner.addChildNode(slot)
 
         let key = SCNLight()
         key.type = .directional
-        key.intensity = 900
         key.castsShadow = false
         keyLight.light = key
-        keyLight.position = SCNVector3(1.5, 9, 2.5)
-        keyLight.look(at: SCNVector3(0, 0, 0))
         scene.rootNode.addChildNode(keyLight)
 
         let fill = SCNLight()
         fill.type = .directional
-        fill.intensity = 250
         fill.color = UIColor(red: 0.85, green: 0.9, blue: 1, alpha: 1)
         fillLight.light = fill
         fillLight.position = SCNVector3(-6, 2.5, -4)
@@ -245,8 +237,6 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
         beam.materials = [beamMaterial]
         beacon.geometry = beam
         beacon.pivot = SCNMatrix4MakeTranslation(0, -30, 0)
-        beacon.castsShadow = false
-        beacon.isHidden = true
         beacon.runAction(.repeatForever(.sequence([.fadeOpacity(to: 0.35, duration: 0.9), .fadeOpacity(to: 1, duration: 0.9)])))
         scene.rootNode.addChildNode(beacon)
 
@@ -336,7 +326,6 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
             if Catalog.modelURL(file) == nil, let fallbackCar {
                 load(file: fallbackCar, track: false) { [weak self] _ in
                     self?.applyStudio()
-                    self?.applyDim()
                 }
                 return
             }
@@ -488,7 +477,6 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
         scene.lightingEnvironment.contents = studioEnvironment
         scene.lightingEnvironment.intensity = 2.2
         scene.background.contents = studioBackground
-        scene.background.intensity = 1
         scene.fogDensityExponent = 0
         scene.fogEndDistance = 0
         scene.fogStartDistance = 0
@@ -509,7 +497,6 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
         }
         scene.lightingEnvironment.contents = skyImages[preset]?.0
         scene.background.contents = skyImages[preset]?.1
-        scene.background.intensity = 1
         switch preset {
         case 1:
             scene.lightingEnvironment.intensity = 1.7
@@ -768,7 +755,7 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
     }
 
     static func studioImage(background: Bool) -> UIImage {
-        let w: CGFloat = background ? 1024 : 1024
+        let w: CGFloat = 1024
         let h: CGFloat = w / 2
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -843,9 +830,7 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
     }
 
     static func drawnStart(_ outline: [SIMD2<Double>]) -> [Double]? {
-        guard let first = outline.first else { return nil }
-        let lift = drawnLift(outline, crossings: [])
-        return [first.x, lift.first ?? 0, first.y]
+        outline.first.map { [$0.x, 0, $0.y] }
     }
 
     static func smoothLoop(_ points: [SIMD2<Double>], perSegment: Int) -> [SIMD2<Double>] {
