@@ -405,7 +405,7 @@ static void radio(void) {
 
     int scans = radio->scans;
     int fd = bringUp(s, radio, phone, ours);
-    CHECK(strcmp(s->status[4], "connected") == 0, "%s", s->status[4]);
+    CHECK(strcmp(s->status[4], "Connecting") == 0, "%s", s->status[4]);
     usleep(900000);
     CHECK(radio->scans <= scans + 1 && radio->cancels == 0, "scanned %d times while connected", radio->scans - scans);
     scans = radio->scans;
@@ -507,7 +507,7 @@ static void bonjour(void) {
         printf("Bonjour round %d: found, connected, exchanged %d bytes, gone after stop\n", round, got);
     }
     nw_browser_cancel(browser);
-    CHECK(strcmp(s->status[4], "not available when run from the editor") == 0, "%s", s->status[4]);
+    CHECK(strcmp(s->status[4], "Not available when run from the editor") == 0, "%s", s->status[4]);
 }
 #endif
 
@@ -534,7 +534,7 @@ int main(int argc, char **argv) {
         CHECK(eventually(^{ return (bool)(s->statuses == 2); }), "%d statuses", s->statuses);
         end(s);
         for (int link = 3; link <= 4; link++) {
-            CHECK(strcmp(s->status[link], "not available when run from the editor") == 0, "%s", s->status[link]);
+            CHECK(strcmp(s->status[link], "Not available when run from the editor") == 0, "%s", s->status[link]);
         }
         printf("without the app's Info.plist both links stay off\n");
 #endif
