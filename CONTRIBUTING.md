@@ -39,6 +39,8 @@ Several people and agents work on this repo at the same time, so every change go
    - Run any other test under `game/tests/` that covers what you changed.
    - For a visual change, capture images of the result. See [Visual changes need images](#visual-changes-need-images).
 
+   Wait for a build, a server or a background job with `tools/wait_for.sh` (`pid`, `cmd`, `file`, `log` or `url`), which returns as soon as it is ready and always ends. Don't loop on `until ! pgrep -f build_web.sh`: the loop's own command line matches the pattern, so it never finishes.
+
 5. **Open a pull request** against `main` with `gh pr create`. Say what changed, why, and how you tested it, including anything you could not test (for example, on a real iPhone). A visual PR must include its images in the description.
 
 6. **Merge it yourself** once it is ready:
