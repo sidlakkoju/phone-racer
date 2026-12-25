@@ -27,13 +27,11 @@ Several people and agents work on this repo at the same time, so every change go
 
 4. **Check your change before opening the PR.**
    - `tools/build_native.sh` builds with no new warnings if you touched `sim/`.
-   - The headless tests pass. Always set `PHONE_RACER_PORT=0`, or the test takes the phone's UDP port from a running game:
+   - The headless tests pass. `tools/test.sh` runs the standard three side by side and sets `PHONE_RACER_PORT=0`, without which a test takes the phone's UDP port from a running game:
 
      ```bash
-     cd game
-     for t in garage_test rewind_test menu_test; do
-       PHONE_RACER_PORT=0 godot --headless --fixed-fps 120 --path . --script res://tests/$t.gd
-     done
+     tools/test.sh                    # garage_test, rewind_test and menu_test
+     tools/test.sh --also rims_test   # those plus the ones that cover your change
      ```
 
    - Run any other test under `game/tests/` that covers what you changed.
