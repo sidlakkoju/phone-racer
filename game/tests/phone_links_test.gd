@@ -117,6 +117,14 @@ func _run() -> void:
 	await _send(lan, _packet(1900, 1.0, 77, 2))
 	_check(is_equal_approx(receiver.throttle, 0.7) and receiver.link == "usb", "another phone can't take over from a live one")
 
+	count = receiver.received
+	for at in [16, 20, 24]:
+		for bad: float in [NAN, INF]:
+			var broken := _packet(1003, 0.2, SESSION, 1)
+			broken.encode_float(at, bad)
+			await _send_quick(usb, broken)
+	_check(receiver.received == count and is_finite(receiver.steer_rad) and is_equal_approx(receiver.throttle, 0.7), "an input that isn't a number is dropped")
+
 	receiver._mutex.lock()
 	receiver._latencies = {}
 	receiver._mutex.unlock()
