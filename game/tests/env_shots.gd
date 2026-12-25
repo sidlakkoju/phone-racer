@@ -76,7 +76,7 @@ func _go() -> void:
 	if OS.get_environment("PRESETS") != "":
 		presets = Array(OS.get_environment("PRESETS").split(",", false)).map(func(v: String) -> int: return v.to_int())
 	for preset: int in presets:
-		var prefix: String = ["", "golden_", "night_"][preset]
+		var prefix: String = ["", "golden_", "night_", "rain_"][preset]
 		_preset(preset)
 		for spot: Array in _spots():
 			var name: String = prefix + spot[0]
@@ -304,7 +304,7 @@ func _cockpit_zoom(name: String) -> void:
 
 func _skyline(name: String) -> void:
 	_place(drive.track.points.size() - 30, 0.0, 0.0)
-	var sun := _sun_dir()
+	var sun := (drive.get_node("ProvingGround") as ProvingGround).lighting.sun.global_basis.z
 	var p := drive.car.global_position + Vector3(0, 1.5, 0)
 	var look := Vector3(sun.x, 0.0, sun.z).normalized()
 	if look.length() < 0.1:
@@ -319,10 +319,3 @@ func _closeup(name: String) -> void:
 	var xf := drive.car.global_transform
 	var pos := xf.origin + xf.basis.x * 3.6 - xf.basis.z * 3.4 + Vector3(0, 1.05, 0)
 	await _camera_shot(name, pos, xf.origin + Vector3(0, 0.55, 0), 45.0, SHOT_FRAMES, 4000.0)
-
-
-func _sun_dir() -> Vector3:
-	for n in drive.get_node("ProvingGround").get_children():
-		if n is DirectionalLight3D:
-			return (n as DirectionalLight3D).global_transform.basis.z
-	return Vector3.FORWARD

@@ -280,15 +280,15 @@ func _race(d: DriveScene) -> void:
 			if OS.get_environment("BENCH_WATCH") != "0":
 				d.watch(1)
 			_sub = 2
+			_sub_n = -1
 			_begin(step_name)
 			_log("STEP %s measuring" % step_name)
 		return
 	if OS.get_environment("BENCH_SHOTS") != "":
 		_shots(d)
 	if step_name == "race_lights":
-		var per := seconds / 3.0
-		var want := int(step_t / per)
-		if want < 3 and want != _sub_n:
+		var want := int(step_t / seconds * Lighting.count())
+		if want < Lighting.count() and want != _sub_n:
 			_sub_n = want
 			var t0 := Time.get_ticks_usec()
 			d.set_lighting(want)

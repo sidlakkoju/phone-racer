@@ -91,7 +91,7 @@ func _finish() -> void:
 	for row in schema.rows:
 		if row[1] == "audio":
 			sound_rows += 1
-	print("tuning rows registered for audio: %d; live engine re-render after changing cylinders to 8: %s (%.0f ms)" % [sound_rows, "swapped" if audio.get("_pending") == null and audio.get("_engine_params")["cylinders"] == 8 else "NOT swapped", audio.bank.render_msec])
+	print("tuning rows registered for audio: %d; CarAudio picked up the change to 8 cylinders: %s" % [sound_rows, "yes" if audio.get("_pending") == null and audio.get("_engine_params")["cylinders"] == 8 else "NO"])
 	var names: PackedStringArray = []
 	for i in AudioServer.bus_count:
 		names.append("%s->%s(%d fx)" % [AudioServer.get_bus_name(i), AudioServer.get_bus_send(i), AudioServer.get_bus_effect_count(i)])
@@ -102,5 +102,9 @@ func _finish() -> void:
 		wav.stereo = true
 		wav.mix_rate = int(AudioServer.get_mix_rate())
 		wav.data = pcm
-		wav.save_to_wav(ProjectSettings.globalize_path(OUT))
+		var path := ProjectSettings.globalize_path(OUT)
+		DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+		if wav.save_to_wav(path) != OK or not FileAccess.file_exists(path):
+			push_error("Could not save " + path)
+			quit(1)
 	drive.queue_free()

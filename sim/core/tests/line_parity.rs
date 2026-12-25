@@ -349,9 +349,7 @@ fn tuned_line_matches_godot() {
 #[test]
 fn tres_float_format_matches_godot() {
     let text = common::data("tune_format.tres");
-    let p = std::env::temp_dir().join(format!("tune_format_{}.tres", std::process::id()));
-    std::fs::write(&p, &text).unwrap();
-    let t = TrackTune::read_tres(&p).unwrap();
+    let t = TrackTune::read_tres(&common::file("tune_format.tres")).unwrap();
     assert_eq!(t.mu, 0.1 + 0.2);
     let ours = t.to_tres();
     let body = |s: &str| s.lines().filter(|l| !l.starts_with('[') && !l.starts_with("script = ")).map(|l| l.to_string()).collect::<Vec<_>>();

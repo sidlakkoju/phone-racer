@@ -11,7 +11,7 @@ pub fn data(name: &str) -> String {
 }
 
 pub fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("racer_tests_{}", std::process::id()));
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(env!("CARGO_CRATE_NAME"));
     std::fs::create_dir_all(&dir).unwrap();
     let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     dir.join(format!("{n}_{name}"))
