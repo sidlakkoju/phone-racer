@@ -15,7 +15,7 @@ final class LinkHub: @unchecked Sendable {
 
     private let lock = NSLock()
     private let queue: DispatchQueue
-    private let session = UInt64.random(in: 1 ... .max)
+    private var session = UInt64.random(in: 1 ... .max)
     private var selector = LinkSelector(now: PhoneLink.nowMicros())
     private var clock = ClockOffset()
     private var events = EventLog()
@@ -54,8 +54,9 @@ final class LinkHub: @unchecked Sendable {
         return LinkKind.allCases.compactMap { kind in all.filter { $0.link == kind }.min { $0.p50Ms < $1.p50Ms } }
     }
 
-    func pair(_ payload: PairingPayload) {
+    func pair(_ payload: PairingPayload, renew: Bool) {
         lock.lock()
+        if renew { session = UInt64.random(in: 1 ... .max) }
         self.payload = payload
         let waiting = suspended
         lock.unlock()

@@ -17,6 +17,7 @@ struct SettingsSheet: View {
     let menu: MenuStore
     let menuAvailable: Bool
     @Binding var flightControls: FlightControls
+    let onConnection: () -> Void
     let onPair: () -> Void
     let onMainMenu: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -49,6 +50,11 @@ struct SettingsSheet: View {
                     footer("Live car, AI and world parameters on the computer.")
                 }
                 Section {
+                    Button {
+                        onConnection()
+                    } label: {
+                        row("Connection", "cable.connector")
+                    }
                     Button {
                         onPair()
                     } label: {

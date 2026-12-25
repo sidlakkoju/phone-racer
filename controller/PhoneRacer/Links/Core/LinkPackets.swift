@@ -21,6 +21,7 @@ enum LinkWire {
     static let typeInput: UInt8 = 1
     static let typeEcho: UInt8 = 2
     static let typeBusy: UInt8 = 9
+    static let typeBye: UInt8 = 10
     static let typeHello: UInt8 = 16
     static let maxMessage = 2048
     static let usbPort: UInt16 = 47802

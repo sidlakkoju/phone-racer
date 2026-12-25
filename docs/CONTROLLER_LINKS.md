@@ -46,6 +46,8 @@ Clock offset: for each echo, `arrival - (sent + received - hold) / 2`. The phone
 
 **Input latency** is `arrival - (event time + offset)`: from the touch or motion sample to the game's receiver. The app's Diagnostics count touches only. The game's log has both.
 
+**Disconnecting:** when the player disconnects the phone in the game, every input from that session is answered with type 10 (bye) on the link it came from. It has the echo's layout. The phone then closes its links and keeps the pairing. It ignores a bye for a packet it sent before the latest pairing. Reconnect, a new scan or an app launch makes a new session, which the game accepts. A phone that doesn't know type 10 stays shut out until its app is launched again, or, without a session, after two seconds of silence. When the phone disconnects, it just closes its links, and the game notices after half a second.
+
 ## Streams (usb, p2p over TCP, ble)
 
 Each message is `u16 length` then the packet. Lengths of 0 or above 2048 close the link. Both ends first send a hello, type 16:
