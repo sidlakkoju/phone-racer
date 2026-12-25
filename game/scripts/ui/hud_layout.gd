@@ -282,7 +282,8 @@ func _input(event: InputEvent) -> void:
 			KEY_ESCAPE: _close(false)
 			KEY_ENTER, KEY_KP_ENTER: _close(true)
 			KEY_TAB:
-				if bases.has(selected):
+				# A drag moves the selected widget, so keep the one it started on.
+				if _pointer == NONE and bases.has(selected):
 					_act("prev" if event.shift_pressed else "next")
 	elif event is InputEventScreenTouch:
 		if event.pressed:
