@@ -220,11 +220,52 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends clang lld pkg-config libwayland-bin libwayland-dev libxkbcommon-dev libx11-dev libxcursor-dev libxinerama-dev libxrandr-dev libxi-dev libgl1-mesa-dev libasound2-dev libpulse-dev libudev-dev libfontconfig1-dev libdbus-1-dev libspeechd-dev
+      # SCons tracks the engine's sources, flags and compiler, but not the headers
+      # that come with the system, so those are part of the object cache's key.
+      - name: Compiler and system headers
+        if: runner.os != 'macOS' && steps.player.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          if [[ $RUNNER_OS == Windows ]]; then
+            ls -d /c/Program\ Files*/Microsoft\ Visual\ Studio/*/*/VC/Tools/MSVC/* /c/Program\ Files*/Windows\ Kits/10/Include/* > toolchain.txt
+          else
+            dpkg-query -W 'clang*' 'lld*' '*-dev' > toolchain.txt
+          fi
+          cat toolchain.txt
+          echo "DLSS_TOOLCHAIN=$(sha256sum < toolchain.txt | cut -c1-16)" >> "$GITHUB_ENV"
+          rm toolchain.txt
+      - name: Compiled engine objects
+        id: objects
+        if: runner.os != 'macOS' && steps.player.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: build/dlss-objects
+          key: dlss-objects-${{ matrix.os }}-${{ env.DLSS_TOOLCHAIN }}-${{ hashFiles('tools/dlss/**') }}
+          restore-keys: dlss-objects-${{ matrix.os }}-${{ env.DLSS_TOOLCHAIN }}-
       - name: Build the Vulkan player with DLSS Super Resolution
         if: runner.os != 'macOS' && steps.player.outputs.cache-hit != 'true'
+        env:
+          PHONE_RACER_DLSS_OBJECTS: build/dlss-objects
         run: |
           python -m pip install scons==4.11.1 zstandard==0.26.0
           python tools/dlss/release.py
+      # Pull requests save theirs too: each push while working on the patches
+      # reuses the last one's objects.
+      - name: Save the compiled engine objects
+        if: runner.os != 'macOS' && steps.player.outputs.cache-hit != 'true' && steps.objects.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: build/dlss-objects
+          key: ${{ steps.objects.outputs.cache-primary-key }}
+      # GitHub drops a cache nobody has read for 7 days, and the patches can go longer
+      # than that without a change.
+      - name: Keep the compiled engine objects from expiring
+        if: runner.os != 'macOS' && github.event_name != 'pull_request' && steps.player.outputs.cache-hit == 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: build/dlss-objects
+          key: dlss-objects-${{ matrix.os }}-latest
+          restore-keys: dlss-objects-${{ matrix.os }}-
       - name: Use the cached Vulkan player
         if: runner.os != 'macOS' && steps.player.outputs.cache-hit == 'true'
         run: python tools/dlss/release.py --cached
