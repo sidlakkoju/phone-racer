@@ -361,7 +361,7 @@ final class ControllerLink: @unchecked Sendable {
         let heard = lastEcho > 0 && now - lastEcho < 1_000_000
         let linked = heard && !busy
         let host = web != nil ? "the browser" : (hosts.isEmpty ? "" : hosts[hostIndex])
-        let paired = web != nil || !hosts.isEmpty
+        let paired = web != nil || hub.isOpen
         return LinkSnapshot(
             steerRad: steer,
             throttle: Double(throttle),
@@ -371,7 +371,7 @@ final class ControllerLink: @unchecked Sendable {
             rttP50Ms: pct(0.5),
             rttP95Ms: pct(0.95),
             rttMaxMs: sorted.last ?? 0,
-            state: heard && busy ? "Another controller is playing" : linked ? "Connected to \(host)" : (paired ? state : "Not paired"),
+            state: heard && busy ? "Another controller is playing" : linked ? (host.isEmpty ? "Connected" : "Connected to \(host)") : (paired ? state : "Not paired"),
             linked: linked,
             motionAvailable: fallbackTimer == nil
         )
@@ -470,7 +470,7 @@ final class ControllerLink: @unchecked Sendable {
         let pitch = orbitPitch
         let zoom = orbitZoom
         let web = self.web
-        if web?.isOpen == true || web == nil && !hosts.isEmpty { sentCount += 1 }
+        if web?.isOpen == true || web == nil && hub.isOpen { sentCount += 1 }
         lock.unlock()
         let input = InputPacket(
             seq: s, sentAt: now, steer: steerValue, throttle: t, brake: b, buttons: buttons,
