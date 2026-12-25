@@ -1,0 +1,38 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/drive/boot_desktop.gd" id="1_boot"]
+[ext_resource type="Script" path="res://scripts/drive/boot_status.gd" id="2_status"]
+[ext_resource type="Texture2D" path="res://ui/boot_splash.png" id="3_splash"]
+
+[node name="BootDesktop" type="CanvasLayer"]
+layer = 100
+script = ExtResource("1_boot")
+
+[node name="Background" type="ColorRect" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.067, 0.067, 0.067, 1)
+
+[node name="Logo" type="TextureRect" parent="Background"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+texture = ExtResource("3_splash")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Status" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("2_status")

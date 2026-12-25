@@ -274,7 +274,7 @@ During a drive, open **Pause → Edit layout**. On desktop, press **P** to pause
 
 ## Layout
 
-- `game/`: Godot project (the Mac game). The main scene is `scenes/drive.tscn`; scripts are under `scripts/`, headless and capture tests under `tests/`.
+- `game/`: Godot project (the Mac game). The game scene is `scenes/drive.tscn`, opened by a small boot scene for each platform (`scenes/boot_*.tscn`); scripts are under `scripts/`, headless and capture tests under `tests/`.
 - `sim/`: Rust core shared by the game and the tools. It covers car physics, track, racing line, AI driver and planner, race director, engine synth and spatial audio. `godot/` is the GDExtension and `tune/` the AI tuner.
 - `controller/`: the SwiftUI iPhone app. The Xcode project is generated from `project.yml` with `xcodegen generate`.
 - `art/`: Blender sources and build scripts for the car and trackside assets, plus audio analysis material.
