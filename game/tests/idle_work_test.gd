@@ -1,7 +1,8 @@
 extends SceneTree
 ## The per-frame work the game skips when it can't change anything: the
 ## playground's parked cars frozen while no car is near, and the AI tuner's
-## key rebuilt only when the tuning changes. Neither may change behaviour.
+## key rebuilt only when the tuning changes. Neither may change behaviour. A tuner that
+## can't start is tried once.
 ##   PHONE_RACER_PORT=0 godot --headless --fixed-fps 120 --path . --script res://tests/idle_work_test.gd
 
 var failures := 0
@@ -79,5 +80,11 @@ func _go() -> void:
 	var cached := (Time.get_ticks_usec() - t0) / 200.0
 	print("tuning key: %.0f us built, %.0f us checked" % [full, cached])
 	_check(cached < full, "checking the cached key is cheaper than building it")
+	# A tuner that can't start, as on the web, isn't asked again. An empty track is refused too.
+	var native := d.track.native
+	d.track.native = NativeTrack.new()
+	tuner._start("can't start")
+	d.track.native = native
+	_check(not tuner.running() and tuner._done_keys.has("can't start"), "a tuner that can't start isn't tried again")
 	print("idle_work_test: %d failures" % failures)
 	quit(1 if failures > 0 else 0)

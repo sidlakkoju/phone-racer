@@ -209,6 +209,9 @@ func _start(key: String) -> void:
 	if _native.start(race.track.native, car.tuning, base, cache, out, THREADS, budget):
 		_active_key = key
 		_active_out = out
+	else:
+		# The web build has no worker threads to tune on. Don't ask again every frame.
+		_done_keys[key] = true
 
 
 func _finish() -> void:
