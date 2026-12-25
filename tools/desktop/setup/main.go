@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gofrs/flock"
 	"github.com/ncruces/zenity"
@@ -102,6 +103,7 @@ func run(silent bool) error {
 		return errors.New("Maintenance is already running. If an update is ready, close the game to apply it.")
 	}
 	defer lock.Unlock()
+	removeStages(filepath.Dir(dest))
 	record := filepath.Join(dir, "installed.json")
 	var old asset
 	if b, e := os.ReadFile(record); e == nil {
@@ -210,7 +212,7 @@ func run(silent bool) error {
 	if err = os.MkdirAll(parent, 0755); err != nil {
 		return err
 	}
-	stage, err := os.MkdirTemp(parent, ".roadster-stage-*")
+	stage, err := os.MkdirTemp(parent, stagePattern)
 	if err != nil {
 		return err
 	}
@@ -239,6 +241,20 @@ func run(silent bool) error {
 		if err = waitForGame(pid); err != nil {
 			return err
 		}
+	}
+	// It may also be open a second time, or while its downloaded setup runs.
+	for {
+		open, e := gameOpen(dest)
+		if e != nil {
+			return e
+		}
+		if !open {
+			break
+		}
+		if err = progress(95, "Ready. Quit Roadster Racing to finish."); err != nil {
+			return err
+		}
+		time.Sleep(time.Second)
 	}
 	if err = progress(98, "Installing"); err != nil {
 		return err
@@ -272,6 +288,18 @@ func run(silent bool) error {
 	}
 	return nil
 }
+
+const stagePattern = ".roadster-stage-*"
+
+// Unpacked copies stay behind if setup is killed, for example by logging out while it
+// waits for the game to close. Call this only while holding the lock.
+func removeStages(parent string) {
+	stages, _ := filepath.Glob(filepath.Join(parent, stagePattern))
+	for _, stage := range stages {
+		os.RemoveAll(stage)
+	}
+}
+
 func copyTool(src, dst string) error {
 	if runtime.GOOS == "darwin" {
 		bundle := func(path string) string { return filepath.Dir(filepath.Dir(filepath.Dir(path))) }

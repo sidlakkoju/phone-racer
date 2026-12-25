@@ -14,3 +14,8 @@ func waitForGame(pid int) error {
 	_, err = windows.WaitForSingleObject(h, windows.INFINITE)
 	return err
 }
+
+// Windows itself refuses to move the folder of a running game.
+func gameOpen(string) (bool, error) {
+	return false, nil
+}
