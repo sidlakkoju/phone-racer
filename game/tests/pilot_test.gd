@@ -25,6 +25,18 @@ func _wait(count: int) -> void:
 		await physics_frame
 
 
+func _land(when: String) -> void:
+	var car := drive.car
+	var vy := 0.0
+	for i in 1200:
+		if car.pilot_mode() == 0:
+			break
+		vy = car.linear_velocity.y
+		await physics_frame
+	var tilt := car.global_basis.y.angle_to(Vector3.UP)
+	_check(car.pilot_mode() == 0 and absf(vy) < 1.0 and tilt < 0.02, "soft, level touchdown %s, %.2f m/s, %.3f rad" % [when, vy, tilt])
+
+
 func _key(code: Key, down: bool) -> void:
 	var e := InputEventKey.new()
 	e.physical_keycode = code
@@ -160,13 +172,7 @@ func _run() -> void:
 	touch._up(1, boost, false)
 	await _wait(3)
 	_check(car.pilot_mode() == 2, "release Boost to resume landing")
-	var vy := 0.0
-	for i in 240:
-		if car.pilot_mode() == 0:
-			break
-		vy = car.linear_velocity.y
-		await physics_frame
-	_check(car.pilot_mode() == 0 and absf(vy) < 1.0, "soft touchdown %.2f m/s" % vy)
+	await _land("after overriding the flare")
 	await _wait(60)
 	_check(car.pilot_mode() == 0 and not car._core.jet_active(), "assist stops on contact")
 
@@ -223,6 +229,49 @@ func _run() -> void:
 	await _wait(4)
 	_check(car._core.flight_telemetry(-1, -1).lift_request == 0.0, "releasing J cuts collective lift")
 	drive.flight_tune.reset()
+
+	# Shove the car while it climbs, rewind, fly on and land.
+	drive.goto("runway")
+	await _wait(130)
+	_check(car.model().actuators.fan_level() > 0.99, "fans run on the ground")
+	_key(KEY_J, true)
+	await _wait(60)
+	_check(car.wheels.all(func(w): return not w.grounded), "all tyres clear")
+	car.apply_torque_impulse(Vector3(220, 370, 110))
+	car.apply_central_impulse(Vector3(500, 0, -200))
+	await _wait(2)
+	_check(car.angular_velocity.length() > 0.05, "shove spins the car")
+	await _wait(34)
+	_check(car.angular_velocity.length() < 0.01 and car.global_basis.y.angle_to(Vector3.UP) > 0.002, "Fly stops the spin and holds the new angle")
+	drive.time.hold_rewind = true
+	await _wait(30)
+	var saved: float = car._core.flight_telemetry(drive.time.displayed_frame(), -1).kg
+	drive.time.hold_rewind = false
+	await _wait(3)
+	_check(car.hover_active() and car._core.nitrogen_kg() == saved, "rewind restores the flight and its gas")
+	var climb := car.linear_velocity.y
+	drive.time.resume()
+	await _wait(30)
+	_check(car.pilot_mode() == 1 and car.linear_velocity.y > climb + 1.0 and car._core.nitrogen_kg() < saved, "the restored flight keeps climbing")
+	_key(KEY_J, false)
+	await _land("after a shove and a rewind")
+	_check(car.model().actuators.fan_level() < 0.05, "fans spin down in flight")
+	await _wait(180)
+	_check(car.model().actuators.fan_level() > 0.99, "fans restart after landing")
+
+	var mass := car.tuning.mass
+	car.tuning.mass = 2350.0
+	car.apply_tuning()
+	drive.goto("runway")
+	await _wait(130)
+	_key(KEY_J, true)
+	await _wait(100)
+	_check(car.linear_velocity.y > 1.0, "lifts the 2350 kg tune")
+	_key(KEY_J, false)
+	await _land("at 2350 kg")
+	car.tuning.mass = mass
+	car.apply_tuning()
+
 	drive.goto("runway")
 	await _wait(130)
 	panel._act("flight", 1)
@@ -293,4 +342,11 @@ func _run() -> void:
 	_check(not drive.rocket_available(), "spectating another car does not control its jets")
 	drive.watch_own()
 	_check(drive.rocket_available(), "returning to the player restores the controls")
+
+	drive.race.settings.car = float(CarCatalog.index_of("gt3rs"))
+	drive.start_mode("free", "playground")
+	drive.goto("runway")
+	await _wait(130)
+	drive.car.start_flight("pilot")
+	_check(drive.car.definition.id == "gt3rs" and not drive.car.hold and not drive.car._core.jet_active(), "other cars stay grounded")
 	quit(1 if failures else 0)

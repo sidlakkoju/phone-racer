@@ -37,7 +37,6 @@ const LESSONS := {
 	"Coast": "Momentum keeps the car climbing. As vertical speed drops, the controller starts the roll.",
 	"Roll": "One side pushes harder to start the roll. The opposite jets brake the spin as the car nears upright.",
 	"Recovery": "The car levels out, then adds lift to slow its descent. The jets cut out when the tyres touch down.",
-	"Landing": "The target moves down to the starting height. The controller slows the descent near wheel contact.",
 }
 
 var drive: DriveScene
@@ -309,10 +308,6 @@ func _draw_feedback() -> void:
 	_label(PAD, 330, "Ground clearance" if sample.phase in ["Flying", "Coasting", "Flare"] else "Height from start", 17, INK)
 	_num(RIGHT, 330, "%.2f m" % sample.height if sample.phase != "Idle" else "—", 19, MINT)
 	_grid(r)
-	if sample.phase == "Hover":
-		var y: float = r.end.y - sample.hover_height / top * r.size.y
-		draw_dashed_line(Vector2(PAD, y), Vector2(RIGHT, y), GOLD, 1.5, 6)
-		_label(31, y - 6, "Target %.1f m" % sample.hover_height, 15, GOLD)
 	var trace := PackedVector2Array()
 	for i in history.size():
 		if not is_finite(history[i]):
@@ -383,9 +378,6 @@ func _lesson() -> void:
 			var actual: Vector3 = sample.rates * (180.0 / PI)
 			message = "Target    %+.0f   /   %+.0f   /   %+.0f\nActual    %+.0f   /   %+.0f   /   %+.0f" % [
 				requested.x, requested.y, requested.z, actual.x, actual.y, actual.z]
-		elif sample.phase == "Hover":
-			title = "Hold the target height"
-			message = "Below target, the car adds lift. Rising too fast, it eases off. In steady hover, lift balances the car’s %.2f kN weight." % (sample.weight / 1000)
 		elif sample.phase == "Roll":
 			title = "Watch the roll torque change sign"
 			message = "A difference in left and right lift starts the spin. Near zero torque the car keeps rolling. Opposite torque slows it down."
@@ -407,11 +399,6 @@ func _lesson() -> void:
 		var m: Vector3 = sample.moments[_selected] / 1000.0
 		message = "%.2f kN applied of %.2f kN available.\nTurning moments about the CG (kN·m)\nPitch %+.2f     Roll %+.2f     Yaw %+.2f" % [
 			output / 1000, rated * sample.limit / 1000, snappedf(m.x, 0.01), snappedf(m.z, 0.01), snappedf(m.y, 0.01)]
-	elif sample.phase == "Hover":
-		var front: float = sample.jets[0] + sample.jets[1]
-		var total: float = front + sample.jets[2] + sample.jets[3]
-		title = "Front lift share   /   %.1f%%" % (100 * front / maxf(total, 1))
-		message = "The front jets sit closer to the centre of gravity (CG). They need more thrust to balance the rear pair’s longer lever arm."
 	elif sample.phase == "Launch":
 		title = "Forward thrust   /   %.1f kN" % (-sample.force.z / 1000.0)
 	elif sample.phase == "Idle":

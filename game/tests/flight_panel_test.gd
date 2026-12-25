@@ -24,6 +24,15 @@ func _key(code: Key, shift := false) -> void:
 		root.push_input(e, true)
 
 
+# Flight reads held keys from Input, which push_input() doesn't update.
+func _fly(down: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = KEY_J
+	e.keycode = KEY_J
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
 func _click(pos: Vector2) -> void:
 	for down in [true, false]:
 		var e := InputEventMouseButton.new()
@@ -49,7 +58,7 @@ func _check_copv() -> void:
 func _physics_process(_dt: float) -> bool:
 	tick += 1
 	var panel := drive.hud.flight_panel
-	if tick in [190, 420, 705, 809, 970, 995]:
+	if tick in [190, 320, 470, 574, 970, 995]:
 		_check_copv()
 	match tick:
 		40:
@@ -66,11 +75,11 @@ func _physics_process(_dt: float) -> bool:
 				return true
 			var d := panel.sample
 			_check(d.phase == "Idle" and d.kg == d.capacity and d.flow == 0 and d.limit == 1, "full shared supply at rest")
-			drive.car.toggle_hover()
-		420:
+			_fly(true)
+		320:
 			var d := panel.sample
-			_check(d.phase == "Hover" and d.allocated and absf(d.height - 1) < 0.04, "controller settles at the target")
-			_check(d.pressure < 1 and d.pressure > d.knee and d.limit == 1, "regulated pressure at hover")
+			_check(d.phase == "Flying" and d.allocated and d.lift_request == 34000 and d.height > 1, "climbs on the requested lift")
+			_check(d.pressure < 1 and d.pressure > d.knee and d.limit == 1, "regulated pressure in flight")
 			_check(d.jets.size() == 10 and d.jets == drive.car._core.jet_forces(), "all ten actuator outputs match the physics tick")
 			var moment := Vector3.ZERO
 			var thrust := 0.0
@@ -102,17 +111,18 @@ func _physics_process(_dt: float) -> bool:
 			_key(KEY_F3)
 		460:
 			_check(panel.page == FlightPanel.Page.JETS, "F3 wraps after Tune")
-		705:
+		470:
 			var d := panel.sample
-			_check(d.kg < d.reserve and d.pressure < d.knee and is_equal_approx(d.limit, d.pressure / d.knee), "pressure limit falls during automatic descent")
+			_check(d.kg < d.reserve and d.pressure < d.knee and is_equal_approx(d.limit, d.pressure / d.knee), "pressure limit falls once the tank is under half full")
 			after_burn = d.kg
+			_fly(false)
 			drive.time.hold_rewind = true
-		809:
+		574:
 			var d := panel.sample
 			_check(d.kg > after_burn and d.jets == drive.car._jet_forces, "rewind reads the displayed sample and its plumes")
 			_check(drive.car._core.nitrogen_kg() == after_burn, "inspecting saved frames leaves live fuel unchanged")
 			drive.time.hold_rewind = false
-		816:
+		581:
 			_check(drive.time.frozen and panel.sample.kg == drive.car._core.nitrogen_kg(), "released rewind keeps the selected telemetry")
 			drive.time.resume()
 			_key(KEY_F, true)
