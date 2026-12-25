@@ -130,21 +130,13 @@ tools/isolated.sh tools/capture.sh res://tests/menu_shots.gd
 PHONE_RACER_PORT=0 tools/isolated.sh godot --headless --fixed-fps 120 --path game --script res://tests/menu_test.gd
 ```
 
-**How to attach images.** `gh` cannot upload images, so push them to a branch named `evidence/<your-branch>` that is never merged. The commands below build that branch from the files alone, without touching your checkout:
+**How to attach images.** `gh` cannot upload images, so push them to a branch named `evidence/<your-branch>` that is never merged:
 
 ```bash
-branch=$(git branch --show-current)
-tree=$(for f in shots/*.png; do
-  printf '100644 blob %s\t%s\n' "$(git hash-object -w "$f")" "$(basename "$f")"
-done | git mktree)
-git push --force origin "$(git commit-tree "$tree" -m "Evidence for $branch"):refs/heads/evidence/$branch"
+tools/evidence.sh shots/*.png
 ```
 
-Then link each image in the PR description:
-
-```markdown
-![Cockpit, golden hour](https://raw.githubusercontent.com/sidlakkoju/phone-racer/evidence/<your-branch>/cockpit_golden.png)
-```
+It leaves your checkout alone, keeps the images already on that branch, and prints a Markdown link for each file. Paste those into the PR description with a caption.
 
 Keep the evidence branch after merging, so the links keep working.
 
