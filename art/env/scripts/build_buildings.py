@@ -1785,6 +1785,7 @@ def main(render_only=None, do_render=True):
     for k, v in cols.items():
         print('CATALOG\t"%s": %s,' % (k, gd_boxes(v)))
     fam.export()
+    fam.save()
     if do_render:
         shots = {
             "pit_building": dict(car=(22, -7, 0), cam=(-28, -48, 9), target=(44, 4, 7), lens=28, verge=False, **{"with": [("pit_wall", (0, -16, 0)), ("paddock", (0, D, 0))]},
@@ -1805,7 +1806,6 @@ def main(render_only=None, do_render=True):
             "flag_pole": dict(car=(2.5, -3.5, 0), cam=(-6, -15, 1.7), target=(1.0, 0, 4.2), lens=30),
         }
         render_family(fam, shots, render_only)
-    fam.save()
 
 
 if __name__ == "__main__":

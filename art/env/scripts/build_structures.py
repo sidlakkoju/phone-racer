@@ -1,7 +1,7 @@
 """Bridge and tunnel kit for drawn tracks (game/scripts/world/track_structures.gd).
 
     python art/env/scripts/texgen_structures.py
-    blender -b --factory-startup -P art/env/scripts/build_structures.py
+    blender -b --factory-startup --python-exit-code 1 -P art/env/scripts/build_structures.py
 
 Every piece is a 2 m module that TrackStructures tiles along a run and bends between the
 joint frames at its two ends (RunBend), so one kit fits any span, skew, bank and crest

@@ -100,6 +100,7 @@ def main(do_render=True):
     for k, v in st.items():
         print("STAT", k, v["tris"], v["dims"])
     fam.export()
+    fam.save()
     if do_render:
         shots = {
             "braking_board_200": dict(car=(-7.5, -4.6, 0), cam=(-10.5, -1.6, 1.2), target=(0, -0.3, 1.1), lens=40, verge_y=-1.2,
@@ -113,7 +114,6 @@ def main(do_render=True):
             "sponsor_board_4": dict(car=(2.0, -3.9, 0), cam=(9.0, 4.2, 2.0), target=(3, 0.3, 0.6), lens=35),
         }
         render_family(fam, shots)
-    fam.save()
 
 
 if __name__ == "__main__":

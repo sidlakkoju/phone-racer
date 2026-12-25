@@ -56,4 +56,4 @@ for fam in ("barriers", "signage", "buildings", "venues", "structures"):
         out += ["- **Special meshes:** " + ", ".join(sp), ""]
 while out and not out[-1]:
     out.pop()
-open(ASSETS, "w").write("\n".join(out))
+open(ASSETS, "w").write("\n".join(out) + "\n")
