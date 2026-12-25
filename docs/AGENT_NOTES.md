@@ -16,5 +16,5 @@ Read this before your first change. The workflow is in [CONTRIBUTING.md](../CONT
 ## Game
 
 - **Frame-rate policy:** visual fidelity first. The target is 120 fps, 100 is acceptable, and 60 fps including 1% lows is the hard floor. Measure with `tests/race_fps.gd`, fullscreen at native resolution, with the screen unlocked and nothing else rendering. Godot reports no GPU time on Metal, so use Xcode's Metal System Trace for per-pass costs.
-- **AI tuning depends on the car.** Each car has its own tune in `game/ai/<car>/`: the GT3 RS and the Roadster at tyre grip 1.30, plus a grip table. Rerun `CAR=<car> INSTALL=1 tools/tune_track.sh` after changing that car or the track; a car without a tune drives on untuned defaults and runs wide.
+- **AI tuning depends on the car.** Each car has its own tune in `game/ai/<car>/`: the GT3 RS and the Roadster at tyre grip 1.30, plus a grip table. Rerun `CAR=<car> tools/tune_track.sh` after changing that car or the track; a car without a tune drives on untuned defaults and runs wide.
 - **Physics interpolation is on project-wide.** MultiMesh instances that are rewritten every frame need `physics_interpolation_mode = OFF`, or they ghost between positions.
