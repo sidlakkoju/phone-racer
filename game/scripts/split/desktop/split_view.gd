@@ -79,25 +79,6 @@ func pane(index: int) -> Rect2:
 	return drive.get_viewport().get_visible_rect()
 
 
-## The cameras the world is drawn through now. Code that keeps lights or effects near the
-## viewer asks for the closest of these.
-func eyes() -> Array[Camera3D]:
-	var out: Array[Camera3D] = []
-	for p in _panes:
-		out.append(p.camera)
-	return out
-
-
-## The squared distance from a point to the nearest camera on screen.
-static func near2(at: Vector3, main: Camera3D) -> float:
-	var best := at.distance_squared_to(main.global_position)
-	var drive := DriveScene.current
-	if is_instance_valid(drive) and drive.split != null and drive.split.active:
-		for p in drive.split._panes:
-			best = minf(best, at.distance_squared_to(p.camera.global_position))
-	return best
-
-
 func _start() -> void:
 	active = true
 	_back = ColorRect.new()
@@ -129,6 +110,7 @@ func _stop() -> void:
 
 
 func _exit_tree() -> void:
+	View3D.eyes.clear()
 	if active and get_tree().root != null:
 		_rest_root(false)
 		_resume_desktop()
@@ -225,11 +207,13 @@ func _add_pane() -> void:
 	p.picture.texture = p.viewport.get_texture()
 	add_child(p.picture)
 	_panes.append(p)
+	View3D.eyes.append(p.camera)
 	_graphics_key = []
 
 
 func _drop_pane() -> void:
 	var p: Pane = _panes.pop_back()
+	View3D.eyes.erase(p.camera)
 	p.picture.free()
 	p.viewport.free()
 
@@ -265,9 +249,11 @@ func _process(_delta: float) -> void:
 
 
 ## A wide, low pane would show a tiny car between stretched edges, and a narrow one a car
-## without its surroundings. Splitting the change between height and width fixes both.
+## without its surroundings, so the lens gives up some height or width for the other. Wide
+## panes give up less, or the car's wheels would drop out of the picture.
 static func pane_fov(fov: float, aspect: float) -> float:
-	return rad_to_deg(2.0 * atan(tan(deg_to_rad(fov) * 0.5) * sqrt(LENS_ASPECT / aspect)))
+	var k := LENS_ASPECT / aspect
+	return rad_to_deg(2.0 * atan(tan(deg_to_rad(fov) * 0.5) * pow(k, 0.5 if k > 1.0 else 0.25)))
 
 
 # The desktop's traced lighting and its puddle mirror follow one camera (view_3d()), and
