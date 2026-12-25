@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <Network/Network.h>
 #import <arpa/inet.h>
 #import <mach/mach.h>
 #import <netinet/tcp.h>
@@ -292,6 +293,68 @@ static void restarts(int rounds) {
 }
 #endif
 
+#ifdef RACER_LINKS_BONJOUR
+static nw_parameters_t peerToPeer(void) {
+    nw_parameters_t parameters = nw_parameters_create_secure_tcp(
+        NW_PARAMETERS_DISABLE_PROTOCOL, ^(nw_protocol_options_t options) { nw_tcp_options_set_no_delay(options, true); });
+    nw_parameters_set_include_peer_to_peer(parameters, true);
+    return parameters;
+}
+
+static void bonjour(void) {
+    static State store;
+    State *s = &store;
+    dispatch_queue_t queue = dispatch_queue_create("client", DISPATCH_QUEUE_SERIAL);
+    nw_browser_t browser = nw_browser_create(
+        nw_browse_descriptor_create_bonjour_service("_roadster-link._tcp", NULL), peerToPeer());
+    __block nw_endpoint_t found = nil;
+    __block atomic_int seen = 0;
+    nw_browser_set_queue(browser, queue);
+    nw_browser_set_browse_results_changed_handler(
+        browser, ^(nw_browse_result_t old, nw_browse_result_t new, bool complete) {
+            (void)complete;
+            bool added = nw_browse_result_get_changes(old, new) & nw_browse_result_change_result_added;
+            nw_endpoint_t endpoint = nw_browse_result_copy_endpoint(added ? new : old);
+            if (strcmp(nw_endpoint_get_bonjour_service_name(endpoint), "01020304050607ab") != 0) return;
+            if (added) found = endpoint;
+            seen = added;
+        });
+    nw_browser_start(browser);
+    for (int round = 1; round <= 3; round++) {
+        begin(s);
+        CHECK(eventually(^{ return (bool)(seen == 1); }), "not found, status: %s", s->status[3]);
+        nw_connection_t client = nw_connection_create(found, peerToPeer());
+        __block atomic_int got = 0;
+        __block atomic_bool ready = false;
+        nw_connection_set_queue(client, queue);
+        nw_connection_set_state_changed_handler(client, ^(nw_connection_state_t state, nw_error_t error) {
+            (void)error;
+            if (state == nw_connection_state_ready) ready = true;
+        });
+        nw_connection_start(client);
+        CHECK(eventually(^{ return (bool)ready; }), "didn't connect");
+        uint8_t bytes[88] = {7};
+        nw_connection_send(client, dispatch_data_create(bytes, sizeof bytes, NULL, DISPATCH_DATA_DESTRUCTOR_DEFAULT),
+                           NW_CONNECTION_DEFAULT_MESSAGE_CONTEXT, true, ^(nw_error_t error) { (void)error; });
+        nw_connection_receive(client, 7 + 88, 7 + 88,
+                              ^(dispatch_data_t content, nw_content_context_t context, bool complete, nw_error_t error) {
+                                  (void)context;
+                                  (void)complete;
+                                  (void)error;
+                                  got = content ? (int)dispatch_data_get_size(content) : -1;
+                              });
+        CHECK(eventually(^{ return (bool)(got != 0); }) && got == 7 + 88, "got %d", got);
+        end(s);
+        CHECK(eventually(^{ return (bool)(seen == 0); }), "still advertised after stop");
+        nw_connection_cancel(client);
+        CHECK(!s->late && s->opens == 1, "late %d opens %d", s->late, s->opens);
+        printf("Bonjour round %d: found, connected, exchanged %d bytes, gone after stop\n", round, got);
+    }
+    nw_browser_cancel(browser);
+    CHECK(strcmp(s->status[4], "not available when run from the editor") == 0, "%s", s->status[4]);
+}
+#endif
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         setlinebuf(stdout);
@@ -301,6 +364,10 @@ int main(int argc, char **argv) {
             congestion(link);
         }
         restarts(argc > 1 ? atoi(argv[1]) : 400);
+#elif defined(RACER_LINKS_BONJOUR)
+        (void)argc;
+        (void)argv;
+        bonjour();
 #else
         (void)argc;
         (void)argv;

@@ -10,6 +10,17 @@ build() {
     "$root/sim/godot/src/links/apple_links.m" "$root/sim/godot/tests/apple_links_test.m" \
     -framework Foundation -framework Network -framework CoreBluetooth -o "$out/$1"
 }
+bonjour() {
+  cat > "$out/bonjour.plist" <<'P'
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.phoneracer.linktest</string>
+<key>NSBonjourServices</key><array><string>_roadster-link._tcp</string></array></dict></plist>
+P
+  build bonjour -DRACER_LINKS_BONJOUR -Wl,-sectcreate,__TEXT,__info_plist,"$out/bonjour.plist" && "$out/bonjour"
+}
+if [[ ${1:-} == --bonjour ]]; then
+  bonjour
+  exit
+fi
 editor() { build editor && "$out/editor" }
 address() { build address -DRACER_LINKS_LOOPBACK -fsanitize=address,undefined && "$out/address" 100 }
 thread() { build thread -DRACER_LINKS_LOOPBACK -fsanitize=thread && "$out/thread" 100 }
