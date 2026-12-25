@@ -46,6 +46,13 @@ Several people and agents work on this repo at the same time, so every change go
 
    - Run any other test under `game/tests/` that covers what you changed.
    - For a visual change, capture images of the result. See [Visual changes need images](#visual-changes-need-images).
+   - Start anything heavy through `tools/heavy.py`, which waits until the computer has room, so several agents don't run it out of memory. The build scripts already do. Give the memory it needs at its peak: about 6 GB for a rendered capture, 4 for a Rust build, 3 for a first import and 1 for a headless test.
+
+     ```bash
+     tools/heavy.py --gb 6 godot --path game --script res://tests/env_shots.gd
+     ```
+
+     Exit code 75 means there was no room and nothing ran. Try again later.
 
    Wait for a build, a server or a background job with `tools/wait_for.sh` (`pid`, `cmd`, `file`, `log` or `url`), which returns as soon as it is ready and always ends. Don't loop on `until ! pgrep -f build_web.sh`: the loop's own command line matches the pattern, so it never finishes.
 

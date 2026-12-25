@@ -59,7 +59,8 @@ log="$root/sim/target/web-patch/cargo.log"
 # No debug info on the web: the release profile's line tables make rustc link with
 # --profiling-funcs, which keeps a name section in the download that only a
 # profiler reads.
-if ! cargo +$rust_nightly build -Zbuild-std=std,panic_abort --release -p racer_godot --target wasm32-unknown-emscripten \
+echo "Building the web library (log: $log)"
+if ! "$root/tools/heavy.py" --gb 4 cargo +$rust_nightly build -Zbuild-std=std,panic_abort --release -p racer_godot --target wasm32-unknown-emscripten \
     --config "patch.crates-io.godot-core.path=\"$patched\"" --config profile.release.debug=0 > "$log" 2>&1; then
   grep -v "was not used in the crate graph" "$log" >&2
   echo "wasm build failed" >&2

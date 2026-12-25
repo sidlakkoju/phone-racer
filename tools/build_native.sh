@@ -49,7 +49,7 @@ fi
 
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
-cargo build --release -p racer_godot -p racer_tune 2>&1 | tee "$log" >&2
+"$root/tools/heavy.py" --gb 4 cargo build --release -p racer_godot -p racer_tune 2>&1 | tee "$log" >&2
 built="${CARGO_TARGET_DIR:-target}/release/$lib"
 install_library "$built"
 echo "native library installed in game/bin/$lib"
@@ -60,8 +60,8 @@ if [[ -z ${PHONE_RACER_NO_CACHE:-} && "$store/$(key)" == "$entry" ]]; then
   mkdir -p "$store"
   part=$(mktemp -d "$store/.part.XXXXXX")
   cp "$built" "$part/$lib"
-  # Everything but cargo's progress lines, to repeat when the entry is used.
-  grep -vE '^ *(Compiling|Finished|Fresh|Downloading|Downloaded|Updating|Locking|Blocking|Adding) ' "$log" > "$part/warnings" || true
+  # Everything but progress and waiting lines, to repeat when the entry is used.
+  grep -vE '^ *(heavy:|Compiling|Finished|Fresh|Downloading|Downloaded|Updating|Locking|Blocking|Adding) ' "$log" > "$part/warnings" || true
   if [[ -e "$entry" ]]; then rm -rf "$part"; else mv "$part" "$entry"; fi
   rm -rf "$store"/*(N/om[13,-1])
 fi
