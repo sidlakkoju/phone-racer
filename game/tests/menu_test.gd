@@ -87,6 +87,7 @@ func _initialize() -> void:
 			_queue(150, _shot.bind("%s_%s" % [screen, preset.key]))
 	_queue(5, func() -> void:
 		drive.menu.set_value("lighting", 0)
+		_check(not drive.menu.set_value("track", "no_such_track") and drive.menu.track_id() == "circuit", "an unknown track is refused")
 	)
 	_queue(5, func() -> void:
 		drive.menu.set_value("mode", "race")
