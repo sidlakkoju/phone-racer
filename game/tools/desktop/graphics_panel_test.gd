@@ -13,7 +13,7 @@ var shots := OS.get_environment("DLSS_SHOTS")
 
 
 func _initialize() -> void:
-	if not ClassDB.class_has_method(&"RenderingDevice", &"racer_dlss_status") or DisplayServer.get_name() == "headless":
+	if not ClassDB.class_has_method(&"RenderingDevice", &"dlss_get_status") or DisplayServer.get_name() == "headless":
 		push_error("Requires a window and the experimental DLSS player")
 		quit(1)
 		return
@@ -69,7 +69,7 @@ func _click_graphics() -> void:
 
 # Verify dispatch and presentation, not just the selected options.
 func _mode(label: String, flags: int, native := false) -> void:
-	var status: Dictionary = ClassDB.class_call_static(&"RenderingDevice", &"racer_dlss_status")
+	var status: Dictionary = ClassDB.class_call_static(&"RenderingDevice", &"dlss_get_status")
 	var vp := drive.view_3d()
 	_check(vp.size == DisplayServer.window_get_size(), label + " output matches the window")
 	var scale := 1.0 if native else 2.0 / 3.0

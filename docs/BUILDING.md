@@ -165,7 +165,7 @@ Set these before `godot --path game` or `tools/play.sh`:
 | `GFX_TIER=max`, `rt` or `path` | start on that graphics preset |
 | `RAIN=1` | start in the rain (`?RAIN=1` on the web) |
 | `GFX_REALISM=0` | the lighter renderer, for comparison |
-| `GFX_DLSS=0` | don't look for DLSS |
+| `GODOT_DLSS=0` | don't look for DLSS |
 | `PHONE_RACER_PORT` | the UDP port for phones (47800) |
 | `PHONE_RACER_LINKS=0` | phones connect over Wi-Fi only |
 | `BLENDER` | the Blender used by the art scripts |

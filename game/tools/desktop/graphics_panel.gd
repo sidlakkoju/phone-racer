@@ -14,7 +14,7 @@ static var _show_counter := false
 var counter := preload("fps_counter.gd").new()
 var drive: DriveScene
 var focus := PRESET
-var _player := ClassDB.class_has_method(&"RenderingDevice", &"racer_dlss_status")
+var _player := ClassDB.class_has_method(&"RenderingDevice", &"dlss_get_status")
 var _tiers := ["AUTO"]
 var _limits := [0, 60, 90, 120, 144, 165]
 var _limit_labels := []
@@ -73,7 +73,7 @@ func _restore_display() -> void:
 		var flags := SR if prefs.desktop_upscaling == 2 else 0
 		if temporal and prefs.desktop_generation:
 			flags |= FG
-		ClassDB.class_call_static(&"RenderingDevice", &"racer_set_dlss", flags & state.available)
+		ClassDB.class_call_static(&"RenderingDevice", &"dlss_set_mode", flags & state.available)
 		Graphics.set_desktop_upscaling(drive.view_3d(), temporal)
 	if prefs.desktop_mode < 0:
 		return
@@ -151,7 +151,7 @@ func open() -> void:
 
 func _status() -> Dictionary:
 	if _player:
-		return ClassDB.class_call_static(&"RenderingDevice", &"racer_dlss_status")
+		return ClassDB.class_call_static(&"RenderingDevice", &"dlss_get_status")
 	return {"available": 0, "requested": 0, "active": 0}
 
 
@@ -305,7 +305,7 @@ func _select(index: int, row_id: int) -> void:
 			var flags := supported & FG if index != 0 else 0
 			if index == 2:
 				flags |= SR
-			ClassDB.class_call_static(&"RenderingDevice", &"racer_set_dlss", flags)
+			ClassDB.class_call_static(&"RenderingDevice", &"dlss_set_mode", flags)
 			Graphics.set_desktop_upscaling(drive.view_3d(), index != 0)
 			drive.race.settings.desktop_upscaling = index
 			drive.race.settings.desktop_generation = bool(flags & FG)
@@ -317,7 +317,7 @@ func _select(index: int, row_id: int) -> void:
 			drive.race.settings.desktop_generation = index == 1
 			drive.race.settings.desktop_upscaling = _selected(UPSCALING, state)
 			drive.menu.save_display()
-			ClassDB.class_call_static(&"RenderingDevice", &"racer_set_dlss", flags)
+			ClassDB.class_call_static(&"RenderingDevice", &"dlss_set_mode", flags)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
