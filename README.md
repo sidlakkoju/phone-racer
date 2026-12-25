@@ -180,7 +180,7 @@ Use the simulator build script so both the packed project and the generated app'
 
 ## Controls
 
-With a paired iPhone, use up and down to move between rows and left and right to change a choice. Select advances and Back returns. On the track screen, move down to Draw and press Select, then draw a closed loop on the phone. Save selects the new track. Pause brings back the directional pad.
+With a paired iPhone, use up and down to move between rows and left and right to change a choice. Select advances and Back returns. On the track screen, move down to Draw and press Select, then draw a closed loop on the phone. Save selects the new track. Select a drawn track to rename or delete it. Pause and the race results bring back the directional pad.
 
 Only one controller drives at a time. A physical phone takes priority over an updated Simulator controller. If the phone shows “Another controller is playing”, close the other controller app. Older Simulator builds can hold the slot even when a phone says “Connected”.
 

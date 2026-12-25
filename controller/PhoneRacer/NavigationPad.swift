@@ -4,10 +4,19 @@ import SwiftUI
 /// panel is active so it can offer the right shortcuts.
 struct NavigationPad: View {
     let panel: String
+    let store: MenuStore
+    let roadster: Bool
     let link: ControllerLink
     let haptics: HapticsPlayer
     let onSettings: () -> Void
     let onRewind: (Bool) -> Void
+    @State private var naming = false
+    @State private var name = ""
+
+    private func startNaming() {
+        name = store.track?.name ?? ""
+        naming = true
+    }
 
     private func send(_ action: String) {
         haptics.tap()
@@ -45,8 +54,10 @@ struct NavigationPad: View {
                 .foregroundStyle(Gr.soft)
                 Spacer()
                 VStack(spacing: 12) {
-                    Button { send("select") } label: {
-                        Text(["layout", "tuning"].contains(panel) ? "Save" : "Select")
+                    Button {
+                        if panel == "rename" { startNaming() } else { send("select") }
+                    } label: {
+                        Text(["layout", "tuning"].contains(panel) ? "Save" : panel == "rename" ? "Type" : "Select")
                             .font(Gr.display(24))
                             .frame(width: unit * 2.2, height: unit * 1.35)
                             .foregroundStyle(Gr.ink)
@@ -65,6 +76,16 @@ struct NavigationPad: View {
         .padding(.horizontal, 16)
         .foregroundStyle(.white)
         .buttonStyle(GrPress())
+        // The game asks for a name, and the phone is the keyboard.
+        .onChange(of: panel, initial: true) { _, next in
+            if next == "rename" { startNaming() } else { naming = false }
+        }
+        .alert("Rename track", isPresented: $naming) {
+            TextField("Track name", text: $name)
+                .textInputAutocapitalization(.words)
+            Button("Save") { store.renameTrack(store.state.track, to: name) }
+            Button("Cancel", role: .cancel) { send("back") }
+        }
     }
 
     private func arrow(_ direction: String, _ size: CGFloat) -> some View {
@@ -93,7 +114,13 @@ struct NavigationPad: View {
             shortcut("Lineup", "lineup")
             shortcut("Wheels", "rims")
             shortcut("Tune", "tune")
-        case "track", "mode":
+        case "track":
+            shortcut("Settings", "settings")
+            if store.track?.drawn == true {
+                shortcut("Rename", "rename")
+                shortcut("Delete", "delete")
+            }
+        case "mode":
             shortcut("Settings", "settings")
         case "rims":
             shortcut("View", "view")
@@ -101,14 +128,17 @@ struct NavigationPad: View {
             shortcut("Color", "color")
         case "tuning":
             shortcut("Category", "category")
+            shortcut("Reset", "reset")
         case "layout":
             shortcut("Next", "next")
             shortcut("Larger", "plus")
             shortcut("Smaller", "minus")
+            shortcut("Reset", "reset")
         case "pause":
             Label("Rewind", systemImage: "backward.fill")
                 .frame(minHeight: 48)
                 .overlay { HoldPad { onRewind($0) } }
+            if roadster { shortcut("Display", "display") }
         default:
             EmptyView()
         }

@@ -37,7 +37,7 @@ struct ContentView: View {
                     .padding(10)
                     .onDisappear { menu.sketch.begin(name: "") }
             } else if let panel = game.navigation, (!panel.isEmpty || rewindHeld && game.rewinding), !game.garage {
-                NavigationPad(panel: panel.isEmpty ? "pause" : panel, link: link, haptics: haptics, onSettings: { showingSettings = true },
+                NavigationPad(panel: panel.isEmpty ? "pause" : panel, store: menu, roadster: game.rocket >= 0, link: link, haptics: haptics, onSettings: { showingSettings = true },
                               onRewind: setRewinding)
             } else if game.navigation == nil && menu.visible {
                 MenuView(store: menu, tuning: tuning, haptics: haptics) { showingSettings = true }
