@@ -341,6 +341,40 @@ func _ready() -> void:
 			_warm_up()
 
 
+## Builds what a launch needs before this scene enters the tree, on a worker like a
+## track change, so the desktop boot scene (boot_desktop.gd) can keep drawing.
+func prebuild() -> void:
+	resolve_track()
+	var rt := get_node("RaceTrack") as RaceTrack
+	var settings := RaceDirector.load_settings(_wants_menu())
+	var chosen := CarCatalog.get_car(clampi(roundi(settings.car), 0, CarCatalog.count() - 1))
+	var limits := CarLimits.new(chosen.load_tuning())
+	var line: Array[RacingLine] = []
+	var tasks := [WorkerThreadPool.add_task(func() -> void:
+		rt.prepare()
+		var solved := RacingLine.new(rt, limits)
+		solved.build(true, false)
+		line.append(solved)
+	, false, "Build launch track"),
+	# The garage grid and playground show the whole lineup.
+	WorkerThreadPool.add_task(func() -> void:
+		for index in CarCatalog.LINEUP:
+			CarCatalog.get_car(index).model_scene()
+			CarCatalog.get_car(index).baked_geometry()
+	, false, "Load launch cars")]
+	var tree := Engine.get_main_loop() as SceneTree
+	for task: int in tasks:
+		while not WorkerThreadPool.is_task_completed(task):
+			await tree.process_frame
+		WorkerThreadPool.wait_for_task_completion(task)
+	prebuilt_line = line[0]
+	rt.prepare_terrain_space()
+	var pacer := BuildPacer.new()
+	# Only the spinner draws meanwhile, so favour the build.
+	pacer.minimum_usec = BuildPacer.MAX_SLICE_USEC
+	await rt.finish(pacer)
+
+
 ## Which catalogue track this scene was built with: "circuit", "user:<id>", or
 ## "sketch" for a drawing from the prototype pad or SKETCH_TRACK.
 func built_track_id() -> String:
