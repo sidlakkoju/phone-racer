@@ -13,7 +13,7 @@
 # new checkout doesn't repeat them: the wasm library (tools/web/build_lib.sh) and the
 # imported textures of the web copy of the project, which Godot checks file by file
 # and imports again where they differ. PHONE_RACER_NO_CACHE=1 does without both, and so
-# does CI, so what gets published is always built from source.
+# does CI, which has its own caches (.github/workflows/web.yml).
 set -euo pipefail
 root=${0:A:h:h}
 source "$root/tools/godot.sh"
@@ -80,6 +80,7 @@ clone() {
 }
 zmodload zsh/system
 mkdir -p "$root/build"
+seeded=
 if [[ -n $caching && ! -d "$web_game/.godot" && -d "$web_store/current" ]]; then
   # Under a shared lock, so a build that finishes meanwhile can't swap it halfway, and
   # through a temporary name, so that a half-made copy can't look like a finished one.
@@ -88,6 +89,7 @@ if [[ -n $caching && ! -d "$web_game/.godot" && -d "$web_store/current" ]]; then
     if clone "$web_store/current" "$part"; then
       rm -rf "$web_game"
       mv "$part" "$web_game"
+      seeded=1
       echo "web project's imports copied from the last web build"
     else
       rm -rf "$part"
@@ -98,6 +100,7 @@ fi
 if [[ ! -d "$web_game/.godot" && -d "$root/game/.godot" ]]; then
   mkdir -p "$web_game"
   cp -a "$root/game/.godot" "$web_game/.godot"
+  seeded=1
 fi
 python3 "$root/tools/web/web_textures.py" "$root/game" "$web_game"
 python3 "$root/tools/web/web_cars.py" "$web_game"
@@ -108,6 +111,10 @@ python3 "$root/tools/web/hash_names.py" lib "$web_game"
 cd "$web_game"
 # CI restores the copy's imports from a cache (tools/import_cache.py).
 [[ ${RACER_IMPORT_CACHE:-} != 1 ]] || python3 "$root/tools/import_cache.py" prune "$web_game"
+# Godot compares a file's content only if its time differs from the one in the cache, to
+# the second. Checkouts made together share times, so give the files of a newly seeded
+# copy a new one.
+[[ -z $seeded ]] || find . -path ./.godot -prune -o -type f -exec touch {} +
 "$editor" --headless --import > "$out.import.log" 2>&1 || true
 [[ ${RACER_IMPORT_CACHE:-} != 1 ]] || python3 "$root/tools/import_cache.py" record "$web_game"
 "$editor" --headless --script "$root/tools/web/bake_start.gd"
