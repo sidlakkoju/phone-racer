@@ -102,8 +102,9 @@ extern "C" fn on_open(ctx: *mut c_void, conn: u64, link_id: u8) {
         return;
     }
     let link = Arc::new(Connection { handle: context.handle.clone(), conn });
-    if let Ok(relay) = Relay::open(link, link_id, link_id == BLE, &context.config, &context.status) {
-        relays.open.insert(conn, relay);
+    match Relay::open(link, link_id, link_id == BLE, &context.config, &context.status) {
+        Ok(relay) => drop(relays.open.insert(conn, relay)),
+        Err(_) => unsafe { racer_links_disconnect(context.handle.wait().0, conn) },
     }
 }
 

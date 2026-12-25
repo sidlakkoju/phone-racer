@@ -379,7 +379,6 @@ static void after(double seconds, dispatch_queue_t queue, dispatch_block_t work)
     conn->opened = true;
     conn->openedAt = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     [self deliver:^{ self->onOpen(self->ctx, conn->number, conn->linkId); }];
-    [self link:conn->linkId status:@"connected"];
 }
 
 - (void)conn:(RacerConn *)conn received:(const uint8_t *)data length:(size_t)length {
@@ -395,7 +394,7 @@ static void after(double seconds, dispatch_queue_t queue, dispatch_block_t work)
     [conn shutDown];
     if (conn->opened) [self deliver:^{ self->onClose(self->ctx, conn->number); }];
     if (conn->linkId == LinkP2P) {
-        if ([self connsOnLink:LinkP2P].count == 0) [self link:LinkP2P status:@"ready"];
+        if ([self connsOnLink:LinkP2P].count == 0) [self link:LinkP2P status:@"Waiting for the phone"];
     } else {
         double lasted = (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - conn->openedAt) / 1e9;
         double rest = conn->opened && lasted > SteadySeconds ? 0 : RestSeconds;
@@ -448,7 +447,7 @@ static void after(double seconds, dispatch_queue_t queue, dispatch_block_t work)
 #ifndef RACER_LINKS_LOOPBACK
     NSArray *services = [NSBundle.mainBundle objectForInfoDictionaryKey:@"NSBonjourServices"];
     if (![services isKindOfClass:NSArray.class] || ![services containsObject:@(ServiceType)]) {
-        [self link:LinkP2P status:@"not available when run from the editor"];
+        [self link:LinkP2P status:@"Not available when run from the editor"];
         return;
     }
 #endif
@@ -469,7 +468,7 @@ static void after(double seconds, dispatch_queue_t queue, dispatch_block_t work)
 #endif
     nw_listener_t current = nw_listener_create(parameters);
     if (!current) {
-        [self link:LinkP2P status:@"couldn't open a port"];
+        [self link:LinkP2P status:@"Couldn't open a port"];
         [self listenAgain];
         return;
     }
@@ -497,7 +496,7 @@ static void after(double seconds, dispatch_queue_t queue, dispatch_block_t work)
 #ifdef RACER_LINKS_LOOPBACK
                 [self link:LinkP2P status:[NSString stringWithFormat:@"port %u", nw_listener_get_port(weakListener)]];
 #else
-                [self link:LinkP2P status:@"ready"];
+                [self link:LinkP2P status:@"Waiting for the phone"];
 #endif
                 break;
             case nw_listener_state_failed:
@@ -522,13 +521,13 @@ static void after(double seconds, dispatch_queue_t queue, dispatch_block_t work)
 }
 
 - (NSString *)textForError:(nw_error_t)error {
-    if (!error) return @"waiting for the network";
+    if (!error) return @"Waiting for the network";
     if (nw_error_get_error_domain(error) == nw_error_domain_dns) {
         int code = nw_error_get_error_code(error);
         if (code == kDNSServiceErr_PolicyDenied || code == kDNSServiceErr_NoAuth) {
-            return @"turn on Local Network for this app in System Settings, Privacy & Security";
+            return @"Turn on Local Network for this app in System Settings, Privacy & Security";
         }
-        if (code == kDNSServiceErr_NameConflict) return @"another copy of the game is using it";
+        if (code == kDNSServiceErr_NameConflict) return @"Another copy of the game is using it";
     }
     NSError *cocoa = CFBridgingRelease(nw_error_copy_cf_error(error));
     return cocoa.localizedDescription;
@@ -563,11 +562,11 @@ static void after(double seconds, dispatch_queue_t queue, dispatch_block_t work)
 - (void)startBluetooth {
 #ifndef RACER_LINKS_LOOPBACK
     if (![NSBundle.mainBundle objectForInfoDictionaryKey:@"NSBluetoothAlwaysUsageDescription"]) {
-        [self link:LinkBLE status:@"not available when run from the editor"];
+        [self link:LinkBLE status:@"Not available when run from the editor"];
         return;
     }
     if (getppid() != 1) {
-        [self link:LinkBLE status:@"only available when the app is opened from Finder"];
+        [self link:LinkBLE status:@"Only available when the app is opened from Finder"];
         return;
     }
     central = [[CBCentralManager alloc] initWithDelegate:self
@@ -589,13 +588,13 @@ static void after(double seconds, dispatch_queue_t queue, dispatch_block_t work)
             [self link:LinkBLE status:@"Bluetooth is off"];
             break;
         case CBManagerStateUnauthorized:
-            [self link:LinkBLE status:@"turn on Bluetooth for this app in System Settings, Privacy & Security"];
+            [self link:LinkBLE status:@"Turn on Bluetooth for this app in System Settings, Privacy & Security"];
             break;
         case CBManagerStateUnsupported:
-            [self link:LinkBLE status:@"this computer has no Bluetooth LE"];
+            [self link:LinkBLE status:@"This computer has no Bluetooth LE"];
             break;
         default:
-            [self link:LinkBLE status:@"starting"];
+            [self link:LinkBLE status:@"Starting Bluetooth"];
             break;
     }
 }
@@ -603,7 +602,7 @@ static void after(double seconds, dispatch_queue_t queue, dispatch_block_t work)
 - (void)scan {
     if (phone || central.state != CBManagerStatePoweredOn) return;
     uint64_t round = ++scanRound;
-    [self link:LinkBLE status:@"looking for the phone"];
+    [self link:LinkBLE status:@"Looking for the phone"];
     [central scanForPeripheralsWithServices:nil options:nil];
     __weak RacerLinks *weakSelf = self;
     after(ScanSeconds, radioQueue, ^{ [weakSelf endScan:round]; });
@@ -647,7 +646,7 @@ static CBL2CAPPSM psmForHost(NSArray<CBUUID *> *services, const uint8_t *hostId)
     phone = peripheral;
     phonePSM = psm;
     phone.delegate = self;
-    [self link:LinkBLE status:@"connecting"];
+    [self link:LinkBLE status:@"Connecting"];
     [central connectPeripheral:phone options:nil];
     uint64_t current = ++attempt;
     __weak RacerLinks *weakSelf = self;
@@ -704,7 +703,7 @@ didOpenL2CAPChannel:(CBL2CAPChannel *)channel
     lost.delegate = nil;
     if (central.state != CBManagerStatePoweredOn) return;
     [central cancelPeripheralConnection:lost];
-    [self link:LinkBLE status:@"looking for the phone"];
+    [self link:LinkBLE status:@"Looking for the phone"];
     [self scanAfter:rest];
 }
 
