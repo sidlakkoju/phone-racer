@@ -297,7 +297,8 @@ impl AiDriver {
         self.track_free_pace(delta, view);
         self.replan_timer -= delta;
         if self.replan_timer <= 0.0 || self.plan_i0 < 0 {
-            self.replan_timer += self.skill.replan;
+            // recover() forces a replan every tick, which must not push the next regular one back.
+            self.replan_timer = (self.replan_timer + self.skill.replan).min(self.skill.replan * 2.0);
             self.update_attack(self.skill.replan, car, view);
             self.plan(car, view);
         }
