@@ -47,18 +47,21 @@ fi
 notes="Linux and Windows built from $GITHUB_SHA. macOS universal: $mac_status. Unzip the entire archive before launching."
 
 # Builds may finish out of order. Serialize publication and never go back from the
-# commit the desktop tag names. Later merges that ship nothing don't matter.
+# commit the release notes name. Later merges that ship nothing don't matter.
 # Succeeds if a newer build is published. Exits if this one can't follow what is.
 superseded() {
-  local tag
-  tag=$(gh api "$repo/git/ref/tags/desktop" --jq .object.sha) || exit 1
-  case "$(gh api "$repo/compare/$tag...$GITHUB_SHA" --jq .status)" in
+  local body published
+  body=$(gh api "$repo/releases/tags/desktop" --jq .body) || exit 1
+  [[ $body =~ Linux\ and\ Windows\ built\ from\ ([a-f0-9]{40}) ]] ||
+    { echo "The release notes don't name the published commit." >&2; exit 1; }
+  published=${BASH_REMATCH[1]}
+  case "$(gh api "$repo/compare/$published...$GITHUB_SHA" --jq .status)" in
     behind) return 0 ;;
     identical) return 1 ;;
     ahead)
       [[ ${1:-} != --mac-only ]] || { echo "Wait for this commit's desktop release." >&2; exit 1; }
       return 1 ;;
-    *) echo "Can't tell that this commit follows the published $tag." >&2; exit 1 ;;
+    *) echo "Can't tell that this commit follows the published $published." >&2; exit 1 ;;
   esac
 }
 if superseded "$@"; then
@@ -125,10 +128,13 @@ for file in "${files[@]}"; do
   fi
   swapped=$((swapped + 1))
 done
-if [[ ${1:-} != --mac-only ]]; then
-  gh api -X PATCH "$repo/git/refs/tags/desktop" -f sha="$GITHUB_SHA" -F force=true --silent
-fi
 gh release edit desktop --title "$title" --notes "$notes"
+# Only a bookmark: GitHub refuses to let a workflow point a tag at a commit whose
+# workflow files differ from main's, which a later merge can cause during the build.
+if [[ ${1:-} != --mac-only ]]; then
+  gh api -X PATCH "$repo/git/refs/tags/desktop" -f sha="$GITHUB_SHA" -F force=true --silent ||
+    echo "::warning::Published, but the desktop tag stays at an older commit."
+fi
 for file in "${files[@]}"; do
   gh api -X DELETE "$repo/releases/assets/$(asset_id "$file")" --silent
 done

@@ -38,14 +38,19 @@ jobs:
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
-          # The game's Linux and Windows downloads move the desktop tag first.
-          REF: ${{ inputs.setup && 'heads/main' || 'tags/desktop' }}
+          SETUP: ${{ inputs.setup }}
         run: |
-          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/$REF" --jq .object.sha)
+          if [[ $SETUP == true ]]; then
+            current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          else
+            # The game's Linux and Windows downloads are published first.
+            current=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/desktop" \
+              --jq '.body | capture("Linux and Windows built from (?<sha>[a-f0-9]{40})").sha')
+          fi
           if [[ $current == "$GITHUB_SHA" ]]; then
             echo 'current=true' >> "$GITHUB_OUTPUT"
           else
-            echo "Skipping this build because $REF is at another commit." >> "$GITHUB_STEP_SUMMARY"
+            echo "Skipping this build because the current commit is $current." >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         if: steps.source.outputs.current == 'true'

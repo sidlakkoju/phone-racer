@@ -34,6 +34,7 @@ def test_publish():
 echo "$@" >> "$PWD/log"
 if [[ -n ${FAIL_RENAME:-} && "$*" == *"/assets/8 -f name=SHA256SUMS"* ]]; then exit 1; fi
 case "$*" in
+  *"releases/tags/desktop --jq .body") echo "${NOTES-Linux and Windows built from $(printf 'e%.0s' {1..40}). macOS}";;
   *releases/tags/desktop*)
     python3 - <<'PY'
 import hashlib, json, os
@@ -47,7 +48,7 @@ for asset in assets:
 print(json.dumps(assets))
 PY
     ;;
-  *git/ref/tags/desktop*) printf 'e%.0s' {1..40};;
+  *git/refs/tags/desktop*) [[ -z ${FAIL_TAG:-} ]];;
   */compare/*)
     [[ $* == *"/compare/$(printf 'e%.0s' {1..40})...$GITHUB_SHA "* ]]
     if grep -q 'release upload' log; then echo "${AFTER-$BEFORE}"; else echo "$BEFORE"; fi;;
@@ -69,6 +70,14 @@ esac
         assert "next-232-1-" + MAC not in log and "Notarized " + "b"*40 in log
         assert "2"*64 + "  " + MAC in (dist / "SHA256SUMS").read_text()
 
+        # GitHub can refuse the tag. The downloads and notes must still be finished.
+        (dist / "log").write_text("")
+        env["FAIL_TAG"] = "1"
+        run("publish.sh")
+        del env["FAIL_TAG"]
+        log = (dist / "log").read_text()
+        assert "built from " + "a"*40 in log and log.count("DELETE") == 3
+
         mock("uname", "echo Darwin")
         for cmd in ["codesign", "spctl", "xcrun", "ditto"]:
             mock(cmd, "exit 0")
@@ -87,6 +96,7 @@ esac
                 (both, dict(BEFORE="behind"), True, False),
                 (both, dict(BEFORE="diverged"), False, False),
                 (both, dict(BEFORE=""), False, False),
+                (both, dict(NOTES="No commit"), False, False),
                 (mac_only, dict(BEFORE="ahead"), False, False),
                 (both, dict(AFTER="behind"), True, True),
                 (both, dict(AFTER="diverged"), False, True),
