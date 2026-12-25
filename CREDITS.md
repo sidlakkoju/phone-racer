@@ -67,3 +67,4 @@ The iPhone app bundles static Medium/Bold weights of JetBrains Mono and Bold/Ext
 ## Code
 
 - NVIDIA FXAA 3.11 by Timothy Lottes, copyright 2014-2015 NVIDIA Corporation, under the BSD 3-Clause licence of the NVIDIA GameWorks Graphics Samples (`es3-kepler/FXAA/FXAA3_11.h`; the same text Godot Engine carries in `servers/rendering/renderer_rd/shaders/effects/tonemap.glsl`). The web version's anti-aliasing pass, `game/scripts/world/web_post.gdshader`, is a rewrite of its quality path for a Godot canvas shader and keeps the licence text.
+- libdbus (https://www.freedesktop.org/wiki/Software/dbus/), copyright Red Hat, Inc. and others, used under the Academic Free License 2.1. It is compiled into the Linux game library to find the iPhone over Bluetooth.
