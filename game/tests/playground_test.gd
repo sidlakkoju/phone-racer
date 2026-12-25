@@ -72,6 +72,19 @@ func _check_ground(pg: Playground) -> void:
 			area += (b - a).cross(c - a).length() * 0.5
 	_check(not overlap, "no meadow triangles under the playground")
 	_check(absf(area - ProvingGround.GROUND_SIZE ** 2) < 2.0, "meadow and pavement cover the entire ground")
+	var lot := Playground.CENTER
+	var runway := lot.z + Playground.RUNWAY_Z
+	var taxiway := lot.x + Playground.TAXIWAY_X
+	for p: Vector3 in [lot, Playground.spawn_transform().origin, Playground.runway_start().origin, Vector3(3270, 0, runway),
+			Vector3(taxiway, 0, lot.z - 195.0)]:
+		_check(_surface(p) == RaceTrack.Surface.ROAD, "tarmac at %s" % p)
+	for p: Vector3 in [lot + Vector3(185, 0, 0), Vector3(0, 0, runway - 35.0), Vector3(3290, 0, runway), Vector3(taxiway + 15.0, 0, lot.z - 195.0),
+			lot + Vector3(-600, 0, 0)]:
+		_check(_surface(p) == RaceTrack.Surface.GRASS, "grass at %s" % p)
+
+
+func _surface(p: Vector3) -> int:
+	return drive.track.surface_kind(p, drive.track.nearest(p, -1))
 
 
 func _next() -> void:

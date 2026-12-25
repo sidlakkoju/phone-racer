@@ -466,6 +466,8 @@ pub struct Track {
     pub zone_side: Vec<i8>,
     pub length: f64,
     pub bounds: Rect2,
+    /// Tarmac away from the circuit (the playground's lot, runway and taxiway).
+    pub paved: Vec<Rect2>,
     pub heights: Vec<f64>,
     pub grade: Vec<f64>,
     pub vcurv: Vec<f64>,
@@ -662,6 +664,7 @@ impl Track {
             zone_side,
             length,
             bounds,
+            paved: Vec::new(),
             heights: vec![0.0; count],
             grade: vec![0.0; count],
             vcurv: vec![0.0; count],
@@ -1329,27 +1332,29 @@ impl Track {
     }
 
     pub fn surface_kind(&self, p: DVec3, index: usize) -> Surface {
-        if self.in_paddock(p) {
+        if self.in_paddock(p) || self.on_paved(p) {
             return Surface::Road;
         }
         let (lat, fi) = self.locate(p, index);
-        self.surface_at_fi(lat, fi, self.bounds.has_point(p.x, p.z))
+        self.surface_at_fi(lat, fi)
     }
 
-    pub fn surface_at(&self, lat: f64, index: usize, inside: bool) -> Surface {
-        self.surface_at_fi(lat, index as f64, inside)
+    /// The circuit's own landscape covers `paved` where the two overlap.
+    fn on_paved(&self, p: DVec3) -> bool {
+        self.paved.iter().any(|r| r.has_point(p.x, p.z)) && !self.bounds.has_point(p.x, p.z)
     }
 
-    pub fn surface_at_fi(&self, lat: f64, fi: f64, inside: bool) -> Surface {
+    pub fn surface_at(&self, lat: f64, index: usize) -> Surface {
+        self.surface_at_fi(lat, index as f64)
+    }
+
+    pub fn surface_at_fi(&self, lat: f64, fi: f64) -> Surface {
         let off = lat.abs();
         if off <= HALF_WIDTH {
             return Surface::Road;
         }
         if off <= HALF_WIDTH + CURB_WIDTH && self.curbed_at(fi) {
             return Surface::Curb;
-        }
-        if !inside {
-            return Surface::Road;
         }
         if self.pit_paved(lat, fi) {
             return Surface::Road;
@@ -1368,12 +1373,11 @@ impl Track {
     /// A wheel crossing a kerb thus gains or loses grip one shoulder at a time.
     pub(crate) fn tire_surface(&self, p: DVec3, index: usize, axle: DVec3, width: f64, wet: bool) -> (Surface, f64) {
         let (road, curb) = if wet { (WET_ROAD_GRIP, WET_CURB_GRIP) } else { (ROAD_GRIP, CURB_GRIP) };
-        if self.in_paddock(p) {
+        if self.in_paddock(p) || self.on_paved(p) {
             return (Surface::Road, road);
         }
         let (lat, fi, side) = self.cross_section(p, index);
-        let inside = self.bounds.has_point(p.x, p.z);
-        let kind = self.surface_at_fi(lat, fi, inside);
+        let kind = self.surface_at_fi(lat, fi);
         let grip = match kind {
             Surface::Road => road,
             Surface::Curb => curb,
@@ -1382,7 +1386,7 @@ impl Track {
         let centre = (kind, grip);
         let off = lat.abs();
         let half = 0.5 * width * side.dot(glam::DVec2::new(axle.x, axle.z)).abs();
-        if off + half <= HALF_WIDTH || half < 1e-6 || !inside || kind == Surface::Gravel {
+        if off + half <= HALF_WIDTH || half < 1e-6 || kind == Surface::Gravel {
             return centre;
         }
         let kerb_end = HALF_WIDTH + if self.curbed_at(fi) { CURB_WIDTH } else { 0.0 };

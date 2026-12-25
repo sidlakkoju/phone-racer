@@ -114,7 +114,7 @@ Pieces are 4 m tiles laid along the line (stretched by up to a few per cent so a
 
 # Roadster playground
 
-A second entry in the track list, with two modes: free drive (on the lot) and top speed (a standing start on the runway). It is a 360 m paved lot on the flat meadow north of the circuit (`Playground.CENTER`, 450 m north of the origin, where the circuit's landscape is flat at height 0 and drives as road). It is built by `Playground` (`game/scripts/world/playground.gd`) and its lot by `playground_pad.gdshader` (asphalt, a run-up lane with chevrons, two drift circles, a boundary line, fading into meadow drawn exactly as `ground.gdshader` draws it).
+A second entry in the track list, with two modes: free drive (on the lot) and top speed (a standing start on the runway). It is a 360 m paved lot on the flat meadow north of the circuit (`Playground.CENTER`, 450 m north of the origin, where the circuit's landscape is flat at height 0). Only the areas in `Playground.paved()` grip like tarmac; the meadow around them grips like grass. It is built by `Playground` (`game/scripts/world/playground.gd`) and its lot by `playground_pad.gdshader` (asphalt, a run-up lane with chevrons, two drift circles, a boundary line, fading into meadow drawn exactly as `ground.gdshader` draws it).
 
 The pieces are Blender models from `art/env/scripts/build_playground.py` (`blender -b -P art/env/scripts/build_playground.py`), exported to `game/env/hd/playground_*.glb` and placed from `Playground.LAYOUT`:
 

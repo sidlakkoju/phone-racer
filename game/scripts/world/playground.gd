@@ -35,6 +35,8 @@ const LAYOUT := [
 const RUNWAY_LENGTH := 6437.4
 const RUNWAY_WIDTH := 45.0
 const RUNWAY_SHOULDER := 7.5
+# Paved past each end (playground_runway.gdshader).
+const RUNWAY_OVERRUN := 60.0
 const RUNWAY_Z := -240.0
 const TAXIWAY_X := 60.0
 const TAXIWAY_WIDTH := 18.0
@@ -274,6 +276,15 @@ static func lineup_start() -> Transform3D:
 
 # Whether p is on the lot or the runway (plus margin). The taxiway between them
 # counts only from a 15 m margin, where the two meet.
+# Where the tarmac is drawn, in world x and z. Tyres have grass grip beyond it.
+static func paved() -> Array[Rect2]:
+	var runway := Vector2(RUNWAY_LENGTH * 0.5 + RUNWAY_OVERRUN, RUNWAY_WIDTH * 0.5 + RUNWAY_SHOULDER)
+	var lot := Rect2(LOT - PAD_SIZE * 0.5, PAD_SIZE)
+	var strip := Rect2(LOT + Vector2(0, RUNWAY_Z) - runway, runway * 2.0)
+	var taxiway := Rect2(LOT.x + TAXIWAY_X - TAXIWAY_WIDTH * 0.5, strip.end.y, TAXIWAY_WIDTH, lot.position.y - strip.end.y)
+	return [lot, strip, taxiway]
+
+
 static func contains(p: Vector3, margin := 0.0) -> bool:
 	var d := p - CENTER
 	if absf(d.x) <= PAD_SIZE.x * 0.5 + margin and absf(d.z) <= PAD_SIZE.y * 0.5 + margin:

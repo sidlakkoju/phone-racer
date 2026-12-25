@@ -1,7 +1,7 @@
 mod common;
 use glam::{DQuat, DVec3};
 use racer_core::car::Car;
-use racer_core::track::Track;
+use racer_core::track::{Rect2, Track};
 use std::collections::HashMap;
 
 const DT: f64 = 1.0 / 120.0;
@@ -121,7 +121,9 @@ fn track_matches() {
 
 #[test]
 fn car_matches_gdscript() {
-    let track = Track::default();
+    let mut track = Track::default();
+    // The traces were recorded on tarmac that ran on past the circuit.
+    track.paved = vec![Rect2 { x: -5000.0, y: -5000.0, w: 10000.0, h: 10000.0 }];
     for name in ["launch", "step_steer", "sine_steer", "trail_brake", "lift_oversteer"] {
         let (v, w, s) = one_step(name, &track);
         assert!(v < 1e-3 && w < 1e-3 && s < 2e-2, "{name}: one step is off by {v:.2e} m/s, {w:.2e} rad/s, wheel spin {s:.2e} rad/s");

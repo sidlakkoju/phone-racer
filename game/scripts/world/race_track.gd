@@ -130,6 +130,8 @@ func prepare(pacer: BuildPacer = null) -> void:
 		count = native.elevate_finish()
 	elif count == 0:
 		count = native.build_elevated(cps, origin_offset, ELEVATION_SEED) if elevated else native.build(cps, origin_offset)
+	if not native.set_paved(Playground.paved()):
+		push_error("the playground's tarmac could not be set")
 	if elevated:
 		crossings = native.crossings()
 	var requested := PackedStringArray()

@@ -90,6 +90,17 @@ impl NativeTrack {
         n
     }
 
+    /// Tarmac away from the circuit. Call it before any car or line shares the track.
+    #[func]
+    fn set_paved(&mut self, rects: Array<Rect2>) -> bool {
+        let Some(t) = self.track.as_mut().and_then(Arc::get_mut) else { return false };
+        t.paved = rects
+            .iter_shared()
+            .map(|r| racer_core::track::Rect2 { x: r.position.x as f64, y: r.position.y as f64, w: r.size.x as f64, h: r.size.y as f64 })
+            .collect();
+        true
+    }
+
     /// The web and iOS exports run the normal generator once, for the built-in circuit only.
     /// Keep the original precision of the profile and terrain, including the solid mask.
     #[func]
@@ -424,11 +435,11 @@ impl NativeTrack {
     }
 
     #[func]
-    fn surface_kind_at(&self, lateral: f64, index: i64, inside: bool) -> i64 {
+    fn surface_kind_at(&self, lateral: f64, index: i64) -> i64 {
         let Some(t) = self.track.as_ref() else {
             return 0;
         };
-        surface_code(t.surface_at(lateral, (index.max(0) as usize).min(t.n() - 1), inside))
+        surface_code(t.surface_at(lateral, (index.max(0) as usize).min(t.n() - 1)))
     }
 
     #[func]

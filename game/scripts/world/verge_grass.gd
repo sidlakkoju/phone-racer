@@ -156,7 +156,7 @@ func _row(s: TrackSurfaces, i: int, side: int, field: Image, origin: Vector4) ->
 		first = _strips.find(RaceTrack.CURB_WIDTH if paved else 2.95)
 	for k in range(first, _strips.size()):
 		var lateral: float = RaceTrack.HALF_WIDTH + MARGIN + _strips[k]
-		if t.native.surface_kind_at(side * lateral, i, true) != RaceTrack.Surface.GRASS:
+		if t.native.surface_kind_at(side * lateral, i) != RaceTrack.Surface.GRASS:
 			continue
 		var p := t.points[i] + across * lateral
 		# On folded layouts, another stretch can own this land. The field
