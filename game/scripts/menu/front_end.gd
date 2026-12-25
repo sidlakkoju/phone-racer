@@ -424,7 +424,7 @@ func ai_status(id: String) -> Dictionary:
 	if not TrackCatalog.is_drawn(id):
 		return {"state": "", "tag": "", "progress": 0.0}
 	if drive.built_track_id() == id:
-		if drive.ai_tuner.running():
+		if drive.ai_tuner.running() and drive.ai_tuner.tuning_car == car_def().id:
 			var p := drive.ai_tuner.progress()
 			return {"state": "tuning", "tag": "AI tuning… %d%%" % roundi(p * 100.0), "progress": p}
 		if drive.race.tune != null:
