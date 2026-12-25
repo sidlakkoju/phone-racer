@@ -126,11 +126,11 @@ grep -E "ERROR|SCRIPT ERROR" "$out.log" | head -20 || true
 [[ -f "$out/index.pck" && -f "$out/index.mobile.pck" ]] || { echo "export failed, see $out.log" >&2; exit 1; }
 # Godot compresses scenes and meshes in 4 KiB zstd blocks, which neither compress
 # well nor gzip on the way; recompress each as one block (tools/web/reblock_pack.py).
-python3 "$root/tools/web/reblock_pack.py" "$out"/index{,.mobile,.etc2}.pck(N)
+python3 "$root/tools/web/reblock_pack.py" "$out"/index{,.mobile}.pck
 # The page starts with a core pack and fetches the rest while the track builds
 # (tools/web/packs.json): split both packs, and check nothing left in the core refers
 # to a file that moved.
-python3 "$root/tools/web/split_pck.py" "$root/tools/web/packs.json" "$out"/index{,.mobile,.etc2}.pck(N)
+python3 "$root/tools/web/split_pck.py" "$root/tools/web/packs.json" "$out"/index{,.mobile}.pck
 "$editor" --headless --script "$root/tools/web/pack_check.gd" -- "$out/index.pck.split.json" 2>&1 | grep -E "^pack_check|^  " \
   || { echo "pack check failed" >&2; exit 1; }
 # Keep the web project's imports for the next checkout's first build. Only .godot and the

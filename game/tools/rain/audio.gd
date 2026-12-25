@@ -1,17 +1,13 @@
-extends Node
+extends "res://scripts/rain/audio.gd"
 ## Wet tires, wheel wells and the roof. Generate the loops once, then let the
 ## native mixer resample them. They share CarAudio's controls, fades and limiter.
 
 const RATE := 24000
 const STROKE := 0.42
 const Film := preload("film.gd")
-var sound: CarAudio
 var grip: Node
-var spray: Array[AudioStreamPlayer] = []
 var wells: Array[AudioStreamPlayer] = []
-var roof: AudioStreamPlayer
 var air: AudioStreamPlayer
-var blade: AudioStreamPlayer
 var cabin_eq := AudioEffectEQ6.new()
 var rng := RandomNumberGenerator.new()
 var last_range := -1.0
@@ -21,11 +17,13 @@ var last_cabin := -1.0
 var passenger_mix := 0.0
 
 
+# The base takes its parent as the CarAudio. This one's parent is the scene.
+func _ready() -> void:
+	pass
+
+
 func start(drive: DriveScene) -> void:
 	sound = drive.audio
-	if sound == null or sound.offline:
-		free()
-		return
 	name = "RainAudio"
 	process_priority = 100 # After the listener and film camera.
 	process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -43,18 +41,6 @@ func start(drive: DriveScene) -> void:
 	roof = _player(_roof(), "Ambience")
 	air = _player(_buffet(), "Ambience")
 	blade = _player(_wiper(), "Ambience")
-
-
-func _player(stream: AudioStreamWAV, bus: String, offset := 0.0) -> AudioStreamPlayer:
-	var player := AudioStreamPlayer.new()
-	player.stream = stream
-	player.bus = bus
-	player.volume_linear = 0.0
-	player.process_mode = Node.PROCESS_MODE_ALWAYS # CarAudio.PauseGate does the fade.
-	add_child(player)
-	if stream.loop_mode != AudioStreamWAV.LOOP_DISABLED:
-		player.play(offset)
-	return player
 
 
 func _clip(data: PackedFloat32Array, level: float, loop := true) -> AudioStreamWAV:
@@ -152,14 +138,6 @@ func _wiper() -> AudioStreamWAV:
 	return _clip(raw, 0.069, false)
 
 
-func wipe(duration := STROKE) -> void:
-	if blade == null:
-		return
-	blade.pitch_scale = clampf(STROKE / maxf(duration, 0.01), 0.55, 2.0)
-	blade.volume_linear = lerpf(0.03, 0.22, sound.director.cabin)
-	blade.play()
-
-
 func _process(delta: float) -> void:
 	var car := sound.subject
 	var camera := get_viewport().get_camera_3d()
@@ -217,10 +195,7 @@ func _process(delta: float) -> void:
 
 
 func _level(player: AudioStreamPlayer, value: float, pitch: float, delta: float) -> void:
-	var current := player.volume_linear
-	var tau := 0.025 if value > current else 0.10
-	player.volume_linear = lerpf(current, value, 1.0 - exp(-delta / tau))
-	player.pitch_scale = pitch * doppler
+	super(player, value, pitch * doppler, delta)
 
 
 # CarAudio spatializes the chase views. Film uses its own Camera3D. Measure

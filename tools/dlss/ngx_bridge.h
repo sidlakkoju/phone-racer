@@ -4,6 +4,7 @@
 
 struct NVSDK_NGX_Handle;
 struct NVSDK_NGX_Parameter;
+struct NVSDK_NGX_Resource_VK;
 
 // One temporal history for the main upscaled viewport.
 class NgxBridge {
@@ -19,6 +20,7 @@ public:
 	NgxBridge(const NgxBridge &) = delete;
 	NgxBridge &operator=(const NgxBridge &) = delete;
 
+	static NVSDK_NGX_Resource_VK resource(const Image &image, bool writable = false);
 	static bool requested();
 	static void disable();
 	static bool generate();

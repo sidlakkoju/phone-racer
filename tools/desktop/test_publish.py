@@ -29,6 +29,7 @@ def test_publish():
             result = subprocess.run(["bash", SCRIPTS / script, *args], cwd=root, env=env,
                                     capture_output=True, text=True)
             assert (result.returncode == 0) == success, (result.stdout, result.stderr)
+            return result.stderr
 
         mock("gh", """
 echo "$@" >> "$PWD/log"
@@ -125,7 +126,7 @@ esac
         (dist / "log").unlink()
         run("publish.sh", "--mac-only", dist, success=False)
         assert not (dist / "log").exists()
-        run("notarize.sh", dist / MAC, "0"*64, success=False)
+        assert "Wrong archive digest" in run("notarize.sh", dist / MAC, "0"*64, success=False)
 
 
 if __name__ == "__main__":

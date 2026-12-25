@@ -76,10 +76,6 @@ constexpr VkPipelineStageFlags all = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
 VkResult FgPresent::midpoint(VkDevice device, VkPhysicalDevice physical, uint32_t family, VkQueue queue,
 		VkSwapchainKHR chain, const VkImage *images, const VkSemaphore *semaphores, VkFormat format,
 		VkExtent2D extent, VkImage generated) {
-	if (!generated || !extent.width || !extent.height ||
-			(format != VK_FORMAT_B8G8R8A8_UNORM && format != VK_FORMAT_R8G8B8A8_UNORM)) {
-		return VK_NOT_READY;
-	}
 	if (!state.chain) {
 		state.device = device;
 		state.queue = queue;

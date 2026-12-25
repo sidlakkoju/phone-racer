@@ -67,18 +67,19 @@ index f9425f4..8306d53 100644
  	for (KeyValue<CharString, bool> &requested_extension : requested_instance_extensions) {
  		if (!enabled_instance_extension_names.has(requested_extension.key)) {
 diff --git a/drivers/vulkan/rendering_device_driver_vulkan.cpp b/drivers/vulkan/rendering_device_driver_vulkan.cpp
-index 138adf0..94afb61 100644
+index 138adf0..6af5b84 100644
 --- a/drivers/vulkan/rendering_device_driver_vulkan.cpp
 +++ b/drivers/vulkan/rendering_device_driver_vulkan.cpp
-@@ -34,6 +34,7 @@
+@@ -34,6 +34,8 @@
  #include "core/config/project_settings.h"
  #include "core/os/os.h"
  #include "core/templates/fixed_vector.h"
 +#include "drivers/vulkan/ngx_bridge.h"
++#include "drivers/vulkan/racer_dlss.h"
  #include "drivers/vulkan/vulkan_hooks.h"
  
  #include <thirdparty/misc/smolv.h>
-@@ -629,6 +630,17 @@ Error RenderingDeviceDriverVulkan::_initialize_device_extensions() {
+@@ -629,6 +631,17 @@ Error RenderingDeviceDriverVulkan::_initialize_device_extensions() {
  
  	_register_requested_device_extension(VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME, false);
  
@@ -96,7 +97,7 @@ index 138adf0..94afb61 100644
  	uint32_t device_extension_count = 0;
  	VkResult err = vkEnumerateDeviceExtensionProperties(physical_device, nullptr, &device_extension_count, nullptr);
  	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE, vformat("Couldn't get Vulkan device extension count (VkResult error %d).", err));
-@@ -684,6 +696,13 @@ Error RenderingDeviceDriverVulkan::_initialize_device_extensions() {
+@@ -684,6 +697,13 @@ Error RenderingDeviceDriverVulkan::_initialize_device_extensions() {
  		}
  	}
  
@@ -138,7 +139,7 @@ index d123f31..2920b8b 100644
  	virtual bool command_buffer_begin(CommandBufferID p_cmd_buffer) override final;
  	virtual bool command_buffer_begin_secondary(CommandBufferID p_cmd_buffer, RenderPassID p_render_pass, uint32_t p_subpass, FramebufferID p_framebuffer) override final;
 diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
-index 028f18d..094de1c 100644
+index 028f18d..327abea 100644
 --- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 +++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 @@ -31,6 +31,7 @@
@@ -180,7 +181,7 @@ index 028f18d..094de1c 100644
  	ss_effects = memnew(RendererRD::SSEffects);
 +	// FSR2 understands the (-1,-1) placeholder for static objects. NGX
 +	// needs their actual velocity from camera reprojection and depth.
-+	if (RacerDLSS::requested()) {
++	if (RacerDLSS::initialize()) {
 +		motion_vectors_store = memnew(RendererRD::MotionVectorsStore);
 +	}
  #ifdef METAL_MFXTEMPORAL_ENABLED
@@ -202,6 +203,26 @@ index 028f18d..094de1c 100644
  
  	RD::get_singleton()->free_rid(shadow_sampler);
  	RSG::light_storage->directional_shadow_atlas_set_size(0);
+diff --git a/servers/rendering/renderer_rd/renderer_compositor_rd.cpp b/servers/rendering/renderer_rd/renderer_compositor_rd.cpp
+index 623c24f..fcfc4d0 100644
+--- a/servers/rendering/renderer_rd/renderer_compositor_rd.cpp
++++ b/servers/rendering/renderer_rd/renderer_compositor_rd.cpp
+@@ -29,6 +29,7 @@
+ /**************************************************************************/
+ 
+ #include "renderer_compositor_rd.h"
++#include "drivers/vulkan/racer_dlss.h"
+ 
+ #include "core/config/engine.h"
+ #include "core/config/project_settings.h"
+@@ -122,6 +123,7 @@ void RendererCompositorRD::blit_render_targets_to_screen(DisplayServerEnums::Win
+ }
+ 
+ void RendererCompositorRD::begin_frame(double frame_step) {
++	RacerDLSS::begin_frame();
+ 	frame++;
+ 	delta = frame_step;
+ 	time += frame_step;
 diff --git a/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp b/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
 index 3315308..1f397f0 100644
 --- a/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
@@ -216,7 +237,7 @@ index 3315308..1f397f0 100644
  	}
  }
 diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
-index eceb8b7..22505ad 100644
+index eceb8b7..46d0fc1 100644
 --- a/servers/rendering/rendering_device.cpp
 +++ b/servers/rendering/rendering_device.cpp
 @@ -29,6 +29,7 @@
@@ -238,6 +259,15 @@ index eceb8b7..22505ad 100644
  	// Wait for transfer workers to finish.
  	_submit_transfer_workers();
  	_wait_for_transfer_workers();
+@@ -9324,6 +9329,8 @@ bool RenderingDevice::has_feature(const Features p_feature) const {
+ }
+ 
+ void RenderingDevice::_bind_methods() {
++	ClassDB::bind_static_method("RenderingDevice", D_METHOD("racer_dlss_status"), &RacerDLSS::status);
++	ClassDB::bind_static_method("RenderingDevice", D_METHOD("racer_set_dlss", "mask"), &RacerDLSS::set_mode);
+ 	ClassDB::bind_method(D_METHOD("texture_create", "format", "view", "data"), &RenderingDevice::_texture_create, DEFVAL(Array()));
+ 	ClassDB::bind_method(D_METHOD("texture_create_shared", "view", "with_texture"), &RenderingDevice::_texture_create_shared);
+ 	ClassDB::bind_method(D_METHOD("texture_create_shared_from_slice", "view", "with_texture", "layer", "mipmap", "mipmaps", "slice_type", "layers"), &RenderingDevice::_texture_create_shared_from_slice, DEFVAL(1), DEFVAL(TEXTURE_SLICE_2D), DEFVAL(0));
 diff --git a/servers/rendering/rendering_device_graph.cpp b/servers/rendering/rendering_device_graph.cpp
 index 5518a03..c038cbe 100644
 --- a/servers/rendering/rendering_device_graph.cpp

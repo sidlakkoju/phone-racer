@@ -33,7 +33,7 @@ var previous_focal := 0.0
 var last_size := Vector2i.ZERO
 var failed := false
 var ready := false
-var diagnostic := OS.get_environment("GFX_RT_DEBUG").to_int()
+var diagnostic := 0
 
 
 func _init() -> void:

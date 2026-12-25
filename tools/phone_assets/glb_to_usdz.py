@@ -20,7 +20,6 @@ def parse_args():
     p.add_argument("input")
     p.add_argument("output")
     p.add_argument("--max-tris", type=int, default=120000)
-    p.add_argument("--texture", type=int, default=2048)
     p.add_argument("--min-object-tris", type=int, default=600)
     p.add_argument("--sharp-angle", type=float, default=40.0)
     return p.parse_args(argv)
@@ -62,9 +61,6 @@ def single_user(obj):
         obj.data = obj.data.copy()
 
 
-VISIBLE = re.compile(r"^(body|body_aero|body_trim|glass|light_|branding|wing_|door_|trunk|bumper|skirt|cabin)")
-
-
 def weld(mesh):
     bm = bmesh.new()
     bm.from_mesh(mesh)
@@ -96,25 +92,15 @@ def decimate(max_tris, min_object_tris, sharp_angle):
         if total <= max_tris:
             return
         big = [o for o in objs if tri_count(o) >= min_object_tris]
-        hidden = [o for o in big if not VISIBLE.match(o.name)]
-        shown = [o for o in big if VISIBLE.match(o.name)]
-        excess = total - max_tris
-        hidden_total = sum(tri_count(o) for o in hidden)
-        if attempt == 0 and hidden_total > 0:
-            ratio = max(0.3, 1 - excess / hidden_total * 1.02)
-            for o in hidden:
-                decimate_object(o, ratio, sharp_angle)
-            continue
-        group = shown if attempt == 1 and shown else big
-        group_total = sum(tri_count(o) for o in group)
-        if group_total == 0:
+        big_total = sum(tri_count(o) for o in big)
+        if big_total == 0:
             return
-        ratio = max(0.05, 1 - excess / group_total * 1.02)
-        for o in group:
+        ratio = max(0.3 if attempt == 0 else 0.05, 1 - (total - max_tris) / big_total * 1.02)
+        for o in big:
             decimate_object(o, ratio, sharp_angle)
 
 
-def export_usdz(path, texture):
+def export_usdz(path):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     if os.path.exists(path):
         os.remove(path)
@@ -137,8 +123,7 @@ def export_usdz(path, texture):
         triangulate_meshes=True,
         merge_parent_xform=True,
         export_custom_properties=False,
-        usdz_downscale_size=str(texture) if str(texture) in ("256", "512", "1024", "2048", "4096") else "CUSTOM",
-        usdz_downscale_custom_size=texture,
+        usdz_downscale_size="2048",
         root_prim_path="/root",
     )
 
@@ -212,7 +197,7 @@ def main():
     before = total_tris()
     decimate(args.max_tris, args.min_object_tris, args.sharp_angle)
     alphas = material_alphas()
-    export_usdz(os.path.abspath(args.output), args.texture)
+    export_usdz(os.path.abspath(args.output))
     patch_opacity(os.path.abspath(args.output), alphas)
     report(os.path.basename(args.output), before, args.output)
 

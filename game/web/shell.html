@@ -557,7 +557,7 @@ const engine = new Engine(GODOT_CONFIG);
 	const STALL_MS = 20000;
 	pr.onPack = null;
 
-	// `variant`: the main pack's kind, desktop, mobile or etc2; each has its own packs.
+	// `variant`: the main pack's kind, desktop or mobile; each has its own packs.
 	pr.setupPacks = function (variant) {
 		for (const p of ((window.phoneRacerConfig || {}).packs || [])) {
 			const file = p[variant] || p.desktop;
@@ -905,8 +905,7 @@ const engine = new Engine(GODOT_CONFIG);
 		}
 	}
 	const pack = texturePack();
-	const config = window.phoneRacerConfig || {};
-	window.phoneRacer.setupPacks(!pack ? 'desktop' : pack === config.etc2Pack ? 'etc2' : 'mobile');
+	window.phoneRacer.setupPacks(pack ? 'mobile' : 'desktop');
 	// Emscripten requests the engine side module and the simulation in
 	// sequence after the loader finishes. Let both transfers start with it.
 	serviceWorker().then(() => {

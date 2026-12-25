@@ -17,13 +17,6 @@ bool check(NVSDK_NGX_Result result, const char *operation) {
 	return true;
 }
 
-NVSDK_NGX_Resource_VK resource(const FgNgx::Image &image, bool writable = false) {
-	// Resolved depth can be an R32 float color image.
-	const bool z = image.format >= VK_FORMAT_D16_UNORM && image.format <= VK_FORMAT_D32_SFLOAT_S8_UINT && image.format != VK_FORMAT_S8_UINT;
-	const VkImageSubresourceRange range = { z ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-	return NVSDK_NGX_Create_ImageView_Resource_VK(image.view, image.image, range, image.format, image.width, image.height, writable);
-}
-
 void camera_constants(NVSDK_NGX_DLSSG_Opt_Eval_Params &opt, const FgNgx::Camera &cam) {
 	// NGX uses row vectors with Y up in clip space. Godot's column-major
 	// storage already gives the transpose in row-major order. Negate Y at
@@ -59,12 +52,7 @@ void camera_constants(NVSDK_NGX_DLSSG_Opt_Eval_Params &opt, const FgNgx::Camera 
 
 } // namespace
 
-bool FgNgx::create(VkCommandBuffer cmd, NVSDK_NGX_Parameter *caps, const Image &color, const Image &depth) {
-	unsigned available = 0;
-	if (!check(NVSDK_NGX_Parameter_GetUI(caps, NVSDK_NGX_Parameter_FrameGeneration_Available, &available), "Availability query") || !available) {
-		std::fprintf(stderr, "[DLSS-G] Frame Generation unavailable\n");
-		return false;
-	}
+bool FgNgx::create(VkCommandBuffer cmd, const Image &color, const Image &depth) {
 	shutdown();
 	if (!check(NVSDK_NGX_VULKAN_AllocateParameters(&params), "Allocate parameters")) {
 		return false;
@@ -99,11 +87,12 @@ bool FgNgx::evaluate(VkCommandBuffer cmd, NVSDK_NGX_Parameter *caps, const Image
 
 	const bool recreate = !feature || display_size.width != color.width || display_size.height != color.height ||
 			display_format != color.format || render_size.width != depth.width || render_size.height != depth.height;
-	if (recreate && !create(cmd, caps, color, depth)) {
+	if (recreate && !create(cmd, color, depth)) {
 		return false;
 	}
 
-	auto src = resource(color), z = resource(depth), velocity = resource(motion), dst = resource(output, true);
+	auto src = NgxBridge::resource(color), z = NgxBridge::resource(depth);
+	auto velocity = NgxBridge::resource(motion), dst = NgxBridge::resource(output, true);
 	NVSDK_NGX_VK_DLSSG_Eval_Params frame{};
 	frame.pBackbuffer = &src;
 	frame.pDepth = &z;

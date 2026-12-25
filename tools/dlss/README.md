@@ -51,7 +51,7 @@ tools/dlss/build.sh
 RAIN=1 tools/dlss/run.sh dlss --fullscreen
 ```
 
-The script builds a release player from 4.8-stable with four source patches,
+The script builds a release player from 4.8-stable with two source patches,
 using four compile jobs by default. Set `PHONE_RACER_DLSS_JOBS` to change that.
 Both scripts use `PHONE_RACER_DLSS_CACHE` or `~/.cache/phone-racer/dlss` under
 the XDG cache directory. If the local checkout has a different engine revision
@@ -87,8 +87,9 @@ Changes apply immediately. Launch arguments set the starting mode on each run.
 Use FSR 2 for a matched comparison with DLSS. Path lighting scales with the
 3D input size. Use Native TAA for a full-resolution baseline. Switching to
 native turns off generation because it bypasses the upscaler's motion inputs.
-Keep the same camera, quality and output size. Windowed offers a resolution
-picker. Fullscreen uses the display's native size.
+Keep the same camera, quality and Resolution. In a window, Resolution sets the
+window size. In fullscreen it sets the 3D scene's output size, and the HUD
+stays at the display's native size.
 
 **Live output** shows the resolution and the active renderer. Rendered FPS
 counts the game's own frames. The frame limit applies to these frames. The
@@ -111,9 +112,6 @@ nothing. A compositor can still drop or replace images before display.
 
 Pausing, leaving gameplay, resizing the window or switching away clears the
 sample history. Resume and allow ten seconds for a full comparison window.
-
-Interactive launches use the normal phone pairing port. After replacing an
-older launcher, close the previous game and scan the new desktop QR code.
 
 ### When to try 2×
 

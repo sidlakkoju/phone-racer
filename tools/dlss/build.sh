@@ -45,7 +45,7 @@ for name in dlss dlssg; do
 done
 
 # Preserve object files between invocations and refuse a conflicting engine patch.
-patches=(godot-4.8 frame-generation live-settings direct-present)
+patches=(godot-4.8 frame-generation)
 # Find the most recent applied stage. Later stages can change context lines
 # of earlier ones, so checking the earlier stages first is unreliable.
 for ((i=${#patches}; i>0; --i)); do

@@ -4,7 +4,6 @@ extends "res://tools/rain/forest.gd"
 ## Reuse the showcase's tapering bark mesh and bend each spray in 3D.
 
 const ATLAS := preload("branches.webp")
-const CELL := 64.0
 const ROOT_MARGIN := 2.0
 # Keep the handoff beyond the 160 m desktop shadow cascades. The Godot
 # visibility range below only drops batches that have already faded out.
@@ -58,7 +57,7 @@ func plant(f: TrackFurniture, shade: Image) -> void:
 		bank_leaves.set_shader_parameter("scrub_fade", SCRUB_FADE)
 		cells.clear()
 		for xf in f.bank_scrub:
-			var tile := Vector2i(floori(xf.origin.x / CELL), floori(xf.origin.z / CELL))
+			var tile := Vector2i(floori(xf.origin.x / TILE), floori(xf.origin.z / TILE))
 			cells.get_or_add(tile, []).append(xf)
 		for tile: Vector2i in cells:
 			_batch(Kind.SCRUB, meshes[hash(tile) & 1][Kind.SCRUB], cells[tile], crowns, colours, bank_leaves)
@@ -156,7 +155,7 @@ func _layout(f: TrackFurniture, cells: Dictionary) -> PackedVector2Array:
 					continue
 				var h := maxf(0.43, height * (1.0 - r * 0.64) * rng.randf_range(0.67, 1.27))
 				var v := Vector3(q.x, f.track.surface_height(q.x, q.y) - 0.11, q.y)
-				_place(cells, Kind.SCRUB, v, minf(1.0 + h * 1.11, 2.9), h)
+				_plant(cells, Kind.SCRUB, v, minf(1.0 + h * 1.11, 2.9), h, 0.045)
 		if edge > 0.5 or age < rng.randf_range(-0.38, -0.002):
 			continue
 		var size := rng.randf_range(11.5, 19.0) + 7.0 * age
@@ -169,7 +168,7 @@ func _layout(f: TrackFurniture, cells: Dictionary) -> PackedVector2Array:
 		if edge > 0.0 or rng.randf() < 0.16:
 			size *= rng.randf_range(0.44, 0.81)
 		var width := minf(size * rng.randf_range(0.74, 1.34), 11.0 if edge > 0.0 else 20.0)
-		_place(cells, kind, base - Vector3.UP * 0.43, width, size)
+		_plant(cells, kind, base - Vector3.UP * 0.43, width, size, 0.045)
 		roots.append(p)
 	return roots
 
@@ -219,14 +218,6 @@ func _fill(mask: Image, rect: Rect2, value: float) -> void:
 	var low := Vector2i(rect.position.floor())
 	var size := Vector2i(rect.end.ceil()) - low
 	mask.fill_rect(Rect2i(low, size), Color(value, 0.0, 0.0))
-
-
-func _place(cells: Dictionary, kind: Kind, base: Vector3, width: float, height: float) -> void:
-	var cell := Vector3i(floori(base.x / CELL), kind, floori(base.z / CELL))
-	if not cells.has(cell):
-		cells[cell] = []
-	var turn := Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.045, 0.045))
-	cells[cell].append(Transform3D(turn * Basis.from_scale(Vector3(width, height, width)), base))
 
 
 func _batch(kind: Kind, mesh: Mesh, poses: Array, crowns: Array[Transform3D], colours: PackedColorArray, material: ShaderMaterial = null) -> void:
