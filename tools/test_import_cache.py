@@ -1,6 +1,8 @@
 """python3 tools/test_import_cache.py"""
 import hashlib
+import json
 from pathlib import Path
+import struct
 import tempfile
 import unittest
 
@@ -52,6 +54,44 @@ class ImportCache(unittest.TestCase):
     def test_output_paths_missing(self):
         self.configure("a/two.png", path="")
         self.assertEqual(self.kept(), {"a/one.png", "one.png"})
+
+    def model(self):
+        """A .glb that uses one.png and has an embedded image, imported and recorded."""
+        gltf = json.dumps({"images": [{"uri": "one.png"}, {"name": "skin", "bufferView": 0}]}).encode()
+        (self.project / "a/car.glb").write_bytes(b"glTF" + struct.pack("<III", 2, 20 + len(gltf), len(gltf)) + b"JSON" + gltf)
+        (self.project / "a/car_skin.png").write_text("extracted")
+        self.configure("a/car.glb")
+        self.output("a/car.glb", "scn").write_text("scn")
+        import_cache.record(self.project)
+
+    def model_kept(self):
+        import_cache.prune(self.project)
+        return self.output("a/car.glb", "scn").exists()
+
+    def test_model_unchanged(self):
+        self.model()
+        (self.project / "a/one.png").write_text("new pixels")
+        self.assertTrue(self.model_kept())
+
+    def test_model_texture_missing(self):
+        self.model()
+        (self.project / "a/one.png").unlink()
+        self.assertFalse(self.model_kept())
+
+    def test_model_texture_not_imported(self):
+        self.model()
+        self.configure("a/one.png", path="valid=false\n")
+        self.assertFalse(self.model_kept())
+
+    def test_model_extracted_image_differs(self):
+        self.model()
+        (self.project / "a/car_skin.png").write_text("older")
+        self.assertFalse(self.model_kept())
+
+    def test_failed_import_is_retried(self):
+        self.configure("one.png", path="valid=false\n")
+        self.assertEqual(self.kept(), {"a/one.png", "a/two.png"})
+        self.assertNotIn("valid=", (self.project / "one.png.import").read_text())
 
     def test_no_manifest(self):
         (self.project / ".godot/imported" / import_cache.MANIFEST).unlink()
