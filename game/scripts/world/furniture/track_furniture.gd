@@ -167,6 +167,29 @@ func build(pacer: BuildPacer = null) -> void:
 		_render_stand_ins()
 
 
+## What tree entry would otherwise do in its one frame: load the corner and braking
+## boards' models (set_line places them) and build the floodlights (see set_lighting).
+func prepare_entry(pacer: BuildPacer) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if hd:
+		var boards := ["braking_board_100", "braking_board_200", "braking_board_300"]
+		for k in 16:
+			boards.append("corner_board_%02d" % (k + 1))
+		for asset: String in boards:
+			if pacer.due():
+				await pacer.frame()
+			FurnitureCatalog.asset(asset)
+	await pacer.frame()
+	_build_lights()
+
+
+func _build_lights() -> void:
+	_lights = TrackLights.new()
+	add_child(_lights)
+	_lights.build(self)
+
+
 func set_line(line: RacingLine) -> void:
 	if line == null or line.line_v.size() != n:
 		return
@@ -193,9 +216,7 @@ func set_lighting(preset: SkyPreset) -> void:
 	if _groves != null:
 		_groves.set_wet(_wet)
 	if _lights == null and DisplayServer.get_name() != "headless":
-		_lights = TrackLights.new()
-		add_child(_lights)
-		_lights.build(self)
+		_build_lights()
 	if _lights != null:
 		_lights.set_preset(preset)
 	if Graphics.use_flood(_lights != null and preset.flood_energy > 0.0) and track.surfaces != null:

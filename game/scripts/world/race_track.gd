@@ -84,6 +84,8 @@ var defer_terrain_collision := false
 var finished := false
 ## Keep the packed scenes in ResourceLoader's cache until finish() takes their meshes.
 var _models: Array[Resource] = []
+## The worker cooking the terrain's collision (see prepare_terrain_space), empty when none.
+var _cook := {}
 
 
 func _ready() -> void:
@@ -213,6 +215,11 @@ func finish(pacer: BuildPacer = null) -> void:
 			surfaces.set_pit_boxes(furniture.garages)
 	if structures != null:
 		structures.link_barriers(furniture)
+	if pacer != null and furniture != null and not Graphics.web() and not Graphics.mobile():
+		await furniture.prepare_entry(pacer)
+	# Without a pacer, tree entry waits for the rest of the cook.
+	while pacer != null and not _cook.get("done", true):
+		await pacer.frame()
 	_models.clear()
 	finished = true
 	_stage(1.0, "Done")
@@ -543,16 +550,41 @@ func build_terrain_collision() -> void:
 	add_child(body)
 
 
-## Cook the detached terrain on the main thread in its own frame before scenery
-## and tree entry. The project runs the physics server on the main thread.
+## Cook the detached terrain on a worker while the main thread places the scenery, so
+## tree entry has it ready. finish() waits for it.
 func prepare_terrain_space() -> void:
 	var body := get_node_or_null("TerrainBody") as StaticBody3D
-	if body == null:
-		return
+	if body != null:
+		_cook = _cook_shape((body.get_child(0) as CollisionShape3D).shape)
+
+
+## Waits for the cook, for a scene that is leaving for good.
+func end_cook() -> void:
+	if not _cook.is_empty():
+		_end_cook(_cook)
+
+
+## Jolt builds a mesh shape on the first thread that uses it. A query in an empty space
+## of its own makes that a worker. Static, so the cook can outlive a dropped track.
+static func _cook_shape(shape: Shape3D) -> Dictionary:
 	var space := PhysicsServer3D.space_create()
-	PhysicsServer3D.body_set_space(body.get_rid(), space)
-	PhysicsServer3D.body_set_space(body.get_rid(), RID())
-	PhysicsServer3D.free_rid(space)
+	var state := PhysicsServer3D.space_get_direct_state(space)
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	var cook := {"space": space, "done": false}
+	cook.task = WorkerThreadPool.add_task(func() -> void:
+		state.intersect_shape(query, 1)
+		_end_cook.call_deferred(cook)
+	, false, "Cook terrain collision")
+	return cook
+
+
+static func _end_cook(cook: Dictionary) -> void:
+	if cook.done:
+		return
+	cook.done = true
+	WorkerThreadPool.wait_for_task_completion(cook.task)
+	PhysicsServer3D.free_rid(cook.space)
 
 
 func _build_shadow_caster() -> void:
