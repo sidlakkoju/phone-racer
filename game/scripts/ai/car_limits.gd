@@ -63,4 +63,4 @@ func corner_speed(kappa: float, scale: float) -> float:
 	var denom := k - mu * downforce_k
 	if denom <= 1e-6:
 		return top_speed
-	return minf(sqrt(mu * G / denom), top_speed)
+	return minf(sqrt(mu * normal_g / denom), top_speed)
