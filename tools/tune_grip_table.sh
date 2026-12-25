@@ -22,7 +22,7 @@ work=${WORK:-$root/logs/tune_grip}
 out=$root/game/ai/$car/grip
 mkdir -p "$work" "$out"
 cd "$root/sim"
-cargo build --release -p racer_tune
+"$root/tools/heavy.py" --gb 4 cargo build --release -p racer_tune
 tuner=./target/release/racer_tune
 
 for g in $grips; do
