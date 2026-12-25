@@ -58,21 +58,31 @@ const PAUSE_FADE_OUT := 0.08
 const PAUSE_FADE_IN := 0.15
 
 
-## Fades the Car bus while the tree is paused. It runs while paused, which CarAudio can't.
+## Sets the Car bus: the tuned master volume, faded out while the tree is paused. It runs
+## while paused, which CarAudio can't.
 class PauseGate extends Node:
 	var level := 1.0
+	var volume := 1.0:
+		set(value):
+			if volume != value:
+				volume = value
+				_apply()
 
 	func _ready() -> void:
 		process_mode = Node.PROCESS_MODE_ALWAYS
+		_apply()
 
 	func _process(delta: float) -> void:
 		var target := 0.0 if get_tree().paused else 1.0
 		if level == target:
 			return
 		level = move_toward(level, target, delta / (PAUSE_FADE_OUT if target < level else PAUSE_FADE_IN))
+		_apply()
+
+	func _apply() -> void:
 		var bus := AudioServer.get_bus_index("Car")
 		if bus > 0:
-			AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(level * level, 0.0001)))
+			AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(level * level * volume, 0.0001)))
 
 var car: Car
 var subject: Car
@@ -101,7 +111,8 @@ var _last_pitch := PackedFloat32Array()
 var _surface_panner: AudioEffectPanner
 var _reverb: AudioEffectReverb
 var _tire_filter: AudioEffectLowPassFilter
-var _volumes := PackedFloat32Array([-1.0, -1.0, -1.0, -1.0, -1.0, -1.0])
+var _volumes := PackedFloat32Array([-1.0, -1.0, -1.0, -1.0, -1.0])
+var _pause_gate: PauseGate
 var _engine_params := {}
 var _pending: AudioBank
 var _change_timer := 0.0
@@ -302,7 +313,9 @@ func _start_players() -> void:
 	_engine_player = _add_player(_engine_synth, "Engine")
 	_engine_player.play()
 	_start_opponents()
-	add_child(PauseGate.new())
+	_pause_gate = PauseGate.new()
+	_pause_gate.volume = tuning.volume
+	add_child(_pause_gate)
 	ready_to_play = true
 
 
@@ -580,13 +593,13 @@ func _watch_tuning(delta: float) -> void:
 	var heard := subject if subject != null else car
 	if heard != null and heard.tuning != null:
 		director.redline = heard.tuning.redline_rpm
-	_set_volume(0, "Car", t.volume)
-	_set_volume(1, "Engine", t.engine_volume)
-	_set_volume(2, "Tires", t.tire_volume)
-	_set_volume(3, "Ambience", t.wind_road_volume)
-	_set_volume(4, "Impacts", t.impact_volume)
-	if _volumes[5] != t.reverb:
-		_volumes[5] = t.reverb
+	_pause_gate.volume = t.volume
+	_set_volume(0, "Engine", t.engine_volume)
+	_set_volume(1, "Tires", t.tire_volume)
+	_set_volume(2, "Ambience", t.wind_road_volume)
+	_set_volume(3, "Impacts", t.impact_volume)
+	if _volumes[4] != t.reverb:
+		_volumes[4] = t.reverb
 		_reverb.wet = t.reverb
 	if _pending != null:
 		if _pending.poll():
