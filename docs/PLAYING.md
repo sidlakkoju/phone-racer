@@ -51,9 +51,11 @@ Click any visible part of a car to work it: doors, trunk, wing, fans, headlights
 
 On Linux, let the phone through your firewall on UDP port 47800, for example `ufw allow from 192.168.0.0/24 to any port 47800 proto udp`.
 
-**Menus:** use the arrows on the phone, **Select** and **Back**. To draw a track, go to **Draw** on the track screen, press **Select** and draw a closed loop on the phone.
+**Menus:** use the arrows on the phone, **Select** and **Back**. To draw a track, go to **Draw** on the track screen, press **Select** and draw a closed loop on the phone. Select a drawn track to rename or delete it.
 
 **"Another controller is playing":** close the controller app on the other phone or Simulator. The web version takes one controller.
+
+**Input delay:** turn on diagnostics in the app's settings to see it for each connection.
 
 ## Playing on an iPhone or iPad
 
@@ -62,10 +64,11 @@ On Linux, let the phone through your firewall on UDP port 47800, for example `uf
 - **Middle of the screen:** tap for the next camera, hold to look back.
 - **Rewind:** a button appears for 5 seconds after a spin, a crash or leaving the track. It's also in the pause menu.
 - **Paused:** drag to look around, pinch to zoom, double-tap to reset the view.
+- **Settings** has the graphics quality and a 60 or 120 FPS choice.
 
 ## Garage and tuning
 
-- **Lineup** (G) shows the cars side by side. **Rims** (R) changes the wheels, and on the Roadster also the brake calipers. Neither affects handling. The game remembers paint and rims for each car.
+- **Lineup** (G) shows the cars side by side. **Rims** (R) changes the wheels, and on the Roadster also the brake calipers. In the Roadster's wheel view, C changes the caliper colour, B takes the wheel off to show the brake and Space shows the whole car. None of this affects handling. The game remembers your choices for each car.
 - **Tune** (T) opens the car in 3D. Click a part or pick a setting to change it. **Save** keeps the tune for next time. **Done** or Esc applies it for this session only.
 - **Settings → Steering sensitivity** changes how far you tilt the phone for the same steering.
 
@@ -88,6 +91,8 @@ The Roadster has cold-gas jets that run on compressed nitrogen. They work in rac
 - **Fly** (J) lifts it off. Release to coast. With the flight controls neutral, the car levels itself and slows down near the ground.
 - **R** resets the car and refills the tanks. Thrust drops once they are less than half full.
 
+Leave space for landing: a late release or low tanks can still mean a hard one. Fly, Boost or any flight control overrides the landing help.
+
 In the air, hold a control to keep rotating and let go to stop. Pick how the phone steers in flight under **Settings → Flight** in the mobile game, or **More → Settings → Roadster flight controls** in the controller:
 
 | Mode | How it works |
@@ -108,7 +113,7 @@ Choose **Free Drive** on the **Roadster playground**. Hold Shift with the key to
 | Y | climb the ramp and roll out of the overhang |
 | F | launch to 60 mph on four rear jets |
 
-The jump, kickflip and ramp need the tanks at least 95% full. Leave the fans on Auto or On for the ramp. Braking cancels a run-up.
+The jump, kickflip and launch also work from a standstill on any level ground with enough room, without Shift. The jump, kickflip and ramp need the tanks at least 95% full. Leave the fans on Auto or On for the ramp. Braking cancels a run-up.
 
 ### Flight lab
 
@@ -137,7 +142,7 @@ New players join a free drive at once and a race at its next start. **Settings �
 
 ## Settings and HUD layout
 
-**Graphics (desktop):** **Auto** adjusts quality during races to hold 60 FPS. Pick a preset to keep it fixed. If Auto stays under 60 at Low, lower the resolution.
+**Graphics (desktop):** **Auto** adjusts quality during races to hold 60 FPS. Pick a preset to keep it fixed. If Auto stays under 60 at Low, lower the resolution. For a sharper picture without a higher preset, set **3D resolution** to **Native** (on RTX cards, **Upscaling** to **Native TAA**).
 
 | Option | What you need |
 | --- | --- |
@@ -146,4 +151,4 @@ New players join a free drive at once and a race at its next start. **Settings �
 | DLSS | An NVIDIA RTX card on Linux or Windows |
 | Metal ray tracing | A Mac, iPhone or iPad that supports it. On by default; pauses in Low Power Mode or when hot. |
 
-**HUD:** choose **Pause → Edit layout**. Drag a display to move it and drag its corner or use − / + to resize it. On touchscreens you can also move the pedals and buttons. **Save** keeps your changes.
+**HUD:** choose **Pause → Edit layout**. Drag a display to move it and drag its corner or use − / + to resize it. On touchscreens you can also move the pedals and buttons, and drag the top or bottom of a pedal bar to change where full input or zero begins. **Save** keeps your changes and **Reset all** restores the original layout. To arrange the extra free-drive displays on desktop, turn on F1 before pausing.

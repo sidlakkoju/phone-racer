@@ -22,7 +22,7 @@ A racing simulator you can steer with your iPhone. Race AI opponents, draw your 
 
 ## Playing
 
-After downloading, extract the whole ZIP and run the game from that folder.
+After downloading, extract the whole ZIP and run the game from that folder. The [release page](https://github.com/sidlakkoju/roadster-racing/releases/tag/desktop) has notes and checksums.
 
 | Key | Action |
 | --- | --- |
@@ -61,7 +61,7 @@ The game runs in Godot. Car physics, the AI and engine sound are written in Rust
 | `web/signal/` | server that pairs a phone with the web version |
 | `docs/` | guides and design notes |
 
-Design notes: [tracks](docs/TRACKS.md), [drawn tracks](docs/SKETCH_TRACKS.md), [AI tuning](docs/AI_TUNING.md), [phone connections](docs/CONTROLLER_LINKS.md), [graphics](docs/GRAPHICS_MAX_SPEC.md) and [open ideas](docs/PLAN.md).
+Design notes: [tracks](docs/TRACKS.md), [drawn tracks](docs/SKETCH_TRACKS.md), [AI tuning](docs/AI_TUNING.md), [phone connections](docs/CONTROLLER_LINKS.md), [graphics](docs/GRAPHICS_MAX_SPEC.md), [scenery](docs/ENVIRONMENT_PLAN.md), GT3 RS [data](docs/cars/GT3RS_PLAN.md) and [aero](docs/cars/GT3RS_AERO.md), and [open ideas](docs/PLAN.md).
 
 ## Contributing
 

@@ -24,7 +24,7 @@ tools/play.sh modeling-agent/door-cards    # a branch
 tools/play.sh 17                           # a pull request
 ```
 
-Those run in a separate `../phone-racer-play` worktree, which is reset every time.
+Those run in a separate worktree next to your checkout (`../roadster-racing-play`), which is reset every time. Your menu settings are copied into it.
 
 To do the steps by hand:
 
