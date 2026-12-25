@@ -388,8 +388,18 @@ static var guard_msaa := false
 static var guard_blur := true
 
 
+## Whether a benchmark override names this setting: GFX_AA, GFX_SCALE or GFX_SET.
+static func forced(key: String) -> bool:
+	if env("GFX_" + key.to_upper()) != "":
+		return true
+	for pair in env("GFX_SET").split(",", false):
+		if pair.begins_with(key + "="):
+			return true
+	return false
+
+
 static func _initial_upscaling() -> String:
-	if web() or mobile() or env("GFX_AA") != "" or env("GFX_SCALE") != "":
+	if web() or mobile() or forced("aa") or forced("scale"):
 		return ""
 	if not ClassDB.class_has_method(&"RenderingDevice", &"racer_dlss_status"):
 		return ""
