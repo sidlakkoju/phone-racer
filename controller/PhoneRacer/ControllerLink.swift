@@ -28,6 +28,7 @@ struct GameState: Equatable {
     var overlay = false
     var hotLap = false
     var menu: String?
+    var navigation: String?
     var garage = false
     var camera = ""
     var rocket = -1
@@ -108,6 +109,7 @@ final class ControllerLink: @unchecked Sendable {
         static let typeState: UInt8 = 6
         static let typeMenu: UInt8 = 7
         static let typeTracks: UInt8 = 8
+        static let typeBusy: UInt8 = 9
         static let inputSize = 44
         static let echoSize = 24
     }
@@ -165,6 +167,7 @@ final class ControllerLink: @unchecked Sendable {
     private var flyPressedAt: UInt64 = 0
     private var heading = 0.0
     private var lastMotion: TimeInterval?
+    private var busy = false
     private var state = "Not paired"
     private var sentCount = 0
     private var echoCount = 0
@@ -208,6 +211,8 @@ final class ControllerLink: @unchecked Sendable {
         hostIndex = 0
         port = payload.port
         lastEcho = 0
+        busy = false
+        gameAt = 0
         rttFilled = 0
         let oldWeb = web
         web = nil
@@ -361,7 +366,8 @@ final class ControllerLink: @unchecked Sendable {
             guard !sorted.isEmpty else { return 0 }
             return sorted[min(sorted.count - 1, Int((p * Double(sorted.count - 1)).rounded()))]
         }
-        let linked = lastEcho > 0 && now - lastEcho < 1_000_000
+        let heard = lastEcho > 0 && now - lastEcho < 1_000_000
+        let linked = heard && !busy
         let host = web != nil ? "the browser" : (hosts.isEmpty ? "" : hosts[hostIndex])
         let paired = web != nil || !hosts.isEmpty
         return LinkSnapshot(
@@ -373,7 +379,7 @@ final class ControllerLink: @unchecked Sendable {
             rttP50Ms: pct(0.5),
             rttP95Ms: pct(0.95),
             rttMaxMs: sorted.last ?? 0,
-            state: linked ? "Connected to \(host)" : (paired ? state : "Not paired"),
+            state: heard && busy ? "Another controller is playing" : linked ? "Connected to \(host)" : (paired ? state : "Not paired"),
             linked: linked,
             motionAvailable: fallbackTimer == nil
         )
@@ -446,6 +452,9 @@ final class ControllerLink: @unchecked Sendable {
         let t = throttle
         let b = brake
         var buttons: UInt32 = 0
+        #if targetEnvironment(simulator)
+        buttons |= 8192 // Let a physical phone take over from an unattended Simulator.
+        #endif
         if now < resetUntil { buttons |= Self.buttonReset }
         if now < pauseUntil { buttons |= Self.buttonPause }
         if rewind { buttons |= Self.buttonRewind }
@@ -570,6 +579,7 @@ final class ControllerLink: @unchecked Sendable {
             overlay: message["overlay"] as? Bool ?? false,
             hotLap: message["hot_lap"] as? Bool ?? false,
             menu: message["menu"] as? String,
+            navigation: message["nav"] as? String,
             garage: message["garage"] as? Bool ?? false,
             camera: message["camera"] as? String ?? "",
             rocket: message["rocket"] as? Int ?? -1,
@@ -599,8 +609,10 @@ final class ControllerLink: @unchecked Sendable {
                 UInt64(littleEndian: p.loadUnaligned(fromByteOffset: 8, as: UInt64.self))
             )
         }
-        guard magic == Wire.magic, type == Wire.typeEcho, now >= sentAt else { return }
+        guard magic == Wire.magic, (type == Wire.typeEcho || type == Wire.typeBusy), now >= sentAt else { return }
         lock.lock()
+        busy = type == Wire.typeBusy
+        if busy { gameAt = 0 }
         lastEcho = now
         rtts[rttIndex] = Double(now - sentAt) / 1000
         rttIndex = (rttIndex + 1) % rtts.count

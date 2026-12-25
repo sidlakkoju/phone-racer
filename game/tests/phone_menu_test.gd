@@ -12,6 +12,8 @@ var menus: Array = []
 var tracks: Array = []
 var sketches: Array = []
 var biggest := 0
+var nav := ""
+var seq := 0
 var saved_id := ""
 var rev_before := 0
 var saved_at := 0
@@ -52,7 +54,19 @@ func _initialize() -> void:
 		var m := _last_menu()
 		_check(m.has("tracks_rev") and m.has("build") and m.has("info"), "the menu state carries tracks_rev, build and info")
 		rev_before = int(m.get("tracks_rev", 0))
-		_send({"op": "menu_screen", "to": "draw"})
+		_pedals(0, 0)
+		_nav("car", "settings")
+	)
+	_queue(8, func() -> void:
+		_check(nav == "settings", "the game advertises the topmost panel")
+		_nav("settings", "back")
+		_nav("car", "select")
+		_nav("car", "select")
+	)
+	_queue(8, func() -> void:
+		_check(nav == "track", "a stale Select cannot skip the track step")
+		_nav("track", "down")
+		_nav("track", "select")
 	)
 	_queue(10, func() -> void:
 		var m := _last_menu()
@@ -133,6 +147,47 @@ func _initialize() -> void:
 	)
 
 
+	_queue(8, func() -> void:
+		drive().menu.close()
+		drive().time.pause()
+	)
+	_queue(8, func() -> void:
+		_nav("pause", "down")
+	)
+	_queue(8, func() -> void:
+		_check(drive().pause_menu.focus == 1, "phone moves the pause selection")
+		_nav("pause", "back")
+	)
+	_queue(8, func() -> void:
+		_check(not paused, "Back resumes the drive")
+		_pedals(0.75, 0)
+	)
+	_queue(6, func() -> void:
+		_check(drive().car.input_throttle == 0.75 and drive().car.input_brake == 0, "UDP throttle reaches the car")
+		_pedals(0, 0.5)
+	)
+	_queue(6, func() -> void:
+		_check(drive().car.input_throttle == 0 and drive().car.input_brake == 0.5, "UDP brake and throttle release reach the car")
+	)
+
+
+func _nav(panel: String, action: String) -> void:
+	_send({"op": "menu_nav", "panel": panel, "action": action})
+
+
+func _pedals(throttle: float, brake: float) -> void:
+	var packet := PackedByteArray([0x52, 0x50, 1, 1])
+	packet.resize(44)
+	seq += 1
+	packet.encode_u32(4, seq)
+	packet.encode_u64(8, Time.get_ticks_usec())
+	packet.encode_float(20, throttle)
+	packet.encode_float(24, brake)
+	packet.encode_float(40, 1.0)
+	phone.set_dest_address("127.0.0.1", drive().receiver._udp.get_local_port())
+	phone.put_packet(packet)
+
+
 func _send(msg: Dictionary) -> void:
 	var port := drive().receiver._udp.get_local_port()
 	phone.set_dest_address("127.0.0.1", port)
@@ -162,12 +217,14 @@ func _pump() -> void:
 	while phone.get_available_packet_count() > 0:
 		var p := phone.get_packet()
 		biggest = maxi(biggest, p.size())
-		if p.size() < 5 or p.decode_u16(0) != 0x5052:
+		if p.size() < 5 or p.decode_u16(0) != 0x5052 or p[3] not in [6, 7, 8]:
 			continue
 		var body = JSON.parse_string(p.slice(4).get_string_from_utf8())
 		if typeof(body) != TYPE_DICTIONARY:
 			continue
 		match int(p[3]):
+			6:
+				nav = body.get("nav", "")
 			7:
 				menus.append(body)
 			8:

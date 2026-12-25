@@ -555,10 +555,75 @@ func _send_sketch(ip: String, port: int, extra := {}) -> void:
 	drive.receiver.send_message(ip, port, TYPE_TRACKS, JSON.stringify(body).to_utf8_buffer())
 
 
+# The phone follows the topmost panel. An empty screen means driving.
+func phone_screen() -> String:
+	if drive.hud_layout.visible:
+		return "layout"
+	if drive.settings_panel.visible:
+		var graphics := drive.settings_panel.graphics_panel
+		return "graphics" if graphics != null and graphics.visible else "settings"
+	if drive.tuning_panel.visible:
+		return "tuning"
+	if active:
+		if drive.showroom.rims_open:
+			return "rims"
+		if drive.showroom.lineup:
+			return "lineup"
+		return screen
+	if drive.pause_menu.wanted():
+		return "pause"
+	return ""
+
+
+const PHONE_KEYS := {
+	"up": KEY_UP, "down": KEY_DOWN, "left": KEY_LEFT, "right": KEY_RIGHT,
+	"select": KEY_ENTER, "back": KEY_ESCAPE, "settings": KEY_TAB,
+	"rims": KEY_R, "lineup": KEY_G, "tune": KEY_T, "category": KEY_TAB,
+	"brakes": KEY_B, "color": KEY_C, "view": KEY_SPACE,
+}
+
+
+func _navigate(msg: Dictionary) -> void:
+	var panel := phone_screen()
+	var action := String(msg.get("action", ""))
+	# A delayed Select must never activate the next screen or reach driving.
+	if panel.is_empty() or panel != msg.get("panel", ""):
+		return
+	if panel == "layout":
+		drive.hud_layout.navigate(action)
+		return
+	if panel == DRAW:
+		if action == "back":
+			drive.track_sketch.back()
+		return
+	if not PHONE_KEYS.has(action):
+		return
+	# Dispatch only to the active UI. Never press global keys or steering inputs.
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.physical_keycode = PHONE_KEYS[action]
+	match panel:
+		"pause":
+			if action == "back":
+				drive.time.resume()
+			else:
+				drive.pause_menu._unhandled_key_input(key)
+		"graphics":
+			drive.settings_panel.graphics_panel._unhandled_key_input(key)
+		"settings":
+			drive.settings_panel._unhandled_key_input(key)
+		"tuning":
+			drive.tuning_panel._unhandled_key_input(key)
+		_:
+			drive.menu_ui._unhandled_key_input(key)
+
+
 func handle_command(msg: Dictionary, ip: String, port: int) -> void:
 	_sender_ip = ip
 	_sender_port = port
 	match String(msg.get("op", "")):
+		"menu_nav":
+			_navigate(msg)
 		"menu_set":
 			if active:
 				set_value(String(msg.get("key", "")), msg.get("value"))
