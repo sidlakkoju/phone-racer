@@ -19,6 +19,9 @@ const RETRY_MIN := 1.0
 const RETRY_MAX := 15.0
 ## An offer the phone hasn't answered by then is made again.
 const OFFER_TIMEOUT := 10.0
+## The phone sends input at 100 Hz, in menus too, until the app is suspended or
+## killed. A link with no packets for this long has lost its phone.
+const QUIET := 1.0
 
 static var room := ""
 static var signal_url := ""
@@ -39,6 +42,12 @@ var _offer_retry := RETRY_MIN
 var _answered := false
 ## The server said the phone left while an offer was under way.
 var _left := false
+## When the last packet was read. On _clock, which stands still with the page, so
+## a hidden or stalled page doesn't take its own pause for the phone's silence.
+var _packet_at := -INF
+## A phone joined the room while the link was in use. It is offered a connection
+## once the link goes quiet.
+var _join_waiting := false
 
 
 static func pairing_url() -> String:
@@ -62,6 +71,7 @@ func poll(delta: float) -> Array[PackedByteArray]:
 			_offer_retry = RETRY_MIN
 			while _channel.get_available_packet_count() > 0:
 				packets.append(_channel.get_packet())
+				_packet_at = _clock
 		else:
 			var state := _peer.get_connection_state()
 			var lost := state == WebRTCPeerConnection.STATE_FAILED or state == WebRTCPeerConnection.STATE_CLOSED
@@ -72,6 +82,10 @@ func poll(delta: float) -> Array[PackedByteArray]:
 					_left = false
 				_drop_peer()
 				_offer_later()
+	# Checked after reading the packets that were waiting. A "left" doesn't cancel
+	# this: the one for a replaced socket can arrive after the new socket's join.
+	if _join_waiting and not _in_use():
+		_start_peer()
 	if _peer == null and _phone_here and _offer_at >= 0.0 and _clock >= _offer_at:
 		_start_peer()
 	return packets
@@ -91,6 +105,10 @@ func close() -> void:
 
 func connected() -> bool:
 	return _channel != null and _channel.get_ready_state() == WebRTCDataChannel.STATE_OPEN
+
+
+func _in_use() -> bool:
+	return connected() and _clock - _packet_at < QUIET
 
 
 static func _choose_room() -> void:
@@ -154,10 +172,14 @@ func _on_signal(msg: Dictionary) -> void:
 			if str(msg.get("role", "")) == "phone":
 				_phone_here = true
 				_left = false
-				# A phone that has just (re)joined needs a fresh connection. When it is
-				# this page that reconnected to the server, the phone may still be
-				# talking to it directly, and that connection is kept.
-				if msg.get("joined", false) or not connected():
+				# A phone that has just (re)joined needs a fresh connection, unless
+				# packets still arrive: then only its socket to the server reconnected,
+				# or it is a second phone. When it is this page that reconnected to the
+				# server, the phone may still be talking to it directly, and that
+				# connection is kept.
+				if msg.get("joined", false) and _in_use():
+					_join_waiting = true
+				elif msg.get("joined", false) or not connected():
 					_offer_retry = RETRY_MIN
 					_start_peer()
 		"answer":
@@ -188,6 +210,7 @@ func _offer_later() -> void:
 
 func _start_peer() -> void:
 	_drop_peer()
+	_join_waiting = false
 	_offer_at = -1.0
 	_offered_at = _clock
 	_answered = false
