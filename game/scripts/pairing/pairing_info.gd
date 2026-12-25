@@ -2,6 +2,37 @@ class_name PairingInfo
 extends RefCounted
 
 const MAX_HOSTS := 3
+const IDENTITY_PATH := "user://controller_host.cfg"
+
+static var _identity := {}
+
+
+## Names this computer to a paired phone on every link.
+static func host_id() -> PackedByteArray:
+	return _load_identity()["id"]
+
+
+## Only a phone that has seen this computer's QR code knows it.
+static func host_key() -> PackedByteArray:
+	return _load_identity()["key"]
+
+
+static func _load_identity() -> Dictionary:
+	if _identity.is_empty():
+		var file := ConfigFile.new()
+		file.load(IDENTITY_PATH)
+		var crypto := Crypto.new()
+		var made := false
+		for part: String in ["id", "key"]:
+			var bytes := str(file.get_value("host", part, "")).hex_decode()
+			if bytes.size() != 8:
+				bytes = crypto.generate_random_bytes(8)
+				file.set_value("host", part, bytes.hex_encode())
+				made = true
+			_identity[part] = bytes
+		if made and OS.get_environment("PHONE_RACER_NO_SAVE").is_empty():
+			file.save(IDENTITY_PATH)
+	return _identity
 
 
 static func local_hosts() -> PackedStringArray:
@@ -24,7 +55,8 @@ static func local_hosts() -> PackedStringArray:
 static func pairing_url(port: int) -> String:
 	if OS.has_feature("web"):
 		return WebPhoneLink.pairing_url()
-	return "phoneracer://pair?hosts=%s&port=%d" % [",".join(local_hosts()), port]
+	return "phoneracer://pair?hosts=%s&port=%d&id=%s&key=%s" % [
+		",".join(local_hosts()), port, host_id().hex_encode(), host_key().hex_encode()]
 
 
 # en* is wired or Wi-Fi on macOS and wired on Linux; wl* and eth* cover the rest of Linux.
