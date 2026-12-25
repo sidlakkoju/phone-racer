@@ -11,5 +11,15 @@ lto = "thin"
 codegen-units = 1
 debug = 1
 
+# For tests and quick checks while editing. Same optimization level, so the simulation
+# gives the same results, but no link-time optimization and only changed parts are
+# compiled again. Ship and measure speed with release.
+[profile.fast]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+incremental = true
+debug = 0
+
 [profile.dev]
 opt-level = 1
