@@ -145,6 +145,9 @@ jobs:
         with:
           node-version: 22
 
+      - name: Test the service worker's downloads
+        run: node tools/web/test_boot_delivery.mjs
+
       - name: Build the landing page with project-relative assets
         working-directory: portfolio/site
         env:
