@@ -83,8 +83,7 @@ body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit
 #busy .label { font-size: calc(14 * var(--u)); letter-spacing: 0.12em; margin: 0; }
 #busy-title { font: 700 calc(24 * var(--u))/1.25 "Inter Tight", system-ui, sans-serif; margin: calc(6 * var(--u)) 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #busy .bar { height: calc(8 * var(--u)); margin-top: calc(10 * var(--u)); }
-.only-touch { display: none; }
-body.touch .only-touch { display: revert; }
+body:not(.touch) .only-touch { display: none; }
 body.touch .only-desk { display: none; }
 #failed .go { margin-top: -6px; }
 /* iPhone Safari can't show a page full screen; one opened from the home screen can. */
