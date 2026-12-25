@@ -401,6 +401,11 @@ pub fn verify(ctx: &Ctx, tune: &TrackTune, seeds: usize, laps: usize, noise: f64
     })
 }
 
+/// Whether every verification run finished its laps without leaving the track, a spin or a reset.
+pub fn clean(checks: &[(Vec<f64>, i64, i64, i64)], laps: usize) -> bool {
+    checks.iter().all(|(l, off, spins, resets)| l.len() == laps && *off == 0 && *spins == 0 && *resets == 0)
+}
+
 pub fn calibrate_levels(ctx: &Ctx, tune: &mut TrackTune, log: &mut Log) -> Option<bool> {
     let jobs: Vec<f64> = LEVEL_SWEEP.to_vec();
     let rows: Vec<(Vec<f64>, i64, i64, i64)> = par::map(&ctx.control, &jobs, |&f| verify(ctx, tune, 1, 1, 0.0, f).map(|mut v| v.remove(0)))?.into_iter().collect::<Option<Vec<_>>>()?;

@@ -4,7 +4,7 @@ use godot::classes::Resource;
 use godot::prelude::*;
 use racer_core::track_tune::TrackTune;
 use racer_tune::par::Control;
-use racer_tune::{calibrate_levels, run_stage, verify, Ctx, Log, Stage};
+use racer_tune::{calibrate_levels, clean, run_stage, verify, Ctx, Log, Stage};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -90,8 +90,7 @@ fn run(ctx: Ctx, base: TrackTune, out: PathBuf, line_gens: usize, robust_gens: u
     let Some(checks) = verify(&ctx, &tune, 6, 2, 0.0, 1.0) else {
         return finish(&status, false, "cancelled", 0.0);
     };
-    let clean = checks.iter().all(|(laps, off, spins, resets)| laps.len() == 2 && *off == 0 && *spins == 0 && *resets == 0);
-    if !clean {
+    if !clean(&checks, 2) {
         return finish(&status, false, "verification laps were not clean", 0.0);
     }
     set_phase(&status, &ctx.control, "levels");

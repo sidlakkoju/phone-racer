@@ -19,9 +19,9 @@ The pipeline is native Rust (`sim/tune`, binary `racer_tune`) built on the same 
    Fitness is lap time plus penalties for grass, spins and resets.
 3. **Evolution, full legal width** (s2, s3). The same process from the previous best, with the line allowed onto the whole road and then the kerbs, and 40 line knots.
 4. **Robust stage** (s4). Each candidate drives two laps on each of four seeds with a little pace noise, plus one lap each at Rookie-like and Pro-like grip (factors 0.75 and 0.88, `LEVEL_CHECKS`), plus a short 4-car race at Alien level (`TRAFFIC`). Fitness is the worst lap plus heavy penalties for grass, spins, resets and contacts at any of those, so the setup also works for the slower levels and in traffic, not just alone at the limit.
-5. **Verification.** The winner drives 3 laps on 10 seeds; every lap must be clean.
+5. **Verification.** The winner drives 3 laps on 10 seeds. If any lap isn't clean, or the levels can't be calibrated, nothing is installed and the script exits with an error.
 6. **Level calibration.** The tuned car drives laps at a sweep of grip factors (0.72 to 1.0), and the level factors are interpolated so that Rookie, Amateur, Pro, Expert and Alien sit 15%, 10%, 6%, 3% and 0% off the AI-optimal lap.
-7. **Install** (with `INSTALL=1`). `game/ai/$CAR/track_tune.tres` (the previous one is kept in `logs/tune/`). Each car has its own tune, so retuning one car never changes another car's AI.
+7. **Install.** The script replaces `game/ai/$CAR/track_tune.tres` and keeps the previous one in `logs/tune/`. Use `INSTALL=0 tools/tune_track.sh` to try it without replacing anything. Each car has its own tune, so retuning one car never changes another car's AI.
 
 `racer_tune` also has `stage`, `verify` and `levels` modes for running one step; settings come from environment variables (`OPT=cem|cma`, `POP`, `ISLANDS`, `GEN_SCALE`, `ROBUST_SEEDS`, `THREADS`, `SEED`). Runs are deterministic for a given seed.
 
@@ -39,7 +39,7 @@ AI cars always drive your car's tuning, so their physics match yours, and their 
 tools/tune_grip_table.sh
 ```
 
-It tunes the AI at tyre grips 0.8, 1.0, 1.15, 1.55 and 1.7 (the slider's range; above about 1.7 the car rolls over in this track's compressions), starting each from the nearest existing tune. The base tune `game/ai/$CAR/track_tune.tres` covers 1.30. The Classic's base tune is at 1.15, so its table has 1.35 instead (`GRIPS`, `BASE_GRIP`). Each grip gets a full-width pass and a robust pass with the level and traffic checks, then verification (a grip is only installed if every verification lap is clean) and level calibration, about 4 minutes per grip. The results go to `game/ai/$CAR/grip/`. At race start, and whenever the grip slider settles outside a race, the game blends the two tunes nearest your grip (`TrackTune.load_for_grip`): the line, the gains, the corner settings where they line up, and the level calibration, so the levels stay calibrated against what the AI can do on your car.
+It tunes the AI at tyre grips 0.8, 1.0, 1.15, 1.55 and 1.7 (the slider's range; above about 1.7 the car rolls over in this track's compressions), starting each from the nearest existing tune. The base tune `game/ai/$CAR/track_tune.tres` covers 1.30. The Classic's base tune is at 1.15, so its table has 1.35 instead (`CAR=classic tools/tune_grip_table.sh`). Each grip gets a full-width pass and a robust pass with the level and traffic checks, then verification (a grip is only installed if every verification lap is clean) and level calibration, about 4 minutes per grip. The results go to `game/ai/$CAR/grip/`. At race start, and whenever the grip slider settles outside a race, the game blends the two tunes nearest your grip (`TrackTune.load_for_grip`): the line, the gains, the corner settings where they line up, and the level calibration, so the levels stay calibrated against what the AI can do on your car.
 
 ### Tuning for any other car change
 

@@ -2,7 +2,7 @@ use racer_core::track::Track;
 use racer_core::track_tune::TrackTune;
 use racer_core::tuning::CarTuning;
 use racer_tune::par::Control;
-use racer_tune::{calibrate_levels, run_stage, verify, Ctx, Log, Stage};
+use racer_tune::{calibrate_levels, clean, run_stage, verify, Ctx, Log, Stage};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -95,10 +95,14 @@ fn main() {
             for (l, off, spins, resets) in &checks {
                 log.line(&format!("VERIFY laps {:?} off {} spins {} resets {}", l.iter().map(|v| format!("{v:.3}")).collect::<Vec<_>>(), off, spins, resets));
             }
-            calibrate_levels(&ctx, &mut t, &mut log);
+            let calibrated = calibrate_levels(&ctx, &mut t, &mut log) == Some(true);
             let out = work.join("track_tune.tres");
             t.write_tres(&out).unwrap();
             log.line(&format!("wrote {}", out.display()));
+            if !clean(&checks, 3) || !calibrated {
+                log.line(if calibrated { "FAILED verification laps were not clean, not installed" } else { "FAILED level calibration, not installed" });
+                std::process::exit(1);
+            }
             if env_or("INSTALL", 0) == 1 {
                 let dest = game.join(format!("ai/{}/track_tune.tres", car_id()));
                 if dest.exists() {
@@ -131,17 +135,23 @@ fn main() {
             let path = env_or("START", game.join(format!("ai/{}/track_tune.tres", car_id())).display().to_string());
             let t = TrackTune::read_tres(Path::new(&path)).unwrap();
             let started = Instant::now();
-            let checks = verify(&ctx, &t, env_or("SEEDS", 5), env_or("LAPS", 3), env_or("NOISE", 0.0), env_or("FACTOR", 1.0)).unwrap();
+            let laps = env_or("LAPS", 3);
+            let checks = verify(&ctx, &t, env_or("SEEDS", 5), laps, env_or("NOISE", 0.0), env_or("FACTOR", 1.0)).unwrap();
             for (l, off, spins, resets) in &checks {
                 log.line(&format!("VERIFY laps {:?} off {} spins {} resets {}", l.iter().map(|v| format!("{v:.3}")).collect::<Vec<_>>(), off, spins, resets));
             }
             log.line(&format!("verify took {:.2}s", started.elapsed().as_secs_f64()));
+            if !clean(&checks, laps) {
+                std::process::exit(1);
+            }
         }
         "levels" => {
             let path = env_or("START", game.join(format!("ai/{}/track_tune.tres", car_id())).display().to_string());
             let mut t = TrackTune::read_tres(Path::new(&path)).unwrap();
             if calibrate_levels(&ctx, &mut t, &mut log) == Some(true) {
                 t.write_tres(Path::new(&env_or("OUT", path.clone()))).unwrap();
+            } else {
+                std::process::exit(1);
             }
         }
         _ => {
