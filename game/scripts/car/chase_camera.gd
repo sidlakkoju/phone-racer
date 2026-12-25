@@ -328,8 +328,8 @@ func _process(delta: float) -> void:
 		var travel := _across(vel, _up, heading)
 		var aim := heading
 		if spd > 4.0 and vel.dot(heading) > 0.0:
-			aim = heading.slerp(travel, 0.35)
-		_dir = _across(_dir.slerp(aim, 1.0 - exp(-delta * (6.8 if mode == DYNAMIC_CHASE else follow_rate))), _up, aim)
+			aim = _turn(heading, travel, 0.35)
+		_dir = _across(_turn(_dir, aim, 1.0 - exp(-delta * (6.8 if mode == DYNAMIC_CHASE else follow_rate))), _up, aim)
 		_update_head(xf, vel, delta)
 	var k := 1.0 - exp(-delta * ORBIT_RATE)
 	_yaw_s = lerpf(_yaw_s, orbit_yaw, k)
@@ -708,6 +708,12 @@ func _update_lens(spd: float, k: float) -> void:
 		next = rad_to_deg(2.0 * atan(tan(deg_to_rad(_lens_fov) * 0.5) / _zoom_s))
 	if absf(next - fov) >= LENS_DEADBAND:
 		fov = next
+
+
+## slerp that leaves out turns too small to see. Between two nearly equal directions the
+## engine's rotation axis is too short to normalise, and it logs an error every frame.
+static func _turn(from: Vector3, to: Vector3, weight: float) -> Vector3:
+	return to if from.is_equal_approx(to) else from.slerp(to, weight)
 
 
 # v with its component along up removed, normalised (the heading in the
