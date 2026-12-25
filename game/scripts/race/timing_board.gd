@@ -22,8 +22,6 @@ var _viewport: SubViewport
 var _notifier: VisibleOnScreenNotifier3D
 var _timer := 0.0
 var _drawn := {}
-var _laps := PackedFloat32Array()
-var _seen_last := -1.0
 var _seen_count := 0
 var _trace := PackedFloat32Array()
 var _best_trace := PackedFloat32Array()
@@ -159,11 +157,11 @@ static func code(c: Competitor) -> String:
 static func lap_text(seconds: float, digits: int = 3) -> String:
 	if seconds < 0.0:
 		return "--:--." + "-".repeat(digits)
-	var m := int(seconds) / 60
-	var f := fmod(seconds, 60.0)
 	if digits == 1:
-		return "%d:%04.1f" % [m, floorf(f * 10.0) / 10.0]
-	return "%d:%06.3f" % [m, f]
+		var tenths := int(seconds * 10.0)
+		return "%d:%02d.%d" % [tenths / 600, tenths / 10 % 60, tenths % 10]
+	var ms := roundi(seconds * 1000.0)
+	return "%d:%02d.%03d" % [ms / 60000, ms / 1000 % 60, ms % 1000]
 
 
 static func clock_text(seconds: float) -> String:
@@ -238,8 +236,7 @@ func _timing_model(r: RaceDirector) -> Dictionary:
 	else:
 		var d := _drive()
 		if d != null:
-			_sync_laps(d)
-			laps = _laps
+			laps = d.laps
 			current = d.lap_time
 			car = d.car
 			if d.solo_hot_lap:
@@ -272,19 +269,6 @@ func _timing_model(r: RaceDirector) -> Dictionary:
 		"has_best": best > 0.0,
 		"recent": recent,
 	}
-
-
-func _sync_laps(d: DriveScene) -> void:
-	if d.best_lap < 0.0 and d.last_lap < 0.0:
-		_laps = PackedFloat32Array()
-		_seen_last = -1.0
-		return
-	if d.time != null and d.time.paused:
-		_seen_last = d.last_lap
-		return
-	if d.last_lap > 0.0 and not is_equal_approx(d.last_lap, _seen_last):
-		_laps.append(d.last_lap)
-	_seen_last = d.last_lap
 
 
 func _delta(laps: PackedFloat32Array, current: float, car: Car) -> float:

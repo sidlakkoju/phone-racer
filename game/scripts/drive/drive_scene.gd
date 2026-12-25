@@ -105,6 +105,8 @@ var best_top := 0.0
 var lap_time := -1.0
 var last_lap := -1.0
 var best_lap := -1.0
+## Lap times since the mode was started, without laps a rewind undid.
+var laps := PackedFloat32Array()
 
 var _keyboard_steer := 0.0
 var _last_buttons := 0
@@ -126,6 +128,8 @@ var _graphics_index := -1
 var _line_was := false
 var _trace := PackedFloat32Array()
 var _best_trace := PackedFloat32Array()
+## The lap before this one, for a rewind back over the line.
+var _last_trace := PackedFloat32Array()
 
 ## The drive scene in the tree. A different track means a new scene (see
 ## rebuild_for_track), so anything that keeps a DriveScene should read this.
@@ -992,6 +996,7 @@ func start_mode(mode: String, track_id: String) -> void:
 		UserTracks.mark_raced(drawn_track_id())
 	last_lap = -1.0
 	best_lap = -1.0
+	laps = PackedFloat32Array()
 	_best_trace = PackedFloat32Array()
 	if track_id == "playground":
 		goto("runway" if mode == "topspeed" else "playground")
@@ -1379,6 +1384,7 @@ func _update_lap() -> void:
 		if _track_index > n * 0.9 and idx < n * 0.1:
 			if _lap_start >= 0.0:
 				last_lap = _clock - _lap_start
+				laps.append(last_lap)
 				if drawn_track_id() != "":
 					UserTracks.record_lap(drawn_track_id(), car.tuning.car_id, last_lap)
 				var record := best_lap < 0.0 or last_lap < best_lap
@@ -1386,6 +1392,7 @@ func _update_lap() -> void:
 				if solo_hot_lap and record and _trace.count(-1.0) < n * 0.1:
 					_best_trace = _trace.duplicate()
 			_lap_start = _clock
+			_last_trace = _trace
 			_trace = PackedFloat32Array()
 		elif _track_index < n * 0.1 and idx > n * 0.9:
 			_lap_start = -1.0
@@ -1627,15 +1634,18 @@ func _watch_grip(delta: float) -> void:
 
 
 func capture_state() -> Array:
-	return [_clock, _lap_start, _track_index, lap_time, last_lap]
+	return [_clock, _lap_start, _track_index, lap_time, last_lap, laps.size()]
 
 
 func restore_state(s: Array) -> void:
 	_clock = s[0]
+	if s[1] < _lap_start:
+		_trace = _last_trace
 	_lap_start = s[1]
 	_track_index = s[2]
 	lap_time = s[3]
 	last_lap = s[4]
+	laps.resize(s[5])
 	if _trace.size() == track.points.size():
 		for i in range(maxi(_track_index + 1, 0), _trace.size()):
 			_trace[i] = -1.0
