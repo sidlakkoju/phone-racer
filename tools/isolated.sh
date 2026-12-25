@@ -18,8 +18,9 @@ set -uo pipefail
 user="godot/app_userdata/Phone Racer"
 cache="${PHONE_RACER_CACHE:-$HOME/.cache/phone-racer}"
 shared="$cache/shaders"
-mkdir -p "$cache/profiles" "$shared"
-data=$(mktemp -d "$cache/profiles/XXXXXX") || exit 1
+mkdir -p "$cache/scratch" "$shared"
+# A killed run can leave its folder behind; tools/scratch.sh clean deletes it.
+data=$(mktemp -d "$cache/scratch/profile.XXXXXX") || exit 1
 own="$data/$user"
 mkdir -p "$own"
 
