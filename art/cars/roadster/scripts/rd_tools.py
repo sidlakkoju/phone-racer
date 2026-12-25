@@ -10,26 +10,18 @@ from mathutils import Vector
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WIP = ROOT + "/renders/wip"
 GLB = os.path.normpath(ROOT + "/../../../game/cars/roadster/roadster.glb")
-STRAY = ("body_seams_rear", "body_slot_front", "body_blade_back")
 VIEWS = json.load(open(ROOT + "/scripts/views.json"))
 _RAKE = {}
 _REST = {}
 
 
 def rebuild():
-    import rd_common, rd_lines, rd_details, run_all, rd_preview, rd_mats
+    import run_all, rd_preview, rd_mats
     if bpy.context.window:
         bpy.context.window.scene = bpy.data.scenes["Scene"]
-    for m in (rd_common, rd_lines, rd_details):
-        importlib.reload(m)
     run_all.reload_all()
-    rd_lines._FIT.clear()
     run_all.build()
     _REST.clear()
-    for n in STRAY:
-        ob = bpy.data.objects.get(n)
-        if ob:
-            bpy.data.objects.remove(ob, do_unlink=True)
     importlib.reload(rd_mats)
     rd_mats.apply()
     import rd_finish
@@ -37,17 +29,14 @@ def rebuild():
     rd_finish.finishes()
     rd_finish.contacts()
     trim()
-    rd_preview.studio(True)
+    rd_preview.studio()
     look()
 
 
 def look():
     sc = bpy.context.scene
-    try:
-        sc.view_settings.view_transform = "AgX"
-        sc.view_settings.look = "AgX - Medium High Contrast"
-    except Exception:
-        pass
+    sc.view_settings.view_transform = "AgX"
+    sc.view_settings.look = "AgX - Medium High Contrast"
     sc.view_settings.exposure = -0.1
     bg = [n for n in sc.world.node_tree.nodes if n.type == "BACKGROUND"]
     if bg:
@@ -156,21 +145,16 @@ def pose(**amt):
             a = a * a * (3 - 2 * a)
         h.rotation_euler = (q0 @ Quaternion(axes[h["open_axis"]], math.radians(deg) * a)).to_euler()
         h.location = l0 + Vector((0, 0, h.get("raise_m", 0.0) * a))
-    signed = {"X": Vector((1, 0, 0)), "Y": Vector((0, 1, 0)), "Z": Vector((0, 0, 1)), "+X": Vector((1, 0, 0)), "+Y": Vector((0, 1, 0)), "+Z": Vector((0, 0, 1)),
-              "-X": Vector((-1, 0, 0)), "-Y": Vector((0, -1, 0)), "-Z": Vector((0, 0, -1))}
     for h in bpy.data.objects:
-        if "deploy_m" not in h or "open_axis" in h:
+        if "deploy_m" not in h:
             continue
-        key = next((k for k in ("wing", "skirt") if h.name.startswith(k)), None)
-        if h.name in ("skirt_front", "skirt_rear") and "skirt_end" in amt:
-            key = "skirt_end"
-        a = amt.get(key) if key else None
-        if a is None:
-            a = amt.get("all", 0.0) if key == "wing" else 0.0
+        a = amt.get("skirt", 0.0)
+        if h.name in ("skirt_front", "skirt_rear"):
+            a = amt.get("skirt_end", a)
         if h.name not in _REST:
             _REST[h.name] = (h.rotation_euler.to_quaternion(), h.location.copy())
         q0, l0 = _REST[h.name]
-        h.location = l0 + (q0 @ signed[str(h.get("deploy_axis", h.get("deploy_axis_blender", "-Z")))]) * h["deploy_m"] * a
+        h.location = l0 + q0 @ Vector((0, 0, -h["deploy_m"] * a))
     bpy.context.view_layer.update()
 
 
@@ -178,4 +162,3 @@ def install():
     for f in (rebuild, shots, wb, rake, export, view, pose, look):
         setattr(builtins, f.__name__, f)
     builtins.VIEWS = VIEWS
-    builtins.fixmats = lambda: None

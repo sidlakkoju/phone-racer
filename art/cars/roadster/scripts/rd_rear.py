@@ -5,13 +5,12 @@ import numpy as np
 from mathutils import Vector, Matrix
 from rd_common import *
 import rd_lines as RL
-from rd_details import fan, thruster_tube, thruster_bell, ribbon, body_bvh
+from rd_details import thruster_bell
+from rd_ends import strip
 
 Y0 = -2.303
-BOW = 0.069
 NOZ_X = (-0.37, -0.123, 0.123, 0.37)
 FAN_X = (-0.465, -0.15, 0.15, 0.465)
-FAN_Z = 0.3705
 NOZ_Z = 0.5175
 FAN_R = 0.105
 FAN_ZC = 0.335
@@ -27,76 +26,6 @@ def yc(x):
     return Y0 + SW_T * h / (XE_T - XK_T)
 
 
-def sw(x):
-    return 0.0
-
-
-def blade_y(x):
-    t = min(max((abs(x) - 0.655) / 0.33, 0.0), 1.0)
-    return (Y0 + 0.02) + (RL.Y_REAR + 0.012 - (Y0 + 0.02)) * t - 0.04 * math.sin(math.pi * t)
-
-
-def ring_tube(bm, path, y, r, mi, segs=10):
-    n = len(path)
-    rings = []
-    for k, p in enumerate(path):
-        p = np.array(p, float)
-        a = np.array(path[max(k - 1, 0)], float)
-        b = np.array(path[min(k + 1, n - 1)], float)
-        t = b - a
-        t = t / np.linalg.norm(t)
-        nrm = np.array([-t[1], t[0]])
-        ring = []
-        for i in range(segs):
-            ang = 2 * math.pi * i / segs
-            o = p + nrm * r * math.cos(ang)
-            ring.append(bm.verts.new((o[0], y + r * math.sin(ang), o[1])))
-        rings.append(ring)
-    for k in range(n - 1):
-        for i in range(segs):
-            j = (i + 1) % segs
-            bm.faces.new((rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i])).material_index = mi
-
-
-def strip(bm, a, b, mi):
-    for k in range(len(a) - 1):
-        bm.faces.new((a[k], a[k + 1], b[k + 1], b[k])).material_index = mi
-
-
-def beam(bm, path, w, y_rear, depth, mi):
-    n = len(path)
-    rings = []
-    for k, p in enumerate(path):
-        p = np.array(p, float)
-        a = np.array(path[max(k - 1, 0)], float)
-        b = np.array(path[min(k + 1, n - 1)], float)
-        t1 = p - a
-        t2 = b - p
-        t1 = t1 / np.linalg.norm(t1) if np.linalg.norm(t1) > 1e-9 else None
-        t2 = t2 / np.linalg.norm(t2) if np.linalg.norm(t2) > 1e-9 else None
-        t = t1 if t2 is None else (t2 if t1 is None else (t1 + t2) / np.linalg.norm(t1 + t2))
-        nrm = np.array([-t[1], t[0]])
-        c = 1.0 if (t1 is None or t2 is None) else max(0.5, float(t1 @ t))
-        o = p + nrm * w / 2 / c
-        i = p - nrm * w / 2 / c
-        rings.append([bm.verts.new((o[0], y_rear, o[1])), bm.verts.new((i[0], y_rear, i[1])), bm.verts.new((i[0], y_rear + depth, i[1])), bm.verts.new((o[0], y_rear + depth, o[1]))])
-    for k in range(n - 1):
-        for j in range(4):
-            bm.faces.new((rings[k][j], rings[k][(j + 1) % 4], rings[k + 1][(j + 1) % 4], rings[k + 1][j])).material_index = mi
-    bm.faces.new(rings[0]).material_index = mi
-    bm.faces.new(rings[-1][::-1]).material_index = mi
-
-
-def prism(bm, poly, yfun, depth, mi):
-    f = [bm.verts.new((x, yfun(x), z)) for x, z in poly]
-    b = [bm.verts.new((x, yfun(x) + depth, z)) for x, z in poly]
-    bm.faces.new(f).material_index = mi
-    bm.faces.new(b[::-1]).material_index = mi
-    n = len(poly)
-    for k in range(n):
-        bm.faces.new((f[k], b[k], b[(k + 1) % n], f[(k + 1) % n])).material_index = mi
-
-
 def xprism(bm, poly, x0, x1, mi):
     a = [bm.verts.new((x0, y, z)) for y, z in poly]
     b = [bm.verts.new((x1, y, z)) for y, z in poly]
@@ -105,12 +34,6 @@ def xprism(bm, poly, x0, x1, mi):
     n = len(poly)
     for k in range(n):
         bm.faces.new((a[k], b[k], b[(k + 1) % n], a[(k + 1) % n])).material_index = mi
-
-
-def polyline(pts, t):
-    pts = np.array(pts, float)
-    d = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
-    return np.array([np.interp(t * d[-1], d, pts[:, c]) for c in range(pts.shape[1])])
 
 
 def side_table():
@@ -171,10 +94,7 @@ def fan_throat(bm, x):
 
 def wing_tail(wl, thick=0.012):
     """Give the tail lip thickness and join it into wing_main."""
-    w = bpy.data.objects.get("wing_main")
-    if w is None:
-        wl.free()
-        return
+    w = bpy.data.objects["wing_main"]
     bmesh.ops.recalc_face_normals(wl, faces=wl.faces)
     wl.normal_update()
     if sum(f.normal.z - f.normal.y for f in wl.faces) < 0:
@@ -217,8 +137,7 @@ def build_rear():
     shelf_y = lambda x: yc(x) - 0.005 + (-2.17 - yc(x) + 0.005) * sstep((abs(x) - 0.72) / 0.10)
     und_slope = lambda x: -0.04 * sstep((abs(x) - 0.50) / 0.20)
     wq = lambda x: WQ_ + 2.0 * sstep((abs(x) - 0.60) / 0.15)
-    zlip = lambda x: ZL_
-    zund = lambda x, d: zlip(x) - und_slope(x) * d
+    zund = lambda x, d: ZL_ - und_slope(x) * d
 
     def hull_depth(x, t):
         back = DT_ + LEAN_ * t + BOWH_ * (abs(x) / 0.5) ** 2
@@ -232,19 +151,18 @@ def build_rear():
         lam = sstep((dh - (DCAP - 0.12)) / 0.12)
         dc = min(dh, DCAP)
         d2 = min(hull_depth(x, 1.0), DCAP)
-        p0 = np.array((0.010, zlip(x) - 0.003))
+        p0 = np.array((0.010, ZL_ - 0.003))
         pc = np.array((dc, zund(x, dc)))
         p2 = np.array((d2, ZB_ + (zund(x, d2) - ZB_) * lam))
         w0, w1, w2 = (1 - s) ** 2, 2 * wq(x) * s * (1 - s), s * s
         return (w0 * p0 + w1 * pc + w2 * p2) / (w0 + w1 + w2)
 
     def hull_column(x):
-        zl = zlip(x)
-        pts = [(yc(x), 0.778), (yc(x), zl + 0.012), (yc(x) + 0.0035, zl + 0.0035)]
+        pts = [(yc(x), 0.778), (yc(x), ZL_ + 0.012), (yc(x) + 0.0035, ZL_ + 0.0035)]
         for k in range(25):
             q = hull_point(x, k / 24)
             pts.append((yc(x) + float(q[0]), float(q[1])))
-        return pts, True
+        return pts
 
     bm = bmesh.new()
     # The wing runs to the very back of the car: the shelf from the deck edge to the light bar and the
@@ -282,14 +200,10 @@ def build_rear():
     hcols = []
     for i in range(161):
         x = -XE + 2 * XE * i / 160
-        pts, hull = hull_column(x)
         edge = i in (0, 160)
-        hcols.append(([bm.verts.new(((1 if x > 0 else -1) * max(XE, skin_x(y)) if edge else x, y, z)) for y, z in pts], hull))
-    for (a, ha), (b, hb) in zip(hcols, hcols[1:]):
-        if ha == hb:
-            strip(bm, a, b, 0)
-        else:
-            strip(bm, a[:4], b[:4], 0)
+        hcols.append([bm.verts.new(((1 if x > 0 else -1) * max(XE, skin_x(y)) if edge else x, y, z)) for y, z in hull_column(x)])
+    for a, b in zip(hcols, hcols[1:]):
+        strip(bm, a, b, 0)
     # Close the rear-quarter returns ahead of the wheel liner. Leave
     # the diffuser mouth open but hide the road behind the fascia.
     for side in (-1, 1):
@@ -369,7 +283,6 @@ def build_rear():
     hoop_y = lambda z: -2.285 - (z - 0.45) * 0.166
     half = [(0.634, ZLG), (0.634, 0.489), (0.50, 0.578)]
     path = fil([(-x, z) for x, z in half] + [(x, z) for x, z in half[::-1]], 0.035)
-    zend = ZLG - (YBK - hoop_y(ZLG)) * SLF
     rings = []
     for i, (x, z) in enumerate(path):
         a = np.array(path[max(i - 1, 0)], float)
@@ -456,7 +369,7 @@ def build_rear():
         jet_fan(fb, FAN_R)
         bmesh.ops.recalc_face_normals(fb, faces=fb.faces)
         fo = new_obj("fan_%d" % (k + 1), fb, ["carbon", "trim_black", "fan_graphite"], angle=38)
-        fo.location = (x, Y0 + 0.205 + sw(x), FAN_ZC)
+        fo.location = (x, Y0 + 0.205, FAN_ZC)
         # Stagger the identical rotors about their own axes.
         fo.rotation_euler = (Matrix.Rotation(-FAN_TILT, 3, "X") @ Matrix.Rotation(k * math.tau / 44, 3, "Y")).to_euler()
         fo["spin_axis_blender"] = "Y"
@@ -466,8 +379,6 @@ def build_rear():
     st = side_table()
     x3 = lambda y: float(np.interp(y, st[:, 1], st[:, 0]))
     z3 = lambda y: float(np.interp(y, st[:, 1], st[:, 2]))
-    RAr = RR + 0.030
-    yarch = lambda z: RA - math.sqrt(max(RAr * RAr - (z - RR) ** 2, 1e-6)) - 0.014
     bm = bmesh.new()
     YR_, YF_, RF_, XC_ = -2.185, -1.935, 0.055, 0.687
     ztop = lambda y: float(np.interp(y, [-2.245, -2.028, -1.917, -1.899], [0.732, 0.628, 0.581, 0.56]))

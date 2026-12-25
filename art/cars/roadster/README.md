@@ -58,8 +58,8 @@ Paths are relative to this folder, so a git worktree exports into its own `game/
 | `rd_finish.py` | Maps close-up materials and bakes contact shading before export |
 | `rd_textures.py` | Generates fabric, winding, insignia and tyre maps offline |
 | `rd_preview.py`, `rd_tools.py` | Studio, cameras, renders, the helpers above |
-| `rd_cam.py`, `fit/`, `blueprint/` | Camera calibration against reference photos |
-| `rd_body.py`, `rd_split.py` | Earlier body and panel-split code, still imported by `run_all.py` |
+| `rd_cam.py`, `fit/`, `blueprint/` | Cameras matched to the reference photos, photo overlays and side readings. The build reads `blueprint/rail_side.json` |
+| `rd_split.py` | Creates the hinge empties and parents parts to them |
 
 Axes in Blender: +Y forward, Z up, origin on the ground at the centreline.
 
@@ -143,7 +143,7 @@ The two meet at the header corner, so the quarter glass shows as a triangle that
 The game draws one side of every face and hides the glass objects in the cockpit view. From the driver's seat the body shell is therefore invisible, except where a painted face happens to point at the eye, and an open trim sheet that faces the shell is not there at all: the driver sees the track through it. An ordinary Blender render hides both faults. Three things in `rd_cabin.py` deal with this:
 
 - `face_toward()` turns each open sheet of `interior` and of the door cards to face the cabin (or the trunk, behind the bulkhead). Blender's own normal recalculation cannot know which side of an open sheet is the cabin; it had the rear side panels, the footwell side panels, the trunk liner and the glass partition facing out.
-- `glass_surrounds()` builds a dark band round every pane of the fixed glass and of the trunk lid's glass, 6 mm inside the glass: 3 cm in from the pane's edge and 6 cm out past it. It hides the painted edge of the body's opening, which otherwise shows as a bright line round each window. Along the foot of the windscreen the band is 12.5 cm deep, and along the foot of the quarter lights it hangs 11 cm down behind the ends of the dash. Under the roof spine the border ends 12 mm past the glass so it stays inside the lined pads. The bands are part of `interior` and `trunk`, never of a `glass…` object.
+- `glass_surrounds()` builds a dark band round every pane of the fixed glass and of the trunk lid's glass, 6 mm inside the glass: 3 cm in from the pane's edge and 6 cm out past it. It hides the painted edge of the body's opening, which otherwise shows as a bright line round each window. Along the foot of the windscreen the band is 12.5 cm deep, and along the foot of the quarter lights it hangs 11 cm down behind the ends of the dash. Under the roof spine the border ends 12 mm past the glass so it stays inside the lined pads. The bands are part of `interior` and `trunk`, never of a `glass…` object. Do not lean the band's outer edge into the car to shroud the opening: 2 cm of lean opened a gap behind the band and let far more paint and daylight through.
 - The door liner (`frame()` in `build_door_card`) runs the whole length of the door and has a cap from its top edge out to the glass, over the door's painted top lip.
 
 The same rule applies from outside when a part is open. Two things are closed solids for that reason:
@@ -168,7 +168,7 @@ The light:
 
 - A thin bright line at the pocket's lip and a bloom that dies away over the pad. It runs along the top edge, round the bend, down the raked front, round the nose and back along the bottom edge. It is brightest and blooms widest at the front, fades toward the rear along the top, and is dimmer along the bottom (`GLOW_LINE`, `GLOW_BLOOM`, and `lamp()` in `build_door_card`).
 - It is one material, `door_glow`, with two small ramp textures read by the same UV: `door_glow.png` is the emission (crimson to black) and `door_pad.png` is the base colour (dark red to grey). Each vertex of the pad picks its place on the ramps by how much light reaches it, so the shape of the light is in the mesh and the game needs no shader for it. The base colour ramp is what keeps the lit lip red rather than pink in daylight.
-- Emission strength is 1.2. The game tonemaps with AgX, which turns a strong pure red pink, so a higher strength makes the light look flatter and paler, not brighter. The old value of 9 did exactly that.
+- Emission strength is 1.2. The game tonemaps with AgX, which turns a strong pure red pink, so a higher strength makes the light look flatter and paler, not brighter.
 - `mat()` refreshes `door_glow` on every build (both ramps and the strength), because the material in the saved blend is reused rather than made again.
 - Both cards hang on their door hinges and swing with the doors.
 - The card ends 5 mm inside the door's front, rear and bottom edges and is closed to the door all round (`door_fit()`); see "What the driver's camera sees".
@@ -202,8 +202,6 @@ All ten are fixed to the car and never move, parked or firing. Positions are the
 | `thruster_yaw_l/r` | (∓0.896, 1.813, 0.209) | outward | Yaw thrusters, flush in the body side ahead of the front wheel |
 | `thruster_rear_1..4` | (∓0.361 and ∓0.120, -2.264, 0.504) | rearward | The four nozzles across the tail |
 
-The down-thrusters slid up out of sight until 2026-12-06. The owner pointed out that the real ones are fixed, and the hangar photo of the parked car shows all four hanging in view.
-
 **The sill stops for the front nozzles.** The black sill panel is not notched around the front nozzle. It ends with a square, vertical face 45 mm behind the nozzle's centre (y = 0.857), just behind the collar, and from there to the wheel arch the side of the car is open from the white body's lower edge down to the ground. The nozzle hangs in that gap. This is how the real car is built (`reference/THRUSTER.md` has the measurements and the photos they came from).
 
 - `front_gap()` in `rd_interior.py` cuts the gap out of `body` (the carbon panel) and `body_under` (the black shell behind it), then adds a black recess to `body_under`: the panel's end face, a shallow wall behind the collar, a shelf, and a deeper wall behind the bell. The recess is what stops the footwell showing through, so keep it if the gap moves.
@@ -236,13 +234,15 @@ Set by the project owner:
 - The T-top panels are not separate parts; the roof glass is one piece either side of the spine.
 - The diagonal gussets at the windscreen corners were removed at the owner's request. The real car has them.
 - The front fairing, nozzle and sill gap and the rear nozzle and riser follow the hangar photo (`to_Tesla-Roadster-Rocket-Nozzles_Max-Power_beffjezos.jpg`, measured in `reference/THRUSTER.md`) and Tesla's rear launch image. The low blade under the front gap is missing, and the front nozzle may sit further outboard than the real one. No photo of the cabin tank or the yaw thrusters exists; those are our design, built to fit the space.
+- The yoke is about 28 cm behind the dash edge. The photos put the hub face 12 to 18 cm behind it. Moving it changes the driver's view, so it is left for the owner to decide.
+- The door pad's rear end is an open section a few millimetres tall, hidden by the card behind it. Above the card's rear end the door's own dark inner face shows for about 7 cm.
 - Front fender crease is softer than the real car.
 - Side repeater lower panel has no step.
 - Top Gear's car carries its pressure tank behind the seats under the rear hatch, with both seats in place. Ours has one tank there and one where the passenger seat would be (the `rocket` trim).
 - The six-spoke wheel follows the press photos and the Petersen car. The **Aero Disc** option recreates the alternative wheel in the Rocket display photo. The diameter of the cover, paired bridges and recessed centre are estimated from the photo. The weave is a material approximation. Rebuild the option from the repo root after import with `PHONE_RACER_PORT=0 godot --headless --path game --script ../art/cars/roadster/scripts/build_rims.gd -- disc`.
 - Godot generates mesh LODs on import. The source has no separate low-detail cabin.
 
-`LOG.md` has the history.
+More references: the [evo gallery](https://www.evo.co.uk/tesla/roadster/20363/new-tesla-roadster-in-pictures) and [Petersen photos](https://supercarblondie.com/new-tesla-roadster-spotted-up-close-and-personal/) for the wheels and exterior, and [MotorTrend's driver view](https://www.youtube.com/watch?v=y7oKy09ALfM) for the yoke.
 
 ## Working on it with others
 

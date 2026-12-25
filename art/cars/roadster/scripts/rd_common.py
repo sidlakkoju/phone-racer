@@ -3,7 +3,6 @@ import bmesh
 import math
 from mathutils import Vector, Matrix
 
-WB = 2.825
 FA = 1.3768
 RA = -1.5218
 FR = 0.3514
@@ -12,27 +11,6 @@ FTX = 0.8375
 RTX = 0.86
 FTW = 0.295
 RTW = 0.36
-NOSE = 2.293
-TAIL = -2.30
-
-
-def ymap(y):
-    k = [(-2.21, TAIL), (-1.48, RA), (1.48, FA), (2.36, NOSE)]
-    if y <= k[0][0]:
-        return y - k[0][0] + k[0][1]
-    if y >= k[-1][0]:
-        return y - k[-1][0] + k[-1][1]
-    for (a, b), (c, d) in zip(k, k[1:]):
-        if a <= y <= c:
-            return b + (d - b) * (y - a) / (c - a)
-
-
-def warp_y(o):
-    for v in o.data.vertices:
-        w = o.matrix_world @ v.co
-        w.y = ymap(w.y)
-        v.co = o.matrix_world.inverted() @ w
-
 MATS = {
     "sunshade": dict(color=(.010,.012,.018), alpha=.75, rough=.18, metal=.52),
     "yoke_hide": dict(color=(0.02, 0.02, 0.022), rough=0.55, metal=0.0),
@@ -58,15 +36,11 @@ MATS = {
     "silver_dark": dict(color=(0.30, 0.31, 0.33), rough=0.38, metal=1.0),
     "aluminium": dict(color=(0.75, 0.76, 0.78), rough=0.3, metal=1.0),
     "gunmetal": dict(color=(0.40, 0.41, 0.43), rough=0.35, metal=1.0),
-    "disc": dict(color=(0.30, 0.30, 0.31), rough=0.45, metal=1.0),
-    "caliper": dict(color=(0.07, 0.07, 0.075), rough=0.4, metal=0.6),
     "light_tail": dict(color=(0.35, 0.0, 0.0), rough=0.2, metal=0.0, emit=(1.0, 0.02, 0.01), estr=3.0),
     "light_marker": dict(color=(0.6, 0.12, 0.02), rough=0.2, metal=0.0, emit=(1.0, 0.25, 0.03), estr=1.5),
     "lens": dict(color=(0.80, 0.82, 0.86), rough=0.05, metal=0.0, emit=(1.0, 1.0, 1.0), estr=0.25),
     "light_head": dict(color=(0.9, 0.9, 0.9), rough=0.1, metal=0.0, emit=(1.0, 1.0, 1.0), estr=2.5),
-    "interior_white": dict(color=(0.82, 0.82, 0.80), rough=0.6, metal=0.0),
     "suede": dict(color=(0.07, 0.07, 0.075), rough=0.95, metal=0.0),
-    "screen": dict(color=(0.010, 0.010, 0.012), rough=0.08, metal=0.0),
     "screen_ui": dict(color=(0.010, 0.011, 0.014), rough=0.08, metal=0.0, emit=(1.0, 1.0, 1.0), estr=1.0),
     "copv": dict(color=(0.02, 0.02, 0.022), rough=0.30, metal=0.0, coat=0.7),
     "plate": dict(color=(0.72, 0.72, 0.71), rough=0.45, metal=0.0),
@@ -79,8 +53,6 @@ MATS = {
     "leather_white": dict(color=(0.80, 0.80, 0.78), rough=0.42, metal=0.0),
     "seat_grey": dict(color=(0.22, 0.22, 0.22), rough=0.95, metal=0.0),
     "yoke_suede": dict(color=(0.50, 0.50, 0.49), rough=0.95, metal=0.0),
-    "cabin_grey": dict(color=(0.42, 0.42, 0.42), rough=0.9, metal=0.0),
-    "ambient_red": dict(color=(0.3, 0.0, 0.0), rough=0.4, metal=0.0, emit=(1.0, 0.02, 0.01), estr=6.0),
     "cabin_suede": dict(color=(0.045, 0.045, 0.047), rough=1.0, metal=0.0),
     "door_glow": dict(color=(0.36, 0.36, 0.37), rough=0.92, metal=0.0, emit=(1.0, 1.0, 1.0), estr=1.2),
     "headliner": dict(color=(0.085, 0.085, 0.09), rough=1.0, metal=0.0),
@@ -129,24 +101,12 @@ def mat(name):
         b.inputs["Emission Color"].default_value = (*p["emit"], 1)
         b.inputs["Emission Strength"].default_value = p["estr"]
     if name == "trim_black":
-        try:
-            b.inputs["Specular IOR Level"].default_value = 0.25
-        except KeyError:
-            pass
+        b.inputs["Specular IOR Level"].default_value = 0.25
     if "alpha" in p:
         b.inputs["Alpha"].default_value = p["alpha"]
         m.surface_render_method = "BLENDED"
         m.use_backface_culling = False
     m.diffuse_color = (*p["color"], p.get("alpha", 1))
-    if name == "tyre_wall":
-        import os
-        tp = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/tyre_sidewall.png"
-        if os.path.exists(tp):
-            img = bpy.data.images.get("tyre_sidewall.png") or bpy.data.images.load(tp)
-            t = m.node_tree.nodes.new("ShaderNodeTexImage")
-            t.image = img
-            t.extension = "CLIP"
-            m.node_tree.links.new(t.outputs["Color"], b.inputs["Base Color"])
     if name == "screen_ui":
         import os
         tp = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/screen_ui.png"
@@ -172,14 +132,6 @@ def mat(name):
             nm.inputs["Strength"].default_value = 0.8
             m.node_tree.links.new(tn.outputs["Color"], nm.inputs["Color"])
             m.node_tree.links.new(nm.outputs["Normal"], b.inputs["Normal"])
-    if name == "carbon":
-        import os
-        tp = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/textures/carbon_weave.png"
-        if os.path.exists(tp):
-            img = bpy.data.images.get("carbon_weave.png") or bpy.data.images.load(tp)
-            t = m.node_tree.nodes.new("ShaderNodeTexImage")
-            t.image = img
-            m.node_tree.links.new(t.outputs["Color"], b.inputs["Base Color"])
     return m
 
 
@@ -229,10 +181,7 @@ def new_obj(name, bm, mats, collection="car", smooth=True, angle=35):
             p.use_smooth = True
         m = o.modifiers.new("wn", "WEIGHTED_NORMAL")
         m.keep_sharp = True
-        try:
-            me.set_sharp_from_angle(angle=math.radians(angle))
-        except Exception:
-            pass
+        me.set_sharp_from_angle(angle=math.radians(angle))
     return o
 
 
@@ -243,13 +192,6 @@ def apply_mods(o):
     o.select_set(True)
     for m in list(o.modifiers):
         bpy.ops.object.modifier_apply(modifier=m.name)
-
-
-def set_origin(o, p):
-    p = Vector(p)
-    d = o.matrix_world.inverted() @ p
-    o.data.transform(Matrix.Translation(-d))
-    o.matrix_world.translation = p
 
 
 def lathe(bm, profile, segs=32, axis="x", center=(0, 0, 0), mat_index=0, cap=False):
@@ -267,23 +209,13 @@ def lathe(bm, profile, segs=32, axis="x", center=(0, 0, 0), mat_index=0, cap=Fal
                 v = Vector((r * math.cos(t), r * math.sin(t), a))
             ring.append(bm.verts.new(c + v))
         rings.append(ring)
-    faces = []
     for k in range(len(rings) - 1):
         for i in range(segs):
             j = (i + 1) % segs
-            try:
-                f = bm.faces.new((rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i]))
-                f.material_index = mat_index
-                faces.append(f)
-            except ValueError:
-                pass
+            bm.faces.new((rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i])).material_index = mat_index
     if cap:
         for ring in (rings[0], rings[-1]):
-            try:
-                f = bm.faces.new(ring)
-                f.material_index = mat_index
-            except ValueError:
-                pass
+            bm.faces.new(ring).material_index = mat_index
     return rings
 
 

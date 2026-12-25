@@ -1,4 +1,3 @@
-import numpy as np, json
 F = 4935.0; CX = 2340.0; CY = 420.6; ZC = 1.0; D0 = 12.0
 ROLL = 11.7 / 1264.0
 
@@ -9,13 +8,6 @@ def side(u, v, x):
     y = -(u - CX) * d / F
     z = ZC - (vv - CY) * d / F
     return round(y, 3), round(z, 3)
-
-
-TOPS = 344.6
-
-
-def top(u, v):
-    return round(2.31 - (u - 130) / TOPS, 3), round((599 - v) / TOPS, 3)
 
 
 if __name__ == "__main__":

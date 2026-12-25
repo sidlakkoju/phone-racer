@@ -6,18 +6,13 @@ if D + '/scripts' not in sys.path:
 if str(Path(D).parent) not in sys.path:
     sys.path.insert(0, str(Path(D).parent))
 import wheel_wells
-import rd_common, rd_lines, rd_body, rd_body2, rd_wheels, rd_details, rd_ends, rd_rear, rd_under, rd_interior, rd_cabin, rd_split, rd_preview, rd_scale
-MODS = [wheel_wells, rd_common, rd_lines, rd_body, rd_body2, rd_wheels, rd_details, rd_ends, rd_rear, rd_under, rd_interior, rd_cabin, rd_split, rd_preview, rd_scale]
+import rd_common, rd_lines, rd_body2, rd_wheels, rd_details, rd_ends, rd_rear, rd_under, rd_interior, rd_cabin, rd_split, rd_preview, rd_scale
+MODS = [wheel_wells, rd_common, rd_lines, rd_body2, rd_wheels, rd_details, rd_ends, rd_rear, rd_under, rd_interior, rd_cabin, rd_split, rd_preview, rd_scale]
 
 
 def reload_all():
     for m in MODS:
         importlib.reload(m)
-
-
-def shots(views, tag='wip'):
-    for v in views:
-        rd_preview.shot(v, D + '/renders/' + tag + '_' + v + '.jpg', res=(1500, 750) if v in ('side', 'side_r') else (1200, 800))
 
 
 def build():
@@ -35,4 +30,5 @@ def build():
     rd_interior.build_rocket()
     rd_ends.hinges()
     rd_scale.apply()
+    # Fit the liners after the floor, cabin and ducts are in place.
     wheel_wells.fit(roadster=True)

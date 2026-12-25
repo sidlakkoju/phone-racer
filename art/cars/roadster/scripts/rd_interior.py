@@ -3,91 +3,11 @@ import bmesh
 import math
 from mathutils import Vector, Matrix
 from rd_common import *
-from rd_details import nozzle, mirror_x, thruster_obj, thruster_bell, thruster_stack, body_bvh, project, cut_port, cut_side_poly
+from rd_details import thruster_bell, thruster_stack, body_bvh, project, cut_port, cut_side_poly
 import rd_lines as RL
 import rd_cabin as CB
 
 YAW_Y, YAW_Z, YAW_R = 1.86, 0.215, 0.030
-
-DX = -0.38
-PX = 0.40
-
-
-def slab(bm, pts, x0, x1, mi=0):
-    a = [bm.verts.new((x0, y, z)) for (y, z) in pts]
-    b = [bm.verts.new((x1, y, z)) for (y, z) in pts]
-    n = len(pts)
-    for i in range(n):
-        j = (i + 1) % n
-        bm.faces.new((a[i], a[j], b[j], b[i])).material_index = mi
-    bm.faces.new(a[::-1]).material_index = mi
-    bm.faces.new(b).material_index = mi
-
-
-def build_interior():
-    wipe(["interior", "steering_wheel", "screen"])
-    bm = bmesh.new()
-    box(bm, (-0.84, -0.75, 0.125), (0.84, 1.30, 0.20), 1)
-    slab(bm, [(1.30, 0.20), (1.30, 0.62), (1.18, 0.72), (0.95, 0.70), (0.86, 0.60), (0.92, 0.50), (1.05, 0.20)], -0.86, 0.06, 1)
-    slab(bm, [(1.30, 0.20), (1.30, 0.62), (1.18, 0.70), (1.10, 0.20)], 0.06, 0.86, 1)
-    slab(bm, [(0.95, 0.20), (0.95, 0.44), (0.60, 0.46), (-0.10, 0.40), (-0.62, 0.40), (-0.62, 0.20)], -0.11, 0.07, 0)
-    slab(bm, [(-0.66, 0.20), (-0.66, 0.55), (-0.84, 0.94), (-0.96, 0.96), (-0.96, 0.20)], -0.56, 0.56, 1)
-    slab(bm, [(-0.66, 0.20), (-0.66, 0.55), (-0.96, 0.55), (-0.96, 0.20)], -0.86, 0.86, 1)
-    for sx in (-1, 1):
-        slab(bm, [(1.30, 0.20), (1.30, 0.50), (-0.75, 0.62), (-0.75, 0.20)], sx * 0.80 - 0.03, sx * 0.80 + 0.03, 1)
-    x0, x1 = DX - 0.25, DX + 0.25
-    slab(bm, [(0.20, 0.215), (0.22, 0.30), (-0.28, 0.27), (-0.34, 0.20)], x0 + 0.03, x1 - 0.03, 0)
-    slab(bm, [(-0.26, 0.24), (-0.36, 0.26), (-0.60, 0.86), (-0.63, 0.98), (-0.55, 1.00), (-0.50, 0.86)], x0 + 0.04, x1 - 0.04, 0)
-    for sx in (x0, x1 - 0.06):
-        slab(bm, [(0.20, 0.215), (0.22, 0.34), (-0.20, 0.36), (-0.30, 0.30), (-0.34, 0.20)], sx, sx + 0.06, 2)
-        slab(bm, [(-0.22, 0.30), (-0.36, 0.26), (-0.58, 0.80), (-0.44, 0.84)], sx, sx + 0.06, 2)
-    box(bm, (DX - 0.10, -0.585, 0.87), (DX + 0.10, -0.555, 0.93), 3)
-    for x in (DX - 0.12, DX, DX + 0.12):
-        box(bm, (x - 0.035, 1.02, 0.215), (x + 0.035, 1.06, 0.33), 4)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    warp_y(new_obj("interior", bm, ["interior_white", "suede", "suede", "screen", "aluminium"], angle=30))
-
-    bm = bmesh.new()
-    w, h, r = 0.17, 0.095, 0.017
-    path = []
-    cr = 0.05
-    for (cx, cz, a0) in ((w - cr, h - cr, 0), (-w + cr, h - cr, 90), (-w + cr, -h + cr, 180), (w - cr, -h + cr, 270)):
-        for k in range(5):
-            a = math.radians(a0 + 90 * k / 4)
-            path.append((cx + cr * math.cos(a), 0, cz + cr * math.sin(a)))
-    path.append(path[0])
-    tube(bm, path, r, segs=8, mat_index=0)
-    box(bm, (-0.075, -0.03, -0.06), (0.075, 0.012, 0.06), 1)
-    box(bm, (-w + 0.01, -0.012, -0.012), (w - 0.01, 0.006, 0.012), 1)
-    lathe(bm, [(0.01, 0.045), (0.22, 0.05)], segs=12, axis="y", mat_index=1, cap=True)
-    for sx in (-1, 1):
-        box(bm, (sx * 0.10 - 0.02, -0.02, 0.02), (sx * 0.10 + 0.02, -0.012, 0.05), 2)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    o = new_obj("steering_wheel", bm, ["suede", "trim_black", "titanium"], angle=40)
-    o.location = (DX, ymap(0.74), 0.71)
-    o.rotation_euler = (math.radians(-20), 0, 0)
-
-    bm = bmesh.new()
-    t = math.radians(-12)
-    c = Vector((0.02, 0.90, 0.75))
-    ux = Vector((1, 0, 0))
-    uz = Vector((0, math.sin(t), math.cos(t)))
-    nrm = Vector((0, -math.cos(t), math.sin(t)))
-    hw, hh = 0.21, 0.125
-    f = [bm.verts.new(c + ux * sx * hw + uz * sz * hh) for sx, sz in ((1, -1), (-1, -1), (-1, 1), (1, 1))]
-    b = [bm.verts.new(v.co - nrm * 0.012 + (v.co - c) * 0.03) for v in f]
-    bm.faces.new(f).material_index = 0
-    for k in range(4):
-        bm.faces.new((f[(k + 1) % 4], f[k], b[k], b[(k + 1) % 4])).material_index = 1
-    bm.faces.new(b[::-1]).material_index = 1
-    box(bm, (0.0, 0.90, 0.56), (0.04, 0.94, 0.70), 1)
-    for (cx, sgn) in ((DX - 0.11, 1), (DX + 0.11, 1)):
-        cc = Vector((cx, 0.955, 0.715))
-        q = [bm.verts.new(cc + ux * sx * 0.045 + uz * sz * 0.025) for sx, sz in ((1, -1), (-1, -1), (-1, 1), (1, 1))]
-        bm.faces.new(q).material_index = 0
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    warp_y(new_obj("screen", bm, ["screen", "trim_black"], smooth=False))
-
 
 TANK_C = (0.475, -0.145, 0.683)
 TANK_R, TANK_L, TANK_D = 0.365, 0.56, 0.292
@@ -215,7 +135,7 @@ def front_gap(body, under, sx, y0, y1, zt, xw, xd, zs):
     poly = [(y0, 0.08), (y1 + 0.02, 0.08), (y1 + 0.02, zt), (y0, zt)]
     cut_side_poly(body, sx, poly)
     edge = [v.co.copy() for v in body.data.vertices if abs(v.co.y - y0) < 2e-4 and v.co.x * sx > 0.6 and v.co.z < zt + 0.002]
-    if under is None or len(edge) < 3:
+    if len(edge) < 3:
         return
     cut_side_poly(under, sx, poly, xmin=0.80)   # leaves the wheel arch liner alone
     out = [c for c in edge if abs(c.x) > max(abs(e.x) for e in edge) - 0.008]
@@ -337,7 +257,7 @@ def build_rocket():
     # trunk tank: transverse, feeds the four rear thrusters through one actuated valve
     bm = bmesh.new()
     e = vessel(bm, REAR_C, REAR_R, REAR_L, REAR_D, "x")
-    rx, ry, rz = REAR_C
+    _, ry, rz = REAR_C
     tz = 0.398
 
     def rmounts(b):
@@ -346,20 +266,20 @@ def build_rocket():
             strap(b, REAR_C, REAR_R, a, 0.046, "x", half=46.0)
     CB.part(bm, rmounts, 0.004, 2)
     xv = -(e + 0.030 + 0.024)
-    thr = sorted(o.location.x for o in bpy.data.objects if o.name.startswith("thruster_rear_"))
-    thy = min([o.location.y for o in bpy.data.objects if o.name.startswith("thruster_rear_")] or [-2.32]) + 0.15
-    thz = ([o.location.z for o in bpy.data.objects if o.name.startswith("thruster_rear_")] or [0.517])[0]
+    rear = [bpy.data.objects["thruster_rear_%d" % k].location for k in range(1, 5)]
+    thr = sorted(p.x for p in rear)
+    thy = min(p.y for p in rear) + 0.15
+    thz = rear[0].z
 
     def rfit(b):
         oriented(b, lambda t: valve(t, 0.048, 0.090, 0.090), (xv, ry, rz), (0, 0, 1))
         oriented(b, actuator, (xv + 0.005, ry - 0.055, rz + 0.030), (0.10, -0.50, 0.86), (1, 0, 0))
         my = thy + 0.055
         pipe(b, [(xv + 0.01, ry - 0.045, rz + 0.01), (xv + 0.05, -1.50, rz + 0.07), (-0.36, -1.70, 0.66), (-0.20, -1.725, 0.615), (0.0, -1.725, 0.605), (0.0, -1.93, 0.56), (0.0, my, thz)], 0.031, V_RB, rad=0.085, segs=16)
-        if thr:
-            CB.tube(b, [(thr[0] - 0.03, my, thz), (thr[-1] + 0.03, my, thz)], 0.027, 14, V_RB)
-            for x in thr:
-                CB.tube(b, [(x, my, thz), (x, thy - 0.005, thz)], 0.019, 12, V_AL)
-                lathe(b, [(my - 0.02, 0.0005), (my - 0.02, 0.033), (my + 0.02, 0.033), (my + 0.02, 0.0005)], segs=14, axis="y", center=(x, 0, thz), mat_index=V_RB)
+        CB.tube(b, [(thr[0] - 0.03, my, thz), (thr[-1] + 0.03, my, thz)], 0.027, 14, V_RB)
+        for x in thr:
+            CB.tube(b, [(x, my, thz), (x, thy - 0.005, thz)], 0.019, 12, V_AL)
+            lathe(b, [(my - 0.02, 0.0005), (my - 0.02, 0.033), (my + 0.02, 0.033), (my + 0.02, 0.0005)], segs=14, axis="y", center=(x, 0, thz), mat_index=V_RB)
     CB.part(bm, rfit, 0.0025, 1)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     new_obj("copv_trunk", bm, VMATS, angle=40)
@@ -379,11 +299,11 @@ def build_rocket():
     R_STOW, R_DEP = 0.350, 0.146
     RX, RY = 0.765, -1.998
     body = bpy.data.objects["body"]
-    blade = bpy.data.objects.get("body_blade")
+    blade = bpy.data.objects["body_blade"]
     import rd_body2
     GAP_Y, GAP_F = fty - 0.046, 1.012
     WALL_X, DEEP_X, SHELF_Z = 0.972, 0.905, 0.232
-    under = bpy.data.objects.get("body_under")
+    under = bpy.data.objects["body_under"]
     for sx, tag in ((-1, "l"), (1, "r")):
         def brackets(b, sx=sx):
             for y0, y1 in ((0.078, 0.062), (0.066, 0.036)):
@@ -391,8 +311,7 @@ def build_rocket():
             box(b, (-0.007, 0.004, 0.030), (0.007, 0.016, 0.040), 2)
         thruster_stack("thruster_down_f" + tag, (sx * (ftx - 0.004), fty, F_STOW - F_DEP), (0, 0, -1), mats=["silver_dark", "silver_dark", "silver_dark", "trim_black"], extra=brackets)
         front_gap(body, under, sx, GAP_Y, GAP_F, ftz - 0.0005, WALL_X, DEEP_X, SHELF_Z)
-        if blade is not None:
-            cut_port(blade, (sx * RX, RY, 0.338), (0, 0, -1), 0.045)
+        cut_port(blade, (sx * RX, RY, 0.338), (0, 0, -1), 0.045)
         thruster_bell("thruster_down_r" + tag, (sx * RX, RY, R_STOW - R_DEP), (0, 0, -1), 0.039, 0.066, 0.016, 0.029, 0.16, 0.036, ring=0.02, mats=["silver_dark", "silver_dark", "silver_dark", "trim_black"])
     rd_body2.apply_normals(body)
 

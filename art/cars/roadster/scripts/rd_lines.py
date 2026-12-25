@@ -15,8 +15,6 @@ LINES = {
 }
 ORDER = ["L0", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "C"]
 LEVEL = {"L0": 0, "L1": 0, "L2": 0, "L3": 0, "L4": .5, "L5": 1, "L6": 1, "L7": 1, "C": 1}
-UPPER = {"L6": 1.0, "L7": 1.0}
-SKEW_UP = [(1.20, 0.0), (.887, -.20), (.45, 0.0)]
 SKEW = [(1.25, 0.0), (.887, -.087), (.26, 0.0), (-.367, .177), (-.95, 0.0)]
 SKEW_L = {
     "L4": [(1.25, 0.0), (.887, -.021), (.26, 0.0), (-.367, .024), (-.95, 0.0)],
@@ -98,7 +96,6 @@ KNOTS = {
     "L4": [1.70, 1.10, -1.50, -1.90],
     "L3": [1.70, 0.90, -0.30, -1.41, -1.90],
 }
-RAIL_W = 0.045
 _RS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "blueprint", "rail_side.json")))
 
 
@@ -107,7 +104,6 @@ def side_z(key, x, y):
     u = 2334.4 - y * 4935.0 / d
     us = _RS["belt_u"] if key == "belt" else _RS["u"]
     return 1.0 - (np.interp(u, us, _RS[key]) - 405.8) * d / 4935.0
-Y_F = Y_FRONT
 _FIT = {}
 
 
@@ -213,7 +209,6 @@ def line_base(name, y):
 
 _ANCH = {}
 SINK_D = 0.045
-SINK_ON = [True]
 
 
 def sink(y, ease=True):
@@ -255,7 +250,7 @@ def _core(name, y):
         w = np.clip((-0.15 - y) / 0.35, 0, 1)
         w = w * w * (3 - 2 * w)
         x = x * (1 - w) + np.interp(y, [-2.2, -1.92, -0.42], [0.900, 0.906, 0.983]) * w
-    if name in ("L7", "C") and SINK_ON[0]:
+    if name in ("L7", "C"):
         zs = line_raw(name, Y_DECK)[2] - SINK_D
         zt = line_raw(name, -2.2)[2]
         u = np.clip((Y_DECK - y) / (Y_DECK + 2.2), 0, 1)
@@ -288,7 +283,6 @@ def _core(name, y):
 
 
 HOOD_Z = [(1.602, 0.760), (1.679, 0.745), (1.796, 0.712), (1.915, 0.668), (2.034, 0.616), (2.156, 0.555), (2.30, 0.478)]
-C_Z = [(1.614, 0.756), (1.664, 0.750), (1.786, 0.731), (1.907, 0.698), (2.029, 0.652), (2.151, 0.596), (2.272, 0.529), (2.39, 0.476)]
 B_X = [(1.374, 1.008), (1.60, 1.003), (1.731, 0.992), (1.87, 0.94), (2.02, 0.86), (2.16, 0.755), (2.30, X_CORNER)]
 LOW = {
     "L3": [(1.731, 0.992, 1.731, 0.268), (2.02, 0.868, 2.00, 0.258), (2.17, 0.76, 2.13, 0.270), (2.30, 0.645, 2.25, 0.296)],
@@ -410,11 +404,6 @@ def line_at(name, y):
             v[2] = float(pchip([lo, 1.40, 1.50, hi], [b[2], 0.810, 0.777, Z_GLASS_C], s))
         return v
     return _core(name, s)
-
-
-def skew(s):
-    k = sorted(SKEW)
-    return np.interp(s, [a for a, b in k], [b for a, b in k], left=0.0, right=0.0)
 
 
 def stations(step=0.075):
