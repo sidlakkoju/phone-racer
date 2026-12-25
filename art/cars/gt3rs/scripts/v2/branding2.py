@@ -1,3 +1,4 @@
+import os
 import numpy as np
 import bpy
 import imgtool as T, cam as C, trim, bodygen as BG, overlay as OV
@@ -17,10 +18,8 @@ def load_rgba(path):
     return np.asarray(b.get_pixels(oiio.FLOAT)).copy()
 
 
-def build_atlas():
-    A = load_rgba(ATLAS)
-    if A.shape[2] == 3:
-        A = np.concatenate([A, np.ones(A.shape[:2] + (1,), np.float32)], axis=2)
+def cut_door_script(A):
+    """Cuts the door script out of the side photo into its rows of the atlas."""
     ph = OV.photo("side")
     x0, y0, x1, y1 = DECAL_PX
     c = ph[y0:y1, x0:x1]
@@ -35,6 +34,18 @@ def build_atlas():
     A[DECAL_ROWS[0]:DECAL_ROWS[1], :, 2] = 0.03
     A[DECAL_ROWS[0]:DECAL_ROWS[1], :, 3] = al
     T.save(ATLAS, A)
+
+
+def build_atlas():
+    A = load_rgba(ATLAS)
+    if A.shape[2] == 3:
+        A = np.concatenate([A, np.ones(A.shape[:2] + (1,), np.float32)], axis=2)
+    if os.path.exists(OV.PHOTOS["side"]):
+        cut_door_script(A)
+    elif np.ptp(A[DECAL_ROWS[0]:DECAL_ROWS[1], :, 3]) < 0.5:
+        raise FileNotFoundError("%s has no door script, and cutting it again needs the side photo %s" % (ATLAS, OV.PHOTOS["side"]))
+    else:
+        print("No side photo: keeping the door script already in decals_atlas.png")
     img = bpy.data.images.get("decals_atlas")
     if img is None:
         img = bpy.data.images.load(ATLAS); img.name = "decals_atlas"

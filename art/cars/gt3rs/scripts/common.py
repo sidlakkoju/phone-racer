@@ -1,6 +1,7 @@
+import os
 import bpy
 
-ROOT = "/Users/siddharthlakkoju/Documents/Code/phone-racer/art/cars/gt3rs"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def get_collection(name):
