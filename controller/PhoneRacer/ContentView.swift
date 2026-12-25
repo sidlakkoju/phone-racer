@@ -138,7 +138,7 @@ struct ContentView: View {
         }
         .alert("Computer IP address", isPresented: $enteringHost) {
             TextField("192.168.1.20", text: $manualHost)
-                .keyboardType(.decimalPad)
+                .keyboardType(.numbersAndPunctuation) // decimalPad has a comma for the dot in many regions
             Button("Connect") {
                 let host = manualHost.trimmingCharacters(in: .whitespaces)
                 if !host.isEmpty {
