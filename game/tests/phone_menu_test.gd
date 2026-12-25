@@ -8,6 +8,7 @@ var at := 0
 var wait := 0
 var failures: PackedStringArray = []
 var phone := PacketPeerUDP.new()
+var simulator := PacketPeerUDP.new()
 var menus: Array = []
 var tracks: Array = []
 var sketches: Array = []
@@ -37,13 +38,33 @@ func _initialize() -> void:
 	dir = "user://phone_menu_test_%d" % OS.get_process_id()
 	OS.set_environment("PHONE_RACER_TRACKS_DIR", dir)
 	phone.bind(0, "127.0.0.1")
+	simulator.bind(0, "127.0.0.1")
 	var d: DriveScene = load("res://scenes/drive.tscn").instantiate()
 	d.open_menu = 1
 	get_root().add_child(d)
 	_queue(30, func() -> void:
+		_pedals(0, 0, simulator)
+	)
+	_queue(6, func() -> void:
+		_check(drive().receiver.peer_port == simulator.get_local_port(), "Simulator can control an idle game")
+		_pedals(0, 0)
+	)
+	_queue(6, func() -> void:
+		_check(drive().receiver.peer_port == phone.get_local_port(), "a physical phone takes over from Simulator")
+		while simulator.get_available_packet_count() > 0:
+			simulator.get_packet()
+		_pedals(1, 1, simulator)
+		var command := PackedByteArray([0x52, 0x50, 1, 4])
+		command.append_array('{"op":"menu_screen","to":"mode"}'.to_utf8_buffer())
+		simulator.put_packet(command)
 		_send({"op": "menu_tracks"})
 	)
 	_queue(20, func() -> void:
+		var busy := false
+		while simulator.get_available_packet_count() > 0:
+			var reply := simulator.get_packet()
+			busy = busy or reply[3] == PhoneReceiver.TYPE_BUSY
+		_check(busy and drive().receiver.throttle == 0 and drive().menu.screen == "car", "inactive Simulator gets a busy reply and cannot drive or navigate")
 		var list := _track_list()
 		var ids := list.map(func(t: Dictionary) -> String: return t["id"])
 		_check(ids.has("circuit") and ids.has("playground"), "the track list has the built-in tracks (%s)" % ", ".join(ids))
@@ -145,8 +166,6 @@ func _initialize() -> void:
 		_check(is_equal_approx(drive().car.tuning.downforce_front, 75), "a delayed edit for another car is ignored")
 		_check(biggest <= LIMIT, "largest packet %d bytes (limit %d)" % [biggest, LIMIT])
 	)
-
-
 	_queue(8, func() -> void:
 		drive().menu.close()
 		drive().time.pause()
@@ -175,7 +194,7 @@ func _nav(panel: String, action: String) -> void:
 	_send({"op": "menu_nav", "panel": panel, "action": action})
 
 
-func _pedals(throttle: float, brake: float) -> void:
+func _pedals(throttle: float, brake: float, sender: PacketPeerUDP = phone) -> void:
 	var packet := PackedByteArray([0x52, 0x50, 1, 1])
 	packet.resize(44)
 	seq += 1
@@ -184,8 +203,10 @@ func _pedals(throttle: float, brake: float) -> void:
 	packet.encode_float(20, throttle)
 	packet.encode_float(24, brake)
 	packet.encode_float(40, 1.0)
-	phone.set_dest_address("127.0.0.1", drive().receiver._udp.get_local_port())
-	phone.put_packet(packet)
+	if sender == simulator:
+		packet.encode_u32(28, PhoneReceiver.SIMULATOR)
+	sender.set_dest_address("127.0.0.1", drive().receiver._udp.get_local_port())
+	sender.put_packet(packet)
 
 
 func _send(msg: Dictionary) -> void:

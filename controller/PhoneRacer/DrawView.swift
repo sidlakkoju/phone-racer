@@ -15,7 +15,10 @@ struct DrawView: View {
             if compact {
                 VStack(spacing: 6) {
                     HStack {
-                        BackButton { haptics.tap(); store.back() }
+                        BackButton {
+                            haptics.tap()
+                            store.go(to: "track")
+                        }
                         GrSegmented(options: SketchStore.lengths, selected: sketch.length, height: 40) {
                             haptics.tap()
                             sketch.setLength($0)
@@ -75,7 +78,6 @@ struct DrawView: View {
             }
         }
         .padding(.top, 8)
-
     }
 
     private var panel: some View {

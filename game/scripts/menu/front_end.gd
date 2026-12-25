@@ -687,11 +687,9 @@ func _bump() -> void:
 
 func _broadcast() -> void:
 	var r := drive.receiver
-	var sent := false
 	if r.connected and r.peer_ip != "":
 		_send_to(r.peer_ip, r.peer_port)
-		sent = r.peer_ip == _sender_ip and r.peer_port == _sender_port
-	if not sent and _sender_ip != "":
+	elif _sender_ip != "":
 		_send_to(_sender_ip, _sender_port)
 
 

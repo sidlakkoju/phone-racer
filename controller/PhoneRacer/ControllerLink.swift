@@ -339,7 +339,12 @@ final class ControllerLink: @unchecked Sendable {
     func gameState() -> GameState {
         lock.lock()
         defer { lock.unlock() }
-        guard gameAt > 0, Self.nowMicros() - gameAt < Self.stateTimeout else { return GameState() }
+        let now = Self.nowMicros()
+        if busy && now - lastEcho < 1_000_000 {
+            // Keep stale menu broadcasts from hiding the busy message.
+            return GameState(navigation: "")
+        }
+        guard gameAt > 0, now - gameAt < Self.stateTimeout else { return GameState() }
         return game
     }
 
