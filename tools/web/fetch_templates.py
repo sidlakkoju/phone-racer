@@ -3,7 +3,9 @@
     python3 fetch_templates.py <templates .tpz URL> <destination> <name prefix>
 
 Reads the archive's directory with HTTP range requests, then fetches only the
-templates whose names start with the prefix (and version.txt).
+templates whose names start with the prefix (and version.txt). The build scripts
+take a file that exists as installed, so each one appears only when it is complete.
+Runs on Python 3.9, the version Xcode includes.
 """
 import io
 import os
@@ -47,12 +49,22 @@ def main():
     url, dest, prefix = sys.argv[1:4]
     os.makedirs(dest, exist_ok=True)
     archive = zipfile.ZipFile(io.BufferedReader(RangeFile(url), buffer_size=1 << 20))
-    for info in archive.infolist():
-        name = os.path.basename(info.filename)
+    members = [(os.path.basename(info.filename), info) for info in archive.infolist()]
+    if not any(name.startswith(prefix) for name, _ in members):
+        sys.exit(f"No template in {url} starts with {prefix}")
+    members.sort(key=lambda member: member[0] != "version.txt")  # first, so a template never lacks it
+    for name, info in members:
         if name.startswith(prefix) or name == "version.txt":
             print(f"  {name} ({info.file_size // 1024} KB)")
-            with archive.open(info) as src, open(os.path.join(dest, name), "wb") as out:
-                out.write(src.read())
+            data = archive.read(info)  # checks the length and CRC
+            part = os.path.join(dest, f".{name}.{os.getpid()}.part")
+            try:
+                with open(part, "wb") as out:
+                    out.write(data)
+                os.replace(part, os.path.join(dest, name))
+            finally:
+                if os.path.exists(part):
+                    os.remove(part)
 
 
 if __name__ == "__main__":
