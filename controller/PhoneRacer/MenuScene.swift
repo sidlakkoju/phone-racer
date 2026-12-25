@@ -103,6 +103,30 @@ final class ModelCache: @unchecked Sendable {
     }
 }
 
+/// A value the main thread sets while SceneKit's render thread reads it.
+@propertyWrapper
+private final class Locked<Value> {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(wrappedValue: Value) {
+        value = wrappedValue
+    }
+
+    var wrappedValue: Value {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return value
+        }
+        set {
+            lock.lock()
+            defer { lock.unlock() }
+            value = newValue
+        }
+    }
+}
+
 final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRecognizerDelegate {
     let view = SCNView(frame: .zero, options: [SCNView.Option.preferredRenderingAPI.rawValue: SCNRenderingAPI.metal.rawValue])
     private let scene = SCNScene()
@@ -115,9 +139,9 @@ final class MenuSceneController: NSObject, SCNSceneRendererDelegate, UIGestureRe
     private let shadowCatcher = SCNNode()
     private let beacon = SCNNode()
     private let gridNode = SCNNode()
-    private var grid: Venue?
+    @Locked private var grid: Venue? = nil
     var onPick: ((String) -> Void)?
-    private var detail = ""
+    @Locked private var detail = ""
     var hinges: [Hinge] = []
     var preview: TuningPreview? {
         didSet { if let preview { rig?.apply(preview) } }
