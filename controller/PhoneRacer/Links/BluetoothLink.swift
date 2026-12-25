@@ -18,18 +18,20 @@ final class BluetoothLink: StreamLink, @unchecked Sendable {
 }
 
 private final class BluetoothRadio: NSObject, CBPeripheralManagerDelegate {
-    private unowned let link: BluetoothLink
+    private weak var link: BluetoothLink?
+    private let queue: DispatchQueue
     private var manager: CBPeripheralManager?
     private var psm: CBL2CAPPSM?
     private var pipes: [BluetoothPipe] = []
 
     init(link: BluetoothLink) {
         self.link = link
+        queue = link.queue
     }
 
     func start() {
         guard manager == nil, ![.denied, .restricted].contains(CBPeripheralManager.authorization) else { return }
-        manager = CBPeripheralManager(delegate: self, queue: link.queue, options: [CBPeripheralManagerOptionShowPowerAlertKey: false])
+        manager = CBPeripheralManager(delegate: self, queue: queue, options: [CBPeripheralManagerOptionShowPowerAlertKey: false])
     }
 
     func stop() {
@@ -57,14 +59,14 @@ private final class BluetoothRadio: NSObject, CBPeripheralManagerDelegate {
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didOpen channel: CBL2CAPChannel?, error: Error?) {
-        guard let channel, error == nil, pipes.count < 4 else { return }
+        guard let channel, let link, error == nil, pipes.count < 4 else { return }
         if let central = channel.peer as? CBCentral {
             peripheral.setDesiredConnectionLatency(.low, for: central)
         }
         pipes.append(BluetoothPipe(channel, link: link, onOpen: { [weak self] in
-            self?.link.queue.async { self?.manager?.stopAdvertising() }
+            self?.queue.async { self?.manager?.stopAdvertising() }
         }, onClosed: { [weak self] pipe in
-            self?.link.queue.async {
+            self?.queue.async {
                 self?.pipes.removeAll { $0 === pipe }
                 self?.advertise()
             }
@@ -72,7 +74,7 @@ private final class BluetoothRadio: NSObject, CBPeripheralManagerDelegate {
     }
 
     private func advertise() {
-        guard let manager, manager.state == .poweredOn, !manager.isAdvertising, let psm, link.session == nil else { return }
+        guard let link, let manager, manager.state == .poweredOn, !manager.isAdvertising, let psm, link.session == nil else { return }
         let service = CBUUID(data: Data(LinkWire.bluetoothService(id: link.identity.id, psm: psm)))
         manager.startAdvertising([CBAdvertisementDataServiceUUIDsKey: [service]])
     }
