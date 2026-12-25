@@ -48,6 +48,9 @@ func _compare(baked: BakedSfx, tones: Array[float], label: String) -> void:
 	for e: Dictionary in baked.clips:
 		found["%s@%s" % [e["name"], e["tone"]]] = e
 	var count := 0
+	# The bake left its clips in the session cache. Drop them, or it is compared with itself.
+	AudioBank._shared.clear()
+	AudioBank._pops.clear()
 	for k in tones.size():
 		var bank := AudioBank.new()
 		bank.start({"tone": tones[k]}, k == 0)
