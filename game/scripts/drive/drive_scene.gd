@@ -1574,7 +1574,7 @@ func _apply_frame_rate() -> void:
 
 
 ## Use the desktop window's full pixel grid without enabling Max's extra effects.
-## Keep explicit benchmark overrides and the phone and browser frame guards in control.
+## Keep explicit benchmark overrides, the phones' own scale and the browser's frame guard in control.
 func apply_resolution() -> void:
 	if Graphics.web() or Graphics.mobile() or Graphics.env("GFX_SCALE") != "":
 		return

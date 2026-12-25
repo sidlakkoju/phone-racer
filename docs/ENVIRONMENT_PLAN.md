@@ -100,7 +100,7 @@ Built after the frame-rate pass, once the default look runs at about 100 fps and
 - **Default (High):** the best look on this Mac at about 100 fps or more, never below 60.
 - **Lower tiers:** for weaker devices such as phones, targeting 60 fps.
 - **Settings:** each setting is a single switch per tier, and the player picks the tier in Settings.
-- **Status (December 2026):** built. The tiers are the tables `LOW`, `MEDIUM`, `DEFAULT` and `MAX` in `scripts/world/graphics.gd`, one key per switch in each. They are chosen in Settings (on desktops under Graphics → Quality, which adds Auto) and saved with the race settings, or set with `GFX_TIER=low`, `medium`, `default` or `max`, which wins over the saved choice. Desktops with ray queries add `rt` and `path` (Ultra RT and Path), which build on Max; see [Hardware ray tracing](GRAPHICS_MAX_SPEC.md#hardware-ray-tracing). `GFX_SET=key=value,…` still overrides any key on top of the tier. Switching applies live: viewport, shadow, SSAO/SSIL/SSR/SDFGI, sky, detail-fade and probe settings change at once; detail-level ranges and furniture shadow casting are walked and rescaled; the anisotropic detail samplers swap the road, curb, terrain and furniture shaders for a variant (one shader compile hitch). Three settings are project-wide because Godot reads them only at start-up: sky GGX samples are 64 in every tier (the sky is static, so this costs nothing per frame; the fixed shots of Default differ from the committed ones by at most 0.3 level mean), and the reflection atlas stays at 256 px because probes that update every frame require it (the engine refuses 512 px).
+- **Status (December 2026):** built. The tiers are the tables `LOW`, `MEDIUM`, `DEFAULT` and `MAX` in `scripts/world/graphics.gd`, one key per switch in each. They are chosen in Settings (on desktops under Graphics → Quality, which adds Auto) and saved with the race settings, or set with `GFX_TIER=low`, `medium`, `default` or `max`, which wins over the saved choice. Desktops with ray queries add `rt` and `path` (Ultra RT and Path), which build on Max; see [Hardware ray tracing](GRAPHICS_MAX_SPEC.md#hardware-ray-tracing). `GFX_SET=key=value,…` still overrides any key on top of the tier. Switching applies live: viewport, shadow, SSAO/SSIL/SSR, sky, detail-fade and probe settings change at once; detail-level ranges and furniture shadow casting are walked and rescaled; the anisotropic detail samplers swap the road, curb, terrain and furniture shaders for a variant (one shader compile hitch). Three settings are project-wide because Godot reads them only at start-up: sky GGX samples are 64 in every tier (the sky is static, so this costs nothing per frame; the fixed shots of Default differ from the committed ones by at most 0.3 level mean), and the reflection atlas stays at 256 px because probes that update every frame require it (the engine refuses 512 px).
 - **Switches:** one key each in every tier table. Measured cost on this Mac, relative to Default, golden-hour chase view, 12 cars, native resolution (from Metal System Trace or interleaved 20 s runs; single-run values are ±1 ms):
 
 | Key | Default | Alternative | Frame time | Visible effect |
@@ -126,7 +126,7 @@ Built after the frame-rate pass, once the default look runs at about 100 fps and
 | `lod_fade` | on | off | −0.4 ms | detail levels and far ends switch with a hard pop |
 | `scale` | 1.0 | 0.25 | 223 fps instead of 71 | resolution; for profiling only |
 
-- **Max-only switches:** measured on Max, sunny chase view, single 10 s runs, each relative to Max without the car probe and SDFGI (47.6 ms, 21 fps); `logs/env/tiers/fps/a_*`, `v_*`, `w_*`. `car_probe` (it flickered) and `sdfgi` have since been turned off in Max, so their rows record what they cost:
+- **Max-only switches:** measured on Max, sunny chase view, single 10 s runs, each relative to Max without the car probe and SDFGI (47.6 ms, 21 fps); `logs/env/tiers/fps/a_*`, `v_*`, `w_*`. `car_probe` (it flickered) has since been turned off in Max, and the `sdfgi` and `car_probe_interval` keys have been removed, so their rows record what they cost:
 
 | Key | Max | Set back to | Frame time saved | Visible effect |
 | --- | --- | --- | --- | --- |
@@ -147,7 +147,7 @@ Built after the frame-rate pass, once the default look runs at about 100 fps and
 | `shadow_distance` | 400 m | 260 m | none measurable | |
 | `aniso_detail` | on | off | within noise | sharper normal and roughness detail at grazing angles |
 
-- **What each tier sets.** Default and Max are shown as Forward+ desktops load them: `_load()` in `graphics.gd` changes several of their table values there (`GFX_REALISM=0` keeps the table's). iOS and the web have their own overrides (`_mobile()`, `WEB`), and an upscaler chosen in Settings replaces the anti-aliasing and scale. `rt` and `path` load Max with `rt` on:
+- **What each tier sets.** Default and Max are shown as Forward+ desktops load them: `_load()` in `graphics.gd` changes several of their table values there (`GFX_REALISM=0` keeps the table's). iOS and the web have their own overrides (`_mobile()`, `WEB`), and an upscaler chosen in Settings replaces the anti-aliasing and scale. `rt` and `path` load Max:
 
 | Switch | Low | Medium | Default | Max |
 | --- | --- | --- | --- | --- |
