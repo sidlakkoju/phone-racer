@@ -18,6 +18,8 @@ Run `python tools/dlss/release.py` from the repo root. Set
 `GODOT_CUSTOM_TEMPLATE` to the printed path when running
 `python tools/build_desktop.py`. The packager includes the release runtime
 and its license alongside the executable. CI caches all three files together.
+Set `PHONE_RACER_DLSS_CACHE` to a directory to keep the compiled objects there.
+CI does, so a change to the patches recompiles only the files it affects.
 The pinned engine and SDK stay in `build/dlss-source`. Use a fresh source
 directory after changing the patches.
 
