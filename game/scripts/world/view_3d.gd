@@ -11,6 +11,9 @@ static var _post_shader: Shader
 ## The post pass's size while it isn't drawing: its buffers (colour and
 ## depth-stencil, 8 bytes a pixel) would otherwise stay at the 3D's size.
 const POST_IDLE := Vector2i(8, 8)
+## Let the incremental sky filter, garage probe and deferred line rebuild finish
+## before reusing the picture. Count draws so a slow device gets the same work.
+const SETTLE_DRAWS := 32
 
 var viewport: SubViewport
 var camera: Camera3D
@@ -29,6 +32,9 @@ var _day := true
 var _blur: MotionBlur
 ## Whether the motion blur setting is on (MotionBlur.active).
 var _blur_on := false
+var _still_draws := 0
+var _pause_key := []
+var _held := false
 
 
 func _init() -> void:
@@ -104,9 +110,18 @@ func _ready() -> void:
 	root.size_changed.connect(_resize)
 	_resize()
 	camera.make_current()
+	# Split screen and the web lighting preview manage the viewport themselves.
+	var drive := get_parent() as DriveScene
+	if drive != null and drive.receiver.local and Graphics.mobile() and not ShaderWarmup.enabled() \
+			and RenderingServer.get_current_rendering_method() == "mobile":
+		drive.race.line_built.connect(_wake)
+		drive.lighting().panorama_changed.connect(_wake)
+		RenderingServer.frame_pre_draw.connect(_pause_frame)
 
 
 func _exit_tree() -> void:
+	if RenderingServer.frame_pre_draw.is_connected(_pause_frame):
+		RenderingServer.frame_pre_draw.disconnect(_pause_frame)
 	var root := get_tree().root
 	if root.size_changed.is_connected(_resize):
 		root.size_changed.disconnect(_resize)
@@ -128,6 +143,7 @@ func set_output(k: float) -> void:
 ## On the web the size comes from Graphics.view_output and follows the window, so
 ## going fullscreen or resizing the page keeps the 3D at the intended density.
 func refresh() -> void:
+	_wake()
 	if Graphics.web():
 		_resize()
 	else:
@@ -171,6 +187,7 @@ func _warm_post() -> void:
 
 
 func _resize() -> void:
+	_wake()
 	if Graphics.web():
 		output = clampf(Graphics.view_output(get_tree().root.size), 0.25, 1.0)
 	var size := Vector2(get_tree().root.size) * output
@@ -178,6 +195,48 @@ func _resize() -> void:
 	WebPage.publish("world", "%dx%d" % [viewport.size.x, viewport.size.y])
 	if _post != null:
 		_apply_post()
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_RESUMED, \
+		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_FOCUS_IN:
+			_wake()
+
+
+func _wake() -> void:
+	_still_draws = 0
+	if _held:
+		_held = false
+		viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+
+
+## After the camera copy, controls and deferred work, before this frame draws.
+## Only the world rests. The window and touch sheet continue to draw normally.
+func _pause_frame() -> void:
+	if not get_tree().paused:
+		if _still_draws > 0:
+			_wake()
+		return
+	var drive := get_parent() as DriveScene
+	# Limit reuse to the spatial mobile preset. A temporal upscaler, compositor
+	# or live reflection can change pixels even with a stationary camera.
+	if not drive.can_hold_paused_view() or Graphics.tier != "low" or Graphics.settings.aa != "msaa2" \
+			or viewport.use_taa or camera.compositor != null \
+			or Graphics.settings.car_probe or Graphics.settings.static_probes \
+			or drive.refill_pad.animating_in_view(camera):
+		_wake()
+		return
+	var key := [camera.get_camera_transform(), camera.get_camera_projection(), camera.cull_mask,
+		drive.camera.cuts, drive.line_view.visible, drive.rig.world_time]
+	if key != _pause_key:
+		_wake()
+		_pause_key = key
+	if _still_draws < SETTLE_DRAWS:
+		_still_draws += 1
+	elif not _held:
+		_held = true
+		viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 
 func _process(delta: float) -> void:

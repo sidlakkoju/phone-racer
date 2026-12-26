@@ -1,6 +1,9 @@
 class_name Lighting
 extends Node3D
 
+## Includes the HD bands arriving asynchronously after a change of sky.
+signal panorama_changed
+
 const FILL_SKY := 0.3
 const PRESETS := ["res://env/sky/sunny.tres", "res://env/sky/golden.tres", "res://env/sky/night.tres",
 	"res://env/sky/rain.tres"]
@@ -236,6 +239,7 @@ func _set_bands(bands: Array[Texture2D], hd: bool) -> void:
 	sky_material.set_shader_parameter("tiles", bands.size())
 	sky_material.set_shader_parameter("core_frac", (preset.tile_core if hd else width) / width)
 	sky_material.set_shader_parameter("pad_frac", (preset.tile_pad if hd else 0.0) / width)
+	panorama_changed.emit()
 
 
 static func _async_sky() -> bool:

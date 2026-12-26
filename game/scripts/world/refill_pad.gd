@@ -40,6 +40,7 @@ var _time := 0.0
 var _hiss: AudioStreamPlayer
 var _chime: AudioStreamPlayer
 var _last := {}
+var _animated_bounds := AABB()
 
 
 ## Where a track without a pit lane has room for a pad: [point index, side, inner lateral,
@@ -122,7 +123,20 @@ func setup(d: DriveScene) -> void:
 	var origin: Vector3 = fr[0] + (fr[1] as Vector3) * lateral
 	origin.y = t.surface_height(origin.x, origin.z)
 	place = Transform3D(Basis.looking_at(fr[2], Vector3.UP), origin)
+	_animated_bounds = AABB(origin, Vector3.ZERO)
 	_build(surfaces, s, lateral)
+
+
+## The arrows and glow use shader TIME, which keeps running while paused.
+## Only rule them out if both meshes lie wholly outside a frustum plane.
+func animating_in_view(eye: Camera3D) -> bool:
+	if not is_visible_in_tree():
+		return false
+	var box := (global_transform * _animated_bounds).grow(0.1)
+	for plane: Plane in eye.get_frustum():
+		if plane.is_point_over(box.get_center()) and not box.intersects_plane(plane):
+			return false
+	return true
 
 
 ## Whether a car stands on the pad, near enough to its middle to be mostly on it.
@@ -301,6 +315,7 @@ func _mesh(title: String, verts: PackedVector3Array, normals: PackedVector3Array
 	arrays[Mesh.ARRAY_INDEX] = index
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_animated_bounds = _animated_bounds.merge(mesh.get_aabb())
 	mesh.surface_set_material(0, material)
 	var mi := MeshInstance3D.new()
 	mi.name = title
