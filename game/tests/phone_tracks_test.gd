@@ -89,27 +89,28 @@ func _edits() -> void:
 	_check(menu.tracks_rev() == renamed, "race data stays out of the hash")
 
 	# Force FileAccess.open to fail even when the test has write permission.
+	var saved := _request()
+	var before := UserTracks.revision()
 	var file := ProjectSettings.globalize_path(folder.path_join("0000.json"))
 	DirAccess.rename_absolute(file, file + ".saved")
 	DirAccess.make_dir_absolute(file)
-	var before := UserTracks.revision()
-	_check(not UserTracks.rename(id, "Lost"), "rename reports a failed save")
+	phone.replies = []
+	menu.handle_command({"op": "menu_track_rename", "id": id, "name": "Lost"}, "127.0.0.1", 1234)
+	_check(phone.replies == [saved.back()], "a failed rename returns the unchanged menu state")
 	_check(UserTracks.revision() == before and TrackCatalog.display_name(id) == "Straße 🐒", "the failed save leaves the published name alone")
-	_compare("failed rename")
+	_check(_request() == saved, "asking again returns the saved name and revision")
 	DirAccess.remove_absolute(file)
 	DirAccess.rename_absolute(file + ".saved", file)
 
-	# Same hash, different packet. Reload must discard even a matching wire revision.
+	# An outline changes the packet but not its hash. A second reload changes both.
 	var rec := UserTracks.find(id).duplicate()
 	rec.outline = [[5, 6]]
-	var out := FileAccess.open(file, FileAccess.WRITE)
-	out.store_string(JSON.stringify(rec))
-	out.close()
-	UserTracks.reload()
+	_replace_on_disk(file, rec)
 	_compare("reloaded outline")
 	_check(menu.tracks_rev() == renamed, "the outline stays out of the hash")
 	rec.lap_length = 3400.0
-	_check(UserTracks._write(rec) and menu.tracks_rev() != renamed, "the saved detail is part of the hash")
+	_replace_on_disk(file, rec)
+	_check(menu.tracks_rev() != renamed, "a second reload picks up the new saved detail")
 	_compare("new saved detail")
 	menu.drive.track.built_id = id
 	_compare("drawn track built")
@@ -125,6 +126,13 @@ func _edits() -> void:
 	_compare("delete")
 	_fill(0, 1)
 	_check(menu.tracks_rev() == original, "restoring the list restores its hash")
+
+
+func _replace_on_disk(file: String, rec: Dictionary) -> void:
+	var out := FileAccess.open(file, FileAccess.WRITE)
+	out.store_string(JSON.stringify(rec))
+	out.close()
+	UserTracks.reload_from_disk()
 
 
 func _request(port := 1234, drop := -1) -> Array:
