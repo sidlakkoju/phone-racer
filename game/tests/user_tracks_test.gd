@@ -64,6 +64,7 @@ func _initialize() -> void:
 	var b := TrackCatalog.TRACKS.size()
 	_check(ids.size() == b + 2 and ids[0] == "circuit" and ids[b] == UserTracks.catalog_id(eight), "the catalogue lists the built-in tracks, then the saved ones")
 	_check(TrackCatalog.display_name(ids[b + 1]) == "Kidney" and TrackCatalog.detail(ids[b], null).contains("1 crossing"), "names and details come from the saved files")
+	_check_preview()
 
 	var d: DriveScene = load("res://scenes/drive.tscn").instantiate()
 	d.open_menu = 1
@@ -189,6 +190,38 @@ func _initialize() -> void:
 	_queue(150, func() -> void:
 		_check(drive().built_track_id() == "circuit", "and the circuit is shown")
 	)
+
+
+func _check_preview() -> void:
+	var draft := UserTracks.new()
+	var stroke := figure_eight(300.0, 6400)
+	var shown := draft.preview(stroke, 2400.0)
+	shown["layout_hash"] = -1
+	shown["outline"][0] += Vector2(10, 10)
+	shown["crossings"][0][0] += 10.0
+	_compare_save(draft, stroke, 2400.0, "changing the preview can't change the saved track")
+	_compare_save(draft, stroke, 3400.0, "a changed length gets its own analysis")
+	stroke[1600] += Vector2(80, 70)
+	_compare_save(draft, stroke, 2400.0, "an edit in the middle of a long stroke is saved")
+	stroke.fill(Vector2.ZERO)
+	var rev := UserTracks.revision()
+	var bad := draft.save_drawing(stroke, 2400.0, "Line")
+	_check(bad.has("error") and UserTracks.revision() == rev, "an invalid edit after preview isn't saved")
+
+
+func _compare_save(draft: UserTracks, stroke: PackedVector2Array, length: float, what: String) -> void:
+	var saved := draft.save_drawing(stroke, length, "Preview")
+	var fresh := UserTracks.create(stroke, length, "Preview")
+	if not saved.has("id") or not fresh.has("id"):
+		_check(false, what)
+		return
+	var actual := FileAccess.get_file_as_string("%s/%s.json" % [dir, saved["id"]])
+	var expected := fresh.duplicate()
+	expected["id"] = saved["id"]
+	expected["created"] = saved["created"]
+	_check(actual == JSON.stringify(expected, "\t", false, true), what)
+	UserTracks.remove(fresh["id"])
+	UserTracks.remove(saved["id"])
 
 
 func _queue(frames: int, f: Callable) -> void:

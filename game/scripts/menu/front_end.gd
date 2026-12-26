@@ -157,18 +157,12 @@ func _keep_track() -> void:
 	drive.cancel_build()
 
 
-## Saves a drawing as a new track and shows it. Returns the record ({} with "error"
-## when it can't be cleaned or saved).
-func save_drawing(stroke: PackedVector2Array, length: float, track_name: String) -> Dictionary:
-	var rec := UserTracks.create(stroke, length, track_name)
-	if rec.has("error"):
-		return rec
-	set_value("track", UserTracks.catalog_id(rec))
+func show_saved_track(id: String) -> void:
+	set_value("track", id)
 	screen = "track"
 	if needs_rebuild():
 		_rebuild("track")
 	_bump()
-	return rec
 
 
 func rename_track(id: String, new_name: String) -> bool:

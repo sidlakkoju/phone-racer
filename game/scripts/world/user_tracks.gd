@@ -27,6 +27,11 @@ static var _sorted_at := -1
 ## Counts the sorts, for tests/track_list_test.gd.
 static var sorts := 0
 
+## Only the drawing screen keeps an instance, for its current preview.
+var _preview_stroke: PackedVector2Array
+var _preview_length: float
+var _preview := {}
+
 
 static func dir() -> String:
 	var d := OS.get_environment("PHONE_RACER_TRACKS_DIR")
@@ -149,8 +154,21 @@ static func next_name() -> String:
 
 ## Saves a new drawing. Returns the record, or {} with "error" set.
 static func create(stroke: PackedVector2Array, length: float, track_name := "") -> Dictionary:
+	return UserTracks.new().save_drawing(stroke, length, track_name)
+
+
+func preview(stroke: PackedVector2Array, length: float) -> Dictionary:
+	_preview_stroke = quantise(stroke)
+	_preview_length = length
+	_preview = analyse(_preview_stroke, length)
+	# The editor can change its result, including the outline and crossing arrays.
+	return _preview.duplicate(true)
+
+
+func save_drawing(stroke: PackedVector2Array, length: float, track_name: String) -> Dictionary:
 	var s := quantise(stroke)
-	var a := analyse(s, length)
+	var same: bool = _preview.get("ok", false) and length == _preview_length and s == _preview_stroke
+	var a := _preview if same else analyse(s, length)
 	if not a["ok"]:
 		return {"error": a["error"]}
 	var now := Time.get_datetime_string_from_system(true)
