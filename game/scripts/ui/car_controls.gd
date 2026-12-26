@@ -125,6 +125,8 @@ func _select(c: Car) -> void:
 			_act.set_control(id, saved[id])
 	if not _act.controls().is_empty() or (not in_menu() and drive.in_playground()):
 		picker = CarPicker.for_car(car)
+		for id: String in picker.meshes:
+			_refresh_part(picker, id)
 
 
 func _selection_lost() -> bool:
@@ -203,9 +205,8 @@ func _set_glow(id: String, level := 1.0, source: CarPicker = null) -> void:
 
 
 func _glow_meshes(id: String, g: float) -> void:
+	_refresh_part(_glow_picker, id)
 	for mi: MeshInstance3D in _glow_picker.meshes.get(id, []):
-		if not is_instance_valid(mi):
-			continue
 		if g > 0.005:
 			if InstanceParam.compat():
 				# One overlay per part, holding its glow (see InstanceParam).
@@ -220,6 +221,26 @@ func _glow_meshes(id: String, g: float) -> void:
 			mi.material_overlay = null
 	if g <= 0.005:
 		springs.snap("glow:" + id, 0.0)
+
+
+## Selecting a car again fits new door seals and frees the ones the picker knew.
+## Using a freed mesh crashes a release build and stops a debug build's loop, so
+## drop those and let the new seals glow and take clicks with their door.
+static func _refresh_part(source: CarPicker, id: String) -> void:
+	if not source.meshes.has(id):
+		return
+	var meshes: Array = source.meshes[id].filter(is_instance_valid)
+	for mi: MeshInstance3D in meshes.duplicate():
+		var seals := mi.get_node_or_null("DoorSeals") as MeshInstance3D
+		if seals == null or seals in meshes:
+			continue
+		meshes.append(seals)
+		var pick := mi.get_node("Pick").duplicate()
+		if not seals.mesh.has_meta("pick_shape"):
+			seals.mesh.set_meta("pick_shape", seals.mesh.create_trimesh_shape())
+		(pick.get_child(0) as CollisionShape3D).shape = seals.mesh.get_meta("pick_shape")
+		seals.add_child(pick)
+	source.meshes[id] = meshes
 
 
 func camera() -> Camera3D:
@@ -445,6 +466,8 @@ func _draw() -> void:
 	var w := maxf(widest, head_w) + pad * 2.0
 	var h := pad + verb_size + 6.0 * z + name_size + 14.0 * z + rows.size() * (pill_h + pill_gap) - pill_gap + pad
 	var inside := cam is ChaseCamera and (cam as ChaseCamera).is_inside()
+	if picker != null:
+		_refresh_part(picker, id)
 	# The car at rest and the part as it is now, so a raised door or lid stays clear.
 	var outline := Rect2() if inside or picker == null else picker.screen_rect(cam).merge(picker.part_rect(id, cam))
 	var floor_y := 112.0 if in_menu() or touch_driving() else 20.0
