@@ -26,6 +26,12 @@ var beaded: Array[Material] = []
 var rain := ShaderMaterial.new()
 var wet := false
 var exterior: ExteriorRain
+# Keep the trim for this shell across changes of focus. Exterior carbon
+# takes this car's rain pass, even when it shares a source with the cabin.
+var _interior := {}
+var _exterior_carbon := {}
+var _alloys := {}
+var _hardware: Detail
 
 
 # Spectators and showroom cars have no Windscreen node. Match its accumulated
@@ -113,7 +119,7 @@ func update(watched: bool, raining: bool) -> void:
 		for glass in tinted:
 			glass.set_shader_parameter("wet", wet)
 		for layer in beaded:
-			layer.next_pass = rain if wet else null
+			CarModel.set_next_pass(layer, rain if wet else null)
 		bind_screen(model.scene.get_node_or_null("Windscreen"))
 
 
@@ -168,7 +174,6 @@ func _detail() -> void:
 	paint.set_shader_parameter("racing", false)
 	set_paint(car.body_color)
 	beaded.append(paint)
-	var interior := {}
 	for mi: MeshInstance3D in car.find_children("*", "MeshInstance3D", true, false):
 		# Fitted wheels inherit the stock overrides by name when rims change.
 		if mi.mesh == null or mi.material_override != null or mi.name == "FittedWheel":
@@ -186,9 +191,9 @@ func _detail() -> void:
 			if base == model.paint_material:
 				layer = paint
 			elif roadster and mi.name in ["interior", "steering_wheel", "dash", "door_card_l", "door_card_r"]:
-				if not interior.has(key):
-					interior[key] = Cabin._finish(base)
-				layer = interior[key]
+				if not _interior.has(base):
+					_interior[base] = Cabin._finish(base)
+				layer = _interior[base]
 			elif mi.name.begins_with("glass") and key in ["glass", "glass_ws"]:
 				layer = _glass(mi, base, key)
 			elif key == ("tyre_wall" if roadster else "rubber") and mi.name.match("wheel_??"):
@@ -201,7 +206,9 @@ func _detail() -> void:
 			elif key == "rim" and forged != null:
 				layer = forged
 			elif key in ALLOYS:
-				layer = _alloy(base, key)
+				if not _alloys.has(base):
+					_alloys[base] = _alloy(base, key)
+				layer = _alloys[base]
 			elif hd_gt3 and key in ["carbon", "mesh"]:
 				var weave := ShaderMaterial.new()
 				weave.shader = preload("gt3_weave.gdshader")
@@ -211,20 +218,29 @@ func _detail() -> void:
 				if key == "carbon":
 					beaded.append(layer)
 			elif key == "carbon" and (not roadster or mi.name.begins_with("body")):
-				var carbon := base.duplicate() as StandardMaterial3D
-				carbon.roughness = 0.36
-				carbon.clearcoat_enabled = true
-				carbon.clearcoat = 0.47
-				carbon.clearcoat_roughness = 0.23
-				layer = carbon
-				beaded.append(layer)
+				# The lightweight GT3 uses the wing's carbon in the cabin.
+				# Both get clearcoat, but only exterior trim takes the rain pass.
+				var cabin := model._cabin.has(mi)
+				var finishes := _interior if cabin else _exterior_carbon
+				if not finishes.has(base):
+					var carbon := base.duplicate() as StandardMaterial3D
+					carbon.roughness = 0.36
+					carbon.clearcoat_enabled = true
+					carbon.clearcoat = 0.47
+					carbon.clearcoat_roughness = 0.23
+					finishes[base] = carbon
+				layer = finishes[base]
+				if not cabin and not beaded.has(layer):
+					beaded.append(layer)
 			if layer != null:
 				surfaces.append([mi, i, original])
 				model._set_surface(mi, i, layer)
 	if roadster:
 		car._lights.lamps_changed.connect(_sync_lamps)
 		_sync_lamps()
-		parts = Detail.new().hardware(car)
+		if _hardware == null:
+			_hardware = Detail.new()
+		parts = _hardware.hardware(car)
 	elif hd_gt3:
 		parts.append(preload("gt3_rear.gd").fit(model))
 		if car.contact_shadow:
@@ -324,6 +340,10 @@ func _remove_detail() -> void:
 
 func restore() -> void:
 	_remove_detail()
+	_interior.clear()
+	_exterior_carbon.clear()
+	_alloys.clear()
+	_hardware = null
 	if not optics.is_empty():
 		car._lights.lamps_changed.disconnect(_sync_lamps)
 		optics.clear()

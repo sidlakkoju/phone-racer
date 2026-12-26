@@ -19,6 +19,8 @@ func _check(ok: bool, description: String) -> void:
 func _run() -> void:
 	for id: String in ["roadster", "gt3rs"]:
 		await _car(id)
+	_lightweight_gt3()
+	_roadster_returns()
 	quit(1 if failed else 0)
 
 
@@ -182,3 +184,127 @@ func _surface(part: MeshInstance3D, key: String) -> Material:
 		if part.mesh.surface_get_material(i).resource_name == key:
 			return part.get_active_material(i)
 	return null
+
+
+func _lightweight_gt3() -> void:
+	var settings := Graphics.settings
+	Graphics.settings = Graphics.DEFAULT.duplicate()
+	var def := CarCatalog.find("gt3rs").duplicate() as CarDefinition
+	def.detailed_model_path = ""
+	var car := Showroom.parked_car(def, def.paint(0))
+	root.add_child(car)
+	var shell := car.model().scene
+	var cabin := shell.get_node("interior") as MeshInstance3D
+	var wing := shell.get_node("wing_main") as MeshInstance3D
+	var adapter := Finish.new()
+	adapter.fit(car)
+	adapter.update(true, true)
+	var faded := _surface(cabin, "carbon") as StandardMaterial3D
+	_check(faded.next_pass == null and _surface(wing, "carbon").next_pass == adapter.rain, "Lightweight GT3 keeps the cabin dry through the glass")
+	car.set_interior_view(true)
+	var trim := _surface(cabin, "carbon") as StandardMaterial3D
+	_check(trim != faded and trim.clearcoat_enabled and trim.next_pass == null, "Lightweight GT3 cockpit keeps clearcoat without beads")
+	car.set_interior_view(false)
+	Graphics.settings = Graphics.MAX.duplicate()
+	car.model().apply_graphics()
+	adapter.update(false, true)
+	adapter.update(true, true)
+	_check(_surface(cabin, "carbon").next_pass == null and _surface(wing, "carbon").next_pass == adapter.rain, "Lightweight GT3 keeps rain outside after reselection on Max")
+	adapter.update(true, false)
+	_check(_surface(wing, "carbon").next_pass == null, "Lightweight GT3 wing dries with the weather")
+	adapter.restore()
+	car.free()
+	Graphics.settings = settings
+
+
+# A second parked Roadster can wear another trim and be wet while the
+# selected car dries. Exercise the materials the renderer actually draws.
+func _roadster_returns() -> void:
+	var settings := Graphics.settings
+	Graphics.settings = Graphics.DEFAULT.duplicate()
+	var def := CarCatalog.find("roadster")
+	var alt := def.duplicate() as CarDefinition
+	alt.trim = "thrust"
+	var car := Showroom.parked_car(def, def.paint(0))
+	var other := Showroom.parked_car(alt, alt.paint(1))
+	root.add_child(car)
+	root.add_child(other)
+	var a := Finish.new()
+	var b := Finish.new()
+	a.fit(car)
+	b.fit(other)
+	var shell := car.model().scene
+	var dash := shell.find_child("dash", true, false) as MeshInstance3D
+	var duct := shell.find_child("body_under_duct", true, false) as MeshInstance3D
+	var pack := shell.find_child("body_under_pack", true, false) as MeshInstance3D
+	var second := other.model().scene.find_child("body_under_pack", true, false) as MeshInstance3D
+	var stock := _surface(dash, "cabin_suede")
+	a.update(true, false)
+	b.update(true, true)
+	var detailed := _surface(dash, "cabin_suede")
+	var carbon: WeakRef = weakref(_surface(pack, "carbon"))
+	var door := shell.find_child("door_l", true, false) as MeshInstance3D
+	var seal := door.get_node("DoorSeals") as MeshInstance3D
+	var mesh := seal.mesh
+	var local := seal.transform
+	car.model().actuators.set_control("door_l", "open")
+	car.animate_parked(2.0)
+	var shared := CarModel._faded.size()
+	var stable := detailed != stock
+	var wet_ok := true
+	for i in 6:
+		var wet := i % 2 == 0
+		a.update(false, wet)
+		stable = stable and _surface(dash, "cabin_suede") == stock
+		a.update(true, wet)
+		stable = stable and _surface(dash, "cabin_suede") == detailed and _surface(pack, "carbon") == carbon.get_ref()
+		var beads := a.rain if wet else null
+		wet_ok = wet_ok and _surface(duct, "carbon").next_pass == beads and _surface(pack, "carbon").next_pass == beads
+		wet_ok = wet_ok and _surface(second, "carbon").next_pass == b.rain and _surface(dash, "carbon").next_pass == null
+	_check(stable and CarModel._faded.size() == shared, "Repeated selections reuse the finish and restore the stock cabin between visits")
+	_check(wet_ok, "Only the wet car's exterior carbon carries its own rain pass")
+	var mounted := door.get_node("DoorSeals") as MeshInstance3D
+	_check(not is_instance_valid(seal) and mounted.mesh == mesh and mounted.transform == local \
+			and car.model().actuators.state("door_l") == 1.0, "Remounting on an open door reuses the seal in door space")
+	var reach := (carbon.get_ref() as StandardMaterial3D).distance_fade_min_distance
+	Graphics.settings = Graphics.MAX.duplicate()
+	a.update(true, true)
+	car.model().apply_graphics()
+	var far := _surface(pack, "carbon") as StandardMaterial3D
+	_check(is_equal_approx(far.distance_fade_min_distance, reach * Graphics.MAX.lod_scale) and far.next_pass == a.rain, "Max scales the underbody fade and keeps rain")
+	Graphics.settings.lod_fade = false
+	car.model().apply_graphics()
+	a.update(true, false)
+	_check(_surface(pack, "carbon").next_pass == null and far.next_pass == null, "Drying without fades clears the rain pass")
+	Graphics.settings = Graphics.DEFAULT.duplicate()
+	car.model().apply_graphics()
+	_check(_surface(pack, "carbon") == carbon.get_ref() and _surface(pack, "carbon").next_pass == null, "Restoring Default keeps carbon dry")
+	car.set_interior_view(true)
+	var inside := _surface(dash, "cabin_suede") as StandardMaterial3D
+	_check(inside.distance_fade_mode == BaseMaterial3D.DISTANCE_FADE_DISABLED and inside.rim_enabled, "Cockpit keeps full-detail suede")
+	car.set_interior_view(false)
+	_check(_surface(dash, "cabin_suede") == detailed, "Leaving the cabin restores the exterior fade")
+	a.restore()
+
+	# Re-enable detail while the door is still up. Compare to the first
+	# closed fit, including the normals and where it mounts on the door.
+	var open_pose := door.global_transform
+	a.fit(car)
+	a.update(true, false)
+	var fitted := door.get_node("DoorSeals") as MeshInstance3D
+	_check(door.global_transform == open_pose and fitted.transform == local \
+			and fitted.mesh.surface_get_arrays(0) == mesh.surface_get_arrays(0), "Fitting an open door uses its closed geometry without moving it")
+	var fitted_mesh := fitted.mesh
+	car.model().actuators.set_control("door_l", "closed")
+	car.animate_parked(2.0)
+	a.update(false, false)
+	a.update(true, false)
+	var closed := door.get_node("DoorSeals") as MeshInstance3D
+	_check(car.model().actuators.state("door_l") == 0.0 and closed.mesh == fitted_mesh \
+			and closed.transform == local, "Closing and reselecting keeps the same seal flush")
+	a.restore()
+	b.restore()
+	car.free()
+	other.free()
+	Graphics.settings = settings
+	_check(carbon.get_ref() == null, "Retiring a shell releases its faded carbon")
