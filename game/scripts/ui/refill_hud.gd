@@ -25,13 +25,12 @@ static func card(hud: DriveHud, top: float) -> float:
 	var r := Rect2(hud.size.x * 0.5 - 200.0, top + 2.0, 400.0, 84.0)
 	hud.draw_rect(r, Color(Graphite.BLACK, 0.78))
 	hud.draw_rect(Rect2(r.position, Vector2(5.0, r.size.y)), col)
-	hud.draw_texture_rect(RefillPad.TANK, Rect2(r.position + Vector2(14, 14), Vector2(56, 56)), false)
-	Graphite.text(hud, r.position + Vector2(80, 35), title.to_upper(), Graphite.caps(), 18, col if full else Graphite.CREAM)
+	Graphite.text(hud, r.position + Vector2(24, 35), title.to_upper(), Graphite.caps(), 18, col if full else Graphite.CREAM)
 	var right := "%d%%" % floori(supply * 100.0)
 	if time > 0.0 and not full:
 		right = "%.1f s" % (RefillPad.SECONDS - time)
 	Graphite.text_r(hud, Vector2(r.end.x - 24, r.position.y + 35), right, Graphite.mono(700), 20, Graphite.CREAM)
-	var bar := Rect2(r.position + Vector2(80, 53), Vector2(r.size.x - 104, 12))
+	var bar := Rect2(r.position + Vector2(24, 53), Vector2(r.size.x - 48, 12))
 	hud.draw_rect(bar, Color(1, 1, 1, 0.16))
 	var part := 1.0 if full else time / RefillPad.SECONDS
 	hud.draw_rect(Rect2(bar.position, Vector2(bar.size.x * part, bar.size.y)), col)

@@ -25,7 +25,6 @@ const SIGN_HEIGHT := 3.0
 const SIGN_FROM := 14.0
 const BOUNCE := 0.22
 const BOUNCE_SECONDS := 0.95
-const TANK := preload("res://ui/copv_tank.svg")
 ## A car counts as on the pad with its middle this far inside the edges (across, along).
 const MARGIN := Vector2(0.9, 1.8)
 const MIX_RATE := 22050
@@ -237,16 +236,6 @@ func _build(surfaces: TrackSurfaces, s: float, lateral: float) -> void:
 	title.outline_modulate = Color(0.0, 0.08, 0.25, 0.9)
 	title.visibility_range_begin = SIGN_FROM
 	_sign.add_child(title)
-	var tank := Sprite3D.new()
-	tank.name = "Tank"
-	tank.texture = TANK
-	tank.pixel_size = 0.0085
-	tank.position.y = 1.45
-	tank.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tank.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	tank.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	tank.visibility_range_begin = SIGN_FROM
-	_sign.add_child(tank)
 	_bounce(0.0)
 
 	_hiss = AudioStreamPlayer.new()
