@@ -11,6 +11,10 @@ var drive: DriveScene
 var pad: RefillPad
 var failed := false
 var phone := false
+## Whose car the helpers drive.
+var car: Car
+var receiver: PhoneReceiver
+var feedback: CarFeedback
 
 
 func _initialize() -> void:
@@ -36,9 +40,9 @@ func _key(code: Key, down: bool) -> void:
 
 func _pedals(throttle: bool, brake: bool, boost := false) -> void:
 	if phone:
-		drive.receiver.throttle = float(throttle)
-		drive.receiver.brake = float(brake)
-		drive.receiver.buttons = PhoneReceiver.BOOST if boost else 0
+		receiver.throttle = float(throttle)
+		receiver.brake = float(brake)
+		receiver.buttons = PhoneReceiver.BOOST if boost else 0
 	else:
 		_key(KEY_W, throttle)
 		_key(KEY_S, brake)
@@ -51,23 +55,23 @@ func _wait(seconds: float) -> void:
 
 
 func _supply() -> float:
-	return drive.car._core.copv_levels(-1).y
+	return car._core.copv_levels(-1).y
 
 
 func _time() -> float:
-	return drive.car._core.refill_time(-1)
+	return car._core.refill_time(-1)
 
 
 ## Metres still to go to the middle of the pad.
 func _ahead() -> float:
-	return (pad.place.affine_inverse() * drive.car.global_position).z
+	return (pad.place.affine_inverse() * car.global_position).z
 
 
 ## Drives forward and stops with the car's middle on the pad's.
 func _pull_in() -> void:
 	for i in 2400:
 		var to_go := _ahead()
-		var speed := drive.car.linear_velocity.length()
+		var speed := car.linear_velocity.length()
 		if to_go < 1.0 and speed < 0.4:
 			break
 		var target := minf(sqrt(maxf(to_go, 0.0) * 8.0), 12.0)
@@ -80,7 +84,7 @@ func _pull_in() -> void:
 func _arrive() -> void:
 	var xf := pad.place * Transform3D(Basis(), Vector3(0, 0, 45.0))
 	xf.origin.y = drive.track.surface_height(xf.origin.x, xf.origin.z) + 0.7
-	drive.car.reset_to(xf)
+	car.reset_to(xf)
 	await _wait(1.0)
 	_pedals(true, false, true)
 	await _wait(0.6)
@@ -92,6 +96,7 @@ func _arrive() -> void:
 func _go() -> void:
 	await _wait(0.5)
 	pad = drive.refill_pad
+	_seat(drive.players.list[0])
 	drive.ai_tuner.process_mode = Node.PROCESS_MODE_DISABLED
 	_check(drive.car.definition.id == "roadster" and pad.visible, "the pad shows for the Roadster")
 	var t := drive.track
@@ -105,28 +110,39 @@ func _go() -> void:
 	for by_phone: bool in [false, true]:
 		phone = by_phone
 		if phone:
-			drive.receiver.process_mode = Node.PROCESS_MODE_DISABLED
-			drive.receiver.connected = true
-			drive.receiver.last_packet_age_usec = 1000
+			_connect_phone()
 		await _runs("phone" if phone else "keyboard")
 	await _rewind()
+	await _two_players()
 	await _other_car()
 	quit(1 if failed else 0)
 
 
+func _seat(p: LocalPlayer) -> void:
+	car = p.car
+	receiver = p.receiver
+	feedback = p.feedback
+
+
+func _connect_phone() -> void:
+	receiver.process_mode = Node.PROCESS_MODE_DISABLED
+	receiver.connected = true
+	receiver.last_packet_age_usec = 1000
+
+
 func _runs(who: String) -> void:
 	await _arrive()
-	_check(pad.holds(drive.car), "%s: stopped on the pad (%.1f m off its middle)" % [who, _ahead()])
+	_check(pad.holds(car), "%s: stopped on the pad (%.1f m off its middle)" % [who, _ahead()])
 	var before := _supply()
-	var taps := drive.feedback.bump_count
+	var taps := feedback.bump_count
 	_check(before < 0.95, "%s: arrived with %d%% of the gas" % [who, roundi(before * 100)])
 	var left := RefillPad.SECONDS - _time()
 	await _wait(left - 0.1)
 	_check(_supply() < 1.0 and _supply() > before, "%s: still filling just before five seconds (%.1f%%)" % [who, _supply() * 100])
 	await _wait(0.2)
 	_check(_supply() == 1.0 and _time() == RefillPad.SECONDS, "%s: full after five seconds" % who)
-	_check(drive.feedback.bump_count > taps, "%s: a tap on the phone when full" % who)
-	_check(drive.car.fuel_percent() == 100, "%s: the phone is told 100%%" % who)
+	_check(feedback.bump_count > taps, "%s: a tap on the phone when full" % who)
+	_check(car.fuel_percent() == 100, "%s: the phone is told 100%%" % who)
 
 	await _arrive()
 	before = _supply()
@@ -136,12 +152,12 @@ func _runs(who: String) -> void:
 	_pedals(true, false)
 	await _wait(0.5)
 	at_exit = _supply()
-	_check(_time() == 0.0 and pad.holds(drive.car), "%s: pulling away cancels the refill" % who)
+	_check(_time() == 0.0 and pad.holds(car), "%s: pulling away cancels the refill" % who)
 	await _wait(1.5)
 	_pedals(false, true)
 	await _wait(0.4)
 	_pedals(false, false)
-	_check(not pad.holds(drive.car) and _supply() == at_exit and at_exit < 1.0, "%s: the gas taken on stays, and no more comes" % who)
+	_check(not pad.holds(car) and _supply() == at_exit and at_exit < 1.0, "%s: the gas taken on stays, and no more comes" % who)
 
 
 func _rewind() -> void:
@@ -160,6 +176,22 @@ func _rewind() -> void:
 	_check(time > 1.0 and time < RefillPad.SECONDS and _supply() < 1.0, "rewind goes back into the refill (%.1f s, %d%%)" % [time, roundi(_supply() * 100)])
 	await _wait(RefillPad.SECONDS - time + 0.1)
 	_check(_supply() == 1.0, "and it finishes from there")
+
+
+## Player 2 on a split screen refills too, and only their own car.
+func _two_players() -> void:
+	SplitDebug.players = 2
+	await _wait(0.5)
+	drive.car.reset_to(drive.track.start_transform())
+	_seat(drive.players.list[1])
+	phone = true
+	_connect_phone()
+	await _runs("player 2")
+	_check(drive.car._core.refill_time(-1) == 0.0 and not pad.holds(drive.car), "player 1, away from the pad, gets nothing")
+	receiver.connected = false
+	SplitDebug.players = 0
+	await _wait(0.5)
+	_seat(drive.players.list[0])
 
 
 func _other_car() -> void:

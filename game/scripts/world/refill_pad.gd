@@ -135,17 +135,18 @@ func serves(car: Car) -> bool:
 	return is_instance_valid(car) and car.visible and car.definition != null and car.definition.id == "roadster"
 
 
-## The player's cars. More than one can refill at a time.
-func _cars() -> Array[Car]:
+## The people driving at this computer. More than one can refill at a time.
+func _players() -> Array[LocalPlayer]:
 	if drive.menu.active or (drive.race.in_race() and drive.race.player_car != drive.car):
 		return []
-	return [drive.car]
+	return drive.players.playing()
 
 
 func _physics_process(delta: float) -> void:
 	var filling := false
 	var progress := 0.0
-	for car in _cars():
+	for p in _players():
+		var car := p.car
 		if not serves(car):
 			continue
 		car._core.refill(delta, holds(car))
@@ -154,12 +155,12 @@ func _physics_process(delta: float) -> void:
 		_last[car] = time
 		filling = filling or (time > 0.0 and time < SECONDS)
 		progress = maxf(progress, time / SECONDS)
-		if car == drive.car:
-			# A tap on the phone as the hose connects and when the tanks are full.
-			if (time > 0.0) != (was > 0.0) and time > 0.0 or time >= SECONDS and was < SECONDS:
-				drive.feedback.bump_count += 1
-			if time >= SECONDS and was < SECONDS:
-				_play(_chime)
+		var full := time >= SECONDS and was < SECONDS
+		# A tap on that player's phone as the hose connects and when the tanks are full.
+		if full or (time > 0.0 and was == 0.0):
+			p.feedback.bump_count += 1
+		if full:
+			_play(_chime)
 	if filling and not _hiss.playing:
 		_play(_hiss)
 	elif not filling and _hiss.playing:
@@ -169,7 +170,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
-	var shown := serves(drive.car)
+	var shown := drive.players.playing().any(func(p: LocalPlayer) -> bool: return serves(p.car))
 	if visible != shown:
 		visible = shown
 	if shown:

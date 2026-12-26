@@ -36,7 +36,7 @@
 | F2 / F3 | | Roadster: Flight lab / next tab |
 | F4 | | split screen test panel |
 
-Click any visible part of a car to work it: doors, trunk, wing, fans, headlights and more. On a touchscreen, choose **Pause → Look around** first. Stopping in a pit garage opens tuning.
+Click any visible part of a car to work it: doors, trunk, wing, fans, headlights and more. On a touchscreen, choose **Pause → Look around** first. Stopping in a pit garage opens tuning. Stopping the Roadster on the blue pad in the pit lane for five seconds refills its COPVs.
 
 ## Phone controller
 
