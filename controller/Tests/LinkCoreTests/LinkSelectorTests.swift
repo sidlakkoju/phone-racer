@@ -136,11 +136,42 @@ final class LinkSelectorTests: XCTestCase {
     func testEarlyCopyDoesNotMakeAStaleLinkEligibleForFailover() {
         var selector = connected()
         XCTAssertEqual(selector.route(now: 34_000).count, 2)
+        selector.setReady(2, false, now: 40_000)
+        selector.setReady(2, true, now: 42_000)
         selector.echo(2, sentAt: 34_000, trip: 70_000, full: true, busy: false, now: 104_000)
         _ = selector.route(now: 154_000)
         XCTAssertEqual(selector.active, 1)
         selector.echo(2, sentAt: 154_000, trip: 20_000, full: true, busy: false, now: 174_000)
         XCTAssertEqual(selector.active, 2)
+    }
+
+    func testDelayedEarlyEchoAfterAnotherCopyCannotTriggerFailover() {
+        var selector = connected()
+        XCTAssertEqual(selector.route(now: 34_000).count, 2)
+        _ = selector.route(now: 1_100_000)
+        selector.echo(1, sentAt: 1_100_000, trip: 4_000, full: true, busy: false, now: 1_104_000)
+        selector.echo(2, sentAt: 1_100_000, trip: 20_000, full: true, busy: false, now: 1_120_000)
+        _ = selector.route(now: 1_120_000)
+        XCTAssertEqual(selector.route(now: 1_134_000).count, 2)
+        selector.echo(2, sentAt: 34_000, trip: 1_190_000, full: true, busy: false, now: 1_224_000)
+        selector.update(now: 1_254_000)
+        XCTAssertEqual(selector.active, 1)
+        // An out-of-order echo of a regular probe still counts.
+        selector.echo(2, sentAt: 1_100_000, trip: 160_000, full: true, busy: false, now: 1_260_000)
+        XCTAssertEqual(selector.active, 2)
+    }
+
+    func testReorderedSuccessCannotOverrideANewerBusyOrShortProbe() {
+        for (full, busy) in [(true, true), (false, false)] {
+            var selector = connected()
+            selector.echo(1, sentAt: 10_000, trip: 12_000, full: true, busy: false, now: 22_000)
+            _ = selector.route(now: 100_000)
+            selector.echo(1, sentAt: 100_000, trip: 4_000, full: true, busy: false, now: 104_000)
+            selector.echo(2, sentAt: 100_000, trip: 20_000, full: full, busy: busy, now: 120_000)
+            selector.echo(2, sentAt: 0, trip: 124_000, full: true, busy: false, now: 124_000)
+            _ = selector.route(now: 125_000)
+            XCTAssertEqual(selector.route(now: 134_000).map(\.id), [1])
+        }
     }
 
     func testEarlyCopyRequiresAWarmModernBackupAndOngoingLANInput() {

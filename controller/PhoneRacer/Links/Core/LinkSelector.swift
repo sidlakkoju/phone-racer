@@ -32,26 +32,25 @@ struct LinkSelector {
     static let rankGap: UInt64 = 50_000
 
     private struct Entry {
+        enum Reply { case pending, busyOrShort, full }
+
         let id: Int
         let kind: LinkKind
         var ready = false
         var openedAt: UInt64
         var lastSent: UInt64?
         var lastEcho: UInt64?
-        var acceptsStandby = false
         var lastEarlyCopy: UInt64?
         var steadySince: UInt64?
         var betterSince: UInt64?
         var needsProof = false
         var trips: [(at: UInt64, trip: Double)] = []
-        var sends: [(at: UInt64, answered: Bool)] = []
+        var sends: [(at: UInt64, reply: Reply)] = []
 
         mutating func reset(now: UInt64) {
             openedAt = now
             lastSent = nil
             lastEcho = nil
-            acceptsStandby = false
-            lastEarlyCopy = nil
             steadySince = nil
             betterSince = nil
             trips.removeAll()
@@ -76,7 +75,7 @@ struct LinkSelector {
             let spread = sorted.reduce(0) { $0 + abs($1 - median) } / Double(sorted.count)
             let due = max(200_000, UInt64(median * 3))
             let settled = sends.filter { elapsed(from: $0.at, to: now) > due }
-            let lost = settled.isEmpty ? 0 : Double(settled.filter { !$0.answered }.count) / Double(settled.count)
+            let lost = settled.isEmpty ? 0 : Double(settled.filter { $0.reply == .pending }.count) / Double(settled.count)
             return median + spread * LinkSelector.spreadShare + lost * LinkSelector.lossCost
         }
 
@@ -87,7 +86,7 @@ struct LinkSelector {
 
         func canCopyEarly(now: UInt64) -> Bool {
             // A backed-up stream may still be waiting to send its last probe.
-            guard acceptsStandby, sends.last?.answered == true else { return false }
+            guard sends.last?.reply == .full else { return false }
             guard let lastEarlyCopy else { return true }
             return elapsed(from: lastEarlyCopy, to: now) >= LinkSelector.earlyCopyGap
         }
@@ -176,8 +175,12 @@ struct LinkSelector {
 
     mutating func echo(_ id: Int, sentAt: UInt64, trip: UInt64, full: Bool, busy: Bool, now: UInt64) {
         guard let i = index(id), entries[i].ready else { return }
-        guard entries[i].lastEarlyCopy != sentAt else { return }
-        entries[i].acceptsStandby = full && !busy
+        if let sent = entries[i].sends.lastIndex(where: { $0.at == sentAt }) {
+            entries[i].sends[sent].reply = full && !busy ? .full : .busyOrShort
+        } else if let lastCopy = entries[i].lastEarlyCopy, sentAt <= lastCopy {
+            // Only a recorded send can distinguish an old probe from a delayed extra copy.
+            return
+        }
         if let last = entries[i].lastEcho {
             let gap = elapsed(from: last, to: now)
             if gap > Self.steadyGap { entries[i].steadySince = now }
@@ -187,7 +190,6 @@ struct LinkSelector {
         }
         entries[i].lastEcho = max(entries[i].lastEcho ?? now, now)
         entries[i].trips.append((now, Double(trip)))
-        if let sent = entries[i].sends.lastIndex(where: { $0.at == sentAt }) { entries[i].sends[sent].answered = true }
         entries[i].trim(now: now)
         if active == nil {
             if busy {
@@ -256,15 +258,16 @@ struct LinkSelector {
     private func crossesEarlyThreshold(after previous: UInt64?, now: UInt64) -> Bool {
         guard !legacy, !hedging, let previous, let active, let i = index(active) else { return false }
         let primary = entries[i]
-        guard primary.kind == .lan, primary.acceptsStandby, let echo = primary.lastEcho else { return false }
+        guard primary.kind == .lan, let echo = primary.lastEcho else { return false }
         let since = max(echo, expectFrom)
         let limit = quietLimit
         let threshold = limit / 2
         guard elapsed(from: since, to: now) >= threshold,
               elapsed(from: since, to: previous) < threshold,
-              elapsed(from: previous, to: now) < threshold else { return false }
+              elapsed(from: previous, to: now) < threshold,
+              primary.sends.last(where: { $0.reply != .pending })?.reply == .full else { return false }
         // Save the extra traffic for a sudden interruption on an otherwise responsive LAN.
-        return primary.sends.allSatisfy { $0.answered || elapsed(from: $0.at, to: now) < limit }
+        return primary.sends.allSatisfy { $0.reply != .pending || elapsed(from: $0.at, to: now) < limit }
     }
 
     private func index(_ id: Int) -> Int? {
@@ -273,7 +276,7 @@ struct LinkSelector {
 
     private mutating func noteSent(_ i: Int, at now: UInt64) {
         entries[i].lastSent = now
-        entries[i].sends.append((now, false))
+        entries[i].sends.append((now, .pending))
         if entries[i].sends.count > 600 { entries[i].trim(now: now) }
     }
 
