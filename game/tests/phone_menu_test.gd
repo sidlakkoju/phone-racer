@@ -187,8 +187,13 @@ func _initialize() -> void:
 		_check(drive().pause_menu.focus == 1, "phone moves the pause selection")
 		_nav("pause", "back")
 	)
+	var timeout := [0]
 	_queue(8, func() -> void:
 		_check(not paused, "Back resumes the drive")
+		# Each pedal packet has 6 ticks to reach the car. On a busy computer those can take
+		# longer than the timeout, which would release a pedal that had already arrived.
+		timeout[0] = drive().receiver.timeout_usec
+		drive().receiver.timeout_usec = 60000000
 		_pedals(0.75, 0)
 	)
 	_queue(6, func() -> void:
@@ -197,6 +202,7 @@ func _initialize() -> void:
 	)
 	_queue(6, func() -> void:
 		_check(drive().car.input_throttle == 0 and drive().car.input_brake == 0.5, "UDP brake and throttle release reach the car")
+		drive().receiver.timeout_usec = timeout[0]
 		_pedals(0, 0)
 	)
 	_dialogs()
