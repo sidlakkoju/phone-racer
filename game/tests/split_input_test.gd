@@ -235,11 +235,32 @@ func _together() -> void:
 	await _empty()
 
 
+## Check the first tick with the button down, regardless of how long delivery took.
+func _press_pause(i: int, on: bool) -> void:
+	var seat := receiver.seat(i)
+	phones[i].buttons = TimeControl.BUTTON_PAUSE
+	for tick in 20:
+		var clock := drive._clock
+		phones[i].send()
+		OS.delay_msec(5)
+		await physics_frame
+		if seat.connected and seat.buttons & TimeControl.BUTTON_PAUSE:
+			_check(paused == on and drive.time.paused == on and (drive._clock == clock) == on,
+				"player %d %s the drive clock on the first tick with Pause down" % [i + 1, "pauses" if on else "resumes"])
+			return
+	_check(false, "player %d's Pause packet reached the receiver" % (i + 1))
+
+
 func _drive_scene() -> void:
 	drive.goto("track")
 	var one := _join(0xc1)
 	await _for(400)
 	_check(not drive.time._history.is_empty(), "player 1 alone can rewind")
+	await _press_pause(0, true)
+	one.buttons = 0
+	await _for(60)
+	await _press_pause(0, false)
+	one.buttons = 0
 	var two := _join(0xc2)
 	two.throttle = 1.0
 	await _for(400)
@@ -253,7 +274,7 @@ func _drive_scene() -> void:
 	two.buttons = TimeControl.BUTTON_REWIND
 	await _for(60)
 	_check(not drive.time.rewinding, "player 2 neither")
-	two.buttons = TimeControl.BUTTON_PAUSE
+	await _press_pause(1, true)
 	await _for(100)
 	_check(drive.time.paused and one.state().get("nav") == "pause", "player 2 pauses the drive")
 	_check(two.state().get("paused") == true and two.state().get("nav") == "", "and keeps a Resume button")
@@ -263,7 +284,7 @@ func _drive_scene() -> void:
 	two.command({"op": "menu_open"})
 	await _for(60)
 	_check(drive.time.paused and not drive.menu.active, "player 2 can't use the menus")
-	two.buttons = TimeControl.BUTTON_PAUSE
+	await _press_pause(1, false)
 	await _for(100)
 	_check(not drive.time.paused, "but can resume")
 	two.buttons = 0
