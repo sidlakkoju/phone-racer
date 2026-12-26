@@ -18,7 +18,7 @@ static func model(path: String) -> PackedScene:
 		var tree := Engine.get_main_loop() as SceneTree
 		# The cache only keeps what something holds.
 		var held: Array[Resource] = []
-		for dep in _dependencies(path, {}):
+		for dep in _model_dependencies(path):
 			if not ResourceLoader.has_cached(dep):
 				held.append(load(dep))
 				await tree.process_frame
@@ -26,6 +26,13 @@ static func model(path: String) -> PackedScene:
 		await tree.process_frame
 		return scene
 	return load(path) as PackedScene
+
+
+## The web export already walked this model. Asking Godot for its dependencies
+## here would decompress the whole scene, then load(path) would do it again.
+static func _model_dependencies(path: String) -> PackedStringArray:
+	var baked := WebContent.model_dependencies(path)
+	return baked if not baked.is_empty() else _dependencies(path, {})
 
 
 ## The files `path` depends on, deepest first.

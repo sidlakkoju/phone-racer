@@ -29,6 +29,7 @@ const FAILS_SHOWN := 2
 
 static var _setup_done := false
 static var _pack_of := {}
+static var _model_deps := {}
 static var _mounted := {}
 static var _page: JavaScriptObject
 static var _on_pack: JavaScriptObject
@@ -53,6 +54,21 @@ static func has_all(paths: PackedStringArray) -> bool:
 		if not has(path):
 			return false
 	return true
+
+
+## Ordered source paths, so Godot still picks the right texture remaps. An
+## absent or unusable list leaves PacedLoad to discover them as usual.
+static func model_dependencies(path: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	if not has(path) or not _model_deps.get(path) is Array:
+		return out
+	for dep: Variant in _model_deps[path]:
+		if not dep is String or not dep.begins_with("res://") or dep == path or out.has(dep):
+			return PackedStringArray()
+		if not has(dep) or not ResourceLoader.exists(dep):
+			return PackedStringArray()
+		out.append(dep)
+	return out
 
 
 ## The packs still to mount for `paths`.
@@ -197,6 +213,8 @@ static func _setup() -> void:
 		_page = null
 		return
 	var packs: Dictionary = data["packs"]
+	if data.get("model_deps") is Dictionary:
+		_model_deps = data["model_deps"]
 	for p: String in packs:
 		for path: String in packs[p]:
 			_pack_of[path] = p

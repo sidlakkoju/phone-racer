@@ -120,6 +120,9 @@ cd "$web_game"
 "$editor" --headless --import > "$out.import.log" 2>&1 || true
 [[ ${RACER_IMPORT_CACHE:-} != 1 ]] || python3 "$root/tools/import_cache.py" record "$web_game"
 "$editor" --headless --script "$root/tools/web/bake_start.gd"
+# Don't let a failed Godot script leave a previous export's list in use.
+rm -f "$out.models.json"
+"$editor" --headless --script "$root/tools/web/model_deps.gd" -- "$out.models.json"
 "$editor" --headless --export-release Web "$out/index.html" > "$out.log" 2>&1 || true
 "$editor" --headless --export-pack "Web mobile" "$out/index.mobile.pck" >> "$out.log" 2>&1 || true
 grep -E "ERROR|SCRIPT ERROR" "$out.log" | head -20 || true
@@ -130,7 +133,7 @@ python3 "$root/tools/web/reblock_pack.py" "$out"/index{,.mobile}.pck
 # The page starts with a core pack and fetches the rest while the track builds
 # (tools/web/packs.json): split both packs, and check nothing left in the core refers
 # to a file that moved.
-python3 "$root/tools/web/split_pck.py" "$root/tools/web/packs.json" "$out"/index{,.mobile}.pck
+python3 "$root/tools/web/split_pck.py" --models "$out.models.json" "$root/tools/web/packs.json" "$out"/index{,.mobile}.pck
 "$editor" --headless --script "$root/tools/web/pack_check.gd" -- "$out/index.pck.split.json" 2>&1 | grep -E "^pack_check|^  " \
   || { echo "pack check failed" >&2; exit 1; }
 # Keep the web project's imports for the next checkout's first build. Only .godot and the
