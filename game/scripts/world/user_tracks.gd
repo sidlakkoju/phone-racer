@@ -177,7 +177,8 @@ static func create(stroke: PackedVector2Array, length: float, track_name := "") 
 
 
 static func rename(id: String, new_name: String) -> bool:
-	var rec := find(id)
+	# find() shares the cached record. Publish its new name only if the write succeeds.
+	var rec := find(id).duplicate()
 	var n := _clean_name(new_name)
 	if rec.is_empty() or n == "":
 		return false
