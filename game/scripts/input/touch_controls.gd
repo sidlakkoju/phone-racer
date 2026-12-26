@@ -358,6 +358,14 @@ func _pedal(owner: String) -> float:
 	return v
 
 
+# Input arrives before physics, but _feed runs after all the frame's ticks.
+# Publish just the pedals here so tilt, button pulses and haptics stay on
+# their usual schedule. _feed still samples again after layout changes.
+func _publish_pedals() -> void:
+	drive.receiver.throttle = _pedal("throttle")
+	drive.receiver.brake = _pedal("brake")
+
+
 func _unit() -> float:
 	var win := Vector2(DisplayServer.window_get_size())
 	if win.y <= 0.0 or size.y <= 0.0:
@@ -578,6 +586,7 @@ func _push_button(p: Vector2, down: bool, canceled: bool) -> void:
 func _claim(index: int, owner: String, p: Vector2) -> Dictionary:
 	var t := {"owner": owner, "pos": p, "start": p, "at": _clock}
 	_touches[index] = t
+	_publish_pedals()
 	return t
 
 
@@ -707,6 +716,8 @@ func _move(index: int, p: Vector2) -> void:
 	t["pos"] = p
 	if t["owner"] == "look":
 		_view_move(index, p)
+	elif t["owner"] == "throttle" or t["owner"] == "brake":
+		_publish_pedals()
 
 
 func _promote_holds() -> void:
@@ -733,6 +744,7 @@ func _up(index: int, p: Vector2, canceled: bool) -> bool:
 		return false
 	var t: Dictionary = _touches[index]
 	_touches.erase(index)
+	_publish_pedals()
 	var owner: String = t["owner"]
 	var u: float = _l.get("u", 1.0)
 	if owner == "look":
@@ -892,6 +904,7 @@ func _end_look() -> void:
 
 func _release_all() -> void:
 	_touches.clear()
+	_publish_pedals()
 	_pulse_queue.clear()
 	_end_look()
 	submenu = ""
