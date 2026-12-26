@@ -154,7 +154,20 @@ async function bootFile(cache, request) {
 	const wasm = request.url.endsWith('.wasm');
 	const valid = async (blob) => (await blob.slice(0, 4).text()) === (wasm ? '\0asm' : 'GDPC');
 	let data, parts;
-	if (CORE.test(new URL(request.url).pathname)) {
+	// On a first visit the page may have stopped waiting for us and downloaded
+	// the originals itself. Try that exact hash in the HTTP cache before asking
+	// for any bytes. Older browsers can ignore an unknown Request option.
+	try {
+		const probe = new Request(request.url, { cache: 'only-if-cached', mode: 'same-origin', redirect: 'error' });
+		if (probe.cache === 'only-if-cached') {
+			const raw = await fetch(probe);
+			if (raw.status === 200 && raw.url === request.url) {
+				const blob = await raw.blob();
+				if (await valid(blob)) data = blob;
+			}
+		}
+	} catch (e) { /* A miss, an unreadable entry or no cache-only support. */ }
+	if (!data && CORE.test(new URL(request.url).pathname)) {
 		try {
 			const patched = await patchPack(cache, request.url);
 			if (patched && await valid(patched.data)) ({ data, parts } = patched);
