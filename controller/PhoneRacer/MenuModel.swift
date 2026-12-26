@@ -206,8 +206,7 @@ final class MenuStore {
     @ObservationIgnored private var localChange = Date.distantPast
     @ObservationIgnored private var tracksAsked = Date.distantPast
     @ObservationIgnored private var tracksHave = -1
-    @ObservationIgnored private var tracksWant = -1
-    @ObservationIgnored private var trackParts: [Int: [CatalogTrack]] = [:]
+    @ObservationIgnored private var trackParts = TrackListAssembly<CatalogTrack>()
 
     static let steps = ["car", "track", "mode"]
     static let draw = "draw"
@@ -266,21 +265,10 @@ final class MenuStore {
             let rev = (message["rev"] as? NSNumber)?.intValue ?? 0
             let total = (message["n"] as? NSNumber)?.intValue ?? 0
             let offset = (message["o"] as? NSNumber)?.intValue ?? 0
-            if rev != tracksWant {
-                tracksWant = rev
-                trackParts = [:]
-            }
-            trackParts[offset] = (message["tracks"] as? [[String: Any]] ?? []).compactMap(entry)
-            var all: [CatalogTrack] = []
-            var next = 0
-            while let part = trackParts[next], !part.isEmpty {
-                all += part
-                next += part.count
-            }
-            if next >= total, total > 0 {
+            let part = (message["tracks"] as? [[String: Any]] ?? []).compactMap(entry)
+            if let all = trackParts.receive(part, at: offset, total: total, revision: rev) {
                 if gameTracks != all { gameTracks = all }
                 tracksHave = rev
-                trackParts = [:]
             }
         default:
             break
