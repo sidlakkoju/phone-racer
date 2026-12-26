@@ -267,7 +267,11 @@ func _dashboard() -> void:
 
 
 func _results() -> void:
-	_queue(8, func() -> void: drive().goto("race"))
+	_queue(8, func() -> void:
+		drive().goto("race")
+		# Menu commands don't refresh the phone's input timeout.
+		_pedals(0, 0)
+	)
 	_queue(30, func() -> void:
 		drive().race.player.finished = true
 		_check(nav == "", "the phone keeps its pedals while racing")
