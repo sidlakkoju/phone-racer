@@ -10,8 +10,8 @@ const NOMINAL_LOAD := 3500.0
 const GROUND_LAYER := 1
 const CAR_LAYER := 2
 const WALL_LAYER := 4
-const OUT_HEADER := 23
-const OUT_WHEEL := 24
+const OUT_HEADER := 25
+const OUT_WHEEL := 28
 
 class Wheel:
 	var mount: Vector3
@@ -42,6 +42,12 @@ class Wheel:
 	var surface := 1.0
 	var surface_kind := 0
 	var compression_rate := 0.0
+	## Metres of water over the ground here, how far the tyre has sunk into sand, and how
+	## much of the ground is sand and how damp that is (0 to 1).
+	var depth := 0.0
+	var sunk := 0.0
+	var sand := 0.0
+	var damp := 0.0
 	var pivot: Node3D
 	var spinner: Node3D
 	var steered: Node3D
@@ -79,6 +85,9 @@ var shifting := 0.0
 var engine_load := 0.0
 var shift_count := 0
 var last_shift_up := true
+## How much of the hull is under water, and how full of it the cabin is, 0 to 1.
+var afloat := 0.0
+var flooded := 0.0
 
 ## Driving cars get contact shadows and a solid sun shadow. Display cars
 ## (showroom and shader warm-up) never tick physics and skip the contact pass.
@@ -88,6 +97,7 @@ var _reverse_timer := 0.0
 
 var _core := NativeCar.new()
 var _bound_track: RaceTrack
+var _bound_land: Frontier
 var _inputs := PackedFloat64Array()
 var _hits := PackedFloat64Array()
 var _last_out := PackedFloat64Array()
@@ -105,6 +115,10 @@ var _finish_watched := false
 var _finish: RefCounted
 var _model: CarModel
 var _fan_scale := 1.0
+var _kickup: Kickup
+var _soaked := false
+## Seconds a car that has been in deep water stays beaded with it.
+const SOAKED_FOR := 20.0
 var _lights: CarLights
 var _shadow: CarContactShadow
 # Set while set_definition_paced builds the model: its lights come a frame later.
@@ -362,6 +376,14 @@ func reset_to(xform: Transform3D) -> void:
 	_show_jets(PackedFloat64Array())
 	if _model != null and tuning.car_id == "gt3rs":
 		_model.actuators.sync_aero(CarActuators.AERO_MODES.find("low"), 1.0, 0.0)
+	afloat = 0.0
+	flooded = 0.0
+	if _soaked:
+		_soaked = false
+		if _finish != null:
+			apply_finish(_finish_watched)
+	if _kickup != null:
+		_kickup.clear()
 	reset_physics_interpolation()
 	_snap_shadow()
 
@@ -370,6 +392,10 @@ func _physics_process(delta: float) -> void:
 	if track != _bound_track:
 		_bound_track = track
 		_core.set_track(track.native if track else null)
+	var land := track.frontier if track != null else null
+	if land != _bound_land:
+		_bound_land = land
+		_core.set_land(land.native if land != null else null)
 	_cast_wheels()
 	_inputs[0] = input_steer
 	_inputs[1] = input_throttle
@@ -395,6 +421,15 @@ func _physics_process(delta: float) -> void:
 		_show_jets(_core.jet_forces(), delta)
 	_brake_heat.step(wheels, speed, delta)
 	_update_wheel_visuals(delta)
+	if _kickup == null and wheels.any(func(w: Wheel) -> bool: return w.depth > 0.0 or w.sand > 0.0):
+		_kickup = Kickup.new(self)
+		_kickup.name = "Kickup"
+		add_child(_kickup)
+	var soaked := afloat > 0.05 or (_soaked and _kickup != null and _kickup.dry_for < SOAKED_FOR)
+	if soaked != _soaked:
+		_soaked = soaked
+		if _finish != null:
+			apply_finish(_finish_watched)
 
 
 func _mirror(o: PackedFloat64Array) -> void:
@@ -412,6 +447,8 @@ func _mirror(o: PackedFloat64Array) -> void:
 	last_shift_up = o[17] > 0.5
 	_since_shift = o[18]
 	_reverse_timer = o[19]
+	afloat = o[23]
+	flooded = o[24]
 	if _model != null and tuning.car_id == "gt3rs":
 		_model.actuators.sync_aero(int(o[20]), o[21], o[22])
 	for i in 4:
@@ -437,6 +474,15 @@ func _mirror(o: PackedFloat64Array) -> void:
 		w.track_hint = int(o[b + 17])
 		w.contact = Vector3(o[b + 18], o[b + 19], o[b + 20])
 		w.normal = Vector3(o[b + 21], o[b + 22], o[b + 23])
+		w.depth = o[b + 24]
+		w.sunk = o[b + 25]
+		w.sand = o[b + 26]
+		w.damp = o[b + 27]
+
+
+## Water and sand thrown up beyond the circuit. Null until the car first gets there.
+func kickup() -> Kickup:
+	return _kickup
 
 
 func capture_state() -> Array:
@@ -542,7 +588,7 @@ func apply_finish(watched: bool) -> void:
 			_finish = load("res://tools/rain/finish.gd").new()
 			_finish.fit(self)
 		var drive := DriveScene.current
-		var wet := _rain or (is_instance_valid(drive) and drive.car != null and drive.car._rain)
+		var wet := _rain or _soaked or (is_instance_valid(drive) and drive.car != null and drive.car._rain)
 		_finish.update(watched, wet)
 	if refit:
 		_fit_rain()

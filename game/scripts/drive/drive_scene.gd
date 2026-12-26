@@ -31,6 +31,7 @@ var split_debug
 var race: RaceDirector
 var recorder: LapRecorder
 var time: TimeControl
+var guard: BoundsGuard
 var line_view: RacingLineView
 var planner_view: PlannerView
 var ai_tuner: AiTuner
@@ -196,6 +197,9 @@ func _ready() -> void:
 	track.process_mode = Node.PROCESS_MODE_PAUSABLE
 	car.process_mode = Node.PROCESS_MODE_PAUSABLE
 	car.track = track
+	if track.frontier != null:
+		($ProvingGround as ProvingGround).remove_plane()
+		camera.far = Frontier.VIEW_FAR
 	feedback = CarFeedback.new()
 	feedback.name = "CarFeedback"
 	feedback.car = car
@@ -281,6 +285,18 @@ func _ready() -> void:
 	time.name = "TimeControl"
 	time.drive = self
 	add_child(time)
+	guard = BoundsGuard.new()
+	guard.name = "BoundsGuard"
+	guard.car = car
+	guard.track = track
+	guard.respawn = func() -> void:
+		run_top = 0.0
+		_lap_start = -1.0
+		return_to_road(car, race.player)
+	guard.returned.connect(_on_returned)
+	guard.in_view = func() -> bool: return watched == null
+	guard.cover(hud)
+	add_child(guard)
 	schema = TuningSchema.new(car, shaper)
 	schema.register("race", race.settings, RaceDirector.SETTINGS_PATH, RaceDirector.ROWS)
 	schema.register("haptics", haptics.tuning, HapticsLink.TUNING_PATH, HapticsLink.ROWS)
@@ -1056,6 +1072,7 @@ func start_mode(mode: String, track_id: String) -> void:
 
 
 func enter_menu() -> void:
+	guard.cancel()
 	tuning_panel.visible = false
 	time.clear()
 	_watch(null)
@@ -1157,6 +1174,7 @@ func goto(to: String) -> void:
 	if menu != null and menu.active:
 		menu.close()
 	tuning_panel.visible = false
+	guard.cancel()
 	time.clear()
 	_watch(null)
 	car.visible = true
@@ -1247,6 +1265,7 @@ func _record_trace(idx: int) -> void:
 
 
 func start_hot_lap(lvl: float) -> void:
+	guard.cancel()
 	time.clear()
 	_watch(null)
 	race.end_race()
@@ -1389,6 +1408,10 @@ func _physics_process(delta: float) -> void:
 	# A held Fly becomes a new press when the starting grid releases the car.
 	var rocket := rocket_available() and not car.hold
 	var fly := rocket and (Input.is_physical_key_pressed(KEY_J) or (fresh and (receiver.buttons & PhoneReceiver.FLY) != 0))
+	var boost := rocket and (Input.is_physical_key_pressed(KEY_SPACE) or (fresh and (receiver.buttons & PhoneReceiver.BOOST) != 0))
+	var jets := guard.fresh_press((PhoneReceiver.FLY if fly else 0) | (PhoneReceiver.BOOST if boost else 0))
+	fly = (jets & PhoneReceiver.FLY) != 0
+	boost = (jets & PhoneReceiver.BOOST) != 0
 	# Arm on ordinary jumps too, even without a phone or coasting controls.
 	# Leave short bumps and scripted stunts alone.
 	var auto_arm: bool = flight_tune.values.margin > 0 or (fresh and flight_tune.values.coast > 0)
@@ -1403,7 +1426,6 @@ func _physics_process(delta: float) -> void:
 		if pilot == 0 and ((fly and not _fly_down) or (airborne and car._core.nitrogen_kg() >= 0.01)):
 			car.start_flight("pilot")
 			pilot = car.pilot_mode()
-		var boost := Input.is_physical_key_pressed(KEY_SPACE) or (fresh and (receiver.buttons & PhoneReceiver.BOOST) != 0)
 		var axes := Vector3.ZERO
 		var control := fresh or not _phone_pilot
 		if pilot != 0:
@@ -1559,6 +1581,8 @@ func _apply_lighting() -> void:
 		track.surfaces.set_lighting(lighting().preset)
 		if track.furniture != null:
 			track.furniture.set_lighting(lighting().preset)
+		if track.frontier != null:
+			track.frontier.set_lighting(lighting().preset)
 		playground.set_lighting(lighting().preset)
 		if track.structures != null:
 			track.structures.set_lighting(lighting().preset)
@@ -1676,6 +1700,8 @@ func _apply_graphics() -> void:
 		track.furniture.apply_graphics()
 	if track.structures != null:
 		track.structures.apply_graphics()
+	if track.frontier != null:
+		track.frontier.apply_graphics()
 	rig.apply_graphics()
 	if Graphics.realistic():
 		if _desktop == null:
@@ -1711,6 +1737,7 @@ func restore_state(s: Array) -> void:
 	_track_index = s[2]
 	lap_time = s[3]
 	last_lap = s[4]
+	guard.cancel()
 	laps.resize(s[5])
 	if _trace.size() == track.points.size():
 		for i in range(maxi(_track_index + 1, 0), _trace.size()):
@@ -1867,7 +1894,12 @@ func _flight_key(key: InputEventKey) -> void:
 
 
 func _reset_car() -> void:
+	if guard.busy():
+		return
 	var held := car.hold
+	if not held and guard.outside():
+		guard.bring_back()
+		return
 	if race.in_race() and race.player != null and not held:
 		race.rescue(race.player)
 		camera.snap()
@@ -1884,3 +1916,20 @@ func _reset_car() -> void:
 	car.hold = held
 	camera.snap()
 	_lap_start = -1.0
+
+
+## A player's guard calls this once their view is black. A race rescue may wait for traffic.
+func return_to_road(c: Car, entry: Competitor) -> void:
+	if race.in_race() and entry != null:
+		race.rescue(entry)
+		return
+	var others := _marking_cars().filter(func(o: Car) -> bool: return o != c)
+	others.append_array(playground.lineup)
+	c.reset_to(BoundsGuard.road_pose(track, c.global_position, solo_hot_lap or race.in_race(), others))
+
+
+func _on_returned() -> void:
+	# The jump may have crossed the start line.
+	_track_index = -1
+	if watched == null:
+		camera.snap()

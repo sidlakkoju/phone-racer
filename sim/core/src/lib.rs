@@ -4,6 +4,8 @@ pub mod driver;
 pub mod elevation;
 pub mod engine_audio;
 pub mod flight;
+pub mod frontier;
+pub mod ground;
 pub mod limits;
 pub mod line;
 pub mod plan_view;

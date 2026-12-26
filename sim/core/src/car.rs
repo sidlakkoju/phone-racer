@@ -1,10 +1,13 @@
 use crate::aero::{AeroInputs, AeroMode, Gt3Aero};
+use crate::frontier::{Frontier, WATER};
+use crate::ground::{self, Footing};
 use crate::line::signf;
 use crate::race::DRAFT;
 use crate::track::{grip_of, rolling_of, sinkage_of, Surface, Track};
-use crate::tuning::{lerp, move_toward, torque_at, CarTuning};
+use crate::tuning::{lerp, move_toward, smoothstep, torque_at, CarTuning};
 use glam::{DMat3, DQuat, DVec3};
 use std::f64::consts::{PI, TAU};
+use std::sync::Arc;
 
 pub const WHEEL_INERTIA: f64 = 1.2;
 pub const AIR_DENSITY: f64 = 1.225;
@@ -54,6 +57,12 @@ pub struct Wheel {
     pub surface: f64,
     pub surface_kind: Surface,
     pub compression_rate: f64,
+    /// The open country it stands on, how deep it has dug and sunk into that (m), and how
+    /// deep it is in water.
+    pub footing: Footing,
+    pub dug: f64,
+    pub sunk: f64,
+    pub depth: f64,
 }
 
 impl Wheel {
@@ -86,6 +95,10 @@ impl Wheel {
             surface: 1.0,
             surface_kind: Surface::Road,
             compression_rate: 0.0,
+            footing: Footing::NONE,
+            dug: 0.0,
+            sunk: 0.0,
+            depth: 0.0,
         }
     }
 }
@@ -166,6 +179,15 @@ pub struct Car {
     pub nitrogen_kg: f64,
     /// Seconds of the current refill (flight::REFILL_SECONDS once full, 0 when not on a pad).
     pub refill_time: f64,
+    /// The country round the circuit, with its sand and water. None for a car on a bare track.
+    pub land: Option<Arc<Frontier>>,
+    /// A test bed: this footing everywhere, with water up to this height.
+    pub bed: Option<(Footing, f64)>,
+    /// How much of the hull is under water, and how full of it the cabin is, 0 to 1.
+    pub afloat: f64,
+    pub filled: f64,
+    /// For the waves.
+    clock: f64,
     force: DVec3,
     torque: DVec3,
 }
@@ -212,6 +234,11 @@ impl Car {
             flight: None,
             nitrogen_kg: crate::flight::FULL_KG,
             refill_time: 0.0,
+            land: None,
+            bed: None,
+            afloat: 0.0,
+            filled: 0.0,
+            clock: 0.0,
             force: DVec3::ZERO,
             torque: DVec3::ZERO,
         }
@@ -271,7 +298,10 @@ impl Car {
             w.prev_compression = 0.0;
             w.tc_cut = 0.0;
             w.abs_cut = 0.0;
+            w.dug = 0.0;
+            w.sunk = 0.0;
         }
+        self.filled = 0.0;
         self.gear = 1;
         self.steer_angle = 0.0;
         self.shifting = 0.0;
@@ -322,7 +352,9 @@ impl Car {
         self.flight_inputs(delta);
         self.update_steering(delta, vel, fwd, right);
         self.update_gearbox(delta);
-        self.update_suspension(delta, up, track);
+        // Nothing here changes a car on the circuit, the lot or the runway.
+        let land = self.land.clone().filter(|l| l.distance(self.position.x, self.position.z) > -10.0);
+        self.update_suspension(delta, up, track, land.as_deref());
         self.update_drivetrain();
         self.update_tires(delta, up, fwd, vel, track);
         if self.tuning.gt3rs_aero {
@@ -350,7 +382,9 @@ impl Car {
         let sealed = if self.flying() {
             0.0
         } else {
-            self.wheels.iter().filter(|w| w.grounded).count() as f64 / 4.0
+            // Water and rough ground let the air back in under them.
+            let seal = |w: &Wheel| (1.0 - 0.85 * w.footing.rough) * (1.0 - smoothstep(0.02, 0.15, w.depth));
+            self.wheels.iter().filter(|w| w.grounded).map(seal).sum::<f64>() / 4.0
         };
         let fan = up * (t.fan_downforce * self.fan_scale.clamp(0.0, 1.0) * GRAVITY.y * sealed);
         let front_at = self.to_global(DVec3::new(0.0, t.mount_height, t.axle_front()));
@@ -358,8 +392,59 @@ impl Car {
         self.apply_force(-up * self.aero_front, front_at);
         self.apply_force(-up * self.aero_rear, rear_at);
         self.force += drag + fan + fwd * mass * tow;
+        self.update_water(delta, land.is_some() || self.bed.is_some());
         self.update_flight(delta);
         (self.input_throttle, self.input_brake, self.input_steer) = driver;
+    }
+
+    /// Lift and drag on the hull, float by float.
+    fn update_water(&mut self, delta: f64, near: bool) {
+        const DEEP: f64 = 1.6;
+        self.afloat = 0.0;
+        let (bed, clock) = (self.bed, self.clock);
+        if !near || self.position.y > bed.map_or(WATER, |b| b.1) + DEEP {
+            self.filled = ground::fill(self.filled, 0.0, delta);
+            return;
+        }
+        let t = &self.tuning;
+        let weight = t.mass * -GRAVITY.y;
+        let share = t.front_weight();
+        let sag = 0.25 * weight * (share / t.spring_front.max(1.0) + (1.0 - share) / t.spring_rear.max(1.0));
+        let floor = t.mount_height - t.rest_length - 0.5 * (t.wheel_radius_front + t.wheel_radius_rear) + sag + ground::CLEARANCE;
+        let (up, fwd, right, com) = (self.up(), self.forward(), self.right(), self.com_global());
+        let rows = ground::ROWS as f64;
+        let (length, width) = (t.body_length / rows, t.body_width * 0.5);
+        let (mut under, mut lift, mut lift_turn, mut drag, mut drag_turn) = (0.0, 0.0, DVec3::ZERO, DVec3::ZERO, DVec3::ZERO);
+        for k in 0..ground::ROWS * 2 {
+            let x = if k % 2 == 0 { -0.5 } else { 0.5 } * width;
+            let z = ((k / 2) as f64 + 0.5 - rows * 0.5) * length;
+            let p = self.to_global(DVec3::new(x, floor, z));
+            // On its roof the car floats just as well.
+            let low = p.y.min(p.y + up.y * 1.05);
+            let wet = bed.map_or_else(|| ground::surface(p.x, p.z, clock), |b| b.1) - low;
+            if wet <= 0.0 {
+                continue;
+            }
+            under += wet.min(1.05) / (rows * 2.0);
+            let at = p + up * (0.4 * wet.min(1.05));
+            let v = self.linear_velocity + self.angular_velocity.cross(at - com);
+            // Only the ends meet the water head on, and only one side of it.
+            let ahead = if (v.dot(fwd) > 0.0) == (z < 0.0) { 1.5 } else { 0.5 };
+            let (rise, d) = ground::float(wet, width * length, width * ahead / rows, length * 0.5, weight, self.filled, (v.dot(fwd), v.dot(right), v.dot(up)));
+            let push = fwd * d[0] + right * d[1] + up * d[2];
+            lift += rise;
+            // The water holds the car up by its middle, so it stays the right way up. A sealed
+            // hull is fuller at its heavy end, so it floats nearly level.
+            lift_turn += (p + up * (0.6 * wet.min(1.05)) - fwd * (0.85 * self.center_of_mass.z) - com).cross(DVec3::Y * rise);
+            drag += push;
+            drag_turn += (at - com).cross(push);
+        }
+        let ease = (ground::MOST_DRAG * t.mass / drag.length().max(1.0)).min(1.0);
+        self.force += DVec3::Y * lift + drag * ease;
+        // The bow rides up on the wave it makes, which takes most of the pull to dive.
+        self.torque += lift_turn + drag_turn * (0.3 * ease);
+        self.afloat = under / 1.05;
+        self.filled = ground::fill(self.filled, under, delta);
     }
 
     pub fn ride_multipliers(&self) -> (f64, f64) {
@@ -417,7 +502,10 @@ impl Car {
         }
         let max_lock = t.max_steer_deg.to_radians();
         target = target.clamp(-max_lock, max_lock);
-        self.steer_angle = lerp(self.steer_angle, target, 1.0 - (-delta / t.steer_smoothing.max(0.001)).exp());
+        // Sand and water push back against the front wheels, so they answer late.
+        let heavy = self.wheels[..2].iter().map(|w| 2.0 * w.footing.loose() + 3.0 * smoothstep(0.05, 0.5, w.depth)).sum::<f64>() * 0.5;
+        let smoothing = t.steer_smoothing.max(0.001) * (1.0 + heavy);
+        self.steer_angle = lerp(self.steer_angle, target, 1.0 - (-delta / smoothing).exp());
     }
 
     fn ratio(&self) -> f64 {
@@ -498,8 +586,16 @@ impl Car {
         }
     }
 
-    fn update_suspension(&mut self, delta: f64, up: DVec3, track: Option<&Track>) {
+    fn update_suspension(&mut self, delta: f64, up: DVec3, track: Option<&Track>, land: Option<&Frontier>) {
         let max_c = self.tuning.max_compression;
+        let speed = self.linear_velocity.length();
+        self.clock += delta;
+        // Water lies over the land's low ground, never over the circuit's.
+        let (bed, clock) = (self.bed, self.clock);
+        let level = |p: DVec3| match bed {
+            Some((_, water)) => water,
+            None => land.map_or(f64::NEG_INFINITY, |_| ground::surface(p.x, p.z, clock)),
+        };
         for i in 0..4 {
             let reach = self.tuning.rest_length + self.wheels[i].radius;
             let origin = self.to_global(self.wheels[i].mount);
@@ -525,13 +621,26 @@ impl Car {
             let Some((contact, normal)) = hit else {
                 w.grounded = false;
                 w.compression = 0.0;
+                let foot = origin - up * reach;
+                w.depth = (level(foot) - foot.y).max(0.0);
                 continue;
             };
+            w.footing = match bed {
+                Some((footing, _)) => footing,
+                None => land.map_or(Footing::NONE, |l| l.footing(contact.x, contact.z, contact.y - WATER)),
+            };
+            w.depth = (level(contact) - contact.y).max(0.0);
+            // A wet day packs the sand too.
+            if self.wet {
+                w.footing.damp = w.footing.damp.max(0.6);
+            }
+            w.dug = w.footing.dig(w.dug, w.spin * w.radius - self.speed, speed, delta);
+            w.sunk = move_toward(w.sunk, w.footing.sink(speed) + w.dug, 0.3 * delta);
             w.grounded = true;
             w.contact = contact;
             w.normal = normal;
             let limit = self.tuning.bump_stop(w.front).map_or(max_c + 0.06, |stop| stop.min(max_c + 0.06));
-            w.compression = (reach - (origin - w.contact).dot(up)).clamp(0.0, limit);
+            w.compression = (reach - (origin - w.contact).dot(up) - w.sunk).clamp(0.0, limit);
         }
         let t = &self.tuning;
         let com = self.position + self.rotation * self.center_of_mass;
@@ -588,8 +697,14 @@ impl Car {
         (error * gain).clamp(-1.0, 1.0)
     }
 
+    /// A rear wheel hangs in the air out in the country, where the ground is never even.
+    fn hanging(&self) -> bool {
+        (!self.wheels[2].grounded || !self.wheels[3].grounded) && self.land.as_ref().is_some_and(|l| l.distance(self.position.x, self.position.z) > 0.0)
+    }
+
     fn update_drivetrain(&mut self) {
-        let vectoring = self.vectoring();
+        // Pushed apart in the air, the rear wheels would throw the car round as it lands.
+        let vectoring = if self.hanging() { 0.0 } else { self.vectoring() };
         let (throttle, mut brake) = self.pedals();
         let wheel_rpm = self.wheel_rpm().abs();
         let ratio = self.ratio();
@@ -611,7 +726,8 @@ impl Car {
             }
         }
         self.engine_load = torque / t.peak_torque;
-        let axle_torque = torque * ratio * t.final_drive * t.drivetrain_efficiency;
+        let wade = ground::wade_power(0.5 * (self.wheels[2].depth + self.wheels[3].depth));
+        let axle_torque = torque * ratio * t.final_drive * t.drivetrain_efficiency * wade;
         if t.torque_vectoring > 0.0 {
             let cap = t.peak_torque * ratio.abs() * t.final_drive * t.drivetrain_efficiency * 0.5;
             let shift = vectoring * cap * throttle * (1.0 - brake);
@@ -628,15 +744,18 @@ impl Car {
         let direction = ratio.signum();
         let tc_on = t.tc_enabled > 0.5 && self.speed.abs() * 3.6 > t.tc_min_speed;
         for w in self.wheels.iter_mut() {
+            // Loose sand moves long before it grips, so the electronics allow more slip.
+            let give = w.footing.give() * (1.0 + 2.2 * w.footing.loose());
+            let (usage, slip_ratio) = (w.grip_usage / (1.0 + 2.2 * w.footing.loose()), w.slip_ratio / give);
             if w.driven {
-                let pushing = w.drive_torque * direction > 0.0 && w.slip_ratio * direction > t.peak_slip_ratio * 0.3;
-                let spinning = pushing && (w.slip_ratio * direction > t.peak_slip_ratio * t.tc_slip_limit || w.grip_usage > t.tc_slip_limit);
+                let pushing = w.drive_torque * direction > 0.0 && slip_ratio * direction > t.peak_slip_ratio * 0.3;
+                let spinning = pushing && (slip_ratio * direction > t.peak_slip_ratio * t.tc_slip_limit || usage > t.tc_slip_limit);
                 w.tc_cut = move_toward(w.tc_cut, if spinning && tc_on { 1.0 } else { 0.0 }, if spinning { 0.12 } else { 0.05 });
                 w.drive_torque *= 1.0 - 0.85 * w.tc_cut;
                 self.tc_active = self.tc_active || w.tc_cut > 0.1;
             }
             let share = if w.front { t.brake_bias_front } else { 1.0 - t.brake_bias_front };
-            let locking = w.slip_ratio.abs() > t.peak_slip_ratio * 1.3 && brake > 0.05;
+            let locking = slip_ratio.abs() > t.peak_slip_ratio * 1.3 && brake > 0.05;
             w.abs_cut = move_toward(w.abs_cut, if locking && t.abs_enabled > 0.5 { 1.0 } else { 0.0 }, if locking { 0.25 } else { 0.08 });
             w.brake_torque = t.brake_torque * share * 0.5 * brake * (1.0 - 0.75 * w.abs_cut);
             self.abs_active = self.abs_active || w.abs_cut > 0.1;
@@ -656,7 +775,8 @@ impl Car {
         for w in self.wheels.iter_mut() {
             let radius = w.radius;
             let rolling = t.rolling_resistance + rolling_of(w.surface_kind);
-            let resist = w.brake_torque + rolling * w.load * radius;
+            // Churning water holds a wheel back.
+            let resist = w.brake_torque + rolling * w.load * radius + 14.0 * w.depth.min(0.6) * w.spin.abs();
             w.fx = 0.0;
             w.fy = 0.0;
             if !w.grounded || w.load <= 0.0 {
@@ -665,6 +785,15 @@ impl Car {
                 w.slip_ratio = 0.0;
                 w.slip_angle = 0.0;
                 w.grip_usage = 0.0;
+                if w.depth > 0.0 {
+                    // Afloat, a turning wheel paddles.
+                    let steer = if w.front { steer_angle } else { rear_steer };
+                    let heading = DQuat::from_axis_angle(up, -steer) * fwd_body;
+                    let slide = w.spin * radius - vel.dot(heading);
+                    let force = heading * (60.0 * slide).clamp(-450.0, 450.0) * (w.depth / 0.4).min(1.0);
+                    force_sum += force;
+                    torque_sum += (self.position + self.rotation * w.mount - com).cross(force);
+                }
                 continue;
             }
             let steer = if w.front { steer_angle } else { rear_steer };
@@ -680,6 +809,7 @@ impl Car {
                 w.track_hint = tr.nearest(w.contact, w.track_hint);
                 let width = if w.front { t.wheel_width_front } else { t.wheel_width_rear };
                 let (kind, grip) = tr.tire_surface(w.contact, w.track_hint as usize, right, width, self.wet);
+                let kind = if w.footing.sand > 0.5 { Surface::Sand } else { kind };
                 w.surface_kind = kind;
                 // Surface telemetry identifies excursions. The planner already
                 // accounts for weather in its braking and cornering limits.
@@ -688,24 +818,30 @@ impl Car {
             } else {
                 w.surface
             };
+            let speed = vel.length();
+            let tread_grip = w.footing.grip(tread_grip) * ground::wade_grip(w.depth, speed);
+            // Sand has no sharp peak to fall off, and needs much more slip to reach it.
+            let give = w.footing.give();
+            let (peak_slip, peak_tan) = (t.peak_slip_ratio * give, peak_angle_tan * give);
+            let falloff = lerp(t.tire_falloff, 1.2, w.footing.loose());
             let mut grip = t.tire_grip * if w.front { 1.0 } else { t.rear_grip_scale } * tread_grip;
             grip *= (w.load.max(100.0) / NOMINAL_LOAD).powf(t.load_sensitivity - 1.0);
             let fmax = grip * w.load;
-            let sy = (vy / floor_v) / peak_angle_tan;
-            let sx_prev = ((w.spin * radius - vx) / floor_v) / t.peak_slip_ratio;
-            let gain_prev = tire_gain(t.tire_falloff, (sx_prev * sx_prev + sy * sy).sqrt());
-            let stiffness = fmax * gain_prev / t.peak_slip_ratio;
+            let sy = (vy / floor_v) / peak_tan;
+            let sx_prev = ((w.spin * radius - vx) / floor_v) / peak_slip;
+            let gain_prev = tire_gain(falloff, (sx_prev * sx_prev + sy * sy).sqrt());
+            let stiffness = fmax * gain_prev / peak_slip;
             let c = stiffness * radius / floor_v;
             let denom = 1.0 + a * c * radius;
             let unresisted = (w.spin + a * (w.drive_torque + c * vx)) / denom;
             let resisted = (w.spin + a * (w.drive_torque - signf(unresisted) * resist + c * vx)) / denom;
             w.spin = resisted_spin(unresisted, resisted);
-            let sx = ((w.spin * radius - vx) / floor_v) / t.peak_slip_ratio;
+            let sx = ((w.spin * radius - vx) / floor_v) / peak_slip;
             let s = (sx * sx + sy * sy).sqrt();
-            let gain = fmax * tire_gain(t.tire_falloff, s);
+            let gain = fmax * tire_gain(falloff, s);
             w.fx = gain * sx;
             w.fy = -gain * sy;
-            w.slip_ratio = sx * t.peak_slip_ratio;
+            w.slip_ratio = sx * peak_slip;
             w.slip_angle = (vy / floor_v).atan();
             w.grip_usage = s;
             let mut force = f * w.fx + right * w.fy;
@@ -714,6 +850,11 @@ impl Car {
             let sinkage = sinkage_of(w.surface_kind, sp);
             if sinkage > 0.0 && sp > 1e-3 {
                 force -= planar / sp * (w.load * sinkage);
+            }
+            if (w.footing.sand + w.footing.shingle + w.depth) > 0.0 && sp > 1e-3 {
+                let plough = w.load * w.footing.drag(w.sunk, w.dug, sp) * (sp / 0.8).min(1.0);
+                let width = if w.front { t.wheel_width_front } else { t.wheel_width_rear };
+                force -= planar / sp * (plough + ground::wheel_drag(width, w.depth, sp));
             }
             force_sum += force;
             torque_sum += (w.contact - com).cross(force);

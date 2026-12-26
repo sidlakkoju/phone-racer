@@ -19,6 +19,7 @@ render_mode cull_disabled;
 
 #include "res://scripts/world/env_common.gdshaderinc"
 #include "res://scripts/world/grass.gdshaderinc"
+#include "res://scripts/world/wild.gdshaderinc"
 #include "res://scripts/world/flood.gdshaderinc"
 #include "res://scripts/world/far_shadow.gdshaderinc"
 
@@ -281,6 +282,12 @@ void fragment() {
 	albedo *= 0.95 + 0.19 * (clumps.r - 0.5) - 0.23 * thatch;
 	ao *= 1.0 - 0.22 * thatch;
 #endif
+	// Beyond the woods the country is open, on tracks that have a Frontier.
+	float wild = tended.z > tended.x ? wild_share(wp, n_big, clumps) * (1.0 - near) : 0.0;
+	if (wild > 0.0) {
+		vec3 photo = lin4(textureGrad(meadow_ar, wp / 3.1, wx / 3.1, wy / 3.1)).rgb;
+		albedo = mix(albedo, wild_ground(photo, n_big, texture(noise_map, wild_drift(wp)), clumps), wild);
+	}
 	float slope = 1.0 - nrm.y;
 	float rock = smoothstep(0.34, 0.48, slope + (n_mid - 0.5) * 0.1);
 	float corner = abs(meta.a);

@@ -234,14 +234,7 @@ func _batch(kind: Kind, mesh: Mesh, poses: Array, crowns: Array[Transform3D], co
 		var pose: Transform3D = poses[i]
 		bounds = bounds.merge(pose * envelope)
 		batch.set_instance_transform(i, pose)
-		var tint := Color(0.58, 0.72, 0.91).lerp(Color(1.07, 0.83, 0.64), rng.randf())
-		if kind == Kind.PINE:
-			tint = tint.lerp(Color(0.52, 0.69, 0.95), 0.72)
-		elif kind == Kind.SCRUB:
-			tint *= Color(0.68, 0.83, 0.74)
-		elif kind == Kind.BIRCH:
-			tint *= Color(1.05, 1.12, 1.1)
-		tint *= rng.randf_range(0.72, 1.2)
+		var tint := _shade(kind)
 		# Custom alpha tags scrub (-1), ordinary trees (0), birch (1)
 		# and distant broadleaves (2/3) or spruces (4/5). RGB is shared.
 		tint.a = -1.0 if kind == Kind.SCRUB else float(kind == Kind.BIRCH)
@@ -266,6 +259,17 @@ func _batch(kind: Kind, mesh: Mesh, poses: Array, crowns: Array[Transform3D], co
 	var reach := SCRUB_FADE.y if kind == Kind.SCRUB else TREE_FADE.y
 	node.visibility_range_end = reach + sqrt(radius_sq)
 	layer.add_child(node)
+
+
+func _shade(kind: Kind) -> Color:
+	var tint := Color(0.58, 0.72, 0.91).lerp(Color(1.07, 0.83, 0.64), rng.randf())
+	if kind == Kind.PINE:
+		tint = tint.lerp(Color(0.52, 0.69, 0.95), 0.72)
+	elif kind == Kind.SCRUB:
+		tint *= Color(0.68, 0.83, 0.74)
+	elif kind == Kind.BIRCH:
+		tint *= Color(1.05, 1.12, 1.1)
+	return tint * rng.randf_range(0.72, 1.2)
 
 
 ## One static draw for the same trees beyond branch range. No shadow or

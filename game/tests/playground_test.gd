@@ -49,7 +49,6 @@ func _check(ok: bool, what: String) -> void:
 # pavement shaders. Overlap can flash in the flyover even with a slight lift.
 func _check_ground(pg: Playground) -> void:
 	var paving: Array[Rect2] = []
-	var area := 0.0
 	for part in ["Runway", "Taxiway", "Pad"]:
 		var piece := pg.get_node(part) as MeshInstance3D
 		var box := piece.global_transform * piece.get_aabb()
@@ -57,21 +56,50 @@ func _check_ground(pg: Playground) -> void:
 		_check(box.position.y == 0.0 and not paving.any(func(r: Rect2) -> bool: return r.intersects(rect)),
 				"%s lies flush without overlapping other pavement" % part)
 		paving.append(rect)
-		area += rect.get_area()
-	var meadow := drive.get_node("ProvingGround").find_children("*", "MeshInstance3D", true, false)
-	var overlap := false
-	for node: MeshInstance3D in meadow:
-		var faces := node.mesh.get_faces()
-		for i in range(0, faces.size(), 3):
-			var a := node.to_global(faces[i])
-			var b := node.to_global(faces[i + 1])
-			var c := node.to_global(faces[i + 2])
-			var bounds := Rect2(Vector2(a.x, a.z), Vector2.ZERO).expand(Vector2(b.x, b.z)).expand(Vector2(c.x, c.z))
+	# Triangles of the flat grass, by the squares they touch.
+	const SQUARE := 128.0
+	var near := {}
+	var land := drive.track.frontier
+	var meadow := land.get_node("Meadow") as MeshInstance3D
+	var faces := meadow.mesh.get_faces()
+	var level := true
+	for i in range(0, faces.size(), 3):
+		var tri := PackedVector2Array()
+		var box := Rect2(Vector2(faces[i].x, faces[i].z), Vector2.ZERO)
+		for k in 3:
+			level = level and faces[i + k].y == 0.0
+			tri.append(Vector2(faces[i + k].x, faces[i + k].z))
+			box = box.expand(tri[k])
+		for x in range(floori(box.position.x / SQUARE), floori(box.end.x / SQUARE) + 1):
+			for z in range(floori(box.position.y / SQUARE), floori(box.end.y / SQUARE) + 1):
+				near.get_or_add(Vector2i(x, z), []).append(tri)
+	_check(level and meadow.global_position == Vector3.ZERO, "the meadow is level")
+	# Drop points over the world: one layer of grass or pavement, and solid ground up to the walls.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1
+	var bare := 0
+	var twice := 0
+	var hollow := 0
+	var count := 0
+	var space := drive.get_world_3d().direct_space_state
+	for i in 12000:
+		var p := Vector2(rng.randf_range(-3700, 3700), rng.randf_range(-1100, 1300))
+		var d := land.native.distance(p.x, p.y)
+		if d < -30.0:
+			var layers := 0
 			for rect in paving:
-				overlap = overlap or rect.intersects(bounds)
-			area += (b - a).cross(c - a).length() * 0.5
-	_check(not overlap, "no meadow triangles under the playground")
-	_check(absf(area - ProvingGround.GROUND_SIZE ** 2) < 2.0, "meadow and pavement cover the entire ground")
+				layers += int(rect.has_point(p))
+			for tri: PackedVector2Array in near.get(Vector2i((p / SQUARE).floor()), []):
+				layers += int(Geometry2D.point_is_inside_triangle(p, tri[0], tri[1], tri[2]))
+			bare += int(layers == 0)
+			twice += int(layers > 1)
+			count += 1
+		if d < land.native.edge_at(p.x, p.y):
+			var ray := PhysicsRayQueryParameters3D.create(Vector3(p.x, 300, p.y), Vector3(p.x, -100, p.y), Car.GROUND_LAYER)
+			hollow += int(space.intersect_ray(ray).is_empty())
+	_check(count > 800 and bare == 0, "grass or pavement covers all the flat ground (%d of %d bare)" % [bare, count])
+	_check(twice == 0, "no grass under the pavement or under other grass (%d of %d)" % [twice, count])
+	_check(hollow == 0, "the ground is solid up to the walls (%d holes)" % hollow)
 	var lot := Playground.CENTER
 	var runway := lot.z + Playground.RUNWAY_Z
 	var taxiway := lot.x + Playground.TAXIWAY_X

@@ -16,6 +16,8 @@ const NEAR_TRACK := HALF_WIDTH + 20.0
 const LAYER_TOLERANCE := 3.0
 const CURB_WIDTH := 1.4
 const VERGE_WIDTH := 45.0
+## ElevationParams::margin: how far the landscape reaches past `bounds`.
+const TERRAIN_MARGIN := 250.0
 const CURB_CURVATURE := 1.0 / 90.0
 const ROAD_GRIP := 1.0
 const CURB_GRIP := 0.92
@@ -69,6 +71,10 @@ var surfaces: TrackSurfaces
 var furniture: TrackFurniture
 ## Where the refill pad goes on a track without a pit lane (see RefillPad.lay_by).
 var lay_by: Array = []
+## The natural edge of the world, or null for a bare track (tests and benches).
+var frontier: Frontier
+## On in drive.tscn.
+@export var with_frontier := false
 
 
 ## Progress of prepare(), from 0 to 1, and what it is doing, for the menu's build card.
@@ -164,6 +170,13 @@ func prepare(pacer: BuildPacer = null) -> void:
 	if elevated:
 		await _build_terrain(pacer)
 	await surfaces.build(pacer)
+	if with_frontier and elevated:
+		_stage(0.75, "Raising mountains and filling the sea")
+		if pacer != null:
+			await pacer.frame()
+		frontier = Frontier.new()
+		add_child(frontier)
+		await frontier.build(bounds.grow(TERRAIN_MARGIN), pacer)
 	# Pair every request even if the player has since selected another track.
 	for path in requested:
 		_models.append(ResourceLoader.load_threaded_get(path))
@@ -413,7 +426,8 @@ func lateral_offset(p: Vector3, index: int) -> float:
 	return (p - points[index]).dot(side)
 
 
-enum Surface { ROAD, CURB, GRASS, GRAVEL }
+## SAND is only beyond the circuit, where a car's own tyres report it (see ground.rs).
+enum Surface { ROAD, CURB, GRASS, GRAVEL, SAND }
 
 
 func surface_kind(p: Vector3, index: int) -> Surface:
@@ -530,7 +544,10 @@ func build_terrain_collision() -> void:
 func prepare_terrain_space() -> void:
 	var body := get_node_or_null("TerrainBody") as StaticBody3D
 	if body != null:
-		_cook = _cook_shape((body.get_child(0) as CollisionShape3D).shape)
+		var shapes: Array[Shape3D] = [(body.get_child(0) as CollisionShape3D).shape]
+		if frontier != null:
+			shapes.append_array(frontier.shapes())
+		_cook = _cook_shapes(shapes)
 
 
 ## Waits for the cook, for a scene that is leaving for good.
@@ -541,17 +558,27 @@ func end_cook() -> void:
 
 ## Jolt builds a mesh shape on the first thread that uses it. A query in an empty space
 ## of its own makes that a worker. Static, so the cook can outlive a dropped track.
-static func _cook_shape(shape: Shape3D) -> Dictionary:
+static func _cook_shapes(shapes: Array[Shape3D]) -> Dictionary:
 	var space := PhysicsServer3D.space_create()
 	var state := PhysicsServer3D.space_get_direct_state(space)
 	var query := PhysicsShapeQueryParameters3D.new()
-	query.shape = shape
 	var cook := {"space": space, "done": false}
 	cook.task = WorkerThreadPool.add_task(func() -> void:
-		state.intersect_shape(query, 1)
+		for shape in shapes:
+			query.shape = shape
+			state.intersect_shape(query, 1)
 		_end_cook.call_deferred(cook)
 	, false, "Cook terrain collision")
 	return cook
+
+
+## The same on this thread, for the pieces of a paced build.
+static func cook_now(shape: Shape3D) -> void:
+	var space := PhysicsServer3D.space_create()
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	PhysicsServer3D.space_get_direct_state(space).intersect_shape(query, 1)
+	PhysicsServer3D.free_rid(space)
 
 
 static func _end_cook(cook: Dictionary) -> void:

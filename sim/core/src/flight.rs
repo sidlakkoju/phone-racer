@@ -270,6 +270,10 @@ impl Car {
         if self.hold || self.nitrogen_kg <= 0. || h.elapsed > 20.0 {
             return;
         }
+        // Floating isn't flying: its own balancing would only stand the car on end.
+        if self.afloat > 0.03 && !h.input.fly && matches!(h.phase, Phase::Pilot | Phase::Catch) {
+            return;
+        }
         let Some(mut thrust) = h.command(self, dt) else {
             return;
         };

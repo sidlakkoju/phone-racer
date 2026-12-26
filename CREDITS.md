@@ -20,6 +20,20 @@ Surfaces (Poly Haven, colour, OpenGL normal, AO/roughness/metal and displacement
 - Forest Ground 06 by Charlotte Baglioni, https://polyhaven.com/a/forest_ground_06, 2K: 3,375,916 + 5,786,341 + 4,209,470 + 1,846,804 bytes. Dirt.
 - Aerial Rocks 02 by Rob Tuytel, https://polyhaven.com/a/aerial_rocks_02, 2K: 2,914,545 + 4,300,188 + 818,655 + 320,733 bytes. Rock on steep slopes.
 
+World boundary scans (Poly Haven, 2K colour, OpenGL normal, AO/roughness/metal and displacement JPGs from the same address; `art/env/scripts/frontier_textures.py` packs them into `game/tools/frontier/`, 13 MB that only the desktop game carries):
+- Cliff Side by James Ray Cock, Jenelle van Heerden and Dario Barresi, https://polyhaven.com/a/cliff_side. Canyon sandstone.
+- Marble Cliff 01 by Amal Kumar, https://polyhaven.com/a/marble_cliff_01. Mountain rock and boulders.
+- Dry Riverbed Rock by Amal Kumar, https://polyhaven.com/a/dry_riverbed_rock. Sea cliffs.
+- Gray Rocks by Dimitrios Savva, https://polyhaven.com/a/gray_rocks. Scree and lake shingle.
+- Aerial Beach 01 by Rob Tuytel, https://polyhaven.com/a/aerial_beach_01. Beach sand.
+- Red Laterite Soil Stones by Amal Kumar, https://polyhaven.com/a/red_laterite_soil_stones. Canyon soil.
+
+Shore rock scans ([CC0 models from Poly Haven](https://polyhaven.com/license), 2K glTF; `art/env/scripts/shore_rocks.py` simplifies them into `game/tools/frontier/rocks/`, 14 MB for the desktop, and `game/env/shore/`, 1.2 MB for every build):
+- Boulder 01 by Rico Cilliers, https://polyhaven.com/a/boulder_01. Sea stacks, outcrops and fallen blocks.
+- Coast Land Rocks 02 by Rob Tuytel and Rico Cilliers, https://polyhaven.com/a/coast_land_rocks_02. Shore boulders.
+- Coast Land Rocks 03 by Rob Tuytel and Rico Cilliers, https://polyhaven.com/a/coast_land_rocks_03. Shore boulders.
+- Namaqualand Boulder 03 by Jenelle van Heerden and Dario Barresi, https://polyhaven.com/a/namaqualand_boulder_03. Single blocks.
+
 Surfaces (ambientCG, 2K JPG zips from https://ambientcg.com/get?file=<id>_2K-JPG.zip):
 - Grass 004, https://ambientcg.com/view?id=Grass004, 39,900,302 bytes. Mown grass near the track.
 - Grass 001, https://ambientcg.com/view?id=Grass001, 38,930,280 bytes. Longer grass further out.

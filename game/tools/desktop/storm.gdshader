@@ -11,6 +11,9 @@ uniform vec3 to_sun;
 void sky() {
 	vec3 ray = EYEDIR;
 	float height = asin(clamp(ray.y, -1.0, 1.0));
+	// The photographed hills stand higher than the real land. Start above them.
+	float sea = smoothstep(0.0, 0.3, -ray.z / max(length(ray.xz), 0.01));
+	height += 0.42 * exp(-2.2 * max(height, 0.0));
 	float az = atan(ray.z, ray.x) / TAU;
 	vec2 uv = vec2(az + 0.602, clamp(0.994 - height * (2.0 / PI), 0.002, 0.989));
 	vec3 cloud = textureLod(storm, uv, 0.0).rgb;
@@ -37,7 +40,8 @@ void sky() {
 		// Behind the last stand of trees the photographed mountains are
 		// further still. Carry the same haze over them, clear of the sky.
 		vec3 air = vec3(0.18, 0.235, 0.31) + vec3(0.16, 0.12, 0.093) * seam;
-		c = mix(c, air, 0.81 * land);
+		c = mix(c, air, max(0.81 * land, sea * exp(-max(ray.y, 0.0) * 14.0)));
+		c = mix(c, air, smoothstep(0.004, -0.002, ray.y));
 	}
 	COLOR = c;
 }

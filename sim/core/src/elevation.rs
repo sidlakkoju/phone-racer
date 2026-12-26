@@ -758,7 +758,7 @@ fn pad_weight(pads: &[(f64, usize, usize, f64)], n: usize, k: usize, lat: f64) -
     w
 }
 
-fn lattice(ix: i64, iz: i64, seed: u64) -> f64 {
+pub(crate) fn lattice(ix: i64, iz: i64, seed: u64) -> f64 {
     let mut h = (ix as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (iz as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ seed.wrapping_mul(0x1656_67B1_9E37_79F9);
     h ^= h >> 31;
     h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -766,7 +766,7 @@ fn lattice(ix: i64, iz: i64, seed: u64) -> f64 {
     (h >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
 }
 
-fn value_noise(x: f64, z: f64, size: f64, seed: u64) -> f64 {
+pub(crate) fn value_noise(x: f64, z: f64, size: f64, seed: u64) -> f64 {
     let (fx, fz) = (x / size, z / size);
     let (ix, iz) = (fx.floor(), fz.floor());
     let (tx, tz) = (fx - ix, fz - iz);

@@ -1,5 +1,6 @@
 use crate::elevation::{ElevationParams, Profile, ProfileSearch, RectPad, Terrain, TerrainBuild};
 use crate::sketch::{find_crossings, Crossing, Structure};
+use crate::ground::DRY_SAND_GRIP;
 use crate::tuning::smoothstep as ease;
 use glam::{DVec3, Vec3};
 use std::sync::Arc;
@@ -99,6 +100,8 @@ pub enum Surface {
     Curb,
     Grass,
     Gravel,
+    /// Only beyond the circuit, on the coast (see ground.rs).
+    Sand,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -510,6 +513,7 @@ pub fn grip_of(kind: Surface) -> f64 {
         Surface::Curb => CURB_GRIP,
         Surface::Grass => GRASS_GRIP,
         Surface::Gravel => GRAVEL_GRIP,
+        Surface::Sand => DRY_SAND_GRIP,
     }
 }
 

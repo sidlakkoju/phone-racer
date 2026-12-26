@@ -141,6 +141,59 @@ static func gravel_spray() -> AudioClip:
 	return _stereo_noise_loop(3.9, 18, shape, 0.15, 0.25)
 
 
+## Tyres in deep sand: fine grains, so a smooth hiss with slow surges over a dull push.
+static func sand() -> AudioClip:
+	var shape := func(raw: PackedFloat32Array, rng: RandomNumberGenerator) -> PackedFloat32Array:
+		var n := raw.size()
+		var out := AudioDsp.filter(raw, AudioDsp.bandpass(1900.0, 0.45, RATE))
+		AudioDsp.filter_add(raw, out, AudioDsp.bandpass(4600.0, 0.7, RATE), 0.35)
+		var push := AudioDsp.filter(raw, AudioDsp.lowpass(170.0, 0.8, RATE))
+		AudioDsp.scale(push, 1.1 * AudioDsp.rms(out) / maxf(AudioDsp.rms(push), 1e-9))
+		var surge := AudioDsp.smooth_random(n, 3.0, RATE, rng)
+		var lumps := AudioDsp.smooth_random(n, 9.0, RATE, rng)
+		for i in n:
+			out[i] = out[i] * db_to_linear(3.0 * surge[i] + 1.5 * lumps[i]) + push[i] * (0.7 + 0.5 * lumps[i])
+		return out
+	return _stereo_noise_loop(4.1, 21, shape, 0.15, 0.3)
+
+
+## Water torn up by the tyres and the bow: a wide rush, with gulps and slaps in it.
+static func water() -> AudioClip:
+	var shape := func(raw: PackedFloat32Array, rng: RandomNumberGenerator) -> PackedFloat32Array:
+		var n := raw.size()
+		var out := AudioDsp.filter(raw, AudioDsp.bandpass(950.0, 0.4, RATE))
+		AudioDsp.filter_add(raw, out, AudioDsp.bandpass(3600.0, 0.6, RATE), 0.45)
+		var gulp := AudioDsp.filter(raw, AudioDsp.bandpass(260.0, 1.4, RATE))
+		AudioDsp.scale(gulp, AudioDsp.rms(out) / maxf(AudioDsp.rms(gulp), 1e-9))
+		var surge := AudioDsp.smooth_random(n, 1.7, RATE, rng)
+		var slap := AudioDsp.smooth_random(n, 7.5, RATE, rng)
+		var fizz := AudioDsp.smooth_random(n, 32.0, RATE, rng)
+		for i in n:
+			var s := maxf(0.0, slap[i])
+			out[i] = out[i] * db_to_linear(3.5 * surge[i] + 4.0 * s + 1.5 * fizz[i]) + gulp[i] * (0.4 + 1.6 * s * s)
+		return out
+	return _stereo_noise_loop(4.7, 22, shape, 0.16, 0.3)
+
+
+## A car hitting the water: a deep slap, a bright sheet that falls away, then drops.
+static func splash(index: int) -> AudioClip:
+	var rng := _rng(110 + index)
+	var n := int(1.5 * RATE)
+	var tune := 1.0 + 0.12 * index
+	var raw := AudioDsp.noise(n, rng)
+	var body := AudioDsp.filter(raw, AudioDsp.bandpass(620.0 * tune, 0.5, RATE))
+	var sheet := AudioDsp.filter(raw, AudioDsp.bandpass(2900.0 * tune, 0.45, RATE))
+	var patter := AudioDsp.smooth_random(n, 45.0, RATE, rng)
+	var tear := AudioDsp.smooth_random(n, 14.0, RATE, rng)
+	for i in n:
+		var t := float(i) / RATE
+		var rise := 1.0 - exp(-t / 0.012)
+		body[i] = body[i] * rise * exp(-t / 0.16) * 1.6 + sheet[i] * (1.0 - exp(-t / 0.05)) * (exp(-t / 0.30) * (1.0 + 0.5 * tear[i]) + 0.22 * exp(-t / 0.6) * maxf(0.0, patter[i]) * 3.0)
+	var slap := _sweep(n, 95.0 * tune, 42.0, 0.11, 0.004)
+	AudioDsp.add_scaled(body, slap, 0.8 * AudioDsp.peak(body))
+	return _one_shot(body, 0.9)
+
+
 static func _gravel_roll(seconds: float, seed_value: int, bed_hz: float, grain_rate: float, grain_tau_ms: float, ping_rate: float) -> AudioClip:
 	var shape := func(raw: PackedFloat32Array, rng: RandomNumberGenerator) -> PackedFloat32Array:
 		var n := raw.size()

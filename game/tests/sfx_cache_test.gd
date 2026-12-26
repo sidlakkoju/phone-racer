@@ -45,7 +45,7 @@ func _run() -> void:
 	var first := _bank(1.0)
 	var rendered := _prints(first)
 	var count := first.clips.size()
-	_check(count == 37 and first.clips.values().all(func(c: AudioClip) -> bool: return not c.bytes.is_empty()), "The first bank renders every clip (%d)" % count)
+	_check(count == 41 and first.clips.values().all(func(c: AudioClip) -> bool: return not c.bytes.is_empty()), "The first bank renders every clip (%d)" % count)
 	_check(_shared(_bank(1.0), first) == count, "The next bank renders none")
 
 	var pops := _bank(1.3, false)
