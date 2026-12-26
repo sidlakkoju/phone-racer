@@ -1,0 +1,234 @@
+Native release comparison in microseconds
+The initial controlled pair is based on de51d8d9.
+Initialize godot-rust (API v4.7.stable.official, runtime v4.8.stable.arch_linux, safeguards balanced)
+Godot Engine v4.8.stable.arch_linux.6b1d9928d (2026-12-10 10:22:37 UTC) - https://godotengine.org
+
+CASE stock LIGHT false [P: (-554.5372, -55.64937), S: (1111.765, 871.8383)] custom false
+PAIR 0 stock original 0 395111 373508 1c5d07402b2d
+PAIR 0 stock new 0 323686 299822 1c5d07402b2d
+PAIR 0 stock new 1 331404 308584 1c5d07402b2d
+PAIR 0 stock original 1 409757 388340 1c5d07402b2d
+PAIR 0 stock original 2 395354 375027 1c5d07402b2d
+PAIR 0 stock new 2 316135 295443 1c5d07402b2d
+PAIR 0 stock new 3 316878 296075 1c5d07402b2d
+PAIR 0 stock original 3 394746 374593 1c5d07402b2d
+CASE oval LIGHT false [P: (-1331.007, -55.00369), S: (2662.058, 1487.771)] custom true
+PAIR 0 oval original 0 474225 450361 8cc3a75d55a7
+PAIR 0 oval new 0 391061 366889 8cc3a75d55a7
+CASE eight LIGHT false [P: (-709.8216, -55.00623), S: (1419.643, 965.7092)] custom true
+PAIR 0 eight original 0 411513 388989 2961fd971078
+PAIR 0 eight new 0 328920 307168 2961fd971078
+CASE stock LIGHT true [P: (-554.5372, -55.64937), S: (1111.765, 871.8383)] custom false
+PAIR 1 stock original 0 170371 161061 3be210d0e83f
+PAIR 1 stock new 0 140237 131032 3be210d0e83f
+PAIR 1 stock new 1 139575 130383 3be210d0e83f
+PAIR 1 stock original 1 171888 162575 3be210d0e83f
+PAIR 1 stock original 2 172904 163529 3be210d0e83f
+PAIR 1 stock new 2 139632 130176 3be210d0e83f
+PAIR 1 stock new 3 140532 131503 3be210d0e83f
+PAIR 1 stock original 3 172132 162510 3be210d0e83f
+CASE oval LIGHT true [P: (-1331.007, -55.00369), S: (2662.058, 1487.771)] custom true
+PAIR 1 oval original 0 208063 197625 97b53890a1b0
+PAIR 1 oval new 0 173528 163047 97b53890a1b0
+CASE eight LIGHT true [P: (-709.8216, -55.00623), S: (1419.643, 965.7092)] custom true
+PAIR 1 eight original 0 180784 171490 9599a89ce855
+PAIR 1 eight new 0 146524 137133 9599a89ce855
+
+Recheck on the PR head with benchmark.py
+The two numbers in each row give total scatter and placement. 0 is full, 1 is mobile cap.
+560498282308fc9cf44f37fc9ca672de18e7ceae vs 3b8d4f4d7ba3cd6a760e8c5fe1d3fbfde4926614
+Initialize godot-rust (API v4.7.stable.official, runtime v4.8.stable.arch_linux, safeguards balanced)
+Godot Engine v4.8.stable.arch_linux.6b1d9928d (2026-12-10 10:22:37 UTC) - https://godotengine.org
+
+CASE stock LIGHT false [P: (-554.5372, -55.64937), S: (1111.765, 871.8383)] custom false
+PAIR 0 stock original 0 410774 384903 1c5d07402b2d
+PAIR 0 stock new 0 323931 301779 1c5d07402b2d
+PAIR 0 stock new 1 318408 297329 1c5d07402b2d
+PAIR 0 stock original 1 402920 381709 1c5d07402b2d
+PAIR 0 stock original 2 397727 377251 1c5d07402b2d
+PAIR 0 stock new 2 315506 293968 1c5d07402b2d
+PAIR 0 stock new 3 321010 299105 1c5d07402b2d
+PAIR 0 stock original 3 404719 384367 1c5d07402b2d
+CASE oval LIGHT false [P: (-1331.007, -55.00369), S: (2662.058, 1487.771)] custom true
+PAIR 0 oval original 0 477535 452149 8cc3a75d55a7
+PAIR 0 oval new 0 391270 365637 8cc3a75d55a7
+CASE eight LIGHT false [P: (-709.8216, -55.00623), S: (1419.643, 965.7092)] custom true
+PAIR 0 eight original 0 420379 396506 2961fd971078
+PAIR 0 eight new 0 333824 309352 2961fd971078
+CASE stock LIGHT true [P: (-554.5372, -55.64937), S: (1111.765, 871.8383)] custom false
+PAIR 1 stock original 0 174817 165056 3be210d0e83f
+PAIR 1 stock new 0 143505 133745 3be210d0e83f
+PAIR 1 stock new 1 141735 132318 3be210d0e83f
+PAIR 1 stock original 1 172955 163092 3be210d0e83f
+PAIR 1 stock original 2 171670 162036 3be210d0e83f
+PAIR 1 stock new 2 141364 131542 3be210d0e83f
+PAIR 1 stock new 3 142099 132644 3be210d0e83f
+PAIR 1 stock original 3 171408 161771 3be210d0e83f
+CASE oval LIGHT true [P: (-1331.007, -55.00369), S: (2662.058, 1487.771)] custom true
+PAIR 1 oval original 0 206354 196102 97b53890a1b0
+PAIR 1 oval new 0 171868 161098 97b53890a1b0
+CASE eight LIGHT true [P: (-709.8216, -55.00623), S: (1419.643, 965.7092)] custom true
+PAIR 1 eight original 0 179305 169617 9599a89ce855
+PAIR 1 eight new 0 149881 139576 9599a89ce855
+
+Controlled web release comparison on de51d8d9. Times in milliseconds.
+Rows 0 to 3 are first paced, repeat paced, then two unpaced stock builds.
+Rows 4 and 5 are unpaced figure eight and long oval.
+speed-before-1.json times [241.5, 225.4, 198.8, 196.9, 205.4, 238.0] placement [220.4, 208.4, 187.2, 186.0, 192.6, 222.9] wasm 285868032
+speed-after-1.json times [199.1, 183.5, 163.8, 163.1, 167.9, 199.8] placement [177.5, 166.4, 151.9, 150.1, 155.8, 186.1] wasm 285868032
+PASS speed 1 ordered plant bytes, pre-cap counts, RNG, all draw buffers and counts identical
+ 0: 241.5 -> 199.1 = 42.4 ms (17.56%)
+ 1: 225.4 -> 183.5 = 41.9 ms (18.59%)
+ 2: 198.8 -> 163.8 = 35.0 ms (17.61%)
+ 3: 196.9 -> 163.1 = 33.8 ms (17.17%)
+ 4: 205.4 -> 167.9 = 37.5 ms (18.26%)
+ 5: 238.0 -> 199.8 = 38.2 ms (16.05%)
+speed-before-4.json times [1144.3, 1073.6, 848.6, 836.3, 874.9, 995.7] placement [1050.4, 1016.6, 797.1, 791.1, 825.1, 938.4] wasm 285868032
+speed-after-4.json times [949.7, 889.1, 676.5, 680.2, 700.3, 830.4] placement [858.5, 829.3, 630.5, 634.1, 655.8, 781.5] wasm 285868032
+PASS speed 4 ordered plant bytes, pre-cap counts, RNG, all draw buffers and counts identical
+ 0: 1144.3 -> 949.7 = 194.6 ms (17.01%)
+ 1: 1073.6 -> 889.1 = 184.5 ms (17.19%)
+ 2: 848.6 -> 676.5 = 172.1 ms (20.28%)
+ 3: 836.3 -> 680.2 = 156.1 ms (18.67%)
+ 4: 874.9 -> 700.3 = 174.6 ms (19.96%)
+ 5: 995.7 -> 830.4 = 165.3 ms (16.60%)
+
+Checked pre-cap counts and RNG per pass, then all placement fields and MultiMesh data.
+WEBHUNT counts 1629,6018,2274,462
+STATE 3256160198078586455
+DIGEST [1629, 3571, 420, 462] 98793d9ae6ac132cc27b156f8a64a73bd6171fa2253a794033a1769b681fe6c5
+DRAWS 14 389248 0514b80bd6a2ced519e64a845cd1bb3c3f16c0eeee75a6e6f1b56ea27997c48a
+WEBHUNT counts 1629,6018,2274,462
+STATE 3256160198078586455
+DIGEST [1629, 3571, 420, 462] 98793d9ae6ac132cc27b156f8a64a73bd6171fa2253a794033a1769b681fe6c5
+DRAWS 14 389248 0514b80bd6a2ced519e64a845cd1bb3c3f16c0eeee75a6e6f1b56ea27997c48a
+WEBHUNT counts 1629,6018,2274,462
+STATE 3256160198078586455
+DIGEST [1629, 3571, 420, 462] 98793d9ae6ac132cc27b156f8a64a73bd6171fa2253a794033a1769b681fe6c5
+DRAWS 14 389248 0514b80bd6a2ced519e64a845cd1bb3c3f16c0eeee75a6e6f1b56ea27997c48a
+WEBHUNT counts 1629,6018,2274,462
+STATE 3256160198078586455
+DIGEST [1629, 3571, 420, 462] 98793d9ae6ac132cc27b156f8a64a73bd6171fa2253a794033a1769b681fe6c5
+DRAWS 14 389248 0514b80bd6a2ced519e64a845cd1bb3c3f16c0eeee75a6e6f1b56ea27997c48a
+CUSTOM true [P: (-709.8216, -55.00623), S: (1419.643, 965.7092)]
+WEBHUNT counts 1761,6749,2259,358
+STATE -5850068790685330803
+DIGEST [1761, 3439, 420, 358] fef636d9f3c1b98a3ffbeea1f9c31ee8c87990dc312b688b9d7527f0a6b86ded
+DRAWS 14 382592 3869244dbf0f0484f8812767e5f4c3b2035bddfc205f114905bf7bc26df87da9
+CUSTOM true [P: (-1331.007, -55.00369), S: (2662.058, 1487.771)]
+WEBHUNT counts 2775,8439,2217,579
+STATE -3721906486118054988
+DIGEST [2775, 2425, 420, 579] 410bdcd94eb808a9c0ff83eeeb5084b1fe299a3e6ab1cc83e2f73b99c58db83e
+DRAWS 14 396736 d79131f769934c3f2981642d77247783c6a3f08e2ee05d91ef5c667c5b603aae
+
+Chrome, localhost, service worker on, fresh profile then a new tab. Menu mark ms and server body bytes.
+menu1-after.json [(6704, 56446956), (6724, 0)]
+menu1-stock.json [(7025, 56446664), (6475, 0)]
+menu2-after.json [(6668, 56446956), (6618, 0)]
+menu2-stock.json [(6782, 56446664), (6479, 0)]
+
+Linux desktop, NVIDIA RTX 5080, 1280x720, boot and first custom drawing. Timing runs use no screenshots.
+e2e1-new
+BENCH engine ticks_ms=1449.12 delta_ms=1449.12 worst_ms=0.00 frames=0
+BENCH first_splash ticks_ms=1505.79 delta_ms=56.64 worst_ms=56.64 frames=1
+BENCH drive_ready ticks_ms=6584.78 delta_ms=5078.96 worst_ms=373.44 frames=202
+BENCH usable_garage ticks_ms=8660.68 delta_ms=2075.88 worst_ms=2480.16 frames=3
+STOCK default detailed true mobile false
+DIGEST [4546, 10219, 2600, 1346] f4ca1666df5f4783bb4ec7139555604d2b1b929804ed3574185aa5a3c8059599
+DRAWS 686 2037632 692bad628eb7e7d9b56e098f44863da16936be25e028384014d73f1ea6104125
+BENCH eight Save to mode 3593 ms, line hash 3630670706
+DIGEST [5276, 9724, 2577, 1263] bfea8977882c334c61921704894bf70424fdb055e3262e44ed9fc20c7a36de5a
+DRAWS 708 2097600 a7b573a20cde2017e0e28b91edac1393368500c2d304b9ebeabbf428493def12
+e2e1-stock
+BENCH engine ticks_ms=1525.90 delta_ms=1525.90 worst_ms=0.00 frames=0
+BENCH first_splash ticks_ms=1581.91 delta_ms=55.98 worst_ms=55.98 frames=1
+BENCH drive_ready ticks_ms=6669.23 delta_ms=5087.29 worst_ms=368.48 frames=207
+BENCH usable_garage ticks_ms=8748.28 delta_ms=2079.03 worst_ms=2459.43 frames=3
+STOCK default detailed true mobile false
+DIGEST [4546, 10219, 2600, 1346] f4ca1666df5f4783bb4ec7139555604d2b1b929804ed3574185aa5a3c8059599
+DRAWS 686 2037632 692bad628eb7e7d9b56e098f44863da16936be25e028384014d73f1ea6104125
+BENCH eight Save to mode 3718 ms, line hash 3630670706
+DIGEST [5276, 9724, 2577, 1263] bfea8977882c334c61921704894bf70424fdb055e3262e44ed9fc20c7a36de5a
+DRAWS 708 2097600 a7b573a20cde2017e0e28b91edac1393368500c2d304b9ebeabbf428493def12
+e2e2-new
+BENCH engine ticks_ms=1478.11 delta_ms=1478.11 worst_ms=0.00 frames=0
+BENCH first_splash ticks_ms=1536.30 delta_ms=58.16 worst_ms=58.16 frames=1
+BENCH drive_ready ticks_ms=6831.30 delta_ms=5294.97 worst_ms=525.41 frames=206
+BENCH usable_garage ticks_ms=8852.74 delta_ms=2021.41 worst_ms=2469.88 frames=3
+STOCK default detailed true mobile false
+DIGEST [4546, 10219, 2600, 1346] f4ca1666df5f4783bb4ec7139555604d2b1b929804ed3574185aa5a3c8059599
+DRAWS 686 2037632 692bad628eb7e7d9b56e098f44863da16936be25e028384014d73f1ea6104125
+BENCH eight Save to mode 3965 ms, line hash 3630670706
+DIGEST [5276, 9724, 2577, 1263] bfea8977882c334c61921704894bf70424fdb055e3262e44ed9fc20c7a36de5a
+DRAWS 708 2097600 a7b573a20cde2017e0e28b91edac1393368500c2d304b9ebeabbf428493def12
+e2e2-stock
+BENCH engine ticks_ms=1472.78 delta_ms=1472.78 worst_ms=0.00 frames=0
+BENCH first_splash ticks_ms=1528.16 delta_ms=55.36 worst_ms=55.35 frames=1
+BENCH drive_ready ticks_ms=7047.99 delta_ms=5519.80 worst_ms=571.95 frames=216
+BENCH usable_garage ticks_ms=9219.18 delta_ms=2171.16 worst_ms=2604.47 frames=3
+STOCK default detailed true mobile false
+DIGEST [4546, 10219, 2600, 1346] f4ca1666df5f4783bb4ec7139555604d2b1b929804ed3574185aa5a3c8059599
+DRAWS 686 2037632 692bad628eb7e7d9b56e098f44863da16936be25e028384014d73f1ea6104125
+BENCH eight Save to mode 3870 ms, line hash 3630670706
+DIGEST [5276, 9724, 2577, 1263] bfea8977882c334c61921704894bf70424fdb055e3262e44ed9fc20c7a36de5a
+DRAWS 708 2097600 a7b573a20cde2017e0e28b91edac1393368500c2d304b9ebeabbf428493def12
+
+Vulkan stock scene with fixed steps. Lighting and graphics changes, SHA-256 over ordered post-cap data and separately over batch counts and buffer bytes.
+stock
+VISUAL default detailed true mobile false
+DIGEST [4546, 10219, 2600, 1346] f4ca1666df5f4783bb4ec7139555604d2b1b929804ed3574185aa5a3c8059599
+DRAWS 686 2037632 692bad628eb7e7d9b56e098f44863da16936be25e028384014d73f1ea6104125
+SKY rain scatter rain (0.965981, 0.236669, 0.104257)
+SKY night scatter rain (0.0, 0.0, 0.0)
+SKY golden scatter rain (0.0, 0.0, 0.0)
+SKY sunny scatter rain (0.0, 0.0, 0.0)
+SWITCH low detailed false mobile false
+DIGEST [4546, 10219, 2600, 1346] f4ca1666df5f4783bb4ec7139555604d2b1b929804ed3574185aa5a3c8059599
+DRAWS 151 1197504 a8c1726f69a230e52db7e851acaf92f546e7e3a764c60442c764c60f8f35316a
+SWITCH medium detailed false mobile false
+DIGEST [4546, 10219, 2600, 1346] f4ca1666df5f4783bb4ec7139555604d2b1b929804ed3574185aa5a3c8059599
+DRAWS 151 1197504 a8c1726f69a230e52db7e851acaf92f546e7e3a764c60442c764c60f8f35316a
+SWITCH default detailed true mobile false
+DIGEST [4546, 10219, 2600, 1346] f4ca1666df5f4783bb4ec7139555604d2b1b929804ed3574185aa5a3c8059599
+DRAWS 686 2037632 692bad628eb7e7d9b56e098f44863da16936be25e028384014d73f1ea6104125
+new
+VISUAL default detailed true mobile false
+DIGEST [4546, 10219, 2600, 1346] f4ca1666df5f4783bb4ec7139555604d2b1b929804ed3574185aa5a3c8059599
+DRAWS 686 2037632 692bad628eb7e7d9b56e098f44863da16936be25e028384014d73f1ea6104125
+SKY rain scatter rain (0.965981, 0.236669, 0.104257)
+SKY night scatter rain (0.0, 0.0, 0.0)
+SKY golden scatter rain (0.0, 0.0, 0.0)
+SKY sunny scatter rain (0.0, 0.0, 0.0)
+SWITCH low detailed false mobile false
+DIGEST [4546, 10219, 2600, 1346] f4ca1666df5f4783bb4ec7139555604d2b1b929804ed3574185aa5a3c8059599
+DRAWS 151 1197504 a8c1726f69a230e52db7e851acaf92f546e7e3a764c60442c764c60f8f35316a
+SWITCH medium detailed false mobile false
+DIGEST [4546, 10219, 2600, 1346] f4ca1666df5f4783bb4ec7139555604d2b1b929804ed3574185aa5a3c8059599
+DRAWS 151 1197504 a8c1726f69a230e52db7e851acaf92f546e7e3a764c60442c764c60f8f35316a
+SWITCH default detailed true mobile false
+DIGEST [4546, 10219, 2600, 1346] f4ca1666df5f4783bb4ec7139555604d2b1b929804ed3574185aa5a3c8059599
+DRAWS 686 2037632 692bad628eb7e7d9b56e098f44863da16936be25e028384014d73f1ea6104125
+
+a195f488d1f98719392cc87bca1b7f59896551140bf12877427e1d59743ebb04  logs/evidence/after-near_canyon.png
+38ceba41c85d9ec1c8ed8f22132e8242dabfce0aaaadc83fc41c9943bf59b669  logs/evidence/after-near_forest.png
+4100d7c14ef02f647b4723e4d60cf5615a853e346ff1a257db9a4585991b5de7  logs/evidence/after-near_rock.png
+bd11d613e75330bbbe9f0d3002e218040d5f314b60b6c4706ebf171fbf2d9ee3  logs/evidence/after-rain.png
+a195f488d1f98719392cc87bca1b7f59896551140bf12877427e1d59743ebb04  logs/evidence/before-near_canyon.png
+38ceba41c85d9ec1c8ed8f22132e8242dabfce0aaaadc83fc41c9943bf59b669  logs/evidence/before-near_forest.png
+4100d7c14ef02f647b4723e4d60cf5615a853e346ff1a257db9a4585991b5de7  logs/evidence/before-near_rock.png
+bd11d613e75330bbbe9f0d3002e218040d5f314b60b6c4706ebf171fbf2d9ee3  logs/evidence/before-rain.png
+
+Suite on the PR head
+PASS  menu_test                      8s
+PASS  garage_test                   10s
+PASS  rewind_test                   11s
+PASS  bounds_split_test             25s
+PASS  shore_test                     9s
+PASS  bounds_test                   61s
+PASS  playground_test               27s
+PASS  bounds_drawn_test             93s
+PASS  user_tracks_test              47s
+PASS  track_entry_test              47s
+PASS  kickup_test                   16s
+11 tests, all passed, 120s with 3 at a time
+
