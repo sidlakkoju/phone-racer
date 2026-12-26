@@ -185,6 +185,14 @@ func _initialize() -> void:
 		_check(drive.tuning_panel.visible, "Settings -> Advanced tuning opens the tuning panel")
 		drive.tuning_panel.visible = false
 	)
+	_queue(5, func() -> void:
+		var was := drive.menu.settings().steering_sensitivity
+		drive.menu.set_value("steering_sensitivity", was + 1)
+		_check(drive.menu._save_in > 0.0, "a new setting waits to be saved")
+		get_root().propagate_notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+		_check(drive.menu._save_in < 0.0, "closing the window saves it")
+		drive.menu.set_value("steering_sensitivity", was)
+	)
 
 
 func _queue(frames: int, f: Callable) -> void:

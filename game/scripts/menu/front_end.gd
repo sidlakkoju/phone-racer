@@ -47,6 +47,17 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_WM_CLOSE_REQUEST:
+		return
+	# A choice made just before closing may still be waiting for SAVE_DELAY.
+	_flush_save()
+	# After a launch that compiled shaders, the engine finishes compiling and saves its
+	# cache before it exits. That takes seconds, so don't leave a frozen window up.
+	if OS.has_feature("linux") or OS.has_feature("windows"):
+		get_window().mode = Window.MODE_MINIMIZED
+
+
 func settings() -> RaceSettings:
 	return drive.race.settings
 
