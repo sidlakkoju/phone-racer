@@ -103,8 +103,8 @@ function serve(name, headers) {
 
 // Use real web streams and exercise the worker's registered fetch handler. Cache
 // writes consume the response, just as CacheStorage does in the browser.
-function session({ storage = new Map(), decode = true, quota = false, get = serve } = {}) {
-	const handlers = {}, requests = [], ranges = [];
+function session({ storage = new Map(), decode = true, quota = false, get = serve, http, RequestClass = Request } = {}) {
+	const handlers = {}, requests = [], ranges = [], probes = [];
 	const decoder = decode === true ? DecompressionStream : decode || undefined;
 	const cache = {
 		match: async url => storage.get(url)?.clone(),
@@ -117,11 +117,18 @@ function session({ storage = new Map(), decode = true, quota = false, get = serv
 		delete: async request => storage.delete(request.url),
 	};
 	runInNewContext(worker, {
-		URL, Response, Request, Blob, AbortController, crypto: webcrypto, DecompressionStream: decoder,
+		URL, Response, Request: RequestClass, Blob, AbortController, crypto: webcrypto, DecompressionStream: decoder,
 		self: { location: new URL(scope), registration: { scope }, addEventListener: (type, fn) => { handlers[type] = fn; } },
 		caches: { open: async key => { assert.equal(key, 'phone-racer-v1'); return cache; } },
 		fetch: async (req, options = {}) => {
 			const name = (req.url ?? req).slice(scope.length);
+			if (req.cache === 'only-if-cached') {
+				probes.push(name);
+				assert.equal(req.mode, 'same-origin');
+				assert.equal(req.redirect, 'error');
+				if (!http) throw new TypeError('HTTP cache miss');
+				return http(name);
+			}
 			const headers = new Headers(options.headers ?? req.headers);
 			requests.push(name);
 			if (headers.has('Range')) ranges.push(headers.get('Range'));
@@ -142,8 +149,11 @@ function session({ storage = new Map(), decode = true, quota = false, get = serv
 			await Promise.all(tasks);
 		}
 	}
-	return { storage, requests, ranges, load };
+	return { storage, requests, ranges, probes, load };
 }
+
+// Constructed responses have no URL. A browser HTTP cache hit has the original URL.
+const raw = (name, body = read(name), init) => Object.defineProperty(new Response(body, init), 'url', { value: scope + name });
 
 try {
 	const { boot, extra, lib } = build();
@@ -156,12 +166,50 @@ try {
 	}
 	// The core packs' part lists come after the packs are kept, one request each.
 	assert.deepEqual(cold.requests, boot.flatMap(name => name.endsWith('.pck') ? [name + '.gz.bin', name + '.parts.json'] : [name + '.gz.bin']));
+	assert.deepEqual(cold.probes, boot);
 	assert.deepEqual(cold.ranges, []);
 	const warm = session({ storage: cold.storage });
 	for (const name of boot) await warm.load(name);
 	assert.deepEqual(warm.requests, []);
 	await warm.load(extra);
 	assert.deepEqual(warm.requests, [extra]);
+	assert.deepEqual(warm.probes, []);
+
+	// The first page fetched the originals before the worker claimed it. The
+	// repeat should only need the part lists, even for simultaneous requests.
+	const late = session({ http: name => raw(name, read(name), { headers: { 'Content-Encoding': 'gzip', 'Content-Length': '123' } }) });
+	for (const name of boot) {
+		await Promise.all([late.load(name), late.load(name)]);
+		const cached = late.storage.get(scope + name);
+		assert.equal(cached.headers.get('Content-Length'), String(read(name).length));
+		assert.equal(cached.headers.has('Content-Encoding'), false);
+		await late.load(name);
+	}
+	assert.deepEqual(late.probes, boot);
+	assert.deepEqual(late.requests, boot.filter(name => name.endsWith('.pck')).map(name => name + '.parts.json'));
+
+	// A miss can reject or return 504. Reject partial, wrong-version and corrupt
+	// hits too, so the usual gzip download still gets and keeps the right bytes.
+	for (const http of [
+		() => raw(lib, '', { status: 504 }),
+		() => raw(lib, read(lib).subarray(0, 5), { status: 206 }),
+		() => raw('racer_godot.0000000000000000.wasm', '\0asmold'),
+		() => raw(lib, 'HTML error'),
+		() => raw(lib, new ReadableStream({ start(c) { c.error(new Error('unreadable')); } })),
+	]) {
+		const retry = session({ http });
+		await retry.load(lib);
+		await retry.load(lib);
+		assert.deepEqual(retry.probes, [lib]);
+		assert.deepEqual(retry.requests, [lib + '.gz.bin']);
+	}
+
+	// Some browsers ignore an unknown option instead of throwing. A probe
+	// there would send a real request ahead of the compact file.
+	const unsupported = session({ RequestClass: class extends Request { get cache() { return undefined; } } });
+	await unsupported.load(lib);
+	assert.deepEqual(unsupported.probes, []);
+	assert.deepEqual(unsupported.requests, [lib + '.gz.bin']);
 
 	const old = session({ decode: false });
 	await old.load(lib);

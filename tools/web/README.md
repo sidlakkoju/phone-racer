@@ -178,6 +178,13 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   (`CarContactShadow`, `game/scripts/car/car_contact_shadow.gd`): one draw per car,
   laid on the ground under it. `?CONTACT_SHADOW=<x>`
   scales its strength and `?CONTACT_SHADOW=0` turns it off, for comparisons.
+- The page waits up to 350 ms for the service worker on a first visit.
+  If the page downloads the engine, extension and core pack before the worker
+  takes control, the next visit can reuse those files from the HTTP cache.
+  The worker looks up each exact hashed URL with `only-if-cached` and keeps
+  valid files in its own cache. It still fetches the pack's part list for
+  future updates. A miss or a browser without that option leaves the usual
+  downloads unchanged.
 - The export writes deterministic `.gz.bin` copies of the engine, extension
   and core packs. On a cache miss the service worker tries the compact file,
   decompresses it and checks the file signature before returning the original
