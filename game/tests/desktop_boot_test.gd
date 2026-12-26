@@ -52,7 +52,7 @@ func _run() -> void:
 	await process_frame
 	for id in ["roadster", "gt3rs"]:
 		var car := drive.showroom.car_at(CarCatalog.index_of(id))
-		_check(_picks_ready(car, prepared), "%s uses the exact pick shapes prepared before tree entry" % id)
+		_check(_picks_ready(car, prepared), "%s uses prepared or baked shapes with the exact mesh triangles" % id)
 	_check(changed.is_empty(), "Attaching pick bodies leaves the cooked shapes unchanged")
 	print("RESULT desktop boot test %s" % ("failed" if failures else "passed"))
 	quit(1 if failures else 0)
@@ -65,6 +65,8 @@ func _picks_ready(car: Car, prepared: Dictionary) -> bool:
 	for body in bodies:
 		var mesh := (body.get_parent() as MeshInstance3D).mesh
 		var shape := (body.get_child(0) as CollisionShape3D).shape as ConcavePolygonShape3D
-		if shape == null or shape != prepared.get(mesh.get_instance_id()) or shape.get_faces() != mesh.get_faces():
+		# Non-factory rims carry an exact baked shape on the replacement mesh.
+		var expected: Shape3D = mesh.get_meta("pick_shape") if mesh.has_meta("pick_shape") else prepared.get(mesh.get_instance_id())
+		if shape == null or shape != expected or shape.get_faces() != mesh.get_faces():
 			return false
 	return not bodies.is_empty()
