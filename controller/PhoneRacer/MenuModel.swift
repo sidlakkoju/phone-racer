@@ -1,5 +1,14 @@
+import CoreFoundation
 import Foundation
 import Observation
+
+// Godot sends the same UInt32 hash in the menu and every track chunk.
+// Rounding or clamping either copy makes a completed list look stale.
+private func trackRevision(_ value: Any?) -> Int? {
+    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+          let revision = UInt32(exactly: number.doubleValue) else { return nil }
+    return Int(revision)
+}
 
 struct MenuState: Equatable {
     var screen = ""
@@ -37,7 +46,7 @@ struct MenuState: Equatable {
         laps = int("laps", 3)
         graphics = int("graphics", 2)
         rev = int("rev", 0)
-        tracksRev = int("tracks_rev", -1)
+        tracksRev = trackRevision(m["tracks_rev"]) ?? -1
         build = (m["build"] as? NSNumber)?.doubleValue ?? -1
         buildText = m["build_text"] as? String ?? ""
         let info = m["info"] as? [String: Any] ?? [:]
@@ -263,7 +272,7 @@ final class MenuStore {
         case "sketch":
             sketch.receive(message)
         case "tracks":
-            let rev = (message["rev"] as? NSNumber)?.intValue ?? 0
+            guard let rev = trackRevision(message["rev"]) else { return }
             let total = (message["n"] as? NSNumber)?.intValue ?? 0
             let offset = (message["o"] as? NSNumber)?.intValue ?? 0
             if rev != tracksWant {
