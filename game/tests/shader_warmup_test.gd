@@ -53,6 +53,11 @@ func _go() -> void:
 	var gt := CarCatalog.find("gt3rs")
 	gt.model_file = gt.model.resource_path
 	WebContent._pack_of[gt.detailed_model_path] = "car-gt3rs"
+	var deps := PacedLoad._dependencies(gt.detailed_model_path, {})
+	_check(not deps.is_empty(), "the detailed car has files to load in order")
+	var baked: Array = JSON.parse_string(JSON.stringify(deps))
+	WebContent._model_deps[gt.detailed_model_path] = baked
+	_check(WebContent.model_dependencies(gt.detailed_model_path).is_empty(), "a dependency list cannot make an unmounted model available")
 	OS.set_environment("PHONE_RACER_WARMUP", "1")
 	d = _scene(true)
 	_check(not d.track.has_node("TerrainBody"), "the menu can open before physics builds the ground")
@@ -119,6 +124,7 @@ func _go() -> void:
 	await _frames(1)
 	_check(d.showroom.display.definition == shown and WebContent._wanted.has("car-gt3rs"), "selection requests the detailed model and waits")
 	WebContent._mounted["car-gt3rs"] = true
+	_check(WebContent.model_dependencies(gt.detailed_model_path) == deps, "the web list preserves the load order")
 	await _frames(1)
 	_check(d.warmup != null and d.cover != null and d.showroom.display == preview, "the Porsche upgrades in place behind a held frame")
 	waited = 0
@@ -128,6 +134,11 @@ func _go() -> void:
 	await _frames(1)
 	_check(d.cover == null and d.showroom.display.definition == other, "then the menu shows %s (%d frames)" % [other.id, waited])
 	_check(d.showroom.cars().size() == 3 and d.showroom.display.definition.model_path() == gt.detailed_model_path, "the full Porsche replaces its preview without losing the Roadster")
+	for invalid in [null, "bad", [], [false], [gt.detailed_model_path], ["res://missing.png"]]:
+		WebContent._model_deps[gt.detailed_model_path] = invalid
+		_check(PacedLoad._model_dependencies(gt.detailed_model_path) == deps, "an invalid list falls back to the scene: %s" % [invalid])
+	WebContent._model_deps.clear()
+	_check(PacedLoad._model_dependencies(gt.detailed_model_path) == deps, "an old pack uses the scene's dependencies")
 	_check(ShaderWarmup.car_warm(other) and _car_covered(d.showroom.display), "%s's shaders were all drawn" % other.id)
 	d.menu.set_value("car", shown.id)
 	await _frames(1)

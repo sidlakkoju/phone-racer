@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Splits an exported web pack into a core pack and the packs the page loads later.
 
-    split_pck.py <manifest> <pack> [<pack>...]
+    split_pck.py [--models <model dependencies>] <manifest> <pack> [<pack>...]
 
 The web build holds its whole pack in memory and downloads it before the game
 starts. Most of it isn't needed to reach the menu: the sounds play from the first
@@ -18,11 +18,13 @@ Scripts and shaders always stay in the core, since the game resolves classes and
 compiles shaders from it. Entries are copied byte for byte with their MD5 and flags,
 so a pack rewritten file by file after the export splits the same way.
 
-The core pack gets one more file, res://web_packs.json: each pack's source files, so
-the game knows what it has to wait for (scripts/web/web_content.gd). It also writes
-<pack>.split.json, the same lists, for tools/web/pack_check.gd, which checks that
+The core pack gets one more file, res://web_packs.json: each pack's source files,
+so the game knows what to wait for (scripts/web/web_content.gd), plus the load
+order for deferred models when supplied by model_deps.gd. The pack membership
+also goes in <pack>.split.json for tools/web/pack_check.gd, which checks that
 nothing left in the core refers to a file that moved.
 """
+import argparse
 import fnmatch
 import hashlib
 import json
@@ -130,7 +132,7 @@ def sources(pack):
     return out
 
 
-def split(manifest, path):
+def split(manifest, path, models=None):
     pack = Pack(path)
     if CORE_LIST in pack.by_path:
         sys.exit("split_pck: %s is already split" % path)
@@ -160,7 +162,13 @@ def split(manifest, path):
         for p in srcs[s]:
             moved[p] = name
     core = [e for e in pack.entries if e["res"] not in moved]
-    listing = json.dumps({"packs": plan}, indent=1, sort_keys=True).encode()
+    # Only deferred models need pacing. Keep source paths (including .import
+    # and .remap sources) in load order, and skip incomplete exports.
+    listing = {"packs": plan}
+    if models:
+        listing["model_deps"] = {model: deps for model, deps in models.items()
+                                 if model in taken and deps and all(dep in srcs for dep in deps)}
+    listing = json.dumps(listing, indent=1, sort_keys=True).encode()
     core.append({"path": CORE_LIST[len("res://"):], "bytes": listing, "size": len(listing), "md5": hashlib.md5(listing).digest(), "flags": 0})
     stem = path[:-len(".pck")]
     written = []
@@ -182,12 +190,19 @@ def split(manifest, path):
 
 
 def main():
-    if len(sys.argv) < 3:
-        sys.exit(__doc__)
-    with open(sys.argv[1]) as f:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--models")
+    parser.add_argument("manifest")
+    parser.add_argument("packs", nargs="+")
+    args = parser.parse_args()
+    models = {}
+    if args.models:
+        with open(args.models) as f:
+            models = json.load(f)
+    with open(args.manifest) as f:
         manifest = json.load(f)
-    for path in sys.argv[2:]:
-        split(manifest, path)
+    for path in args.packs:
+        split(manifest, path, models)
 
 
 if __name__ == "__main__":
