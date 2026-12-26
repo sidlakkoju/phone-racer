@@ -17,6 +17,7 @@ from web.split_pck import Pack
 ROOT = Path(__file__).resolve().parents[1]
 GAME = ROOT / "game"
 BUILD = ROOT / "build"
+PROJECT = BUILD / "desktop-game"
 OUT = BUILD / "desktop"
 NAME = "Roadster Racing"
 PRESET, SUFFIX, LIB, ARCHIVE = {
@@ -56,6 +57,21 @@ def library(target):
     shutil.copy2(built, dest)
 
 
+def stage():
+    """Start each export with fresh sources and no geometry from another build."""
+    imported, kept = PROJECT / ".godot/imported", BUILD / "desktop-imported"
+    if kept.exists():
+        shutil.rmtree(kept)
+    if IMPORT_CACHE and imported.exists():
+        imported.rename(kept)
+    if PROJECT.exists():
+        shutil.rmtree(PROJECT)
+    shutil.copytree(GAME, PROJECT, ignore=shutil.ignore_patterns(".godot", "bin", "baked_start"))
+    if kept.exists():
+        imported.parent.mkdir()
+        kept.rename(imported)
+
+
 def native():
     # CI compiles each target in its own job, or reuses a library built from the
     # same sources, and puts them all in LIBS first.
@@ -66,7 +82,7 @@ def native():
         elif not (LIBS / target / LIB).is_file():
             sys.exit(f"RACER_PREBUILT_LIBS is set but {LIBS / target / LIB} is missing")
     libs = [LIBS / target / LIB for target in TARGETS]
-    dest = GAME / "bin" / LIB
+    dest = PROJECT / "bin" / LIB
     dest.parent.mkdir(exist_ok=True)
     if MAC:
         run("lipo", "-create", *libs, "-output", dest)
@@ -75,40 +91,39 @@ def native():
         shutil.copy2(libs[0], dest)
 
 
+def checked_headless(exe, step, *args, cwd=ROOT, success="Godot Engine"):
+    # A script error can still leave Godot with a zero exit status.
+    log = BUILD / f"desktop-{step}.log"
+    log.unlink(missing_ok=True)
+    run(exe, "--headless", "--log-file", log, *args, cwd=cwd, timeout=180)
+    output = log.read_text(encoding="utf-8")
+    if success not in output or "ERROR:" in output:
+        sys.exit(f"Desktop {step} failed:\n{output}")
+
+
 def export():
     # Only the dedicated build directory may contain the optional engine and
     # redistributable runtime files. Never install it over a user's templates.
     template = os.environ.get("GODOT_CUSTOM_TEMPLATE")
-    project = GAME
     if template:
         binary = Path(template).resolve(strict=True)
-        project = BUILD / "desktop-game"
-        # Start from a clean copy, but keep the imported assets CI restored.
-        imported, kept = project / ".godot/imported", BUILD / "desktop-imported"
-        shutil.rmtree(kept, ignore_errors=True)
-        if IMPORT_CACHE and imported.exists():
-            imported.rename(kept)
-        if project.exists():
-            shutil.rmtree(project)
-        shutil.copytree(GAME, project, ignore=shutil.ignore_patterns(".godot"))
-        if kept.exists():
-            imported.parent.mkdir()
-            kept.rename(imported)
-        config = project / "export_presets.cfg"
+        config = PROJECT / "export_presets.cfg"
         index = {"Linux": 3, "Windows": 4, "macOS": 5}[PRESET]
         key = f"[preset.{index}.options]"
         options = f'{key}\ncustom_template/release="{binary.as_posix()}"'
-        config.write_text(config.read_text().replace(key, options))
+        config.write_text(config.read_text(encoding="utf-8").replace(key, options), encoding="utf-8")
         for file in binary.parent.iterdir():
             if file.is_file() and file != binary:
                 shutil.copy2(file, OUT / file.name)
 
     if IMPORT_CACHE:
-        import_cache.prune(project)
-    run(EDITOR, "--headless", "--path", project, "--import")
+        import_cache.prune(PROJECT)
+    run(EDITOR, "--headless", "--path", PROJECT, "--import")
     if IMPORT_CACHE:
-        import_cache.record(project)
-    run(EDITOR, "--headless", "--path", project, "--export-release", PRESET, PLAYER)
+        import_cache.record(PROJECT)
+    checked_headless(EDITOR, "bake", "--path", PROJECT, "--script", (ROOT / "tools/web/bake_start.gd").as_posix(),
+                     "--", "--desktop", success="bake_start: verified")
+    run(EDITOR, "--headless", "--path", PROJECT, "--export-release", PRESET, PLAYER)
 
 
 def recompress():
@@ -148,13 +163,13 @@ def smoke_test():
         path = "res://" + file.relative_to(GAME).as_posix()
         if path not in pack.by_path or not pack.text(path):
             sys.exit(f"Missing ray tracing shader {path}")
-    log = BUILD / "desktop-startup.log"
-    log.unlink(missing_ok=True)
-    run(exe, "--headless", "--audio-driver", "Dummy", "--quit-after", "10",
-        "--log-file", log, cwd=OUT, timeout=180)
-    startup = log.read_text(encoding="utf-8")
-    if "Godot Engine" not in startup or "ERROR:" in startup:
-        sys.exit(f"Desktop startup failed:\n{startup}")
+    # All these files load by path, so an incomplete pack could silently
+    # regenerate their contents and still pass the startup test.
+    for file in (PROJECT / "baked_start").glob("*.res"):
+        path = "res://" + file.relative_to(PROJECT).as_posix()
+        if path not in pack.by_path or not pack.by_path[path]["size"]:
+            sys.exit(f"Missing startup geometry {path}")
+    checked_headless(exe, "startup", "--audio-driver", "Dummy", "--quit-after", "10", cwd=OUT)
 
 
 def package():
@@ -178,6 +193,7 @@ if __name__ == "__main__":
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)
+    stage()
     native()
     export()
     recompress()

@@ -101,7 +101,7 @@ func _ready() -> void:
 		finish()
 
 
-## The web and iOS exports include this generator's exact output for the stock circuit.
+## Exports include this generator's exact output for the stock circuit.
 ## Return zero for a missing or stale resource so the normal build can take over.
 func restore_circuit(cps: PackedVector2Array) -> int:
 	if not ResourceLoader.exists(BAKED):
@@ -128,7 +128,8 @@ func prepare(pacer: BuildPacer = null) -> void:
 	_stage(0.05, "Building terrain and elevation")
 	if pacer != null:
 		await pacer.frame()
-	var count := restore_circuit(cps) if elevated and not custom and (Graphics.web() or OS.has_feature("ios_metal")) else 0
+	# The editor runs the export bake itself and must always regenerate the samples.
+	var count := restore_circuit(cps) if elevated and not custom and OS.has_feature("template") else 0
 	if count == 0 and pacer != null and elevated:
 		# The same track as build_elevated, a slice a frame.
 		native.elevate_begin(cps, origin_offset, ELEVATION_SEED)

@@ -129,6 +129,8 @@ python3 tools/build_desktop.py
 
 You need Python 3.10+, Rust, `zstd`, Godot 4.8 and its export templates, and on a Mac also Xcode and `rustup`. The ZIP lands in `build/`. Set `GODOT_CUSTOM_TEMPLATE` to use a custom player, in a folder with only that player and its runtime files.
 
+The exporter imports a fresh copy in `build/desktop-game/` and runs `tools/web/bake_start.gd` there. The pack includes the stock circuit's elevation and terrain, plus collision hulls and shadow meshes for the native car models. Drawn tracks and hulls with modified geometry still build at runtime. Running from source needs no bake.
+
 On `main`, the [Desktop workflow](../.github/workflows/desktop.yml) builds and tests all three systems and updates the [desktop release](https://github.com/sidlakkoju/roadster-racing/releases/tag/desktop). See [releases and Mac signing](../tools/desktop/README.md) and [DLSS](../tools/dlss/README.md).
 
 ## Rain demo
