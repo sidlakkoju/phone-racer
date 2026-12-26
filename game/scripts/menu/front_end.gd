@@ -17,7 +17,6 @@ const MODE_DETAILS := {
 const TYPE_MENU := 7
 const TYPE_TRACKS := 8
 const TRACKS_CHUNK := 900
-const TRACKS_CACHE_BYTES := 1024 * 1024
 const OUTLINE_SEND := 64
 const SKETCH_OUTLINE_SEND := 80
 const SKETCH_MAX_CHUNKS := 64
@@ -41,8 +40,6 @@ var _rebuild_frames := -1
 var _rebuild_to := ["track", ""]
 var _tracks_at := -1
 var _tracks_rev := 0
-var _track_packets: Array[PackedByteArray] = []
-var _circuit_detail := ""
 var _sketch_parts := {}
 var _sketch_sid := -1
 var _sketch_size := Vector2.ONE
@@ -490,8 +487,6 @@ func tracks_rev() -> int:
 	if _tracks_at != now:
 		_tracks_rev = _hash_tracks()
 		_tracks_at = now
-		# Outlines can change on reload without changing the phone's hash.
-		_track_packets.clear()
 	return _tracks_rev
 
 
@@ -503,16 +498,13 @@ func _hash_tracks() -> int:
 	return "\n".join(parts).hash()
 
 
-func _track_detail(id: String) -> String:
-	return TrackCatalog.detail(id, drive.track if drive.built_track_id() == id else null)
-
-
 func track_entry(id: String) -> Dictionary:
 	var e := TrackCatalog.entry(id)
+	var built := drive.built_track_id() == id
 	var out := {
 		"id": id,
 		"name": String(e["name"]),
-		"detail": _track_detail(id),
+		"detail": TrackCatalog.detail(id, drive.track if built else null),
 		"modes": e["modes"],
 		"drawn": TrackCatalog.is_drawn(id),
 	}
@@ -534,18 +526,10 @@ func track_entry(id: String) -> Dictionary:
 
 
 func _send_tracks(ip: String, port: int) -> void:
-	var r := tracks_rev()
-	# Only the circuit gets its length and turns from the live scene.
-	if not _track_packets.is_empty() and _circuit_detail == _track_detail("circuit"):
-		for packet in _track_packets:
-			drive.receiver.send_message(ip, port, TYPE_TRACKS, packet)
-		return
-
 	var entries: Array = []
 	for id in TrackCatalog.ids():
 		entries.append(track_entry(id))
-	var packets: Array[PackedByteArray] = []
-	var bytes := 0
+	var r := tracks_rev()
 	var start := 0
 	while true:
 		var end := start
@@ -554,18 +538,10 @@ func _send_tracks(ip: String, port: int) -> void:
 			size += JSON.stringify(entries[end]).length() + 1
 			end += 1
 		var body := {"t": "tracks", "rev": r, "n": entries.size(), "o": start, "tracks": entries.slice(start, end)}
-		var packet := JSON.stringify(body).to_utf8_buffer()
-		drive.receiver.send_message(ip, port, TYPE_TRACKS, packet)
-		bytes += packet.size()
-		if bytes <= TRACKS_CACHE_BYTES:
-			packets.append(packet)
+		drive.receiver.send_message(ip, port, TYPE_TRACKS, JSON.stringify(body).to_utf8_buffer())
 		if end >= entries.size():
-			break
+			return
 		start = end
-	# A retry always needs the complete list. Never keep just a prefix.
-	if bytes <= TRACKS_CACHE_BYTES:
-		_track_packets = packets
-		_circuit_detail = entries[TrackCatalog.index_of("circuit")]["detail"]
 
 
 func _sketch_chunk(msg: Dictionary) -> bool:

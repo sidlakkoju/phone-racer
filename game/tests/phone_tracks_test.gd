@@ -43,12 +43,12 @@ func _initialize() -> void:
 	menu.active = true
 	_compare("built-ins only")
 	_fill(0, 10)
-	_retry(10, true)
+	_retry(10)
 	_edits()
 	_fill(10, 1000)
-	_retry(1000, true)
+	_retry(1000)
 	_fill(1000, 2000)
-	_retry(2000, false)
+	_retry(2000)
 	menu.drive.track.free()
 	menu.drive.race.free()
 	menu.drive.free()
@@ -134,7 +134,7 @@ func _request(port := 1234, drop := -1) -> Array:
 	return phone.replies
 
 
-func _retry(count: int, cached: bool) -> void:
+func _retry(count: int) -> void:
 	_check(TrackCatalog.count() == count + 2, "%d saved tracks" % count)
 	var before := menu.hashes
 	var partial := _request(1234, 1)
@@ -145,7 +145,8 @@ func _retry(count: int, cached: bool) -> void:
 	var entries := menu.entries
 	var hashes := menu.hashes
 	var retry := _request(1235)
-	_check((menu.entries == entries) == cached, "reuse only complete replies that fit the cache")
+	# Replaying pre-encoded packets in a burst can overflow the receiving UDP buffer.
+	_check(menu.entries - entries == TrackCatalog.count(), "a retry still builds the list through the original sender")
 	_check(retry == _reference(1235), "a retry sends every byte in order to the current peer")
 	menu.handle_command({"op": "menu_set", "key": "paint", "value": 1}, "127.0.0.1", 1235)
 	_check(menu.hashes == hashes, "a retry and a paint change reuse the list hash")
@@ -169,9 +170,7 @@ func _reference(port: int) -> Array:
 		var chunk := []
 		var size := 0
 		while start + chunk.size() < ids.size():
-			var id := ids[start + chunk.size()]
-			var entry := menu.track_entry(id)
-			entry.detail = TrackCatalog.detail(id, menu.drive.track if menu.drive.built_track_id() == id else null)
+			var entry := menu.track_entry(ids[start + chunk.size()])
 			var length := JSON.stringify(entry).length()
 			if not chunk.is_empty() and size + length >= 900:
 				break
