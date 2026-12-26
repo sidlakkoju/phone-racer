@@ -34,7 +34,8 @@ var _first_empty := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	process_physics_priority = -30
+	# Read every phone's input after the receivers (-20), before DriveScene advances the clock (-10).
+	process_physics_priority = -15
 
 
 func history_seconds() -> float:
