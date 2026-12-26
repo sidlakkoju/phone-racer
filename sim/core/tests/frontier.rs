@@ -25,8 +25,12 @@ fn build(f: &Frontier, cell: f64) -> FrontierBuild {
 
 /// Every world at both spacings, side by side.
 fn each_build(check: impl Fn(&str, &Frontier, &FrontierBuild) + Sync) {
+    build_all(worlds(), check);
+}
+
+fn build_all(worlds: Vec<Vec<Area>>, check: impl Fn(&str, &Frontier, &FrontierBuild) + Sync) {
     std::thread::scope(|s| {
-        for (k, areas) in worlds().into_iter().enumerate() {
+        for (k, areas) in worlds.into_iter().enumerate() {
             for cell in [4.0, 16.0] {
                 let (check, areas) = (&check, areas.clone());
                 s.spawn(move || {
@@ -82,93 +86,81 @@ fn every_biome_holds_part_of_the_perimeter() {
     }
 }
 
-/// Follow the wall from panel to panel: one closed loop, round every area.
+/// Nothing but the land holds a car in. Drive over the solid ground from the flat: up
+/// anything under 40 degrees (the grass holds a car to about 35), down anything, and through
+/// water until the car floats. No route may lead past the edge.
 #[test]
-fn walls_are_one_closed_loop() {
-    for areas in worlds() {
-        let f = Frontier::eroded(&areas, 16.0, 7);
-        let b = build(&f, 16.0);
-        let at = |p: DVec3| ((p.x * 100.0).round() as i64, (p.z * 100.0).round() as i64);
-        let mut next: HashMap<_, Vec<_>> = HashMap::new();
-        for q in b.walls.chunks(6) {
-            next.entry(at(q[0])).or_default().push(at(q[1]));
-            next.entry(at(q[1])).or_default().push(at(q[0]));
-        }
-        assert!(next.len() > 1000);
-        assert!(next.values().all(|n| n.len() % 2 == 0), "a panel has an open end");
-        let mut todo = vec![*next.keys().next().unwrap()];
-        let mut met = std::collections::HashSet::new();
-        while let Some(p) = todo.pop() {
-            if met.insert(p) {
-                todo.extend(&next[&p]);
-            }
-        }
-        assert_eq!(met.len(), next.len(), "the wall has more than one loop");
-        for a in &areas {
-            for (x, z) in [(a.x0, a.z0), (a.x1, a.z0), (a.x0, a.z1), (a.x1, a.z1)] {
-                // An odd number of panels lies to the east of a point inside.
-                let crossed = b.walls.chunks(6).filter(|q| {
-                    let (p, r) = (q[0], q[1]);
-                    (p.z > z) != (r.z > z) && p.x + (r.x - p.x) * (z - p.z) / (r.z - p.z) > x
-                }).count();
-                assert_eq!(crossed % 2, 1, "{x} {z} is outside the wall");
-            }
-        }
+fn the_land_itself_closes_the_world() {
+    each_build(closed);
+}
+
+/// Landscapes of twelve drawn tracks. Biomes meet at other angles in each.
+#[test]
+fn it_closes_round_drawn_tracks_too() {
+    for chunk in [6u64, 7] {
+        let mut s = 88172645463325252u64 ^ (chunk + 1).wrapping_mul(0x9E3779B97F4A7C15);
+        let mut pick = |a: f64, b: f64| {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            a + (b - a) * ((s >> 20) % 10007) as f64 / 10007.0
+        };
+        let drawn = (0..6).map(|_| {
+            let (half, middle, far) = (pick(400.0, 1150.0), pick(-200.0, 200.0), pick(600.0, 2150.0));
+            vec![RUNWAY, LOT, Area { x0: middle - half, z0: pick(-60.0, -8.0), x1: middle + half, z1: far }]
+        });
+        build_all(drawn.collect(), closed);
     }
 }
 
-/// Roll a car over the solid ground from the flat: up anything under 45 degrees, down
-/// anything, until the water is over its wheels. Nature should stop it before the wall.
-#[test]
-fn nature_stops_a_car_before_the_wall() {
-    each_build(|name, f, b| {
-        let tris: Vec<&[DVec3]> = b.solid.iter().flat_map(|s| s.chunks_exact(3)).collect();
-        let mut sides: HashMap<_, Vec<usize>> = HashMap::new();
-        for (k, t) in tris.iter().enumerate() {
-            for e in 0..3 {
-                let (p, q) = (key(t[e]), key(t[(e + 1) % 3]));
-                sides.entry((p.min(q), p.max(q))).or_default().push(k);
-            }
+fn closed(name: &str, f: &Frontier, b: &FrontierBuild) {
+    let tris: Vec<&[DVec3]> = b.solid.iter().flat_map(|s| s.chunks_exact(3)).collect();
+    let mut sides: HashMap<_, Vec<usize>> = HashMap::new();
+    for (k, t) in tris.iter().enumerate() {
+        for e in 0..3 {
+            let (p, q) = (key(t[e]), key(t[(e + 1) % 3]));
+            sides.entry((p.min(q), p.max(q))).or_default().push(k);
         }
-        let mid = |k: usize| (tris[k][0] + tris[k][1] + tris[k][2]) / 3.0;
-        let steep = |k: usize| (tris[k][1] - tris[k][0]).cross(tris[k][2] - tris[k][0]).normalize().y < std::f64::consts::FRAC_1_SQRT_2;
-        let mut met = vec![false; tris.len()];
-        let mut todo: Vec<usize> = (0..tris.len()).filter(|&k| tris[k].iter().all(|p| p.y == 0.0)).collect();
-        let (mut out, mut shut) = (HashMap::new(), HashMap::new());
-        for &k in &todo {
-            met[k] = true;
-        }
-        while let Some(k) = todo.pop() {
-            let p = mid(k);
-            if f.distance(p.x, p.z) > f.wall_at(p.x, p.z) + 25.0 {
-                out.insert(((p.x / 32.0) as i64, (p.z / 32.0) as i64), p);
-                continue;
+    }
+    let mid = |k: usize| (tris[k][0] + tris[k][1] + tris[k][2]) / 3.0;
+    let steep = |k: usize| (tris[k][1] - tris[k][0]).cross(tris[k][2] - tris[k][0]).normalize().y < 40f64.to_radians().cos();
+    let mut met = vec![false; tris.len()];
+    let todo: Vec<usize> = (0..tris.len()).filter(|&k| tris[k].iter().all(|p| p.y == 0.0)).collect();
+    for &k in &todo {
+        met[k] = true;
+    }
+    let mut out: HashMap<_, DVec3> = HashMap::new();
+    // Nearest first, so the first places found are the gaps themselves.
+    let mut from = vec![usize::MAX; tris.len()];
+    let mut todo = std::collections::VecDeque::from(todo);
+    while let Some(k) = todo.pop_front() {
+        let p = mid(k);
+        if f.distance(p.x, p.z) > f.edge_at(p.x, p.z) + 20.0 {
+            // Back to where it left the grass or the beach.
+            let mut gap = k;
+            while from[gap] != usize::MAX && f.distance(mid(gap).x, mid(gap).z) > f.edge_at(mid(gap).x, mid(gap).z) + 2.0 {
+                gap = from[gap];
             }
-            for e in 0..3 {
-                let (a, c) = (key(tris[k][e]), key(tris[k][(e + 1) % 3]));
-                for &n in &sides[&(a.min(c), a.max(c))] {
-                    let q = mid(n);
-                    if !met[n] && q.y > WATER - 1.0 && (!steep(n) || q.y < p.y) {
-                        met[n] = true;
-                        todo.push(n);
-                    }
+            let p = mid(gap);
+            out.insert(((p.x / 32.0).floor() as i64, (p.z / 32.0).floor() as i64), p);
+            continue;
+        }
+        for e in 0..3 {
+            let (a, c) = (key(tris[k][e]), key(tris[k][(e + 1) % 3]));
+            for &n in &sides[&(a.min(c), a.max(c))] {
+                let q = mid(n);
+                if !met[n] && q.y > WATER - 1.0 && (!steep(n) || q.y < p.y) {
+                    met[n] = true;
+                    from[n] = k;
+                    todo.push_back(n);
                 }
             }
         }
-        for q in b.walls.chunks(6) {
-            shut.insert(((q[0].x / 32.0) as i64, (q[0].z / 32.0) as i64), ());
-        }
-        let mut by = [0; BIOMES];
-        for p in out.values() {
-            let w = f.weights(p.x, p.z);
-            by[(0..BIOMES).max_by(|&a, &b| w[a].total_cmp(&w[b])).unwrap()] += 1;
-        }
-        println!("{name}: without the wall a car gets out in {} of {} stretches {by:?}", out.len(), shut.len());
-        // Mostly along gaps between two places. Coarse cells climb more gently.
-        // Trees fill the forest's slopes.
-        let gaps = out.len() - by[Biome::Forest as usize];
-        assert!(gaps * if name.contains("16 m") { 4 } else { 10 } < shut.len(), "{name}: too much of the edge can be driven over");
-    });
+    }
+    for p in out.values() {
+        println!("{name}: a way out at {:.0} {:.1} {:.0}, d {:.0}, edge {:.0}, {:.2?}", p.x, p.y, p.z, f.distance(p.x, p.z), f.edge_at(p.x, p.z), f.weights(p.x, p.z));
+    }
+    assert!(out.is_empty(), "{name}: {} ways out", out.len());
 }
 
 /// Every edge of the drawn flat ground and land has a neighbour, except at the pavement,
@@ -215,7 +207,7 @@ fn the_solid_ground_is_the_drawn_ground() {
         for t in &b.land {
             for k in t.tris.chunks_exact(3) {
                 let p = [0, 1, 2].map(|e| t.verts[k[e] as usize]);
-                if p.iter().any(|p| f.distance(p.x, p.z) < f.wall_at(p.x, p.z)) {
+                if p.iter().any(|p| f.distance(p.x, p.z) < f.edge_at(p.x, p.z)) {
                     assert!(solid.contains(&set(&p)), "{name}: {p:?} is drawn but not solid");
                 }
             }
@@ -245,12 +237,11 @@ fn workers_build_the_same_world() {
         let t = Instant::now();
         let b = build(&f, cell);
         println!("{cell} m: one thread {single:?} in {steps} steps, the longest {longest:.2} ms; eight threads {:?}", t.elapsed());
-        println!("  land {} tiles {} tris, water {} tiles {} tris, meadow {} tris, solid {} pieces {} tris, wall {} tris",
-            a.land.len(), triangles(&a.land), a.water.len(), triangles(&a.water), a.meadow.len() / 3, a.solid.len(), a.solid.iter().map(|s| s.len() / 3).sum::<usize>(), a.walls.len() / 3);
+        println!("  land {} tiles {} tris, water {} tiles {} tris, meadow {} tris, solid {} pieces {} tris",
+            a.land.len(), triangles(&a.land), a.water.len(), triangles(&a.water), a.meadow.len() / 3, a.solid.len(), a.solid.iter().map(|s| s.len() / 3).sum::<usize>());
         assert_eq!(a.solid, b.solid);
         assert_eq!(a.flat, b.flat);
         assert_eq!(a.meadow, b.meadow);
-        assert_eq!(a.walls, b.walls);
         for (a, b) in [(&a.land, &b.land), (&a.water, &b.water)] {
             assert_eq!(a.len(), b.len());
             assert!(a.iter().zip(b).all(|(a, b)| a.verts == b.verts && a.normals == b.normals && a.uv == b.uv && a.tris == b.tris));

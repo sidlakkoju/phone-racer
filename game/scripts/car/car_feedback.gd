@@ -32,6 +32,11 @@ var curb := 0.0
 var curb_hz := 0.0
 var grass := 0.0
 var gravel := 0.0
+var sand := 0.0
+## How much the wheels and the hull are ploughing through water, 0 to 1.
+var water := 0.0
+var splash_count := 0
+var splash := 0.0
 var road_texture := 0.0
 var airborne := false
 
@@ -91,14 +96,19 @@ func _physics_process(delta: float) -> void:
 	var on_curb := 0
 	var on_grass := 0
 	var on_gravel := 0
+	var on_sand := 0.0
+	var deep := 0.0
 	var grounded := 0
 	for w in wheels:
 		var ratio := w.slip_ratio / t.peak_slip_ratio
 		if w.driven:
 			spin = maxf(spin, clampf((ratio - 1.0) / 3.0, 0.0, 1.0))
 		locked = maxf(locked, clampf((-ratio - 1.0) / 3.0, 0.0, 1.0))
+		deep = maxf(deep, w.depth)
 		if w.grounded:
 			grounded += 1
+			if w.depth <= 0.0:
+				on_sand += w.sand
 			if w.surface_kind == RaceTrack.Surface.CURB:
 				on_curb += 1
 			elif w.surface_kind == RaceTrack.Surface.GRASS:
@@ -111,6 +121,12 @@ func _physics_process(delta: float) -> void:
 	curb_hz = spd / CURB_RIDGE_SPACING
 	grass = float(on_grass) / 4.0 * clampf(spd / 4.0, 0.0, 1.0)
 	gravel = float(on_gravel) / 4.0 * clampf(spd / 2.0, 0.0, 1.0)
+	sand = on_sand / 4.0 * clampf(spd / 3.0, 0.0, 1.0)
+	water = clampf(deep / 0.18, 0.0, 1.0) * clampf(maxf(spd / 14.0, wheelspin * 0.5), 0.0, 1.0)
+	var kick := car.kickup()
+	if kick != null:
+		splash_count = kick.splashes
+		splash = kick.splash_size
 	road_texture = clampf(spd / 60.0, 0.0, 1.0)
 
 	_edge_cooldown = maxf(_edge_cooldown - delta, 0.0)
@@ -159,8 +175,13 @@ func _physics_process(delta: float) -> void:
 		landing = move_toward(landing, 0.0, delta * 4.0)
 
 
+## Rough ground under the wheels, for the phone to feel. Sand is soft.
+func loose() -> float:
+	return maxf(maxf(grass, gravel), sand * 0.4)
+
+
 static func _is_off(kind: int) -> bool:
-	return kind == RaceTrack.Surface.GRASS or kind == RaceTrack.Surface.GRAVEL
+	return kind == RaceTrack.Surface.GRASS or kind == RaceTrack.Surface.GRAVEL or kind == RaceTrack.Surface.SAND
 
 
 static func _lateral_usage(w: Car.Wheel, peak_tan: float) -> float:

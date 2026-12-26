@@ -39,7 +39,7 @@ func _spots() -> Array:
 		["forest", Vector2(b.end.x, b.end.y), Vector3(b.end.x + 500, 40, b.end.y + 420)],
 		["lake", Vector2(mid.x, b.end.y), Vector3(mid.x + 60, 0, b.end.y + 900)],
 		["canyon", Vector2(b.position.x, mid.y), Vector3(b.position.x - 500, 0, mid.y - 260)],
-		# At the invisible wall.
+		# At the edge.
 		["woods", b.end + Vector2(20, 20), Vector3(b.end.x + 220, 12, b.end.y + 60)],
 		["beach", Vector2(-300, -905), Vector3(-900, -16, -1060)],
 	])

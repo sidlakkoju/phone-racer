@@ -42,7 +42,7 @@ func _run(drive: DriveScene) -> void:
 		if d < 12.0:
 			near += 1
 		var tall := r.pose.basis.y.length()
-		if tall < 0.8 or d > land.wall_at(p.x, p.z):
+		if tall < 0.8 or d > land.edge_at(p.x, p.z):
 			continue
 		tried += 1
 		var ray := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 60.0, p - Vector3.UP * 3.0, Car.WALL_LAYER)

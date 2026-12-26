@@ -426,7 +426,8 @@ func lateral_offset(p: Vector3, index: int) -> float:
 	return (p - points[index]).dot(side)
 
 
-enum Surface { ROAD, CURB, GRASS, GRAVEL }
+## SAND is only beyond the circuit, where a car's own tyres report it (see ground.rs).
+enum Surface { ROAD, CURB, GRASS, GRAVEL, SAND }
 
 
 func surface_kind(p: Vector3, index: int) -> Surface:

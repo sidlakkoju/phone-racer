@@ -12,6 +12,7 @@
 //! plain, the lake or the sea.
 
 use crate::elevation::{lattice, value_noise};
+use crate::ground::Footing;
 use crate::tuning::smoothstep as ss;
 use glam::DVec3;
 use std::collections::{BTreeSet, HashMap};
@@ -26,13 +27,10 @@ const MURKY: f64 = 8.0;
 /// How far the sea reaches beyond the playable world, and the land, whose peaks hide its end.
 const REACH: f64 = 7000.0;
 const LAND_REACH: f64 = 4300.0;
-/// Ground within this distance outside the walls is solid.
-const SOLID_BEYOND: f64 = 60.0;
-const WALL_CELL: f64 = 16.0;
-const WALL_BOTTOM: f64 = -60.0;
-const WALL_TOP: f64 = 90.0;
-/// No wall stands further out than this.
-const WALL_MAX: f64 = 310.0;
+/// Ground within this distance past the edge is solid.
+const SOLID_BEYOND: f64 = 170.0;
+/// The land is closed everywhere by this far out.
+const EDGE_MAX: f64 = 310.0;
 /// Smaller leaves join up into tiles of this size, drawn and solid.
 const TILE: f64 = 1024.0;
 const SOLID_TILE: f64 = 512.0;
@@ -99,8 +97,9 @@ pub struct Frontier {
     seed: u64,
     /// Of the gullies. Wide cells can't show the smallest.
     octaves: usize,
-    /// The wall stands this far before a bluff, clear of the cells that begin to rise.
-    stand_off: f64,
+    /// How far a rock face leans back from foot to top. Wide cells need an upright one, or
+    /// they would smooth it into a ramp.
+    lean: f64,
     relief: Relief,
 }
 
@@ -237,6 +236,12 @@ struct Relief {
     row: usize,
     round: usize,
     before: Option<Box<Relief>>,
+}
+
+impl std::fmt::Debug for Frontier {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Frontier").field("areas", &self.areas).field("seed", &self.seed).finish()
+    }
 }
 
 impl Relief {
@@ -436,7 +441,7 @@ impl Frontier {
             (r.x0 * 0.08, r.z0 - 1350.0, 170.0, 38.0),
             (tx + 110.0, t.z1 + 400.0, 75.0, 13.0),
         ];
-        Frontier { areas: areas.to_vec(), anchors, islands, seed, octaves: if cell < 16.0 { 3 } else { 2 }, stand_off: 5.0 + cell, relief: Relief::new(Area::around(areas)) }
+        Frontier { areas: areas.to_vec(), anchors, islands, seed, octaves: if cell < 16.0 { 3 } else { 2 }, lean: if cell < 16.0 { 4.0 } else { 2.0 }, relief: Relief::new(Area::around(areas)) }
     }
 
     /// Heights are ready once this has returned true. Each call does a little.
@@ -524,24 +529,40 @@ impl Frontier {
         if d <= 0.0 { 0.0 } else { self.land(x, z, d, &self.shares(x, z, d)) }
     }
 
-    /// Where the invisible wall stands here, as a `distance`: in deep water, or just before the
-    /// foot of a bluff, so a fast car is stopped on even ground and the rock can't throw it.
-    pub fn wall_at(&self, x: f64, z: f64) -> f64 {
-        self.wall(x, z, &self.weights(x, z))
+    /// What the ground is made of, `above` metres over the water. The same bands that
+    /// frontier_land.gdshader draws.
+    pub fn footing(&self, x: f64, z: f64, above: f64) -> Footing {
+        let d = self.distance(x, z);
+        if d <= 0.0 {
+            return Footing::NONE;
+        }
+        let w = self.shares(x, z, d);
+        let sand = w[COAST] * ss(2.0, 30.0, d);
+        let stones = w[SEA_CLIFF] * (1.0 - ss(3.0, 4.2, above)) + w[LAKE] * (1.0 - ss(1.0, 2.4, above));
+        Footing { sand, shingle: stones.min(1.0 - sand), damp: 1.0 - ss(0.5, 1.7, above), rough: ss(0.0, 14.0, d) }
     }
 
-    fn wall(&self, x: f64, z: f64, w: &Weights) -> f64 {
-        let bluff = self.bluff(x, z) - self.stand_off;
-        // Far enough out in the water that a car sinks, and is fetched, before it gets there.
-        let at = [self.shore(x, z) + 90.0, self.brink(x, z) + 140.0, bluff, bluff, self.bank(x, z) + 90.0, self.rim(x, z) + 34.0];
-        let out: f64 = w.iter().zip(at).map(|(w, d)| w * d).sum();
-        // It keeps to the bluff until that has run out.
-        out + (bluff - out) * ss(0.02, 0.12, w[MOUNTAIN] + w[FOREST])
+    /// Where the land closes here, as a `distance`: well out in deep water, or at the foot of
+    /// a rock face. No car drives past this.
+    pub fn edge_at(&self, x: f64, z: f64) -> f64 {
+        self.edge(x, z, &self.weights(x, z))
     }
 
-    /// Where the sea begins, as a `distance`: bays and points.
-    fn shore(&self, x: f64, z: f64) -> f64 {
-        138.0 + 48.0 * value_noise(x, z, 640.0, self.seed ^ 0xD1) + 14.0 * value_noise(x, z, 170.0, self.seed ^ 0xD2) + 2.5 * value_noise(x, z, 34.0, self.seed ^ 0xE2)
+    fn edge(&self, x: f64, z: f64, w: &Weights) -> f64 {
+        let bluff = self.bluff(x, z);
+        let at = [self.shore(x, z, w) + 90.0, self.brink(x, z, w) + 100.0, bluff, bluff, self.bank(x, z) + 90.0, self.rim(x, z) + 34.0];
+        // Shared out as the land is shaped there. Where two kinds of land meet, a car can
+        // follow the one that lets it farther out.
+        let own = self.own(100.0, w);
+        let mean: f64 = own.iter().zip(at).map(|(w, d)| w * d).sum();
+        own.iter().zip(at).map(|(&w, d)| mean + (d - mean) * ss(0.0, 0.15, w)).fold(mean, f64::max)
+    }
+
+    /// Where the sea begins, as a `distance`: bays and points. The canyon's river has a wide
+    /// mouth, or a car could follow the beach round behind its far wall.
+    fn shore(&self, x: f64, z: f64, w: &Weights) -> f64 {
+        let open = 138.0 + 48.0 * value_noise(x, z, 640.0, self.seed ^ 0xD1) + 14.0 * value_noise(x, z, 170.0, self.seed ^ 0xD2) + 2.5 * value_noise(x, z, 34.0, self.seed ^ 0xE2);
+        open + (62.0 - open) * ss(0.08, 0.3, w[CANYON])
     }
 
     /// Where the lake begins: points, inlets and an uneven edge.
@@ -554,16 +575,18 @@ impl Frontier {
     }
 
     /// The sea cliffs' edge: far out on a headland, close in at the back of a cove.
-    fn brink(&self, x: f64, z: f64) -> f64 {
-        94.0 + 60.0 * self.headland(x, z) + 7.0 * value_noise(x, z, 55.0, self.seed ^ 0xC4)
+    fn brink(&self, x: f64, z: f64, w: &Weights) -> f64 {
+        94.0 + 60.0 * self.headland(x, z, w) + 7.0 * value_noise(x, z, 55.0, self.seed ^ 0xC4)
     }
 
     /// 1 on a headland, -1 in a bay. They take turns along the coast, so a driver always
-    /// has the cliffs across the next bay ahead.
-    fn headland(&self, x: f64, z: f64) -> f64 {
+    /// has the cliffs across the next bay ahead. Where the cliffs end there is a bay, or a
+    /// car could walk along the last headland and onto the next range.
+    fn headland(&self, x: f64, z: f64, w: &Weights) -> f64 {
         let along = (x + 0.5 * z) / 74.0 + 1.5 + 1.5 * value_noise(x, z, 330.0, self.seed ^ 0xD5);
         let n = along.sin() - 0.25 + 0.35 * value_noise(x, z, 110.0, self.seed ^ 0xF3);
-        (1.35 * n).clamp(-1.0, 1.0)
+        let open = (1.35 * n).clamp(-1.0, 1.0);
+        open + (-1.0 - open) * ss(0.06, 0.22, w[MOUNTAIN] + w[FOREST] + w[CANYON])
     }
 
     /// The foot of the bluff under the mountains and the forest.
@@ -576,30 +599,30 @@ impl Frontier {
         42.0 + 16.0 * value_noise(x, z, 130.0, self.seed ^ 0xCA) + 5.0 * value_noise(x, z, 40.0, self.seed ^ 0xCD)
     }
 
-    fn land(&self, x: f64, z: f64, d: f64, w: &Weights) -> f64 {
-        let up = w[MOUNTAIN] + w[FOREST];
-        // The last sliver of a range would only be a ramp on its neighbour.
-        let kept = ss(0.02, 0.12, up);
-        // Likewise the last few hundredths of anything, which would leave ledges in open ground.
-        let own: [f64; BIOMES] = std::array::from_fn(|k| (w[k] * if k == MOUNTAIN || k == FOREST { kept } else { 1.0 } - 0.05).max(0.0));
+    /// The shares that shape the land. Colours melt into each other, but where the land
+    /// closes its shape changes in a few car lengths. Halfway between a cliff and a lake
+    /// there would be a ramp up the cliff.
+    fn own(&self, d: f64, w: &Weights) -> Weights {
+        let power = 1.0 + 24.0 * ss(18.0, 60.0, d) * (1.0 - 0.75 * ss(260.0, 700.0, d));
+        let most = w.iter().cloned().fold(0.0, f64::max);
+        // The last hundredths of anything would leave ledges in open ground.
+        let own: Weights = std::array::from_fn(|k| ((w[k] / most).powf(power) - 0.03).max(0.0));
         let sum: f64 = own.iter().sum();
+        own.map(|v| v / sum)
+    }
+
+    fn land(&self, x: f64, z: f64, d: f64, w: &Weights) -> f64 {
+        let own = self.own(d, w);
         let mut h = 0.0;
         for (k, &share) in own.iter().enumerate() {
             if share > 0.0 {
-                h += share / sum * self.profile(k, x, z, d);
+                h += share * self.profile(k, x, z, d, w);
             }
         }
-        h += (1.0 - 0.7 * (w[COAST] + w[SEA_CLIFF] + w[LAKE])) * self.roll(x, z, d);
-        // Where a mountain gives way to water there would be a ramp between them, all the way
-        // out. Break it into a cliff that falls straight in.
-        let cut = ss(0.0, 0.06, w[MOUNTAIN] * (1.0 - up)) * (1.0 - ss(0.25, 0.55, w[SEA_CLIFF])) * ss(0.0, 8.0, d - self.bluff(x, z)) * (1.0 - ss(180.0, 420.0, d));
-        if cut > 0.0 && (-13.0..11.0).contains(&h) {
-            h += cut * (-13.0 + 24.0 * ss(-3.5, 2.5, h) - h);
-        }
-        h
+        h + (1.0 - 0.7 * (w[COAST] + w[SEA_CLIFF] + w[LAKE])) * self.roll(x, z, d)
     }
 
-    fn profile(&self, biome: usize, x: f64, z: f64, d: f64) -> f64 {
+    fn profile(&self, biome: usize, x: f64, z: f64, d: f64, w: &Weights) -> f64 {
         let s = self.seed;
         let rough = value_noise(x, z, 42.0, s ^ 0xC1);
         let island = |k: usize| {
@@ -614,11 +637,11 @@ impl Frontier {
         };
         match biome {
             COAST => {
-                self.beach(x, z, d, self.shore(x, z)) + 0.3 * rough * ss(4.0, 30.0, d) + (0..3).map(island).sum::<f64>()
+                self.beach(x, z, d, self.shore(x, z, w)) + 0.3 * rough * ss(4.0, 30.0, d) + (0..3).map(island).sum::<f64>()
             }
             SEA_CLIFF => {
-                let brink = self.brink(x, z);
-                let head = ss(-0.1, 0.9, self.headland(x, z));
+                let brink = self.brink(x, z, w);
+                let head = ss(-0.1, 0.9, self.headland(x, z, w));
                 // A headland climbs only far out, past the line of sight along the coast.
                 let top = 19.0 * ss(brink * 0.35, brink * 0.97, d) + 2.0 * rough * ss(10.0, 50.0, d) + 4.5 * (ridged(x, z, 34.0, 3, s ^ 0xEA) - 0.4) * ss(brink * 0.6, brink * 0.95, d);
                 // Gullies cut the face. Fallen rock lies along its foot, then a shelf cut by waves.
@@ -634,7 +657,7 @@ impl Frontier {
                 let cove = turf - stones - 9.0 * ss(55.0, 130.0, bank);
                 cove + (cliff - cove) * head
             }
-            MOUNTAIN => self.bank_up(x, z, d, 22.0) + self.hills(x, z, d) * ss(0.0, 35.0, d - self.bluff(x, z)),
+            MOUNTAIN => self.scarp(x, z, d - self.bluff(x, z), 30.0) + self.hills(x, z, d) * ss(0.0, 35.0, d - self.bluff(x, z)),
             FOREST => self.woods(x, z, d),
             LAKE => {
                 let bank = self.bank(x, z);
@@ -650,9 +673,9 @@ impl Frontier {
                 // and leaves a bar on the inside.
                 let swing = value_noise(x, z, 210.0, s ^ 0xCA) * 1.25;
                 let rim = self.rim(x, z);
-                let bar = ss(0.1, 0.8, swing);
+                let bar = ss(0.1, 0.8, swing) * (1.0 - ss(0.05, 0.25, w[FOREST]));
                 let width = 9.0 + 26.0 * bar;
-                let gorge = (WATER - 5.5) * ss(rim, rim + width, d);
+                let gorge = (WATER - 9.0) * ss(rim, rim + width, d);
                 // Past the river the rock climbs in layers cut by side canyons, up to a
                 // cap that wears into mesas.
                 let over = d - rim - 60.0 - 10.0 * bar - 9.0 * value_noise(x, z, 60.0, s ^ 0xCB);
@@ -662,7 +685,7 @@ impl Frontier {
                 let rise = 15.0 * ss(0.0, 26.0, over) + (worn + side * ss(5.0, 40.0, worn)) * ss(-5.0, 40.0, over);
                 let raw = cap - (cap - rise).max(0.0) + 0.04 * (rise - cap).clamp(0.0, 200.0);
                 let raw = raw + 5.0 * value_noise(x, z, 47.0, s ^ 0xDD) * ss(8.0, 50.0, over) * ss(0.0, 14.0, cap - raw);
-                gorge + 13.0 * ss(0.0, 9.0, over) + strata(raw.max(0.0)) + self.grain(x, z, 16.0) * 1.2 * ss(0.0, 40.0, over)
+                gorge + 35.0 * (over / self.lean).clamp(0.0, 1.0) + strata(raw.max(0.0)) + self.grain(x, z, 16.0) * 1.2 * ss(0.0, 40.0, over)
             }
         }
     }
@@ -695,10 +718,13 @@ impl Frontier {
     /// Hills under soil, at 15 to 30 degrees, with a rare outcrop.
     fn woods(&self, x: f64, z: f64, d: f64) -> f64 {
         let past = d - self.bluff(x, z);
-        if past <= 0.0 {
+        if past <= -8.0 {
             return 0.0;
         }
         let s = self.seed;
+        // An undercut bank of rock and earth, with the wood standing on top of it.
+        let bank = self.scarp(x, z, past, 22.0);
+        let past = (past - self.lean).max(0.0);
         let (base, gx, gz) = self.relief.height(self, x, z, d);
         let shape = value_noise(x, z, 150.0, s ^ 0xF4);
         // The first rise, then the worn hills behind it, eased to what soil can hold.
@@ -707,7 +733,7 @@ impl Frontier {
         let first = top * (1.0 - (-climb / top).exp());
         let folds = 3.0 * gullies(x, z, gx, gz, 90.0, 1, s ^ 0xF0) * ss(0.1, 0.5, gx.hypot(gz)) + 2.2 * value_noise(x, z, 48.0, s ^ 0xDF) + 0.5 * self.grain(x, z, 17.0);
         let rock = 6.0 * ss(0.5, 0.62, value_noise(x, z, 64.0, s ^ 0xF5));
-        first + 0.68 * base * ss(20.0, 170.0, past) + (folds + rock) * ss(4.0, 45.0, past)
+        bank + first + 0.68 * base * ss(20.0, 170.0, past) + (folds + rock) * ss(4.0, 45.0, past)
     }
 
     /// Slow swells in the open ground, too long to throw a car at 60 m/s.
@@ -720,17 +746,19 @@ impl Frontier {
         value_noise(x, z, size, self.seed ^ 0xE8)
     }
 
-    /// Level grass to the foot of a bluff, scree at 35 degrees in fans, and the bluff. A fast
-    /// car stays on its wheels at an upright wall only where the ground before it is level.
-    fn bank_up(&self, x: f64, z: f64, d: f64, rise: f64) -> f64 {
-        let foot = self.bluff(x, z);
+    /// Level grass, a skirt of rubble too low to ride up, and an upright face with ribs and
+    /// buttresses. Its foot is sharp: a car's nose meets the rock before its wheels do. The
+    /// first half goes straight up, so no cell of the mesh spans just a low part of the
+    /// face. That made a ramp, and threw fast cars high into the air.
+    fn scarp(&self, x: f64, z: f64, past: f64, rise: f64) -> f64 {
+        let ribs = 3.0 * self.grain(x, z, 23.0) + 1.4 * self.grain(x, z, 9.0);
+        let past = past + ribs - 4.4;
+        let rubble = (0.5 + 0.5 * value_noise(x, z, 13.0, self.seed ^ 0xE9)) * ss(-4.0, 0.0, past);
         let rise = rise * (1.0 + 0.2 * value_noise(x, z, 90.0, self.seed ^ 0xDF));
-        let past = d - foot;
-        let fan = 5.0 + 4.0 * value_noise(x, z, 46.0, self.seed ^ 0xE9);
-        let scree = (0.7 * past).clamp(0.0, fan);
-        let ribs = 3.0 * self.grain(x, z, 23.0) + 1.8 * self.grain(x, z, 9.0);
-        let face = ss(0.0, 9.0, past - fan / 0.7 + ribs);
-        scree + (rise - fan) * face
+        if past <= 0.0 {
+            return rubble;
+        }
+        rubble + (rise - rubble) * (0.5 + 0.5 * (past / self.lean).min(1.0))
     }
 }
 
@@ -776,8 +804,6 @@ pub struct FrontierBuild {
     pub meadow: Vec<DVec3>,
     /// The solid ground in pieces, likewise.
     pub solid: Vec<Vec<DVec3>>,
-    /// The invisible walls, likewise.
-    pub walls: Vec<DVec3>,
     cuts: Vec<Area>,
     cell: f64,
     bounds: Area,
@@ -785,9 +811,6 @@ pub struct FrontierBuild {
     split: Vec<Leaf>,
     leaves: Vec<Leaf>,
     at: usize,
-    row: usize,
-    /// The wall field along the last row.
-    field: Vec<f64>,
     /// Which tile the last land and solid pieces belong to.
     last: [Option<(i64, i64)>; 2],
     pools: Vec<Pool>,
@@ -810,7 +833,7 @@ impl FrontierBuild {
             }
         }
         split.reverse();
-        FrontierBuild { land: vec![], water: vec![], flat: vec![], meadow: vec![], solid: vec![], walls: vec![], cuts: cuts.to_vec(), cell, bounds: b, split, leaves: vec![], at: 0, row: 0, field: vec![], last: [None; 2], pools: vec![], poured: 0, shore: Default::default(), basin: HashMap::new() }
+        FrontierBuild { land: vec![], water: vec![], flat: vec![], meadow: vec![], solid: vec![], cuts: cuts.to_vec(), cell, bounds: b, split, leaves: vec![], at: 0, last: [None; 2], pools: vec![], poured: 0, shore: Default::default(), basin: HashMap::new() }
     }
 
     pub fn progress(&self) -> f64 {
@@ -840,7 +863,7 @@ impl FrontierBuild {
             self.pour();
             return false;
         }
-        self.wall_row(f)
+        true
     }
 
     /// The same build on several threads.
@@ -871,7 +894,6 @@ impl FrontierBuild {
         while self.poured < self.pools.len() {
             self.pour();
         }
-        while !self.wall_row(f) {}
     }
 
     /// Makes triangles of some more pools, with a point wherever a neighbour has a corner.
@@ -933,17 +955,25 @@ impl FrontierBuild {
         let d = f.distance(l.x + half, l.z + half);
         let reach = half * std::f64::consts::SQRT_2 + 20.0;
         let flat = d + reach < 0.0 || d - reach > REACH;
-        if flat || half < self.cell * QUADS as f64 {
+        let step = l.size / QUADS as f64;
+        if flat || step * 0.5 < self.cell.min(8.0) {
             return None;
         }
-        let step = l.size / QUADS as f64;
         // Even spacing where a car can go, whatever the shape.
-        let near = step > 16.0 && d - reach < WALL_MAX;
+        let near = step > 16.0 && d - reach < EDGE_MAX;
+        // Finer where a rock face closes the land, or wide cells would lay it back into a ramp.
+        let face = step > 8.0 && (d - reach) < 120.0 && {
+            let w = f.shares(l.x + half, l.z + half, d);
+            w[FOREST] + w[CANYON] > 0.2
+        };
+        if !face && step * 0.5 < self.cell {
+            return None;
+        }
         let away = (d - reach).max(0.0) + 60.0;
         // No cell smaller than about a degree across.
         let fine = step * 0.5 < away * 0.005 * (self.cell + 4.0) && step * 0.5 >= 8.0;
         let fine = fine || (step * 0.5 < 8.0 && away > 120.0);
-        (near || !fine && self.rough(f, l, step, away))
+        (near || face || !fine && self.rough(f, l, step, away))
             .then(|| [(0.0, 0.0), (half, 0.0), (0.0, half), (half, half)].map(|(i, j)| Leaf { x: l.x + i, z: l.z + j, size: half }))
     }
 
@@ -1005,7 +1035,7 @@ impl FrontierBuild {
         let n = (t[1] - t[0]).cross(t[2] - t[0]);
         let b = &self.bounds;
         let toward = |n: f64, lo: f64, hi: f64| (n * lo).max(n * hi);
-        toward(n.x, b.x0 - WALL_MAX - t[0].x, b.x1 + WALL_MAX - t[0].x) + toward(n.z, b.z0 - WALL_MAX - t[0].z, b.z1 + WALL_MAX - t[0].z) + n.y * (EYE_TOP - t[0].y) < 0.0
+        toward(n.x, b.x0 - EDGE_MAX - t[0].x, b.x1 + EDGE_MAX - t[0].x) + toward(n.z, b.z0 - EDGE_MAX - t[0].z, b.z1 + EDGE_MAX - t[0].z) + n.y * (EYE_TOP - t[0].y) < 0.0
     }
 
     fn leaf(&self, f: &Frontier, l: Leaf) -> Piece {
@@ -1126,11 +1156,11 @@ impl FrontierBuild {
                     [[q[0], q[2], q[1]], [q[1], q[2], q[3]]]
                 };
                 for t in tris.into_iter().filter(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]) {
-                    if t.iter().any(|&k| d[k] < WALL_MAX + SOLID_BEYOND && d[k] < f.wall(point(k).x, point(k).z, &w[k]) + SOLID_BEYOND) {
+                    if t.iter().any(|&k| d[k] <= 0.0 || d[k] < EDGE_MAX + SOLID_BEYOND && d[k] < f.edge(point(k).x, point(k).z, &w[k]) + SOLID_BEYOND) {
                         out.solid.extend(t.map(point));
                     }
                     let seen = !open[j * QUADS + i] && t.iter().any(|&k| h[k] > WATER - MURKY && d[k] < LAND_REACH);
-                    if seen && !(d[t[0]] > WALL_MAX && self.hidden(t.map(point))) {
+                    if seen && !(d[t[0]] > EDGE_MAX && self.hidden(t.map(point))) {
                         for k in t {
                             let id = push(&mut land_of, &mut out.land, k, point(k), normals[k], &w[k], d[k], WATER - h[k]);
                             out.land.tris.push(id);
@@ -1173,85 +1203,6 @@ impl FrontierBuild {
             out.meadow.extend([p[0], p[1], p[2], p[0], p[2], p[3]]);
             out.flat.push(a);
         }
-    }
-
-    /// One more row of the fence along the line where `distance` reaches `wall_at`; true
-    /// after the last.
-    fn wall_row(&mut self, f: &Frontier) -> bool {
-        let b = &self.bounds;
-        let edge = WALL_MAX + 100.0;
-        let (nx, nz) = (((b.x1 - b.x0 + 2.0 * edge) / WALL_CELL).ceil() as usize + 1, ((b.z1 - b.z0 + 2.0 * edge) / WALL_CELL).ceil() as usize + 1);
-        let at = |i: usize, j: usize| (b.x0 - edge + i as f64 * WALL_CELL, b.z0 - edge + j as f64 * WALL_CELL);
-        if self.row >= nz {
-            return true;
-        }
-        let j = self.row;
-        let past = |(x, z): (f64, f64)| {
-            let d = f.distance(x, z);
-            // Far from any wall the sign is all that counts.
-            if !(0.0..=WALL_MAX).contains(&d) { d.signum() * 100.0 } else { d - f.wall(x, z, &f.shares(x, z, d)) }
-        };
-        let next: Vec<f64> = (0..nx).map(|i| past(at(i, j))).collect();
-        let last = std::mem::replace(&mut self.field, next);
-        self.row += 1;
-        if last.is_empty() {
-            return false;
-        }
-        for i in 0..nx - 1 {
-            let quad = [(at(i, j - 1), last[i]), (at(i, j), self.field[i]), (at(i + 1, j), self.field[i + 1]), (at(i + 1, j - 1), last[i + 1])];
-            for tri in [[0, 1, 2], [0, 2, 3]] {
-                let v = tri.map(|k| quad[k]);
-                let mut cut = Vec::with_capacity(2);
-                for e in 0..3 {
-                    let ((p, a), (q, c)) = (v[e], v[(e + 1) % 3]);
-                    if (a < 0.0) != (c < 0.0) {
-                        // Halve the way from the inside out, the same from both sides of an edge.
-                        let (mut near, mut far) = if a < 0.0 { (p, q) } else { (q, p) };
-                        for _ in 0..7 {
-                            let mid = ((near.0 + far.0) * 0.5, (near.1 + far.1) * 0.5);
-                            *(if past(mid) < 0.0 { &mut near } else { &mut far }) = mid;
-                        }
-                        cut.push(near);
-                    }
-                }
-                if let [a, c] = cut[..] {
-                    let p = |q: (f64, f64), y| DVec3::new(q.0, y, q.1);
-                    self.walls.extend([p(a, WALL_BOTTOM), p(c, WALL_BOTTOM), p(c, WALL_TOP), p(a, WALL_BOTTOM), p(c, WALL_TOP), p(a, WALL_TOP)]);
-                }
-            }
-        }
-        if self.row >= nz {
-            self.keep_the_ring();
-        }
-        self.row >= nz
-    }
-
-    /// Drops the loops the fence line makes round a stray bump, and keeps the one round
-    /// the world.
-    fn keep_the_ring(&mut self) {
-        let key = |p: DVec3| ((p.x * 100.0).round() as i64, (p.z * 100.0).round() as i64);
-        let mut next: HashMap<_, Vec<usize>> = HashMap::new();
-        for (k, q) in self.walls.chunks(6).enumerate() {
-            next.entry(key(q[0])).or_default().push(k);
-            next.entry(key(q[1])).or_default().push(k);
-        }
-        let mut met = vec![false; self.walls.len() / 6];
-        let mut ring = Vec::new();
-        for first in 0..met.len() {
-            let mut found = Vec::new();
-            let mut todo = vec![first];
-            while let Some(k) = todo.pop() {
-                if !std::mem::replace(&mut met[k], true) {
-                    found.push(k);
-                    todo.extend([0, 1].iter().flat_map(|e| &next[&key(self.walls[k * 6 + e])]));
-                }
-            }
-            if found.len() > ring.len() {
-                ring = found;
-            }
-        }
-        ring.sort_unstable();
-        self.walls = ring.iter().flat_map(|k| self.walls[k * 6..k * 6 + 6].iter().copied()).collect();
     }
 }
 

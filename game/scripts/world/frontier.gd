@@ -2,8 +2,9 @@ class_name Frontier
 extends Node3D
 ## The natural edge of the world: a sea coast, cliffs, mountains, forest, a lake and a
 ## canyon wrapped round the runway, the lot and the circuit's landscape. The shape comes
-## from racer_core::frontier, so it fits any drawn track. This builds its meshes, its solid
-## ground and the invisible walls, and answers how far out a car is (see BoundsGuard).
+## from racer_core::frontier, so it fits any drawn track. This builds its meshes and its solid
+## ground, and answers how far out a car is (see BoundsGuard). No invisible wall holds a car
+## in: rock faces, the canyon and deep water do.
 
 ## Shared by the biomes() arrays.
 enum Biome { COAST, SEA_CLIFF, MOUNTAIN, FOREST, LAKE, CANYON }
@@ -27,6 +28,7 @@ var water_material: ShaderMaterial
 var _shapes: Array[Shape3D] = []
 var scatter: FrontierScatter
 var shore: FrontierShore
+var wake: FrontierWake
 var _night := false
 
 
@@ -50,9 +52,6 @@ func build(landscape: Rect2, pacer: BuildPacer = null) -> void:
 		_body("FrontierGround%d" % i, native.ground_piece(i), Car.GROUND_LAYER, pacer != null)
 		if pacer != null and pacer.due():
 			await pacer.frame()
-	_body("FrontierWalls", native.wall_faces(), Car.WALL_LAYER, pacer != null)
-	if pacer != null and pacer.due():
-		await pacer.frame()
 	var meadow := ProvingGround.meadow(native.meadow_faces())
 	var track := get_parent() as RaceTrack
 	var home := tended(landscape)
@@ -75,6 +74,8 @@ func _materials() -> void:
 	land_material.set_shader_parameter("noise_map", noise)
 	water_material = ShaderMaterial.new()
 	water_material.set_shader_parameter("noise_map", noise)
+	wake = FrontierWake.new(water_material)
+	add_child(wake)
 	_shade()
 
 
@@ -152,7 +153,7 @@ func _show(title: String, mesh: ArrayMesh, material: Material) -> void:
 	add_child(mi)
 
 
-## The solid ground and the walls, for a worker to cook (see RaceTrack.prepare_terrain_space).
+## The solid ground, for a worker to cook (see RaceTrack.prepare_terrain_space).
 func shapes() -> Array[Shape3D]:
 	return _shapes
 
@@ -165,11 +166,11 @@ func _body(title: String, faces: PackedVector3Array, layer: int, cook: bool) -> 
 	body.collision_layer = layer
 	body.collision_mask = 0
 	var shape := ConcavePolygonShape3D.new()
-	if layer == Car.WALL_LAYER:
-		shape.backface_collision = true
-		# Like the barriers: a fast car slides along instead of climbing.
-		body.physics_material_override = PhysicsMaterial.new()
-		body.physics_material_override.friction = Playground.WALL_FRICTION
+	# The scanned rocks are shells with thin places.
+	shape.backface_collision = layer == Car.WALL_LAYER
+	# Rock takes speed off a car that scrapes along it, but doesn't let it climb.
+	body.physics_material_override = PhysicsMaterial.new()
+	body.physics_material_override.friction = Playground.WALL_FRICTION
 	shape.set_faces(faces)
 	_shapes.append(shape)
 	if cook:

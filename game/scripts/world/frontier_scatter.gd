@@ -1,6 +1,6 @@
 class_name FrontierScatter
 extends RefCounted
-## Trees and boulders on the Frontier's land, just outside its invisible walls. Seeded, and
+## Trees and boulders on the Frontier's land, just beyond the edge a car can reach. Seeded, and
 ## static: one MultiMesh for each occupied tile and nothing to do per frame. The desktop's
 ## upper tiers grow the front rows from the circuit's 3D trees (tools/frontier/woods.gd).
 
@@ -17,10 +17,10 @@ const LITE_ROCKS := 420
 ## Low scrub on the open ground, where a car can brush through it.
 const MAX_SCRUB := 2600
 const LITE_SCRUB := 700
-## Trees and boulders keep this far outside the wall.
+## Trees and boulders keep this far beyond the edge.
 const CLEAR := 2.0
 const TREELINE := 260.0
-## Trees up to this far outside the wall are close enough to look at.
+## Trees up to this far beyond the edge are close enough to look at.
 const NEAR := 90.0
 
 ## A tree, bush or boulder. `kind` is a tree's chance of being a conifer or a rock's share
@@ -126,13 +126,13 @@ func _cell(corner: Vector2, d: float, rng: RandomNumberGenerator) -> void:
 	var f := frontier
 	var mid := corner + Vector2.ONE * CELL * 0.5
 	var b := f.native.biomes(mid.x, mid.y)
-	var wall := f.native.wall_at(mid.x, mid.y)
-	if d < wall + CELL and b[Frontier.Biome.COAST] < 0.5:
+	var reach := f.native.edge_at(mid.x, mid.y)
+	if d < reach + CELL and b[Frontier.Biome.COAST] < 0.5:
 		_open_ground(corner, b, rng)
-	if d < wall - CELL:
+	if d < reach - CELL:
 		return
 	# The front rows hide what is behind them, so the woods thin out with distance.
-	var out := maxf(d - wall, 0.0)
+	var out := maxf(d - reach, 0.0)
 	var edge := out < NEAR
 	var deep := 1.0 - smoothstep(130.0, 520.0, out) * (0.9 if _light else 0.8)
 	var wild := b[Frontier.Biome.FOREST] * deep
@@ -182,13 +182,13 @@ func _open_ground(corner: Vector2, b: PackedFloat32Array, rng: RandomNumberGener
 		for i in rng.randi_range(2, 5 if _light else 9):
 			var q := p + Vector2.from_angle(rng.randf() * TAU) * rng.randf() * 7.0
 			var d := f.native.distance(q.x, q.y)
-			if d < f.native.wall_at(q.x, q.y) and _paved.all(func(r: Rect2) -> bool: return not r.grow(9.0).has_point(q)):
+			if d < f.native.edge_at(q.x, q.y) and _paved.all(func(r: Rect2) -> bool: return not r.grow(9.0).has_point(q)):
 				found.append(q)
 		_place(found, b, rng, scrub, true)
 
 
 func _outside(p: Vector2) -> bool:
-	return frontier.native.distance(p.x, p.y) > frontier.native.wall_at(p.x, p.y) + CLEAR
+	return frontier.native.distance(p.x, p.y) > frontier.native.edge_at(p.x, p.y) + CLEAR
 
 
 ## Keeps the plants on ground that suits them.
@@ -285,7 +285,7 @@ static func _show(parent: Node3D, title: String, batch: MultiMesh, light: bool) 
 ## Height in metres. A bush on open ground stays under a car's bonnet.
 func tall(v: Plant, rng: RandomNumberGenerator) -> float:
 	if v.bush:
-		var free := frontier.native.distance(v.at.x, v.at.z) < frontier.native.wall_at(v.at.x, v.at.z)
+		var free := frontier.native.distance(v.at.x, v.at.z) < frontier.native.edge_at(v.at.x, v.at.z)
 		return lerpf(0.5, 1.1, v.vigour) if free else lerpf(1.2, 4.2, v.vigour)
 	return lerpf(4.0, 21.0, v.vigour) * rng.randf_range(0.85, 1.15)
 

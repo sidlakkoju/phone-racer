@@ -8,6 +8,9 @@ const MAX_STEP := 3.0
 const LIFT := 0.02
 const SLIP_START := 1.2
 const LOCK_START := 1.4
+## Sand takes a rut from any tyre that rolls over it, drawn in longer pieces.
+const RUT_STEP := 0.45
+const RUT_WIDTH := 1.35
 
 var cars: Callable
 
@@ -63,6 +66,9 @@ func _track_car(car: Car) -> void:
 			var lateral := absf(tan(w.slip_angle)) / maxf(tan(deg_to_rad(t.peak_slip_angle_deg)), 0.01)
 			strength = maxf(clampf((ratio - LOCK_START) / 2.5, 0.0, 1.0), clampf((lateral - SLIP_START) / 1.2, 0.0, 1.0))
 			strength = maxf(strength, clampf((w.grip_usage - 1.15) / 0.8, 0.0, 1.0) * 0.6)
+		var rut := w.grounded and w.sand > 0.25 and w.depth <= 0.0 and w.load > 200.0
+		if rut:
+			strength = clampf(0.35 + w.sunk * 9.0, 0.0, 1.0) * smoothstep(0.25, 0.6, w.sand)
 		if strength <= 0.02:
 			prev[i] = null
 			continue
@@ -73,17 +79,18 @@ func _track_car(car: Car) -> void:
 		var a: Vector3 = prev[i][0]
 		var seg := p - a
 		var len := seg.length()
-		if len < MIN_STEP:
+		if len < (RUT_STEP if rut else MIN_STEP):
 			continue
 		if len > MAX_STEP:
 			prev[i] = [p, strength]
 			continue
-		_emit(a, p, w.normal, (strength + float(prev[i][1])) * 0.5, w.width if w.width > 0.0 else 0.26)
+		var width := w.width if w.width > 0.0 else 0.26
+		_emit(a, p, w.normal, (strength + float(prev[i][1])) * 0.5, width * RUT_WIDTH if rut else width, 1.0 + w.damp if rut else 0.0)
 		prev[i] = [p, strength]
 	_last[id] = prev
 
 
-func _emit(a: Vector3, b: Vector3, n: Vector3, strength: float, width: float) -> void:
+func _emit(a: Vector3, b: Vector3, n: Vector3, strength: float, width: float, sand := 0.0) -> void:
 	var along := b - a
 	var len := along.length()
 	var z := along / len
@@ -92,7 +99,7 @@ func _emit(a: Vector3, b: Vector3, n: Vector3, strength: float, width: float) ->
 	var basis := Basis(x * width, y, z * (len + 0.04))
 	var mm := multimesh
 	mm.set_instance_transform(_next, Transform3D(basis, (a + b) * 0.5))
-	mm.set_instance_custom_data(_next, Color(_clock, strength, randf(), 0.0))
+	mm.set_instance_custom_data(_next, Color(_clock, strength, randf(), sand))
 	_next = (_next + 1) % CAPACITY
 	_filled = mini(_filled + 1, CAPACITY)
 	mm.visible_instance_count = _filled

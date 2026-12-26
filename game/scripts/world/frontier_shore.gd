@@ -182,7 +182,7 @@ func _solid(pacer: BuildPacer) -> void:
 	var tiles := {}
 	for r in rocks:
 		var p := r.pose.origin
-		if _frontier.native.distance(p.x, p.z) > _frontier.native.wall_at(p.x, p.z) + 30.0:
+		if _frontier.native.distance(p.x, p.z) > _frontier.native.edge_at(p.x, p.z) + 30.0:
 			continue
 		if not faces.has(r.kind):
 			faces[r.kind] = _mesh(LITE_DIR, r.kind + "_solid").get_faces()

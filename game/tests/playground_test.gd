@@ -94,7 +94,7 @@ func _check_ground(pg: Playground) -> void:
 			bare += int(layers == 0)
 			twice += int(layers > 1)
 			count += 1
-		if d < land.native.wall_at(p.x, p.y):
+		if d < land.native.edge_at(p.x, p.y):
 			var ray := PhysicsRayQueryParameters3D.create(Vector3(p.x, 300, p.y), Vector3(p.x, -100, p.y), Car.GROUND_LAYER)
 			hollow += int(space.intersect_ray(ray).is_empty())
 	_check(count > 800 and bare == 0, "grass or pavement covers all the flat ground (%d of %d bare)" % [bare, count])

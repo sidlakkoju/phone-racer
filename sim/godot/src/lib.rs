@@ -533,8 +533,8 @@ fn aero_mode(index: i64) -> AeroMode {
     }
 }
 
-pub const OUT_HEADER: usize = 23;
-pub const OUT_WHEEL: usize = 24;
+pub const OUT_HEADER: usize = 25;
+pub const OUT_WHEEL: usize = 28;
 
 #[derive(GodotClass)]
 #[class(base=RefCounted)]
@@ -731,6 +731,12 @@ impl NativeCar {
         self.track = track.and_then(|t| t.bind().track.clone());
     }
 
+    /// The country round the circuit, for its sand and water (see NativeFrontier).
+    #[func]
+    fn set_land(&mut self, land: Option<Gd<frontier_bind::NativeFrontier>>) {
+        self.car.land = land.and_then(|l| l.bind().land.clone());
+    }
+
     #[func]
     fn save_state(&mut self, frame: i64, capacity: i64) {
         while self.history.back().is_some_and(|h| h.0 >= frame) {
@@ -851,6 +857,8 @@ impl NativeCar {
         o[20] = c.aero.mode as u8 as f64;
         o[21] = low;
         o[22] = brake;
+        o[23] = c.afloat;
+        o[24] = c.filled;
         for k in 0..4 {
             let w = &c.wheels[k];
             let b = OUT_HEADER + k * OUT_WHEEL;
@@ -878,6 +886,10 @@ impl NativeCar {
             o[b + 21] = w.normal.x;
             o[b + 22] = w.normal.y;
             o[b + 23] = w.normal.z;
+            o[b + 24] = w.depth;
+            o[b + 25] = w.sunk;
+            o[b + 26] = w.footing.sand;
+            o[b + 27] = w.footing.damp;
         }
         self.out.clone()
     }
@@ -890,6 +902,7 @@ fn surface_code(s: Surface) -> i64 {
         Surface::Curb => 1,
         Surface::Grass => 2,
         Surface::Gravel => 3,
+        Surface::Sand => 4,
     }
 }
 

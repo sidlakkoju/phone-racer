@@ -74,7 +74,7 @@ func _physics_process(delta: float) -> void:
 	var gravel_buzz := f.gravel * (1.0 - f.curb)
 	p.encode_float(28, maxf(f.curb, gravel_buzz * 0.7) * tuning.curb_feel * m)
 	p.encode_float(32, f.curb_hz if f.curb >= gravel_buzz * 0.7 else _gravel_hz())
-	p.encode_float(36, maxf(f.grass, f.gravel) * tuning.curb_feel * m)
+	p.encode_float(36, f.loose() * tuning.curb_feel * m)
 	p.encode_float(40, f.road_texture * tuning.bump_feel * m)
 	p.encode_float(44, f.rpm_norm)
 	p.encode_float(48, tuning.engine_feel * m * (0.25 + 0.75 * f.throttle) if f.speed_kmh > 0.5 or f.throttle > 0.05 else tuning.engine_feel * m * 0.15)
@@ -145,7 +145,7 @@ func frame() -> Dictionary:
 		"lock": f.lock * tuning.slip_feel * m,
 		"curb": maxf(f.curb, gravel_buzz * 0.7) * tuning.curb_feel * m,
 		"curb_hz": f.curb_hz if f.curb >= gravel_buzz * 0.7 else _gravel_hz(),
-		"grass": maxf(f.grass, f.gravel) * tuning.curb_feel * m,
+		"grass": f.loose() * tuning.curb_feel * m,
 		"rpm": f.rpm_norm,
 		"engine": tuning.engine_feel * m * (0.25 + 0.75 * f.throttle) if f.speed_kmh > 0.5 or f.throttle > 0.05 else tuning.engine_feel * m * 0.15,
 		"bump_count": _felt(0, f.bump_count),

@@ -16,7 +16,9 @@ const ROAD := 13
 const GRAVEL := 14
 const GRAVEL_SLOW := 15
 const GRAVEL_SPRAY := 16
-const COUNT := 17
+const SAND := 17
+const WATER := 18
+const COUNT := 19
 
 const ENGINE_LEVEL := 0.85
 const SCRUB_LEVEL := 0.48
@@ -27,6 +29,8 @@ const HISS_LEVEL := 0.45
 const GRASS_LEVEL := 0.7
 const GRAVEL_LEVEL := 0.85
 const GRAVEL_SPRAY_LEVEL := 2.6
+const SAND_LEVEL := 0.75
+const WATER_LEVEL := 1.0
 const CURB_LEVEL := 0.8
 const WIND_LOW_LEVEL := 0.5
 const WIND_HIGH_LEVEL := 0.42
@@ -80,6 +84,7 @@ var _landing_count := 0
 var _curb_hits := 0
 var _offtrack_count := 0
 var _rejoin_count := 0
+var _splash_count := 0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -101,6 +106,8 @@ func _init() -> void:
 	_add("gravel", "Surface", 0.0)
 	_add("gravel_slow", "Surface", 0.0)
 	_add("gravel_spray", "Surface", 0.0)
+	_add("sand", "Surface", 0.0)
+	_add("water", "Surface", 0.0)
 	gain.resize(COUNT)
 	pitch.resize(COUNT)
 	pitch.fill(1.0)
@@ -145,6 +152,7 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 		_curb_hits = f.curb_hits
 		_offtrack_count = f.offtrack_count
 		_rejoin_count = f.rejoin_count
+		_splash_count = f.splash_count
 		rpm = f.rpm
 
 	var slew := (22000.0 if f.shifting else 12000.0) * dt
@@ -313,6 +321,11 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 	var spray_g := sqrt(f.gravel) * pow(clampf(spray_v / 100.0, 0.0, 1.2), 1.5) * (0.35 + 0.65 * gravel_slip)
 	_follow(GRAVEL_SPRAY, spray_g * GRAVEL_SPRAY_LEVEL, dt, 0.02, 0.15)
 	pitch[GRAVEL_SPRAY] = clampf((700.0 + 60.0 * spray_v) / 5000.0, 0.25, 1.2)
+	# Sand: a soft swish that swells and brightens where the tyres slip.
+	_follow(SAND, sqrt(f.sand) * (0.22 + 0.4 * minf(1.0, sn * 2.5) + 0.6 * gravel_slip * clampf(spray_v / 50.0, 0.0, 1.0)) * SAND_LEVEL, dt, 0.04, 0.15)
+	pitch[SAND] = 0.72 + 0.25 * minf(1.0, sn * 2.0) + 0.3 * gravel_slip * clampf(spray_v / 70.0, 0.0, 1.0)
+	_follow(WATER, pow(f.water, 0.7) * WATER_LEVEL, dt, 0.03, 0.25)
+	pitch[WATER] = 0.7 + 0.5 * f.water
 	var curb_g := minf(1.0, sqrt(f.curb * 2.0)) * CURB_LEVEL
 	var hz := clampf(f.curb_hz, 4.0, 260.0)
 	var rates := SfxSynth.CURB_RATES
@@ -340,7 +353,7 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 	pitch[WIND_LOW] = 0.8 + 0.55 * sn
 	_follow(WIND_HIGH, pow(sn, 2.1) * (1.0 + 0.25 * hood) * (1.0 - 0.6 * cabin) * WIND_HIGH_LEVEL * ambience_duck, dt, 0.1, 0.1)
 	pitch[WIND_HIGH] = 0.75 + 0.6 * sn
-	_follow(ROAD, pow(f.road_texture, 0.75) * (1.0 - _air) * (1.0 - 0.7 * maxf(f.grass, f.gravel)) * (1.0 + 0.2 * hood + 0.35 * cabin + 0.15 * bumper) * ROAD_LEVEL * ambience_duck, dt, 0.05, 0.05)
+	_follow(ROAD, pow(f.road_texture, 0.75) * (1.0 - _air) * (1.0 - 0.7 * maxf(maxf(f.grass, f.gravel), maxf(f.sand, f.water))) * (1.0 + 0.2 * hood + 0.35 * cabin + 0.15 * bumper) * ROAD_LEVEL * ambience_duck, dt, 0.05, 0.05)
 	pitch[ROAD] = 0.55 + 1.2 * f.road_texture
 
 	engine_gain = ENGINE_LEVEL * (1.0 - ducking * slide) * (1.0 + 0.12 * hood + 0.08 * cabin)
@@ -356,6 +369,9 @@ func step(f: CarFeedback, car: Car, dt: float) -> void:
 	if f.curb_hits != _curb_hits:
 		_curb_hits = f.curb_hits
 		_event("curb_hit_%d" % (_rng.randi() % 3), 0.5 + 0.5 * clampf(sn * 2.5, 0.0, 1.0), _rng.randf_range(0.94, 1.06), "Impacts")
+	if f.splash_count != _splash_count:
+		_splash_count = f.splash_count
+		_event("splash_%d" % (_rng.randi() % 2), 0.25 + 0.75 * f.splash, _rng.randf_range(0.92, 1.08) * (1.2 - 0.3 * f.splash), "Impacts")
 	if f.offtrack_count != _offtrack_count:
 		_offtrack_count = f.offtrack_count
 		_event("offtrack", 0.6 + 0.4 * clampf(sn * 2.5, 0.0, 1.0), _rng.randf_range(0.95, 1.05), "Impacts")

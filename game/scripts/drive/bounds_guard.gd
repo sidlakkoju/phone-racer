@@ -1,37 +1,39 @@
 class_name BoundsGuard
 extends Node
-## Watches one car. When it leaves the playable world, over the walls, into deep water, down
-## the gorge or through the ground, the view fades to black, `respawn` puts the car back on
-## the road and the view fades in again. Split screen can make one for each player.
+## Watches one car. Nothing invisible holds it in: the land does. When it ends up where it
+## can't drive on, afloat or sunk, down the gorge, up on the rocks, stuck or through the
+## ground, the view fades to black, `respawn` puts the car back on the road and the view
+## fades in again. Split screen can make one for each player.
 
 enum { WATCH, CLOSING, RETURNING }
 
 const FADE_OUT := 0.35
 const FADE_IN := 0.45
-## Metres past the invisible wall that count as out, and that are too far for any grace.
-const PAST_WALL := 12.0
-const FAR_PAST := 60.0
-## No wall stands nearer than this, as a frontier distance.
-const WALLS_FROM := 40.0
-## Seconds allowed: over the wall, in the water or the gorge, and under the ground.
-const GRACE_OVER := 1.0
-const GRACE_SUNK := 0.4
+## Metres past the edge of the land a car can drive that count as out, and that are too far
+## for any grace. The ground is solid to 170 m.
+const PAST_EDGE := 12.0
+const FAR_PAST := 140.0
+## The land closes nowhere nearer than this, as a frontier distance.
+const EDGE_FROM := 40.0
+## Seconds allowed: in the air past the edge, standing on the rocks there, afloat, under
+## water or in the gorge, under the ground, and going nowhere.
+const GRACE_OVER := 1.6
+const GRACE_UP := 2.5
+const GRACE_AFLOAT := 5.5
+const GRACE_SUNK := 0.8
 const GRACE_UNDER := 0.15
-## Water this deep is too much, for a car whose origin rides this high over the ground.
-const WADE := 0.8
-const RIDE_HEIGHT := 0.46
+const GRACE_STUCK := 4.0
+## Afloat: this much of the hull is wet and no wheel touches. Sunk: this deep, over the roof.
+const AFLOAT := 0.3
+const SUNK := 1.3
 ## How deep in the canyon there is no way back up.
 const GORGE := -7.0
 ## Under the exact ground height by this much. The land's mesh is coarser than its height.
 const UNDER := 3.0
 const UNDER_LAND := 8.0
-## The ground is soft before a wall. It slows a car steadily (m/s²) to a speed (m/s) that
-## leaves it on its wheels when it hits, pulls no harder than SOFT_MOST and starts
-## SOFT_FROM metres before the wall.
-const SOFT := 24.0
-const SAFE_HIT := 26.0
-const SOFT_MOST := 50.0
-const SOFT_FROM := 78.0
+## Stuck, out in the country: on its side or roof, or slower than this (m/s) with a pedal down.
+const CRAWL := 0.6
+const TIPPED := 0.35
 const LIMIT := Vector3(20000, 3000, 20000)
 const TOP_SPEED := 1000.0
 ## A race rescue waits for a gap in the traffic. Show the picture again after this long.
@@ -130,46 +132,28 @@ func _grace() -> float:
 	var d := land.distance(p.x, p.z) if land != null else -1.0
 	if d <= 0.0:
 		return GRACE_UNDER if p.y < track.surface_height(p.x, p.z) - UNDER else INF
-	if d > WALLS_FROM:
-		var past := d - land.wall_at(p.x, p.z)
-		if past > FAR_PAST:
-			return 0.0
-		if past > PAST_WALL:
-			return GRACE_OVER
-	if p.y < NativeFrontier.water_level() - WADE + RIDE_HEIGHT:
+	if p.y < NativeFrontier.water_level() - SUNK:
 		return GRACE_SUNK
+	var touching := car.wheels.any(func(w: Car.Wheel) -> bool: return w.grounded)
+	if car.afloat > AFLOAT and not touching:
+		return GRACE_AFLOAT
 	if p.y < GORGE and land.biomes(p.x, p.z)[Frontier.Biome.CANYON] > 0.5:
 		return GRACE_SUNK
-	return GRACE_UNDER if p.y < land.height(p.x, p.z) - UNDER_LAND else INF
+	if p.y < land.height(p.x, p.z) - UNDER_LAND:
+		return GRACE_UNDER
+	if d > EDGE_FROM:
+		var past := d - land.edge_at(p.x, p.z)
+		if past > FAR_PAST:
+			return 0.0
+		if past > PAST_EDGE and car.afloat <= 0.0:
+			return GRACE_UP if touching else GRACE_OVER
+	return GRACE_STUCK if _stuck() else INF
 
 
-## Slows a car on the ground that is heading for a wall too fast.
-func _soften(delta: float) -> void:
-	var v := car.linear_velocity
-	if v.length_squared() < SAFE_HIT * SAFE_HIT or track.frontier == null:
-		return
-	var land: NativeFrontier = track.frontier.native
-	var p := car.global_position
-	var d := land.distance(p.x, p.z)
-	if d <= 0.0 or p.y > land.height(p.x, p.z) + 2.0:
-		return
-	# The wall may bend toward the car, so look along its path.
-	var way := v.normalized()
-	var ahead := 0.0
-	var outward := 0.0
-	while true:
-		var q := p + way * ahead
-		var out := land.distance(q.x, q.z)
-		outward = (land.distance(q.x + v.x * 0.1, q.z + v.z * 0.1) - out) * 10.0
-		if out > land.wall_at(q.x, q.z) - 1.0:
-			break
-		ahead += 6.0
-		if ahead > SOFT_FROM:
-			return
-	var most := sqrt(SAFE_HIT * SAFE_HIT + 2.0 * SOFT * maxf(ahead - 6.0, 0.0))
-	var speed := v.length()
-	if outward > SAFE_HIT and speed > most:
-		car.apply_central_force(-way * minf((speed - most) / delta, SOFT_MOST) * car.mass)
+func _stuck() -> bool:
+	if car.linear_velocity.length_squared() > CRAWL * CRAWL:
+		return false
+	return car.global_basis.y.y < TIPPED or (not car.hold and maxf(car.input_throttle, car.input_brake) > 0.4)
 
 
 func _physics_process(delta: float) -> void:
@@ -189,11 +173,11 @@ func _physics_process(delta: float) -> void:
 		car.reset_to(_sane_pose)
 		_black = 1.0
 		bring_back()
-	_soften(delta)
 	match _state:
 		WATCH:
 			var grace := _grace()
-			_out_for = _out_for + delta if grace < INF else 0.0
+			# Bobbing off the bottom for a moment doesn't start the count again.
+			_out_for = _out_for + delta if grace < INF else maxf(_out_for - delta * 4.0, 0.0)
 			if _out_for > grace:
 				_state = CLOSING
 		CLOSING:

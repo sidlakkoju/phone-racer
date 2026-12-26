@@ -34,7 +34,7 @@ func _views() -> Array:
 		["canyon", _out(Vector2(b.position.x, mid.y), Vector2(-1, 0), 22.0), 2.5, Vector3(b.position.x - 500, 0, mid.y - 260)],
 		["runway_canyon", Vector2(-2300, -690), 2.2, Vector3(-3300, 20, -420)],
 		["near_shore", _out(Vector2(-300, -760), Vector2(-0.3, -1), 150.0), 1.4, Vector3(-900, -16, -1060)],
-		["near_rock", _out(Vector2(b.end.x, mid.y), Vector2(1, 0), 112.0), 1.6, Vector3(b.end.x + 420, 70, mid.y - 160)],
+		["near_rock", _out(Vector2(b.end.x, mid.y), Vector2(1, 0), 12.0), 1.6, Vector3(b.end.x + 420, 70, mid.y - 160)],
 		["near_forest", _out(Vector2(b.end.x, b.end.y), Vector2(1, 1), 28.0), 1.6, Vector3(b.end.x + 220, 12, b.end.y + 60)],
 		["near_canyon", _out(Vector2(b.position.x, mid.y), Vector2(-1, 0), 36.0), 1.8, Vector3(b.position.x - 260, -6, mid.y - 160)],
 		["near_lake", _out(Vector2(mid.x, b.end.y), Vector2(0, 1), 105.0), 1.8, Vector3(mid.x + 160, -18, b.end.y + 420)],

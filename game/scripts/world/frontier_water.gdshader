@@ -13,7 +13,54 @@ global uniform float world_time;
 uniform float haze = 0.4;
 uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
 
+// Cars in the water (see frontier_wake.gd): where they have pushed it (x, z, when, how
+// hard), their hulls (x, z, heading) and (half width, half length, speed, how deep in).
+// Nothing is worked out beyond wake_box.
+#ifdef FRONTIER_HD
+#define WAKE_DROPS 28
+#define WAKE_DISC 0.8
+#else
+#define WAKE_DROPS 12
+// Fewer drops lie farther apart.
+#define WAKE_DISC 1.5
+#endif
+uniform float wake_now = 0.0;
+uniform vec4 wake_box = vec4(1e9);
+uniform vec4 wake_drops[28];
+uniform vec4 hull_at[4];
+uniform vec4 hull_size[4];
+// Height of the floor over the water, its rise forward and to the right, and how upright.
+uniform vec4 hull_lean[4];
+uniform int hulls = 0;
+
 varying vec3 world_pos;
+
+// Slope of the water in xy, churned water in z.
+vec3 wake(vec2 p) {
+	vec3 sum = vec3(0.0);
+	for (int i = 0; i < WAKE_DROPS; i++) {
+		vec4 d = wake_drops[i];
+		if (d.w <= 0.0) {
+			continue;
+		}
+		float age = wake_now - d.z;
+		vec2 off = p - d.xy;
+		float r = max(length(off), 0.01);
+		float front = 0.7 + 1.7 * age;
+		float wide = 0.45 + 0.24 * age;
+		float x = (r - front) / wide;
+		if (x < 3.0) {
+			float fade = d.w * (1.0 - smoothstep(1.5, 6.0, age));
+			// A short train of waves behind the leading ring.
+			float train = exp(-x * x * (x > 0.0 ? 1.6 : 0.42));
+			sum.xy += off / r * (cos(x * 3.4) * train * fade * smoothstep(0.0, 0.25, age) / (0.75 + 0.33 * age));
+			float disc = WAKE_DISC + 0.42 * age;
+			// Drops lie close together, so the most churned one counts.
+			sum.z = max(sum.z, d.w * exp(-r * r / (disc * disc)) * exp(-age * 0.75));
+		}
+	}
+	return sum;
+}
 
 void vertex() {
 	world_pos = VERTEX;
@@ -49,6 +96,32 @@ void fragment() {
 	amount *= 0.62 + 0.75 * gust.g;
 #endif
 	tilt *= amount;
+	// By a car: rings and foam, a wave piled against its nose, and no water in its cabin.
+	float churn = 0.0;
+	if (all(greaterThan(p, wake_box.xy)) && all(lessThan(p, wake_box.zw))) {
+		vec3 w = wake(p);
+		churn = w.z * (0.55 + 0.9 * swell.g);
+		for (int i = 0; i < hulls; i++) {
+			vec4 at = hull_at[i];
+			vec4 size = hull_size[i];
+			vec2 off = p - at.xy;
+			vec2 q = vec2(off.x * -at.w + off.y * at.z, dot(off, at.zw));
+			vec2 rim = abs(q) - size.xy + 0.35;
+			float gap = length(max(rim, 0.0)) + min(max(rim.x, rim.y), 0.0) - 0.35;
+			vec4 lean = hull_lean[i];
+			float floor_ = lean.x + lean.y * q.y + lean.z * q.x;
+			if (size.w > 0.1 && gap < -0.07 && floor_ < -0.05 && floor_ > -0.75 && lean.w > 0.75) {
+				discard;
+			}
+			float way = q.y * sign(size.z);
+			float pace = min(abs(size.z) / 9.0, 1.0);
+			float nose = smoothstep(-0.2, 1.0, way / size.y) * pace * size.w;
+			vec2 out_ = off / max(length(off), 0.01);
+			w.xy += out_ * nose * 1.1 * exp(-max(gap, 0.0) * 1.5) * cos(max(gap, 0.0) * 4.2);
+			churn += exp(-max(gap, 0.0) * mix(7.0, 1.9, nose)) * (0.22 + 1.1 * nose) * max(size.w, 0.25 * pace);
+		}
+		tilt += w.xy * 0.42;
+	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(vec3(tilt.x, 1.0, tilt.y)), 0.0)).xyz);
 
 	// Sand shows through the shallows. Then the water's own colour takes over.
@@ -82,6 +155,16 @@ void fragment() {
 	float caps = smoothstep(0.665, 0.74, crest) * (0.3 + 0.7 * torn) * smoothstep(5.0, 12.0, depth) * sea;
 	foam = max(foam, caps * (1.0 - smoothstep(900.0, 2600.0, dist)) * 0.8);
 #endif
+	if (churn > 0.01) {
+		vec4 froth = texture(noise_map, p * 0.31 + t * vec2(0.011, -0.007));
+		vec4 bubbles = texture(noise_map, across * 0.9 - t * vec2(0.013, 0.009));
+		float web = lace(froth, bubbles);
+		// Fresh foam is a torn sheet. It thins to strings, then to scattered bubbles.
+		float torn_ = smoothstep(1.0 - 0.85 * min(churn, 1.0), 1.25 - 0.55 * min(churn, 1.0), web * 0.75 + froth.r * 0.3 + (bubbles.g - 0.5) * 0.35);
+		foam = max(foam, torn_ * (0.30 + 0.45 * min(churn, 1.0)));
+		// Air stirred into the water turns it pale and milky.
+		c = mix(c, vec3(0.17, 0.21, 0.19), min(churn, 1.0) * 0.28);
+	}
 	ALBEDO = thin_haze(mix(c, vec3(0.60, 0.63, 0.63), foam), dist, haze);
 	SPECULAR = 0.36;
 	ROUGHNESS = mix(mix(0.07, 0.23, smoothstep(40.0, 1500.0, dist)), 0.75, foam);
