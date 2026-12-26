@@ -2,6 +2,8 @@ extends SceneTree
 ## Bake the stock circuit and opening models. Web uses its base models,
 ## desktop and iOS use the detailed models when available.
 
+const WEB_PICK_TRIANGLES_PER_SURFACE := 1024
+
 
 func _initialize() -> void:
 	_bake.call_deferred()
@@ -33,7 +35,8 @@ func _bake() -> void:
 		return
 	for index in CarCatalog.LINEUP:
 		var def := CarCatalog.get_car(index).duplicate() as CarDefinition
-		if not desktop and def.model_file != "":
+		var web_model := not desktop and def.model_file != ""
+		if web_model:
 			def.detailed_model_path = ""
 		var path := def.geometry_path()
 		if path == "":
@@ -49,8 +52,13 @@ func _bake() -> void:
 		data.set_meta("shadow", mesh)
 		data.set_meta("shape", CarHull.shape_for(def, car.tuning))
 		data.set_meta("key", CarHull.bake_key(def, car.tuning))
-		if ios:
-			data.set_meta("pick_shapes", _pick_shapes(car))
+		# Only the web garage's interactive models need a picker at launch.
+		# The parked GT3 RS has no controls and selection loads a different model.
+		var picks := {}
+		if ios or (web_model and not car.model().actuators.controls().is_empty()):
+			picks = _pick_shapes(car, ios)
+		if ios or not picks.is_empty():
+			data.set_meta("pick_shapes", picks)
 		car.free()
 		if mesh == null or ResourceSaver.save(data, path, ResourceSaver.FLAG_COMPRESS) != OK:
 			push_error("Cannot bake " + def.id)
@@ -61,7 +69,7 @@ func _bake() -> void:
 			push_error("The baked hull didn't round-trip for " + def.id)
 			quit(1)
 			return
-		if ios and not _same_shapes(data.get_meta("pick_shapes"), saved.get_meta("pick_shapes", {})):
+		if data.has_meta("pick_shapes") and not _same_shapes(picks, saved.get_meta("pick_shapes", {})):
 			push_error("The pick shapes didn't round-trip for " + def.id)
 			quit(1)
 			return
@@ -73,13 +81,21 @@ func _bake() -> void:
 	quit()
 
 
-func _pick_shapes(car: Car) -> Dictionary:
+func _pick_shapes(car: Car, ios: bool) -> Dictionary:
 	var shapes := {}
-	# The wheels live alongside the model. Include hidden parts too, since
-	# their visibility can change between the showroom and the cockpit.
+	# The wheels live alongside the model. iOS also includes parts that can
+	# become visible in the cockpit. Keep those out of the web download.
 	for mi: MeshInstance3D in car.model().get_parent().find_children("*", "MeshInstance3D", true, false):
 		if mi.mesh == null or mi.mesh.resource_path == "" or shapes.has(mi.mesh.resource_path):
 			continue
+		if not ios:
+			if not mi.is_visible_in_tree():
+				continue
+			# WebGL reads buffers per surface, but download size grows with
+			# triangle count. Let the picker build denser meshes as usual.
+			var limit := WEB_PICK_TRIANGLES_PER_SURFACE * mi.mesh.get_surface_count()
+			if mi.mesh.get_faces().size() > 3 * limit:
+				continue
 		shapes[mi.mesh.resource_path] = mi.mesh.create_trimesh_shape()
 	return shapes
 

@@ -76,9 +76,14 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   they read.
 - `tools/web/bake_start.gd` runs in the web copy after import. It stores the
   generated circuit elevation, terrain and solid mask, and the opening models'
-  collision shapes and shadow meshes. The export compares the saved data with
-  the generated samples and hulls. Drawn tracks still build as usual, and a tune
-  that changes hull geometry uses the usual car hull builder.
+  collision shapes and shadow meshes. For interactive garage models it saves
+  exact pick triangles by resource path for visible meshes averaging at most
+  1,024 triangles per surface. This avoids many WebGL buffer reads on first
+  input while limiting the extra download. Denser meshes and the detailed
+  GT3 RS still build their pick shapes at runtime. The export checks that the
+  samples, hulls and pick triangles survive saving and loading. Drawn tracks
+  still build as usual, and a tune that changes hull geometry uses the usual
+  car hull builder.
 - Touch screens use the web profile with 2x MSAA. The canvas uses at most
   2x density and a 1080p screen area budget, down to 1x. This bounds the
   window and swap buffers even when 3D resolution is already limited.
