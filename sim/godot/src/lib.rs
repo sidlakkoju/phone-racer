@@ -749,6 +749,17 @@ impl NativeCar {
     }
 
     #[func]
+    fn trim_rewind_history(&mut self, through: i64) {
+        // A restart can cancel a hold on a capture frame. The flight HUD
+        // still reads that last sample until the next physics tick.
+        let mut latest = self.history.len().saturating_sub(1);
+        while latest > 0 && self.history[latest - 1].0 > through {
+            latest -= 1;
+            self.history.remove(latest);
+        }
+    }
+
+    #[func]
     fn load_state(&mut self, frame: i64) -> bool {
         while self.history.back().is_some_and(|h| h.0 > frame) {
             self.history.pop_back();

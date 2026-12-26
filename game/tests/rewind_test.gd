@@ -30,6 +30,33 @@ func _diff(a: Array, b: Array) -> float:
 	return worst
 
 
+func _check_scrub() -> void:
+	var time := drive.time
+	var a := time.displayed_frame()
+	var b := a + TimeControl.STRIDE
+	var newest := time.frame - time.frame % TimeControl.STRIDE
+	var t := (time.playhead - a) / TimeControl.STRIDE
+	var poses := _poses()
+	if t <= 0.0 or t >= 1.0 or time._history.back()["frame"] != b:
+		print("FAIL expected one interpolation sample ahead of the playhead")
+		errors += 1
+	for i in poses.size() - 1:
+		var expected := (recorded[a][i] as Vector3).lerp(recorded[b][i], t)
+		if expected.distance_to(poses[i]) > 0.001:
+			print("FAIL car %d lost its interpolated position" % i)
+			errors += 1
+	for car in time._cars():
+		if car._core.flight_telemetry(b, -1).is_empty() or not car._core.flight_telemetry(b + TimeControl.STRIDE, -1).is_empty():
+			print("FAIL native car history did not follow the playhead")
+			errors += 1
+	if drive.car._core.flight_telemetry(-1, newest).heights.size() != 1:
+		print("FAIL lost the live HUD sample in case a restart cancels rewind")
+		errors += 1
+	if drive.race.native.load_state(newest):
+		print("FAIL native race history still contains the abandoned future")
+		errors += 1
+
+
 func _physics_process(_delta: float) -> bool:
 	ticks += 1
 	var time := drive.time
@@ -51,6 +78,8 @@ func _physics_process(_delta: float) -> bool:
 			if not paused:
 				print("FAIL tree not paused while rewinding")
 				errors += 1
+			if hold_ticks == 30:
+				_check_scrub()
 			if hold_ticks == 240:
 				time.hold_rewind = false
 				phase = "release"

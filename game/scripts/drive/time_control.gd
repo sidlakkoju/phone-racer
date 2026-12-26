@@ -161,7 +161,26 @@ func _rewind_step(delta: float) -> void:
 	var rate := 1.0 if _held_for < FAST_AFTER else 2.0
 	var oldest := float(_history[0]["frame"])
 	playhead = maxf(playhead - rate * delta * TICKS, oldest)
-	_show(playhead)
+	var snap := _snapshot_at(playhead)
+	_trim_future(snap["frame"])
+	_show(playhead, snap)
+
+
+# The playhead only moves back during a hold. Keep the first newer sample for
+# interpolation and free the rest as we pass them, instead of all on release.
+func _trim_future(selected: int) -> void:
+	var keep := _history.size()
+	# Resuming can capture the same frame again. Keep every copy through selected.
+	while keep > 1 and _history[keep - 2]["frame"] > selected:
+		keep -= 1
+	if keep == _history.size():
+		return
+	_history.resize(keep)
+	var last: Dictionary = _history.back()
+	for car in last["cars"]:
+		if is_instance_valid(car):
+			car._core.trim_rewind_history(last["frame"])
+	drive.race.native.discard_states_after(last["frame"])
 
 
 func _finish_rewind() -> void:
@@ -174,13 +193,12 @@ func _finish_rewind() -> void:
 
 
 func _snapshot_at(head: float) -> Dictionary:
-	var best: Dictionary = {}
-	for s in _history:
+	# After trimming, the playhead is always near the end.
+	for i in range(_history.size() - 1, -1, -1):
+		var s := _history[i]
 		if float(s["frame"]) <= head + 0.5:
-			best = s
-		else:
-			break
-	return best
+			return s
+	return {}
 
 
 func _cars() -> Array[Car]:
@@ -198,6 +216,11 @@ func _capture() -> void:
 		car.save_state(frame, CAPACITY)
 		cars[car] = car.capture_state()
 	drive.race.save_state(frame)
+	# Repeated taps can fill the buffer with copies of one frame. Share
+	# identical copies between the first (interpolation) and newest (restore)
+	# without changing how many slots count towards the history limit.
+	if _history.size() >= 2 and _history[-2]["frame"] == frame and _history[-2] == _history[-1]:
+		_history[-1] = _history[-2]
 	_history.append({
 		"frame": frame,
 		"cars": cars,
@@ -208,8 +231,7 @@ func _capture() -> void:
 		_history.pop_front()
 
 
-func _show(head: float) -> void:
-	var a := _snapshot_at(head)
+func _show(head: float, a: Dictionary) -> void:
 	var i := _history.find(a)
 	var b: Dictionary = _history[i + 1] if i + 1 < _history.size() else a
 	var span := float(b["frame"]) - float(a["frame"])
