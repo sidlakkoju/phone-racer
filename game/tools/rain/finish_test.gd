@@ -19,6 +19,7 @@ func _check(ok: bool, description: String) -> void:
 func _run() -> void:
 	for id: String in ["roadster", "gt3rs"]:
 		await _car(id)
+	_lightweight_gt3()
 	_roadster_returns()
 	quit(1 if failed else 0)
 
@@ -183,6 +184,37 @@ func _surface(part: MeshInstance3D, key: String) -> Material:
 		if part.mesh.surface_get_material(i).resource_name == key:
 			return part.get_active_material(i)
 	return null
+
+
+func _lightweight_gt3() -> void:
+	var settings := Graphics.settings
+	Graphics.settings = Graphics.DEFAULT.duplicate()
+	var def := CarCatalog.find("gt3rs").duplicate() as CarDefinition
+	def.detailed_model_path = ""
+	var car := Showroom.parked_car(def, def.paint(0))
+	root.add_child(car)
+	var shell := car.model().scene
+	var cabin := shell.get_node("interior") as MeshInstance3D
+	var wing := shell.get_node("wing_main") as MeshInstance3D
+	var adapter := Finish.new()
+	adapter.fit(car)
+	adapter.update(true, true)
+	var faded := _surface(cabin, "carbon") as StandardMaterial3D
+	_check(faded.next_pass == null and _surface(wing, "carbon").next_pass == adapter.rain, "Lightweight GT3 keeps the cabin dry through the glass")
+	car.set_interior_view(true)
+	var trim := _surface(cabin, "carbon") as StandardMaterial3D
+	_check(trim != faded and trim.clearcoat_enabled and trim.next_pass == null, "Lightweight GT3 cockpit keeps clearcoat without beads")
+	car.set_interior_view(false)
+	Graphics.settings = Graphics.MAX.duplicate()
+	car.model().apply_graphics()
+	adapter.update(false, true)
+	adapter.update(true, true)
+	_check(_surface(cabin, "carbon").next_pass == null and _surface(wing, "carbon").next_pass == adapter.rain, "Lightweight GT3 keeps rain outside after reselection on Max")
+	adapter.update(true, false)
+	_check(_surface(wing, "carbon").next_pass == null, "Lightweight GT3 wing dries with the weather")
+	adapter.restore()
+	car.free()
+	Graphics.settings = settings
 
 
 # A second parked Roadster can wear another trim and be wet while the

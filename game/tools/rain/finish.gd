@@ -29,7 +29,7 @@ var exterior: ExteriorRain
 # Keep the trim for this shell across changes of focus. Exterior carbon
 # takes this car's rain pass, even when it shares a source with the cabin.
 var _interior := {}
-var _carbon := {}
+var _exterior_carbon := {}
 var _alloys := {}
 var _hardware: Detail
 
@@ -218,15 +218,19 @@ func _detail() -> void:
 				if key == "carbon":
 					beaded.append(layer)
 			elif key == "carbon" and (not roadster or mi.name.begins_with("body")):
-				if not _carbon.has(base):
+				# The lightweight GT3 uses the wing's carbon in the cabin.
+				# Both get clearcoat, but only exterior trim takes the rain pass.
+				var cabin := model._cabin.has(mi)
+				var finishes := _interior if cabin else _exterior_carbon
+				if not finishes.has(base):
 					var carbon := base.duplicate() as StandardMaterial3D
 					carbon.roughness = 0.36
 					carbon.clearcoat_enabled = true
 					carbon.clearcoat = 0.47
 					carbon.clearcoat_roughness = 0.23
-					_carbon[base] = carbon
-				layer = _carbon[base]
-				if not beaded.has(layer):
+					finishes[base] = carbon
+				layer = finishes[base]
+				if not cabin and not beaded.has(layer):
 					beaded.append(layer)
 			if layer != null:
 				surfaces.append([mi, i, original])
@@ -337,7 +341,7 @@ func _remove_detail() -> void:
 func restore() -> void:
 	_remove_detail()
 	_interior.clear()
-	_carbon.clear()
+	_exterior_carbon.clear()
 	_alloys.clear()
 	_hardware = null
 	if not optics.is_empty():
