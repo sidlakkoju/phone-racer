@@ -15,6 +15,7 @@ var sketches: Array = []
 var biggest := 0
 var nav := ""
 var seq := 0
+var input_timeout := 0
 var _hold_finish := false
 var saved_id := ""
 var rev_before := 0
@@ -187,12 +188,12 @@ func _initialize() -> void:
 		_check(drive().pause_menu.focus == 1, "phone moves the pause selection")
 		_nav("pause", "back")
 	)
-	var timeout := [0]
 	_queue(8, func() -> void:
 		_check(not paused, "Back resumes the drive")
-		# Each pedal packet has 6 ticks to reach the car. On a busy computer those can take
-		# longer than the timeout, which would release a pedal that had already arrived.
-		timeout[0] = drive().receiver.timeout_usec
+		# Until the dialogs are done. The phone only sends input when it changes here, and on a
+		# busy computer these ticks can take longer than the timeout. That would release a pedal
+		# that had already arrived, and stop the game from telling the phone what is open.
+		input_timeout = drive().receiver.timeout_usec
 		drive().receiver.timeout_usec = 60000000
 		_pedals(0.75, 0)
 	)
@@ -202,7 +203,6 @@ func _initialize() -> void:
 	)
 	_queue(6, func() -> void:
 		_check(drive().car.input_throttle == 0 and drive().car.input_brake == 0.5, "UDP brake and throttle release reach the car")
-		drive().receiver.timeout_usec = timeout[0]
 		_pedals(0, 0)
 	)
 	_dialogs()
@@ -242,6 +242,7 @@ func _dialogs() -> void:
 	_queue(8, func() -> void:
 		_check(TrackCatalog.index_of(id[0]) < 0, "moving to Delete and pressing Select deletes the track")
 		drive().menu.set_value("car", "roadster")
+		drive().receiver.timeout_usec = input_timeout
 	)
 
 
