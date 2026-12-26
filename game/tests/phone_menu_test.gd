@@ -241,7 +241,11 @@ func _dialogs() -> void:
 
 func _dashboard() -> void:
 	_queue(90, func() -> void: drive().goto("track"))
-	_queue(30, func() -> void: drive().time.pause())
+	_queue(30, func() -> void:
+		# Menu commands don't refresh the timeout, so send neutral input here and at race start.
+		_pedals(0, 0)
+		drive().time.pause()
+	)
 	_queue(8, func() -> void: _nav("pause", "display"))
 	_queue(30, func() -> void:
 		_check(nav == "display", "the phone opens the Roadster display from Pause")
@@ -269,7 +273,6 @@ func _dashboard() -> void:
 func _results() -> void:
 	_queue(8, func() -> void:
 		drive().goto("race")
-		# Menu commands don't refresh the phone's input timeout.
 		_pedals(0, 0)
 	)
 	_queue(30, func() -> void:
