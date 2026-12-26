@@ -5,6 +5,7 @@ extends RefCounted
 const BLACK := Color("#14171b")
 const STEEL := Color("#737b84")
 var surface := SurfaceTool.new()
+var _seals := {}
 
 
 func apply(car: Car, beads: ShaderMaterial, runoff: Array[ShaderMaterial], race_trim := false) -> void:
@@ -22,16 +23,20 @@ func hardware(car: Car, race_trim := false) -> Array[Node]:
 	if race_trim:
 		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 		_tow_eye()
-		parts.append(_finish(shell, "TowEye"))
+		parts.append(_mount(shell, "TowEye", _finish()))
 	for suffix: String in ["l", "r"]:
 		var door := shell.find_child("door_" + suffix, true, false) as MeshInstance3D
 		var glass := shell.find_child("glass_door_" + suffix, true, false) as MeshInstance3D
 		if door != null and glass != null:
-			surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-			_seal(glass, shell, true)
-			_seal(door, shell, false)
-			var trim := _finish(door, "DoorSeals")
-			trim.transform = door.global_transform.affine_inverse() * shell.global_transform
+			# The mesh is built in shell space. Keep the matching transform
+			# into the door so it follows the hinge even on a later visit.
+			if not _seals.has(door):
+				surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+				_seal(glass, shell, true)
+				_seal(door, shell, false)
+				_seals[door] = [_finish(), door.global_transform.affine_inverse() * shell.global_transform]
+			var trim := _mount(door, "DoorSeals", _seals[door][0])
+			trim.transform = _seals[door][1]
 			parts.append(trim)
 	return parts
 
@@ -104,7 +109,7 @@ func _finish_carbon(car: Car, shell: Node3D) -> void:
 			car.model()._set_surface(part, i, satin)
 
 
-func _finish(parent: Node3D, label: String) -> MeshInstance3D:
+func _finish() -> ArrayMesh:
 	var metal := StandardMaterial3D.new()
 	metal.vertex_color_use_as_albedo = true
 	metal.vertex_color_is_srgb = true
@@ -114,18 +119,20 @@ func _finish(parent: Node3D, label: String) -> MeshInstance3D:
 	surface.set_material(metal)
 	surface.generate_normals()
 	surface.index()
+	var mesh := surface.commit()
+	surface.clear()
+	return mesh
+
+
+func _mount(parent: Node3D, label: String, mesh: Mesh) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.name = label
-	node.mesh = surface.commit()
-	_mount(parent, node)
-	return node
-
-
-func _mount(parent: Node3D, node: MeshInstance3D) -> void:
+	node.mesh = mesh
 	node.layers = Graphics.WATCHED_LAYER
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.visibility_range_end = 32.0
 	parent.add_child(node)
+	return node
 
 
 func _quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, tint: Color) -> void:

@@ -460,6 +460,15 @@ func _reach(g: GeometryInstance3D) -> void:
 	_fade_materials(mi, r - m, r + m)
 
 
+## Distance fading makes independent copies. Keep the wet pass on the
+## active one and on every range the car can switch back to.
+static func set_next_pass(layer: Material, following: Material) -> void:
+	layer.next_pass = following
+	if layer.has_meta("gfx_fades"):
+		for fade: Material in layer.get_meta("gfx_fades").values():
+			fade.next_pass = following
+
+
 func _fade_materials(mi: MeshInstance3D, near: float, far: float) -> void:
 	if not mi.has_meta("gfx_base"):
 		var bases: Array[Material] = []
@@ -474,10 +483,17 @@ func _fade_materials(mi: MeshInstance3D, near: float, far: float) -> void:
 			mi.set_surface_override_material(s, own)
 			continue
 		var key := "%d|%.2f|%.2f" % [base.get_instance_id(), near, far]
-		if not _faded.has(key):
+		# Imported surfaces are shared. A car's temporary overrides must
+		# release their fades (including rain passes) when they go away.
+		var fades: Dictionary = _faded if own == null else own.get_meta("gfx_fades", {})
+		if not fades.has(key):
 			var copy := base.duplicate() as StandardMaterial3D
+			if own != null:
+				# A duplicate must not hold the cache that owns it.
+				copy.remove_meta("gfx_fades")
+				own.set_meta("gfx_fades", fades)
 			copy.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_OBJECT_DITHER
 			copy.distance_fade_max_distance = near
 			copy.distance_fade_min_distance = far
-			_faded[key] = copy
-		mi.set_surface_override_material(s, _faded[key])
+			fades[key] = copy
+		mi.set_surface_override_material(s, fades[key])
