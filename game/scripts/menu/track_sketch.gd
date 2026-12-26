@@ -17,6 +17,7 @@ var message := ""
 var error := false
 var result := {}
 
+var _draft := UserTracks.new()
 var _name_edit: LineEdit
 var _shown := false
 var _remote_scale := 1.0
@@ -63,6 +64,7 @@ func clear() -> void:
 	cleaned.clear()
 	crossing_marks.clear()
 	result = {}
+	_draft = UserTracks.new()
 	drawing = false
 	message = ""
 	error = false
@@ -85,7 +87,7 @@ func canvas() -> Rect2:
 func clean() -> void:
 	cleaned.clear()
 	crossing_marks.clear()
-	result = UserTracks.analyse(UserTracks.quantise(stroke), length())
+	result = _draft.preview(stroke, length())
 	if not result["ok"]:
 		message = result["error"]
 		error = true
@@ -114,10 +116,11 @@ func save() -> Dictionary:
 	if result.is_empty() or not result.get("ok", false):
 		_flash("Draw a loop first" if stroke.is_empty() else message)
 		return {"error": message}
-	var rec := menu().save_drawing(stroke, length(), _name_edit.text)
+	var rec := _draft.save_drawing(stroke, length(), _name_edit.text)
 	if rec.has("error"):
 		_flash(String(rec["error"]))
 		return rec
+	menu().show_saved_track(UserTracks.catalog_id(rec))
 	_name_edit.release_focus()
 	return rec
 
