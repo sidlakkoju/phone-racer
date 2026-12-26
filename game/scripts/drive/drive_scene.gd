@@ -1621,6 +1621,23 @@ func view_3d() -> Viewport:
 	return view.viewport if view != null else get_viewport()
 
 
+## The regular touch pause sheet leaves the race, cars and world clock stopped.
+## Keep drawing inspections, other panels, camera gestures and live effects.
+func can_hold_paused_view() -> bool:
+	if place != "race" or not race.in_race() or race.hot_lap or split != null:
+		return false
+	if touch == null or not touch.active() or not touch.sheet_open() or touch.inspecting():
+		return false
+	if hud_layout.visible or planner_view.visible or car_controls.visible or guard.busy():
+		return false
+	if track_building() or cover != null or warmup != null:
+		return false
+	if _metal_rays != null or drizzle != null or lighting().preset.key != "sunny":
+		return false
+	return camera.current and camera.mode == ChaseCamera.DYNAMIC_CHASE and receiver.buttons == 0 \
+		and not camera.orbiting and not camera.looking_back and not camera.blending()
+
+
 ## Native Metal runs independently of the Vulkan-only desktop presets.
 func metal_rays_available() -> bool:
 	if _metal_support < 0:
