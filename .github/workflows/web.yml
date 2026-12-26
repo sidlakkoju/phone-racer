@@ -226,6 +226,7 @@ jobs:
           (cd game && godot --headless --import >/dev/null 2>&1 || true)
           python3 tools/import_cache.py record game
           tools/build_web.sh
+          node tools/web/test_preloader.mjs
 
       - name: Save the imported assets
         if: github.ref == 'refs/heads/main' && steps.imports.outputs.cache-hit != 'true'

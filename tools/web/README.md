@@ -242,6 +242,10 @@ gh variable set PHONE_RACER_SIGNAL --body "wss://<worker>.workers.dev"
 
 ## Tests
 
+Run `node tools/web/test_preloader.mjs` after a web export to check that
+the generated loader retries an interrupted core pack and reports a failure
+after four unsuccessful attempts. This test runs without a browser or server.
+
 Run `node tools/web/test_entry.mjs` after the packaging step to verify the
 landing page, game, and installed app paths in the Pages artifact.
 
