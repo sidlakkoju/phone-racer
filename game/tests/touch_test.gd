@@ -51,6 +51,21 @@ func _drag(index: int, p: Vector2) -> void:
 	Input.parse_input_event(e)
 
 
+# Godot dispatches the queued touches before physics_frame. At the following
+# signal the car's input array still holds what it passed to NativeCar.step.
+func _check_next_tick(gas: float, brake: float, action: String) -> void:
+	await physics_frame
+	var expected := Vector2(gas, brake)
+	var t := touch()
+	var owned := Vector2(t._pedal("throttle"), t._pedal("brake"))
+	_check(owned.is_equal_approx(expected), action + " received before physics")
+	await physics_frame
+	var inputs := drive().car._inputs
+	var actual := Vector2(inputs[1], inputs[2])
+	_check(actual.is_equal_approx(expected), "%s on the first tick (got %s, expected %s)" % [action, actual, expected])
+	await process_frame
+
+
 func _tap(p: Vector2) -> void:
 	_touch(9, p, true)
 	await _wait(3)
@@ -134,7 +149,7 @@ func _go() -> void:
 	_check(d.receiver.throttle == 0.0, "resting a thumb at the bottom gives no throttle")
 	_drag(1, half)
 	_touch(2, brk, true)
-	await _wait(6)
+	await _check_next_tick(0.5, 0.5, "Throttle drag and brake press")
 	_check(absf(d.receiver.throttle - 0.5) < 0.01 and absf(d.receiver.brake - 0.5) < 0.01, "dragging and landing at mid-height both give half input")
 	_drag(1, thr - Vector2(0, 20.0 * u))
 	_drag(2, Vector2(brk.x, low.y))
@@ -146,17 +161,23 @@ func _go() -> void:
 	await _wait(6)
 	_check(absf(d.receiver.throttle - 0.5) < 0.01 and absf(d.receiver.brake - 0.5) < 0.01, "returning from either extreme gives the same half input")
 	_drag(2, full_brake)
-	await _wait(6)
+	await _check_next_tick(0.5, 1.0, "Brake drag")
 	_check(d.receiver.brake > 0.99 and d.receiver.throttle > 0.49, "sliding up brakes fully while the throttle stays held")
 	_touch(1, half, false)
 	_touch(2, full_brake, false)
-	await _wait(6)
+	await _check_next_tick(0.0, 0.0, "Lifting both thumbs")
 	_check(d.receiver.throttle == 0.0 and d.receiver.brake == 0.0, "lifting both thumbs releases the pedals")
 	var quarter := half.lerp(Vector2(thr.x, track.end.y), 0.5)
 	_touch(1, quarter, true)
 	_touch(2, full_brake, true)
-	await _wait(6)
+	await _check_next_tick(0.25, 1.0, "Pressing both pedals")
 	_check(absf(d.receiver.throttle - 0.25) < 0.01 and d.receiver.brake > 0.99, "landing directly gives quarter throttle and full brake")
+	_touch(3, thr, true)
+	await _check_next_tick(1.0, 1.0, "Stronger of two throttle touches")
+	_drag(3, brk)
+	await _check_next_tick(0.5, 1.0, "Dragging the throttle thumb across the brake zone")
+	_touch(3, brk, false)
+	await _check_next_tick(0.25, 1.0, "Lifting the stronger throttle thumb")
 	_touch(1, quarter, false)
 	_touch(2, full_brake, false)
 	await _wait(3)
@@ -168,7 +189,7 @@ func _go() -> void:
 	cancel.position = _px(thr)
 	cancel.canceled = true
 	Input.parse_input_event(cancel)
-	await _wait(5)
+	await _check_next_tick(0.0, 0.5, "Cancelling just the throttle")
 	_check(d.receiver.throttle == 0.0 and d.receiver.brake > 0.1, "a cancelled throttle touch releases only the throttle")
 	_touch(0, Vector2(w * 0.95, h * 0.95), false)
 	await _wait(5)
