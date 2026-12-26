@@ -10,16 +10,23 @@ static var _rear: ArrayMesh
 static var _paints := {}
 
 
-## Reuse the factory attachment points. The disc spins with the hub, while
-## the caliper follows steering and suspension only. Turn both left parts
-## around the car's longitudinal axis so their outside faces stay readable.
-static func fit(car: Car) -> void:
+## The desktop picker needs the same replacements before the first car is built.
+static func load_meshes() -> Array[Mesh]:
 	if _rotor == null:
 		var parts := load("res://cars/roadster/brakes.glb").instantiate() as Node3D
 		_rotor = parts.get_node("Rotor").mesh
 		_front = parts.get_node("FrontCaliper").mesh
 		_rear = parts.get_node("RearCaliper").mesh
 		parts.free()
+	return [_rotor, _front, _rear]
+
+
+## Reuse the factory attachment points. The disc spins with the hub, while
+## the caliper follows steering and suspension only. Turn both left parts
+## around the car's longitudinal axis so their outside faces stay readable.
+static func fit(car: Car) -> void:
+	if _rotor == null:
+		load_meshes()
 	for w in car.wheels:
 		var rotor := w.spinner.find_child("disc_*", false, false) as MeshInstance3D
 		var caliper := w.steered.find_child("caliper_*", false, false) as MeshInstance3D
