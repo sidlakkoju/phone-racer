@@ -52,6 +52,8 @@ static var beam_level := 0.0
 # track lights, like the playground.
 static var floodlit := true
 static var _patterns := {}
+# Last head and tail positions in car space. Keep no mesh or car alive.
+static var _lamp_positions := {}
 static var _all: Array[CarLights] = []
 static var _ranked := -1
 
@@ -99,7 +101,6 @@ func setup(car: Car, model: CarModel) -> void:
 	var back := Vector3(0.0, 0.6, car.tuning.body_length * 0.5)
 	var lamp_x := car.tuning.body_width * 0.5 - 0.3
 	var heads: Array[Vector3] = []
-	var tails: Array[Vector3] = []
 	_model = model
 	var projectors := model != null and car.definition.id == "gt3rs" \
 		and model.scene.has_node("glass_headlights") and model.scene.has_node("light_head")
@@ -113,7 +114,6 @@ func setup(car: Car, model: CarModel) -> void:
 			model.tail_material.emission = TAIL_COLOR
 			tail.append(model.tail_material)
 		heads = _lamp_points(model, "light_head", car, 0.0, -1.0, 0.55)
-		tails = _lamp_points(model, "light_tail", car, 0.82, 1.0, 0.0)
 		# The sprite draws a generic lamp face (four running-light dots and a
 		# projector). A car with covered lamps models its own LED row, so it
 		# would float in front of that.
@@ -127,9 +127,6 @@ func setup(car: Car, model: CarModel) -> void:
 	if heads.is_empty():
 		for sx in [-1.0, 1.0]:
 			heads.append(Vector3(sx * lamp_x, front.y, front.z))
-	if tails.is_empty():
-		for sx in [-1.0, 1.0]:
-			tails.append(Vector3(sx * lamp_x, back.y, back.z))
 	for h in heads:
 		var g := _glare(h + Vector3(0.0, 0.0, -0.018 if _covered else -0.06), Vector3(0.0, 0.0, -1.0), Color(0.95, 0.97, 1.0), 0.22 if _covered else 0.5)
 		# On the web the sprite draws its own copy of the material (InstanceParam).
@@ -140,6 +137,12 @@ func setup(car: Car, model: CarModel) -> void:
 		_head_glare.append(g)
 	# The continuous rear ribbon has no pair of point sources at its ends.
 	if not _ribbon:
+		var tails: Array[Vector3] = []
+		if model != null:
+			tails = _lamp_points(model, "light_tail", car, 0.82, 1.0, 0.0)
+		if tails.is_empty():
+			for sx in [-1.0, 1.0]:
+				tails.append(Vector3(sx * lamp_x, back.y, back.z))
 		for t in tails:
 			_tail_glare.append(_glare(t + Vector3(0.0, 0.0, 0.015), Vector3(0.0, 0.0, 1.0), TAIL_COLOR, 0.32))
 	rear = OmniLight3D.new()
@@ -395,9 +398,15 @@ static func _shader(name: String) -> Shader:
 	return load("res://scripts/car/%s.gdshader" % name)
 
 
-func _lamp_points(model: CarModel, prefix: String, car: Car, outer: float, toward: float, upper: float) -> Array[Vector3]:
+static func _clear_lamp_positions() -> void:
+	_lamp_positions.clear()
+
+
+static func _lamp_points(model: CarModel, prefix: String, car: Car, outer: float, toward: float, upper: float) -> Array[Vector3]:
 	var verts := PackedVector3Array()
-	for n in model.scene.find_children(prefix + "*", "MeshInstance3D", true, false):
+	var lamps := model.scene.find_children(prefix + "*", "MeshInstance3D", true, false)
+	var key := []
+	for n in lamps:
 		var mi := n as MeshInstance3D
 		if mi.mesh == null:
 			continue
@@ -407,6 +416,15 @@ func _lamp_points(model: CarModel, prefix: String, car: Car, outer: float, towar
 			if p is Node3D:
 				xf = (p as Node3D).transform * xf
 			p = p.get_parent()
+		# A grid shares the imported mesh. Only reuse its measurement when
+		# the whole lamp and its placement match, including parent transforms.
+		if lamps.size() == 1 and mi.mesh is ArrayMesh:
+			key = [mi.mesh.get_instance_id(), xf, outer, toward, upper]
+			var cached: Array = _lamp_positions.get(prefix, [])
+			if not cached.is_empty() and cached[0] == key:
+				return cached[1].duplicate()
+			if not mi.mesh.changed.is_connected(_clear_lamp_positions):
+				mi.mesh.changed.connect(_clear_lamp_positions, CONNECT_ONE_SHOT)
 		for si in mi.mesh.get_surface_count():
 			for v: Vector3 in mi.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]:
 				verts.append(xf * v)
@@ -439,6 +457,8 @@ func _lamp_points(model: CarModel, prefix: String, car: Car, outer: float, towar
 		if cnt > 0:
 			var c := sum / cnt
 			out.append(Vector3(c.x, c.y, lerpf(c.z, tip * toward, 0.6)))
+	if not key.is_empty():
+		_lamp_positions[prefix] = [key, out.duplicate()]
 	return out
 
 
