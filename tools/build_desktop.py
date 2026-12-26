@@ -30,6 +30,7 @@ PRESET, SUFFIX, LIB, ARCHIVE = {
 MAC = PRESET == "macOS"
 TARGETS = ["aarch64-apple-darwin", "x86_64-apple-darwin"] if MAC else ["host"]
 LIBS = BUILD / "library"
+SESSION = BUILD / "material-session"
 EDITOR = os.environ.get("GODOT", "godot")
 # CI restores the imported assets from a cache (tools/import_cache.py).
 IMPORT_CACHE = os.environ.get("RACER_IMPORT_CACHE") == "1"
@@ -129,34 +130,43 @@ def can_bake_shaders():
     return not missing
 
 
-def windowed(step, *args):
+def windowed(step, *args, **env):
     """Run the editor with the game's renderer, which the shader baker needs."""
     log = BUILD / f"desktop-{step}.log"
     log.unlink(missing_ok=True)
     run(EDITOR, "--rendering-driver", "metal", "--rendering-method", "forward_plus", "--audio-driver", "Dummy",
-        "--log-file", log, "--path", PROJECT, *args, env={**os.environ, "GODOT_MTL_SHADER_LOAD_STRATEGY": "lazy"})
+        "--log-file", log, "--path", PROJECT, *args, env={**os.environ, "GODOT_MTL_SHADER_LOAD_STRATEGY": "lazy", **env})
     return log.read_text(encoding="utf-8")
 
 
-def check_garage_shaders():
-    """Launch the packaged game with no shader cache. Godot saves every shader it has to
-    compile, so an empty cache in the garage means the pack had them all."""
-    home = BUILD / "garage-home"
-    shutil.rmtree(home, ignore_errors=True)
-    home.mkdir()
-    log = BUILD / "desktop-garage.log"
-    log.unlink(missing_ok=True)
-    env = {**os.environ, "HOME": str(home), "CFFIXED_USER_HOME": str(home), "PHONE_RACER_LINKS": "0",
-           "GODOT_MTL_SHADER_LOAD_STRATEGY": "lazy", "PHONE_RACER_BENCH": str(ROOT / "tools/desktop/garage_ready.gd")}
-    run(PLAYER / "Contents/MacOS" / NAME, "--audio-driver", "Dummy", "--log-file", log, cwd=OUT, env=env, timeout=1200)
-    if "garage_ready" not in log.read_text(encoding="utf-8"):
-        sys.exit(f"The packaged game didn't reach the garage:\n{log.read_text(encoding='utf-8')}")
+def session_shaders(home):
+    """The shaders Godot compiled and saved while the game ran with this home folder."""
     caches = list(home.rglob("shader_cache"))
     if not caches:
-        sys.exit("The packaged game left no shader cache folder to check")
-    missing = sorted(str(file.relative_to(folder)) for folder in caches for file in folder.rglob("*.metal.cache"))
+        sys.exit(f"The game left no shader cache in {home}")
+    return sorted({file.relative_to(folder).as_posix() for folder in caches for file in folder.rglob("*.metal.cache")})
+
+
+def check_session_shaders(player):
+    """Play the packaged game with no shader cache. Godot saves every shader it has to
+    compile, so an empty cache afterwards means the pack had them all."""
+    home = BUILD / "shader-session"
+    shutil.rmtree(home, ignore_errors=True)
+    home.mkdir(parents=True)
+    log = BUILD / "desktop-session.log"
+    log.unlink(missing_ok=True)
+    env = {**os.environ, "HOME": str(home), "CFFIXED_USER_HOME": str(home), "PHONE_RACER_LINKS": "0",
+           "GODOT_MTL_SHADER_LOAD_STRATEGY": "lazy", "PHONE_RACER_BENCH": str(ROOT / "tools/desktop/shader_session.gd")}
+    env.setdefault("CHECK_TIERS", "default,max")
+    run(player / "Contents/MacOS" / NAME, "--audio-driver", "Dummy", "--log-file", log, cwd=home, env=env, timeout=2400)
+    output = log.read_text(encoding="utf-8")
+    print(output, flush=True)
+    if "shader_session: finished" not in output or "SCRIPT ERROR" in output:
+        sys.exit("The packaged game didn't finish the shader check")
+    missing = session_shaders(home)
     if missing:
-        sys.exit(f"{len(missing)} shaders the garage needs aren't in the pack:\n" + "\n".join(missing))
+        sys.exit(f"{len(missing)} shaders the game needs aren't in the pack:\n" + "\n".join(missing))
+    print("The pack has every shader the session used")
 
 
 def export():
@@ -184,7 +194,10 @@ def export():
     if not can_bake_shaders():
         run(EDITOR, "--headless", "--path", PROJECT, "--export-release", PRESET, PLAYER)
         return
-    output = windowed("materials", "--script", ROOT / "tools/desktop/bake_materials.gd")
+    shutil.rmtree(SESSION, ignore_errors=True)
+    SESSION.mkdir(parents=True)
+    output = windowed("materials", "--script", ROOT / "tools/desktop/bake_materials.gd",
+                      HOME=str(SESSION), CFFIXED_USER_HOME=str(SESSION))
     if "bake_materials: saved" not in output or "SCRIPT ERROR" in output:
         sys.exit(f"Desktop materials failed:\n{output}")
     output = windowed("export", "--export-release", PRESET, PLAYER)
@@ -231,6 +244,11 @@ def smoke_test():
         print("Baked shaders:", dict(total), "compiled at runtime:", dict(source), flush=True)
         if not total["libraries"] or total["source_stages"]:
             sys.exit("The pack's Metal shaders weren't compiled")
+        created = session_shaders(SESSION)
+        missing = [name for name in created if baked_shaders.FOLDER + name not in pack.by_path]
+        print(f"The game created {len(created)} shader files while its materials were saved; {len(missing)} aren't in the pack")
+        if missing or not any(name.startswith("SceneForwardClustered") for name in created):
+            sys.exit("Missing shaders:\n" + "\n".join(missing))
     for file in (GAME / "tools/desktop/rt").glob("*.glslinc"):
         path = "res://" + file.relative_to(GAME).as_posix()
         if path not in pack.by_path or not pack.text(path):
@@ -262,6 +280,9 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--library"]:
         library(sys.argv[2])
         sys.exit()
+    if sys.argv[1:2] == ["--check-shaders"]:
+        check_session_shaders(Path(sys.argv[2]).resolve())
+        sys.exit()
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)
@@ -271,5 +292,3 @@ if __name__ == "__main__":
     recompress()
     smoke_test()
     package()
-    if can_bake_shaders():
-        check_garage_shaders()

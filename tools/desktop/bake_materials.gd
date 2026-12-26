@@ -2,7 +2,7 @@ extends SceneTree
 ## Save one copy of every material the game makes in code, so the exporter can compile
 ## their shaders with those of the imported scenes. It only finds saved materials.
 ## The list comes from the running game: the garage, each car's cockpit and rain
-## parts (ShaderWarmup) and a race. Nothing loads the file while playing.
+## parts (ShaderWarmup) and a race, at the default and Max graphics levels. Nothing loads the file while playing.
 
 const OUT := "res://baked_start/materials.res"
 
@@ -12,15 +12,28 @@ var _found := {}
 
 func _initialize() -> void:
 	RenderingServer.render_loop_enabled = false
+	node_added.connect(_keep_dark)
+	_keep_dark(root)
 	_bake.call_deferred()
+
+
+## Godot still draws while it has files to upload, and a build machine's GPU may not
+## support the game's renderer. Nothing here needs a picture.
+func _keep_dark(node: Node) -> void:
+	if node is Viewport:
+		RenderingServer.viewport_set_active((node as Viewport).get_viewport_rid(), false)
+	elif node is ReflectionProbe:
+		(node as ReflectionProbe).hide()
 
 
 func _bake() -> void:
 	var drive: DriveScene = load("res://scenes/drive.tscn").instantiate()
 	drive.open_menu = 1
+	print("bake_materials: loaded the scene")
 	root.add_child(drive)
 	current_scene = drive
 	await _settle(drive)
+	print("bake_materials: reached the garage")
 	for index in CarCatalog.LINEUP:
 		drive.menu.set_value("car", index)
 		await _settle(drive)
@@ -28,13 +41,16 @@ func _bake() -> void:
 	drive.race.settings.opponents = 11.0
 	drive.start_mode("race", "circuit")
 	await _settle(drive)
-	drive._warm_up()
-	while drive.warmup != null:
-		await process_frame
-	await _settle(drive)
-	_walk(ShaderWarmup._kept_materials)
+	print("bake_materials: reached the race")
 	drive.camera.set_mode(ChaseCamera.COCKPIT)
-	await _settle(drive)
+	var tiers := ["default"] if OS.get_environment("BAKE_TIERS") == "default" else ["max", "default"]
+	for tier: String in tiers:
+		drive.set_graphics(Graphics.ALL_TIERS.find(tier))
+		drive._warm_up()
+		while drive.warmup != null:
+			await process_frame
+		_walk(ShaderWarmup._kept_materials)
+		await _settle(drive)
 	for shader: Shader in Graphics._variants.values():
 		_add_shader(shader)
 	var list: Array[Material] = []
@@ -51,6 +67,9 @@ func _bake() -> void:
 
 func _settle(drive: DriveScene) -> void:
 	for i in 30:
+		for viewport: Viewport in root.find_children("*", "Viewport", true, false):
+			_keep_dark(viewport)
+		_keep_dark(root)
 		await process_frame
 	_walk(root)
 	_walk(drive)
