@@ -251,6 +251,7 @@ jobs:
           test ! -e build/pages/roadster-racing/play
           mv build/web build/pages/roadster-racing/play
           node tools/web/test_entry.mjs
+          node tools/web/test_pack_handoff.mjs build/pages/roadster-racing/play
 
       - name: Boot the published Play route in Chrome
         run: |

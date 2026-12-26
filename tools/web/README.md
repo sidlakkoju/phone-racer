@@ -96,6 +96,11 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
 - There are two packs: `index.pck` with the textures in desktop GPU formats
   (S3TC/BPTC/RGTC) and `index.mobile.pck` with phone ones (ETC2/ASTC). `shell.html`
   loads the one the GPU can sample; `?pack=desktop` or `?pack=mobile` forces either.
+- Before hashing the export, `pack_handoff.py` adjusts the loader so MEMFS can
+  keep the downloaded core pack's buffer. This saves a second pack-sized
+  allocation at startup. Buffers supplied by callers still get copied.
+  Run `node tools/web/test_pack_handoff.mjs` after a build to check the loader
+  when upgrading Godot.
 - After the export, `reblock_pack.py` recompresses the packs' scenes, meshes and
   fonts. Godot stores them as zstd in 4 KiB blocks, which compress poorly and
   don't shrink further under the server's gzip; each becomes a single level-19
