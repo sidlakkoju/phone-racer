@@ -540,12 +540,13 @@ func build_terrain_collision() -> void:
 
 
 ## Cook the detached terrain on a worker while the main thread places the scenery, so
-## tree entry has it ready. finish() waits for it.
-func prepare_terrain_space() -> void:
+## tree entry has it ready. finish() waits for it. Skip Frontier after a paced prepare()
+## as it already cooked those shapes in slices.
+func prepare_terrain_space(include_frontier := true) -> void:
 	var body := get_node_or_null("TerrainBody") as StaticBody3D
 	if body != null:
 		var shapes: Array[Shape3D] = [(body.get_child(0) as CollisionShape3D).shape]
-		if frontier != null:
+		if include_frontier and frontier != null:
 			shapes.append_array(frontier.shapes())
 		_cook = _cook_shapes(shapes)
 

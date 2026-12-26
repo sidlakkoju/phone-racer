@@ -7,6 +7,7 @@ extends SceneTree
 var failures := 0
 var frames := 0
 var prepared_on_entry := false
+var cooked_on_entry := false
 var initial_grip := 0.0
 var previous := 0
 var longest := 0
@@ -32,6 +33,7 @@ func _added(node: Node) -> void:
 		# the first draw would miss a synchronous track build on entry.
 		var track := node.get_node("RaceTrack") as RaceTrack
 		prepared_on_entry = track.prepared and track.finished and node.prebuilt_line != null
+		cooked_on_entry = track._cook.get("done", false)
 		if prepared_on_entry:
 			initial_grip = node.prebuilt_line.limits.mu_lat
 
@@ -43,7 +45,8 @@ func _run() -> void:
 	var start := previous
 	root.add_child(splash)
 	current_scene = splash
-	while is_instance_valid(splash) and frames < 1200:
+	# With --fixed-fps, headless frames can run far ahead of the worker.
+	while is_instance_valid(splash) and previous - start < 20_000:
 		await process_frame
 		var now := Time.get_ticks_msec()
 		longest = maxi(longest, now - previous)
@@ -57,6 +60,8 @@ func _run() -> void:
 		quit(1)
 		return
 	_check(prepared_on_entry, "Track, scenery and racing line ready before the game enters the tree")
+	_check(cooked_on_entry, "The terrain worker finished before tree entry")
+	_check(drive.track.frontier != null and not drive.track.frontier.shapes().is_empty(), "Frontier collision is present")
 	_check(drive.menu.active and drive.touch != null and drive.showroom.display != null, "Garage opens with touch controls")
 	_check(drive.car.definition.id == "roadster", "Roadster selected on launch")
 	_check(drive.track.has_node("TerrainBody") and not drive.track.defer_terrain_collision, "Terrain collision ready for immediate play")
@@ -93,8 +98,33 @@ func _run() -> void:
 	drive.queue_free()
 	await process_frame
 	await process_frame
+	if DisplayServer.get_name() == "headless":
+		await _interrupt_splash()
 	print("ios_boot_test: %d failures" % failures)
 	quit(1 if failures else 0)
+
+
+func _interrupt_splash() -> void:
+	var splash = load("res://scenes/boot_ios.tscn").instantiate()
+	root.add_child(splash)
+	for frame in 1200:
+		await process_frame
+		if not is_instance_valid(splash):
+			break
+		var pending := splash._pending as DriveScene
+		if pending == null:
+			continue
+		var track := pending.get_node("RaceTrack") as RaceTrack
+		if track._cook.is_empty():
+			continue
+		var cook := track._cook
+		_check(track.prepared and pending.prebuilt_line == null and not cook.done, "The cook starts before the racing line")
+		splash.free()
+		_check(cook.done and not is_instance_valid(pending), "Closing the splash joins the cook and frees the detached scene")
+		# Let the worker's deferred cleanup run after the explicit join.
+		await process_frame
+		return
+	_check(false, "The splash started a terrain cook")
 
 
 func _has_scenery(drive: DriveScene) -> bool:
