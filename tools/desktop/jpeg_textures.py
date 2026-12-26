@@ -12,6 +12,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 
 from web.split_pck import Pack, TARGET
@@ -117,14 +118,17 @@ def verify(pack, player, changes, script):
 def repack(path, game, player):
     pack = Pack(path)
     if len(pack.entries) != len(pack.by_path) or SCRIPT in pack.by_path:
-        return
+        sys.exit(f"Desktop textures: {path} has duplicate paths or was already rewritten")
     changes = dict(candidates(pack, game))
-    if not changes:
-        return
     script = file(SCRIPT, (HERE / "jpeg_texture.gd").read_bytes())
-    verified = verify(pack, player, changes, script)
+    verified = verify(pack, player, changes, script) if changes else []
+    # One changed texture can keep its import. Losing all of them means this step no
+    # longer understands Godot's imports, and would quietly ship a 42 MB larger download.
     if not verified:
-        return
+        sys.exit(f"Desktop textures: none of {len(changes)} candidate JPEGs matched their import")
+    if len(verified) < len(changes):
+        kept = ", ".join(sorted(changes.keys() - set(verified)))
+        print(f"::warning::Desktop textures: kept the larger import of {kept}")
     updates = {}
     for source in verified:
         ctex, remap, resource, image = changes[source]

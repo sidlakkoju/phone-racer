@@ -1,5 +1,7 @@
 """Exercise the desktop pack rewrite without an editor. The build runs the real decoder checks."""
+from contextlib import redirect_stdout
 from hashlib import md5
+from io import StringIO
 from pathlib import Path
 import struct
 import sys
@@ -51,7 +53,8 @@ class Textures(unittest.TestCase):
     def test_replace_only_verified_images(self):
         original = self.export()
         with patch.object(textures, "verify", return_value=[]) as check:
-            textures.repack(self.path, self.root, None)
+            with self.assertRaisesRegex(SystemExit, "none of 1 candidate"):
+                textures.repack(self.path, self.root, None)
             check.assert_called_once()
             self.assertEqual(self.path.read_bytes(), original)
         with patch.object(textures, "verify", return_value=[SOURCE]):
@@ -69,10 +72,25 @@ class Textures(unittest.TestCase):
             self.assertEqual(entry["ofs"] % 16, 0)
             self.assertEqual(entry["md5"], md5(pack.data[entry["ofs"]:entry["ofs"] + entry["size"]]).digest())
 
+    def test_warn_about_a_kept_import(self):
+        other = "res://env/hd/textures/brick.jpg"
+        ctex = CTEX.replace("stone.jpg-" + md5(SOURCE.encode()).hexdigest(), "brick.jpg-" + md5(other.encode()).hexdigest())
+        (self.root / other[6:]).write_bytes(JPEG)
+        self.export(extra=[textures.file(other + ".import", REMAP.replace(CTEX, ctex).encode()),
+                           textures.file(ctex, HEADER + LEVEL * 2)])
+        with patch.object(textures, "verify", return_value=[SOURCE]), redirect_stdout(StringIO()) as log:
+            textures.repack(self.path, self.root, None)
+        self.assertIn(f"::warning::Desktop textures: kept the larger import of {other}\n", log.getvalue())
+        self.assertIn("verified 1/2 JPEGs", log.getvalue())
+        pack = textures.Pack(self.path)
+        self.assertIn(ctex, pack.by_path)
+        self.assertNotIn(CTEX, pack.by_path)
+
     def assert_skipped(self, **options):
         original = self.export(**options)
         with patch.object(textures, "verify") as check:
-            textures.repack(self.path, self.root, None)
+            with self.assertRaisesRegex(SystemExit, "none of 0 candidate"):
+                textures.repack(self.path, self.root, None)
             check.assert_not_called()
             self.assertEqual(self.path.read_bytes(), original)
 
