@@ -28,13 +28,15 @@ func hardware(car: Car, race_trim := false) -> Array[Node]:
 		var door := shell.find_child("door_" + suffix, true, false) as MeshInstance3D
 		var glass := shell.find_child("glass_door_" + suffix, true, false) as MeshInstance3D
 		if door != null and glass != null:
-			# The mesh is built in shell space. Keep the matching transform
-			# into the door so it follows the hinge even on a later visit.
 			if not _seals.has(door):
+				# The door skin and window share a hinge. Fit their seals at the
+				# closed height even if detail was enabled with the door open.
+				var hinge := car.model().actuators.rest_transform(door.get_parent_node_3d())
+				var closed := hinge * door.transform
 				surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-				_seal(glass, shell, true)
-				_seal(door, shell, false)
-				_seals[door] = [_finish(), door.global_transform.affine_inverse() * shell.global_transform]
+				_seal(glass, hinge * glass.transform, true)
+				_seal(door, closed, false)
+				_seals[door] = [_finish(), closed.affine_inverse()]
 			var trim := _mount(door, "DoorSeals", _seals[door][0])
 			trim.transform = _seals[door][1]
 			parts.append(trim)
@@ -163,7 +165,7 @@ func _tow_eye() -> void:
 		_quad(mount + a * 0.012, mount + b * 0.012, root + b * 0.012, root + a * 0.012, STEEL)
 
 
-func _seal(panel: MeshInstance3D, shell: Node3D, window: bool) -> void:
+func _seal(panel: MeshInstance3D, xf: Transform3D, window: bool) -> void:
 	# Isolate the boundary edges of the single-skin window and outer door skin.
 	var arrays := panel.mesh.surface_get_arrays(0)
 	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
@@ -181,7 +183,6 @@ func _seal(panel: MeshInstance3D, shell: Node3D, window: bool) -> void:
 			var key := Vector2i(mini(a, b), maxi(a, b))
 			if not open.erase(key):
 				open[key] = true
-	var xf := shell.global_transform.affine_inverse() * panel.global_transform
 	for edge: Vector2i in open:
 		var a := xf * points[edge.x]
 		var b := xf * points[edge.y]

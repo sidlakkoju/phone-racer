@@ -206,6 +206,14 @@ func has_group(group: String) -> bool:
 	return false
 
 
+## The imported pose, even if this hinge or slide is already moving.
+func rest_transform(node: Node3D) -> Transform3D:
+	for p in _parts:
+		if p["node"] == node:
+			return p["rest"]
+	return node.transform
+
+
 ## The controls this model has parts for, in CONTROLS order.
 func controls() -> Array:
 	var out := []

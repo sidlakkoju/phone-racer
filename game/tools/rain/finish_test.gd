@@ -253,6 +253,24 @@ func _roadster_returns() -> void:
 	car.set_interior_view(false)
 	_check(_surface(dash, "cabin_suede") == detailed, "Leaving the cabin restores the exterior fade")
 	a.restore()
+
+	# Re-enable detail while the door is still up. Compare to the first
+	# closed fit, including the normals and where it mounts on the door.
+	var open_pose := door.global_transform
+	a.fit(car)
+	a.update(true, false)
+	var fitted := door.get_node("DoorSeals") as MeshInstance3D
+	_check(door.global_transform == open_pose and fitted.transform == local \
+			and fitted.mesh.surface_get_arrays(0) == mesh.surface_get_arrays(0), "Fitting an open door uses its closed geometry without moving it")
+	var fitted_mesh := fitted.mesh
+	car.model().actuators.set_control("door_l", "closed")
+	car.animate_parked(2.0)
+	a.update(false, false)
+	a.update(true, false)
+	var closed := door.get_node("DoorSeals") as MeshInstance3D
+	_check(car.model().actuators.state("door_l") == 0.0 and closed.mesh == fitted_mesh \
+			and closed.transform == local, "Closing and reselecting keeps the same seal flush")
+	a.restore()
 	b.restore()
 	car.free()
 	other.free()
