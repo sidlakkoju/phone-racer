@@ -42,6 +42,42 @@ pub fn thrust_limit(kg: f64) -> f64 {
     (kg / FULL_KG / REGULATOR_KNEE).clamp(0., 1.)
 }
 
+/// Time parked on a refill pad to fill the tanks, from whatever was left (s).
+pub const REFILL_SECONDS: f64 = 5.0;
+/// Slower than this counts as parked (m/s).
+pub const REFILL_SPEED: f64 = 0.5;
+
+impl Car {
+    /// Fills the COPVs evenly over REFILL_SECONDS while the car is parked on a pad with its
+    /// jets off. Moving stops it: the gas taken on so far stays, and the next stop starts
+    /// the count again. The clock is part of the car, so rewind restores it with the gas.
+    pub fn refill(&mut self, dt: f64, on_pad: bool) {
+        let parked = on_pad
+            && self.linear_velocity.length() < REFILL_SPEED
+            && self.wheels.iter().any(|w| w.grounded)
+            && self.flight.as_ref().is_none_or(|h| h.thrust.iter().all(|&f| f <= 0.));
+        if !parked {
+            self.refill_time = 0.;
+            return;
+        }
+        if self.nitrogen_kg >= FULL_KG {
+            return;
+        }
+        // After a finished fill, spending gas without moving starts a new one.
+        if self.refill_time >= REFILL_SECONDS {
+            self.refill_time = 0.;
+        }
+        let left = REFILL_SECONDS - self.refill_time;
+        if left - dt < 1e-9 {
+            self.nitrogen_kg = FULL_KG;
+            self.refill_time = REFILL_SECONDS;
+        } else {
+            self.nitrogen_kg += (FULL_KG - self.nitrogen_kg) * dt / left;
+            self.refill_time += dt;
+        }
+    }
+}
+
 /// Fractions of full pressure, tank capacity and rated thrust, respectively.
 pub fn copv_levels(kg: f64) -> DVec3 {
     let supply = kg / FULL_KG;
@@ -698,5 +734,65 @@ mod tests {
             assert!(sign * torque.y > 0.);
             assert!(sign * (f[9] - f[8]) > 0.);
         }
+    }
+
+    fn parked_car(kg: f64) -> Car {
+        let mut car = Car::new(Default::default());
+        car.nitrogen_kg = kg;
+        car.wheels[0].grounded = true;
+        car
+    }
+
+    #[test]
+    fn five_seconds_parked_on_a_pad_refills_the_tanks() {
+        for kg in [0., 0.3 * FULL_KG, 0.99 * FULL_KG] {
+            let mut car = parked_car(kg);
+            let mut last = kg;
+            for _ in 0..599 {
+                car.refill(1. / 120., true);
+                assert!(car.nitrogen_kg > last && car.nitrogen_kg < FULL_KG);
+                last = car.nitrogen_kg;
+            }
+            car.refill(1. / 120., true);
+            assert_eq!(car.nitrogen_kg, FULL_KG);
+            assert_eq!(car.refill_time, REFILL_SECONDS);
+            car.refill(1. / 120., true);
+            assert_eq!(car.refill_time, REFILL_SECONDS);
+        }
+    }
+
+    #[test]
+    fn leaving_a_pad_early_stops_the_refill_and_restarts_its_clock() {
+        let mut car = parked_car(0.);
+        for _ in 0..300 {
+            car.refill(1. / 120., true);
+        }
+        assert!((car.nitrogen_kg / FULL_KG - 0.5).abs() < 1e-9);
+        let kept = car.nitrogen_kg;
+        car.linear_velocity = DVec3::new(0., 0., -REFILL_SPEED);
+        car.refill(1. / 120., true);
+        assert_eq!((car.nitrogen_kg, car.refill_time), (kept, 0.));
+        car.linear_velocity = DVec3::ZERO;
+        car.refill(1. / 120., false);
+        assert_eq!((car.nitrogen_kg, car.refill_time), (kept, 0.));
+        for _ in 0..599 {
+            car.refill(1. / 120., true);
+        }
+        assert!(car.nitrogen_kg < FULL_KG);
+        car.refill(1. / 120., true);
+        assert_eq!(car.nitrogen_kg, FULL_KG);
+    }
+
+    #[test]
+    fn a_pad_does_not_feed_running_jets_or_a_full_tank() {
+        let mut car = parked_car(100.);
+        let mut h = rig();
+        h.thrust[4] = 1.;
+        car.flight = Some(Box::new(h));
+        car.refill(1., true);
+        assert_eq!((car.nitrogen_kg, car.refill_time), (100., 0.));
+        let mut full = parked_car(FULL_KG);
+        full.refill(1., true);
+        assert_eq!(full.refill_time, 0.);
     }
 }

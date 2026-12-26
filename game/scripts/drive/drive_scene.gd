@@ -58,6 +58,7 @@ var _metal_support := -1
 var view: View3D
 var menu: FrontEnd
 var showroom: Showroom
+var refill_pad: RefillPad
 var _inspecting_drive := false
 var _resume_drive := false
 var _hidden_for_tuning: Array[Node] = []
@@ -262,6 +263,9 @@ func _ready() -> void:
 		track.furniture.cars_source = _marking_cars
 		if track.furniture.garages != null:
 			track.furniture.garages.drive = self
+	refill_pad = RefillPad.new()
+	refill_pad.setup(self)
+	track.add_child(refill_pad)
 	planner_view = PlannerView.new()
 	planner_view.name = "PlannerView"
 	planner_view.race = race

@@ -348,7 +348,8 @@ func _alert(text: String, bg: Color, fg: Color) -> void:
 func _draw_alerts(racing: bool) -> void:
 	_alert_bottom = TOP + (90.0 if compact and not showing_results() else 0.0)
 	var me := entry() if racing and not drive.race.hot_lap else null
-	var off := car.wheels.any(func(w): return w.grounded and w.surface < 0.8)
+	var refilling := RefillHud.on_pad(self)
+	var off := not refilling and car.wheels.any(func(w): return w.grounded and w.surface < 0.8)
 	var off_k := springs.value("off_track", 1.0 if off else 0.0, 14.0, 0.9)
 	if me != null and me.finished:
 		_alert("FINISHED · P%d" % me.position, GOOD, Graphite.GREEN_INK)
@@ -359,6 +360,7 @@ func _draw_alerts(racing: bool) -> void:
 		_alert_bottom += (1.0 - off_k) * -20.0
 		_alert("! OFF TRACK !", Color(WARN, off_k), Color(Graphite.INK, off_k))
 		_alert_bottom = lerpf(y0, _alert_bottom, off_k)
+	_alert_bottom = RefillHud.card(self, _alert_bottom)
 	_ai_bottom = _alert_bottom
 	if not compact and player == null:
 		var ai_text := drive.ai_tuner.status_text()
@@ -446,6 +448,7 @@ func _draw_minimap(r: Rect2) -> void:
 	var s1: Vector2 = xf * Vector2(start.x - start_side.x, start.z - start_side.z)
 	if Geometry2D.is_point_in_polygon(s0, clip_shape) and Geometry2D.is_point_in_polygon(s1, clip_shape):
 		draw_line(s0, s1, BAD, 4.0, true)
+	RefillHud.marker(self, xf, clip_shape)
 	if drive.race.in_race():
 		for c: Competitor in drive.race.competitors:
 			if c.car == me or not is_instance_valid(c.car) or not c.car.visible:
@@ -594,6 +597,7 @@ func _draw_minimap_compact(r: Rect2) -> void:
 	var line: PackedVector2Array = xf * _map_pts
 	draw_polyline(line, Color(0, 0, 0, 0.4), 8.0, true)
 	draw_polyline(line, Color(1, 1, 1, 0.88), 3.5, true)
+	RefillHud.marker(self, xf)
 	var me := view_car()
 	if drive.race.in_race():
 		for c: Competitor in drive.race.competitors:
