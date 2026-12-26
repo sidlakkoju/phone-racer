@@ -19,7 +19,8 @@ The order above only settles near ties. The phone measures each ready link and u
 
 - **Pairing:** it tries every ready link and address at once. The first to answer is used.
 - **Upgrade:** another link takes over after being at least 20% and 0.5 ms quicker for a second, counting jitter and loss.
-- **Failure:** after about 60 ms without an echo, every input also goes out on all ready links. After about 150 ms the best one that answers takes over. On a slow link both waits are longer.
+- **LAN interruption:** if a responsive LAN suddenly stops answering during play, the phone can send one extra snapshot after about 30 ms. A backup gets it only if its last probe got a full, non-busy echo and it hasn't just carried an input. The copy stays on standby, so replies keep following the selected link. Each backup gets at most one extra copy per second. Regular probes and link rankings keep their usual schedule.
+- **Failure:** after about 60 ms without an echo, every input also goes out on all ready links. After about 150 ms the best one that answers takes over. On a slow link all three waits are longer.
 - **Return:** a link that failed has to answer steadily for two seconds first.
 - **Direct Wi-Fi** starts only after a second without any other link.
 

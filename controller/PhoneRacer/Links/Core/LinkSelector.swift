@@ -7,6 +7,7 @@ struct LinkSelector {
     }
 
     static let probeGap: UInt64 = 100_000
+    static let earlyCopyGap: UInt64 = 1_000_000
     static let searchFull: UInt64 = 2_000_000
     static let searchGap: UInt64 = 50_000
     static let window: UInt64 = 2_000_000
@@ -37,6 +38,8 @@ struct LinkSelector {
         var openedAt: UInt64
         var lastSent: UInt64?
         var lastEcho: UInt64?
+        var acceptsStandby = false
+        var lastEarlyCopy: UInt64?
         var steadySince: UInt64?
         var betterSince: UInt64?
         var needsProof = false
@@ -47,6 +50,8 @@ struct LinkSelector {
             openedAt = now
             lastSent = nil
             lastEcho = nil
+            acceptsStandby = false
+            lastEarlyCopy = nil
             steadySince = nil
             betterSince = nil
             trips.removeAll()
@@ -78,6 +83,13 @@ struct LinkSelector {
         func answered(within span: UInt64, of now: UInt64) -> Bool {
             guard ready, let lastEcho else { return false }
             return elapsed(from: lastEcho, to: now) <= span
+        }
+
+        func canCopyEarly(now: UInt64) -> Bool {
+            // A backed-up stream may still be waiting to send its last probe.
+            guard acceptsStandby, sends.last?.answered == true else { return false }
+            guard let lastEarlyCopy else { return true }
+            return elapsed(from: lastEarlyCopy, to: now) >= LinkSelector.earlyCopyGap
         }
     }
 
@@ -122,12 +134,14 @@ struct LinkSelector {
     }
 
     mutating func route(now: UInt64) -> [Route] {
+        let previous = lastRoute
         if elapsed(from: lastRoute ?? 0, to: now) > Self.sendPause {
             expectFrom = now
             warmBase = now
         }
         lastRoute = max(lastRoute ?? now, now)
         update(now: now)
+        let copyEarly = crossesEarlyThreshold(after: previous, now: now)
         var routes: [Route] = []
         for i in entries.indices where entries[i].ready {
             let entry = entries[i]
@@ -137,6 +151,11 @@ struct LinkSelector {
                     routes.append(Route(id: entry.id, standby: false))
                 } else if !legacy, hedging || idle >= Self.probeGap {
                     routes.append(Route(id: entry.id, standby: true))
+                } else if copyEarly, idle >= quietLimit / 2, entry.canCopyEarly(now: now) {
+                    // An extra snapshot must not move the next probe or count as a ranking sample.
+                    entries[i].lastEarlyCopy = now
+                    routes.append(Route(id: entry.id, standby: true))
+                    continue
                 } else {
                     continue
                 }
@@ -157,6 +176,8 @@ struct LinkSelector {
 
     mutating func echo(_ id: Int, sentAt: UInt64, trip: UInt64, full: Bool, busy: Bool, now: UInt64) {
         guard let i = index(id), entries[i].ready else { return }
+        guard entries[i].lastEarlyCopy != sentAt else { return }
+        entries[i].acceptsStandby = full && !busy
         if let last = entries[i].lastEcho {
             let gap = elapsed(from: last, to: now)
             if gap > Self.steadyGap { entries[i].steadySince = now }
@@ -229,6 +250,21 @@ struct LinkSelector {
     private var quietLimit: UInt64 {
         let usual = max(usualGap, activeTrip) * 4
         return min(Self.quietCeiling, max(Self.quietFloor, UInt64(usual)))
+    }
+
+    // Copy one live input halfway to the normal hedge. A gap in sending isn't evidence of loss.
+    private func crossesEarlyThreshold(after previous: UInt64?, now: UInt64) -> Bool {
+        guard !legacy, !hedging, let previous, let active, let i = index(active) else { return false }
+        let primary = entries[i]
+        guard primary.kind == .lan, primary.acceptsStandby, let echo = primary.lastEcho else { return false }
+        let since = max(echo, expectFrom)
+        let limit = quietLimit
+        let threshold = limit / 2
+        guard elapsed(from: since, to: now) >= threshold,
+              elapsed(from: since, to: previous) < threshold,
+              elapsed(from: previous, to: now) < threshold else { return false }
+        // Save the extra traffic for a sudden interruption on an otherwise responsive LAN.
+        return primary.sends.allSatisfy { $0.answered || elapsed(from: $0.at, to: now) < limit }
     }
 
     private func index(_ id: Int) -> Int? {

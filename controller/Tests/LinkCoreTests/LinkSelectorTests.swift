@@ -77,6 +77,85 @@ final class LinkSelectorTests: XCTestCase {
         XCTAssertTrue(afterHedge.allSatisfy { sim.arrivals[$0.key] != nil })
     }
 
+    func testLANLossDeliversFreshInputBeforeTheFullHedge() throws {
+        for backup in [LinkKind.lan, .ble] {
+            let sim = Sim()
+            let down = sim.at(3_013)
+            sim.add(1, .lan, Sim.steady(2, jitter: 0), alive: { $0 < down })
+            sim.add(2, backup, Sim.steady(10, jitter: 0))
+            sim.run(ms: 3_200)
+            let fresh = sim.arrivals.filter { sim.sentTimes[$0.key]! >= down }
+            XCTAssertEqual(try XCTUnwrap(fresh.values.min()), sim.at(3_050))
+            XCTAssertEqual(sim.switches.map(\.to), [1, 2])
+            XCTAssertEqual(sim.switches.last?.at, sim.at(3_160))
+        }
+    }
+
+    func testAnEarlierLossOrAnUnansweredProbeWaitsForTheNormalHedge() throws {
+        for loseProbe in [false, true] {
+            let sim = Sim()
+            let down = sim.at(3_013)
+            let missedInput = sim.at(2_900)
+            let missedProbe = sim.at(3_000)
+            sim.add(1, .lan, Sim.steady(2, jitter: 0), alive: { $0 < down && (loseProbe || $0 != missedInput) })
+            sim.add(2, .ble, Sim.steady(10, jitter: 0), alive: { !loseProbe || $0 != missedProbe })
+            sim.run(ms: 3_200)
+            let fresh = sim.arrivals.filter { sim.sentTimes[$0.key]! >= down }
+            XCTAssertEqual(try XCTUnwrap(fresh.values.min()), sim.at(3_080))
+        }
+    }
+
+    private func connected(_ kind: LinkKind = .lan, full: Bool = true, busy: Bool = false) -> LinkSelector {
+        var selector = LinkSelector(now: 0)
+        selector.add(1, kind: kind, now: 0)
+        selector.add(2, kind: .ble, now: 0)
+        for id in 1...2 { selector.setReady(id, true, now: 0) }
+        _ = selector.route(now: 0)
+        selector.echo(1, sentAt: 0, trip: 4_000, full: true, busy: false, now: 4_000)
+        _ = selector.route(now: 10_000)
+        selector.echo(2, sentAt: 0, trip: 20_000, full: full, busy: busy, now: 20_000)
+        return selector
+    }
+
+    func testEarlyCopyIsStandbyOnlyAndKeepsTheNextProbe() {
+        var selector = connected()
+        let primary = LinkSelector.Route(id: 1, standby: false)
+        let both = [primary, LinkSelector.Route(id: 2, standby: true)]
+        selector.echo(1, sentAt: 10_000, trip: 10_000, full: true, busy: false, now: 20_000)
+        _ = selector.route(now: 50_000)
+        selector.echo(1, sentAt: 50_000, trip: 4_000, full: true, busy: false, now: 54_000)
+        XCTAssertEqual(selector.route(now: 83_999), [primary])
+        XCTAssertEqual(selector.route(now: 84_000), both)
+        XCTAssertFalse(selector.hedging) // LinkHub repeats only on the primary.
+        XCTAssertEqual(selector.route(now: 94_000), [primary])
+        XCTAssertEqual(selector.route(now: 100_000), both)
+        XCTAssertEqual(selector.route(now: 114_000), both)
+        XCTAssertTrue(selector.hedging)
+    }
+
+    func testEarlyCopyDoesNotMakeAStaleLinkEligibleForFailover() {
+        var selector = connected()
+        XCTAssertEqual(selector.route(now: 34_000).count, 2)
+        selector.echo(2, sentAt: 34_000, trip: 70_000, full: true, busy: false, now: 104_000)
+        _ = selector.route(now: 154_000)
+        XCTAssertEqual(selector.active, 1)
+        selector.echo(2, sentAt: 154_000, trip: 20_000, full: true, busy: false, now: 174_000)
+        XCTAssertEqual(selector.active, 2)
+    }
+
+    func testEarlyCopyRequiresAWarmModernBackupAndOngoingLANInput() {
+        for var selector in [connected(.usb), connected(full: false), connected(busy: true)] {
+            XCTAssertEqual(selector.route(now: 34_000).map(\.id), [1])
+        }
+        var paused = connected()
+        XCTAssertEqual(paused.route(now: 50_000).map(\.id), [1])
+        var noisy = connected()
+        XCTAssertEqual(noisy.route(now: 34_000).count, 2)
+        noisy.echo(1, sentAt: 34_000, trip: 4_000, full: true, busy: false, now: 38_000)
+        _ = noisy.route(now: 48_000)
+        XCTAssertEqual(noisy.route(now: 68_000).map(\.id), [1])
+    }
+
     func testShortStallHedgesWithoutSwitching() {
         let sim = Sim()
         sim.add(1, .usb, Sim.steady(0.6), alive: { !(14_000_000..<14_100_000).contains($0) })
