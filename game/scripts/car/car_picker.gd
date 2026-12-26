@@ -65,6 +65,57 @@ var _bounds := AABB()
 var _query := PhysicsRayQueryParameters3D.new()
 
 
+## Desktop launch has the imported meshes before it has any cars. Prepare their
+## shared shapes while the track builds. Only _build attaches bodies, since it
+## knows the current trim, visible parts and wheels of that particular car.
+static func prepare_shapes() -> Array[Shape3D]:
+	var shapes: Array[Shape3D] = []
+	var pacer := BuildPacer.new()
+	for index in CarCatalog.LINEUP:
+		var def := CarCatalog.get_car(index)
+		var scene := def.model_scene()
+		if scene == null:
+			continue
+		var baked := _baked_shapes(def)
+		var parts := _model_meshes(scene)
+		if def.id == "roadster":
+			parts.append_array(Car.Brakes.load_meshes())
+		for mesh in parts:
+			if _shapes.has(mesh.get_instance_id()):
+				continue
+			var shape := _shape(mesh, baked)
+			if shape != null:
+				# In debug builds the first CollisionShape3D applies its debug
+				# colour to the resource. That resends the faces to Jolt and
+				# invalidates an earlier cook. Do it before handing off.
+				if OS.is_debug_build():
+					var node := CollisionShape3D.new()
+					node.shape = shape
+					node.free()
+				shapes.append(shape)
+			# Pace the reads here. On a worker, each surface would have
+			# to wait for the renderer to service its request.
+			if pacer.due():
+				await pacer.frame()
+	return shapes
+
+
+## Read the imported meshes without instantiating another copy of the car.
+static func _model_meshes(scene: PackedScene) -> Array[Mesh]:
+	var out: Array[Mesh] = []
+	var state := scene.get_state()
+	for i in state.get_node_count():
+		if state.get_node_type(i) != &"MeshInstance3D":
+			continue
+		for j in state.get_node_property_count(i):
+			if state.get_node_property_name(i, j) == &"mesh":
+				var mesh := state.get_node_property_value(i, j) as Mesh
+				if mesh != null:
+					out.append(mesh)
+				break
+	return out
+
+
 static func for_car(c: Car) -> CarPicker:
 	if c == null or not is_instance_valid(c) or c.model() == null:
 		return null
@@ -159,8 +210,38 @@ static func _shape(mesh: Mesh, shapes: Dictionary) -> Shape3D:
 		# iOS exports the exact triangles of each imported mesh. Runtime
 		# meshes without a resource path still build their own pick shape.
 		var baked: Shape3D = mesh.get_meta("pick_shape") if mesh.has_meta("pick_shape") else shapes.get(mesh.resource_path)
-		_shapes[key] = baked if baked != null else mesh.create_trimesh_shape()
+		_shapes[key] = baked if baked != null else _trimesh(mesh)
 	return _shapes[key]
+
+
+## create_trimesh_shape() also builds and keeps a TriangleMesh acceleration
+## tree on the render mesh. Picking only queries Jolt's tree. Expand the
+## desktop cars' indexed triangles once, with the same vertex snapping as
+## Godot 4.8's TriangleMesh.create (checked against Mesh.get_faces in the boot test).
+static func _trimesh(mesh: Mesh) -> ConcavePolygonShape3D:
+	var imported := mesh as ArrayMesh
+	if imported == null or not OS.has_feature("pc"):
+		return mesh.create_trimesh_shape()
+	var faces := PackedVector3Array()
+	for surface in imported.get_surface_count():
+		if imported.surface_get_primitive_type(surface) != Mesh.PRIMITIVE_TRIANGLES:
+			return mesh.create_trimesh_shape()
+		var arrays := imported.surface_get_arrays(surface)
+		if arrays.is_empty() or arrays[Mesh.ARRAY_VERTEX] == null or arrays[Mesh.ARRAY_INDEX] == null:
+			return mesh.create_trimesh_shape()
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		for i in vertices.size():
+			vertices[i] = vertices[i].snappedf(0.0001)
+		var offset := faces.size()
+		faces.resize(offset + indices.size())
+		for i in indices.size():
+			faces[offset + i] = vertices[indices[i]]
+	if faces.is_empty():
+		return null
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(faces)
+	return shape
 
 
 func controls() -> Array:

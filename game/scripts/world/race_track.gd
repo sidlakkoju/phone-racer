@@ -548,7 +548,7 @@ func prepare_terrain_space() -> void:
 		var shapes: Array[Shape3D] = [(body.get_child(0) as CollisionShape3D).shape]
 		if frontier != null:
 			shapes.append_array(frontier.shapes())
-		_cook = _cook_shapes(shapes)
+		_cook = cook_shapes(shapes)
 
 
 ## Waits for the cook, for a scene that is leaving for good.
@@ -559,7 +559,8 @@ func end_cook() -> void:
 
 ## Jolt builds a mesh shape on the first thread that uses it. A query in an empty space
 ## of its own makes that a worker. Static, so the cook can outlive a dropped track.
-static func _cook_shapes(shapes: Array[Shape3D]) -> Dictionary:
+## Wait for done before attaching any of the shapes to the live world.
+static func cook_shapes(shapes: Array[Shape3D]) -> Dictionary:
 	var space := PhysicsServer3D.space_create()
 	var state := PhysicsServer3D.space_get_direct_state(space)
 	var query := PhysicsShapeQueryParameters3D.new()
@@ -569,7 +570,7 @@ static func _cook_shapes(shapes: Array[Shape3D]) -> Dictionary:
 			query.shape = shape
 			state.intersect_shape(query, 1)
 		_end_cook.call_deferred(cook)
-	, false, "Cook terrain collision")
+	, false, "Cook mesh collision")
 	return cook
 
 
