@@ -145,9 +145,18 @@ func _cell(corner: Vector2, d: float, rng: RandomNumberGenerator) -> void:
 	var bushes := PackedVector2Array()
 	var stones := PackedVector2Array()
 	var side := floori(CELL / spacing)
+	var step := CELL / side
+	var max_chance := wild + open
 	for k in side * side:
-		var p := corner + (Vector2(k % side, k / side) + Vector2(rng.randf(), rng.randf())) * (CELL / side)
-		if rng.randf() < wild + open * _shelter(p) and _outside(p):
+		# Keep the three draws in order. Shelter is in [0, 1], so only a roll
+		# between wild and wild + open needs the two noise samples.
+		var x := rng.randf()
+		var z := rng.randf()
+		var roll := rng.randf()
+		if roll >= max_chance:
+			continue
+		var p := corner + (Vector2(k % side, k / side) + Vector2(x, z)) * step
+		if (roll < wild or roll < wild + open * _shelter(p)) and _outside(p):
 			points.append(p)
 			# Undergrowth closes the gaps between the front trunks.
 			if edge and rng.randf() < (0.4 if wild > 0.4 else 0.25):
@@ -198,12 +207,16 @@ func _place(points: PackedVector2Array, b: PackedFloat32Array, rng: RandomNumber
 	const LOOK := 26.0
 	var probes := PackedVector2Array()
 	for p in points:
-		probes.append_array([p, p + Vector2(4, 0), p + Vector2(0, 4), p + Vector2(LOOK, 0), p - Vector2(LOOK, 0), p + Vector2(0, LOOK), p - Vector2(0, LOOK)])
+		probes.append(p)
+		probes.append(p + Vector2(4, 0))
+		probes.append(p + Vector2(0, 4))
 	var h := frontier.native.heights(probes)
+	# Reuse the buffer for ridge heights only where a plant could take root.
+	probes.resize(4)
 	var water := NativeFrontier.water_level()
 	var woods := b[Frontier.Biome.FOREST]
 	for i in points.size():
-		var k := i * 7
+		var k := i * 3
 		var y := h[k]
 		var steep := maxf(absf(h[k + 1] - y), absf(h[k + 2] - y)) / 4.0
 		# Roots hold on slopes up to about 40 degrees.
@@ -212,14 +225,20 @@ func _place(points: PackedVector2Array, b: PackedFloat32Array, rng: RandomNumber
 		if rng.randf() < smoothstep(TREELINE * 0.4, TREELINE, y):
 			continue
 		# How far this stands above the land round it: wind keeps ridges bare and their trees small.
-		var ridge := smoothstep(0.5, 6.5, y - (h[k + 3] + h[k + 4] + h[k + 5] + h[k + 6]) * 0.25)
+		var p := points[i]
+		probes[0] = p + Vector2(LOOK, 0)
+		probes[1] = p - Vector2(LOOK, 0)
+		probes[2] = p + Vector2(0, LOOK)
+		probes[3] = p - Vector2(0, LOOK)
+		var around := frontier.native.heights(probes)
+		var ridge := smoothstep(0.5, 6.5, y - (around[0] + around[1] + around[2] + around[3]) * 0.25)
 		if rng.randf() < ridge * lerpf(0.92, 0.55, woods):
 			continue
 		var v := Plant.new()
-		v.at = Vector3(points[i].x, y, points[i].y)
+		v.at = Vector3(p.x, y, p.y)
 		v.bush = bush or b[Frontier.Biome.CANYON] + b[Frontier.Biome.SEA_CLIFF] > 0.6
 		v.kind = clampf(b[Frontier.Biome.MOUNTAIN] + woods * 0.45 + y / 160.0, 0.1, 0.95)
-		v.vigour = rng.randf() if bush else clampf(lerpf(_shelter(points[i]), 0.85, woods) * (1.0 - 0.75 * ridge) * (1.0 - 0.6 * y / TREELINE) * rng.randf_range(0.45, 1.25), 0.0, 1.0)
+		v.vigour = rng.randf() if bush else clampf(lerpf(_shelter(p), 0.85, woods) * (1.0 - 0.75 * ridge) * (1.0 - 0.6 * y / TREELINE) * rng.randf_range(0.45, 1.25), 0.0, 1.0)
 		found.append(v)
 
 
