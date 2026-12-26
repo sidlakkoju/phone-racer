@@ -232,3 +232,190 @@ PASS  track_entry_test              47s
 PASS  kickup_test                   16s
 11 tests, all passed, 120s with 3 at a time
 
+8bc587ac rebase, e493559bb3c6539a754eef0bc123e7d1839f4c95 versus 8bc587ac02c6efadb162ec0705e011b1ee5d6378
+Initialize godot-rust (API v4.7.stable.official, runtime v4.8.stable.arch_linux, safeguards balanced)
+Godot Engine v4.8.stable.arch_linux.6b1d9928d (2026-12-10 10:22:37 UTC) - https://godotengine.org
+
+CASE stock LIGHT false [P: (-554.5372, -55.64937), S: (1111.765, 871.8383)] custom false
+PAIR 0 stock original 0 406137 373246 1c5d07402b2d
+PAIR 0 stock new 0 313966 293914 1c5d07402b2d
+PAIR 0 stock new 1 314337 294347 1c5d07402b2d
+PAIR 0 stock original 1 393349 373229 1c5d07402b2d
+PAIR 0 stock original 2 393529 373159 1c5d07402b2d
+PAIR 0 stock new 2 310490 291040 1c5d07402b2d
+PAIR 0 stock new 3 319885 300170 1c5d07402b2d
+PAIR 0 stock original 3 392710 372811 1c5d07402b2d
+CASE oval LIGHT false [P: (-1331.007, -55.00369), S: (2662.058, 1487.771)] custom true
+PAIR 0 oval original 0 472008 445721 8cc3a75d55a7
+PAIR 0 oval new 0 386878 363171 8cc3a75d55a7
+CASE eight LIGHT false [P: (-709.8216, -55.00623), S: (1419.643, 965.7092)] custom true
+PAIR 0 eight original 0 410471 388735 2961fd971078
+PAIR 0 eight new 0 326035 304296 2961fd971078
+CASE stock LIGHT true [P: (-554.5372, -55.64937), S: (1111.765, 871.8383)] custom false
+PAIR 1 stock original 0 170066 160562 3be210d0e83f
+PAIR 1 stock new 0 137280 128701 3be210d0e83f
+PAIR 1 stock new 1 136982 128204 3be210d0e83f
+PAIR 1 stock original 1 167887 159060 3be210d0e83f
+PAIR 1 stock original 2 169484 160181 3be210d0e83f
+PAIR 1 stock new 2 142151 132121 3be210d0e83f
+PAIR 1 stock new 3 137636 128587 3be210d0e83f
+PAIR 1 stock original 3 169051 159950 3be210d0e83f
+CASE oval LIGHT true [P: (-1331.007, -55.00369), S: (2662.058, 1487.771)] custom true
+PAIR 1 oval original 0 204605 194225 97b53890a1b0
+PAIR 1 oval new 0 169752 159709 97b53890a1b0
+CASE eight LIGHT true [P: (-709.8216, -55.00623), S: (1419.643, 965.7092)] custom true
+PAIR 1 eight original 0 177183 167865 9599a89ce855
+PAIR 1 eight new 0 144059 135124 9599a89ce855
+
+PASS  menu_test                      9s
+PASS  rewind_test                   11s
+PASS  garage_test                   11s
+PASS  bounds_split_test             23s
+PASS  shore_test                     6s
+PASS  playground_test               15s
+PASS  bounds_test                   47s
+PASS  user_tracks_test              22s
+PASS  bounds_drawn_test             67s
+PASS  track_entry_test              26s
+PASS  kickup_test                    8s
+11 tests, all passed, 85s with 3 at a time
+
+Initial uninstrumented release, de51d8d9. The Frontier column spans from raising mountains until placing barriers. After finish spans from the Finishing up label to the menu mark.
+Run, variant, warmth, start of Frontier, Frontier, until finishing, after finish, total, sampled WASM heap capacity bytes
+menu1-after cold 2071 1116 338 3179 6704 343080960
+menu1-after warm 1894 1337 392 3101 6724 494075904
+menu1-stock cold 2107 1167 364 3387 7025 343080960
+menu1-stock warm 1912 1213 370 2980 6475 494075904
+menu2-after cold 2076 1150 358 3084 6668 411697152
+menu2-after warm 1953 1316 392 2957 6618 494075904
+menu2-stock cold 2184 1119 376 3103 6782 411697152
+menu2-stock warm 1910 1321 340 2908 6479 343080960
+8bc587ac release, new Chrome process per block. Same process, alternating fresh tabs using one service worker per variant, warmed by the first two tabs. Times in ms. a = original, b = change.
+entry rows include marker prints. Track prepare includes scatter. Other prep = prepare minus scatter. Rest = total minus scatter.
+finish includes the line and track finish. Swap is waiting for the scene handoff. Tree measures adding the drive scene to the root. After finish includes the handoff and all graphics time up to the menu mark.
+clean rows have no markers in the game. Missing marker values are zero there. Only menu, frontier, after_finish, wasm_mb (MiB), bytes and rest = menu have data.
+entry1 a 0 cold 6774 238.4 1636.7 1398.3 6535.6 366.8 12.3 298.5 1162 3200 393 56448714
+entry1 b 1 cold 6760 210.5 1670.7 1460.2 6549.5 385.0 18.2 322.7 1171 3089 471 56449126
+entry1 a 2 warm 6601 247.6 1807.8 1560.2 6353.4 384.0 18.1 313.1 1314 3050 471 0
+entry1 b 3 warm 6508 200.4 1711.4 1511.0 6307.6 376.7 15.6 309.9 1191 3055 471 0
+entry1 b 4 warm 6601 201.8 1820.3 1618.5 6399.2 380.7 23.0 310.9 1327 3075 471 0
+entry1 a 5 warm 6554 245.0 1765.7 1520.7 6309.0 381.0 14.7 303.4 1266 3052 471 0
+columns: menu scatter prepare other_prep rest finish swap tree frontier after_finish wasm_mb bytes
+a 2 median 6577.5 246.3 1786.8 1540.5 6331.2 382.5 16.4 308.2 1290.0 3051.0 471.0 0.0
+a 2 mean 6577.5 246.3 1786.8 1540.5 6331.2 382.5 16.4 308.2 1290 3051 471 0
+b 2 median 6554.5 201.1 1765.8 1564.8 6353.4 378.7 19.3 310.4 1259.0 3065.0 471.0 0.0
+b 2 mean 6554.5 201.1 1765.8 1564.8 6353.4 378.7 19.3 310.4 1259 3065 471 0
+
+Final uninstrumented comparison, release web build of 3c6f7eee (main ced7b0ce). Side a has only the old compiled scatter script swapped into the pack; side b is the build as is.
+Block rows: side, visit number on that side (0 = cold), menu mark / Frontier stage in ms. Eight blocks were planned; the 2 h job limit stopped the queue after five.
+head3 visit 9 (b) lost about 625 ms in the 'Starting' stage (engine start), before any scatter code runs; the preceding visit 8 (a) was already slow. Cause unknown.
+head5 visit 2 a downloaded 2413790 bytes: not counted as warm
+head1 a0:6702/1186 b0:6664/1212 a1:6599/1336 b1:6456/1263 a2:6470/1328 b2:6544/1361 b3:6412/1325 a3:6450/1308 b4:6451/1323 a4:6435/1302
+head2 b0:6753/1138 a0:6875/1284 b1:6659/1305 a1:6614/1301 b2:6373/1157 a2:6430/1326 a3:6446/1344 b3:6332/1204 a4:6447/1310 b4:6386/1286
+head3 a0:6767/1155 b0:6720/1255 b1:6409/1145 a1:6377/1197 a2:6601/1345 b2:6529/1304 b3:6578/1350 a3:6545/1340 a4:7071/1368 b4:8418/1555
+head4 b0:6723/1159 a0:6753/1296 a1:6514/1350 b1:6529/1365 b2:6543/1271 a2:6543/1322 a3:6528/1395 b3:6485/1317 b4:6573/1287 a4:6590/1375
+head5 a0:6780/1157 b0:6789/1300 b1:6682/1339 a2:6680/1352 b2:6583/1313 b3:6536/1279 a3:6579/1372 b4:6575/1337 a4:6604/1343
+cold
+  menu     n=5/5 median 6767 -> 6723  mean 6775 -> 6730  sd 63/46  change per block -46 [-87, -10]  slower in 1 of 5
+  before   n=5/5 median 2087 -> 2109  mean 2103 -> 2107  sd 50/35  change per block +4 [-46, +55]  slower in 2 of 5
+  frontier n=5/5 median 1186 -> 1212  mean 1216 -> 1213  sd 69/67  change per block -3 [-108, +102]  slower in 3 of 5
+  after    n=5/5 median 3442 -> 3415  mean 3457 -> 3410  sd 71/52  change per block -47 [-86, +1]  slower in 1 of 5
+warm, all
+  menu     n=19/20 median 6543 -> 6532  mean 6554 -> 6603  sd 149/437  change per block +45 [-35, +192]  slower in 1 of 5
+  before   n=19/20 median 1822 -> 1844  mean 1816 -> 1874  sd 62/236  change per block +55 [-11, +166]  slower in 4 of 5
+  frontier n=19/20 median 1340 -> 1309  mean 1332 -> 1304  sd 42/85  change per block -29 [-61, +4]  slower in 1 of 5
+  after    n=19/20 median 3383 -> 3390  mean 3406 -> 3425  sd 115/147  change per block +20 [-3, +36]  slower in 4 of 5
+warm, without the disturbed pair (head3 visits 8 and 9)
+  menu     n=18/19 median 6536 -> 6529  mean 6525 -> 6507  sd 83/96  change per block -22 [-36, -9]  slower in 0 of 5
+  before   n=18/19 median 1818 -> 1843  mean 1814 -> 1822  sd 63/54  change per block +6 [-11, +22]  slower in 4 of 5
+  frontier n=18/19 median 1338 -> 1305  mean 1330 -> 1291  sd 42/62  change per block -40 [-63, -16]  slower in 0 of 5
+  after    n=18/19 median 3382 -> 3381  mean 3380 -> 3394  sd 31/50  change per block +12 [-8, +32]  slower in 3 of 5
+warm, second visit only
+  menu     n=4/5 median 6556 -> 6529  mean 6526 -> 6547  sd 109/121  change per block -13 [-99, +38]  slower in 3 of 4
+  before   n=4/5 median 1834 -> 1866  mean 1836 -> 1869  sd 38/18  change per block +35 [+9, +71]  slower in 4 of 4
+  frontier n=4/5 median 1318 -> 1305  mean 1296 -> 1283  sd 69/86  change per block -26 [-62, +10]  slower in 2 of 4
+  after    n=4/5 median 3384 -> 3377  mean 3394 -> 3395  sd 46/86  change per block -21 [-59, +14]  slower in 1 of 4
+warm, third and later
+  menu     n=15/15 median 6543 -> 6536  mean 6561 -> 6621  sd 160/504  change per block +60 [-57, +254]  slower in 2 of 5
+  before   n=15/15 median 1822 -> 1838  mean 1810 -> 1875  sd 67/275  change per block +65 [-14, +201]  slower in 2 of 5
+  frontier n=15/15 median 1343 -> 1313  mean 1342 -> 1311  sd 27/86  change per block -31 [-83, +21]  slower in 2 of 5
+  after    n=15/15 median 3380 -> 3400  mean 3409 -> 3435  sd 129/163  change per block +26 [+6, +46]  slower in 4 of 5
+
+The same pooling on the probed blocks entry1 and entry2 (entry2 was cut off after 5 of 6 visits)
+entry2 INCOMPLETE 5 of 6 TypeError: fetch failed
+entry1 a0:6774/1162 b0:6760/1171 a1:6601/1314 b1:6508/1191 b2:6601/1327 a2:6554/1266
+entry2 b0:6546/1101 a0:6582/1253 b1:6654/1355 a1:6661/1331 a2:6437/1238
+cold
+  menu     n=2/2 median 6678 -> 6653  mean 6678 -> 6653  sd 136/151  change per block -25 [-36, -14]  slower in 0 of 2
+  before   n=2/2 median 1995 -> 2079  mean 1995 -> 2079  sd 75/54  change per block +84 [+69, +99]  slower in 2 of 2
+  frontier n=2/2 median 1208 -> 1136  mean 1208 -> 1136  sd 64/49  change per block -72 [-152, +9]  slower in 1 of 2
+  after    n=2/2 median 3476 -> 3438  mean 3476 -> 3438  sd 125/48  change per block -38 [-92, +17]  slower in 1 of 2
+warm, all
+  menu     n=4/3 median 6578 -> 6601  mean 6563 -> 6588  sd 95/74  change per block +41 [-23, +105]  slower in 1 of 2
+  before   n=4/3 median 1856 -> 1887  mean 1835 -> 1865  sd 64/38  change per block +36 [-2, +74]  slower in 1 of 2
+  frontier n=4/3 median 1290 -> 1327  mean 1287 -> 1291  sd 43/88  change per block +20 [-31, +70]  slower in 1 of 2
+  after    n=4/3 median 3437 -> 3430  mean 3441 -> 3431  sd 13/21  change per block -14 [-40, +10]  slower in 1 of 2
+warm, without the disturbed pair (head3 visits 8 and 9)
+  menu     n=4/3 median 6578 -> 6601  mean 6563 -> 6588  sd 95/74  change per block +41 [-23, +105]  slower in 1 of 2
+  before   n=4/3 median 1856 -> 1887  mean 1835 -> 1865  sd 64/38  change per block +36 [-2, +74]  slower in 1 of 2
+  frontier n=4/3 median 1290 -> 1327  mean 1287 -> 1291  sd 43/88  change per block +20 [-31, +70]  slower in 1 of 2
+  after    n=4/3 median 3437 -> 3430  mean 3441 -> 3431  sd 13/21  change per block -14 [-40, +10]  slower in 1 of 2
+warm, second visit only
+  menu     n=2/2 median 6631 -> 6581  mean 6631 -> 6581  sd 42/103  change per block -50 [-93, -7]  slower in 0 of 2
+  before   n=2/2 median 1872 -> 1888  mean 1872 -> 1888  sd 22/1  change per block +16 [+1, +31]  slower in 2 of 2
+  frontier n=2/2 median 1322 -> 1273  mean 1322 -> 1273  sd 12/116  change per block -50 [-123, +24]  slower in 1 of 2
+  after    n=2/2 median 3437 -> 3420  mean 3437 -> 3420  sd 8/13  change per block -16 [-32, -1]  slower in 0 of 2
+warm, third and later
+
+Stage lengths in the two earlier warm pairs (one visit each)
+menu1-stock | 6475 | Loading=153 | Starting=997 | Building the circuit=3 | Building terrain and elevation=24 | Laying the road=478 | Raising mountains and filling the sea=1213 | Placing barriers and buildings=370 | Finishing up=2960 | Preparing the graphics=20
+menu1-after | 6724 | Loading=152 | Starting=1054 | Building the circuit=4 | Building terrain and elevation=24 | Laying the road=466 | Raising mountains and filling the sea=1337 | Placing barriers and buildings=392 | Finishing up=3081 | Preparing the graphics=20
+menu2-stock | 6479 | Loading=144 | Starting=1072 | Building the circuit=3 | Building terrain and elevation=25 | Laying the road=480 | Raising mountains and filling the sea=1321 | Placing barriers and buildings=340 | Finishing up=2902 | Preparing the graphics=6
+menu2-after | 6618 | Loading=164 | Starting=1107 | Building the circuit=3 | Building terrain and elevation=26 | Laying the road=489 | Raising mountains and filling the sea=1316 | Placing barriers and buildings=392 | Finishing up=2921 | Preparing the graphics=36
+
+Placement rerun on 1e1cd16a43bde90d530d3de93b17984ccf60ac8a. Run untimed beside other work, so only the digests count.
+Initialize godot-rust (API v4.7.stable.official, runtime v4.8.stable.arch_linux, safeguards balanced)
+Godot Engine v4.8.stable.arch_linux.6b1d9928d (2026-12-10 10:22:37 UTC) - https://godotengine.org
+
+CASE stock LIGHT false [P: (-554.5372, -55.64937), S: (1111.765, 871.8383)] custom false
+PAIR 0 stock original 0 571568 542820 1c5d07402b2d
+PAIR 0 stock new 0 462818 434037 1c5d07402b2d
+PAIR 0 stock new 1 462410 433769 1c5d07402b2d
+PAIR 0 stock original 1 573232 544232 1c5d07402b2d
+PAIR 0 stock original 2 573310 544313 1c5d07402b2d
+PAIR 0 stock new 2 464906 435706 1c5d07402b2d
+PAIR 0 stock new 3 463397 434640 1c5d07402b2d
+PAIR 0 stock original 3 573943 544747 1c5d07402b2d
+CASE oval LIGHT false [P: (-1331.007, -55.00369), S: (2662.058, 1487.771)] custom true
+PAIR 0 oval original 0 681477 647336 8cc3a75d55a7
+PAIR 0 oval new 0 569259 535160 8cc3a75d55a7
+CASE eight LIGHT false [P: (-709.8216, -55.00623), S: (1419.643, 965.7092)] custom true
+PAIR 0 eight original 0 596103 564348 2961fd971078
+PAIR 0 eight new 0 488194 454841 2961fd971078
+CASE stock LIGHT true [P: (-554.5372, -55.64937), S: (1111.765, 871.8383)] custom false
+PAIR 1 stock original 0 245723 232854 3be210d0e83f
+PAIR 1 stock new 0 204222 192665 3be210d0e83f
+PAIR 1 stock new 1 205557 191990 3be210d0e83f
+PAIR 1 stock original 1 247606 234034 3be210d0e83f
+PAIR 1 stock original 2 247130 233700 3be210d0e83f
+PAIR 1 stock new 2 206670 193275 3be210d0e83f
+PAIR 1 stock new 3 207614 193630 3be210d0e83f
+PAIR 1 stock original 3 246356 233392 3be210d0e83f
+CASE oval LIGHT true [P: (-1331.007, -55.00369), S: (2662.058, 1487.771)] custom true
+PAIR 1 oval original 0 295281 281036 97b53890a1b0
+PAIR 1 oval new 0 253035 238730 97b53890a1b0
+CASE eight LIGHT true [P: (-709.8216, -55.00623), S: (1419.643, 965.7092)] custom true
+PAIR 1 eight original 0 255563 242363 9599a89ce855
+PAIR 1 eight new 0 216029 202473 9599a89ce855
+PASS  menu_test                      9s
+PASS  rewind_test                   11s
+PASS  garage_test                   11s
+PASS  bounds_split_test             23s
+PASS  shore_test                     8s
+PASS  playground_test               16s
+PASS  bounds_test                   51s
+PASS  user_tracks_test              46s
+PASS  bounds_drawn_test             95s
+PASS  track_entry_test              49s
+PASS  kickup_test                    9s
+11 tests, all passed, 113s with 3 at a time
