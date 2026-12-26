@@ -251,10 +251,15 @@ impl NativeRace {
     }
 
     #[func]
-    fn load_state(&mut self, frame: i64) -> bool {
+    fn discard_states_after(&mut self, frame: i64) {
         while self.history.back().is_some_and(|h| h.0 > frame) {
             self.history.pop_back();
         }
+    }
+
+    #[func]
+    fn load_state(&mut self, frame: i64) -> bool {
+        self.discard_states_after(frame);
         let Some((f, race, seen)) = self.history.back() else {
             return false;
         };
