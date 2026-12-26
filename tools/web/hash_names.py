@@ -30,6 +30,7 @@ import gzip
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import struct
@@ -133,11 +134,24 @@ def lib(copy):
     print("web library: " + name)
 
 
+def fix_preloader(script):
+    # Godot 4.8 drops the promise in ReadableStream.start. Return it so a
+    # rejected read errors the stream, letting arrayBuffer() reach Godot's
+    # bounded retry. Leave other templates and upstream fixes alone.
+    start = b"start: function (controller) {\n\t\t\t\t"
+    body = (b"onloadprogress(reader, controller).then(function () {\n"
+            b"\t\t\t\t\tcontroller.close();\n\t\t\t\t});\n\t\t\t},")
+    js = script.read_bytes()
+    if js.count(start + body) == 1:
+        script.write_bytes(js.replace(start + body, start + b"return " + body))
+
+
 def finish(out, signal):
     def rename(old, new):
         os.rename(os.path.join(out, old), os.path.join(out, new))
         return new
 
+    fix_preloader(Path(out) / "index.js")
     engine = digest(*(os.path.join(out, "index." + part) for part in ENGINE))
     exe = "index." + engine
     for part in ENGINE:
