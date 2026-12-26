@@ -55,7 +55,7 @@ func model_scene() -> PackedScene:
 	return model
 
 
-## Web ships the base model's geometry, iOS the detailed model's when available.
+## Web ships the base model's geometry, native exports the detailed model's when available.
 func geometry_path() -> String:
 	var path := model_path()
 	return "res://baked_start/%s_%s.res" % [id, path.get_file().get_basename()] if path != "" else ""

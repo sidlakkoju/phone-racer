@@ -244,9 +244,7 @@ jobs:
         id: imports
         uses: actions/cache/restore@v5
         with:
-          path: |
-            game/.godot/imported
-            build/desktop-game/.godot/imported
+          path: build/desktop-game/.godot/imported
           key: desktop-imports-${{ matrix.os }}-${{ env.GODOT_VERSION }}-${{ hashFiles('game/project.godot', 'tools/import_cache.py') }}-${{ hashFiles('game/**/*.import', 'game/**/*.glb', 'game/**/*.hdr', 'game/**/*.jpg', 'game/**/*.png', 'game/**/*.svg', 'game/**/*.ttf', 'game/**/*.webp') }}
           restore-keys: desktop-imports-${{ matrix.os }}-${{ env.GODOT_VERSION }}-${{ hashFiles('game/project.godot', 'tools/import_cache.py') }}-
       - name: Export and smoke-test
@@ -257,9 +255,7 @@ jobs:
         if: github.ref == 'refs/heads/main' && steps.imports.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
-          path: |
-            game/.godot/imported
-            build/desktop-game/.godot/imported
+          path: build/desktop-game/.godot/imported
           key: ${{ steps.imports.outputs.cache-primary-key }}
       - name: Save the Vulkan player and NVIDIA runtime
         if: runner.os != 'macOS' && github.ref == 'refs/heads/main' && steps.player.outputs.cache-hit != 'true'

@@ -1,6 +1,6 @@
 extends SceneTree
-## Bake the stock circuit and opening models for web and iOS. The web copy
-## uses its base models while iOS includes the detailed models.
+## Bake the stock circuit and opening models. Web uses its base models,
+## desktop and iOS use the detailed models when available.
 
 
 func _initialize() -> void:
@@ -9,7 +9,9 @@ func _initialize() -> void:
 
 func _bake() -> void:
 	DirAccess.make_dir_recursive_absolute(RaceTrack.BAKED.get_base_dir())
-	var ios := "--ios" in OS.get_cmdline_user_args()
+	var args := OS.get_cmdline_user_args()
+	var ios := "--ios" in args
+	var desktop := "--desktop" in args
 	var track := RaceTrack.new()
 	track.track_id = "circuit"
 	track.prepare()
@@ -31,7 +33,7 @@ func _bake() -> void:
 		return
 	for index in CarCatalog.LINEUP:
 		var def := CarCatalog.get_car(index).duplicate() as CarDefinition
-		if def.model_file != "":
+		if not desktop and def.model_file != "":
 			def.detailed_model_path = ""
 		var path := def.geometry_path()
 		if path == "":
@@ -61,6 +63,10 @@ func _bake() -> void:
 			return
 		if ios and not _same_shapes(data.get_meta("pick_shapes"), saved.get_meta("pick_shapes", {})):
 			push_error("The pick shapes didn't round-trip for " + def.id)
+			quit(1)
+			return
+		if desktop and saved.get_meta("shadow").get_faces() != mesh.get_faces():
+			push_error("The baked shadow didn't round-trip for " + def.id)
 			quit(1)
 			return
 	print("bake_start: verified circuit and baked car geometry")
