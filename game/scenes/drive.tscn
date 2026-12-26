@@ -18,6 +18,7 @@ script = ExtResource("2_ground")
 
 [node name="RaceTrack" type="Node3D" parent="."]
 script = ExtResource("9_track")
+with_frontier = true
 
 [node name="Car" type="RigidBody3D" parent="."]
 script = ExtResource("3_car")

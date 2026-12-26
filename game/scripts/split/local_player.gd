@@ -13,6 +13,7 @@ var camera: ChaseCamera
 var hud: DriveHud
 var feedback: CarFeedback
 var haptics: HapticsLink
+var guard: BoundsGuard
 ## Null outside a race, and for someone who joined after the start.
 var competitor: Competitor
 ## Shares the screen now.

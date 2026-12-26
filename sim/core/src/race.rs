@@ -16,6 +16,8 @@ pub const GRID_STEP: f64 = 7.5;
 pub const GRID_SIDE: f64 = 2.8;
 pub const PACE_SPREAD: f64 = 0.06;
 pub const COOLDOWN_TIME: f64 = 40.0;
+/// Seconds a rescue waits for a gap in the traffic before it takes another place.
+pub const RESCUE_PATIENCE: f64 = 4.0;
 pub const DRAFT: f64 = 0.45;
 pub const DRAFT_RANGE: f64 = 40.0;
 pub const SPIN_SLIP_DEG: f64 = 25.0;
@@ -614,16 +616,28 @@ impl Race {
 
     fn try_rescue(&mut self, id: usize) {
         let line = self.line.clone();
-        let s = self.competitors[id].s;
-        let relax = (1.0 - self.competitors[id].rescue_wait / 6.0).clamp(0.35, 1.0);
-        for (j, o) in self.competitors.iter().enumerate() {
-            if j == id {
-                continue;
-            }
+        let mut s = self.competitors[id].s;
+        let wait = self.competitors[id].rescue_wait;
+        let relax = (1.0 - wait / 6.0).clamp(0.35, 1.0);
+        let others = || self.competitors.iter().enumerate().filter(|(j, _)| *j != id).map(|(_, o)| o);
+        let clear = others().all(|o| {
             let gap = line.ds(o.s, s);
-            if gap.abs() < 14.0 * relax || (gap > 0.0 && gap / o.v_s.max(5.0) < 2.5 * relax) {
+            gap.abs() >= 14.0 * relax && (gap <= 0.0 || gap / o.v_s.max(5.0) >= 2.5 * relax)
+        });
+        if !clear {
+            if wait < RESCUE_PATIENCE {
                 return;
             }
+            // Someone may be parked there. Take the nearest free place, behind first, on
+            // this side of the start line so that no lap is gained or lost.
+            let free = |q: &f64| *q > 0.0 && *q < line.length && others().all(|o| {
+                let gap = line.ds(o.s, *q);
+                gap.abs() > 8.0 && (gap <= 0.0 || gap / o.v_s.max(5.0) >= 2.5 * relax)
+            });
+            let Some(q) = (1..=60).flat_map(|k| [s - 8.0 * k as f64, s + 8.0 * k as f64]).find(free) else {
+                return;
+            };
+            s = q;
         }
         let idx = line.index_at(s);
         let lateral = line.line_d[idx];

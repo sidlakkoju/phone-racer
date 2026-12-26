@@ -175,6 +175,10 @@ func _apply_light() -> void:
 	else:
 		env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	env.fog_density = preset.fog_density
+	var haze := preset.fog_light_color.srgb_to_linear()
+	sky_material.set_shader_parameter("fog", Vector4(haze.r, haze.g, haze.b, preset.fog_aerial))
+	sky_material.set_shader_parameter("fog_depth", Vector2(0.0, preset.fog_density) if preset.fog_depth_begin >= 0.0 \
+		else Vector2(preset.fog_density * 1000.0, 0.0))
 	env.fog_sun_scatter = preset.fog_sun_scatter
 	env.fog_aerial_perspective = preset.fog_aerial
 	env.adjustment_saturation = preset.saturation

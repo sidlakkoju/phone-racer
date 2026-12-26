@@ -136,7 +136,7 @@ Each GLB carries its collision as meshes named `*_col_ground` (trimesh on the gr
 
 `tests/playground_test.gd` drives the Roadster up the ramp, then makes the wall stop from a standstill at the foot with the keyboard keys.
 
-**Runway.** A 4-mile (6437 m) by 45 m runway runs east-west 240 m north of the lot's centre, with 7.5 m shoulders and a 60 m paved overrun at each end, joined to the lot by an 18 m taxiway. It is drawn by `playground_runway.gdshader`: threshold bars and aiming-point blocks at both ends, a dashed centreline, edge lines and a bar across the runway every quarter mile from the start, with launch rubber near the west end. Top speed mode starts the car 40 m inside the west threshold heading east, and the HUD replaces the lap timer with the fastest speed of the run (since the start or the last reset) and of the session, in km/h and mph. `ProvingGround.GROUND_SIZE` is 8 km so the meadow reaches past both ends.
+**Runway.** A 4-mile (6437 m) by 45 m runway runs east-west 240 m north of the lot's centre, with 7.5 m shoulders and a 60 m paved overrun at each end, joined to the lot by an 18 m taxiway. It is drawn by `playground_runway.gdshader`: threshold bars and aiming-point blocks at both ends, a dashed centreline, edge lines and a bar across the runway every quarter mile from the start, with launch rubber near the west end. Top speed mode starts the car 40 m inside the west threshold heading east, and the HUD replaces the lap timer with the fastest speed of the run (since the start or the last reset) and of the session, in km/h and mph.
 
 **Ground lights.** Airfield-style lights mark the way after dark (`Playground._build_ground_lights`). They are small unshaded boxes in two MultiMeshes, raised edge lights and flush inset lights:
 - **Runway:** white edge lights every 60 m, green across the west threshold, red across the east end, and centreline lights every 30 m that alternate red and white over the last 900 m and are all red over the last 300 m.
@@ -149,3 +149,30 @@ Every light also has a billboarded additive halo whose look depends on distance 
 
 **Jump line.** Five parked cars stand side by side east of the loop (`Playground.LINEUP`: the GT3 RS, the Classic and three Roadsters), facing east, 2.7 m apart, inside a dashed red outline, with a painted start box 12 m south of the row for jumping the whole line lengthwise. They are real, simulated `Car`s with the parking brake on (`hold`): they sit on their suspension, block the player and get shoved and spun when hit, like the AI cars on the circuit. `Playground.reset_lineup` puts them back in their row; it runs on restart, Shift+R and every switch to the playground or the runway. Rewind doesn't restore them. They are hidden while the camera is more than 900 m away. Once they have been still for 2 s with no other car within 300 m (`LINEUP_AWAKE`), they are frozen and their processing is disabled to save cost. They must wake well before a car arrives: a physics body with processing disabled is removed from the physics world (`disable_mode` defaults to remove), so the player would drive straight through it.
 
+# World boundaries
+
+The runway, the lot and the circuit's landscape lie in a natural world: a sea coast with a beach, sea cliffs with stacks, a mountain range, wooded hills, a lake and a red canyon with a river. `racer_core::frontier` (`sim/core/src/frontier.rs`) shapes it from the rectangles of those three areas, so it fits any drawn track, and `Frontier` (`game/scripts/world/frontier.gd`) builds it.
+
+**Distance.** Everything is measured by `distance(x, z)`: metres outside the three areas, about -10 on their edge or lower. Up to 0 the ground is flat, at height 0. The open ground past it swells by a metre or so, too gently to throw a car at 60 m/s. Each of the six biomes holds the ground nearest its anchor lines (`Frontier::new`) and blends into the next in a few car lengths.
+
+**Shape.** The hills are a coarse grid worn by a stream-power erosion pass (`Relief`), which gives connected ridges, valleys and river courses; gullies, ribs and broken rock are added on its slopes. The beach has a berm and an 8° wash slope, bluffs stand on scree fans at 35°, the forest grows on soil at 15 to 30°, bays and headlands take turns along the sea cliffs so the next cliffs face the driver, and the canyon is cut in hard and soft layers. Heights are only right after the build has finished, because the erosion is part of it; distances are right from `begin`.
+
+**What stops a car.** The sea, the lake and the gorge are too deep (water lies at -10 m) and the bluffs too steep. An invisible wall stands behind the water and at the foot of the bluffs and the wooded hills, where the ground is still nearly level, so the slope can't launch a car. The trees and that wall are what closes the forest: its hills alone could be driven up. A car at 200 km/h could still turn over against an upright wall: `BoundsGuard` therefore brakes a car that heads for a wall on the ground too fast, down to about 95 km/h (`SOFT`, `SAFE_HIT`). It also brings back a car that ends up in the water, in the gorge or past the wall. Its `WALLS_FROM` and `GORGE` depend on this shape.
+
+**Mesh.** Squares of 32 x 32 cells split until their cells are fine enough for the shape and the distance, and neighbouring squares share the vertices on their border, so there are no cracks. The finest cells are 4 m, and 16 m on phones and the web (`Frontier.CELL`, `LITE_CELL`). Water has cells only where its depth changes. Slopes that face away from everywhere a camera can go are left out. The solid ground is made of the same triangles, to 60 m past the wall. Vertex colour holds the shares of sand, red rock, alpine and forest; UV holds the distance and the depth under the water level.
+
+**Look.** `frontier_land.gdshader` picks sand, meadow, litter, broken stone or rock from the vertex colour, the slope and the height. Beds of rock stay flat for kilometres; nothing may warp them. Upper desktop tiers (`FRONTIER_HD`) use scanned rock, 3D trees (`tools/frontier/woods.gd`) and grass round every camera (`sward.gd`); the rest get painted beds and tree cards. The circuit keeps its own meadow up to `Frontier.tended`, just outside its woods, and `wild.gdshaderinc` colours the open country past it. Trunks and boulders stand only beyond the wall (`FrontierScatter`); inside it there is only grass and low scrub.
+
+**Water's edge.** `FrontierShore` lays scanned rock (`art/env/scripts/shore_rocks.py`) along the coves and the lake, beds outcrops into the headlands and stands stacks in the sea. These rocks may stand inside the wall, so they are solid (`*_solid.glb`). Placement is seeded by position. In the coves the turf breaks up into earth and shingle (`cove` in `frontier_land.gdshader`), and `frontier_wash.gdshader` draws surf round each stack from its baked waterline (`*_wash.webp`).
+
+| Default circuit | 4 m | 16 m |
+| --- | --- | --- |
+| Land triangles (tiles) | 639,000 (68) | 141,000 (56) |
+| Water triangles (tiles) | 51,000 (36) | 17,000 (36) |
+| Solid triangles (pieces) | 325,000 (52) | 36,000 (48) |
+| Build, one thread | 0.79 s | 0.26 s |
+| Build, eight threads | 0.22 s | 0.11 s |
+
+A paced build (web, phones) works in slices: erosion and meshing in steps under 5 ms on a desktop, then one tile or one piece of solid ground at a time. Each piece is made ready for the physics engine in its own slice, because all of them at once would hold the first frame after the track appears. Other builds do that on a worker with the terrain (`RaceTrack.prepare_terrain_space`).
+
+`sim/core/tests/frontier.rs` checks five layouts at both spacings: flat inside, every biome present, one closed wall, no cracks or seams, solid ground equal to the drawn ground, and the same result on any number of threads. `playground_test`, `bounds_test` and `bounds_drawn_test` check it in the game.

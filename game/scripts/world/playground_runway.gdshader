@@ -88,6 +88,7 @@ void fragment() {
 	}
 	ALBEDO = mix(col, g, grass);
 	ROUGHNESS = mix(mix(0.88, 0.78, rubber), 0.95, grass);
+	SPECULAR = mix(0.5, 0.0, grass);
 	FAR_SHADOW_APPLY(world_pos, vec3(0.0, 1.0, 0.0))
 	COMPAT_ENCODE_OUTPUT
 }

@@ -48,12 +48,19 @@ vec3 srgb_out(vec3 l) {
 
 #define COMPAT_ENCODE_OUTPUT ALBEDO = srgb_out(ALBEDO); EMISSION = srgb_out(EMISSION);
 
+// A shadowed sun is a pass of its own, encoded and then added to one that already has the
+// whole of the fog. So hazy land came out whiter than the sky behind it: dim it to match.
+vec3 thin_haze(vec3 albedo, float dist, float per_km) {
+	return albedo * mix(0.3, 1.0, pow(1.0 - per_km, dist * 0.001));
+}
+
 #else
 
 #define lin3(c) (c)
 #define lin4(c) (c)
 #define srgb_out(c) (c)
 #define COMPAT_ENCODE_OUTPUT
+#define thin_haze(c, d, k) (c)
 
 #endif
 

@@ -37,6 +37,7 @@ func _ready() -> void:
 	one.hud = drive.hud
 	one.feedback = drive.feedback
 	one.haptics = drive.haptics
+	one.guard = drive.guard
 	one.playing = true
 
 
@@ -113,6 +114,8 @@ func player_of(car: Car) -> LocalPlayer:
 func gather() -> void:
 	for p in list:
 		p.clear_laps()
+		if p.guard != null:
+			p.guard.cancel()
 		if p.index > 0:
 			_set_playing(p, present(p.index))
 
@@ -190,6 +193,7 @@ func _build(p: LocalPlayer) -> void:
 	p.camera.receiver = p.receiver
 	p.camera.time = drive.time
 	p.camera.target = p.car
+	p.camera.far = drive.camera.far
 	p.camera.set_process_unhandled_input(false)
 	add_child(p.camera)
 	p.hud = DriveHud.new()
@@ -200,6 +204,15 @@ func _build(p: LocalPlayer) -> void:
 	p.hud.drive = drive
 	p.hud.visible = false
 	drive.hud.add_sibling(p.hud)
+	p.guard = BoundsGuard.new()
+	p.guard.car = p.car
+	p.guard.track = drive.track
+	p.guard.respawn = func() -> void: drive.return_to_road(p.car, p.competitor)
+	p.guard.returned.connect(func() -> void:
+		p.restart_lap()
+		p.camera.snap())
+	p.guard.cover(p.hud)
+	add_child(p.guard)
 
 
 ## The same car as player 1 with the same setup, in the colour of the player's tag.
@@ -272,7 +285,8 @@ func _fly(p: LocalPlayer, pressed: int) -> void:
 	var r := p.receiver
 	var car := p.car
 	var fresh := r.connected and r.last_packet_age_usec < 120000
-	var fly := fresh and (r.buttons & PhoneReceiver.FLY) != 0
+	var held := p.guard.fresh_press(r.buttons & (PhoneReceiver.FLY | PhoneReceiver.BOOST))
+	var fly := fresh and (held & PhoneReceiver.FLY) != 0
 	if fly and pressed & PhoneReceiver.FLY and car.pilot_mode() == 0:
 		car.start_flight("pilot")
 	var axes := Vector3.ZERO
@@ -286,7 +300,7 @@ func _fly(p: LocalPlayer, pressed: int) -> void:
 				p.neutral = angles
 				p.flying = true
 			axes = drive.pilot_axes(r, angles, p.neutral)
-	var boost := fresh and (r.buttons & PhoneReceiver.BOOST) != 0 and car.input_brake <= 0.0
+	var boost := fresh and (held & PhoneReceiver.BOOST) != 0 and car.input_brake <= 0.0
 	car.pilot_input(boost, fly, drive.flight_tune.rates(axes), drive.flight_tune.values, fresh or not p.flying)
 
 
@@ -327,6 +341,11 @@ func _time_lap(p: LocalPlayer) -> void:
 func reset(p: LocalPlayer) -> void:
 	if p.index == 0:
 		drive._reset_car()
+		return
+	if p.guard.busy():
+		return
+	if not p.car.hold and p.guard.outside():
+		p.guard.bring_back()
 		return
 	if p.competitor != null and not p.car.hold:
 		drive.race.rescue(p.competitor)

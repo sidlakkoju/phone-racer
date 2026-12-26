@@ -37,6 +37,10 @@ uniform vec4 halo = vec4(0.0);
 uniform vec2 halo_width = vec2(0.05, 0.3);
 uniform vec4 disc = vec4(0.0);
 uniform vec4 glow = vec4(0.0);
+// The scene's fog, so the painted ranges fade like the real ones: its colour and share of
+// the sky's own (aerial), then its density per kilometre, or a flat amount.
+uniform vec4 fog = vec4(0.0);
+uniform vec2 fog_depth = vec2(0.0);
 
 vec2 polar(vec3 d) {
 	float c = cos(yaw);
@@ -107,13 +111,15 @@ vec3 graded(vec3 dir, vec2 p, float v, vec3 raw) {
 // channels store the optical depth and two sun angles (art/env/scripts/ridgelines.py).
 // The haze picks up the sky colour towards the sun. Keep the same contours
 // in the sky radiance texture that the car and architectural glass reflect.
-vec3 horizon(vec3 sky_color, vec2 p, vec3 dir) {
+vec3 horizon(vec3 sky_color, vec3 far_haze, float sea, vec2 p, vec3 dir) {
 	vec3 dx = dFdx(dir);
 	vec3 dy = dFdy(dir);
 	if (p.y > 0.26 || p.y < -0.05) {
 		return sky_color;
 	}
-	vec2 uv = vec2(p.x - yaw / TAU, clamp(1.0 - p.y / 0.26, 0.012, 0.988));
+	// The ranges run down into the sea.
+	float y = p.y + sea * 0.26 * smoothstep(-0.05, 0.0, p.y);
+	vec2 uv = vec2(p.x - yaw / TAU, clamp(1.0 - y / 0.26, 0.012, 0.988));
 	// Use angular derivatives, continuous through the panorama's wrap.
 	vec2 du = vec2(-dir.z, dir.x) / (TAU * max(dot(dir.xz, dir.xz), 0.01));
 	vec4 ridge = textureGrad(ridgelines, uv, vec2(dot(dx.xz, du), -dx.y / 0.26), vec2(dot(dy.xz, du), -dy.y / 0.26));
@@ -125,11 +131,26 @@ vec3 horizon(vec3 sky_color, vec2 p, vec3 dir) {
 	haze += vec3(0.58, 0.34, 0.14) * low_sun * pow(forward_scatter, 9.0);
 	vec3 c = mix(land, haze, ridge.r);
 	c *= min(1.0, energy * 13.0);
-	return mix(sky_color, c, ridge.a * smoothstep(-0.05, 0.0, p.y));
+	// The real mountains reach a few kilometres out. The painted ones stand behind them.
+	float km = 3.5 - log(max(1.0 - ridge.r, 0.02)) / 0.14;
+	c = mix(c, far_haze, max(1.0 - exp(-fog_depth.x * km), fog_depth.y));
+	return mix(sky_color, c, ridge.a * smoothstep(1.0, 0.8, sea) * smoothstep(-0.05, 0.0, p.y));
+}
+
+// What the scene's fog turns distant land into in this direction.
+vec3 haze_color(vec3 sky_color, vec2 p) {
+	vec3 blurred = band_lod(vec2(p.x, 0.0), (PI * 0.5 - 0.05) / (PI * 0.5 + band_bottom), 6.0) * tint * energy * visible_gain;
+	return mix(fog.rgb, mix(blurred, sky_color, grade_mix), fog.a);
 }
 
 void sky() {
 	vec2 p = polar(EYEDIR);
+	// The world is open sea to the north, so nothing stands on the horizon there.
+	float sea = smoothstep(0.0, 0.3, -EYEDIR.z / max(length(EYEDIR.xz), 0.01));
+	if (storm) {
+		// This panorama has hills all round, higher than the real land. Start above them.
+		p.y += 0.42 * exp(-2.2 * max(p.y, 0.0)) * smoothstep(-0.05, 0.0, p.y);
+	}
 	float v = min((PI * 0.5 - p.y) / (PI * 0.5 + band_bottom), 0.999);
 	vec3 c = band(p, v);
 	vec3 raw = c;
@@ -160,6 +181,10 @@ void sky() {
 		vec3 gc = mix(vec3(dot(g, vec3(0.2126, 0.7152, 0.0722))), g, grade_cube_sat);
 		COLOR = mix(c * energy + add * cube_grade, clamp(gc, vec3(0.0), vec3(sun_clamp)), grade_mix) * cube_energy;
 	}
+	vec3 far_haze = haze_color(COLOR, p);
+	if (energy < 0.01) {
+		far_haze = mix(far_haze, COLOR, sea);  // see CLEAR_AIR in frontier_water.gdshader
+	}
 	// Rain carries its own photographed tree line. The cloud break is
 	// broad enough to light the wet road without a second solar disc.
 	if (storm) {
@@ -168,10 +193,14 @@ void sky() {
 		if (!AT_CUBEMAP_PASS) {
 			float land = (1.0 - smoothstep(0.12, 0.60, dot(raw, vec3(0.2126, 0.7152, 0.0722))))
 					* (1.0 - smoothstep(0.14, 0.30, p.y));
-			COLOR = mix(COLOR, vec3(0.18, 0.235, 0.31), 0.76 * land);
+			COLOR = mix(COLOR, vec3(0.18, 0.235, 0.31), max(0.76 * land, sea * exp(-max(EYEDIR.y, 0.0) * 14.0)));
 		}
 	} else {
-		COLOR = horizon(COLOR, p, EYEDIR);
+		COLOR = horizon(COLOR, far_haze, sea, p, EYEDIR);
+	}
+	// The land and water stop a little short of the horizon. Carry their haze across.
+	if (!AT_CUBEMAP_PASS) {
+		COLOR = mix(COLOR, far_haze, smoothstep(0.004, -0.002, EYEDIR.y));
 	}
 	// The Compatibility renderer converts COLOR from sRGB after this (with the
 	// environment's sky energy, 1 here, applied first).

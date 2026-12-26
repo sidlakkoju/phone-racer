@@ -80,6 +80,7 @@ void fragment() {
 	// The meadow here is drawn exactly as ground.gdshader draws it, so the
 	// pad's outer edge meets the ground plane without a seam.
 	ROUGHNESS = mix(mix(0.88, 0.8, wear), 0.95, grass);
+	SPECULAR = mix(0.5, 0.0, grass);
 	FAR_SHADOW_APPLY(world_pos, vec3(0.0, 1.0, 0.0))
 	COMPAT_ENCODE_OUTPUT
 }
