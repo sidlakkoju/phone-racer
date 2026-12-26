@@ -153,6 +153,41 @@ func _porsche_wheels(car: Car, style: String) -> bool:
 	return true
 
 
+func _grid_paint() -> void:
+	var m := drive.menu
+	var room := drive.showroom
+	m.set_value("mode", "race")
+	m.set_value("opponents", 3)
+	m.set_screen("mode")
+	await _wait(1)
+	var first := room.grid_cars[0]
+	var model := first.model()
+	var tuning := first.tuning
+	m.set_value("paint", 4)
+	await _wait(2)
+	_check(room.grid_cars.size() == 3 and first.model() == model and first.tuning == tuning,
+			"changing paint while the grid fills keeps the first opponent's model and tune")
+	_check(first.model().paint_material.metallic < 0.1 and _porsche_wheels(first, "stock"),
+			"the first opponent gets solid White and keeps the stock wheels")
+	m.set_value("opponents", 0)
+	m.set_value("paint", 1)
+	await _wait()
+	_check(room.cars() == [room.display], "zero opponents hides the whole grid")
+	m.set_value("opponents", 1)
+	await _wait()
+	var last := room.grid_cars[2]
+	_check(first.model() == model and first.body_color == m.car_def().paint(2),
+			"showing one opponent repaints it in place")
+	_check(not last.visible and last.body_color == m.car_def().paint(4),
+			"the hidden slots get their new paint too")
+	m.set_value("lighting", 2)
+	m.set_value("paint", 0)
+	await _wait()
+	_check(first.model().tail_material.emission_energy_multiplier == CarLights.TAIL_NIGHT,
+			"changing the sky and paint together picks up the night lamps")
+	m.set_value("lighting", 0)
+
+
 func _porsche() -> void:
 	var m := drive.menu
 	var room := drive.showroom
@@ -207,8 +242,7 @@ func _porsche() -> void:
 	await _wait()
 	_check(m.paint_index() == 0 and room.display.model().paint_material.metallic > 0.5 and _porsche_wheels(room.display, "black"),
 			"returning restores metallic GT Silver and Black")
-	m.set_value("opponents", 1)
-	m.set_value("mode", "race")
+	await _grid_paint()
 	m.start()
 	await _wait()
 	_check(drive.car.body_color == car.definition.paint(0) and _porsche_wheels(drive.car, "black"),
