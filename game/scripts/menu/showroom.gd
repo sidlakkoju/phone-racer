@@ -45,6 +45,7 @@ var _models := {}
 var _paint_index := -1
 var _grid_def: CarDefinition
 var _grid_paint := -1
+var _grid_setup := []
 var _t := 0.0
 var _snap := true
 
@@ -503,19 +504,38 @@ func _playground_start() -> Transform3D:
 	return Transform3D(Basis.looking_at(look - eye, Vector3.UP), eye)
 
 
+# A definition swap also reloads the saved tune and builds the parked car's
+# lamps and graphics. Only reuse them if those inputs still match.
+func _grid_setup_for(def: CarDefinition) -> Array:
+	var path := SavePath.read(def.tuning_path())
+	# Two saves of the small tuning file can share a timestamp.
+	var saved := FileAccess.get_file_as_bytes(path) if FileAccess.file_exists(path) else PackedByteArray()
+	return [drive.lighting().index, Graphics.tier_index(), saved]
+
+
 func _show_grid(count: int) -> void:
 	# The display car's: the menu's choice can be waiting on its warm-up.
 	var def := display.definition if display != null else drive.menu.car_def()
 	var paint := drive.menu.paint_index()
+	var adding := grid_cars.size() < count
 	if count > 0 and (def != _grid_def or paint != _grid_paint):
+		var setup := _grid_setup_for(def)
+		var rebuild := def != _grid_def or setup != _grid_setup
 		_grid_def = def
 		_grid_paint = paint
+		_grid_setup = setup
 		for k in grid_cars.size():
-			grid_cars[k].set_definition(def)
-			_settle(grid_cars[k])
-			grid_cars[k].set_paint(def.paint(paint + 1 + k))
-			Graphics.apply_car(grid_cars[k], false)
-	if grid_cars.size() < count:
+			var c := grid_cars[k]
+			if rebuild:
+				c.set_definition(def)
+				_settle(c)
+			c.set_paint(def.paint(paint + 1 + k))
+			if rebuild:
+				Graphics.apply_car(c, false)
+	elif adding and _grid_setup != _grid_setup_for(def):
+		# Slots added under different settings need a full refresh on the next paint.
+		_grid_setup.clear()
+	if adding:
 		var k := grid_cars.size()
 		var c := _make_car(def, def.paint(paint + 1 + k))
 		c.name = "GridCar%d" % k
